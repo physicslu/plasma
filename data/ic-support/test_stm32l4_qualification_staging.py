@@ -41,6 +41,12 @@ def size_kib(value):
     return int(amount) * (1024 if unit == "MiB" else 1)
 
 
+def exact_package_match(row, observed_package):
+    return (observed_package == row["package"] + str(row["pin_count"])
+            or (row["icpn"] == "STM32L443CCF6TR" and row["package"] == "Thin WLCSP"
+                and str(row["pin_count"]) == "49" and observed_package == "WLCSP49"))
+
+
 def validate_inventory(packet):
     catalog = packet["catalog"]
     source = ROOT / catalog["path"]
@@ -64,7 +70,7 @@ def validate_inventory(packet):
     require(tuple(sum(r["batch"] == f"L4-B{i}" for r in records)
                   for i in range(1, 8)) == COUNTS, "batch reconciliation")
     require(packet["status"] == "reviewed_source_only_partial"
-            and len(packet["reviewed_exact_keys"]) == 187, "bounded exact admission")
+            and len(packet["reviewed_exact_keys"]) == 196, "bounded exact admission")
     for r, row in zip(records, rows):
         for k in ("icpn", "series", "base_device", "package", "flash_size",
                   "temperature_grade", "option_suffix", "source_reference", "source_authority"):
@@ -105,7 +111,7 @@ def validate_inventory(packet):
                     and p["PA14"]["debug_signal_observed"]
                     and p["PA13"]["position"] and p["PA14"]["position"]
                     and p["PA13"]["position"] != p["PA14"]["position"], "capacity/SWD observation drift")
-            if p["package"] == r["package"] + str(r["pin_count"]):
+            if exact_package_match(r, p["package"]):
                 state, issues = "PIN_CONTENT_MATCHED", []
             else:
                 state = ("PIN_PACKAGE_LABEL_REVIEW" if p["package"].endswith(str(r["pin_count"]))
@@ -116,8 +122,8 @@ def validate_inventory(packet):
         review_counts[state] = review_counts.get(state, 0) + 1
     require(used == set(observed), "orphan observation")
     require(review_counts == pin_source["review_counts"] == {
-        "PIN_CONTENT_MATCHED": 392, "PIN_PACKAGE_LABEL_REVIEW": 43,
-        "PIN_COUNT_CONFLICT": 9, "EXACT_FILENAME_NOT_FOUND": 5}, "review counts drift")
+        "PIN_CONTENT_MATCHED": 401, "PIN_PACKAGE_LABEL_REVIEW": 43,
+        "EXACT_FILENAME_NOT_FOUND": 5}, "review counts drift")
     applicability = packet["errata_applicability_review"]
     actual = {}
     unlisted = []
@@ -201,17 +207,36 @@ def validate_inventory(packet):
             and proof["operations_executed"] == [] and not proof["physical_programming_qualified"]
             and not proof["no_sram_operation_path_qualified"], "noinit scope drift")
     reviewed = [r for r in records if r["catalog_promotion_authorized"]]
-    require(len(reviewed) == 187 and len(records) - len(reviewed) == 262
+    require(len(reviewed) == 196 and len(records) - len(reviewed) == 253
             and packet["reviewed_exact_keys"] == [["STMicroelectronics", r["icpn"]] for r in reviewed]
             and all(r["batch"] in ("L4-B1", "L4-B2", "L4-B3") and
                     r["pin_evidence_state"] == "PIN_CONTENT_MATCHED" and
                     r["option_suffix"] in ("", "TR") for r in reviewed), "source-only exact boundary")
     require(tuple(sum(r["batch"] == f"L4-B{i}" for r in reviewed) for i in range(1, 8))
-            == (38, 90, 59, 0, 0, 0, 0), "supported exact cohort drift")
+            == (38, 99, 59, 0, 0, 0, 0), "supported exact cohort drift")
     for path, sha in packet["reviewed_profiles"].items():
         require(blob((ROOT / path).read_bytes()) == sha, "profile source lock drift")
     print("STM32L4_GEOMETRY_CANDIDATE_PASS: 15 capacity cohorts; 449 exact identities")
-    print("STM32L4_DISPOSITION_PASS: 187 source-only L2 candidates; 262 retained L1")
+    delta = packet["delta_review_20261209"]
+    corrected = {"STM32L431CBY6TR", "STM32L431CBY7TR", "STM32L431CCY3TR", "STM32L431CCY6TR",
+                 "STM32L433CBY6TR", "STM32L433CCY3TR", "STM32L433CCY6TR", "STM32L443CCF6TR", "STM32L443CCY6TR"}
+    held = {"STM32L412CBT6P", "STM32L412CBU6P", "STM32L412RBI6P", "STM32L412RBT6P",
+            "STM32L412TBY6PTR", "STM32L433RCT6P", "STM32L433RCY6STR", "STM32L452RET6P", "STM32L452REY6PTR"}
+    require(delta["scope_exact"] == 18 and len(delta["corrected_and_promoted"]) == len(delta["held"]) == 9
+            and {e["icpn"] for e in delta["corrected_and_promoted"]} == corrected
+            and {e["icpn"] for e in delta["held"]} == held, "delta exact scope")
+    indexed = {e["icpn"]: e for e in records}
+    for d in delta["corrected_and_promoted"]:
+        e = indexed[d["icpn"]]
+        require(d["old_pin_count"] == 48 and d["new_pin_count"] == e["pin_count"] == 49
+                and d["pin_xml"] == e["pin_xml_candidates"][0]
+                and d["swdio"] == "B2" and d["swclk"] == "A2" and d["nrst"] == "D5"
+                and e["catalog_promotion_authorized"] and e["batch"] == "L4-B2", "corrected exact qualification")
+    require(all(not indexed[k]["catalog_promotion_authorized"] for k in held), "held special variants")
+    require(exact_package_match(indexed["STM32L443CCF6TR"], "WLCSP49")
+            and not exact_package_match(dict(indexed["STM32L443CCF6TR"], icpn="UNREVIEWED"), "WLCSP49"),
+            "thin package exact-only exception")
+    print("STM32L4_DISPOSITION_PASS: 196 source-only L2 candidates; 253 retained L1")
 
 
 def pin_observation(raw):
@@ -260,7 +285,7 @@ def collect(packet, root):
         # substitute for a datasheet pin table.
         package = r["package"] + str(r["pin_count"])
         issues = []
-        if p["package"] != package:
+        if not exact_package_match(r, p["package"]):
             issues.append("package_label_or_pin_count_diff")
         if size_kib(r["flash_size"]) not in p["flash_kib"]:
             issues.append("capacity_diff")

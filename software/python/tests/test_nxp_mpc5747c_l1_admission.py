@@ -9,8 +9,12 @@ from unittest.mock import patch
 from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
 from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, default_catalog_manifest_path, get_default_device_catalog
 from plasma_web.legacy_device_selector import _device_search_payload
-from plasma_web.nxp_mpc5747c_route_evidence import PROVIDER_ID, admitted_nxp_mpc5747c_programming_routes
-from plasma_web.programming_qualification import get_default_programming_qualification_registry
+from plasma_web.programming_qualification import (
+    admitted_nxp_mpc5747c_programming_routes,
+    get_default_programming_qualification_registry,
+)
+
+PROVIDER_ID = "pemicro-progppcnexus-qorivva-jtag-research"
 
 
 class MPC5747CL1AdmissionTests(unittest.TestCase):

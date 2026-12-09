@@ -97,7 +97,6 @@ CATALOG_ONLY_MODULES = (
     "plasma_web/nxp_mpc5606bk_route_evidence.py",
     "plasma_web/nxp_mpc5602d_route_evidence.py",
     "plasma_web/nxp_mpc5604c_route_evidence.py",
-    "plasma_web/nxp_mpc5747c_route_evidence.py",
     "plasma_web/microchip_phase1_admission_guard.py",
     "plasma_web/microchip_pic32mx_route_evidence.py",
     "plasma_web/microchip_saml1x_route_evidence.py",

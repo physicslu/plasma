@@ -44,8 +44,8 @@ class NxpKl25CurrentProviderCandidateTests(unittest.TestCase):
 
     def test_canonical_level_and_job_execution_remain_fail_closed(self) -> None:
         registry = get_default_programming_qualification_registry()
-        self.assertEqual(registry.summary["reviewed_exact_icpns"], 2162)
-        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 2161)
+        self.assertEqual(registry.summary["reviewed_exact_icpns"], 2215)
+        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 2214)
         row = registry.describe("NXP", ICPN)
         self.assertEqual(row["state"], "CANDIDATE")
         self.assertTrue(row["reviewed"])
@@ -64,11 +64,11 @@ class NxpKl25CurrentProviderCandidateTests(unittest.TestCase):
         self.assertEqual(obs["promotion_evidence_class"], EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER)
         self.assertEqual(obs["promotion_blocker"], PROVIDER_QUALIFICATION_INCOMPLETE)
         nxp = next(x for x in framework.report["manufacturers"] if x["manufacturer"] == "NXP")
-        self.assertEqual(nxp["catalog_level_counts"], {"0": 101, "1": nxp_l1_count(), "2": 0, "3": 0})
-        self.assertEqual(nxp["job_selectable_exact_icpns"], 0)
+        self.assertEqual(nxp["catalog_level_counts"], {"0": 101, "1": nxp_l1_count() - 44, "2": 44, "3": 0})
+        self.assertEqual(nxp["job_selectable_exact_icpns"], 44)
         self.assertEqual(nxp["promotion_blocker_counts"]["L1_TO_L2"],
                          {"BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED": nxp_l1_count() - mapped_count("NXP"),
-                          "MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED": mapped_count("NXP") - 1,
+                          "MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED": mapped_count("NXP") - 45,
                           "PROVIDER_QUALIFICATION_INCOMPLETE": 1})
         other = registry.describe("NXP", "MKL25Z128VLH4")
         self.assertFalse(other["reviewed"])

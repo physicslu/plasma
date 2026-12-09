@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from catalog_admission_expectations import manifest_count, nxp_l1_count
+from catalog_admission_expectations import nxp_lpc111x_l2_keys, manifest_count, nxp_l1_count
 
 import os
 import tempfile
@@ -106,9 +106,10 @@ class NXPManufacturerDeviceTests(unittest.TestCase):
             record = self.catalog.resolve("NXP", item["identifier"])
             self.assertIsNotNone(record)
             self.assertEqual(item["family"], record.family)
-            self.assertEqual(item["catalog_level"], 1)
-            self.assertEqual(item["catalog_level_state"], "PROGRAMMING_CANDIDATE")
-            self.assertFalse(item["job_selectable"])
+            promoted = item["identifier"] in nxp_lpc111x_l2_keys()
+            self.assertEqual(item["catalog_level"], 2 if promoted else 1)
+            self.assertEqual(item["catalog_level_state"], "PROGRAMMABLE" if promoted else "PROGRAMMING_CANDIDATE")
+            self.assertIs(item["job_selectable"], promoted)
             if item["family"] == "MCX":
                 self.assertEqual(item["nxp_manufacturer_device_profile"]["icpn"], item["identifier"])
                 self.assertFalse(item["nxp_manufacturer_device_profile"]["programming_profile_authority"])
