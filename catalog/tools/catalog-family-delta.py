@@ -291,6 +291,62 @@ def self_test():
         git("commit", "-qm", "Remove F7 packet", cwd=root)
         deleted_head = git("rev-parse", "HEAD", cwd=root).strip()
         assert plan(mixed_head, deleted_head, root)["staging"] == ["STM32F7"]
+        # Research selection tests use real Git source and descriptor changes.
+        # Existing staging synthetic CSVs deliberately lack canonical columns;
+        # create a separate well-formed fixture with one exact family.
+        git("reset", "--hard", base, cwd=root)
+        for family in NXP_SELECTOR_COHORTS:
+            test = root / ("catalog/tests/test_nxp_" + family.lower() + "_l1_admission.py")
+            test.parent.mkdir(parents=True, exist_ok=True)
+            test.write_text("# reviewed cohort fixture\n")
+        csv_path = root / src[nxp][0]
+        header = "manufacturer,family,icpn,series,base_device,package\n"
+        csv_path.write_text(header + "NXP,S12XE,EXACT1,S12XE,BASE1,QFP\n")
+        clean = copy.deepcopy(m)
+        descriptor = next(x for x in clean["sources"] if (x["manufacturer"], x["family"]) == nxp)
+        def bind_descriptor():
+            raw = csv_path.read_bytes()
+            descriptor["row_count"] = len(raw.splitlines()) - 1
+            descriptor["sha256"] = hashlib.sha256(raw).hexdigest()
+            descriptor["git_blob_sha"] = hashlib.sha1(f"blob {len(raw)}\\0".encode() + raw).hexdigest()
+            manifest_path.write_text(json.dumps(clean))
+        bind_descriptor()
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "Research selection baseline", cwd=root)
+        research_base = git("rev-parse", "HEAD", cwd=root).strip()
+        csv_path.write_text(header + "NXP,S12XE,EXACT1,S12XE,BASE1,QFP\nNXP,S12XE,EXACT2,S12XE,BASE2,QFP\n")
+        bind_descriptor()
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "S12XE isolated delta", cwd=root)
+        research_head = git("rev-parse", "HEAD", cwd=root).strip()
+        research = research_pytest_plan(research_base, research_head, root)
+        assert research["mode"] == "scoped" and len(research["ignore"]) == 14, research
+        assert not any("s12xe" in path for path in research["ignore"])
+        # A broad query may match another family via taxonomy or ICPN.
+        csv_path.write_text(csv_path.read_text() + "NXP,S12XE,EXACT3,S12XE,K10,QFP\n")
+        bind_descriptor()
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "overlapping public query", cwd=root)
+        overlap_head = git("rev-parse", "HEAD", cwd=root).strip()
+        overlap = research_pytest_plan(research_base, overlap_head, root)
+        assert overlap["mode"] == "scoped" and len(overlap["ignore"]) == 13, overlap
+        assert not any("k10" in path for path in overlap["ignore"])
+        (root / "shared-dependency").write_text("changed\n")
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "shared source", cwd=root)
+        mixed_research = git("rev-parse", "HEAD", cwd=root).strip()
+        assert research_pytest_plan(research_base, mixed_research, root)["ignore"] == []
+        assert research_pytest_plan("", research_head, root)["ignore"] == []
+        csv_path.unlink()
+        git("add", "-A", cwd=root)
+        git("commit", "-qm", "deleted canonical source", cwd=root)
+        deleted_research = git("rev-parse", "HEAD", cwd=root).strip()
+        assert research_pytest_plan(research_head, deleted_research, root)["ignore"] == []
+        print("CIDA_RESEARCH_PYTEST_GIT_DELTA_PASS", json.dumps({
+            "isolated_ignored": len(research["ignore"]),
+            "overlap_ignored": len(overlap["ignore"]), "shared_ignored": 0,
+            "missing_base_ignored": 0, "deleted_ignored": 0,
+        }, sort_keys=True))
         print("CIDA_FAMILY_EVIDENCE_GIT_DELTA_PASS", json.dumps({
             "f7_only": 1, "f3_f7": 2, "deleted_f7": 1,
             "shared": len(shared_plan["staging"]),
