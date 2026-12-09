@@ -381,6 +381,42 @@ def _reconcile_runtime_result(
     }
 
 
+_SCRIPT_CACHE: dict[str, tuple[tuple[int, int, int], ModuleType]] = {}
+
+
+def _cached_script(path: Path, module_name: str) -> ModuleType:
+    """Reuse a loaded read-only helper until its file changes (inventory polls)."""
+    info = path.stat()
+    key = (info.st_ino, info.st_size, info.st_mtime_ns)
+    cached = _SCRIPT_CACHE.get(module_name)
+    if cached is None or cached[0] != key:
+        cached = (key, _load_script(path, module_name))
+        _SCRIPT_CACHE[module_name] = cached
+    return cached[1]
+
+
+def _platform_inventory(paths: ServicePaths, target: Mapping[str, Any] | None,
+                        hardware_revision: str | None) -> dict[str, Any]:
+    """Read-only inventory from the one Coordinator; never a second registry."""
+    try:
+        deployment = _cached_script(paths.deployment_engine_script
+                                    if paths.deployment_engine_script.is_file()
+                                    else Path(__file__).with_name("ppu-bootstrap-deployment.py"),
+                                    "plasma_ppu_inventory_engine")
+        coordinator = deployment.DeploymentCoordinator(
+            paths=deployment.DeploymentPaths(
+                product_root=paths.product_root, bootstrap_state_root=paths.state_root,
+                config_root=paths.package_target_file.parent),
+            installer=_cached_script(
+                paths.z2_installer_script if paths.z2_installer_script.is_file()
+                else Path(__file__).with_name("ppu-z2-installer.py"), "plasma_ppu_inventory_installer"),
+        )
+        return coordinator.platform_inventory(target=target, hardware_revision=hardware_revision)
+    except Exception as exc:  # inventory is observation; status itself stays served
+        return {"schema": "plasma.ppu.platform-inventory.v1", "state": "UNAVAILABLE",
+                "detail": f"{type(exc).__name__}: {str(exc)[:200]}"}
+
+
 COORDINATOR_SAFE_FAILURE_STATES = frozenset({"verify_failed", "rolled_back"})
 
 
@@ -2044,6 +2080,12 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                 except (BootstrapServiceError, OSError, ValueError):
                     # Unreadable or invalid: unclassified (never Mock), status still served.
                     payload["target"] = None
+                # DEP-B Platform Inventory: only on a MACed read, so a client
+                # never takes an anonymous answer for this device's inventory.
+                payload["inventory"] = (
+                    _platform_inventory(self.owner.bootstrap_paths, payload["target"],
+                                        payload["identity"].get("hardware_revision"))
+                    if self._auth_context is not None else None)
                 self._json(HTTPStatus.OK, payload)
             except BootstrapServiceError as exc:
                 self._json(
