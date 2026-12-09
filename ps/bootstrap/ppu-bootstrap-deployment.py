@@ -275,6 +275,68 @@ class _ReleaseStagingRefused(DeploymentError):
     """The immutable release tree could not be staged; nothing active changed."""
 
 
+class _PythonRuntimeRefused(DeploymentError):
+    """The installed Plasma Python tree is not bound to its verified input; nothing changed."""
+
+
+class _PythonRepairFailed(DeploymentError):
+    """The post-quiesce Python swap failed and the previous tree was put back."""
+
+
+PYTHON_EVIDENCE = Path("install") / "python-runtime.json"
+
+
+def _python_tree_state(product_root: Path, verify: Callable[[Path], None]) -> dict[str, Any]:
+    """DEP-B B06-04: prove the installed Plasma Python tree from its binding.
+
+    ``install/python-runtime.json`` records the SHA-256 of the SHA256SUMS the
+    Python tool derived from its verified artifact; the tree carries that
+    exact file. Integrity is VERIFIED only when the tree verifies against it
+    and its digest is the recorded one. A staged ``repair_deferred`` copy is
+    proven the same way. No binding at all stays NOT_VERIFIED.
+    """
+    try:
+        evidence = json.loads((product_root / PYTHON_EVIDENCE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"integrity": "NOT_VERIFIED", "detail": "no Python runtime evidence"}
+    if not isinstance(evidence, dict) or not _HEX64.fullmatch(str(evidence.get("tree_sha256sums", ""))):
+        return {"integrity": "NOT_VERIFIED", "detail": "no Python runtime integrity binding",
+                "evidence": evidence if isinstance(evidence, dict) else None}
+    python_root = product_root / "python"
+    target = python_root / str(evidence.get("python_version"))
+    tree = evidence.get("tree") if isinstance(evidence.get("tree"), dict) else {}
+    state: dict[str, Any] = {"evidence": evidence, "target": target, "tree": tree}
+
+    def proven(root: Path) -> str | None:
+        try:
+            _verified_tree(root, verify)
+            if _sha256_file(root / "SHA256SUMS") != evidence["tree_sha256sums"]:
+                return "SHA256SUMS is not the verified input's"
+        except Exception as exc:  # damaged, missing or untrusted member
+            return str(exc)[:300]
+        return None
+
+    if tree.get("action") == "repair_deferred":
+        staging = python_root / f".{target.name}.staging"
+        damage = proven(staging) if Path(str(tree.get("staged"))) == staging else "staged path is not canonical"
+        state.update(integrity="FAILED", staging=staging, repair="pending" if damage is None else "invalid",
+                     detail=tree.get("damage") if damage is None else damage)
+        return state
+    damage = proven(target)
+    state.update(integrity="FAILED" if damage else "VERIFIED", detail=damage)
+    return state
+
+
+def _sha256_file(path: Path) -> str:
+    if path.is_symlink() or not path.is_file():
+        raise DeploymentError(f"not a regular file: {path.name}")
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 class _ControlPlaneNotMutated(DeploymentError):
     """Control-plane snapshot could not be taken; nothing was replaced."""
 
@@ -613,6 +675,39 @@ class DeploymentCoordinator:
             "bundle_schema": verified.schema,
         }
 
+    def _complete_python_repair(self, state: Mapping[str, Any]) -> dict[str, Any]:
+        """Swap in the staged, proven Python tree; keep the damaged one aside."""
+        target, staging = Path(state["target"]), Path(state["staging"])
+        preserved = target.with_name(f"{target.name}.damaged-{time.time_ns()}")
+        try:
+            _TREE_PROOFS.pop(str(staging), None)
+            _verified_tree(staging, self.installer._verify_internal_hashes)
+            os.replace(target, preserved)
+        except Exception as exc:
+            raise _PythonRepairFailed(f"staged Python tree not swapped: {exc}") from exc
+        try:
+            os.replace(staging, target)
+        except OSError as exc:
+            try:
+                os.replace(preserved, target)
+            except OSError as restore_exc:
+                raise DeploymentError(
+                    f"Python repair swap failed and restore failed: {restore_exc}") from exc
+            raise _PythonRepairFailed(f"Python repair swap failed; previous tree restored: {exc}") from exc
+        evidence = dict(state["evidence"])
+        evidence["tree"] = {**dict(state["tree"]), "action": "repaired",
+                            "preserved_damaged_tree": str(preserved)}
+        evidence["tree"].pop("staged", None)
+        evidence["integrity"] = "VERIFIED"
+        path = self.paths.product_root / PYTHON_EVIDENCE
+        temporary = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+        temporary.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(temporary, path)
+        repaired = _python_tree_state(self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root))
+        if repaired["integrity"] != "VERIFIED":
+            raise DeploymentError(f"repaired Python tree does not verify: {repaired.get('detail')}")
+        return repaired
+
     def _installer_paths(self):
         return self.installer.InstallPaths(
             product_root=self.paths.product_root,
@@ -705,17 +800,16 @@ class DeploymentCoordinator:
                       else "FAIL", identity.get("site_worker_protocol"))
             else:
                 plane["detail"] = "control plane does not belong to the active verified release"
-        # Plasma Python: evidence only; the installed tree keeps no file digests.
+        # Plasma Python: tree proven against the verified input's digests (B06-04).
         python = component("plasma-python")
-        try:
-            evidence = json.loads((product / "install" / "python-runtime.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            evidence = None
+        python_state = _python_tree_state(product, lambda root: self.installer._verify_internal_hashes(root))
+        evidence = python_state.get("evidence")
         if isinstance(evidence, dict):
             interpreter = Path(str(evidence.get("python_path", "")))
             python.update(version=evidence.get("python_version"),
                           installed=interpreter.is_absolute() and interpreter.is_file(),
-                          detail="no on-device file digests; integrity NOT_VERIFIED")
+                          integrity=python_state["integrity"], detail=python_state.get("detail"),
+                          running=_running(units, ("plasma-server.service", "plasma-web.service")))
         # Unified OpenOCD engine: the existing selection verifier re-hashes it.
         engine = component("openocd-engine")
         engine_identity: Mapping[str, Any] = {}
@@ -2225,6 +2319,10 @@ class DeploymentCoordinator:
                         in_use=previous is not None and previous.resolve() == target.resolve())
                 except Exception as exc:
                     raise _ReleaseStagingRefused(str(exc)) from exc
+                python_tree = _python_tree_state(self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root))
+                if python_tree["integrity"] == "FAILED" and python_tree.get("repair") != "pending":
+                    raise _PythonRuntimeRefused(
+                        f"Plasma Python tree integrity failed: {python_tree.get('detail')}")
                 self.journal.write(record, "staged")
 
                 def health_check(host: str):
@@ -2241,6 +2339,10 @@ class DeploymentCoordinator:
                         (self.runtime_restart_quiesce or quiesce_runtime_for_restart)()
                     except Exception as exc:
                         raise _RuntimeQuiesceDenied(str(exc)) from exc
+                if python_tree.get("repair") == "pending":
+                    # The Runtime is quiesced (or none runs yet); the swapped-in tree is first
+                    # used by the Runtime restart that install_release does.
+                    python_tree = self._complete_python_repair(python_tree)
                 # Full-Copy: under the quiesce no Job loads control-plane code
                 # while the same-commit Bootstrap / Worker / Adapter replace it.
                 self.journal.write(record, "control_plane_installing")
@@ -2279,6 +2381,16 @@ class DeploymentCoordinator:
                     record, "verify_failed", error_code="runtime_quiesce_denied", error_message=str(exc),
                 )
                 raise DeploymentError(f"runtime upgrade quiesce denied: {exc}") from exc
+            except (_PythonRuntimeRefused, _PythonRepairFailed) as exc:
+                # Pre-quiesce refusal, or a swap undone under the quiesce: the
+                # Runtime still runs its previous tree and release.
+                self.journal.write(
+                    record, "verify_failed",
+                    error_code=("python_runtime_integrity_refused" if isinstance(exc, _PythonRuntimeRefused)
+                                else "python_runtime_repair_failed"),
+                    error_message=str(exc),
+                )
+                raise DeploymentError(f"Plasma Python runtime refused: {exc}") from exc
             except _ReleaseStagingRefused as exc:
                 # Before the quiesce: current release, control plane, engine
                 # selection and Runtime are untouched, so this is a refusal,
@@ -2352,7 +2464,7 @@ class DeploymentCoordinator:
                 "bootstrap_service_restart_required": bool(changed),
             },
             "engine_selection": self._engine_result(engine_plan, engine_applied),
-            "component_plan": _component_plan(evidence, changed, engine_plan),
+            "component_plan": _component_plan(evidence, changed, engine_plan, python_tree),
             "capabilities": {"fpga_update": False},
             "not_claimed": [
                 "FPGA bitstream deployment",
@@ -2366,7 +2478,8 @@ class DeploymentCoordinator:
 
 
 def _component_plan(evidence: Mapping[str, Any], changed: Sequence[str],
-                    engine_plan: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+                    engine_plan: Mapping[str, Any] | None,
+                    python_tree: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
     """DEP-B B06-02: what this Update actually did per managed component.
 
     Derived from the decisions the transaction already made (no second
@@ -2376,6 +2489,7 @@ def _component_plan(evidence: Mapping[str, Any], changed: Sequence[str],
     """
     tree = evidence.get("release_tree") if isinstance(evidence, Mapping) else None
     release_action = tree.get("action") if isinstance(tree, Mapping) else "unknown"
+    python_action = ((python_tree or {}).get("tree") or {}).get("action")
     return [
         {"component": "runtime-release", "action": {"installed": "install", "reused": "reuse",
                                                     "repaired": "repair"}.get(release_action, "unknown")},
@@ -2383,6 +2497,10 @@ def _component_plan(evidence: Mapping[str, Any], changed: Sequence[str],
          "action": "update" if changed else "reuse", "changed_files": len(changed)},
         {"component": "openocd-engine",
          "action": "not_managed" if engine_plan is None else ("update" if engine_plan["changed"] else "reuse")},
+        {"component": "plasma-python",
+         "action": {"installed": "install", "reused": "reuse",
+                    "repaired": "repair"}.get(python_action, "unknown"),
+         "integrity": (python_tree or {}).get("integrity", "NOT_VERIFIED")},
         {"component": "services", "action": "restart"},
     ]
 

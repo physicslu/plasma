@@ -756,6 +756,138 @@ def test_fpga_image_inventory_separates_installed_loaded_and_qualified(tmp_path,
                                  "detail": {"image": list(image_target)}}]
 
 
+# --------------------------------------------- DEP-B B06-04: Plasma Python tree integrity
+
+
+def _python_device(tmp_path: Path, monkeypatch, *, in_use: bool = False):
+    """Request, then a real Plasma Python artifact installed by the real tool."""
+    from .test_z2_python_runtime_artifact import MODULE as python_tool, _arm_probe, _fake_prefix
+    request = _request(tmp_path)
+    paths = _paths(tmp_path)
+    shutil.rmtree(paths.product_root / "python")
+    monkeypatch.setattr(python_tool, "_probe_python", lambda _path: _arm_probe())
+    monkeypatch.setattr(python_tool, "_require_target", lambda: None)
+    built = python_tool.build_artifact(python_root=_fake_prefix(tmp_path / "py"),
+                                       output_dir=tmp_path / "py" / "dist", source_ref="cpython-v3.12.13")
+    artifact, sidecar = Path(built["artifact"]), Path(built["sidecar"])
+
+    def install():
+        return python_tool.install_artifact(artifact, sidecar=sidecar, product_root=paths.product_root,
+                                            in_use=in_use)
+    install()
+    return request, paths, paths.product_root / "python" / "3.12.13", install
+
+
+def _python_coordinator(tmp_path, quiesce=None):
+    installer = FullCopyInstaller()
+    installer._verify_internal_hashes = z2_installer._verify_internal_hashes
+    _seed_device(tmp_path)
+    return installer, _coordinator(tmp_path, installer, quiesce)
+
+
+def test_update_reports_and_reuses_a_python_tree_bound_to_its_verified_input(tmp_path, monkeypatch):
+    request, paths, target, install = _python_device(tmp_path, monkeypatch)
+    installer, coordinator = _python_coordinator(tmp_path)
+    plan = {item["component"]: item for item in coordinator.execute(request)["component_plan"]}
+    assert plan["plasma-python"] == {"component": "plasma-python", "action": "install", "integrity": "VERIFIED"}
+    inode = (target / "lib/python3.12/os.py").stat().st_ino
+    assert install()["tree"] == {"action": "reused"}
+    again = deployment.DeploymentCoordinator(
+        paths=paths, installer=installer, clock=lambda: 900.0, transaction_id_factory=lambda: "tx-py-2",
+        runtime_restart_quiesce=lambda: None).execute(request)
+    plan = {item["component"]: item for item in again["component_plan"]}
+    assert plan["plasma-python"]["action"] == "reuse"
+    assert (target / "lib/python3.12/os.py").stat().st_ino == inode
+
+
+def test_in_use_python_repair_is_swapped_only_after_the_runtime_quiesce(tmp_path, monkeypatch):
+    request, paths, target, install = _python_device(tmp_path, monkeypatch, in_use=True)
+    (target / "lib/python3.12/os.py").write_text("# tampered\n")
+    assert install()["tree"]["action"] == "repair_deferred"
+    seen = {}
+
+    def quiesce():
+        installer.calls.append("quiesce")
+        seen["at_quiesce"] = (target / "lib/python3.12/os.py").read_text()
+
+    installer, coordinator = _python_coordinator(tmp_path, quiesce)
+    result = coordinator.execute(request)
+    # Damaged bytes stay in place until the Runtime is quiesced; the restart
+    # that install_release performs is the first use of the repaired tree.
+    assert seen["at_quiesce"] == "# tampered\n"
+    assert installer.calls.index("quiesce") < installer.calls.index("activate")
+    z2_installer._verify_internal_hashes(target)
+    plan = {item["component"]: item for item in result["component_plan"]}
+    assert plan["plasma-python"] == {"component": "plasma-python", "action": "repair", "integrity": "VERIFIED"}
+    evidence = json.loads((paths.product_root / "install" / "python-runtime.json").read_text())
+    assert evidence["integrity"] == "VERIFIED" and evidence["tree"]["action"] == "repaired"
+    preserved = Path(evidence["tree"]["preserved_damaged_tree"])
+    assert (preserved / "lib/python3.12/os.py").read_text() == "# tampered\n"
+    assert not (paths.product_root / "python" / ".3.12.13.staging").exists()
+
+
+@pytest.mark.parametrize("damage", ["tree", "staged"])
+def test_unbound_python_tree_is_refused_before_quiesce_as_verify_failed(tmp_path, monkeypatch, damage):
+    request, paths, target, install = _python_device(tmp_path, monkeypatch, in_use=True)
+    if damage == "tree":  # damaged after the tool ran: no staged repair exists
+        (target / "lib/python3.12/os.py").write_text("# tampered\n")
+    else:  # the staged repair itself no longer matches the verified input
+        (target / "lib/python3.12/os.py").write_text("# tampered\n")
+        staged = Path(install()["tree"]["staged"])
+        (staged / "lib/python3.12/extra.py").write_text("x\n")
+    installer, coordinator = _python_coordinator(tmp_path)
+    with pytest.raises(deployment.DeploymentError, match="Plasma Python runtime refused"):
+        coordinator.execute(request)
+    journal = json.loads(paths.journal.read_text())
+    assert (journal["state"], journal["error_code"]) == ("verify_failed", "python_runtime_integrity_refused")
+    assert "quiesce" not in installer.calls and "activate" not in installer.calls
+    assert (target / "lib/python3.12/os.py").read_text() == "# tampered\n"
+
+
+def test_failed_python_swap_restores_the_previous_tree_and_is_classified(tmp_path, monkeypatch):
+    request, paths, target, install = _python_device(tmp_path, monkeypatch, in_use=True)
+    (target / "lib/python3.12/os.py").write_text("# tampered\n")
+    staged = Path(install()["tree"]["staged"])
+    real_replace = deployment.os.replace
+
+    def flaky(src, dst):
+        if Path(src) == staged:
+            raise OSError("injected swap failure")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(deployment.os, "replace", flaky)
+    installer, coordinator = _python_coordinator(tmp_path)
+    with pytest.raises(deployment.DeploymentError, match="previous tree restored"):
+        coordinator.execute(request)
+    journal = json.loads(paths.journal.read_text())
+    assert (journal["state"], journal["error_code"]) == ("verify_failed", "python_runtime_repair_failed")
+    assert "quiesce" in installer.calls and "activate" not in installer.calls
+    assert (target / "lib/python3.12/os.py").read_text() == "# tampered\n" and staged.is_dir()
+    evidence = json.loads((paths.product_root / "install" / "python-runtime.json").read_text())
+    assert evidence["integrity"] == "REPAIR_DEFERRED"  # never reported repaired
+
+
+def test_platform_inventory_proves_the_python_tree(tmp_path, monkeypatch):
+    from .test_z2_python_runtime_artifact import MODULE as python_tool, _arm_probe, _fake_prefix
+    monkeypatch.setattr(python_tool, "_probe_python", lambda _path: _arm_probe())
+    monkeypatch.setattr(python_tool, "_require_target", lambda: None)
+    paths, _verified, _release, coordinator = _inventory_device(tmp_path)
+    built = python_tool.build_artifact(python_root=_fake_prefix(tmp_path / "py"),
+                                       output_dir=tmp_path / "py" / "dist", source_ref="cpython-v3.12.13")
+    python_tool.install_artifact(Path(built["artifact"]), sidecar=Path(built["sidecar"]),
+                                 product_root=paths.product_root, in_use=False)
+
+    def python_item():
+        return {item["id"]: item for item in _inventory(coordinator)["components"]}["plasma-python"]
+
+    item = python_item()
+    assert (item["installed"], item["integrity"], item["version"]) == (True, "VERIFIED", "3.12.13")
+    (paths.product_root / "python" / "3.12.13" / "lib/python3.12/os.py").write_text("# tampered\n")
+    item = python_item()
+    assert item["integrity"] == "FAILED" and "mismatch" in item["detail"]
+    assert item["qualification"] == "NOT_VERIFIED"
+
+
 @pytest.mark.parametrize("action,expected", [("installed", "install"), ("reused", "reuse"),
                                              ("repaired", "repair")])
 def test_component_plan_reports_the_release_tree_decision(action, expected):
