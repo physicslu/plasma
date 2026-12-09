@@ -42,13 +42,19 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          # Only an exact, test-only change may omit the source replay.
+          # Only explicitly owned, test-only changes may omit the source replay.
           # Registry, route evidence, workflow and unknown changes remain full.
           required=true
           if [[ "$EVENT_NAME" == pull_request && "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             if changed="$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")"; then
-              if [[ "$changed" == software/python/tests/test_route_evidence_admission.py ]]; then
+              if [[ -n "$changed" ]]; then
                 required=false
+                while IFS= read -r path; do
+                  case "$path" in
+                    software/python/tests/test_route_evidence_admission.py|software/python/tests/test_microchip_pic32mx_893_l1_admission.py|software/python/tests/test_microchip_saml1x_route_evidence.py) ;;
+                    *) required=true; break ;;
+                  esac
+                done <<< "$changed"
               fi
             fi
           fi

@@ -409,12 +409,29 @@ def validate_component_build_boundaries() -> None:
                     if not routes(paths, path):
                         raise SystemExit(f"{name}/{event}: actual payload input not routed: {path}")
     for event in ("pull_request", "push"):
-        # The dedicated ICPN suite owns these test inputs. Keep real shared
-        # Registry source changes routed to all affected product workflows.
-        for filename in ("test_catalog_product_projection.py", "test_catalog_promotion_framework.py", "test_catalog_sqlite_repository.py", "test_nxp_kl25_current_provider_candidate_v1.py", "test_physical_compatibility_l3.py", "test_programming_qualification.py", "test_route_evidence_admission.py"):
-            path = "software/python/tests/" + filename
-            assert routes(paths_for(read("python-icpn-sqlite.yml"), event), path), (event, path)
+        # Reuse the real pytest suite ownership contract, not a second list.
+        patterns = declared_tuple("software/python/tests/conftest.py", "_CI_ICPN_SQLITE_PATTERNS")
+        ps_paths = paths_for(read("python-tests.yml"), event)
+        icpn_paths = paths_for(read("python-icpn-sqlite.yml"), event)
+        for pattern in patterns:
+            # This mixed file also contains packaging cases. Do not narrow it.
+            if pattern == "test_manager_device_selector.py":
+                assert routes(ps_paths, "software/python/tests/" + pattern)
+                continue
+            path = "software/python/tests/" + pattern
+            assert path in icpn_paths, (event, path)
+            assert "!" + path in ps_paths, (event, path)
+            example = path.replace("*", "cida_fixture")
+            assert routes(icpn_paths, example), (event, example)
             for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml"):
+                assert not routes(paths_for(read(workflow), event), example), (workflow, event, example)
+        # Shared fixtures and ordinary runtime tests must remain on the PS path.
+        for path in ("software/python/tests/conftest.py", "software/python/tests/test_programming_batch_repeat.py"):
+            assert routes(ps_paths, path), (event, path)
+        for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml"):
+            for path in ("data/ic-support/research/stm32f7-qualification-candidates-v1.json",
+                         "data/ic-support/test_stm32h7_single_bank_source_audit.py",
+                         "data/device-catalog/production/icpn-v1-manifest.json"):
                 assert not routes(paths_for(read(workflow), event), path), (workflow, event, path)
         for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml", "python-icpn-sqlite.yml"):
             assert routes(paths_for(read(workflow), event), "software/python/plasma_web/programming_qualification.py"), (workflow, event)
@@ -588,18 +605,27 @@ def validate_component_job_scope() -> None:
                 actual = output.read_text().strip()
                 assert actual == f"{key}={str(expected).lower()}", (path, actual)
         microchip = shell("device-catalog-microchip-l1-admission-v1.yml", "Scope Microchip original-source replay")
-        for path, expected in (
-            ("software/python/tests/test_route_evidence_admission.py", False),
-            ("software/python/plasma_web/programming_qualification.py", True),
-            ("data/device-catalog/research/microchip_l1_admission_queue_v1.py", True),
-            ("unknown-input", True),
+        microchip_tests = (
+            "software/python/tests/test_route_evidence_admission.py",
+            "software/python/tests/test_microchip_pic32mx_893_l1_admission.py",
+            "software/python/tests/test_microchip_saml1x_route_evidence.py",
+        )
+        for changed_paths, expected in (
+            *(( (path,), False) for path in microchip_tests),
+            (microchip_tests, False),
+            ((), True),
+            (("software/python/plasma_web/programming_qualification.py",), True),
+            (("data/device-catalog/research/microchip_l1_admission_queue_v1.py",), True),
+            (("unknown-input",), True),
+            ((microchip_tests[0], "unknown-input"), True),
         ):
             git("reset", "--hard", base)
-            target = root / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("fixture")
-            git("add", path)
-            git("commit", "-qm", path)
+            for path in changed_paths:
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("fixture")
+                git("add", path)
+            git("commit", "--allow-empty", "-qm", "Microchip replay scope fixture")
             for event, comparison_base, required in (
                 ("pull_request", base, expected),
                 ("pull_request", "0"*40, True),
@@ -609,7 +635,7 @@ def validate_component_job_scope() -> None:
                 subprocess.run(["bash", "-c", microchip], cwd=root,
                                env=dict(env, EVENT_NAME=event, BASE_SHA=comparison_base,
                                         HEAD_SHA=git("rev-parse", "HEAD"), GITHUB_OUTPUT=str(output)), check=True)
-                assert output.read_text().strip() == f"required={str(required).lower()}", (path, event)
+                assert output.read_text().strip() == f"required={str(required).lower()}", (changed_paths, event)
         # Unavailable comparison must fail closed to full validation.
         for code, key in ((wheel, "required"), (web, "web")):
             output.write_text("")
