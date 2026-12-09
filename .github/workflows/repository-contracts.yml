@@ -274,13 +274,15 @@ jobs:
 
           component_ownership = any(
               path.startswith(("scripts/", "ps/", "tools/", "catalog/tools/", "controller/packaging/tools/",
-                               "controller/utilities/install/", "demo/tools/")) or path in {
+                               "controller/utilities/install/", "demo/tools/",
+                               "pl/7010/", "pl/7020/", "pl/constraints/")) or path in {
                   ".github/component-ownership.json",
                   ".github/validate-component-ownership.py",
                   ".github/workflows/repository-contracts.yml",
                   ".github/workflows/ppu-bootstrap.yml",
                   ".github/workflows/z2-ps-release.yml",
                   "release/plasma-openocd-engine.json",
+                  "pl/projects/multi-protocol-native/board_profiles.tcl",
               } for path in changed
           )
 

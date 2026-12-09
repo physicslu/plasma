@@ -418,6 +418,30 @@ def m2_moves(data, tracked):
                 "RAO M2 retired dormant source resurrected: " + old)
     print(f"RAO M2 relocations: {len(legacy)} direct moves, "
           f"{len(m2.get('retired_dormant_sources', {}))} dormant sources retired, no legacy entrypoints")
+    pl_platforms(m2["pl_platforms"])
+
+
+def pl_platforms(spec):
+    # M2-DR-01: a platform directory holds only that platform's board profile and XDC;
+    # shared RTL/IP is never copied into it and the retired shared constraints root stays gone.
+    tracked = {p for p in subprocess.check_output(["git", "ls-files", "-z", "--", "pl"], cwd=ROOT)
+               .decode().split("\0") if p}
+    for old in spec["retired_paths"]:
+        require(not any(path.startswith(old) for path in tracked) and not (ROOT / old).exists(),
+                "PL retired platform path resurrected: " + old)
+    selector = text(spec["selector"])
+    for root, platform in spec["platforms"].items():
+        profile = platform["profile"]
+        require(profile in tracked and profile.startswith(root + "/constraints/"),
+                "PL platform profile missing: " + profile)
+        require(f"part {platform['part']} " in text(profile), "PL platform part mismatch: " + profile)
+        require(f"{platform['target']} {root.rsplit('/', 1)[1]}" in selector,
+                "PL platform not selected by " + spec["selector"] + ": " + root)
+        owned = [path for path in tracked if path.startswith(root + "/")]
+        stray = [path for path in owned if not path.startswith(root + "/constraints/")
+                 or not path.endswith((".xdc", ".tcl"))]
+        require(not stray, "PL platform directory holds shared or non-constraint sources: " + ", ".join(stray))
+    print(f"RAO M2 PL platforms: {', '.join(spec['platforms'])} constraints only; RTL shared")
 
 
 def cloud_regression(mappings):

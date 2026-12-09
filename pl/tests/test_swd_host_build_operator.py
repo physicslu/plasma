@@ -242,7 +242,7 @@ def test_artifact_requires_real_tcl_marker_and_records_no_hardware(tmp_path):
         "| TIMING-18 | Warning | Missing input or output delay | 6 |\\n")
     (reports / "datasheet_io.rpt").write_text(
         ROUTED_FPGA_IO_DATASHEET_FIXTURE, encoding="utf-8")
-    xdc = ROOT / "pl/constraints/pynq-z2/z2-swd-independent.xdc"
+    xdc = ROOT / "pl/7020/constraints/z2-swd-independent.xdc"
     sha = "a" * 40
     with pytest.raises(swd.SWDBuildDenied, match="SWD_BUILD_TCL_SIGNOFF_MARKER_MISSING"):
         swd.verify_artifacts(hwh=hwh, bit=bit, reports=reports,

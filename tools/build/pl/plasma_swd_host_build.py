@@ -20,7 +20,7 @@ import sys
 REPO = Path(__file__).resolve().parents[3]
 PROJECT = REPO / "pl/projects/z2-swd-independent"
 TCL = PROJECT / "build_bitstream.tcl"
-XDC = REPO / "pl/constraints/pynq-z2/z2-swd-independent.xdc"
+XDC = REPO / "pl/7020/constraints/z2-swd-independent.xdc"
 VERIFIER = PROJECT / "verify_hwh.py"
 SETTINGS = Path("/storage/tools/xilinx/2026.1/Vivado/settings64.sh")
 BOARD_HELPER = REPO / "pl/projects/z2-swd-gpio/prepare-board-repository.sh"

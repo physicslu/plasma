@@ -6,6 +6,7 @@ on:
       - 'pl/rtl/bus/opp_common_axi_lite_v1.sv'
       - 'pl/sim/tb_opp_common_axi_lite_v1.sv'
       - 'pl/projects/z2-swd-independent/**'
+      - 'pl/7020/constraints/z2-swd-independent.xdc'
       - 'pl/tests/test_swd_host_build_operator.py'
       - 'pl/tests/test_swd_independent_fpga_project.py'
       - 'scripts/plasma_vivado_host_build.py'
