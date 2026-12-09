@@ -475,6 +475,37 @@ def test_factory_image_refuses_an_unverified_kit(tmp_path: Path, host_root_chain
     assert not any(image.iterdir())
 
 
+def test_factory_image_is_built_from_the_kit_retrieved_from_a_release_archive(tmp_path: Path, host_root_chain):
+    """DEP-B B08 host-only: SWPC Release Archive -> retrieval -> sealed image.
+    A temp archive root stands in for /storage/projects/plasma/deploy/."""
+    spec = importlib.util.spec_from_file_location("product_release_depb", ROOT / "scripts/product-release.py")
+    release = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = release
+    spec.loader.exec_module(release)
+    kit, _sidecar = _factory_kit(tmp_path / "ci")
+    archive_root = tmp_path / "swpc-archive"
+    archive_root.mkdir()
+    receipt = release.archive_artifacts(
+        root=archive_root, category="releases", release_id="0.2.1-aaaaaaaaaaaa", target="pynq-z2",
+        members=[("runtime", kit, "sidecar")], source_commit="a" * 40)
+    # Same layout as z2-ps-release.yml swpc-release-archive. Retrieval uses
+    # only the immutable set manifest and the archived sidecar.
+    manifest = json.loads(Path(receipt["manifest"]).read_text())
+    member = manifest["artifacts"][0]
+    archived = archive_root / "releases/0.2.1-aaaaaaaaaaaa/pynq-z2" / member["path"]
+    assert hashlib.sha256(archived.read_bytes()).hexdigest() == member["sha256"]
+    image = tmp_path / "image"
+    (image / "etc").mkdir(parents=True)
+    (image / "etc/machine-id").write_text("0123456789abcdef0123456789abcdef\n")
+    result = installer.build_factory_image(
+        image_root=image, source_root=staged_control_plane(), kit=archived,
+        kit_sidecar=Path(f"{archived}.sha256"), host="192.168.2.99", _test_uid=__import__("os").getuid())
+    assert (result["result"], result["boot_acceptance"]) == ("PASS", "NOT_RUN")
+    staged = json.loads((image / "opt/plasma/factory/factory-image.json").read_text())
+    assert staged["kit_sha256"] == member["sha256"]
+    assert installer.verify_factory_image(image)["result"] == "PASS"
+
+
 def _first_boot_device(tmp_path: Path, machine_id: str):
     """Model of a booted clone: image content mapped onto a device root."""
     image, _result = _build_image(tmp_path)

@@ -99,6 +99,15 @@ The build verifies the Kit with the existing kit verifier, writes the Bootstrap 
 
 On a device's first boot the oneshot requires the machine ID that systemd generated for **this** device, regenerates SSH host keys, enables `plasma-bootstrap.service` and the enrollment unit, and installs the Runtime from the staged Kit through the existing kit/Coordinator path with `ppu_id = device_id`, without a Controller. It records `/var/lib/plasma-bootstrap/factory-first-boot.json` once and is never retried automatically; a failed install is resolved through Update, which honours the Coordinator journal. No credential exists until Local Owner Mode enrollment. Host-only evidence covers image content and a first-boot model only; booting a real image is **NOT_RUN**.
 
+The Kit given to `--kit` is taken from the SWPC Release Archive (`/storage/projects/plasma/deploy/releases/<release-id>/pynq-z2/runtime/<sha256>/`, written only by `scripts/product-release.py archive` in `z2-ps-release.yml`) together with its archived sidecar; the immutable set manifest under `manifests/` names the digest. A host-only test builds a sealed image from a temp archive the same way; it does not read or write the canonical root.
+
+## Register and Update (Console, DEP-B)
+
+The Platform page has two primary operations; enrollment tickets, PS Loop Test, Bundle v3 admission and first-install identity inputs are under **Advanced Engineering Diagnostics**.
+
+- **Register** = physical-presence enrollment (button) → MAC-authenticated status and Platform Inventory (Runtime installed, integrity verified, services running; no failed compatibility check) → the existing Manager lifecycle gate (`commissioned`), which re-validates live readiness. Each blocked step names its reason; a ready PPU is never reinstalled. Registration does not claim physical Site/IC qualification.
+- **Update** = one `plasma-z2-ps-kit-*.tar.gz`. The browser digest binds every chunk and the commit; a producer `.sha256` sidecar is optional and still checked when supplied (SHA-256 is integrity, not publisher authenticity). The Coordinator reuses identical components, repairs a damaged same-release tree and changes only differing ones (`component_plan` in the result). Accepted is not Successful: the PPU deployment record is authoritative. If the submit response is lost the Console shows **UNKNOWN** and blocks resubmission until that record shows the upload accepted or, after it settles idle, not accepted.
+
 ## Single-Z2 R&D refresh (current development route)
 
 This is the preferred approach while Plasma has **one development Z2**. Do not
