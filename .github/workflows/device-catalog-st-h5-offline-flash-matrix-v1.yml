@@ -35,7 +35,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Retain full Production snapshot integrity
-        run: python scripts/ci/device-catalog-production-invariants.py
+        run: python catalog/tools/device-catalog-production-invariants.py
       - name: Run exact H5 ID and geometry negative tests
         run: |
           python -m unittest discover -s data/device-catalog/research \

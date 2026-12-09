@@ -32,7 +32,7 @@ on:
       - "data/ic-support/test_*_qualification_staging.py"
       - "data/ic-support/target/**"
       - "release/openocd-qualification/engine-evidence-v1.json"
-      - "scripts/ci/openocd-route-qualification.py"
+      - "catalog/tools/openocd-route-qualification.py"
       - ".github/workflows/openocd-route-qualification.yml"
   pull_request:
     paths:
@@ -64,7 +64,7 @@ on:
       - "data/ic-support/test_*_qualification_staging.py"
       - "data/ic-support/target/**"
       - "release/openocd-qualification/engine-evidence-v1.json"
-      - "scripts/ci/openocd-route-qualification.py"
+      - "catalog/tools/openocd-route-qualification.py"
       - ".github/workflows/openocd-route-qualification.yml"
   workflow_dispatch:
 
@@ -97,7 +97,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "$BASE_SHA" ]]; then BASE_SHA="$(git rev-parse origin/main)"; fi
-          python scripts/ci/openocd-route-qualification.py --plan --verify-base "$BASE_SHA" | tee -a "$GITHUB_OUTPUT"
+          python catalog/tools/openocd-route-qualification.py --plan --verify-base "$BASE_SHA" | tee -a "$GITHUB_OUTPUT"
 
   unified-engine-software-qualification:
     # ADR-0011: Host-only software qualification runs on the formal, pinned
@@ -144,7 +144,7 @@ jobs:
         if: steps.artifact-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python scripts/ci/validate-engine-qualification-evidence.py --restore-armv7-artifact "$RUNNER_TEMP/engine" >> "$GITHUB_OUTPUT"
+        run: python catalog/tools/validate-engine-qualification-evidence.py --restore-armv7-artifact "$RUNNER_TEMP/engine" >> "$GITHUB_OUTPUT"
       - name: Restore the sealed compile for repackaging
         id: compile-cache
         if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true'
@@ -200,7 +200,7 @@ jobs:
               python3 /repo/scripts/openocd-runtime.py install /engine/$artifact \
                 --sidecar /engine/$artifact.sha256 --product-root /tmp/product
               root=\$(ls -d /tmp/product/programming-engines/openocd/*)
-              python3 /repo/scripts/ci/openocd-route-qualification.py --engine-root \$root --output /evidence --routes $ROUTES
+              python3 /repo/catalog/tools/openocd-route-qualification.py --engine-root \$root --output /evidence --routes $ROUTES
               chown -R $(id -u):$(id -g) /evidence"
           cat "$RUNNER_TEMP"/evidence/*.json
       - uses: actions/upload-artifact@v4

@@ -120,7 +120,7 @@ jobs:
           python software/python/tests/test_openocd_software_qualification_v1.py
           python software/python/tests/test_programming_qualification.py
       - name: Validate reusable SHA-pinned Engine evidence
-        run: python scripts/ci/validate-engine-qualification-evidence.py
+        run: python catalog/tools/validate-engine-qualification-evidence.py
       - name: Report reviewed software support
         env:
           PYTHONPATH: software/python:controller/storage/src:software/mock/src

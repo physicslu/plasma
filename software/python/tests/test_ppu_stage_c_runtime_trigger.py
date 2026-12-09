@@ -25,6 +25,7 @@ from plasma_server.site_manager import SiteManager
 
 from .test_ppu_asset_execution_gate1 import JOB, _ready_fixture
 from .test_ppu_bundle_v3_packages_contract import ROOT
+from .ppu_control_plane_fixture import staged_control_plane
 
 sys.path.insert(0, str(ROOT / "scripts"))
 import ppu_package_action as cli  # noqa: E402
@@ -43,11 +44,11 @@ def device(tmp_path, monkeypatch):
     token = tmp_path / "controller.json"            # LOM-P2A-2 controller record
     token.write_text(json.dumps({"generation": 1, "mode": "NORMAL", "credential": TOKEN}))
     token.chmod(0o600)
-    monkeypatch.setattr(cli, "BOOTSTRAP_DIR", ROOT / "scripts")
+    monkeypatch.setattr(cli, "BOOTSTRAP_DIR", staged_control_plane())
     monkeypatch.setattr(cli, "CONTROLLER_RECORD", token)
     monkeypatch.setattr(cli, "MACHINE_ID", machine)
     owner = cli._load("t_owner", ROOT / "scripts/ppu_owner_authorization.py")
-    ident = cli._load("t_ident", ROOT / "scripts/ppu-bootstrap.py")
+    ident = cli._load("t_ident", staged_control_plane() / "ppu-bootstrap.py")
     return owner, ident._machine_device_id(machine), token
 
 
@@ -142,7 +143,7 @@ def scenario(tmp_path, body, *, root_peer=True, enabled=True, monkeypatch=None):
     async def run():
         manager = SiteManager(config(tmp_path))
         await manager.start()
-        rt = (PackageActionRuntime(manager, control_plane=ROOT / "scripts", product_root=co.paths.product_root,
+        rt = (PackageActionRuntime(manager, control_plane=staged_control_plane(), product_root=co.paths.product_root,
                                    state_root=tmp_path / "actions", owner_credential=None,
                                    spawner=launcher.LocalProcessSpawner(),
                                    python_executable=Path(sys.executable)) if enabled else None)

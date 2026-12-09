@@ -240,7 +240,7 @@ def test_service_control_uses_installed_owner_and_checked_lifecycle():
 
 def test_acceptance_reports_service_command_output(monkeypatch):
     import subprocess
-    acceptance = _load(REPO_ROOT / "scripts/macos-control-station-installer-acceptance.py",
+    acceptance = _load(REPO_ROOT / "tools/qualification/macos-control-station-installer-acceptance.py",
                        "macos_acceptance_diagnostics")
     def fail(*args, **kwargs):
         raise subprocess.CalledProcessError(5, args[0], output="launchctl diagnostic")
@@ -251,7 +251,7 @@ def test_acceptance_reports_service_command_output(monkeypatch):
 
 def test_upgrade_rejects_tampered_native_artifact(tmp_path):
     import hashlib
-    acceptance = _load(REPO_ROOT / "scripts/macos-control-station-installer-acceptance.py", "macos_upgrade_acceptance")
+    acceptance = _load(REPO_ROOT / "tools/qualification/macos-control-station-installer-acceptance.py", "macos_upgrade_acceptance")
     artifact = tmp_path / "candidate.pkg"
     artifact.write_bytes(b"installer fixture")
     sidecar = artifact.with_suffix(artifact.suffix + ".sha256")
@@ -264,7 +264,7 @@ def test_upgrade_rejects_tampered_native_artifact(tmp_path):
 
 
 def test_upgrade_requires_actual_durable_registry_and_config(tmp_path):
-    acceptance = _load(REPO_ROOT / "scripts/macos-control-station-installer-acceptance.py", "macos_upgrade_acceptance")
+    acceptance = _load(REPO_ROOT / "tools/qualification/macos-control-station-installer-acceptance.py", "macos_upgrade_acceptance")
     for relative in ("config/manager.yaml", "config/selected-ppu-alias"):
         path = tmp_path / relative
         path.parent.mkdir(parents=True, exist_ok=True)

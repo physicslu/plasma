@@ -30,7 +30,7 @@ For direct fault-lab debugging or one-shot acceptance:
 
 ```bash
 source software/python/.venv/bin/activate
-python scripts/static-ipv4-fault-injection-lab.py
+python tools/qualification/static-ipv4-fault-injection-lab.py
 ```
 
 Default outputs:
@@ -43,14 +43,14 @@ Default outputs:
 CI can reuse an already clean-extracted and validated packaged PPU runtime:
 
 ```bash
-python scripts/static-ipv4-fault-injection-lab.py \
+python tools/qualification/static-ipv4-fault-injection-lab.py \
   --runtime-dir /path/to/plasma-release/runtime
 ```
 
 The P0 CI gate is intentionally stricter than the one-shot runner:
 
 ```bash
-python scripts/static-ipv4-fault-injection-repeatability.py \
+python tools/qualification/static-ipv4-fault-injection-repeatability.py \
   --runtime-dir /path/to/plasma-release/runtime \
   --work-dir /same/work/directory \
   --report /path/to/repeatability.json
@@ -93,7 +93,7 @@ private PPU journal root:root 0600
 host uplink         never used as PPU mutation target
 ```
 
-The chaos helper is `scripts/static-ipv4-fault-helper.py`. It is a test-only process mounted into the helper sidecar. The Gateway still sees only the existing Unix-socket operations:
+The chaos helper is `tools/qualification/static-ipv4-fault-helper.py`. It is a test-only process mounted into the helper sidecar. The Gateway still sees only the existing Unix-socket operations:
 
 ```text
 snapshot
@@ -131,7 +131,7 @@ The host-side acceptance process is not allowed to make that file easier to read
 
 > A test harness MUST NOT relax a production security property in order to make acceptance evidence observable.
 
-`scripts/private-ppu-evidence-verifier.py` is therefore separate from the DUT, fault helper, and Manager crash injector. It must run as a non-root host user and fails unless the canonical journal is a regular non-symlink file with exactly `root:root 0600` ownership and mode.
+`tools/qualification/private-ppu-evidence-verifier.py` is therefore separate from the DUT, fault helper, and Manager crash injector. It must run as a non-root host user and fails unless the canonical journal is a regular non-symlink file with exactly `root:root 0600` ownership and mode.
 
 The verifier does not `chmod`, use `sudo`, search recursively, or import production Manager/Gateway code. SHA-256 is read through a disposable reader container with:
 
@@ -259,7 +259,7 @@ Required evidence:
 The first Manager process is started through:
 
 ```text
-scripts/manager-network-commissioning-crash-injector.py
+tools/qualification/manager-network-commissioning-crash-injector.py
 ```
 
 The launcher monkey-patches only its own test process. It calls the real `NetworkCommissioningStore.put()` first. Only after the real journal write has completed does it issue `SIGKILL` when the record reaches:

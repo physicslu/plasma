@@ -209,14 +209,16 @@ def test_integration_install_uses_operator_launcher_not_backend():
     assert 'PLASMACTL_DEPLOY_REEXEC=1 exec "$repo/scripts/plasmactl" deploy' in integration
 
 
-def test_hil_programming_execs_harness_next_to_launcher(tmp_path, monkeypatch):
-    (tmp_path / "plasma_engineering_hil.py").write_text("")
-    monkeypatch.setenv("PLASMACTL_WRAPPER", str(tmp_path / "plasmactl"))
+def test_hil_programming_execs_canonical_checkout_harness(tmp_path, monkeypatch):
+    harness = tmp_path / operations.HIL_HARNESS
+    harness.parent.mkdir(parents=True)
+    harness.write_text("")
+    monkeypatch.setenv("PLASMACTL_WRAPPER", str(tmp_path / "scripts" / "plasmactl"))
     monkeypatch.setenv("PLASMA_CLI_BACKEND_DIR", str(tmp_path / "backends"))
     seen = []
     monkeypatch.setattr(operations.os, "execvp", lambda *call: seen.append(call))
     main(["hil", "programming", "--profile", "bluepill-ab"])
-    assert seen == [("python3", ["python3", str(tmp_path / "plasma_engineering_hil.py"),
+    assert seen == [("python3", ["python3", str(harness),
                                  "--profile", "bluepill-ab"])]
 
 

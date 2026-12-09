@@ -36,6 +36,20 @@ from .microchip_saml1x_route_evidence import admitted_saml1x_official_programmin
 from .microchip_pic32mx_route_evidence import admitted_pic32mx_openocd_devid_routes
 from .nxp_mcxa_route_evidence import admitted_nxp_mcxa_official_programming_routes
 from .nxp_s12xe_route_evidence import admitted_nxp_s12xe_programming_routes
+from .nxp_s12g_route_evidence import admitted_nxp_s12g_programming_routes
+from .nxp_mpc5604b_route_evidence import admitted_nxp_mpc5604b_programming_routes
+from .nxp_s12p_route_evidence import admitted_nxp_s12p_programming_routes
+from .nxp_s12xs_route_evidence import admitted_nxp_s12xs_programming_routes
+from .nxp_k10_route_evidence import admitted_nxp_k10_programming_routes
+from .nxp_mpc5602b_route_evidence import admitted_nxp_mpc5602b_programming_routes
+from .nxp_mpc5603b_route_evidence import admitted_nxp_mpc5603b_programming_routes
+from .nxp_mpc5746c_route_evidence import admitted_nxp_mpc5746c_programming_routes
+from .nxp_mpc5748g_route_evidence import admitted_nxp_mpc5748g_programming_routes
+from .nxp_mpc5607b_route_evidence import admitted_nxp_mpc5607b_programming_routes
+from .nxp_mpc5605bk_route_evidence import admitted_nxp_mpc5605bk_programming_routes
+from .nxp_mpc5606bk_route_evidence import admitted_nxp_mpc5606bk_programming_routes
+from .nxp_mpc5602d_route_evidence import admitted_nxp_mpc5602d_programming_routes
+from .nxp_mpc5604c_route_evidence import admitted_nxp_mpc5604c_programming_routes
 from .physical_compatibility import (
     PhysicalCompatibilityRegistry,
     get_default_physical_compatibility_registry,
@@ -559,6 +573,20 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
             admitted_pic32mx_openocd_devid_routes(catalog),
             admitted_nxp_mcxa_official_programming_routes(catalog),
             admitted_nxp_s12xe_programming_routes(catalog),
+            admitted_nxp_s12g_programming_routes(catalog),
+            admitted_nxp_mpc5604b_programming_routes(catalog),
+            admitted_nxp_s12p_programming_routes(catalog),
+            admitted_nxp_s12xs_programming_routes(catalog),
+            admitted_nxp_k10_programming_routes(catalog),
+            admitted_nxp_mpc5602b_programming_routes(catalog),
+            admitted_nxp_mpc5603b_programming_routes(catalog),
+            admitted_nxp_mpc5746c_programming_routes(catalog),
+            admitted_nxp_mpc5748g_programming_routes(catalog),
+            admitted_nxp_mpc5607b_programming_routes(catalog),
+            admitted_nxp_mpc5605bk_programming_routes(catalog),
+            admitted_nxp_mpc5606bk_programming_routes(catalog),
+            admitted_nxp_mpc5602d_programming_routes(catalog),
+            admitted_nxp_mpc5604c_programming_routes(catalog),
         ),
         physical_compatibility=get_default_physical_compatibility_registry(),
         family_ready=get_default_family_ready_registry(),

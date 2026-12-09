@@ -13,7 +13,7 @@ No additional HIL Gateway, Controller, device driver or REST API.
 
 ## Exact scope of root-only host installer
 
-`scripts/plasma-codex-hardware-parity.py` provides `--audit`, `--self-test` and opt-in root-only `--apply`. GitHub Actions cannot apply it; PR CI runs only offline synthetic tests.
+`tools/engineering/provisioning/plasma-codex-hardware-parity.py` provides `--audit`, `--self-test` and opt-in root-only `--apply`. GitHub Actions cannot apply it; PR CI runs only offline synthetic tests.
 
 With `--apply` on trusted **SWPC**:
 - Creates dedicated group `plasma-codex-io`, adds both existing operator `<trusted-operator>` and `plasma-codex`, preserving original operator usability.
@@ -31,8 +31,8 @@ The owner may validate and activate this **existing** generic SWPC hardware-pari
 cd "${PLASMA_CANDIDATE_WORKTREE:?set the separately reviewed PR worktree}"
 test -z "$(git status --porcelain --untracked-files=all)"
 test "$(git rev-parse HEAD)" = "${REVIEWED_PR_HEAD_SHA:?pin the reviewed 40-hex SHA}"
-python3 -B scripts/plasma-codex-hardware-parity.py --self-test
-python3 -B scripts/plasma-codex-hardware-parity.py --audit
+python3 -B tools/engineering/provisioning/plasma-codex-hardware-parity.py --self-test
+python3 -B tools/engineering/provisioning/plasma-codex-hardware-parity.py --audit
 ```
 
 The `--audit` receipt now includes `managed_usb_rules_state`: `MISSING`, `CURRENT` or `EXACT_LEGACY` is eligible for managed activation. `OWNER_OR_MODE_DENIED` and `CONFLICT_REFUSED` must stop all changes. Do not overwrite other udev files, change unrelated modes, or apply a per-VID/PID exception.
@@ -40,8 +40,8 @@ The `--audit` receipt now includes `managed_usb_rules_state`: `MISSING`, `CURREN
 Only after source identity and preflight checks pass, the owner may run this **root-only** administrative operation from the trusted local operator terminal (not Codex, not any CI job). The exact candidate source must be treated as privileged code and reviewed accordingly:
 
 ```sh
-sudo -H python3 -B scripts/plasma-codex-hardware-parity.py --apply
-sudo -H python3 -B scripts/plasma-codex-hardware-parity.py --audit
+sudo -H python3 -B tools/engineering/provisioning/plasma-codex-hardware-parity.py --apply
+sudo -H python3 -B tools/engineering/provisioning/plasma-codex-hardware-parity.py --audit
 ```
 
 This applies the generic `GROUP=plasma-codex-io`, `MODE=0660` rule to **all USB device nodes** and `ttyACM*`/`ttyUSB*`, with **no VID/PID allowlist**. It stages rules and current group membership only; it does **not** re-enumerate devices, update existing device-node metadata, reboot, reset the board, disconnect USB, toggle Hub power, or restart a Runner. Device access is not PASS until the actual dedicated worker process confirms it. Do not interpret `udevadm control --reload` as a retroactive update of nodes that already exist. Future controlled device re-enumeration/trigger or an independently reviewed generic current-node mode update may be needed; do not perform one merely to force this test to PASS.

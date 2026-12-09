@@ -145,12 +145,12 @@ def test_root_guard_rejects_non_root_before_device_access(monkeypatch: pytest.Mo
 def test_existing_root_entry_remains_narrow_privileged_source_verified() -> None:
     # Static regression on the one fixed Root action entry; NO physical invocation.
     repo_root = Path(__file__).resolve().parents[3]
-    root_entry = (repo_root / "scripts/z2/plasma-path2-root-entry").read_text()
+    root_entry = (repo_root / "ps/root/z2/plasma-path2-root-entry").read_text()
     assert 'download|test|restore' in root_entry
     assert "PPU_FPGA_ROOT_REQUIRED" in root_entry
     assert "PPU_FPGA_TRUSTED_EXECUTOR_NOT_INSTALLED" in root_entry
     assert "ppu_privileged_source.py" not in root_entry
-    installer = (repo_root / "scripts/ppu-privileged-source-install.py").read_text()
+    installer = (repo_root / "ps/root/ppu-privileged-source-install.py").read_text()
     assert "verify_source(stage, expected_uid=uid)" in installer
     assert ".plasma-path2-source-commit" not in root_entry
 

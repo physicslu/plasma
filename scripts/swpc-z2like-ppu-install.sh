@@ -249,7 +249,7 @@ repo_root = Path(sys.argv[1])
 python_path = Path(sys.argv[2])
 python_version = sys.argv[3]
 architecture = sys.argv[4]
-installer_path = repo_root / "scripts" / "ppu-z2-installer.py"
+installer_path = repo_root / "ps/utilities/install/ppu-z2-installer.py"
 spec = importlib.util.spec_from_file_location("plasma_swpc_p3_units", installer_path)
 if spec is None or spec.loader is None:
     raise SystemExit(f"cannot load P3 unit renderer: {installer_path}")

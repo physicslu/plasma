@@ -195,9 +195,14 @@ if [[ "${engineering_enabled}" == "1" ]]; then
               --gateway-arg=--engineering-mock-flash-size
               "--gateway-arg=${flash_bytes}")
 fi
+# RAO M2-01: the control plane is sourced from ps/; stage its flat installed layout.
+control_plane="${run_root}/ppu-control-plane"
+rm -rf "${control_plane}"
+python "${repo_root}/scripts/ppu-runtime.py" control-plane \
+  --repo-root "${repo_root}" --output-dir "${control_plane}" >/dev/null
 python -m plasma_server.mock_ppu serve \
   --root "${run_root}/mock-ppu" \
-  --control-plane "${repo_root}/scripts" \
+  --control-plane "${control_plane}" \
   --alias "${ppu_alias}" --ppu-id "${ppu_alias}" --sites 8 --fleet-size 8 \
   --host "${mock_host}" --gateway-port "${gateway_port}" --server-port "${server_port}" \
   --manager-url "http://127.0.0.1:${manager_port}" \

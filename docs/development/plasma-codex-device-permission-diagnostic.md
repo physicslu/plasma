@@ -22,7 +22,7 @@ claim the specific device or its permissions have been observed.
 ## Proposed exact, non-invasive observation
 
 - Diagnostic code:
-  `scripts/plasma_codex_device_permission_diagnostic.py`
+  `tools/engineering/diagnostics/plasma_codex_device_permission_diagnostic.py`
 - Workflow:
   `.github/workflows/plasma-codex-device-permission-diagnostic.yml`
 - Offline tests:

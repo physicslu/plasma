@@ -203,6 +203,6 @@ def test_helper_unit_static_contract():
                       "NoNewPrivileges": "yes", "RuntimeDirectoryMode": "0750"}.items():
         assert d[key] == [want], key
     assert "ListenStream" not in text and "ReadWritePaths" not in text
-    source = (ROOT / "scripts/ppu_package_unit_helper.py").read_text()
+    source = (ROOT / "ps/runtime/ppu_package_unit_helper.py").read_text()
     for banned in ("shell=True", "os.system", "sudo", "pkexec", "eval(", "exec("):
         assert banned not in source

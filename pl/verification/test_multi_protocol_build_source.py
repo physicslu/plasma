@@ -14,7 +14,7 @@ v=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(v)
 
 def test_board_profiles(tmp_path):
-    master=(PL/"constraints/pynq-z2/pynq-z2-base.xdc").read_text()
+    master=(PL/"7020/constraints/pynq-z2-base.xdc").read_text()
     allowed=set(re.findall(r"PACKAGE_PIN\s+([A-Z]+\d+)\s+IOSTANDARD LVCMOS33",master))
     for target in v.PARTS:
         xdc=tmp_path/f"{target}.xdc"
@@ -144,7 +144,7 @@ def test_spi_clock_divider_candidate(tmp_path):
 def test_programmable_pynq_host_build_exercises_root_bundle():
     # The wrapper must use the existing paired BIT/BIN/HWH/Root verifier
     # on real output, not merely emit the engineering manifest.
-    wrapper=(PL.parent/"scripts/plasma_multi_protocol_host_build.py").read_text()
+    wrapper=(PL.parent/"tools/build/pl/plasma_multi_protocol_host_build.py").read_text()
     assert 'if programmable_spi and a.target == "pynq-z2":' in wrapper
     assert 'v.fpga_bundle(out, a.source_sha, a.sites, a.mask,' in wrapper
     assert 'root_bundle_validation.rpt' in wrapper

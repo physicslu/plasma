@@ -182,7 +182,7 @@ PPU and Z2 gates own risks such as:
 - PPU networking acceptance;
 - release artifact integrity.
 
-Within the PPU release gate, **packaging/runtime qualification and heavy network qualification are separate risk surfaces**. A change can legitimately alter the packaged PPU payload without changing network commissioning semantics. The PPU release workflow therefore keeps package construction and ARMv7 runtime acceptance active for real packaged-runtime changes, while Network Phase 1/2, Virtual PPU Network Lab and Static IPv4 fault/repeatability gates are additionally routed by `scripts/ci/ppu-network-trigger.py`.
+Within the PPU release gate, **packaging/runtime qualification and heavy network qualification are separate risk surfaces**. A change can legitimately alter the packaged PPU payload without changing network commissioning semantics. The PPU release workflow therefore keeps package construction and ARMv7 runtime acceptance active for real packaged-runtime changes, while Network Phase 1/2, Virtual PPU Network Lab and Static IPv4 fault/repeatability gates are additionally routed by `tools/ci/ppu-network-trigger.py`.
 
 The routing contract is deliberately fail-closed for foundational PPU/network code and fail-open only for reviewed non-network surfaces. For example, `software/python/plasma_web/openocd_software_qualification.py` and `release/openocd-qualification/**` can change the packaged OpenOCD qualification projection and therefore still require the normal PPU package/runtime gate, but they do **not** by themselves justify Static IPv4 or privilege-parity acceptance.
 
@@ -527,7 +527,7 @@ implementations are physically relocated; actual acceptance remains required.
 
 ### RAO-5A — Controller LOC measurement across source moves
 
-The existing `scripts/controller-source-loc.py` inventory now reports method
+The existing `tools/diagnostics/controller-source-loc.py` inventory now reports method
 version 2: classify historical `software/web` and current `controller/web`
 paths equivalently, count relocated BFF, integration and Demo deployment tests,
 and recognize old/new packaging and installer roots. Read each original Git
@@ -786,3 +786,16 @@ assembler. Only the designated component producers may publish trusted
 cache artifacts; the secondary packaging consumer and PR cannot do so.
 Manual macOS/Windows acceptance, Render/SWPC live deployment, actual
 trusted-main HIT and future CBO-1D publication promotion remain separate.
+
+### RAO M2 — PS source roots, relocated tools and D01–D12 shadow projection
+
+M2-01 (#1699) moves PS-only control-plane sources to `ps/{bootstrap,runtime,root,providers,utilities/install}`. The installed layout, the Z2 PS kit and the factory bundle keep their flat `$root/scripts/<name>` destinations. Every source consumer (packager, PPU component cache, ownership validator, CI domain contract) resolves an installed name through the one resolver, `ps/bootstrap/ppu-bootstrap-installer.py::control_plane_source()`. Because the component cache keys on committed paths, the first run after merge is a one-time MISS (correct invalidation). Workflows trigger on `ps/**`. Identity-bound and Host-shared sources stay in `scripts/` by Decision Register entries M2-DR-04 and M2-DR-05.
+
+M2-04/05/06 (#1697) move build, CI, Catalog, qualification and diagnostic tools to `tools/` and `catalog/tools/`. Workflow triggers and route regexes follow them. Path-triggered host-only jobs that only set `PYTHONPATH=software/python` also need `software/mock/src` after the M1 Mock move; without it they fail on `main` 0b1101fd2 once triggered.
+
+M2-02 (#1701, M2-DR-01) moves PL platform configuration to `pl/7010/constraints/` and `pl/7020/constraints/`. `pl-site-pin-mux` triggers on both platform directories. `pl-swd-independent-v5` and `opp-common-host-only` trigger on `pl/7020/constraints/z2-swd-independent.xdc`. `pl-z2-swd-gpio` already covers `pl/**`. The `repository-contracts` component-ownership job also runs on platform changes and rejects the retired `pl/constraints/` root. All PL platform paths project to D09.
+
+M2-07 updates the CBO-1E shadow classifier to the M1+M2 layout and adds a per-path D01–D12 projection ([CBO-1E change ownership](../development/cbo-1e-e02-change-ownership.md#rao-m2-07-layout-update-and-d01d12-projection)). It remains Shadow Mode: no job is selected, skipped or suppressed by the projection, and savings remain NOT_VERIFIED.
+
+RAO/CBO closed on 2026-12-09: #1653, #1697, #1699, #1701 and #1700 are merged. CBO-1E stays in Shadow Mode: there is no active CI suppression, and actual savings are NOT_VERIFIED (Owner accepted). The full-validation fallback and the workflow archive audit remain the routing baseline for routine maintenance.
+

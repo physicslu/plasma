@@ -7,10 +7,11 @@ import types
 from pathlib import Path
 
 import pytest
+from .ppu_control_plane_fixture import staged_control_plane
 
 
 ROOT = Path(__file__).resolve().parents[3]
-Z2_INSTALLER = ROOT / "scripts" / "ppu-z2-installer.py"
+Z2_INSTALLER = staged_control_plane() / "ppu-z2-installer.py"
 Z2_CONTROL = ROOT / "utilities" / "plasmactl" / "backends" / "plasmactl-z2-ps"
 PPU_RUNTIME = ROOT / "scripts" / "ppu-runtime.py"
 SWPC_INSTALLER = ROOT / "scripts" / "swpc-z2like-ppu-install.sh"

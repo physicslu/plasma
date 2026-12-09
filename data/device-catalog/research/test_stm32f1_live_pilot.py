@@ -150,8 +150,12 @@ class LivePilotTests(unittest.TestCase):
             RateLimitedFetcher(delay_seconds=0.5)
 
     def test_manual_workflow_has_no_push_or_pull_request_trigger(self) -> None:
+        root = HERE.parents[2]
+        # The completed manual acquisition pilot was explicitly retired in
+        # CBO-1E. Keep validating its original recipe and verify inactivity.
+        self.assertFalse((root / ".github/workflows/stm32f1-live-acquisition-pilot.yml").exists())
         workflow = (
-            HERE.parents[2] / ".github" / "workflows" / "stm32f1-live-acquisition-pilot.yml"
+            root / "docs/archive/ci-workflows/cbo-1e-2026-12-04/stm32f1-live-acquisition-pilot.yml"
         ).read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", workflow)
         self.assertNotIn("pull_request:", workflow)

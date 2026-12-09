@@ -6,12 +6,12 @@ on:
       - main
     paths:
       - "data/ic-support/benchmarks/nxp-kl25/**"
-      - "scripts/ic-support-kl25-live.sh"
+      - "catalog/tools/ic-support-kl25-live.sh"
       - ".github/workflows/nxp-kl25-semantic-runner-ci.yml"
   pull_request:
     paths:
       - "data/ic-support/benchmarks/nxp-kl25/**"
-      - "scripts/ic-support-kl25-live.sh"
+      - "catalog/tools/ic-support-kl25-live.sh"
       - ".github/workflows/nxp-kl25-semantic-runner-ci.yml"
   workflow_dispatch:
 
@@ -65,8 +65,8 @@ jobs:
             data/ic-support/benchmarks/nxp-kl25/test_vendor_neutral_admission_adapter.py
       - name: Validate KL25 operator helper syntax
         run: |
-          bash -n scripts/ic-support-kl25-live.sh
-          bash scripts/ic-support-kl25-live.sh help >/dev/null
+          bash -n catalog/tools/ic-support-kl25-live.sh
+          bash catalog/tools/ic-support-kl25-live.sh help >/dev/null
       - name: Revalidate pre-AI boundary
         run: python data/ic-support/benchmarks/nxp-kl25/test_pre_ai_ci.py
       - name: Validate semantic runner failure matrix

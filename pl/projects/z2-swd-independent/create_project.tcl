@@ -31,7 +31,7 @@ foreach p $sources {
 }
 add_files -norecurse $sources
 set_property file_type SystemVerilog [get_files -of_objects [get_filesets sources_1] *.sv]
-set xdc [file join $pl_dir constraints pynq-z2 z2-swd-independent.xdc]
+set xdc [file join $pl_dir 7020 constraints z2-swd-independent.xdc]
 if {![file isfile $xdc]} {error "SWD_PROJECT_XDC_MISSING"}
 add_files -fileset constrs_1 -norecurse $xdc
 source [file join $script_dir create_block_design.tcl]

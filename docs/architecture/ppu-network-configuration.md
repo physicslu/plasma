@@ -449,7 +449,7 @@ The Phase 1 regression runner remains:
 
 ```bash
 source software/python/.venv/bin/activate
-python scripts/ppu-network-phase1-acceptance.py
+python tools/qualification/ppu-network-phase1-acceptance.py
 ```
 
 It builds the canonical `linux-armv7l` release, clean-extracts it, runs the packaged PPU under QEMU ARMv7, exercises desired-state validation/persistence, and proves that actual `eth0` does not change when no activation helper is configured.
@@ -468,7 +468,7 @@ The canonical Phase 2 one-command acceptance runner is:
 
 ```bash
 source software/python/.venv/bin/activate
-python scripts/ppu-network-phase2-acceptance.py
+python tools/qualification/ppu-network-phase2-acceptance.py
 ```
 
 It performs:

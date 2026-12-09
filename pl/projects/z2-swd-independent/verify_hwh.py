@@ -440,7 +440,7 @@ def verify_artifacts(*, hwh: Path, bit: Path, reports: Path,
                 build.is_dir() and not build.is_symlink(),
                 "SWD_GENERIC_BUILD_INPUT_INVALID")
         xdc = Path(__file__).resolve().parents[2] / (
-            "constraints/pynq-z2/z2-swd-independent.xdc")
+            "7020/constraints/z2-swd-independent.xdc")
         log = build / "vivado-stdout.log"
         require(log.is_file() and not log.is_symlink() and
                 0 < log.stat().st_size <= 2_000_000,

@@ -56,7 +56,7 @@ The one-command acceptance is:
 
 ```bash
 source software/python/.venv/bin/activate
-python scripts/virtual-ppu-network-lab.py
+python tools/qualification/virtual-ppu-network-lab.py
 ```
 
 Default outputs are:
@@ -69,7 +69,7 @@ Default outputs are:
 The runner can reuse an already validated PPU runtime:
 
 ```bash
-python scripts/virtual-ppu-network-lab.py \
+python tools/qualification/virtual-ppu-network-lab.py \
   --runtime-dir /path/to/plasma-release/runtime
 ```
 

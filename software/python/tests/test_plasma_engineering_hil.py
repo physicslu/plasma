@@ -9,7 +9,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = ROOT / "scripts/plasma_engineering_hil.py"
+SCRIPT = ROOT / "tools/engineering/diagnostics/plasma_engineering_hil.py"
 spec = importlib.util.spec_from_file_location("plasma_engineering_hil", SCRIPT)
 assert spec is not None and spec.loader is not None
 hil = importlib.util.module_from_spec(spec)

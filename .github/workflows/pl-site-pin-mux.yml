@@ -7,7 +7,7 @@ on:
       - 'pl/rtl/site/site_pad_guard.sv'
       - 'pl/verification/test_multi_protocol_build_source.py'
       - 'pl/verification/cocotb/test_site_pad_guard.py'
-      - 'scripts/plasma_multi_protocol_host_build.py'
+      - 'tools/build/pl/plasma_multi_protocol_host_build.py'
       - 'pl/verification/test_site_compile_config_rtl.py'
       - 'pl/verification/test_compile_config.tcl'
       - 'pl/verification/cocotb/test_site_pin_config.py'
@@ -19,6 +19,8 @@ on:
       - 'pl/verification/cocotb/test_swd_independent_axi.py'
       - 'pl/rtl/site/site_native_signals.sv'
       - 'pl/projects/multi-protocol-native/**'
+      - 'pl/7010/constraints/**'
+      - 'pl/7020/constraints/**'
       - 'pl/verification/test_site_native_signals_rtl.py'
       - 'pl/verification/cocotb/test_site_native_signals.py'
       - 'pl/rtl/site/site_pin_axi.sv'
@@ -47,7 +49,7 @@ on:
       - 'pl/rtl/site/site_pad_guard.sv'
       - 'pl/verification/test_multi_protocol_build_source.py'
       - 'pl/verification/cocotb/test_site_pad_guard.py'
-      - 'scripts/plasma_multi_protocol_host_build.py'
+      - 'tools/build/pl/plasma_multi_protocol_host_build.py'
       - 'pl/verification/test_site_compile_config_rtl.py'
       - 'pl/verification/test_compile_config.tcl'
       - 'pl/verification/cocotb/test_site_pin_config.py'
@@ -59,6 +61,8 @@ on:
       - 'pl/verification/cocotb/test_swd_independent_axi.py'
       - 'pl/rtl/site/site_native_signals.sv'
       - 'pl/projects/multi-protocol-native/**'
+      - 'pl/7010/constraints/**'
+      - 'pl/7020/constraints/**'
       - 'pl/verification/test_site_native_signals_rtl.py'
       - 'pl/verification/cocotb/test_site_native_signals.py'
       - 'pl/rtl/site/site_pin_axi.sv'
@@ -101,5 +105,5 @@ jobs:
           verilator --lint-only -Wall --top-module site_pin_axi pl/rtl/site/site_pin_mux.sv pl/rtl/site/site_pin_axi.sv
           verilator --lint-only -Wall pl/rtl/site/site_native_signals.sv
           verilator --lint-only -Wall --top-module site_pin_axi_bd pl/rtl/site/site_pin_mux.sv pl/rtl/site/site_pin_axi.sv pl/rtl/site/site_pin_axi_bd.sv
-          python -m py_compile scripts/plasma_multi_protocol_host_build.py pl/projects/multi-protocol-native/verify_hwh.py
+          python -m py_compile tools/build/pl/plasma_multi_protocol_host_build.py pl/projects/multi-protocol-native/verify_hwh.py
           python -m pytest -vv -s pl/verification/test_site_pin_mux_rtl.py pl/verification/test_site_pin_axi_rtl.py pl/verification/test_site_pin_router_c_rtl.py pl/verification/test_swd_pin_router_c_rtl.py pl/verification/test_site_native_signals_rtl.py pl/verification/test_swd_four_site_mux_rtl.py pl/verification/test_site_compile_config_rtl.py pl/verification/test_multi_protocol_build_source.py

@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -43,13 +45,15 @@ jobs:
           from plasma_web.nxp_manufacturer_device_evidence import (
               get_default_nxp_manufacturer_device_evidence as evidence,
           )
-          from plasma_web.device_catalog import get_default_device_catalog
+          import json
+          from plasma_web.device_catalog import default_catalog_manifest_path, get_default_device_catalog
           catalog=get_default_device_catalog()
-          assert catalog.size == 6171
+          sources=json.loads(default_catalog_manifest_path().read_text())['sources']
+          assert catalog.size == sum(s['row_count'] for s in sources)
           assert sum(r.vendor=="Microchip" for r in catalog.records)==1015
           assert all(r.mapping_status == "no_mapping" and not r.target_config for r in catalog.records if r.vendor=="Microchip")
           assert evidence().size == 212
-          assert sum(r.vendor=="NXP" for r in catalog.records)==527
+          assert sum(r.vendor=="NXP" for r in catalog.records)==sum(s["row_count"] for s in sources if s["manufacturer"]=="NXP")
           assert sum(r.vendor=="STMicroelectronics" for r in catalog.records)==4629
           assert all(r.mapping_status == "no_mapping" and not r.target_config for
                      r in catalog.records if r.vendor=="NXP" and r.family in {"MCX","K32L2"})

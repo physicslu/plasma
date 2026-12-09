@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).resolve().parents[3] / "scripts/ppu-network-phase2-acceptance.py"
+SCRIPT = Path(__file__).resolve().parents[3] / "tools/qualification/ppu-network-phase2-acceptance.py"
 SPEC = importlib.util.spec_from_file_location("ppu_phase2_bootstrap", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 phase2 = importlib.util.module_from_spec(SPEC)

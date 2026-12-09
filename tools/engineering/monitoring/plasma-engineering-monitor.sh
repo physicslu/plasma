@@ -11,7 +11,7 @@ command -v python3 >/dev/null
 command -v sg >/dev/null
 test -f "$viewer"
 if [[ ${1:-} != "" && ${1:-} != "--reload" ]] || [[ $# -gt 1 ]]; then
-  echo "Usage: bash scripts/plasma-engineering-monitor.sh [--reload]" >&2
+  echo "Usage: bash tools/engineering/monitoring/plasma-engineering-monitor.sh [--reload]" >&2
   exit 2
 fi
 
