@@ -375,6 +375,107 @@ class _NxpLpc111xQualificationProvider:
                 "physical_programming_qualified": False}
 
 
+_S32K144_PACKET = "data/device-catalog/research/nxp-s32k144-26-l2-source-only-v1.json"
+_S32K144_PRIOR = "data/device-catalog/research/nxp-s32k144-26-l1-source-review-v1.json"
+_S32K144_BLOB = "eacb6355032fe974900bb5cc5cb67f524095efbc"
+_S32K144_LOCK = "plasma-openocd-nxp-s32k144-5088-v1"
+_S32K144_CFG = "tcl/target/s32k.cfg"
+
+
+class _NxpS32k144SourceOnlyProvider:
+    """Exact 0N57U P-Flash applicability; never an executable backend."""
+
+    def __init__(self, catalog: DeviceCatalog, root: Path):
+        def load(path, blob):
+            raw = (root / path).read_bytes()
+            _require(hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest() == blob,
+                     "S32K144 source lock drift: " + path)
+            return json.loads(raw)
+
+        q = load(_S32K144_PACKET, _S32K144_BLOB)
+        prior, engine, artifact = (load(p, q["repo_locks"][p]) for p in (_S32K144_PRIOR, _L4_ENGINE, _L4_ARTIFACTS))
+        self._entries = {}
+        self._packet = q
+        route, flash, electrical = (q[k] for k in ("route", "flash", "electrical"))
+        _require(q["status"] == "REVIEWED_SOURCE_ONLY" and q["registry_id"] == _S32K144_LOCK
+                 and q["source_commit"] == prior["source_commit"] == engine["upstream"]["commit"] == _LPC_SOURCE
+                 and route["target_config"] == prior["target_cfg"] == _S32K144_CFG
+                 and route["helper"] == prior["helper"] and route["driver"] == prior["driver"]
+                 and route["transport"] == "SWD" and route["adapter_khz"] == 1000
+                 and q["execution_authorized"] is q["physical_programming_qualified"]
+                    is q["installed_runtime_attested"] is False
+                 and tuple(q["ops"]) == ("probe", "erase", "program", "read", "verify") and all(q["ops"].values())
+                 and (flash["qualified_start"], flash["qualified_end_exclusive"], flash["sector_bytes"],
+                      flash["program_unit_bytes"], flash["staging_max_bytes"], flash["banks"])
+                    == (4096, 524288, 4096, 16, 512, 1)
+                 and electrical["requires_documented_normal_run_clock"] is True
+                 and (electrical["flash_clock_min_mhz"], electrical["flash_clock_max_mhz"]) == (25, 26.67)
+                 and q["silicon"] == {"sdid_match": "0x14400000", "sdid_mask": "0xFFF00000",
+                                      "revid": 1, "mask_marking": "0N57U"}
+                 and all(q["pinned_sources"][path]["sha256"] == prior["archive_sha256"][path]
+                         for path in (_S32K144_CFG, route["helper"], route["driver"])),
+                 "S32K144 common bounded normal scope")
+        parents = {p["icpn"]: p for p in prior["rows"]}
+        _require(len(parents) == len(q["rows"]) == len({p["icpn"] for p in q["rows"]}) == 26
+                 and len({p["nxp_12nc"] for p in q["rows"]}) == 26, "S32K144 exact cohort size")
+        package_ids = {"LQFP48": 2, "LQFP64": 3, "LQFP100": 4, "LBGA100": 8}
+        for p in q["rows"]:
+            key = p["icpn"]
+            b = parents[key]
+            r = catalog.resolve("NXP", key)
+            _require(r is not None and r.production_admitted and r.identity_state == "IDENTIFIED"
+                     and r.family == r.base_device == b["base_device"] == p["base_device"] == "S32K144"
+                     and r.target_config == _S32K144_CFG and r.mapping_status == "mapped"
+                     and r.package == p["package"] == b["package"]
+                     and int(r.pin_count or 0) == p["pin_count"] == b["pin_count"]
+                     and r.flash_size == f'{b["flash_kib"]} KiB' == "512 KiB"
+                     and p["nxp_12nc"] == b["nxp_12nc"] and p["nxp_12nc"] in r.source_reference
+                     and p["exact_material_url"] == b["exact_material_url"]
+                     and p["exact_material_url"] in r.source_reference
+                     and p["revision"] == {"revid_expected": 1, "mask_marking": "0N57U",
+                                           "package_field": package_ids[p["package"]]}
+                     and p["lifecycle"] == b["lifecycle"] == "Active" and p["pcn_0n57u_row"] > 0
+                     and p["source_only"] is True and bool(p["exact_pin_map"]),
+                     "S32K144 exact applicability: " + key)
+            self._entries[("NXP", key)] = p
+        self._provider = {"provider_id": "plasma-openocd", "version": engine["upstream"]["version"],
+                          "source_commit": _LPC_SOURCE, "runtime_id": artifact["artifacts"]["x86_64"]["engine_id"],
+                          "target_config": _S32K144_CFG, "flash_driver": "kinetis"}
+
+    @property
+    def reviewed_exact_keys(self):
+        return tuple(self._entries)
+
+    def lookup(self, manufacturer, exact_icpn):
+        return self.describe(manufacturer, exact_icpn) if (manufacturer, exact_icpn) in self._entries else None
+
+    def describe(self, manufacturer, exact_icpn):
+        row = self._entries.get((manufacturer, exact_icpn))
+        if row is None:
+            return {"software_state": "UNKNOWN", "reviewed": False}
+        p = self._packet
+        start, end = p["flash"]["qualified_start"], p["flash"]["qualified_end_exclusive"]
+        return {"schema_version": "1.0.0", "registry_id": _S32K144_LOCK,
+                "software_state": "SUPPORTED", "reviewed": True, "provider": dict(self._provider),
+                "operations": {op: {"state": "SUPPORTED", "scope": "host_only_source_review"} for op in p["ops"]},
+                "programming": {"programming_profile_id": "nxp-s32k144-ftfc-source-v1",
+                    "memory_geometry_profile_id": "nxp-s32k144-512kib-above-fcf-v1",
+                    "debug_transport": ["SWD"],
+                    "electrical": {"vdd_programming_v": {"min": 3.0, "max": 3.6},
+                                   "external_vpp_required": False, "swd_io_supply": "VDD",
+                                   "swd_probe_level_must_match_supply": True},
+                    "flash_geometry": {"main_flash_start": f"0x{start:08X}", "main_flash_size_bytes": end - start,
+                        "erase_unit": "sector", "erase_unit_bytes": 4096, "program_unit": "section_phrase_pair",
+                        "program_unit_bytes": 16, "variants": [{"bank_mode": "single", "sectors": [
+                            {"address": f"0x{offset:08X}", "size_bytes": 4096, "bank": 1,
+                             "logical_index": offset // 4096} for offset in range(start, end, 4096)]}]},
+                    "blocked_operations": list(p["excluded"]),
+                    "backend_constraints": [*p["constraints"],
+                        f"Exact material {row['nxp_12nc']}; SIM_SDID package field {row['revision']['package_field']}."]},
+                "installed_runtime_attested": False, "hardware_runtime_ready": False,
+                "physical_programming_qualified": False}
+
+
 class ProgrammingQualificationRegistry:
     """Canonical Programming Qualification projection over evidence providers."""
 
@@ -696,6 +797,9 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
     if source_files_available(root, (_LPC_PACKET, _LPC_L1, _LPC_RECEIPT, _L4_ENGINE, _L4_ARTIFACTS)):
         assert root is not None
         providers.append(_NxpLpc111xQualificationProvider(catalog, root))
+    if source_files_available(root, (_S32K144_PACKET, _S32K144_PRIOR, _L4_ENGINE, _L4_ARTIFACTS)):
+        assert root is not None
+        providers.append(_NxpS32k144SourceOnlyProvider(catalog, root))
     return ProgrammingQualificationRegistry(
         catalog,
         tuple(providers),
