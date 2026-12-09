@@ -28,7 +28,7 @@
 1. **開始錄波**（SWPC，送出 Batch 前；長度涵蓋 idle baseline、Batch 與 recovery）：
 
    ```bash
-   python3 scripts/plasma_hil_timing.py la-capture --output la.sr --seconds 190 \
+   python3 tools/diagnostics/plasma_hil_timing.py la-capture --output la.sr --seconds 190 \
      --conn "$LA_CONN"          # 依 LA2016 手冊動態取得；--sigrok 可指定 sigrok-cli
    ```
 
@@ -48,8 +48,8 @@
 4. **分析與彙整**：
 
    ```bash
-   python3 scripts/plasma_hil_timing.py la-analyze la.sr --output la-analysis.json
-   python3 scripts/plasma_hil_timing.py summarize --report report.json \
+   python3 tools/diagnostics/plasma_hil_timing.py la-analyze la.sr --output la-analysis.json
+   python3 tools/diagnostics/plasma_hil_timing.py summarize --report report.json \
      --job-log site1.jsonl --job-log site2.jsonl --la la-analysis.json --output SUMMARY.txt
    ```
 
@@ -59,7 +59,7 @@
 
    ```bash
    python3 plasma_hil_timing.py proc-trace --seconds 200 --interval 0.02 --output run.jsonl.gz
-   python3 scripts/plasma_hil_timing.py proc-analyze run.jsonl.gz --output proc-analysis.json
+   python3 tools/diagnostics/plasma_hil_timing.py proc-analyze run.jsonl.gz --output proc-analysis.json
    ```
 
    取樣本身會占用 CPU（2026-11-18 量到閒置 CPU 由約 51% 升到 93%），只用來判斷先後順序與是否有 lock 等待，不要拿它的絕對時間比較效能。

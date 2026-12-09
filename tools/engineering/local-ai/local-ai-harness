@@ -19,7 +19,7 @@ harness_pid_file="$state_dir/harness.pid"
 
 usage() {
   cat <<'EOF'
-Usage: scripts/local-ai-harness <command>
+Usage: tools/engineering/local-ai/local-ai-harness <command>
 
 Commands:
   ollama   Run Ollama in the foreground with Plasma's local-AI policy
@@ -107,7 +107,7 @@ run_ollama() {
 run_warmup() {
   require_command curl
   require_command python3
-  ollama_reachable || fail "Ollama is unavailable at $ollama_url. Start it with: scripts/local-ai-harness ollama"
+  ollama_reachable || fail "Ollama is unavailable at $ollama_url. Start it with: tools/engineering/local-ai/local-ai-harness ollama"
   model_installed || fail "Model $model is not installed. This helper will not pull it automatically; install it explicitly with: ollama pull $model"
 
   local response payload

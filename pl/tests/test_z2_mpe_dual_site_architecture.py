@@ -101,7 +101,7 @@ def test_no_virtual_or_hil_pass_in_architecture_only_evidence():
         mpe.validate(item)
 
 def test_both_pmods_have_exact_distinct_xdc_and_no_unexpected_pin_drive():
-    xdc = (PL / "constraints/pynq-z2/z2-mpe-dual-swd.xdc").read_text()
+    xdc = (PL / "7020/constraints/z2-mpe-dual-swd.xdc").read_text()
     active = [line for line in xdc.splitlines() if line.startswith("set_property ")]
     assert active == [
         "set_property -dict {PACKAGE_PIN Y18 IOSTANDARD LVCMOS33} [get_ports {swclk_io[0]}]",

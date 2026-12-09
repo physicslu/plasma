@@ -52,7 +52,7 @@ The defense is layered:
 2. The self-hosted job has an equivalent job-level `if` condition, so a rejected non-main dispatch is not scheduled onto the persistent runner.
 3. Before checkout, the self-hosted job rechecks the trusted event identity and non-root runner identity.
 4. `actions/checkout` is pinned to an immutable commit SHA, checks out the exact workflow event `${{ github.sha }}` rather than an arbitrary branch name, and persisted Git credentials are disabled. The evidence-upload action is likewise commit-SHA pinned.
-5. `scripts/persistent-integration-host-preflight.py` fails unless the checked-out commit exactly equals `GITHUB_SHA` and the event remains a main-branch `workflow_dispatch` for `physicslu/plasma`.
+5. `tools/qualification/persistent-integration-host-preflight.py` fails unless the checked-out commit exactly equals `GITHUB_SHA` and the event remains a main-branch `workflow_dispatch` for `physicslu/plasma`.
 
 These repository checks are **defense-in-depth**, not a complete protection against a write-capable attacker who can modify the workflow definition itself on another repository branch and then cause that modified workflow to execute.
 
@@ -91,11 +91,11 @@ $HOME/.local/state/plasma-ci
 
 It may be overridden with `PLASMA_PERSISTENT_CI_ROOT`, subject to the same preflight rules.
 
-Before GitHub runner enrollment, `scripts/persistent-integration-host-readiness.py` provides a **non-provisioning** `HOST_READY` check. It requires prerequisites to already exist, refuses rootless Docker, uses the pinned ARMv7 image with `--pull=never`, and does not install packages, create the persistent state root, configure binfmt, mutate networking, or enroll a runner. The operational procedure is defined in `docs/development/persistent-integration-runner-enrollment.md`.
+Before GitHub runner enrollment, `tools/qualification/persistent-integration-host-readiness.py` provides a **non-provisioning** `HOST_READY` check. It requires prerequisites to already exist, refuses rootless Docker, uses the pinned ARMv7 image with `--pull=never`, and does not install packages, create the persistent state root, configure binfmt, mutate networking, or enroll a runner. The operational procedure is defined in `docs/development/persistent-integration-runner-enrollment.md`.
 
 ## Fail-closed preflight
 
-`scripts/persistent-integration-host-preflight.py` runs before repository setup or tests on the persistent host.
+`tools/qualification/persistent-integration-host-preflight.py` runs before repository setup or tests on the persistent host.
 
 It verifies and records:
 
@@ -124,7 +124,7 @@ After preflight passes, the workflow:
 3. clean-extracts and validates the immutable `linux-armv7l` PPU release;
 4. captures the environment and packaged-artifact fingerprint;
 5. executes Static IPv4 same-workdir repeatability and privilege/ownership parity using the persistent state root;
-6. creates `plasma-persistent-l4-qualification.json` with `scripts/persistent-integration-qualification-summary.py` only if preflight, exact-SHA environment fingerprint, and both repeatability runs agree and PASS;
+6. creates `plasma-persistent-l4-qualification.json` with `tools/qualification/persistent-integration-qualification-summary.py` only if preflight, exact-SHA environment fingerprint, and both repeatability runs agree and PASS;
 7. uploads exact-SHA acceptance evidence.
 
 The retained artifacts include:

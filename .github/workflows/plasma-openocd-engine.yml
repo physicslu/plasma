@@ -65,7 +65,7 @@ jobs:
               "scripts/package-plasma-openocd.sh",
               "scripts/openocd-runtime.py",
               "scripts/ppu_site_engine.py",
-              "scripts/ci/validate-engine-qualification-evidence.py",
+              "catalog/tools/validate-engine-qualification-evidence.py",
               "scripts/ci/inject-plasma-openocd5088-native.py",
               "scripts/z2/plasma_swd_site_admission.py",
               "software/native/swd/**",
@@ -172,7 +172,7 @@ jobs:
         if: needs.scope.outputs.force_repro != 'true' && steps.artifact-cache.outputs.cache-hit != 'true' && steps.key.outputs.pin_matches == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python scripts/ci/validate-engine-qualification-evidence.py --restore-armv7-artifact "$RUNNER_TEMP/engine" >> "$GITHUB_OUTPUT"
+        run: python catalog/tools/validate-engine-qualification-evidence.py --restore-armv7-artifact "$RUNNER_TEMP/engine" >> "$GITHUB_OUTPUT"
       - name: Restore sealed ARMv7 compile by exact input identity
         id: compile-cache
         if: needs.scope.outputs.force_repro != 'true' && steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true'

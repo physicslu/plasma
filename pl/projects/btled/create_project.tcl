@@ -4,7 +4,7 @@ set script_dir  [file dirname [file normalize [info script]]]
 set pl_dir      [file normalize [file join $script_dir ../..]]
 set project_dir [file join $pl_dir build btled]
 set rtl_file    [file join $pl_dir rtl examples btled.sv]
-set xdc_file    [file join $pl_dir constraints pynq-z2 btled.xdc]
+set xdc_file    [file join $pl_dir 7020 constraints btled.xdc]
 
 foreach required_file [list $rtl_file $xdc_file] {
     if {![file exists $required_file]} {

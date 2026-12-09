@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 from pathlib import Path
+from .ppu_control_plane_fixture import staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -16,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[3]
 def _controller():
     name = "plasma_ppu_controller_test_fixture"
     if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / "ppu_controller.py")
+        spec = importlib.util.spec_from_file_location(name, staged_control_plane() / "ppu_controller.py")
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module
         spec.loader.exec_module(module)

@@ -9,7 +9,7 @@ set project_dir [file join $pl_dir build z2-swd-gpio project]
 foreach source [list \
     [file join $pl_dir rtl site swd_emio_bridge.sv] \
     [file join $generated_dir pl_identity_axi_lite.sv] \
-    [file join $pl_dir constraints pynq-z2 z2-swd-gpio.xdc] \
+    [file join $pl_dir 7020 constraints z2-swd-gpio.xdc] \
     [file join $generated_dir plasma_identity_generated.vh]] {
     if {![file isfile $source]} {error "Missing required PL source: $source"}
 }
@@ -44,7 +44,7 @@ foreach source $sources {set_property file_type SystemVerilog [get_files $source
 # The source identity RTL and its generated header are build inputs,
 # not separate Vivado units. Add Module parses the standalone generated
 # Identity SV; do not depend on IP Integrator inheriting include_dirs.
-add_files -fileset constrs_1 -norecurse [file join $pl_dir constraints pynq-z2 z2-swd-gpio.xdc]
+add_files -fileset constrs_1 -norecurse [file join $pl_dir 7020 constraints z2-swd-gpio.xdc]
 update_compile_order -fileset sources_1
 source [file join $script_dir create_block_design.tcl]
 puts "PROJECT_CREATED [file join $project_dir z2_swd_gpio.xpr]"

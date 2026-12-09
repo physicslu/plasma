@@ -38,7 +38,7 @@ sha256sum -c plasma-ppu-bootstrap-*.tar.gz.sha256
 tar -xzf plasma-ppu-bootstrap-*.tar.gz
 cd plasma-ppu-bootstrap-*/
 
-sudo /usr/bin/python3 scripts/ppu-bootstrap-installer.py \
+sudo /usr/bin/python3 ps/bootstrap/ppu-bootstrap-installer.py \
   --source-root "$PWD/scripts" \
   --host <Z2_LAN_IP> \
   --enable-now
@@ -110,7 +110,7 @@ sudo apt-get install -y --no-install-recommends libgpiod2
 sha256sum -c plasma-ppu-bootstrap-*.tar.gz.sha256
 tar -xzf plasma-ppu-bootstrap-*.tar.gz
 cd plasma-ppu-bootstrap-*/
-sudo /usr/bin/python3 scripts/ppu-bootstrap-installer.py \
+sudo /usr/bin/python3 ps/bootstrap/ppu-bootstrap-installer.py \
   --source-root "$PWD/scripts" \
   --host <Z2_HOST> \
   --enable-now
@@ -215,7 +215,7 @@ Do not simulate rollback by corrupting `/opt/plasma/current`, deleting files, un
 
 ## Controlled activation-failure qualification path
 
-The source-tree-independent Z2 PS kit contains `scripts/ppu-bootstrap-deployment.py`. For physical rollback qualification only, the coordinator accepts:
+The source-tree-independent Z2 PS kit contains `ps/bootstrap/ppu-bootstrap-deployment.py`. For physical rollback qualification only, the coordinator accepts:
 
 ```text
 --qualification-fail-health-check
@@ -234,8 +234,8 @@ print(json.load(open('/opt/plasma/install/python-runtime.json'))['python_path'])
 PY
 )"
 
-sudo python3 scripts/ppu-bootstrap-deployment.py \
-  --installer scripts/ppu-z2-installer.py \
+sudo python3 ps/bootstrap/ppu-bootstrap-deployment.py \
+  --installer ps/utilities/install/ppu-z2-installer.py \
   --product-root /opt/plasma \
   deploy \
   --release-artifact artifacts/plasma-ppu-<candidate>-linux-armv7l.tar.gz \

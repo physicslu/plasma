@@ -1,0 +1,305 @@
+{
+  "schema": "plasma.cbo-impact-graph.v1",
+  "mode": "shadow",
+  "baseline": "48817c1aaef0e11d81b100fc0df473107f5d1c5d",
+  "edges": {
+    "CATALOG_DATA": [
+      "CATALOG_CONSUMER"
+    ],
+    "CATALOG_CONSUMER": [
+      "CONTROLLER_PACKAGE"
+    ],
+    "CATALOG_SCHEMA": [
+      "CATALOG_DATA",
+      "CONTROLLER_API",
+      "RUNTIME"
+    ],
+    "CATALOG_ADMISSION": [
+      "CATALOG_DATA",
+      "PROGRAMMING_PROFILE",
+      "ENGINE",
+      "RUNTIME"
+    ],
+    "CATALOG_RESEARCH": [],
+    "PROGRAMMING_PROFILE": [
+      "CATALOG_CONSUMER",
+      "RUNTIME",
+      "PPU_PACKAGE"
+    ],
+    "ENGINE": [
+      "CATALOG_ADMISSION",
+      "RUNTIME",
+      "PPU_PACKAGE"
+    ],
+    "RUNTIME": [
+      "PPU_PACKAGE"
+    ],
+    "CONTROLLER_API": [
+      "WEB",
+      "CONTROLLER_PACKAGE"
+    ],
+    "WEB": [
+      "CONTROLLER_PACKAGE"
+    ],
+    "PL": [
+      "PS_PL_ABI"
+    ],
+    "PS_PL_ABI": [
+      "PL",
+      "RUNTIME"
+    ],
+    "DEPLOYMENT": [
+      "CONTROLLER_PACKAGE",
+      "PPU_PACKAGE",
+      "RELEASE_FORMAT"
+    ],
+    "SHARED": [],
+    "CI_GOVERNANCE": [],
+    "DOCUMENTATION": [],
+    "UNKNOWN": [],
+    "CONTROLLER_PACKAGE": [],
+    "PPU_PACKAGE": [],
+    "RELEASE_FORMAT": []
+  },
+  "full_validation": [
+    "UNKNOWN",
+    "SHARED",
+    "CI_GOVERNANCE"
+  ],
+  "routes": {
+    "CATALOG_DATA": {
+      "device-catalog-validation.yml": [
+        "validate-device-catalog"
+      ],
+      "device-catalog-current-validation.yml": [
+        "validate-current-device-catalog"
+      ],
+      "device-catalog-stm32-family-validation.yml": [
+        "detect-affected-families",
+        "validate-family"
+      ],
+      "python-icpn-sqlite.yml": [
+        "icpn-sqlite"
+      ],
+      "device-catalog-production-doc-contract.yml": [
+        "validate-production-documentation-contract"
+      ]
+    },
+    "CATALOG_CONSUMER": {
+      "python-icpn-sqlite.yml": [
+        "icpn-sqlite"
+      ],
+      "web-tests.yml": [
+        "scope",
+        "integration-source",
+        "test",
+        "e2e"
+      ],
+      "mock-cd-browser.yml": [
+        "browser-runtime"
+      ]
+    },
+    "CATALOG_ADMISSION": {
+      "catalog-promotion-framework.yml": [
+        "promotion-framework"
+      ],
+      "icpn-catalog-admission-separation-validation.yml": [
+        "validate"
+      ]
+    },
+    "CATALOG_RESEARCH": {
+      "ic-support-validation.yml": [
+        "validate-ai-ic-support-research",
+        "verify-official-source-lock"
+      ],
+      "openocd-route-qualification.yml": [
+        "route-plan",
+        "unified-engine-software-qualification"
+      ]
+    },
+    "PROGRAMMING_PROFILE": {
+      "ic-support-validation.yml": [
+        "validate-ai-ic-support-research",
+        "verify-official-source-lock"
+      ],
+      "openocd-route-qualification.yml": [
+        "route-plan",
+        "unified-engine-software-qualification"
+      ]
+    },
+    "ENGINE": {
+      "plasma-openocd-engine.yml": [
+        "scope",
+        "unit",
+        "build",
+        "compare",
+        "qualify"
+      ]
+    },
+    "RUNTIME": {
+      "python-tests.yml": [
+        "*"
+      ],
+      "mock-cd.yml": [
+        "reuse-validation",
+        "full-stack-smoke"
+      ]
+    },
+    "CONTROLLER_API": {
+      "python-tests.yml": [
+        "*"
+      ],
+      "mock-cd.yml": [
+        "reuse-validation",
+        "full-stack-smoke"
+      ]
+    },
+    "WEB": {
+      "web-tests.yml": [
+        "scope",
+        "integration-source",
+        "test",
+        "e2e"
+      ]
+    },
+    "PL": {
+      "pl-site-pin-mux.yml": [
+        "pin-routing"
+      ],
+      "pl-swd-independent-v5.yml": [
+        "independent-swd-v5-host"
+      ],
+      "pl-swd06-differential.yml": [
+        "real-rtl-python-bridge"
+      ],
+      "ppu-fixed-swd-site1-rtl-host.yml": [
+        "cocotb-swd-site1"
+      ]
+    },
+    "PS_PL_ABI": {
+      "python-tests.yml": [
+        "*"
+      ]
+    },
+    "DOCUMENTATION": {
+      "repository-contracts.yml": [
+        "documentation"
+      ]
+    },
+    "CONTROLLER_PACKAGE": {
+      "control-station-runtime.yml": [
+        "runtime-package"
+      ]
+    },
+    "PPU_PACKAGE": {
+      "ppu-release.yml": [
+        "route-ppu-network",
+        "z2-installer-python310-bootstrap",
+        "build-ppu-release"
+      ],
+      "z2-ps-release.yml": [
+        "*"
+      ]
+    },
+    "RELEASE_FORMAT": {
+      "product-release.yml": [
+        "release-format"
+      ]
+    }
+  },
+  "evidence": {
+    "CATALOG_DATA": [
+      "data/device-catalog/production/README.md",
+      "software/python/plasma_web/device_catalog.py"
+    ],
+    "CATALOG_CONSUMER": [
+      "data/device-catalog/production/README.md",
+      ".github/workflows/web-tests.yml",
+      "scripts/control-station-runtime.py",
+      "scripts/ppu-runtime.py"
+    ],
+    "CATALOG_SCHEMA": [
+      "software/python/plasma_web/catalog_product_projection.py",
+      "scripts/control-station-runtime.py",
+      "scripts/ppu-runtime.py"
+    ],
+    "CATALOG_ADMISSION": [
+      "software/python/plasma_web/catalog_product_projection.py",
+      ".github/workflows/python-icpn-sqlite.yml"
+    ],
+    "CATALOG_RESEARCH": [
+      ".github/ci-workstreams.json",
+      ".github/workflows/ic-support-validation.yml"
+    ],
+    "PROGRAMMING_PROFILE": [
+      "data/ic-support/profiles",
+      ".github/workflows/python-icpn-sqlite.yml"
+    ],
+    "ENGINE": [
+      "release/plasma-openocd-engine.json",
+      ".github/workflows/z2-ps-release.yml"
+    ],
+    "RUNTIME": [
+      ".github/component-ownership.json",
+      ".github/workflows/python-tests.yml"
+    ],
+    "CONTROLLER_API": [
+      "software/python/plasma_core/protocol.py",
+      ".github/ci-workstreams.json"
+    ],
+    "WEB": [
+      ".github/workflows/web-tests.yml",
+      ".github/workflows/control-station-runtime.yml"
+    ],
+    "PL": [
+      ".github/workflows/pl-site-pin-mux.yml",
+      "AGENTS.md"
+    ],
+    "PS_PL_ABI": [
+      "release/plasma-openocd-engine.json",
+      "AGENTS.md"
+    ],
+    "DEPLOYMENT": [
+      ".github/component-ownership.json",
+      ".github/workflows/ppu-release.yml"
+    ],
+    "SHARED": [
+      ".github/component-ownership.json"
+    ],
+    "CI_GOVERNANCE": [
+      ".github/ci-workstreams.json"
+    ],
+    "DOCUMENTATION": [
+      ".github/workflows/repository-contracts.yml"
+    ],
+    "UNKNOWN": [],
+    "CONTROLLER_PACKAGE": [
+      "scripts/control-station-runtime.py",
+      ".github/workflows/control-station-runtime.yml"
+    ],
+    "PPU_PACKAGE": [
+      "scripts/ppu-runtime.py",
+      ".github/workflows/ppu-release.yml",
+      ".github/workflows/z2-ps-release.yml"
+    ],
+    "RELEASE_FORMAT": [
+      "release/product.json",
+      ".github/workflows/product-release.yml"
+    ]
+  },
+  "review_only_candidates": {
+    "pl-site-pin-mux.yml": [
+      "CATALOG_DATA"
+    ],
+    "pl-swd-independent-v5.yml": [
+      "CATALOG_DATA"
+    ],
+    "pl-swd06-differential.yml": [
+      "CATALOG_DATA"
+    ],
+    "ppu-fixed-swd-site1-rtl-host.yml": [
+      "CATALOG_DATA"
+    ]
+  },
+  "notes": "Job IDs are conceptual validation requirements, not authorization to dispatch. Unmapped workflows and all manual, scheduled, workflow_call, privileged, release and required checks remain preserved; proposed extras are review candidates only. Existing event and branch filters remain unchanged. No active skip. Controller packaging consumes Catalog snapshots; PPU runtime expressly excludes Catalog data and Catalog-only modules. Controller-only changes do not imply PPU packaging. Manual/release dispatch remains separate."
+}

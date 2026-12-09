@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from .ppu_control_plane_fixture import control_plane_or_script, staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
 PRODUCTION_SOCKET = Path("/run/plasma-server/control.sock")
@@ -28,7 +29,7 @@ SHA = "c" * 64
 def _load(name: str, filename: str):
     if name in sys.modules:
         return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / filename)
+    spec = importlib.util.spec_from_file_location(name, control_plane_or_script(filename))
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
@@ -44,13 +45,13 @@ def _paths(tmp_path: Path, **overrides):
     target.write_text(json.dumps(TARGET), encoding="utf-8")
     target.chmod(0o600)
     policy = tmp_path / "ppu-bundle-install-policy.json"
-    policy.write_bytes((ROOT / "scripts" / "ppu-bundle-install-policy.json").read_bytes())
+    policy.write_bytes((ROOT / "ps/bootstrap/ppu-bundle-install-policy.json").read_bytes())
     policy.chmod(0o600)
     return service.ServicePaths(
         product_root=tmp_path / "product", state_root=tmp_path / "state",
         package_target_file=target, bundle_install_policy=policy,
-        deployment_engine_script=ROOT / "scripts" / "ppu-bootstrap-deployment.py",
-        z2_installer_script=ROOT / "scripts" / "ppu-z2-installer.py",
+        deployment_engine_script=staged_control_plane() / "ppu-bootstrap-deployment.py",
+        z2_installer_script=staged_control_plane() / "ppu-z2-installer.py",
         **overrides,
     )
 

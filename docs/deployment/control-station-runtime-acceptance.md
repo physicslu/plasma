@@ -5,7 +5,7 @@
 The acceptance runner is:
 
 ```text
-scripts/control-station-runtime-acceptance.py
+tools/qualification/control-station-runtime-acceptance.py
 ```
 
 It performs one end-to-end application-runtime packaging cycle on the current Control Station host OS:

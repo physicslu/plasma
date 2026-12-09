@@ -100,12 +100,12 @@ class IdentityArtifactContractTest(unittest.TestCase):
 
 class Z2SourceContractTest(unittest.TestCase):
     def test_mapped_pmodb_pins_are_unique_and_match_board_master(self):
-        xdc = (ROOT / "constraints/pynq-z2/z2-swd-gpio.xdc").read_text()
+        xdc = (ROOT / "7020/constraints/z2-swd-gpio.xdc").read_text()
         pairs = re.findall(r"PACKAGE_PIN\s+(\w+)\s+IOSTANDARD\s+LVCMOS33\}\s+\[get_ports\s+(\w+)\]", xdc)
         self.assertEqual(
             pairs, [("W14", "swclk_io"), ("Y14", "swdio_io"), ("T11", "nrst_io")],
         )
-        master = (ROOT / "constraints/pynq-z2/pynq-z2-base.xdc").read_text()
+        master = (ROOT / "7020/constraints/pynq-z2-base.xdc").read_text()
         for pin in ("W14", "Y14", "T11"):
             self.assertRegex(master, rf"PACKAGE_PIN\s+{pin}\b")
 

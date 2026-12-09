@@ -5,7 +5,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/plasma-codex-hardware-parity.yml"
-      - "scripts/plasma-codex-hardware-parity.py"
+      - "tools/engineering/provisioning/plasma-codex-hardware-parity.py"
       - "tools/engineering/provisioning/plasma-codex-hardware-parity.py"
       - "scripts/tests/test-plasma-codex-hardware-parity.py"
       - "docs/development/plasma-codex-hardware-parity.md"
@@ -13,7 +13,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/plasma-codex-hardware-parity.yml"
-      - "scripts/plasma-codex-hardware-parity.py"
+      - "tools/engineering/provisioning/plasma-codex-hardware-parity.py"
       - "tools/engineering/provisioning/plasma-codex-hardware-parity.py"
       - "scripts/tests/test-plasma-codex-hardware-parity.py"
       - "docs/development/plasma-codex-hardware-parity.md"
@@ -33,7 +33,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m py_compile scripts/plasma-codex-hardware-parity.py
-          python3 scripts/plasma-codex-hardware-parity.py --self-test
+          python3 -m py_compile tools/engineering/provisioning/plasma-codex-hardware-parity.py
+          python3 tools/engineering/provisioning/plasma-codex-hardware-parity.py --self-test
           python3 scripts/tests/test-plasma-codex-hardware-parity.py
           git diff --exit-code

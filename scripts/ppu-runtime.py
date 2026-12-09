@@ -97,6 +97,7 @@ CATALOG_ONLY_MODULES = (
     "plasma_web/nxp_mpc5606bk_route_evidence.py",
     "plasma_web/nxp_mpc5602d_route_evidence.py",
     "plasma_web/nxp_mpc5604c_route_evidence.py",
+    "plasma_web/nxp_mpc5747c_route_evidence.py",
     "plasma_web/microchip_phase1_admission_guard.py",
     "plasma_web/microchip_pic32mx_route_evidence.py",
     "plasma_web/microchip_saml1x_route_evidence.py",
@@ -171,20 +172,37 @@ def _driver_abi(source: str) -> dict[str, list[int]]:
     return result
 
 
+BOOTSTRAP_INSTALLER = "ps/bootstrap/ppu-bootstrap-installer.py"
+
+
+def _bootstrap_installer(repo_root: Path):
+    return _load_script(repo_root / BOOTSTRAP_INSTALLER, "plasma_ppu_runtime_bootstrap_installer")
+
+
 def _control_plane_source(repo_root: Path, relative: str) -> Path:
-    # Same layout as the factory Bootstrap bundle: flat scripts plus pl/hil,
-    # software/python/plasma_interfaces and z2/ source-only inputs.
-    if relative.startswith(("pl/", "software/")):
-        return repo_root / relative
-    return repo_root / "scripts" / relative
+    # Same flat layout as the factory Bootstrap bundle; the installer owns the
+    # mapping from installed names to their ps/ (or pl/, software/) sources.
+    return _bootstrap_installer(repo_root).control_plane_source(repo_root, relative)
+
+
+def stage_control_plane(repo_root: Path, destination: Path) -> Path:
+    """Stage the flat installed control-plane layout for local/mock execution."""
+    destination = destination.resolve()
+    if destination.exists() and any(destination.iterdir()):
+        raise PPURuntimePackagingError(f"control-plane output directory is not empty: {destination}")
+    destination.mkdir(parents=True, exist_ok=True)
+    _build_control_plane(repo_root.resolve(), destination)
+    return destination
 
 
 def _build_control_plane(repo_root: Path, destination: Path) -> str:
-    installer = _load_script(repo_root / "scripts" / "ppu-bootstrap-installer.py",
-                             "plasma_ppu_runtime_bootstrap_installer")
+    installer = _bootstrap_installer(repo_root)
     files: dict[str, str] = {}
     for relative in installer.control_plane_files():
-        source = _control_plane_source(repo_root, relative)
+        try:
+            source = installer.control_plane_source(repo_root, relative)
+        except installer.BootstrapInstallError as exc:
+            raise PPURuntimePackagingError(f"control-plane source is missing: {relative}") from exc
         if source.is_symlink() or not source.is_file():
             raise PPURuntimePackagingError(f"control-plane source is missing: {relative}")
         target = destination / relative
@@ -571,7 +589,7 @@ def validate_runtime(runtime_dir: Path) -> dict[str, object]:
 
 def _validate_control_plane(runtime_dir: Path, manifest: Mapping[str, object], app: Path) -> None:
     """Same verifier the Z2 installer runs, plus the zipapp client protocol."""
-    core = _load_script(REPO_ROOT / "scripts" / "ppu-z2-installer.py",
+    core = _load_script(REPO_ROOT / "ps/utilities/install/ppu-z2-installer.py",
                         "plasma_ppu_runtime_installer_core")
     try:
         plane = core.verify_control_plane_tree(runtime_dir, manifest)
@@ -595,11 +613,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     build.add_argument("--pin-router-compiler", help="ARMv7 hard-float cross compiler")
     validate = sub.add_parser("validate")
     validate.add_argument("runtime_dir", type=Path)
+    plane = sub.add_parser("control-plane",
+                           help="stage the flat installed control-plane layout from the PS source roots")
+    plane.add_argument("--output-dir", required=True, type=Path)
+    plane.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     args = parser.parse_args(argv)
     try:
         if args.command == "build":
             print(build_runtime(repo_root=args.repo_root, output_dir=args.output_dir,
                                 pin_router_compiler=args.pin_router_compiler))
+        elif args.command == "control-plane":
+            print(stage_control_plane(args.repo_root, args.output_dir))
         else:
             validate_runtime(args.runtime_dir)
             print(args.runtime_dir.resolve())

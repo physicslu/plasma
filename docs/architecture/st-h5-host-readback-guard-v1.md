@@ -22,7 +22,7 @@ This work does not change the ST vendor driver itself. Its fallback behavior rem
 
 ```bash
 python -m pip install -e software/python
-python scripts/ci/device-catalog-production-invariants.py
+python catalog/tools/device-catalog-production-invariants.py
 python -m unittest discover -s software/python/tests -p 'test_h5_host_readback_guard_v1.py' -v
 ```
 

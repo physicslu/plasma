@@ -235,6 +235,7 @@ ENGINEERING_ONLY_MODULES = (
     "plasma_web/nxp_mpc5606bk_route_evidence.py",
     "plasma_web/nxp_mpc5602d_route_evidence.py",
     "plasma_web/nxp_mpc5604c_route_evidence.py",
+    "plasma_web/nxp_mpc5747c_route_evidence.py",
     "plasma_web/openocd_provider_registry.py",
     "plasma_web/physical_compatibility.py",
     "plasma_web/route_evidence_admission.py",

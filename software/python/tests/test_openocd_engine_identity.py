@@ -12,12 +12,13 @@ from pathlib import Path
 import pytest
 
 from .test_plasma_openocd_engine_v3 import MODULE, _compile_dir, _package, fake_host  # noqa: F401
+from .ppu_control_plane_fixture import staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
 PLASMACTL = ROOT / "utilities/plasmactl/backends/plasmactl-z2-ps"
 
 _spec = importlib.util.spec_from_file_location("plasma_kit_openocd_identity",
-                                               ROOT / "scripts/ppu-bootstrap-kit.py")
+                                               staged_control_plane() / "ppu-bootstrap-kit.py")
 kit = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = kit
 _spec.loader.exec_module(kit)

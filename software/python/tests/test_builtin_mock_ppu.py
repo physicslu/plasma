@@ -30,9 +30,10 @@ from plasma_opf import bundle_v3
 from plasma_server import mock_ppu, mock_resources
 
 from .test_programming_batch_targets import one, rig, with_start
+from .ppu_control_plane_fixture import staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
-SCRIPTS = ROOT / "scripts"
+SCRIPTS = staged_control_plane()
 PRODUCTION_ROUTES = ROOT / "data" / "opf" / "programming-routes"
 BACKEND = ROOT / "utilities/plasmactl/backends/plasmactl-local-control-station"
 TOKEN = "a" * 32

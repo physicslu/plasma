@@ -70,7 +70,7 @@ Architecture:
 New files:
 - `pl/rtl/swd/plasma_swd_transaction_engine.sv` and `plasma_swd_site_axi_lite.sv`
 - `pl/projects/z2-swd-independent/create_project.tcl`, `create_block_design.tcl`, `build_bitstream.tcl`
-- `pl/constraints/pynq-z2/z2-swd-independent.xdc`
+- `pl/7020/constraints/z2-swd-independent.xdc`
 - `pl/sim/swd_two_site_axi_tb.sv` and Cocotb tests
 
 Per-Site registers (offset): `00 ID`, `04 STATUS`, `08 HALF`, `0C TIMEOUT`, `10 TX`, `14 CMD`, `18 META`, `1C RX`, `20 TAGGED_POP`, `24 LEVELS`, `28 CONTROL`, `2C ERROR_RW1C`, `30 IRQ_EN`, `34 IRQ_PENDING_RW1C`, `38 MODE` (only OFF=0/NORMAL=1), `44..60 SWJ_DATA0..7` (write-only), `64 SWJ_LENGTH` (write-only), `68 IDLE_CYCLES` (RW, NORMAL only, 8..255; reset and MODE-OFF value 8; snapshotted per CMD_PUSH as each command's trailing SWDIO-low idle clocks, so the PS driver honours OpenOCD's AP `memaccess_tck` without an SWJ link drop). Retired `0x3C/0x40` Debug offsets and `MODE=2` always reject with AXI SLVERR; their pin-driving logic is physically absent. Candidate Site IDs **`0x00050001/2`** deliberately reject v4/v3/v2 identities. No installed Image was changed.

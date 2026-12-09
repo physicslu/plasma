@@ -5,7 +5,7 @@ set -Eeuo pipefail
 umask 077
 
 usage() {
-  printf '%s\n' "Usage: bash scripts/plasma-codex-host-provision.sh --check|--apply"
+  printf '%s\n' "Usage: bash tools/engineering/provisioning/plasma-codex-host-provision.sh --check|--apply"
   exit "${1:-0}"
 }
 (( $# == 1 )) || usage
