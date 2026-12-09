@@ -119,6 +119,13 @@
         "artifact_id": 16030451773,
         "artifact_name": "unified-openocd-software-qualification-armv7l-80107833b571076c31598594cbf62cae8690bd9d",
         "artifact_digest": "sha256:ac92d989129a93c3513bcffc72b508d55fe86d9fc26c81f5db5e306190fe2384"
+      },
+      "nxp-lpc111x-host-only-v1": {
+        "run_id": 48214776850,
+        "head": "d3d6d2c564c7b151fc0fcf4ccc16852384c4384b",
+        "artifact_id": 16242332465,
+        "artifact_name": "unified-openocd-software-qualification-armv7l-2e9f398c09dd8ee0b4bc636d6a437e1fe870f712",
+        "artifact_digest": "sha256:0cfb198712dbee44958e45c0ce546539338fc1f05a1d3f61336d25bc4001a746"
       }
     },
     "routes": {
@@ -437,6 +444,31 @@
           "target_config_git_blob_sha1": "249698fb10ac926e4633a45cac322d71d4eea580",
           "negative_dummy_transport": "PASS",
           "configured_work_area_bytes": 0,
+          "operations_executed": [],
+          "physical_programming_qualified": false
+        }
+      },
+      "nxp-lpc111x": {
+        "source": "nxp-lpc111x-host-only-v1",
+        "inputs": {
+          "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+          "release/plasma-openocd-engine-artifacts.json": "502f10b292d04d996e104da66d08a2514e68fdb7",
+          "scripts/openocd-runtime.py": "794b531e188a52326550016e13bbbe6717813545",
+          "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
+          "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
+          "data/ic-support/validate_nxp_lpc111x_openocd_noinit.py": "68753c235a03c4ea26d607a6fb6d43a6cb194bd4",
+          "data/device-catalog/research/nxp-lpc111x-47-l2-review-v1.json": "86dcace9161eff6fe30668f0b1ace0b415e1866d",
+          "data/device-catalog/research/nxp-lpc111x-81-l1-source-review-v1.json": "acb489496173dfaeadc7c2a6ce70110116666338"
+        },
+        "report": {
+          "result": "PASS",
+          "scope": "pinned_unified_engine_config_only_noinit",
+          "engine_id": "0.12.0+dev-5088db4c9154-a6f5c8d07442abea",
+          "target_config_git_blob_sha1": "d288e2a32b08b5e9ad26b7c86fb7035e8e08b1b6",
+          "target_config_sha256": "8991998c68e263accafe1fd1825a2f2eb54110f7a04da674f1513038acc9b5ae",
+          "negative_dummy_transport": "PASS",
+          "configured_work_area_bytes": 1024,
+          "iap_operation_qualified": false,
           "operations_executed": [],
           "physical_programming_qualified": false
         }

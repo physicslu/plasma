@@ -74,3 +74,8 @@ def test_phase3_configured_provider_is_opt_in_and_excludes_legacy_mock() -> None
     assert '"--engineering-mock"' in text
     assert "serve_handler(" in text
     assert "phase2.main()" not in text.replace("gateway_phase2.main()", "")
+
+def test_programming_usage_names_canonical_backend() -> None:
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert f"usage: bash {SCRIPT.relative_to(ROOT).as_posix()} " in text
+    assert "usage: bash scripts/plasmactl-swpc-z2like-programming " not in text
