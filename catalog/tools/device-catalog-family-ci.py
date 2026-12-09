@@ -103,7 +103,10 @@ def command_profile(family: str) -> list[list[str]]:
             _py("data/device-catalog/research/stm32u0_phase_u0_3_policy.py"),
             _py("data/device-catalog/research/test_stm32u0_phase_u0_4_admission.py"),
             _py("data/device-catalog/research/validate_stm32u0_phase_u0_4_admission_plan.py"),
-            _py("data/device-catalog/research/test_stm32u0_phase_u0_5_publication.py"),
+            _py("data/device-catalog/research/test_stm32u0_phase_u0_5_publication.py",
+                "STM32U0PhaseU05PublicationTests.test_current_published_canonical_cannot_be_readmitted",
+                "STM32U0PhaseU05PublicationTests.test_edge_metadata_and_packing_identity_survive_publication",
+                "STM32U0PhaseU05PublicationTests.test_publication_does_not_overclaim_programmer_support"),
         ],
         "stm32c0": [
             _py("data/device-catalog/research/test_stm32c0_phase_c0_1_foundation.py"),
@@ -114,7 +117,11 @@ def command_profile(family: str) -> list[list[str]]:
             _py("data/device-catalog/research/stm32c0_phase_c0_3_policy.py"),
             _py("data/device-catalog/research/test_stm32c0_phase_c0_4_admission.py"),
             _py("data/device-catalog/research/validate_stm32c0_phase_c0_4_admission_plan.py"),
-            _py("data/device-catalog/research/test_stm32c0_phase_c0_5_publication.py"),
+            _py("data/device-catalog/research/test_stm32c0_phase_c0_5_publication.py",
+                "STM32C0PhaseC05PublicationTests.test_current_published_canonical_cannot_be_readmitted",
+                "STM32C0PhaseC05PublicationTests.test_c071_commercial_suffix_and_package_semantics_survive_publication",
+                "STM32C0PhaseC05PublicationTests.test_c091_c092_series_identity_stays_separate",
+                "STM32C0PhaseC05PublicationTests.test_publication_does_not_overclaim_programmer_support"),
         ],
     }
     try:

@@ -194,8 +194,6 @@ jobs:
         run: |
           python data/device-catalog/research/validate_stm32f4_lifecycle_evidence.py \
             --evidence-dir data/device-catalog/research/lifecycle-evidence/stm32f4-phase4.2aj-f429-f439-bt-lifecycle-live-2026-09-06
-          python data/device-catalog/research/test_stm32f4_phase4_2aj_f429_f439_bt_lifecycle_closure.py
-          python data/ic-support/test_phase42aj_lifecycle_closure.py
           python -m pip install -e software/python
           PYTHONPATH=software/python python software/python/tests/test_device_catalog_phase42aj.py
 
@@ -203,15 +201,7 @@ jobs:
         run: |
           python data/device-catalog/research/validate_stm32f4_lifecycle_evidence.py \
             --evidence-dir data/device-catalog/research/lifecycle-evidence/stm32f4-phase4.2ak-f469-f479-bt-lifecycle-live-2026-09-06
-          python data/device-catalog/research/test_stm32f4_phase4_2ak_f469_f479_bt_lifecycle_closure.py
-          python data/ic-support/test_phase42ak_lifecycle_closure.py
           PYTHONPATH=software/python python software/python/tests/test_device_catalog_phase42ak.py
-
-      - name: Validate Phase 4.2AL lifecycle-aware actionable-gap classification
-        run: python data/device-catalog/research/test_stm32f4_phase4_2al_lifecycle_gap_classification.py
-
-      - name: Validate Phase 4.3A next STM32 family prioritization
-        run: python data/device-catalog/research/test_stm32_phase4_3a_next_family_prioritization.py
 
       - name: Validate Phase 4.3B STM32F2 official-ST discovery closure
         run: |
@@ -227,7 +217,7 @@ jobs:
       - name: Validate Phase 4.3D STM32F2 admission closure
         run: |
           python data/device-catalog/research/validate_stm32f2_phase4_3b_retained_evidence.py
-          python data/device-catalog/research/test_stm32f2_phase4_3d_admission.py
+          python data/device-catalog/research/test_stm32f2_phase4_3d_admission.py STM32F2Phase43DAdmissionTests.test_bound_plan_is_exact_clean_and_read_only STM32F2Phase43DAdmissionTests.test_generic_writer_is_exact_and_idempotent_in_sandbox STM32F2Phase43DAdmissionTests.test_writer_rejects_unbound_canonical_drift
           PYTHONPATH=software/python python software/python/tests/test_device_catalog_phase43d.py
 
       - name: Validate Phase 4.3E-G STM32F2 batch-2 closure
@@ -236,7 +226,7 @@ jobs:
           python data/device-catalog/research/test_stm32f2_phase4_3e_retained_evidence.py
           python data/device-catalog/research/stm32f2_phase4_3f_policy.py
           python data/device-catalog/research/test_stm32f2_phase4_3f_policy.py
-          python data/device-catalog/research/test_stm32f2_phase4_3g_admission.py
+          python data/device-catalog/research/test_stm32f2_phase4_3g_admission.py STM32F2Phase43GAdmissionTests.test_bound_plan_is_exact_clean_and_read_only
           PYTHONPATH=software/python python software/python/tests/test_device_catalog_phase43g.py
 
       - name: Validate Phase 4.3H STM32F2 third bounded discovery

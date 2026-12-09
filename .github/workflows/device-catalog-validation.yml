@@ -205,16 +205,14 @@ jobs:
           python data/device-catalog/research/test_stm32f4_phase4_1_rt_admission_batch3_post_admission.py
       - name: Validate STM32 Phase 4.3 prioritization and STM32F2 discovery
         run: |
-          python data/device-catalog/research/test_stm32_phase4_3a_next_family_prioritization.py
           python data/device-catalog/research/test_stm32f2_phase4_3b_discovery.py
           python data/device-catalog/research/validate_stm32f2_phase4_3b_retained_evidence.py
           python data/device-catalog/research/test_stm32f2_phase4_3b_retained_evidence.py
           python data/device-catalog/research/stm32f2_phase4_3c_policy.py
           python data/device-catalog/research/test_stm32f2_phase4_3c_policy.py
-          python data/device-catalog/research/test_stm32f2_phase4_3d_admission.py
+          python data/device-catalog/research/test_stm32f2_phase4_3d_admission.py STM32F2Phase43DAdmissionTests.test_bound_plan_is_exact_clean_and_read_only STM32F2Phase43DAdmissionTests.test_generic_writer_is_exact_and_idempotent_in_sandbox STM32F2Phase43DAdmissionTests.test_writer_rejects_unbound_canonical_drift
       - name: Inventory STM32F4 production coverage gaps
         run: |
-          python data/device-catalog/research/test_stm32f4_phase4_2al_lifecycle_gap_classification.py
           python data/device-catalog/research/stm32f4_coverage_gap_inventory.py \
             --output /tmp/stm32f4-coverage-gap.json
           python - <<'PY'

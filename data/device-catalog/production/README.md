@@ -100,3 +100,7 @@ Phase 3.2 is complete only when all of the following are true:
 - the current admitted source bindings and applicable current admission/qualification regressions remain green; completed historical transactions are not permanent live-Catalog locks.
 
 Deployment, service restart, FPGA/Z2 work, and real-IC programming are outside Phase 3.2 and require their own approval gates.
+
+### HCD-01 mixed historical/current checks
+
+Completed F2 4.3D/4.3G, U0.5 and C0.5 publication replay remains in the original scripts and Git history. Active entrypoints select the remaining current metadata, admission-denial, and isolated writer tests explicitly; the C0.5 publisher is not a current CI validator. Historical F4 4.2AJ/AK inventory counts and Phase 4.2AL/4.3A classification/prioritization replays are not live acceptance gates; retained lifecycle evidence validators, live catalog/REST exclusion checks, and current coverage inventory still run. Current family count and source bytes are derived from the authoritative manifest, not a historical inventory constant. Original mixed scripts before HCD-01 are available at `19e51c3ce6fd49b052cabde3288957c7d7357185`. No Catalog data, Qualification Registry or execution authority change.
