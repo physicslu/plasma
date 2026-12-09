@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import re
 import os
 import subprocess
 from pathlib import Path
@@ -225,7 +226,10 @@ RETIRED_TRANSACTION_VALIDATORS = frozenset({
 
 
 def historical_transaction_refs(source: str) -> set[str]:
-    return {name for name in RETIRED_TRANSACTION_VALIDATORS if name in source}
+    return {
+        name for name in RETIRED_TRANSACTION_VALIDATORS
+        if re.search(r"(?<![\w.-])" + re.escape(name) + r"(?![\w.-])", source)
+    }
 
 
 def validate_historical_acceptance_boundary() -> None:
@@ -322,6 +326,10 @@ def self_test() -> None:
         "validate_openocd_final_write_v631.py"
     }
     assert not historical_transaction_refs("python catalog/tools/device-catalog-production-invariants.py")
+    assert historical_transaction_refs("python data/device-catalog/research/stm32f2_phase4_3c_policy.py") == {
+        "stm32f2_phase4_3c_policy.py"
+    }
+    assert not historical_transaction_refs("python data/device-catalog/research/test_stm32f2_phase4_3c_policy.py")
     print("Device Catalog CI trigger governance self-test: PASS")
 
 
