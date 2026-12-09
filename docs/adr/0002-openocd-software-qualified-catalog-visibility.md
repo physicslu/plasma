@@ -30,6 +30,15 @@ Socket、Adapter、PPU 與 Site 等實體硬體測試需購置特定封裝的樣
 7. **OpenOCD 是目前主要 Programming Provider 之一，但不是 identity authority。** OpenOCD CFG／driver／target 可讓 Level 0 Exact ICPN 取得 Level 1 `PROGRAMMING_CANDIDATE` 的研究依據；只有版本鎖定 qualification 對 Exact ICPN 產生 `SUPPORTED`，才可導出 Level 2 `PROGRAMMABLE`。未來 Manufacturer backend / PLASMA-native backend 適用同一規則。
 
 
+### L2 Qualification — 統一 Source-only 適用性政策（Owner approved 2026-12-09）
+
+本政策適用於所有 Manufacturer、Exact ICPN 與 Programming Provider。L2 的目的是以原廠文件和既有版本化 Provider 原始碼確認該 IC 在明確限制條件下的燒錄能力，而非重新認證整個 Provider／Engine。
+
+- 確認 Exact ICPN、Target Configuration／Device mapping、Flash Driver／Algorithm、Device ID 與適用 Revision、Flash Geometry／Bank、必要 Erase／Program／Read／Verify 操作、Package／Pin Mapping、Electrical Profile，以及 Provider 版本或 Source Commit。共用演算法及已接受的 Route Evidence 可重用；每個 Exact ICPN 保留獨立適用性證據。CFG 存在本身不足以取得 L2。
+- 以有明確範圍及限制的 Source-only Review 判定 `SUPPORTED`，重用既有 Qualification Registry、Profile、CI 與有效證據。不得一律要求重新編譯 Engine、完整 Driver Audit、Fault Injection、實際 Runtime enforcement／installed-runtime attestation 或 HIL。若必要的個別適用性證據仍不足，保持 L1。
+- Engine Reliability（Bug、Error Handling、Performance、Robustness）獨立列入 Engineering Backlog。已知缺陷不得僅因其存在或未證明所有故障路徑就成為全 Family 的 L2 veto；只有具體證據顯示必要宣告操作在限定正常條件下不支援或實質無效，或無法建立必要 IC 適用性時，才保留相關 ICPN 的 L1，並記錄缺陷、影響範圍及理由。不得以本政策掩蓋實際不支援的操作。
+- L3 與實際 Job／Batch execution admission 維持獨立原有契約；L2 不等於實機燒錄 PASS 或授權。所有 Manufacturer 適用相同標準，不為單一 Family 新增額外 Gate。
+
 ### Catalog Level 定義（唯一正式術語）
 
 Catalog Level 描述的是**一顆 Exact ICPN 對 PLASMA programming 的成熟度**，不是專案時程，也不把「原廠身分存在」誤當成「PLASMA 已經值得支援」。正式產品語意使用四級：
