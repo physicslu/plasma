@@ -12,10 +12,12 @@
     "controller": "controller/packaging/tools/control-station-runtime.py"
   },
   "catalog_python_boundary": {
-    "component": "catalog.tools",
-    "source_root": "software/python",
-    "authority": "controller/utilities/install/control-station-wheelhouse.py:ENGINEERING_ONLY_MODULES",
-    "ppu_authority": "scripts/ppu-runtime.py:CATALOG_ONLY_MODULES"
+    "component": "catalog.qualification",
+    "research_root": "catalog",
+    "research_components": ["catalog.engineering", "catalog.research", "catalog.qualification", "catalog.tests", "catalog.tools"],
+    "authority": "controller/utilities/install/control-station-wheelhouse.py:RESEARCH_PACKAGE",
+    "ppu_authority": "scripts/ppu-runtime.py:CATALOG_ONLY_MODULES",
+    "product_storage_component": "controller.storage"
   },
   "components": {
     "ppu.ps.bootstrap": {
@@ -125,6 +127,36 @@
       "owner": "catalog",
       "destination": "catalog/tools",
       "shipment_policy": "not-product"
+    },
+    "catalog.engineering": {
+      "classification": "catalog-engineering-publisher",
+      "owner": "catalog",
+      "destination": "catalog",
+      "shipment_policy": "not-product"
+    },
+    "catalog.research": {
+      "classification": "catalog-research",
+      "owner": "catalog",
+      "destination": "catalog/research",
+      "shipment_policy": "not-product"
+    },
+    "catalog.qualification": {
+      "classification": "catalog-qualification",
+      "owner": "catalog",
+      "destination": "catalog/qualification",
+      "shipment_policy": "not-product"
+    },
+    "catalog.tests": {
+      "classification": "catalog-test",
+      "owner": "catalog",
+      "destination": "catalog/tests",
+      "shipment_policy": "not-product"
+    },
+    "controller.storage": {
+      "classification": "product-catalog-storage",
+      "owner": "controller",
+      "destination": "controller/storage/src",
+      "shipment_policy": "product-capable"
     },
     "demo.tools": {
       "classification": "demo-tool",

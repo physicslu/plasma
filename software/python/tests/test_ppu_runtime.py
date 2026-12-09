@@ -184,12 +184,11 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
     assert not any(name.startswith("demo/") or Path(name).name in
                    {"mock-cd.py", "mock-cd-browser-stack.py", "render-build.sh", "render-start.sh"}
                    for name in names)
-    # Independently discover the current source-only STM32 family modules.
-    web_source = ROOT / "software/python/plasma_web"
-    engineering = {"plasma_web/" + path.name for path in web_source.glob("stm32*_qualification.py")}
-    engineering.add("plasma_web/stm32f103_low_density_candidate.py")
-    assert engineering <= set(runtime.CATALOG_ONLY_MODULES)
-    assert not names & engineering
+    # Independently discover every Research module: none is shipped, under any path.
+    research = {path.name for path in (ROOT / "catalog").rglob("*.py")
+                if "tests" not in path.relative_to(ROOT / "catalog").parts}
+    assert {"stm32f7_qualification.py", "programming_qualification.py", "ic_support.py"} <= research
+    assert not [n for n in names if n.split("/", 1)[0] == "catalog" or Path(n).name in research]
     assert not [n for n in names if n.startswith("data/")]
     # Every excluded module really exists in source (the list cannot rot silently).
     for relative in runtime.CATALOG_ONLY_MODULES:
@@ -279,13 +278,13 @@ def test_component_cache_cold_warm_cross_commit_and_corruption(tmp_path: Path, m
         path = repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, path)
-    excluded = repo / "software/python/plasma_core/ic_support.py"
-    shutil.copy2(ROOT / "software/python/plasma_core/ic_support.py", excluded)
-    families = [repo / "software/python/plasma_web" / name for name in
-                ("stm32f7_qualification.py", "stm32g4_qualification.py",
-                 "catalog_engineering_repository.py")]
-    for family in families:
-        shutil.copy2(ROOT / family.relative_to(repo), family)
+    excluded = repo / "catalog/research/ic_support.py"
+    families = [repo / name for name in
+                ("catalog/qualification/stm32f7_qualification.py", "catalog/qualification/stm32g4_qualification.py",
+                 "catalog/catalog_engineering_repository.py")]
+    for path in (excluded, *families):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / path.relative_to(repo), path)
     def git(*args):
         return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
     git("init", "-q")

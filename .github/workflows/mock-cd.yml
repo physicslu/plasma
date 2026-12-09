@@ -92,11 +92,14 @@ jobs:
     if: ${{ !cancelled() && needs.reuse-validation.outputs.reuse != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
 
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -119,6 +122,26 @@ jobs:
       - name: Install Web runtime
         working-directory: controller/web
         run: npm ci
+
+      # The Mock stack consumes the verified Product Catalog artifact: trusted
+      # main Component Artifact Cache on HIT, the explicit Engineering
+      # Publisher on MISS. It never rebuilds research qualification itself.
+      - name: Resolve verified Product Catalog artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          catalog="$RUNNER_TEMP/product-catalog"
+          mode="$(python tools/ci/component-artifact-cache.py restore --component icpn-catalog \
+            --payload "$catalog" --receipt "$RUNNER_TEMP/product-catalog-receipt.json")"
+          [[ "$mode" == HIT || "$mode" == MISS ]]
+          if [[ "$mode" == MISS ]]; then
+            mkdir "$catalog"
+            python controller/packaging/tools/control-station-runtime.py publish-catalog \
+              --output "$catalog/product.sqlite3" > "$catalog/product-revision.json"
+          fi
+          echo "PLASMA_PRODUCT_CATALOG_DIR=$catalog" >> "$GITHUB_ENV"
+          echo "Product Catalog artifact: $mode" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run ephemeral Plasma full-stack acceptance
         env:

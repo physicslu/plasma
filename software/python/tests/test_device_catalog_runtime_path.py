@@ -128,7 +128,7 @@ class DeviceCatalogRuntimePathTests(unittest.TestCase):
         self.assertIn("Missing approved Product Catalog artifact", script)
         self.assertIn("product-revision.json", script)
         self.assertIn("seed_product_snapshot(", script)
-        self.assertIn("PLASMA_CATALOG_PRODUCT_ONLY=1", script)
+        self.assertNotIn("PLASMA_CATALOG_PRODUCT_ONLY", script)
         self.assertNotIn("data/device-catalog/production/icpn-v1-manifest.json", script)
         self.assertNotIn("import_verified_manifest(", script)
         self.assertNotIn("openocd-parts-canonical.csv", script)
