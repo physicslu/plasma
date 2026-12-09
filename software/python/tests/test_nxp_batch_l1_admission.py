@@ -4,6 +4,7 @@ Exact cohort tests independently check original evidence and route boundaries.
 This check covers the union and the net-new identity count, not an executor.
 """
 import unittest
+from catalog_admission_expectations import nxp_lpc111x_l2_keys
 from plasma_web.device_catalog import get_default_device_catalog
 from plasma_web.programming_qualification import get_default_programming_qualification_registry
 
@@ -42,9 +43,10 @@ class NxpBatchL1AdmissionTests(unittest.TestCase):
         self.assertEqual(sum(r.identifier == "LPC11U24FHI33/301Y" for r in rows), 1)
         for row in rows:
             q = registry.describe("NXP", row.identifier)
-            self.assertEqual(q["catalog_level"], 1, row.identifier)
+            promoted = row.family == "LPC111X" and row.identifier in nxp_lpc111x_l2_keys()
+            self.assertEqual(q["catalog_level"], 2 if promoted else 1, row.identifier)
             self.assertTrue(q["selector_visible"], row.identifier)
-            self.assertFalse(q["job_selectable"], row.identifier)
+            self.assertIs(q["job_selectable"], promoted, row.identifier)
             self.assertFalse(q["execution_authorized"], row.identifier)
 
 if __name__ == "__main__":

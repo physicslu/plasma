@@ -1,7 +1,7 @@
 """Regression: Render wheels must never use .venv/lib as the data root."""
 from __future__ import annotations
 
-from catalog_admission_expectations import nxp_l1_count
+from catalog_admission_expectations import nxp_lpc111x_l2_keys, nxp_l1_count
 
 import os
 import tempfile
@@ -73,7 +73,8 @@ class NXPInstalledWheelDataRootTests(unittest.TestCase):
             record = catalog.resolve("NXP", item["identifier"])
             self.assertIsNotNone(record)
             self.assertEqual(item["family"], record.family)
-        self.assertTrue(all(item["catalog_level"] == 1 for item in found["results"]))
+        self.assertTrue(all(item["catalog_level"] == (2 if item["identifier"] in nxp_lpc111x_l2_keys() else 1)
+                            for item in found["results"]))
 
         # Only the 111 reviewed MCX A routes are visible, never A18.
         mcx = _device_search_payload("MCXA132VFM", limit=1)
