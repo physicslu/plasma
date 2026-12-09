@@ -31,6 +31,7 @@ on:
       - "catalog/research/**"
       - "catalog/tests/**"
       - "catalog/tools/validate-engine-qualification-evidence.py"
+      - "catalog/tools/catalog-family-delta.py"
       - "controller/packaging/tools/control-station-runtime.py"
       - "tools/ci/component-artifact-cache.py"
       - "tools/ci/runtime-data-root-contract.py"
@@ -75,6 +76,7 @@ on:
       - "catalog/research/**"
       - "catalog/tests/**"
       - "catalog/tools/validate-engine-qualification-evidence.py"
+      - "catalog/tools/catalog-family-delta.py"
       - "controller/packaging/tools/control-station-runtime.py"
       - "tools/ci/component-artifact-cache.py"
       - "tools/ci/runtime-data-root-contract.py"
@@ -178,7 +180,19 @@ jobs:
         if: steps.promotion.outputs.mode != 'PROMOTED'
         env:
           PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
-        run: python -m pytest -q catalog/tests --durations=30
+          DELTA_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python catalog/tools/catalog-family-delta.py self-test
+          head="$(git rev-parse HEAD)"
+          base=""
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$(git rev-parse HEAD^1)" == "$DELTA_BASE" ]]; then
+            base="$DELTA_BASE"
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$DELTA_BASE" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$DELTA_BASE" "$head"; then
+            base="$DELTA_BASE"
+          fi
+          python catalog/tools/catalog-family-delta.py research-pytest --base "$base" --head "$head"
 
       - name: Exercise real cold-to-warm Catalog payload (isolated fixture)
         if: steps.catalog-cache.outputs.mode == 'MISS'
