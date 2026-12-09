@@ -132,3 +132,29 @@ test("Browser Platform path remains bounded, maintenance-authorized, and Manager
   assert.match(route, /relayManagerBootstrapRequest/);
   assert.match(route, /resource: "bootstrap"/);
 });
+
+
+test("Platform observation keeps operation errors and last transaction separate from current write authority", async () => {
+  const deployment = await source(files.deployment);
+  assert.match(deployment, /const statusRead = useRef<Promise<void> \| null>\(null\)/);
+  assert.match(deployment, /if \(statusRead\.current\) return statusRead\.current/);
+  assert.match(deployment, /setLastDeployment\(next\.bootstrap\.deployment\)/);
+  assert.match(deployment, /const observedDeployment = status \? deployment : lastDeployment/);
+  assert.match(deployment, /const deployment = bootstrap\?\.deployment \?\? null/);
+  assert.match(deployment, /setStatus\(null\);\s*if \(isMissingBootstrapCapabilityRoute/);
+  assert.match(deployment, /setStatusError\(null\)/);
+  const refresh = deployment.slice(deployment.indexOf("const refresh = useCallback"), deployment.indexOf("useEffect(() =>"));
+  assert.doesNotMatch(refresh, /setError\(null\)/);
+  assert.match(deployment, /Reconnecting — current Platform status unavailable/);
+  assert.match(deployment, /Last observed:/);
+  assert.match(deployment, /do not resubmit an unknown operation/);
+  assert.match(deployment, /canEnroll = Boolean\(alias && status && !deploymentInFlight/);
+});
+
+test("Platform continuously observes Fleet and invalidates stale idle on failed reads", async () => {
+  const page = await source(files.deploymentPage);
+  assert.match(page, /observeManagerEvents\(\["fleet"\], 2500/);
+  assert.match(page, /if \(readInFlight\.current\) return readInFlight\.current/);
+  assert.match(page, /setFleet\(fleetResult\.status === "fulfilled" && registryResult\.status === "fulfilled" \? fleetResult\.value : null\)/);
+  assert.match(page, /controller\.abort\(\)/);
+});

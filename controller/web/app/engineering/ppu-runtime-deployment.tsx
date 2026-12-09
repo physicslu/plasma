@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ManagerRegistryEntry } from "./ppu-registry-api";
 import {
   admitManagerPpuBundle,
@@ -17,6 +17,7 @@ import {
   sha256Hex,
   startManagerPpuBootstrapDeployment,
   type AdmittedBundle,
+  type BootstrapDeploymentRecord,
   type ManagerBootstrapStatus,
   type PlatformPsLoopbackPayload,
 } from "./ppu-bootstrap-api";
@@ -51,6 +52,9 @@ export default function PpuRuntimeDeployment({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<"pair" | "deploy" | "bundle" | "b3" | "loopback" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [lastDeployment, setLastDeployment] = useState<BootstrapDeploymentRecord | null>(null);
+  const statusRead = useRef<Promise<void> | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [engineeringTicket, setEngineeringTicket] = useState("");
   const [buttonEnrollment, setButtonEnrollment] = useState<"idle" | "awaiting">("idle");
@@ -64,35 +68,50 @@ export default function PpuRuntimeDeployment({
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [loopback, setLoopback] = useState<PlatformPsLoopbackPayload | null>(null);
 
-  const refresh = useCallback(async (quiet = false) => {
-    if (!alias) return;
+  const refresh = useCallback((quiet = false): Promise<void> => {
+    if (!alias) return Promise.resolve();
+    // Manual refresh, the operation's follow-up read and polling share one
+    // request. A slow older response must not overwrite a newer snapshot.
+    if (statusRead.current) return statusRead.current;
     if (!quiet) setLoading(true);
-    try {
-      const next = await getManagerPpuBootstrap(alias);
-      setStatus(next);
-      setPlatformCapability("supported");
-      setError(null);
-      const identity = next.bootstrap.identity;
-      if (identity.ppu_id) setPpuId(current => current || identity.ppu_id || alias);
-      if (identity.facility_id) setFacilityId(current => current || identity.facility_id || "lab");
-    } catch (reason) {
-      setStatus(null);
-      if (isMissingBootstrapCapabilityRoute(reason)) {
-        setPlatformCapability("unsupported");
-        setError(null);
-      } else {
+    const read = (async () => {
+      try {
+        const next = await getManagerPpuBootstrap(alias);
+        setStatus(next);
+        setLastDeployment(next.bootstrap.deployment);
         setPlatformCapability("supported");
-        if (!quiet) setError(reason instanceof Error ? reason.message : "PPU Bootstrap unavailable");
+        setStatusError(null);
+        const identity = next.bootstrap.identity;
+        if (identity.ppu_id) setPpuId(current => current || identity.ppu_id || alias);
+        if (identity.facility_id) setFacilityId(current => current || identity.facility_id || "lab");
+      } catch (reason) {
+        // Keep the last observed transaction for display only. A lost status
+        // read is not a failed deployment, and never supplies write authority.
+        setStatus(null);
+        if (isMissingBootstrapCapabilityRoute(reason)) {
+          setPlatformCapability("unsupported");
+          setStatusError(null);
+        } else {
+          setPlatformCapability("supported");
+          setStatusError(reason instanceof Error ? reason.message : "PPU Bootstrap unavailable");
+        }
+      } finally {
+        if (!quiet) setLoading(false);
       }
-    } finally {
-      if (!quiet) setLoading(false);
-    }
+    })();
+    statusRead.current = read;
+    void read.finally(() => {
+      if (statusRead.current === read) statusRead.current = null;
+    });
+    return read;
   }, [alias]);
 
   useEffect(() => {
     const initial = window.setTimeout(() => {
       setPlatformCapability("checking");
       setStatus(null);
+      setLastDeployment(null);
+      setStatusError(null);
       setError(null);
       void refresh();
     }, 0);
@@ -107,11 +126,14 @@ export default function PpuRuntimeDeployment({
   const pairing = status?.pairing ?? null;
   const runtime = bootstrap?.runtime ?? null;
   const deployment = bootstrap?.deployment ?? null;
+  const observedDeployment = status ? deployment : lastDeployment;
+  const reconnecting = status === null && statusError !== null;
+  const deploymentInFlight = deployment?.state === "queued" || deployment?.state === "running";
   const recoveryRequired = runtime?.state === "recovery_required" || deployment?.state === "recovery_required";
   const firstInstall = runtime?.state === "runtime_absent";
   const maintenanceReady = firstInstall || (runtime?.state === "runtime_active" && hasTrustedIdleObservation);
-  const canEnroll = Boolean(alias && busy === null);
-  const canClaimTicket = Boolean(alias && /^[0-9a-f]{64}$/.test(engineeringTicket.trim()) && busy === null);
+  const canEnroll = Boolean(alias && status && !deploymentInFlight && busy === null);
+  const canClaimTicket = Boolean(canEnroll && /^[0-9a-f]{64}$/.test(engineeringTicket.trim()));
   const canLoopback = Boolean(
     alias
     && pairing?.paired
@@ -149,16 +171,17 @@ export default function PpuRuntimeDeployment({
     && pairing?.paired && pairing.device_match
     && !hasActiveExecution && !recoveryRequired && busy === null,
   );
-  const b3Result = deployment?.result && typeof deployment.result === "object"
-    ? deployment.result as Record<string, unknown> : null;
+  const b3Result = observedDeployment?.result && typeof observedDeployment.result === "object"
+    ? observedDeployment.result as Record<string, unknown> : null;
   const b3FpgaLoad = b3Result?.fpga_load && typeof b3Result.fpga_load === "object"
     ? b3Result.fpga_load as Record<string, unknown> : null;
   const deploymentTone = useMemo(() => {
+    if (reconnecting) return "warning";
     if (!deployment) return "neutral";
     if (deployment.state === "succeeded") return "success";
     if (deployment.state === "failed" || deployment.state === "recovery_required") return "danger";
     return "warning";
-  }, [deployment]);
+  }, [deployment, reconnecting]);
 
   async function enroll(request: Parameters<typeof enrollManagerPpuBootstrap>[1]) {
     if (!canEnroll) return;
@@ -225,13 +248,14 @@ export default function PpuRuntimeDeployment({
         setUploadProgress(Math.round((offset / kit.size) * 100));
       }
       await commitManagerPpuBootstrapUpload(alias, created.upload.upload_id);
-      await startManagerPpuBootstrapDeployment(alias, {
+      const receipt = await startManagerPpuBootstrapDeployment(alias, {
         upload_id: created.upload.upload_id,
         ppu_id: ppuId.trim(),
         facility_id: facilityId.trim(),
         display_name: displayName.trim(),
       });
-      setNotice("PPU Platform Release update accepted by Bootstrap. Deployment status will continue updating asynchronously.");
+      setLastDeployment(receipt.deployment);
+      setNotice(`PPU Platform Release update accepted by Bootstrap. Transaction: ${receipt.deployment.transaction_id}. Observe status for the final outcome.`);
       await refresh(true);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "PPU Platform Release update failed");
@@ -322,9 +346,15 @@ export default function PpuRuntimeDeployment({
         </section>
       ) : (
         <>
+      {statusError && (
+        <div className="ppuPlatformAlert" data-tone="warning" role="status">
+          <strong>Reconnecting — current Platform status unavailable</strong>
+          <span>{statusError}. Waiting for the authoritative status; do not resubmit an unknown operation.</span>
+        </div>
+      )}
       {error && (
         <div className="ppuPlatformAlert" data-tone="danger" role="alert">
-          <strong>Platform status unavailable</strong>
+          <strong>Platform operation error</strong>
           <span>{error}</span>
         </div>
       )}
@@ -542,11 +572,12 @@ export default function PpuRuntimeDeployment({
       <section className="ppuPlatformDeploymentStatus" aria-label="Platform deployment status" data-tone={deploymentTone}>
         <div>
           <small>PLATFORM DEPLOYMENT</small>
-          <strong>{stateLabel(deployment?.state)}</strong>
+          <strong>{reconnecting ? "Reconnecting" : stateLabel(deployment?.state)}</strong>
+          {reconnecting && observedDeployment && <span>Last observed: {stateLabel(observedDeployment.state)} (not current)</span>}
         </div>
         <div>
           <small>TRANSACTION</small>
-          <span className="ppuPlatformMonoValue">{deployment?.transaction_id ?? "No deployment transaction"}</span>
+          <span className="ppuPlatformMonoValue">{observedDeployment?.transaction_id ?? "No deployment transaction"}</span>
         </div>
         {b3FpgaLoad?.requested === true && (
           <div>
@@ -559,8 +590,8 @@ export default function PpuRuntimeDeployment({
         {b3Result?.runtime_site_readmission === "REQUIRED" && (
           <p className="ppuRegistryMessage">Runtime Site re-admission is required after the FPGA reload.</p>
         )}
-        {deployment?.error_code && <p className="ppuRegistryMessage error">{deployment.error_code}</p>}
-        {deployment?.error && <p className="ppuRegistryMessage error">{deployment.error}</p>}
+        {observedDeployment?.error_code && <p className="ppuRegistryMessage error">{observedDeployment.error_code}</p>}
+        {observedDeployment?.error && <p className="ppuRegistryMessage error">{observedDeployment.error}</p>}
       </section>
         </>
       )}
