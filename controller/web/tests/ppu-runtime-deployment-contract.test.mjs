@@ -68,7 +68,7 @@ test("Platform Release update is registration-independent while preserving idle,
   assert.match(deployment, /hasActiveExecution/);
   assert.match(deployment, /parseSha256Sidecar/);
   assert.match(deployment, /sha256Hex/);
-  assert.match(deployment, /Update PPU Platform Release/);
+  assert.match(deployment, /"Update"}/);
   assert.match(deployment, /including its release-owned control plane/);
   assert.match(deployment, /Programming Logic, including FPGA bitstreams and ICPN-selected Python logic, is a separate lifecycle/);
   assert.doesNotMatch(deployment, /gateway_host/);
@@ -168,4 +168,84 @@ test("Platform inventory projects authenticated target declaration without infer
   assert.match(deployment, /const hardwareTarget = authenticatedIdentity \? bootstrap\?\.target \?\? null : null/);
   assert.match(deployment, /not a measurement of fitted Site hardware/);
   assert.match(deployment, /does not by itself prove running-service readiness or FPGA qualification/);
+});
+
+// --- DEP-B: Register / Update primary operations (behavioural, not regex) ---
+
+const uiState = await import(new URL("../app/engineering/ppu-ui-state.ts", import.meta.url));
+
+function inventory({ installed = true, integrity = "VERIFIED", running = true, failed = [] } = {}) {
+  return {
+    schema: "plasma.ppu.platform-inventory.v1",
+    components: [{ id: "runtime-release", installed, integrity, running }],
+    compatibility: [{ check: "runtime_release_target", result: "PASS" },
+      ...failed.map(check => ({ check, result: "FAIL" }))],
+  };
+}
+
+const ready = { lifecycle: "pending", paired: true, deviceAuthenticated: true, inventory: inventory(),
+  recoveryRequired: false, deploymentInFlight: false };
+
+test("Register enrolls first, then registers a ready PPU without reinstalling", () => {
+  assert.equal(uiState.registerPlan({ ...ready, paired: false, deviceAuthenticated: false }).next, "enroll");
+  // Paired but status not MAC-proven: identity is not verified.
+  assert.equal(uiState.registerPlan({ ...ready, deviceAuthenticated: false }).next, "enroll");
+  const plan = uiState.registerPlan(ready);
+  assert.equal(plan.next, "register");
+  assert.match(plan.reason, /no reinstall/);
+  assert.equal(uiState.registerPlan({ ...ready, lifecycle: "commissioned" }).next, "registered");
+  assert.match(uiState.registerPlan({ ...ready, lifecycle: "commissioned" }).reason, /qualification is a separate state/);
+});
+
+test("Register never reports Ready from installation alone and names the exact blocker", () => {
+  const cases = [
+    [{ inventory: null }, /Inventory unavailable/],
+    [{ inventory: { schema: "plasma.ppu.platform-inventory.v1", state: "UNAVAILABLE" } }, /Inventory unavailable/],
+    [{ inventory: inventory({ installed: false }) }, /not installed\. Use Update/],
+    [{ inventory: inventory({ integrity: "FAILED" }) }, /integrity FAILED\. Update repairs/],
+    [{ inventory: inventory({ running: false }) }, /not running/],
+    [{ inventory: inventory({ running: "UNKNOWN" }) }, /not running \(UNKNOWN\)/],
+    [{ inventory: inventory({ failed: ["site_adapter_driver_abi"] }) }, /Incompatible: site_adapter_driver_abi/],
+    [{ recoveryRequired: true }, /Recovery required/],
+    [{ deploymentInFlight: true }, /in progress/],
+  ];
+  for (const [override, reason] of cases) {
+    const plan = uiState.registerPlan({ ...ready, ...override });
+    assert.equal(plan.next, "blocked", JSON.stringify(override));
+    assert.match(plan.reason, reason);
+  }
+});
+
+test("a lost Update response stays UNKNOWN until the PPU's own record resolves it", () => {
+  const pending = { uploadId: "a".repeat(32), failedAtMs: 1_000 };
+  const ours = { upload_id: "a".repeat(32), state: "running", transaction_id: "t".repeat(32) };
+  const previous = { upload_id: "b".repeat(32), state: "succeeded", transaction_id: "p".repeat(32) };
+  assert.deepEqual(uiState.reconcileSubmission(pending, ours, 1_500),
+    { outcome: "accepted", transactionId: "t".repeat(32) });
+  // Too early, or another transaction still in flight: never resolve to resend.
+  assert.equal(uiState.reconcileSubmission(pending, previous, 5_000).outcome, "unknown");
+  assert.equal(uiState.reconcileSubmission(pending, { ...previous, state: "running" }, 60_000).outcome, "unknown");
+  assert.equal(uiState.reconcileSubmission(pending, previous, 1_000 + uiState.SUBMISSION_SETTLE_MS).outcome,
+    "not_accepted");
+  assert.equal(uiState.reconcileSubmission(pending, null, 1_000 + uiState.SUBMISSION_SETTLE_MS).outcome,
+    "not_accepted");
+});
+
+test("Platform normal use has exactly two primary operations; diagnostics are collapsed", async () => {
+  const deployment = await source(files.deployment);
+  assert.equal((deployment.match(/<small>PRIMARY OPERATION<\/small>/g) ?? []).length, 2);
+  assert.match(deployment, /id="platform-register-heading">Register</);
+  assert.match(deployment, /id="platform-runtime-deployment-heading">Update</);
+  assert.match(deployment, /<summary>Advanced Engineering Diagnostics<\/summary>/);
+  const advanced = deployment.slice(deployment.indexOf("<summary>Advanced Engineering Diagnostics"));
+  for (const tool of ["SHA-256 Sidecar", "Claim Ticket", "Run PS Loop Test", "Verify & Admit Bundle"]) {
+    assert.ok(advanced.includes(tool), tool);
+  }
+  // One package for normal use; a producer sidecar, if supplied, is still checked.
+  assert.match(deployment, /const expected = sidecar \? parseSha256Sidecar\(await sidecar\.text\(\), kit\.name\) : wholeDigest;/);
+  assert.match(deployment, /&& !pendingSubmission/);
+  assert.match(deployment, /Accepted is not Successful/);
+  // Register re-uses the Manager lifecycle gate; the browser grants nothing.
+  assert.match(deployment, /setManagerPpuLifecycle\(alias, "commissioned"\)/);
+  assert.doesNotMatch(deployment, /localStorage|sessionStorage/);
 });

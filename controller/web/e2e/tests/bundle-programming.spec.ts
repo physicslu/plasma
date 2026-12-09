@@ -337,8 +337,9 @@ test("Platform observes an existing transaction through disconnect and reconnect
   await expect(platform.getByText("Reconnecting — current Platform status unavailable")).toBeVisible({ timeout: 15000 });
   await expect(deployment).toContainText(transactionId);
   await expect(deployment).toContainText("Last observed: running (not current)");
-  await expect(platform.getByRole("button", { name: "Enroll with PPU Button" })).toBeDisabled();
-  await expect(platform.getByRole("button", { name: "Update PPU Platform Release" })).toBeDisabled();
+  // Both primary operations stay disabled without a current authoritative status.
+  await expect(platform.getByRole("button", { name: /^Register/ })).toBeDisabled();
+  await expect(platform.getByRole("button", { name: "Update", exact: true })).toBeDisabled();
   disconnected = false;
   authenticated = false;
   state = "succeeded";

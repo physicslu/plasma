@@ -18,6 +18,34 @@ export type BootstrapDeploymentRecord = {
   result: Record<string, unknown> | null;
 };
 
+// DEP-B Platform Inventory, served only on a MAC-authenticated status read.
+// Installed, Integrity, Running, Active and Qualified are separate claims.
+export type PlatformInventoryComponent = {
+  id: string;
+  version: string | null;
+  installed: boolean;
+  integrity: "VERIFIED" | "FAILED" | "NOT_VERIFIED" | "NOT_APPLICABLE" | string;
+  running: boolean | string;
+  active: boolean;
+  qualification: "NOT_VERIFIED" | string;
+  loaded?: boolean | "UNKNOWN";
+  detail: unknown;
+};
+
+export type PlatformInventory = {
+  schema: "plasma.ppu.platform-inventory.v1";
+  state?: "UNAVAILABLE";
+  detail?: string;
+  hardware?: {
+    declared: { target: { platform: string; board: string; fpga_part: string } | null; hardware_revision: string | null };
+    observed: { cpu_architecture: string; cpu_count: number | null; memory_bytes: number | null;
+      storage: { path: string; total_bytes: number; free_bytes: number } | null };
+    sites: { design_capacity: number; physically_installed: string; interface_capability: string };
+  };
+  components?: PlatformInventoryComponent[];
+  compatibility?: { check: string; result: "PASS" | "FAIL" | "UNKNOWN"; detail: unknown }[];
+};
+
 export type ManagerBootstrapStatus = {
   ok: true;
   ppu_alias: string;
@@ -66,6 +94,7 @@ export type ManagerBootstrapStatus = {
       publisher_authenticity?: string;
     };
     deployment: BootstrapDeploymentRecord | null;
+    inventory?: PlatformInventory | null;
   };
 };
 

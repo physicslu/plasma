@@ -141,6 +141,7 @@ export default function PpuRuntimeDeploymentPage() {
           entry={selectedEntry}
           hasActiveExecution={busy}
           hasTrustedIdleObservation={trustedIdle}
+          onRegistryChanged={() => refresh(true)}
         />
       ) : (
         <section className="ppuSiteCard ppuEmptyRegistry">
