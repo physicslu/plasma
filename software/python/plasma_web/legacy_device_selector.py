@@ -14,6 +14,10 @@ This module must not import the PPU Gateway (Manager imports it standalone).
 from __future__ import annotations
 
 import os
+import sqlite3
+import stat
+from copy import deepcopy
+from threading import Lock
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -75,6 +79,80 @@ def _parse_public_catalog_levels(raw: str | None) -> tuple[int, ...]:
     return tuple(sorted(values))
 
 
+# One process-local, bounded view of the verified official revision. SQLite's
+# data_version is meaningful only on the same observing connection. File
+# identity/ctime/mtime/size also fence replacement and non-SQL file changes;
+# WAL/journal changes invalidate conservatively. Local overlays remain live.
+_selector_lock = Lock()
+_selector_observer: sqlite3.Connection | None = None
+_selector_cache: tuple | None = None
+
+
+def _file_stamp(path: Path) -> tuple:
+    stamps = []
+    for candidate in (path, Path(str(path) + "-wal"), Path(str(path) + "-journal")):
+        try:
+            info = candidate.stat()
+        except FileNotFoundError:
+            if candidate == path:
+                raise
+            stamps.append(None)
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            raise DeviceCatalogIntegrityError("SQLite Selector file is not regular")
+        stamps.append((info.st_dev, info.st_ino, info.st_size,
+                       info.st_mtime_ns, info.st_ctime_ns))
+    return tuple(stamps)
+
+
+def _discard_selector_cache() -> None:
+    global _selector_observer, _selector_cache
+    _selector_cache = None
+    if _selector_observer is not None:
+        _selector_observer.close()
+        _selector_observer = None
+
+
+def _verified_selector_view(database_path: str) -> tuple:
+    global _selector_observer, _selector_cache
+    with _selector_lock:
+        try:
+            if not database_path.strip():
+                raise DeviceCatalogIntegrityError("SQLite Selector database path is not configured")
+            path = Path(database_path).expanduser().resolve(strict=True)
+            for _attempt in range(3):
+                before = _file_stamp(path)
+                if _selector_cache is not None:
+                    cached_path, cached_stamp, cached_version, view = _selector_cache
+                    if cached_path == path and cached_stamp == before:
+                        version = _selector_observer.execute("PRAGMA data_version").fetchone()[0]
+                        if version == cached_version and before == _file_stamp(path):
+                            return view
+                _discard_selector_cache()
+                # Open on each invalidation, not on every query; a new SQLite
+                # connection must never be compared with an old data_version.
+                _selector_observer = sqlite3.connect(
+                    path.as_uri() + "?mode=ro", uri=True, check_same_thread=False)
+                _selector_observer.execute("PRAGMA query_only = ON")
+                version = _selector_observer.execute("PRAGMA data_version").fetchone()[0]
+                before = _file_stamp(path)
+                view = read_selector_view(str(path), True)
+                after_version = _selector_observer.execute("PRAGMA data_version").fetchone()[0]
+                if version == after_version and before == _file_stamp(path):
+                    # Also fence replacement of a configured symlink while validating.
+                    if Path(database_path).expanduser().resolve(strict=True) != path:
+                        raise DeviceCatalogIntegrityError("SQLite Selector database path changed")
+                    _selector_cache = (path, before, version, view)
+                    return view
+                _discard_selector_cache()
+            raise DeviceCatalogIntegrityError("SQLite Selector changed during verification")
+        except (OSError, sqlite3.Error, DeviceCatalogIntegrityError) as exc:
+            _discard_selector_cache()
+            if isinstance(exc, DeviceCatalogIntegrityError):
+                raise
+            raise DeviceCatalogIntegrityError("SQLite Selector database unavailable") from exc
+
+
 def _device_search_payload(
     query: str,
     limit: int,
@@ -85,7 +163,7 @@ def _device_search_payload(
     # Runtime authority is the active, qualified SQLite revision alone.
     # Missing configuration must never silently select the legacy Manifest.
     database_path = os.environ.get(SQLITE_SELECTOR_DB_ENV, "").strip()
-    catalog, qualification_cache, level_counts, active_revision = read_selector_view(database_path, True)
+    catalog, qualification_cache, level_counts, active_revision = _verified_selector_view(database_path)
 
     def qualification_for(record: Any) -> dict[str, Any]:
         exact_icpn = record.icpn or record.identifier
@@ -131,7 +209,8 @@ def _device_search_payload(
                 "verification": "UNVERIFIED",
             } if attached is not None else None
         )
-        qualification = qualification_for(record)
+        # Returned dictionaries must not expose mutable cached qualification data.
+        qualification = deepcopy(qualification_for(record))
         product_display = qualification.get("product_display")
         published_only = product_display is not None or bool(qualification.get("data_only_publication"))
         item["catalog_level"] = qualification["catalog_level"]
@@ -201,7 +280,7 @@ def search(query: str, limit: int, offset: int = 0, *, levels: tuple[int, ...] =
 
 def warm() -> dict[str, int]:
     """Validate the active SQLite Catalog/Qualification revision; never load source fallback."""
-    _catalog, _qualifications, counts = read_selector_view(
+    _catalog, _qualifications, counts, _revision = _verified_selector_view(
         os.environ.get(SQLITE_SELECTOR_DB_ENV, "").strip()
     )
     return {str(level): int(counts[str(level)]) for level in range(4)}
