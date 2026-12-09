@@ -176,6 +176,8 @@ jobs:
         run: python tools/ci/runtime-data-root-contract.py
       - name: Run Research and Qualification tests
         if: steps.promotion.outputs.mode != 'PROMOTED'
+        env:
+          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
         run: python -m pytest -q catalog/tests --durations=30
 
       - name: Exercise real cold-to-warm Catalog payload (isolated fixture)
