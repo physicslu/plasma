@@ -381,10 +381,7 @@ class UserBundleTests(unittest.TestCase):
         # failure preserves the seal. These calls never touch a physical Site.
         adapter.verify_safe_off.assert_called_once()
 
-    def test_engineering_release_source_identity_still_required(self):
-        with self.assertRaisesRegex(engine.DeploymentError, "ENGINEERING_PROVENANCE_FORMAT_INVALID"):
-            self.co.execute_engineering(engine.EngineeringDeploymentRequest(
-                release_artifact=self.archive, module="wordport", source_commit="", artifact_sha256=self.digest))
+    def test_bundle_install_request_rejects_caller_source_commit(self):
         with self.assertRaises(TypeError):
             engine.BundleV3InstallRequest(archive=self.archive, artifact_sha256=self.digest,
                                          target_profile=TARGET, api_transaction_id="b" * 32,

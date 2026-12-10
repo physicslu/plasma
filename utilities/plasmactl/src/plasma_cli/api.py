@@ -33,7 +33,11 @@ class ManagerRefused(FleetError):
 
 
 class ManagerUnknown(FleetError):
-    """The outcome of this POST is unknown. Reconcile; never resend."""
+    """The outcome is unknown; only exact idempotent chunks may be replayed."""
+
+    def __init__(self, message: str, *, retryable_chunk: bool = False):
+        super().__init__(message)
+        self.retryable_chunk = retryable_chunk
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -86,11 +90,13 @@ def manager_call(url: str, method: str, route: str, body: dict | None = None,
             raise ManagerRefused(exc.code, error.get("code"), error.get("message")) from exc
         if method == "GET":
             raise FleetError(f"Manager GET failed: HTTP {exc.code}") from exc
-        raise ManagerUnknown(f"Manager {method} answer unknown: HTTP {exc.code}") from exc
+        raise ManagerUnknown(f"Manager {method} answer unknown: HTTP {exc.code}",
+                             retryable_chunk=exc.code in (502, 503, 504)) from exc
     except (URLError, OSError, TimeoutError) as exc:
         if method == "GET":
             raise FleetError(f"Manager GET failed: {type(exc).__name__}") from exc
-        raise ManagerUnknown(f"Manager {method} answer unknown: {type(exc).__name__}") from exc
+        raise ManagerUnknown(f"Manager {method} answer unknown: {type(exc).__name__}",
+                             retryable_chunk=True) from exc
     payload = _decode(raw)
     if payload is None or payload.get("ok") is not True:
         if method == "GET":
