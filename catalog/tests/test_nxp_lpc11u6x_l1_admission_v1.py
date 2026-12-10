@@ -153,9 +153,9 @@ class NxpLpc11U6xL1AdmissionTests(unittest.TestCase):
             self.assertFalse(q["job_selectable"])
         report = framework.report
         nxp = next(x for x in report["manufacturers"] if x["manufacturer"] == "NXP")
-        self.assertEqual(nxp["catalog_level_counts"], {"0": 101, "1": nxp_l1_count() - 44, "2": 44, "3": 0})
+        self.assertEqual(nxp["catalog_level_counts"], {"0": 101, "1": nxp_l1_count() - 56, "2": 56, "3": 0})
         self.assertEqual(nxp["selector_visible_exact_icpns"], nxp_l1_count())
-        self.assertEqual(nxp["job_selectable_exact_icpns"], 44)
+        self.assertEqual(nxp["job_selectable_exact_icpns"], 56)
 
     def test_no_fuzzy_material_admission_and_tamper_evidence_detection(self) -> None:
         for icpn in ("LPC11U68JBD48", "LPC11U68", "LPC11U68JBD48Z"):
