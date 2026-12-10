@@ -110,3 +110,91 @@ def test_promotion_report_and_research_test_ownership_do_not_duplicate() -> None
             assert _routes(owner, pattern), (event, pattern)
         for test in (ROOT / "catalog/tests").glob("test_nxp_*_l1_admission*.py"):
             assert _routes(owner, test.relative_to(ROOT).as_posix())
+
+
+def test_ctd_sqlite_responsibility_inventory_is_explicit_and_fail_safe() -> None:
+    import ast
+    from conftest import CTD_ROLES, SQLITE_RESPONSIBILITIES, catalog_test_responsibilities
+
+    path = "catalog/tests/test_catalog_sqlite_repository.py"
+    tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
+    nodes = {node.name for node in tree.body
+             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+             and node.name.startswith("test_")}
+    assert set(SQLITE_RESPONSIBILITIES) == nodes
+    assert all(roles and len(set(roles)) == len(roles) and set(roles) <= set(CTD_ROLES)
+               for roles in SQLITE_RESPONSIBILITIES.values())
+    assert catalog_test_responsibilities(path, "test_readers_observe_complete_revision_during_publish") == ("transaction",)
+    assert set(catalog_test_responsibilities(path, "test_current_l2_batch_transaction_contract")) == {"qualification", "transaction"}
+    assert catalog_test_responsibilities(path, "unknown_new_test") == CTD_ROLES
+    assert catalog_test_responsibilities("catalog/tests/test_future_vendor.py", "test_unknown") == CTD_ROLES
+
+
+def test_scope_or_tampered_plan_never_substitutes_for_accepted_test_evidence() -> None:
+    planner = _load("ctd_fail_closed_planner", ROOT / "catalog/tools/catalog-family-delta.py")
+    for plan in (
+        {"mode": "scoped", "unaffected_exact_count": 1,
+         "ignore": ["catalog/tests/test_changed.py"],
+         "product_ignore": ["software/python/tests/test_changed.py"]},
+        {"mode": "all", "ignore": []},
+        {"mode": "scoped", "ignore": ["catalog/tests/test_future_vendor.py"]},
+    ):
+        executable = planner.executable_pytest_plan(plan)
+        assert executable["ignore"] == []
+        assert executable["product_ignore"] == []
+        assert executable["reuse"].startswith("NOT_VERIFIED")
+        assert executable["proposed_ignore"] == plan.get("ignore", [])
+
+
+def test_ctd_prepared_plan_requires_accepted_baseline_and_exact_digest(tmp_path, monkeypatch) -> None:
+    import hashlib
+    planner = _load("ctd_bound_planner", ROOT / "catalog/tools/catalog-family-delta.py")
+    base, head = "a" * 40, "b" * 40
+    proposed = {"mode": "scoped", "unaffected_exact_count": 15,
+                "ignore": ["catalog/tests/test_nxp_s12xe_l1_admission.py"],
+                "product_ignore": ["software/python/tests/test_device_catalog_stm32f3.py"]}
+    accepted = {"merged": base, "run_id": 10, "artifact_id": 12}
+    verified = planner.executable_pytest_plan(proposed, accepted)
+    assert verified["reuse"] == "VERIFIED"
+    assert verified["ignore"] == proposed["ignore"]
+    assert verified["product_ignore"] == proposed["product_ignore"]
+    assert not planner.executable_pytest_plan({"mode": "all", "ignore": ["x"]}, accepted)["ignore"]
+    assert not planner.executable_pytest_plan({**proposed, "unaffected_exact_count": 0}, accepted)["ignore"]
+    for key, forbidden in (
+        ("ignore", "catalog/tests/test_catalog_sqlite_repository.py"),
+        ("ignore", "catalog/tests/test_future_vendor.py"),
+        ("product_ignore", "software/python/tests/test_manager_sqlite_selector.py"),
+        ("product_ignore", "catalog/tests/test_nxp_s12xe_l1_admission.py"),
+    ):
+        bad = {**proposed, key: [forbidden]}
+        blocked = planner.executable_pytest_plan(bad, accepted)
+        assert blocked["ignore"] == blocked["product_ignore"] == []
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    assert planner.accepted_baseline(base) is None
+
+    path = tmp_path / "plan.json"
+    bound = {**verified, "base": base, "head": head, "checkout": head}
+
+    def write(plan):
+        path.write_text(json.dumps(plan), encoding="utf-8")
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    digest = write(bound)
+    assert planner.prepared_executable_plan(path, base, head, head, digest) == bound
+    for identity in ((base, head, head, ""), (base, head, head, "0" * 64),
+                     (base, head, "c" * 40, digest), ("c" * 40, head, head, digest)):
+        fallback = planner.prepared_executable_plan(path, *identity)
+        assert fallback["ignore"] == fallback["product_ignore"] == []
+    for changed in ({**bound, "accepted_baseline": {"merged": "c" * 40}},
+                    {**bound, "reuse": "NOT_VERIFIED"},
+                    {**bound, "unaffected_exact_count": 0},
+                    {**bound, "mode": "all"},
+                    {**bound, "ignore": "invalid"},
+                    {**bound, "ignore": ["catalog/tests/test_catalog_sqlite_repository.py"]},
+                    {**bound, "ignore": ["catalog/tests/test_future_vendor.py"]},
+                    {**bound, "product_ignore": ["software/python/tests/test_manager_sqlite_selector.py"]}):
+        fallback = planner.prepared_executable_plan(path, base, head, head, write(changed))
+        assert fallback["ignore"] == fallback["product_ignore"] == []
+    write(bound)
+    path.write_text(json.dumps({**bound, "ignore": ["tampered.py"]}), encoding="utf-8")
+    assert not planner.prepared_executable_plan(path, base, head, head, digest)["ignore"]

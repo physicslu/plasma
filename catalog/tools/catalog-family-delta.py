@@ -646,6 +646,25 @@ def self_test():
         mixed_vendor = research_pytest_plan(research_base, git("rev-parse", "HEAD", cwd=root).strip(), root)
         assert mixed_vendor["mode"] == "scoped" and len(mixed_vendor["affected"]) == 2, mixed_vendor
         assert not mixed_vendor["foreign_ignore"] and not mixed_vendor["product_candidates"], mixed_vendor
+        # Bind the existing real-Git scope fixtures to the execution
+        # guard as well. The accepted receipt below is a test double;
+        # the actual GitHub acceptance verifier has its own API tests.
+        for scoped in (research, local, mixed_family, mixed_vendor, scope):
+            proposed = {**scoped,
+                        "ignore": scoped["ignore"] + scoped["foreign_ignore"],
+                        "product_ignore": scoped["product_candidates"],
+                        "unaffected_exact_count": 1}
+            assert not executable_pytest_plan(proposed)["ignore"]
+            accepted = {"merged": research_base}
+            executable = executable_pytest_plan(proposed, accepted)
+            assert executable["reuse"] == "VERIFIED"
+            assert executable["ignore"] == proposed["ignore"]
+            assert executable["product_ignore"] == proposed["product_ignore"]
+            for shared in ("catalog/tests/test_catalog_sqlite_repository.py",
+                           "catalog/tests/test_unreviewed_future.py"):
+                bad = {**proposed, "ignore": proposed["ignore"] + [shared]}
+                assert not executable_pytest_plan(bad, accepted)["ignore"]
+        print("CTD_REVIEWED_SCOPE_EXECUTION_GUARD_PASS")
         print("CIDA_MULTI_VENDOR_GIT_SCOPE_PASS")
         print("CIDA_RESEARCH_PYTEST_GIT_DELTA_PASS", json.dumps({
             "isolated_ignored": len(research["ignore"]),
@@ -813,6 +832,107 @@ def verified_research_plan(base, head):
         return {"mode": "all", "reason": str(exc), "ignore": []}
 
 
+def reviewed_test_exclusions(result):
+    """Only already-reviewed owner modules are eligible for reuse.
+
+    Shared SQLite transaction/publication, global Product integrity and
+    unknown tests are deliberately absent. Role markers alone grant no
+    exclusion authority. Check both preparation and consumption so a
+    future planner regression cannot suppress a shared contract.
+    """
+    research = {
+        "catalog/tests/test_nxp_" + family.lower() + "_l1_admission.py"
+        for family in NXP_SELECTOR_COHORTS
+    } | {"catalog/tests/" + name for name in NXP_EXACT_COHORTS} | {
+        "catalog/tests/" + name
+        for names in VENDOR_RESEARCH_TESTS.values() for name in names
+    }
+    product = {"software/python/tests/" + name for name in ST_PRODUCT_TESTS}
+    for key, allowed in (("ignore", research), ("product_ignore", product)):
+        paths = result.get(key, [])
+        if not isinstance(paths, list) or any(
+                not isinstance(path, str) or path not in allowed for path in paths):
+            return False
+    return True
+
+
+def executable_pytest_plan(result, accepted=None):
+    """Only a verified full merged-base test receipt can authorize scoped reuse."""
+    result = dict(result)
+    result["proposed_ignore"] = result.get("ignore", [])
+    result["proposed_product_ignore"] = result.get("product_ignore", [])
+    if (accepted and result.get("mode") == "scoped"
+            and result.get("unaffected_exact_count", 0) > 0
+            and reviewed_test_exclusions(result)):
+        result["reuse"] = "VERIFIED"
+        result["accepted_baseline"] = accepted
+    else:
+        result["ignore"] = []
+        result["product_ignore"] = []
+        result["reuse"] = "NOT_VERIFIED: independent test acceptance evidence unavailable"
+        result.pop("accepted_baseline", None)
+    return result
+
+
+def accepted_baseline(base):
+    """Reuse the existing merged-PR verifier, not the component cache receipt."""
+    import importlib.util
+    import zipfile
+
+    try:
+        if os.environ.get("GITHUB_ACTIONS") != "true" or not re.fullmatch("[0-9a-f]{40}", base):
+            return None
+        spec = importlib.util.spec_from_file_location(
+            "ctd_merged_validation", ROOT / "tools/ci/merged-validation-evidence.py")
+        proof = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(proof)
+        path = proof.workflow_path()
+        if path != ".github/workflows/python-icpn-sqlite.yml":
+            return None
+        parents = git("show", "-s", "--format=%P", base).split()
+        if len(parents) != 2:
+            return None
+
+        def api(endpoint, binary=False):
+            raw = proof.gh(endpoint)
+            return raw if binary else json.loads(raw)
+
+        verified, = proof.lookup(
+            api, repo=os.environ["GITHUB_REPOSITORY"], path=path,
+            jobs=["icpn-sqlite"], checkout=base,
+            tree=git("rev-parse", base + "^{tree}").strip(),
+            parents=parents, before=parents[0], require_catalog_full=True)
+        return {**verified, "merged": base}
+    except (ValueError, KeyError, TypeError, OSError, AttributeError,
+            subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+        print("CTD_BASELINE_REUSE_MISS: " + str(exc), file=sys.stderr)
+        return None
+
+
+def prepared_executable_plan(path, base, head, checkout, expected_digest):
+    """Bind executable scope to the digest emitted by the preparation step."""
+    try:
+        raw = path.read_bytes()
+        if (not re.fullmatch("[0-9a-f]{64}", expected_digest or "")
+                or hashlib.sha256(raw).hexdigest() != expected_digest):
+            raise ValueError("prepared pytest plan digest mismatch")
+        result = json.loads(raw)
+        if (result["base"], result["head"], result["checkout"]) != (base, head, checkout):
+            raise ValueError("prepared pytest plan binding mismatch")
+        if result["mode"] not in ("scoped", "all"):
+            raise ValueError("unknown prepared pytest plan mode")
+        if not reviewed_test_exclusions(result):
+            raise ValueError("unreviewed or shared prepared pytest exclusion")
+        if result["ignore"] or result["product_ignore"]:
+            if (result["mode"] != "scoped" or result["reuse"] != "VERIFIED"
+                    or result["accepted_baseline"]["merged"] != base
+                    or result.get("unaffected_exact_count", 0) <= 0):
+                raise ValueError("prepared exclusions lack accepted scope")
+        return result
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        return executable_pytest_plan({"mode": "all", "reason": str(exc), "ignore": []})
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=("plan", "self-test", "parity", "prepare-pytest", "product-pytest", "research-pytest"))
@@ -828,28 +948,21 @@ if __name__ == "__main__":
         if args.plan_file is None:
             parser.error("--plan-file required")
         result = verified_research_plan(args.base, args.head)
+        accepted = accepted_baseline(args.base) if result["mode"] == "scoped" else None
+        result = executable_pytest_plan(result, accepted)
         result.update(base=args.base, head=args.head, checkout=git("rev-parse", "HEAD").strip())
         args.plan_file.write_text(json.dumps(result, sort_keys=True), encoding="utf-8")
         print("CATALOG_VERIFIED_PYTEST_PLAN " + json.dumps(result, sort_keys=True), file=sys.stderr)
     elif args.mode in ("product-pytest", "research-pytest"):
         if args.plan_file is None:
-            result = verified_research_plan(args.base, args.head)
+            result = executable_pytest_plan(verified_research_plan(args.base, args.head))
         else:
-            # Only accept the same job's prepared plan for its exact checkout.
-            # A missing, stale or malformed plan must never skip tests.
-            try:
-                result = json.loads(args.plan_file.read_text(encoding="utf-8"))
-                if (result["base"] != args.base or result["head"] != args.head
-                        or result["checkout"] != git("rev-parse", "HEAD").strip()):
-                    raise ValueError("prepared pytest plan binding mismatch")
-                if result["mode"] not in ("scoped", "all"):
-                    raise ValueError("unknown prepared pytest plan mode")
-                if result["mode"] == "all" and (result["ignore"] or result.get("product_ignore")):
-                    raise ValueError("full fallback must not exclude tests")
-                if result["mode"] == "scoped" and not result.get("unaffected_exact_count"):
-                    raise ValueError("prepared scope lacks exact projection evidence")
-            except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as exc:
-                result = {"mode": "all", "reason": str(exc), "ignore": []}
+            result = prepared_executable_plan(
+                args.plan_file, args.base, args.head, git("rev-parse", "HEAD").strip(),
+                os.environ.get("CTD_PLAN_SHA256", ""))
+            if (result["ignore"] or result["product_ignore"]) and subprocess.run(
+                    ["git", "diff", "--quiet", "HEAD", "--"], cwd=ROOT).returncode:
+                result = executable_pytest_plan({"mode": "all", "reason": "dirty tracked checkout", "ignore": []})
         if args.mode == "product-pytest":
             print("CATALOG_PRODUCT_PYTEST_PLAN " + json.dumps(result, sort_keys=True), file=sys.stderr)
             subprocess.run([sys.executable, "-m", "pytest", "-q", "software/python/tests",
