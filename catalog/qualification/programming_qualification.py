@@ -550,6 +550,112 @@ class _Stm32H7QualificationProvider:
                 "physical_programming_qualified": False}
 
 
+_K10144_PACKET = "data/device-catalog/research/nxp-k10-m100-144pin-6-l2-source-only-v1.json"
+_K10144_PACKET_BLOB = "b172a306febd057df30d516296ce3d086e2183f3"
+_K10144_PRIOR = "data/device-catalog/research/nxp-k10-64-commercial-l1-v1.csv"
+_K10144_LOCK = "plasma-openocd-nxp-k10-m100-144-5088-v1"
+
+
+class _NxpK10M100Pin144SourceOnlyProvider:
+    """P-Flash only; exact 5N22D, 144-pin DX and DN."""
+
+    def __init__(self, catalog: DeviceCatalog, root: Path):
+        def locked(path, expected):
+            raw = (root / path).read_bytes()
+            actual = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+            _require(actual == expected, "K10 M100 144 source lock drift: " + path)
+            return raw
+
+        p = json.loads(locked(_K10144_PACKET, _K10144_PACKET_BLOB))
+        locks = p["repo_locks"]
+        prior = {r["icpn"]: r for r in csv.DictReader(locked(
+            _K10144_PRIOR, locks[_K10144_PRIOR]).decode().splitlines())}
+        engine = json.loads(locked(_L4_ENGINE, locks[_L4_ENGINE]))["upstream"]
+        artifacts = json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))["artifacts"]
+        _require(p["status"] == "REVIEWED_SOURCE_ONLY" and p["registry_id"] == _K10144_LOCK
+                 and p["source_commit"] == engine["commit"] == _L4_SOURCE
+                 and (p["target_config"], p["flash_driver"], p["debug_transport"]) == ("tcl/target/kx.cfg", "kinetis", "SWD")
+                 and p["revision_scope"] == {"physical_marking": "5N22D", "sim_sdid_revid": 13, "sdid_type": 256, "pin_id": 10}
+                 and (p["physical_erase_unit"], p["physical_program_unit"], p["section_buffer_bytes"], p["ram_bytes"])
+                     == (2048, 8, 2048, 4096)
+                 and p["electrical"] == {"vdd": [3.0, 3.6], "t_ambient_c": [0, 85],
+                     "flash_clock_nominal_hz": 25000000, "adapter_clock_max_hz": 1000000, "external_vpp": False}
+                 and set(p["operations"]) == {"probe", "erase", "program", "read", "verify"}
+                 and all(p["operations"].values()) and p["execution_authorized"] is p["installed_runtime_attested"]
+                    is p["physical_programming_qualified"] is False, "K10 M100 144 bounded source review")
+        self._entries = {}
+        self._data = p
+        self._provider = {"provider_id": "plasma-openocd", "version": engine["version"],
+                          "source_commit": _L4_SOURCE, "runtime_id": artifacts["x86_64"]["engine_id"],
+                          "target_config": p["target_config"], "flash_driver": "kinetis"}
+        keys = {k for k, r in prior.items() if r["series"] == "Kinetis K10 100 MHz" and r["pin_count"] == "144"}
+        _require(len(prior) == 64 and len(keys) == len(p["rows"]) == len({e["material_12nc"] for e in p["rows"]}) == 6
+                 and {e["exact_icpn"] for e in p["rows"]} == keys, "K10 M100 144 exact cohort drift")
+        for e in p["rows"]:
+            k = e["exact_icpn"]
+            b = prior[k]
+            r = catalog.resolve("NXP", k)
+            pins, size = e["pinout"], e["physical_program_flash_bytes"]
+            kib = size // 1024
+            dn = b["base_device"] == "K10DN512M10"
+            _require(r is not None and r.production_admitted and r.identity_state == "IDENTIFIED"
+                     and r.family == b["family"] == "K10" and b["manufacturer"] == "NXP"
+                     and r.mapping_status == b["mapping_status"] == "no_mapping" and not r.target_config
+                     and r.base_device == b["base_device"] == e["base_device"]
+                     and r.package == b["package"] == e["physical_package"] and r.package in {"LQFP144", "LBGA144"}
+                     and int(r.pin_count or 0) == e["physical_pins"] == 144
+                     and r.flash_size == b["flash_size"] == f"{kib} KiB"
+                     and e["material_12nc"] in r.source_reference and e["material_12nc"] in b["source_reference"]
+                     and e["identity_source"] == r.source_authority == b["source_authority"]
+                     and (e["sdid_type"], e["pin_id"], e["revid"]) == (0x100, 10, 13)
+                     and (e["bank_count"], e["fcfg2_pflsh"], e["ram_path"]) ==
+                         ((2, 1, "dedicated_accel_ram") if dn else (1, 0, "already_ordinary_flexram"))
+                     and e["fcfg1_pfsize"] == {128: 7, 256: 9, 512: 11}.get(kib)
+                     and e["fcfg1_nvmsize"] == {128: 7, 256: 9, 512: 0}.get(kib)
+                     and e["fcfg2_maxaddr0"] == e["fcfg2_maxaddr1"] == size // (16384 if dn else 8192)
+                     and e["window"] == [2048, size]
+                     and all(pins.get(x) for x in ("swdclk", "swdio", "reset_b", "vdd", "vss", "vdda", "vssa", "ezp_cs_b")),
+                     "K10 M100 144 exact source applicability drift: " + k)
+            self._entries[("NXP", k)] = e
+
+    @property
+    def reviewed_exact_keys(self):
+        return tuple(self._entries)
+
+    def lookup(self, manufacturer, exact_icpn):
+        return self.describe(manufacturer, exact_icpn) if (manufacturer, exact_icpn) in self._entries else None
+
+    def describe(self, manufacturer, exact_icpn):
+        e = self._entries.get((manufacturer, exact_icpn))
+        if e is None:
+            return {"software_state": "UNKNOWN", "reviewed": False}
+        start, end = e["window"]
+        sector = self._data["physical_erase_unit"]
+        bank_size = end // e["bank_count"]
+        sectors = [{"address": f"0x{offset:08X}", "size_bytes": sector, "bank": 1 + offset // bank_size,
+                    "logical_index": (offset % bank_size) // sector} for offset in range(start, end, sector)]
+        return {"schema_version": "1.0.0", "registry_id": _K10144_LOCK, "software_state": "SUPPORTED",
+                "reviewed": True, "provider": dict(self._provider),
+                "operations": {op: {"state": "SUPPORTED", "scope": "host_only_source_review"}
+                               for op in self._data["operations"]},
+                "programming": {"programming_profile_id": "nxp-k10-m100-144-ftfl-section-source-v1",
+                    "memory_geometry_profile_id": f"nxp-k10-m100-144-{end // 1024}kib-above-fcf-v1",
+                    "debug_transport": ["SWD"],
+                    "electrical": {"vdd_programming_v": {"min": 3.0, "max": 3.6},
+                                   "external_vpp_required": False, "swd_io_supply": "VDD",
+                                   "swd_probe_level_must_match_supply": True},
+                    "flash_geometry": {"main_flash_start": f"0x{start:08X}", "main_flash_size_bytes": end - start,
+                        "erase_unit": "sector", "erase_unit_bytes": sector, "program_unit": "phrase",
+                        "program_unit_bytes": 8, "variants": [{"bank_mode": ("dual" if e["bank_count"] == 2 else "single"),
+                                                               "sectors": sectors}]},
+                    "blocked_operations": list(self._data["excluded"]),
+                    "backend_constraints": [*self._data["normal_scope"],
+                        f"5N22D: SIM_SDID type 0x100, PINID 10, REVID 0xD; RAM path {e['ram_path']}; "
+                        f"FCFG1 PFSIZE {e['fcfg1_pfsize']}, NVMSIZE {e['fcfg1_nvmsize']}; PFLSH {e['fcfg2_pflsh']}."]},
+                "installed_runtime_attested": False, "hardware_runtime_ready": False,
+                "physical_programming_qualified": False}
+
+
 class ProgrammingQualificationRegistry:
     """Canonical Programming Qualification projection over evidence providers."""
 
@@ -874,6 +980,9 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
     if source_files_available(root, (_H7_AUDIT, _H7_B2, _H7_CATALOG, _L4_ENGINE, _L4_ARTIFACTS)):
         assert root is not None
         providers.append(_Stm32H7QualificationProvider(catalog, root))
+    if source_files_available(root, (_K10144_PACKET, _K10144_PRIOR, _L4_ENGINE, _L4_ARTIFACTS)):
+        assert root is not None
+        providers.append(_NxpK10M100Pin144SourceOnlyProvider(catalog, root))
     return ProgrammingQualificationRegistry(
         catalog,
         tuple(providers),
