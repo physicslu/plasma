@@ -1,0 +1,1626 @@
+{
+  "schema_version": 1,
+  "status": "SCREENED_L1_PENDING_REVIEW",
+  "scope": "H7-B2 exact SMPS package LDO-only source applicability",
+  "baseline": {
+    "commit": "38383f45a593c1e8bd676d557fac3fbae566b893",
+    "audit_path": "data/ic-support/research/stm32h7-single-bank-source-audit-v1.json",
+    "audit_git_blob": "c65544de2361e1be8d294947ab510d9477dafc1e",
+    "existing_l2": 17,
+    "existing_l1": 188,
+    "inventory": 205
+  },
+  "engine": {
+    "commit": "5088db4c9154ca833c6d558381074b33672e127a",
+    "target_config": "tcl/target/stm32h7x.cfg",
+    "driver": "stm32h7x",
+    "device_id": "0x483",
+    "receipt_reuse": "existing #1662; no new engine route or target operation"
+  },
+  "documents": [
+    {
+      "id": "DS13311",
+      "revision": 5,
+      "url": "https://www.st.com/resource/en/datasheet/stm32h725re.pdf",
+      "prior_sha256": null,
+      "observed_sha256": null,
+      "status": "BYTE_REVISION_PENDING_HOSTED_ACQUISITION"
+    },
+    {
+      "id": "DS13312",
+      "revision": 4,
+      "url": "https://www.st.com/resource/en/datasheet/stm32h735ig.pdf",
+      "prior_sha256": null,
+      "observed_sha256": null,
+      "status": "BYTE_REVISION_PENDING_HOSTED_ACQUISITION"
+    },
+    {
+      "id": "DS13315",
+      "revision": 5,
+      "url": "https://www.st.com/resource/en/datasheet/stm32h730ib.pdf",
+      "prior_sha256": "e451215ff7a012070a18ee6212928d0a24eb91f4fb2bed6d678157fdbc5616c0",
+      "observed_sha256": null,
+      "status": "BYTE_REVISION_PENDING_HOSTED_ACQUISITION"
+    },
+    {
+      "id": "AN5419",
+      "revision": 3,
+      "url": "https://www.st.com/resource/en/application_note/dm00663674.pdf",
+      "prior_sha256": "94ab1c7d0ca0fae31f6227badfe48bc99c94d87516252bc7ebd5f38bc775ac30",
+      "observed_sha256": null,
+      "status": "BYTE_REVISION_PENDING_HOSTED_ACQUISITION"
+    },
+    {
+      "id": "RM0468",
+      "revision": 3,
+      "url": "https://www.st.com/resource/en/reference_manual/dm00603761.pdf",
+      "prior_sha256": "e93804cc95acbe39134b1e7cbca5a663d2d2a9607c62b1d140a922e5d180dcf9",
+      "observed_sha256": null,
+      "status": "BYTE_REVISION_PENDING_HOSTED_ACQUISITION"
+    },
+    {
+      "id": "ES0491",
+      "revision": 9,
+      "url": "https://www.st.com/resource/en/errata_sheet/es0491-stm32h72xx73xx-device-errata-stmicroelectronics.pdf",
+      "prior_sha256": "7e66d68be3c7f6a98acf9dd88272e7dd477bed6fe9e6c7e5d50e29b92d8b51e3",
+      "observed_sha256": null,
+      "status": "BYTE_REVISION_PENDING_HOSTED_ACQUISITION"
+    }
+  ],
+  "topology": {
+    "status": "AN5419_REV3_RENDERED_P7_P10_REVIEWED",
+    "source": "AN5419 Rev 3 Table 2 p7, Figure 4 p10",
+    "mode": "internal_ldo_smps_unpowered",
+    "connections": {
+      "VDDSMPS": "VSS",
+      "VFBSMPS": "VSS",
+      "VSSSMPS": "VSS",
+      "VLXSMPS": "floating",
+      "VDDLDO": "all exposed pins connected to VDD",
+      "VCAP": "common VCORE node; 2 x 2.2 uF ESR < 100 mOhm; third VCAP if exposed connected without additional capacitor"
+    },
+    "decoupling": {
+      "VDD": "100 nF per pin plus 4.7 uF",
+      "VDDLDO": "4.7 uF plus 100 nF"
+    },
+    "programming_vdd_v": {
+      "min": 3,
+      "max": 3.6
+    },
+    "qualification": "exact package pin table cross-check and POR applicability pending"
+  },
+  "candidates": [
+    {
+      "icpn": "STM32H725AGI3",
+      "series": "STM32H725",
+      "package": "UFBGA169",
+      "xml_git_blob": "144de4ff7cfc8e24cc3463daf47ba3472a3e5989",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "F1"
+        ],
+        "VLXSMPS": [
+          "E1"
+        ],
+        "VFBSMPS": [
+          "F2"
+        ],
+        "VSSSMPS": [
+          "E2"
+        ],
+        "VDDLDO": [
+          "B4",
+          "D12",
+          "M10"
+        ],
+        "VCAP": [
+          "A4",
+          "D13",
+          "N10"
+        ],
+        "PDR_ON": [
+          "C4"
+        ],
+        "VDD33USB": [
+          "G13"
+        ],
+        "VDD50USB": [
+          "G12"
+        ]
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725AGI3TR",
+      "series": "STM32H725",
+      "package": "UFBGA169",
+      "xml_git_blob": "144de4ff7cfc8e24cc3463daf47ba3472a3e5989",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "F1"
+        ],
+        "VLXSMPS": [
+          "E1"
+        ],
+        "VFBSMPS": [
+          "F2"
+        ],
+        "VSSSMPS": [
+          "E2"
+        ],
+        "VDDLDO": [
+          "B4",
+          "D12",
+          "M10"
+        ],
+        "VCAP": [
+          "A4",
+          "D13",
+          "N10"
+        ],
+        "PDR_ON": [
+          "C4"
+        ],
+        "VDD33USB": [
+          "G13"
+        ],
+        "VDD50USB": [
+          "G12"
+        ]
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725AGI6",
+      "series": "STM32H725",
+      "package": "UFBGA169",
+      "xml_git_blob": "144de4ff7cfc8e24cc3463daf47ba3472a3e5989",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "F1"
+        ],
+        "VLXSMPS": [
+          "E1"
+        ],
+        "VFBSMPS": [
+          "F2"
+        ],
+        "VSSSMPS": [
+          "E2"
+        ],
+        "VDDLDO": [
+          "B4",
+          "D12",
+          "M10"
+        ],
+        "VCAP": [
+          "A4",
+          "D13",
+          "N10"
+        ],
+        "PDR_ON": [
+          "C4"
+        ],
+        "VDD33USB": [
+          "G13"
+        ],
+        "VDD50USB": [
+          "G12"
+        ]
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725IGK3",
+      "series": "STM32H725",
+      "package": "UFBGA176",
+      "xml_git_blob": "4b8fc65a246d04bb5a2536d1571b38c0de24e30f",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "G1"
+        ],
+        "VLXSMPS": [
+          "F1"
+        ],
+        "VFBSMPS": [
+          "G2"
+        ],
+        "VSSSMPS": [
+          "F2"
+        ],
+        "VDDLDO": [
+          "A3",
+          "A13",
+          "R14"
+        ],
+        "VCAP": [
+          "A4",
+          "A14",
+          "R13"
+        ],
+        "PDR_ON": [
+          "D4"
+        ],
+        "VDD33USB": [
+          "F13"
+        ],
+        "VDD50USB": [
+          "E15"
+        ]
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725IGK3TR",
+      "series": "STM32H725",
+      "package": "UFBGA176",
+      "xml_git_blob": "4b8fc65a246d04bb5a2536d1571b38c0de24e30f",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "G1"
+        ],
+        "VLXSMPS": [
+          "F1"
+        ],
+        "VFBSMPS": [
+          "G2"
+        ],
+        "VSSSMPS": [
+          "F2"
+        ],
+        "VDDLDO": [
+          "A3",
+          "A13",
+          "R14"
+        ],
+        "VCAP": [
+          "A4",
+          "A14",
+          "R13"
+        ],
+        "PDR_ON": [
+          "D4"
+        ],
+        "VDD33USB": [
+          "F13"
+        ],
+        "VDD50USB": [
+          "E15"
+        ]
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725IGK6",
+      "series": "STM32H725",
+      "package": "UFBGA176",
+      "xml_git_blob": "4b8fc65a246d04bb5a2536d1571b38c0de24e30f",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "G1"
+        ],
+        "VLXSMPS": [
+          "F1"
+        ],
+        "VFBSMPS": [
+          "G2"
+        ],
+        "VSSSMPS": [
+          "F2"
+        ],
+        "VDDLDO": [
+          "A3",
+          "A13",
+          "R14"
+        ],
+        "VCAP": [
+          "A4",
+          "A14",
+          "R13"
+        ],
+        "PDR_ON": [
+          "D4"
+        ],
+        "VDD33USB": [
+          "F13"
+        ],
+        "VDD50USB": [
+          "E15"
+        ]
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725IGT6",
+      "series": "STM32H725",
+      "package": "LQFP176",
+      "xml_git_blob": "b8ee4e0bb811595b0c64c10440b5c8257994a58b",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "16"
+        ],
+        "VLXSMPS": [
+          "15"
+        ],
+        "VFBSMPS": [
+          "17"
+        ],
+        "VSSSMPS": [
+          "14"
+        ],
+        "VDDLDO": [
+          "82",
+          "135",
+          "175"
+        ],
+        "VCAP": [
+          "80",
+          "133",
+          "172"
+        ],
+        "PDR_ON": [
+          "174"
+        ],
+        "VDD33USB": [
+          "121"
+        ],
+        "VDD50USB": [
+          "120"
+        ]
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725VGH3",
+      "series": "STM32H725",
+      "package": "TFBGA100",
+      "xml_git_blob": "12cca7d8ab6358ed190c4200336a68171822922d",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "E1"
+        ],
+        "VLXSMPS": [
+          "D2"
+        ],
+        "VFBSMPS": [
+          "E2"
+        ],
+        "VSSSMPS": [
+          "D1"
+        ],
+        "VDDLDO": [
+          "E6",
+          "F7"
+        ],
+        "VCAP": [
+          "D8",
+          "G6"
+        ],
+        "PDR_ON": [
+          "D3"
+        ],
+        "VDD33USB": [
+          "E8"
+        ],
+        "VDD50USB": []
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725VGH6",
+      "series": "STM32H725",
+      "package": "TFBGA100",
+      "xml_git_blob": "12cca7d8ab6358ed190c4200336a68171822922d",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "E1"
+        ],
+        "VLXSMPS": [
+          "D2"
+        ],
+        "VFBSMPS": [
+          "E2"
+        ],
+        "VSSSMPS": [
+          "D1"
+        ],
+        "VDDLDO": [
+          "E6",
+          "F7"
+        ],
+        "VCAP": [
+          "D8",
+          "G6"
+        ],
+        "PDR_ON": [
+          "D3"
+        ],
+        "VDD33USB": [
+          "E8"
+        ],
+        "VDD50USB": []
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725VGT3",
+      "series": "STM32H725",
+      "package": "LQFP100",
+      "xml_git_blob": "109439aef3ed85f59974dbfb6c21f2c320cd9238",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "11"
+        ],
+        "VLXSMPS": [
+          "10"
+        ],
+        "VFBSMPS": [
+          "12"
+        ],
+        "VSSSMPS": [
+          "9"
+        ],
+        "VDDLDO": [
+          "46",
+          "74",
+          "99"
+        ],
+        "VCAP": [
+          "44",
+          "72",
+          "97"
+        ],
+        "PDR_ON": [],
+        "VDD33USB": [
+          "76"
+        ],
+        "VDD50USB": []
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725VGT3TR",
+      "series": "STM32H725",
+      "package": "LQFP100",
+      "xml_git_blob": "109439aef3ed85f59974dbfb6c21f2c320cd9238",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "11"
+        ],
+        "VLXSMPS": [
+          "10"
+        ],
+        "VFBSMPS": [
+          "12"
+        ],
+        "VSSSMPS": [
+          "9"
+        ],
+        "VDDLDO": [
+          "46",
+          "74",
+          "99"
+        ],
+        "VCAP": [
+          "44",
+          "72",
+          "97"
+        ],
+        "PDR_ON": [],
+        "VDD33USB": [
+          "76"
+        ],
+        "VDD50USB": []
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725VGT6",
+      "series": "STM32H725",
+      "package": "LQFP100",
+      "xml_git_blob": "109439aef3ed85f59974dbfb6c21f2c320cd9238",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "11"
+        ],
+        "VLXSMPS": [
+          "10"
+        ],
+        "VFBSMPS": [
+          "12"
+        ],
+        "VSSSMPS": [
+          "9"
+        ],
+        "VDDLDO": [
+          "46",
+          "74",
+          "99"
+        ],
+        "VCAP": [
+          "44",
+          "72",
+          "97"
+        ],
+        "PDR_ON": [],
+        "VDD33USB": [
+          "76"
+        ],
+        "VDD50USB": []
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725VGT6TR",
+      "series": "STM32H725",
+      "package": "LQFP100",
+      "xml_git_blob": "109439aef3ed85f59974dbfb6c21f2c320cd9238",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "11"
+        ],
+        "VLXSMPS": [
+          "10"
+        ],
+        "VFBSMPS": [
+          "12"
+        ],
+        "VSSSMPS": [
+          "9"
+        ],
+        "VDDLDO": [
+          "46",
+          "74",
+          "99"
+        ],
+        "VCAP": [
+          "44",
+          "72",
+          "97"
+        ],
+        "PDR_ON": [],
+        "VDD33USB": [
+          "76"
+        ],
+        "VDD50USB": []
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725VGY6TR",
+      "series": "STM32H725",
+      "package": "WLCSP115",
+      "xml_git_blob": "77e9632a6d7195f988e5226bb7b479e2e29480e7",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "K11"
+        ],
+        "VLXSMPS": [
+          "J10"
+        ],
+        "VFBSMPS": [
+          "L10"
+        ],
+        "VSSSMPS": [
+          "H11"
+        ],
+        "VDDLDO": [
+          "C2",
+          "D9",
+          "W2"
+        ],
+        "VCAP": [
+          "B9",
+          "D1",
+          "Y3"
+        ],
+        "PDR_ON": [
+          "L8"
+        ],
+        "VDD33USB": [
+          "J2"
+        ],
+        "VDD50USB": [
+          "K1"
+        ]
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725ZGT3",
+      "series": "STM32H725",
+      "package": "LQFP144",
+      "xml_git_blob": "1e4308fc723df0fb0bcd2d081d979d17b5d4d007",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "16"
+        ],
+        "VLXSMPS": [
+          "15"
+        ],
+        "VFBSMPS": [
+          "17"
+        ],
+        "VSSSMPS": [
+          "14"
+        ],
+        "VDDLDO": [
+          "70",
+          "105",
+          "143"
+        ],
+        "VCAP": [
+          "68",
+          "103",
+          "140"
+        ],
+        "PDR_ON": [
+          "142"
+        ],
+        "VDD33USB": [
+          "91"
+        ],
+        "VDD50USB": [
+          "90"
+        ]
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725ZGT3TR",
+      "series": "STM32H725",
+      "package": "LQFP144",
+      "xml_git_blob": "1e4308fc723df0fb0bcd2d081d979d17b5d4d007",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "16"
+        ],
+        "VLXSMPS": [
+          "15"
+        ],
+        "VFBSMPS": [
+          "17"
+        ],
+        "VSSSMPS": [
+          "14"
+        ],
+        "VDDLDO": [
+          "70",
+          "105",
+          "143"
+        ],
+        "VCAP": [
+          "68",
+          "103",
+          "140"
+        ],
+        "PDR_ON": [
+          "142"
+        ],
+        "VDD33USB": [
+          "91"
+        ],
+        "VDD50USB": [
+          "90"
+        ]
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725ZGT6",
+      "series": "STM32H725",
+      "package": "LQFP144",
+      "xml_git_blob": "1e4308fc723df0fb0bcd2d081d979d17b5d4d007",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "16"
+        ],
+        "VLXSMPS": [
+          "15"
+        ],
+        "VFBSMPS": [
+          "17"
+        ],
+        "VSSSMPS": [
+          "14"
+        ],
+        "VDDLDO": [
+          "70",
+          "105",
+          "143"
+        ],
+        "VCAP": [
+          "68",
+          "103",
+          "140"
+        ],
+        "PDR_ON": [
+          "142"
+        ],
+        "VDD33USB": [
+          "91"
+        ],
+        "VDD50USB": [
+          "90"
+        ]
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H725ZGT6TR",
+      "series": "STM32H725",
+      "package": "LQFP144",
+      "xml_git_blob": "1e4308fc723df0fb0bcd2d081d979d17b5d4d007",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "16"
+        ],
+        "VLXSMPS": [
+          "15"
+        ],
+        "VFBSMPS": [
+          "17"
+        ],
+        "VSSSMPS": [
+          "14"
+        ],
+        "VDDLDO": [
+          "70",
+          "105",
+          "143"
+        ],
+        "VCAP": [
+          "68",
+          "103",
+          "140"
+        ],
+        "PDR_ON": [
+          "142"
+        ],
+        "VDD33USB": [
+          "91"
+        ],
+        "VDD50USB": [
+          "90"
+        ]
+      },
+      "document_ids": [
+        "DS13311",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H730ABI6Q",
+      "series": "STM32H730",
+      "package": "UFBGA169",
+      "xml_git_blob": "4b2e838c3e1ff660e23c88dc955f3e58e19b0965",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "F1"
+        ],
+        "VLXSMPS": [
+          "E1"
+        ],
+        "VFBSMPS": [
+          "F2"
+        ],
+        "VSSSMPS": [
+          "E2"
+        ],
+        "VDDLDO": [
+          "B4",
+          "D12",
+          "M10"
+        ],
+        "VCAP": [
+          "A4",
+          "D13",
+          "N10"
+        ],
+        "PDR_ON": [
+          "C4"
+        ],
+        "VDD33USB": [
+          "G13"
+        ],
+        "VDD50USB": [
+          "G12"
+        ]
+      },
+      "document_ids": [
+        "DS13315",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H730IBK6Q",
+      "series": "STM32H730",
+      "package": "UFBGA176",
+      "xml_git_blob": "e96e063ef986de95f59468e1fd722feffb4000ac",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "G1"
+        ],
+        "VLXSMPS": [
+          "F1"
+        ],
+        "VFBSMPS": [
+          "G2"
+        ],
+        "VSSSMPS": [
+          "F2"
+        ],
+        "VDDLDO": [
+          "A3",
+          "A13",
+          "R14"
+        ],
+        "VCAP": [
+          "A4",
+          "A14",
+          "R13"
+        ],
+        "PDR_ON": [
+          "D4"
+        ],
+        "VDD33USB": [
+          "F13"
+        ],
+        "VDD50USB": [
+          "E15"
+        ]
+      },
+      "document_ids": [
+        "DS13315",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H730IBK6QTR",
+      "series": "STM32H730",
+      "package": "UFBGA176",
+      "xml_git_blob": "e96e063ef986de95f59468e1fd722feffb4000ac",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "G1"
+        ],
+        "VLXSMPS": [
+          "F1"
+        ],
+        "VFBSMPS": [
+          "G2"
+        ],
+        "VSSSMPS": [
+          "F2"
+        ],
+        "VDDLDO": [
+          "A3",
+          "A13",
+          "R14"
+        ],
+        "VCAP": [
+          "A4",
+          "A14",
+          "R13"
+        ],
+        "PDR_ON": [
+          "D4"
+        ],
+        "VDD33USB": [
+          "F13"
+        ],
+        "VDD50USB": [
+          "E15"
+        ]
+      },
+      "document_ids": [
+        "DS13315",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H730IBT6Q",
+      "series": "STM32H730",
+      "package": "LQFP176",
+      "xml_git_blob": "37af7b4e3363ffa8ed6287332c0efe3b9b74f836",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "16"
+        ],
+        "VLXSMPS": [
+          "15"
+        ],
+        "VFBSMPS": [
+          "17"
+        ],
+        "VSSSMPS": [
+          "14"
+        ],
+        "VDDLDO": [
+          "82",
+          "135",
+          "175"
+        ],
+        "VCAP": [
+          "80",
+          "133",
+          "172"
+        ],
+        "PDR_ON": [
+          "174"
+        ],
+        "VDD33USB": [
+          "121"
+        ],
+        "VDD50USB": [
+          "120"
+        ]
+      },
+      "document_ids": [
+        "DS13315",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H735AGI6",
+      "series": "STM32H735",
+      "package": "UFBGA169",
+      "xml_git_blob": "3b180bcbcfad84b62ab28d73b889d6577a9139f4",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "F1"
+        ],
+        "VLXSMPS": [
+          "E1"
+        ],
+        "VFBSMPS": [
+          "F2"
+        ],
+        "VSSSMPS": [
+          "E2"
+        ],
+        "VDDLDO": [
+          "B4",
+          "D12",
+          "M10"
+        ],
+        "VCAP": [
+          "A4",
+          "D13",
+          "N10"
+        ],
+        "PDR_ON": [
+          "C4"
+        ],
+        "VDD33USB": [
+          "G13"
+        ],
+        "VDD50USB": [
+          "G12"
+        ]
+      },
+      "document_ids": [
+        "DS13312",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H735IGK3",
+      "series": "STM32H735",
+      "package": "UFBGA176",
+      "xml_git_blob": "ec5e5992caa42c56b7b50ded23ef656e8d2e6882",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "G1"
+        ],
+        "VLXSMPS": [
+          "F1"
+        ],
+        "VFBSMPS": [
+          "G2"
+        ],
+        "VSSSMPS": [
+          "F2"
+        ],
+        "VDDLDO": [
+          "A3",
+          "A13",
+          "R14"
+        ],
+        "VCAP": [
+          "A4",
+          "A14",
+          "R13"
+        ],
+        "PDR_ON": [
+          "D4"
+        ],
+        "VDD33USB": [
+          "F13"
+        ],
+        "VDD50USB": [
+          "E15"
+        ]
+      },
+      "document_ids": [
+        "DS13312",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H735IGK6",
+      "series": "STM32H735",
+      "package": "UFBGA176",
+      "xml_git_blob": "ec5e5992caa42c56b7b50ded23ef656e8d2e6882",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "G1"
+        ],
+        "VLXSMPS": [
+          "F1"
+        ],
+        "VFBSMPS": [
+          "G2"
+        ],
+        "VSSSMPS": [
+          "F2"
+        ],
+        "VDDLDO": [
+          "A3",
+          "A13",
+          "R14"
+        ],
+        "VCAP": [
+          "A4",
+          "A14",
+          "R13"
+        ],
+        "PDR_ON": [
+          "D4"
+        ],
+        "VDD33USB": [
+          "F13"
+        ],
+        "VDD50USB": [
+          "E15"
+        ]
+      },
+      "document_ids": [
+        "DS13312",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H735IGT3",
+      "series": "STM32H735",
+      "package": "LQFP176",
+      "xml_git_blob": "736bc189f6285c36d865e27272b8563dc8d23e7b",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "16"
+        ],
+        "VLXSMPS": [
+          "15"
+        ],
+        "VFBSMPS": [
+          "17"
+        ],
+        "VSSSMPS": [
+          "14"
+        ],
+        "VDDLDO": [
+          "82",
+          "135",
+          "175"
+        ],
+        "VCAP": [
+          "80",
+          "133",
+          "172"
+        ],
+        "PDR_ON": [
+          "174"
+        ],
+        "VDD33USB": [
+          "121"
+        ],
+        "VDD50USB": [
+          "120"
+        ]
+      },
+      "document_ids": [
+        "DS13312",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H735IGT6",
+      "series": "STM32H735",
+      "package": "LQFP176",
+      "xml_git_blob": "736bc189f6285c36d865e27272b8563dc8d23e7b",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "16"
+        ],
+        "VLXSMPS": [
+          "15"
+        ],
+        "VFBSMPS": [
+          "17"
+        ],
+        "VSSSMPS": [
+          "14"
+        ],
+        "VDDLDO": [
+          "82",
+          "135",
+          "175"
+        ],
+        "VCAP": [
+          "80",
+          "133",
+          "172"
+        ],
+        "PDR_ON": [
+          "174"
+        ],
+        "VDD33USB": [
+          "121"
+        ],
+        "VDD50USB": [
+          "120"
+        ]
+      },
+      "document_ids": [
+        "DS13312",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H735VGH3",
+      "series": "STM32H735",
+      "package": "TFBGA100",
+      "xml_git_blob": "005cea2059d9886ce1e42cad77ed746331e87254",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "E1"
+        ],
+        "VLXSMPS": [
+          "D2"
+        ],
+        "VFBSMPS": [
+          "E2"
+        ],
+        "VSSSMPS": [
+          "D1"
+        ],
+        "VDDLDO": [
+          "E6",
+          "F7"
+        ],
+        "VCAP": [
+          "D8",
+          "G6"
+        ],
+        "PDR_ON": [
+          "D3"
+        ],
+        "VDD33USB": [
+          "E8"
+        ],
+        "VDD50USB": []
+      },
+      "document_ids": [
+        "DS13312",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H735VGH6",
+      "series": "STM32H735",
+      "package": "TFBGA100",
+      "xml_git_blob": "005cea2059d9886ce1e42cad77ed746331e87254",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "E1"
+        ],
+        "VLXSMPS": [
+          "D2"
+        ],
+        "VFBSMPS": [
+          "E2"
+        ],
+        "VSSSMPS": [
+          "D1"
+        ],
+        "VDDLDO": [
+          "E6",
+          "F7"
+        ],
+        "VCAP": [
+          "D8",
+          "G6"
+        ],
+        "PDR_ON": [
+          "D3"
+        ],
+        "VDD33USB": [
+          "E8"
+        ],
+        "VDD50USB": []
+      },
+      "document_ids": [
+        "DS13312",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H735VGT6",
+      "series": "STM32H735",
+      "package": "LQFP100",
+      "xml_git_blob": "c2c16c88b24b537e7a36c4ad96f615da682a6670",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "11"
+        ],
+        "VLXSMPS": [
+          "10"
+        ],
+        "VFBSMPS": [
+          "12"
+        ],
+        "VSSSMPS": [
+          "9"
+        ],
+        "VDDLDO": [
+          "46",
+          "74",
+          "99"
+        ],
+        "VCAP": [
+          "44",
+          "72",
+          "97"
+        ],
+        "PDR_ON": [],
+        "VDD33USB": [
+          "76"
+        ],
+        "VDD50USB": []
+      },
+      "document_ids": [
+        "DS13312",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H735VGY6TR",
+      "series": "STM32H735",
+      "package": "WLCSP115",
+      "xml_git_blob": "48395e825c4866c112f588f92ad7b3a9c741782d",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "K11"
+        ],
+        "VLXSMPS": [
+          "J10"
+        ],
+        "VFBSMPS": [
+          "L10"
+        ],
+        "VSSSMPS": [
+          "H11"
+        ],
+        "VDDLDO": [
+          "C2",
+          "D9",
+          "W2"
+        ],
+        "VCAP": [
+          "B9",
+          "D1",
+          "Y3"
+        ],
+        "PDR_ON": [
+          "L8"
+        ],
+        "VDD33USB": [
+          "J2"
+        ],
+        "VDD50USB": [
+          "K1"
+        ]
+      },
+      "document_ids": [
+        "DS13312",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H735ZGT3",
+      "series": "STM32H735",
+      "package": "LQFP144",
+      "xml_git_blob": "a2e5b423f54183f21ef52d5a8310ce366fb705fd",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "16"
+        ],
+        "VLXSMPS": [
+          "15"
+        ],
+        "VFBSMPS": [
+          "17"
+        ],
+        "VSSSMPS": [
+          "14"
+        ],
+        "VDDLDO": [
+          "70",
+          "105",
+          "143"
+        ],
+        "VCAP": [
+          "68",
+          "103",
+          "140"
+        ],
+        "PDR_ON": [
+          "142"
+        ],
+        "VDD33USB": [
+          "91"
+        ],
+        "VDD50USB": [
+          "90"
+        ]
+      },
+      "document_ids": [
+        "DS13312",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H735ZGT3TR",
+      "series": "STM32H735",
+      "package": "LQFP144",
+      "xml_git_blob": "a2e5b423f54183f21ef52d5a8310ce366fb705fd",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "16"
+        ],
+        "VLXSMPS": [
+          "15"
+        ],
+        "VFBSMPS": [
+          "17"
+        ],
+        "VSSSMPS": [
+          "14"
+        ],
+        "VDDLDO": [
+          "70",
+          "105",
+          "143"
+        ],
+        "VCAP": [
+          "68",
+          "103",
+          "140"
+        ],
+        "PDR_ON": [
+          "142"
+        ],
+        "VDD33USB": [
+          "91"
+        ],
+        "VDD50USB": [
+          "90"
+        ]
+      },
+      "document_ids": [
+        "DS13312",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    },
+    {
+      "icpn": "STM32H735ZGT6",
+      "series": "STM32H735",
+      "package": "LQFP144",
+      "xml_git_blob": "a2e5b423f54183f21ef52d5a8310ce366fb705fd",
+      "smps_pin_positions": {
+        "VDDSMPS": [
+          "16"
+        ],
+        "VLXSMPS": [
+          "15"
+        ],
+        "VFBSMPS": [
+          "17"
+        ],
+        "VSSSMPS": [
+          "14"
+        ],
+        "VDDLDO": [
+          "70",
+          "105",
+          "143"
+        ],
+        "VCAP": [
+          "68",
+          "103",
+          "140"
+        ],
+        "PDR_ON": [
+          "142"
+        ],
+        "VDD33USB": [
+          "91"
+        ],
+        "VDD50USB": [
+          "90"
+        ]
+      },
+      "document_ids": [
+        "DS13312",
+        "AN5419",
+        "RM0468",
+        "ES0491"
+      ],
+      "state": "L1_RETAINED_PENDING_REVIEW"
+    }
+  ],
+  "promoted_l2": 0,
+  "retained_candidates_l1": 34,
+  "physical_programming": "NOT_RUN",
+  "runtime_execution_authorized": false
+}

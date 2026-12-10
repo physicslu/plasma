@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Replay H7-B2 exact candidate screening; no L2 admission or execution."""
+import hashlib
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+p = json.loads((ROOT / "data/ic-support/research/stm32h7-b2-smps-ldo-review-v1.json").read_text())
+raw = (ROOT / p["baseline"]["audit_path"]).read_bytes()
+assert hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest() == p["baseline"]["audit_git_blob"]
+old = json.loads(raw)
+rows = old["native_single_bank_package_electrical_review"]["rows"]
+listed = set(old["native_single_bank_electrical_review"]["errata"]["listed_exact_icpns"])
+expected = {x["icpn"]: x for x in rows if x["positions"]["VDDSMPS"] and x["positions"]["VDDLDO"] and x["icpn"] in listed}
+assert len(expected) == len(p["candidates"]) == 34
+assert {x["icpn"] for x in p["candidates"]} == set(expected)
+assert not set(expected) & {x["icpn"] for x in old["normal_operation_qualification_20261209"]["records"]}
+assert old["normal_operation_qualification_20261209"]["promoted_l2"] == p["baseline"]["existing_l2"] == 17
+assert p["baseline"]["existing_l1"] == 188
+for x in p["candidates"]:
+    y = expected[x["icpn"]]
+    assert (x["series"], x["package"], x["xml_git_blob"], x["smps_pin_positions"]) == (y["series"], y["package"], y["xml_git_blob"], y["positions"])
+    assert all(x["smps_pin_positions"][n] for n in ("VDDSMPS", "VLXSMPS", "VFBSMPS", "VSSSMPS", "VDDLDO", "VCAP"))
+    assert x["state"] == "L1_RETAINED_PENDING_REVIEW"
+assert p["promoted_l2"] == 0 and p["retained_candidates_l1"] == 34
+assert p["runtime_execution_authorized"] is False and p["physical_programming"] == "NOT_RUN"
+assert {d["id"] for d in p["documents"]} == {"DS13311", "DS13312", "DS13315", "AN5419", "RM0468", "ES0491"}
+print("H7_B2_SCREENING_PASS exact=34 existing_l2=17 new_l2=0")

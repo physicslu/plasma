@@ -95,6 +95,34 @@ jobs:
       - name: Replay STM32H7 single-bank source audit
         if: contains(fromJSON(steps.catalog-delta.outputs.staging), 'STM32H7')
         run: python data/ic-support/test_stm32h7_single_bank_source_audit.py
+
+      - name: Replay STM32H7 B2 exact candidate screening
+        if: contains(fromJSON(steps.catalog-delta.outputs.staging), 'STM32H7')
+        run: python data/ic-support/test_stm32h7_b2_smps_ldo_review.py
+      - name: Acquire H7-B2 official PDF bytes and cover revision receipts
+        if: github.event_name == 'pull_request' && github.head_ref == 'agent/stm32h7-b2-smps-ldo-source-only-qualification'
+        run: |
+          python - <<'PY'
+          import hashlib, json, pathlib, re, subprocess, tempfile
+          import urllib.request
+          packet = json.loads(pathlib.Path("data/ic-support/research/stm32h7-b2-smps-ldo-review-v1.json").read_text())
+          for d in packet["documents"]:
+              with tempfile.TemporaryDirectory() as tmp:
+                  request = urllib.request.Request(d["url"], headers={"User-Agent":"Mozilla/5.0"})
+                  with urllib.request.urlopen(request, timeout=60) as response:
+                      raw = response.read()
+                      final = response.geturl()
+                  assert raw.startswith(b"%PDF-") and final.startswith("https://www.st.com/"), d["id"]
+                  pdf = pathlib.Path(tmp) / "source.pdf"
+                  pdf.write_bytes(raw)
+                  text = subprocess.check_output(["pdftotext", "-f", "1", "-l", "1", str(pdf), "-"], text=True)
+                  pattern = re.escape(d["id"]) + r"\s*[-–]?\s*Rev(?:ision)?\.?\s*" + str(d["revision"]) + r"\b"
+                  assert re.search(pattern, text, re.IGNORECASE), (d["id"], text[:500])
+                  digest = hashlib.sha256(raw).hexdigest()
+                  assert d["prior_sha256"] is None or digest == d["prior_sha256"], (d["id"], digest)
+                  print("H7_B2_PDF_RECEIPT", json.dumps({"id":d["id"],"revision":d["revision"],"url":d["url"],"final_url":final,"bytes":len(raw),"sha256":digest}), flush=True)
+          PY
+
       - name: Validate reusable ARMv7 Engine and route evidence
         env:
           GH_TOKEN: ${{ github.token }}
