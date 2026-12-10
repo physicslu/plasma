@@ -646,6 +646,25 @@ def self_test():
         mixed_vendor = research_pytest_plan(research_base, git("rev-parse", "HEAD", cwd=root).strip(), root)
         assert mixed_vendor["mode"] == "scoped" and len(mixed_vendor["affected"]) == 2, mixed_vendor
         assert not mixed_vendor["foreign_ignore"] and not mixed_vendor["product_candidates"], mixed_vendor
+        # Bind the existing real-Git scope fixtures to the execution
+        # guard as well. The accepted receipt below is a test double;
+        # the actual GitHub acceptance verifier has its own API tests.
+        for scoped in (research, local, mixed_family, mixed_vendor, scope):
+            proposed = {**scoped,
+                        "ignore": scoped["ignore"] + scoped["foreign_ignore"],
+                        "product_ignore": scoped["product_candidates"],
+                        "unaffected_exact_count": 1}
+            assert not executable_pytest_plan(proposed)["ignore"]
+            accepted = {"merged": research_base}
+            executable = executable_pytest_plan(proposed, accepted)
+            assert executable["reuse"] == "VERIFIED"
+            assert executable["ignore"] == proposed["ignore"]
+            assert executable["product_ignore"] == proposed["product_ignore"]
+            for shared in ("catalog/tests/test_catalog_sqlite_repository.py",
+                           "catalog/tests/test_unreviewed_future.py"):
+                bad = {**proposed, "ignore": proposed["ignore"] + [shared]}
+                assert not executable_pytest_plan(bad, accepted)["ignore"]
+        print("CTD_REVIEWED_SCOPE_EXECUTION_GUARD_PASS")
         print("CIDA_MULTI_VENDOR_GIT_SCOPE_PASS")
         print("CIDA_RESEARCH_PYTEST_GIT_DELTA_PASS", json.dumps({
             "isolated_ignored": len(research["ignore"]),
@@ -813,13 +832,38 @@ def verified_research_plan(base, head):
         return {"mode": "all", "reason": str(exc), "ignore": []}
 
 
+def reviewed_test_exclusions(result):
+    """Only already-reviewed owner modules are eligible for reuse.
+
+    Shared SQLite transaction/publication, global Product integrity and
+    unknown tests are deliberately absent. Role markers alone grant no
+    exclusion authority. Check both preparation and consumption so a
+    future planner regression cannot suppress a shared contract.
+    """
+    research = {
+        "catalog/tests/test_nxp_" + family.lower() + "_l1_admission.py"
+        for family in NXP_SELECTOR_COHORTS
+    } | {"catalog/tests/" + name for name in NXP_EXACT_COHORTS} | {
+        "catalog/tests/" + name
+        for names in VENDOR_RESEARCH_TESTS.values() for name in names
+    }
+    product = {"software/python/tests/" + name for name in ST_PRODUCT_TESTS}
+    for key, allowed in (("ignore", research), ("product_ignore", product)):
+        paths = result.get(key, [])
+        if not isinstance(paths, list) or any(
+                not isinstance(path, str) or path not in allowed for path in paths):
+            return False
+    return True
+
+
 def executable_pytest_plan(result, accepted=None):
     """Only a verified full merged-base test receipt can authorize scoped reuse."""
     result = dict(result)
     result["proposed_ignore"] = result.get("ignore", [])
     result["proposed_product_ignore"] = result.get("product_ignore", [])
     if (accepted and result.get("mode") == "scoped"
-            and result.get("unaffected_exact_count", 0) > 0):
+            and result.get("unaffected_exact_count", 0) > 0
+            and reviewed_test_exclusions(result)):
         result["reuse"] = "VERIFIED"
         result["accepted_baseline"] = accepted
     else:
@@ -877,9 +921,8 @@ def prepared_executable_plan(path, base, head, checkout, expected_digest):
             raise ValueError("prepared pytest plan binding mismatch")
         if result["mode"] not in ("scoped", "all"):
             raise ValueError("unknown prepared pytest plan mode")
-        for key in ("ignore", "product_ignore"):
-            if not isinstance(result[key], list) or not all(isinstance(p, str) for p in result[key]):
-                raise ValueError("invalid prepared pytest exclusions")
+        if not reviewed_test_exclusions(result):
+            raise ValueError("unreviewed or shared prepared pytest exclusion")
         if result["ignore"] or result["product_ignore"]:
             if (result["mode"] != "scoped" or result["reuse"] != "VERIFIED"
                     or result["accepted_baseline"]["merged"] != base

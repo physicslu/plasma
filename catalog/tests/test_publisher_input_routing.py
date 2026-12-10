@@ -152,7 +152,7 @@ def test_ctd_prepared_plan_requires_accepted_baseline_and_exact_digest(tmp_path,
     base, head = "a" * 40, "b" * 40
     proposed = {"mode": "scoped", "unaffected_exact_count": 15,
                 "ignore": ["catalog/tests/test_nxp_s12xe_l1_admission.py"],
-                "product_ignore": ["software/python/tests/test_device_catalog_stm32.py"]}
+                "product_ignore": ["software/python/tests/test_device_catalog_stm32f3.py"]}
     accepted = {"merged": base, "run_id": 10, "artifact_id": 12}
     verified = planner.executable_pytest_plan(proposed, accepted)
     assert verified["reuse"] == "VERIFIED"
@@ -160,6 +160,15 @@ def test_ctd_prepared_plan_requires_accepted_baseline_and_exact_digest(tmp_path,
     assert verified["product_ignore"] == proposed["product_ignore"]
     assert not planner.executable_pytest_plan({"mode": "all", "ignore": ["x"]}, accepted)["ignore"]
     assert not planner.executable_pytest_plan({**proposed, "unaffected_exact_count": 0}, accepted)["ignore"]
+    for key, forbidden in (
+        ("ignore", "catalog/tests/test_catalog_sqlite_repository.py"),
+        ("ignore", "catalog/tests/test_future_vendor.py"),
+        ("product_ignore", "software/python/tests/test_manager_sqlite_selector.py"),
+        ("product_ignore", "catalog/tests/test_nxp_s12xe_l1_admission.py"),
+    ):
+        bad = {**proposed, key: [forbidden]}
+        blocked = planner.executable_pytest_plan(bad, accepted)
+        assert blocked["ignore"] == blocked["product_ignore"] == []
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     assert planner.accepted_baseline(base) is None
 
@@ -180,7 +189,10 @@ def test_ctd_prepared_plan_requires_accepted_baseline_and_exact_digest(tmp_path,
                     {**bound, "reuse": "NOT_VERIFIED"},
                     {**bound, "unaffected_exact_count": 0},
                     {**bound, "mode": "all"},
-                    {**bound, "ignore": "invalid"}):
+                    {**bound, "ignore": "invalid"},
+                    {**bound, "ignore": ["catalog/tests/test_catalog_sqlite_repository.py"]},
+                    {**bound, "ignore": ["catalog/tests/test_future_vendor.py"]},
+                    {**bound, "product_ignore": ["software/python/tests/test_manager_sqlite_selector.py"]}):
         fallback = planner.prepared_executable_plan(path, base, head, head, write(changed))
         assert fallback["ignore"] == fallback["product_ignore"] == []
     write(bound)
