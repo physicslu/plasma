@@ -775,6 +775,18 @@ class ManagerBootstrapCoordinator:
             raise BootstrapManagerError("PPU Active Asset Set status is untrusted")
         return record
 
+    def deployment_record(self, alias: str) -> dict[str, Any] | None:
+        """Authenticated transaction observation, without Platform Inventory."""
+        _normalized, _record, client, device_id, token = self._enrolled(alias)
+        status, payload = client._json("GET", "/v1/deployment", credential=token,
+                                       device_id=device_id)
+        if status != 200 or payload.get("ok") is not True or "deployment" not in payload:
+            raise BootstrapManagerError("PPU deployment record is unavailable")
+        record = payload["deployment"]
+        if record is not None and not isinstance(record, dict):
+            raise BootstrapManagerError("PPU deployment record is invalid")
+        return record
+
     def create_upload(self, alias: str, body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
         _normalized, _record, client, _payload, device_id, token = self._authenticated(alias)
         return client.create_upload(token, device_id, body)

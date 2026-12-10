@@ -588,7 +588,7 @@ def append_chunk(
     total = meta.get("size")
     if isinstance(offset, bool) or not isinstance(offset, int) or offset != received:
         if _exact_last_chunk_replay(meta, offset, data_base64, sha256):
-            return meta  # lost response: same bytes already durable, nothing written
+            return {**meta, "replayed": True}  # same durable bytes; no write or progress lease
         raise BootstrapServiceError(f"chunk offset must equal current received_bytes={received}")
     if not isinstance(data_base64, str):
         raise BootstrapServiceError("data_base64 must be a string")
