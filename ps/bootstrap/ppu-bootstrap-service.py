@@ -47,6 +47,9 @@ from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import urlparse
 
 API_VERSION = "1"
+# D01-1: explicit interface contract versions a Manager checks on /v1/status
+# (release decoupling: compatibility is a contract version, never a git SHA).
+INTERFACE_CONTRACTS = {"bootstrap_api": int(API_VERSION), "job_fpga_resolution": 1}
 DEFAULT_PORT = 18081
 # Package target platform of the built-in Mock PPU (plasma_server.mock_ppu).
 MOCK_PLATFORM = "mock"
@@ -584,6 +587,8 @@ def append_chunk(
     received = meta.get("received_bytes")
     total = meta.get("size")
     if isinstance(offset, bool) or not isinstance(offset, int) or offset != received:
+        if _exact_last_chunk_replay(meta, offset, data_base64, sha256):
+            return meta  # lost response: same bytes already durable, nothing written
         raise BootstrapServiceError(f"chunk offset must equal current received_bytes={received}")
     if not isinstance(data_base64, str):
         raise BootstrapServiceError("data_base64 must be a string")
@@ -605,8 +610,31 @@ def append_chunk(
         stream.flush()
         os.fsync(stream.fileno())
     meta["received_bytes"] = received + len(data)
+    meta["last_chunk_offset"] = received
+    meta["last_chunk_sha256"] = actual
     _atomic_json(upload.meta, meta)
     return meta
+
+
+def _exact_last_chunk_replay(meta: Mapping[str, Any], offset: object, data_base64: object,
+                             sha256: object) -> bool:
+    """True only for a byte-identical resend of the last accepted chunk."""
+    last_sha256 = meta.get("last_chunk_sha256")
+    if (isinstance(offset, bool) or not isinstance(offset, int)
+            or offset != meta.get("last_chunk_offset")
+            or not isinstance(last_sha256, str) or not HEX64_RE.fullmatch(last_sha256)
+            or not isinstance(sha256, str) or not HEX64_RE.fullmatch(sha256.lower())
+            or not isinstance(data_base64, str)):
+        return False
+    try:
+        data = base64.b64decode(data_base64.encode("ascii"), validate=True)
+    except (UnicodeEncodeError, binascii.Error):
+        return False
+    if not data or len(data) > MAX_CHUNK_BYTES:
+        return False
+    actual = hashlib.sha256(data).hexdigest()
+    return (hmac.compare_digest(actual, sha256.lower()) and hmac.compare_digest(actual, last_sha256)
+            and meta.get("received_bytes") == offset + len(data))
 
 
 def commit_upload(paths: ServicePaths, upload_id: str) -> dict[str, Any]:
@@ -2059,8 +2087,18 @@ class BootstrapHandler(BaseHTTPRequestHandler):
     def owner(self) -> BootstrapHTTPServer:
         return self.server  # type: ignore[return-value]
 
+    _request_started_ns: int | None = None
+
+    def parse_request(self) -> bool:
+        self._request_started_ns = time.monotonic_ns()
+        return super().parse_request()
+
     def log_message(self, fmt: str, *args: object) -> None:
-        sys.stderr.write("bootstrap-http " + (fmt % args) + "\n")
+        # OBS-T: handler duration on the existing access line (no new channel).
+        started = self._request_started_ns
+        duration = "" if started is None else (
+            f" duration_ms={(time.monotonic_ns() - started) / 1e6:.1f}")
+        sys.stderr.write("bootstrap-http " + (fmt % args) + duration + "\n")
 
     _auth_context: Any = None
     _auth_credential: str | None = None
@@ -2308,6 +2346,7 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                     controller_status["controller_state"] in {"NORMAL", "RECOVERY_ONLY"}
                     and self.owner.bootstrap_paths.kit_tool.is_file()
                 )
+                payload["capabilities"]["contracts"] = dict(INTERFACE_CONTRACTS)
                 factory_files_ready = all(
                     path.is_file() and not path.is_symlink() for path in (
                         self.owner.bootstrap_paths.bundle_install_policy,
@@ -2344,10 +2383,17 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                     payload["target"] = None
                 # DEP-B Platform Inventory: only on a MACed read, so a client
                 # never takes an anonymous answer for this device's inventory.
+                # POLL-1: while a platform transaction runs, the deployment
+                # record above is the progress view; Inventory is deferred.
+                deploying = ((payload["deployment"] or {}).get("state") in {"queued", "running"}
+                             or (self.owner.deployment_thread is not None
+                                 and self.owner.deployment_thread.is_alive()))
                 payload["inventory"] = (
-                    _platform_inventory(self.owner.bootstrap_paths, payload["target"],
-                                        payload["identity"].get("hardware_revision"))
-                    if self._auth_context is not None else None)
+                    None if self._auth_context is None
+                    else {"schema": "plasma.ppu.platform-inventory.v1", "state": "UNAVAILABLE",
+                          "detail": "DEFERRED_PLATFORM_TRANSACTION_IN_FLIGHT"} if deploying
+                    else _platform_inventory(self.owner.bootstrap_paths, payload["target"],
+                                             payload["identity"].get("hardware_revision")))
                 self._json(HTTPStatus.OK, payload)
             except BootstrapServiceError as exc:
                 self._json(

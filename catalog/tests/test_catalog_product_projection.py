@@ -241,7 +241,8 @@ def test_product_identity_does_not_retain_embedded_engineering_source_locks() ->
 
 def test_h7_source_only_sector_projection_preserves_exact_geometry() -> None:
     registry = get_default_programming_qualification_registry()
-    for icpn, count in (("STM32H730VBT6", 1), ("STM32H723VET6", 4), ("STM32H733VGT6", 8)):
+    for icpn, count in (("STM32H730VBT6", 1), ("STM32H723VET6", 4), ("STM32H733VGT6", 8),
+                        ("STM32H730IBK6QTR", 1), ("STM32H725AGI3", 8), ("STM32H735VGY6TR", 8)):
         row = registry._catalog.resolve("STMicroelectronics", icpn)
         source = registry.describe(row.vendor, row.identifier)
         product = project_product_qualification(row, source)
