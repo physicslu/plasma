@@ -287,3 +287,42 @@ One-time H7 B2 workload benchmark #1729: 7/7 PASS, SQLite wall 960s vs
 #1727 1263s; Product 234.60s vs 266.44s, Research 664.30s vs 935.49s.
 Full fallback due to new/shared inputs. Runner variance applies; not proof
 of scoped delta timing. Both original qualification and evidence unchanged.
+
+
+### CIDA-C hosted acceptance checkpoint — 2026-12-10
+
+Implementation `7481de30d44c947259367297cefe3429cd853b82`: 10/10
+workflows PASS, SQLite run 48492419708, wall 644s; 157 Product tests
+158.85s and 323 Research tests 434.30s. Hosted real Git multi-vendor
+fixture PASS. Isolated #1730 initial head `177e948a7245f5b349a56fbc69fd028e2c2e72d0`:
+6/6 workflows PASS, SQLite run 48492659285, wall 732s; verified scoped
+NXP S12XE plan, 6671 unaffected exact projections identical, 23 Research
+and 27 Product modules excluded. Product 104 tests 164.27s, Research
+244 tests 509.78s; 132 fewer tests overall (-27.5%), but this observed
+scoped run was slower than the separate full run. Both exercised actual
+cold-to-warm snapshot byte equality and wrong-producer rejection; no
+claim of warm hosted cache-hit speed or guaranteed timing improvement.
+The same 34 H7 L1-to-L2 workload benchmark #1729 measured 960s versus
+1263s in #1727 (-24.0%), with full fallback. Proposed single-Family
+time targets remain unachieved; separate runners vary materially.
+No new admission or production qualification is asserted by #1730.
+
+Keep the two remaining representative historical source-applicability
+contracts (XL package/route pin and low-density absent-profile checks)
+but derive their before/after level-count assertions from the current
+Registry and exact cohort delta, not frozen global L0/L2/L3 totals.
+All original negative and publication assertions remain. This prevents
+unrelated future qualification from requiring mechanical edits to these
+tests. No new framework, production source, Runtime or schema changes.
+
+Main synchronization verified at `88b56faad2a9be7a0af46cb7d356d0c123b9ad11`.
+Active PR review: #1719/#1718/#1717/#1715/#1714/#1713 overlap historical
+count edits in SQLite tests (and #1719/#1718 K10 test updates); #1695
+adds STM32U0 staging, retain H7 plus U0 upon its own integration; #983
+modifies retired historical validators and current coverage/web checks,
+must migrate its unique assertions rather than resurrect old validators.
+No other PR edited or merged. These drafts need their own reconciliation
+when resumed; do not blindly apply stale count or retired-script patches.
+Main ruleset requires PR and resolved threads, owner Gate 2 remains binding.
+Full exact projection parity against current main is separately triggered
+on benchmark-only #1730; final exact HEAD CI and preflight pending.

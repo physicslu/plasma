@@ -575,7 +575,7 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
 
         def describe(self, vendor, icpn):
             value = json.loads(json.dumps(registry.describe(vendor, icpn)))
-            if icpn in exacts:
+            if vendor == "STMicroelectronics" and icpn in exacts:
                 value.update(state="CANDIDATE", reviewed=False, catalog_level=1,
                              catalog_level_state="PROGRAMMING_CANDIDATE", job_selectable=False,
                              provider=None, programming=None, operations={})
@@ -585,9 +585,12 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
     before = repo.import_verified_manifest(default_catalog_manifest_path(),
                                            qualification_registry=BeforeXL())
     snapshot = repo.read_active()
-    assert Counter(q["catalog_level"] for q in snapshot.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - (2188 - 20) - 77, 2: 2188 - 20, 3: 77,
-    }
+    canonical_levels = Counter(registry.describe(row.vendor, row.identifier)["catalog_level"]
+                               for row in catalog.records)
+    expected_before = canonical_levels.copy()
+    expected_before[1] += len(exacts)
+    expected_before[2] -= len(exacts)
+    assert Counter(q["catalog_level"] for q in snapshot.qualifications.values()) == expected_before
     old_l3 = {key: (snapshot.catalog.resolve(*key), value)
               for key, value in snapshot.qualifications.items()
               if value["catalog_level"] == 3}
@@ -672,9 +675,7 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
     published = repo.publish_staged(stage, actor="xl-test")
     assert repo.publish_staged(stage, actor="xl-test") == published
     after = repo.read_active()
-    assert Counter(q["catalog_level"] for q in after.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - 2188 - 77, 2: 2188, 3: 77,
-    }
+    assert Counter(q["catalog_level"] for q in after.qualifications.values()) == canonical_levels
     assert {key: (after.catalog.resolve(*key), value)
             for key, value in after.qualifications.items()
             if value["catalog_level"] == 3} == old_l3
@@ -718,15 +719,18 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
 
         def describe(self, vendor, icpn):
             record = catalog.resolve(vendor, icpn)
-            return l1(record) if icpn in exacts else registry.describe(vendor, icpn)
+            return l1(record) if vendor == "STMicroelectronics" and icpn in exacts else registry.describe(vendor, icpn)
 
     repo = CatalogEngineeringRepository(tmp_path / "low-density.sqlite3")
     before = repo.import_verified_manifest(default_catalog_manifest_path(),
                                            qualification_registry=BeforePublication())
     old = repo.read_active()
-    assert Counter(q["catalog_level"] for q in old.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - (2188 - 12) - 77, 2: 2188 - 12, 3: 77,
-    }
+    canonical_levels = Counter(registry.describe(row.vendor, row.identifier)["catalog_level"]
+                               for row in catalog.records)
+    expected_before = canonical_levels.copy()
+    expected_before[1] += len(exacts)
+    expected_before[2] -= len(exacts)
+    assert Counter(q["catalog_level"] for q in old.qualifications.values()) == expected_before
     assert all(old.qualifications[("stmicroelectronics", name.casefold())]["programming"] is None
                for name in exacts)
     old_l3 = {key: (old.catalog.resolve(*key), q) for key, q in old.qualifications.items()
@@ -821,9 +825,7 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
         published = repo.publish_staged(stage, actor="owner")
     assert published != before
     after = repo.read_active()
-    assert Counter(q["catalog_level"] for q in after.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - 2188 - 77, 2: 2188, 3: 77,
-    }
+    assert Counter(q["catalog_level"] for q in after.qualifications.values()) == canonical_levels
     assert len(after.qualifications) == manifest_count()
     assert {key: (after.catalog.resolve(*key), q) for key, q in after.qualifications.items()
             if q["catalog_level"] == 3} == old_l3
