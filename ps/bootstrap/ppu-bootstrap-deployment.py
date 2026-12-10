@@ -388,6 +388,65 @@ FPGA_ROOT_STATE = Path("/var/lib/plasma-privileged/fpga-deployment-state.json")
 
 
 _TREE_PROOFS: dict[str, tuple[Any, ...]] = {}
+LAST_INSTALL_EVIDENCE = Path("install") / "last-install.json"
+# Status reports the result a deployment transaction recorded after its own
+# full digest proof; it never walks or re-hashes a tree (seconds per read on a
+# PPU, enough to starve uploads and Gateway start-up and to time out callers).
+LAST_FULL_VERIFICATION = "last_full_verification_by_deployment_transaction"
+
+
+def _recorded_verification(path: Path) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """One evidence file a transaction wrote, and when: no tree access."""
+    verification: dict[str, Any] = {"basis": LAST_FULL_VERIFICATION, "recorded_at_epoch_s": None,
+                                    "live_rehash": "NOT_RUN"}
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        verification["recorded_at_epoch_s"] = path.stat().st_mtime
+    except (OSError, ValueError):
+        return None, verification
+    return (record if isinstance(record, dict) else None), verification
+
+
+def _release_tree_record(product_root: Path, release: Path) -> dict[str, Any]:
+    """Status view of the active release tree from ``install/last-install.json``."""
+    record, verification = _recorded_verification(product_root / LAST_INSTALL_EVIDENCE)
+    tree = record.get("release_tree") if isinstance(record, dict) else None
+    verification["tree_action"] = tree.get("action") if isinstance(tree, dict) else None
+    if (not isinstance(record, dict) or record.get("result") != "PASS"
+            or record.get("release_id") != release.name
+            or Path(str(record.get("release_root"))) != release):
+        return {"integrity": "NOT_VERIFIED", "verification": verification,
+                "detail": "no full verification recorded for this release by a deployment transaction"}
+    return {"integrity": "VERIFIED", "verification": verification, "detail": None}
+
+
+def _python_tree_record(product_root: Path) -> dict[str, Any]:
+    """Status view of the Plasma Python trees from ``install/python-runtime.json``.
+
+    Distinguishes the active tree, a staged pending repair and the last full
+    verification result. The tree binding digest alone is never reported as a
+    live verification; the per-file proof stays in the deployment transaction.
+    """
+    record, verification = _recorded_verification(product_root / PYTHON_EVIDENCE)
+    if record is None:
+        return {"integrity": "NOT_VERIFIED", "detail": "no Python runtime evidence",
+                "verification": verification}
+    if not _HEX64.fullmatch(str(record.get("tree_sha256sums", ""))):
+        return {"integrity": "NOT_VERIFIED", "detail": "no Python runtime integrity binding",
+                "evidence": record, "verification": verification}
+    target = product_root / "python" / str(record.get("python_version"))
+    tree = record.get("tree") if isinstance(record.get("tree"), dict) else {}
+    verification.update(result=record.get("integrity"), tree_action=tree.get("action"))
+    trees: dict[str, Any] = {"active": str(target), "staging": None, "repair": None}
+    state: dict[str, Any] = {"evidence": record, "verification": verification, "trees": trees}
+    if tree.get("action") == "repair_deferred":
+        staging = target.with_name(f".{target.name}.staging")
+        trees.update(staging=str(staging),
+                     repair="pending" if staging.is_dir() and not staging.is_symlink() else "staging_missing")
+        # The active tree failed its last full proof; the staged copy replaces it after quiesce.
+        return {**state, "integrity": "FAILED", "detail": tree.get("damage")}
+    return {**state, "integrity": "VERIFIED" if record.get("integrity") == "VERIFIED" else "NOT_VERIFIED",
+            "detail": None}
 
 
 def _tree_fingerprint(root: Path) -> tuple[Any, ...]:
@@ -736,8 +795,11 @@ class DeploymentCoordinator:
 
         One projection of the Hardware Profile (root-provisioned declaration
         vs host observation), the installed Release and the components this
-        Coordinator manages. Every claim is re-proved from bytes where a
-        reference digest exists; otherwise it stays NOT_VERIFIED. Installed is
+        Coordinator manages. Release and Plasma Python trees report the last
+        full digest proof a deployment transaction recorded (with its basis and
+        time), never a per-read re-hash; small artifacts (control plane,
+        engine, Active Set, FPGA Library) are re-proved from bytes; anything
+        else stays NOT_VERIFIED. Installed is
         not Running, Running is not Qualified: no FPGA/Site/IC qualification
         is ever derived here.
         """
@@ -756,7 +818,9 @@ class DeploymentCoordinator:
         def check(name: str, result: str, detail: Any = None) -> None:
             checks.append({"check": name, "result": result, "detail": detail})
 
-        # Runtime release: integrity from its own SHA256SUMS, identity from release.json.
+        # Runtime release: integrity is the last full SHA256SUMS proof recorded
+        # by a deployment transaction (Update re-proves and repairs, B06-04);
+        # identity from release.json. Status never walks or re-hashes the tree.
         release = runtime_manifest = None
         try:
             release = (product / "current").resolve(strict=True) if (product / "current").is_symlink() else None
@@ -764,12 +828,11 @@ class DeploymentCoordinator:
             release = None
         runtime = component("runtime-release")
         if release is not None:
-            runtime.update(installed=True, active=True, version=release.name)
+            runtime.update(installed=True, active=True, version=release.name,
+                           **_release_tree_record(product, release))
             try:
-                _verified_tree(release, self.installer._verify_internal_hashes)
                 runtime_manifest = self.installer._verify_release_manifest(release)
-                runtime["integrity"] = "VERIFIED"
-            except Exception as exc:  # damaged tree: Update repairs it (B06-04)
+            except Exception as exc:
                 runtime.update(integrity="FAILED", detail=str(exc)[:300])
             runtime["running"] = _running(units, ("plasma-server.service", "plasma-web.service"))
         # Control plane installed into the Bootstrap tree by the same transaction.
@@ -800,9 +863,11 @@ class DeploymentCoordinator:
                       else "FAIL", identity.get("site_worker_protocol"))
             else:
                 plane["detail"] = "control plane does not belong to the active verified release"
-        # Plasma Python: tree proven against the verified input's digests (B06-04).
+        # Plasma Python: active tree, pending staged repair and the last full
+        # proof a transaction recorded (B06-04); never re-hashed here.
         python = component("plasma-python")
-        python_state = _python_tree_state(product, lambda root: self.installer._verify_internal_hashes(root))
+        python_state = _python_tree_record(product)
+        python.update(verification=python_state["verification"], trees=python_state.get("trees"))
         evidence = python_state.get("evidence")
         if isinstance(evidence, dict):
             interpreter = Path(str(evidence.get("python_path", "")))

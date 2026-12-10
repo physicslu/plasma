@@ -171,6 +171,12 @@ test("Platform inventory projects authenticated target declaration without infer
   assert.match(deployment, /does not by itself prove running-service readiness or FPGA qualification/);
 });
 
+test("An unreadable authenticated status is shown as unavailable, never as a credential rejection", async () => {
+  const [deployment, api] = await Promise.all([source(files.deployment), source(files.api)]);
+  assert.match(api, /authentication\?: "NOT_PAIRED" \| "PROVEN" \| "REJECTED" \| "UNAVAILABLE"/);
+  assert.match(deployment, /pairing\?\.authentication === "UNAVAILABLE" \? "Authenticated status unavailable"/);
+});
+
 // --- DEP-B: Register / Update primary operations (behavioural, not regex) ---
 
 // Same transpile-and-import pattern as manager-events.test.mjs (Node 22.13 in CI

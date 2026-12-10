@@ -688,15 +688,19 @@ class ManagerBootstrapCoordinator:
         device_id = _device_id_from_status(payload)
         return normalized, record, client, payload, device_id
 
-    def _authenticated(self, alias: str):
-        """Paired device proven by a MACed status, never by an anonymous read."""
+    def _enrolled(self, alias: str):
+        """The enrolled credential and a client bound to its device and generation."""
         normalized, record = self._entry(alias)
         with shared_boundary("CREDENTIAL_READ", local_refusals=(BootstrapCredentialError,)):
             enrolled = self.credentials.record_for(normalized)
-        device_id, token = enrolled.device_id, enrolled.token
         with shared_boundary("BOOTSTRAP_CLIENT_CONFIGURATION"):
             client = self.client_factory(bootstrap_endpoint_for_gateway(record.endpoint), self.timeout_s)
         client.expected_generation = enrolled.generation
+        return normalized, record, client, enrolled.device_id, enrolled.token
+
+    def _authenticated(self, alias: str):
+        """Paired device proven by a MACed status, never by an anonymous read."""
+        normalized, record, client, device_id, token = self._enrolled(alias)
         status, payload = client.status(token, device_id)
         if status in (401, 503):
             raise BootstrapCredentialError(
@@ -720,16 +724,27 @@ class ManagerBootstrapCoordinator:
         # MACed status, not merely that an anonymous status echoed the ID.
         pairing["device_match"] = pairing.get("device_id") is None
         pairing["device_authenticated"] = False
+        # Why the credential is (not) proven: a refused credential is not the
+        # same as a MACed status that could not be read (timeout, transport,
+        # Bootstrap not ready). Neither grants maintenance; only REJECTED
+        # means re-pairing.
+        pairing["authentication"] = "NOT_PAIRED"
         if pairing.get("paired"):
             try:
                 *_ignored, authenticated, proven_device, _token = self._authenticated(normalized)
             except ControllerReplacedError as exc:
+                pairing["authentication"] = "REJECTED"
                 pairing["controller_replaced"] = True
                 pairing["controller_replaced_message"] = str(exc)
-            except BootstrapManagerError:
-                pass
+            except BootstrapCredentialError as exc:
+                pairing["authentication"] = "REJECTED"
+                pairing["authentication_detail"] = str(exc)
+            except BootstrapManagerError as exc:
+                pairing["authentication"] = "UNAVAILABLE"
+                pairing["authentication_detail"] = str(exc)
             else:
                 payload, device_id = authenticated, proven_device
+                pairing["authentication"] = "PROVEN"
                 pairing["device_match"] = pairing["device_authenticated"] = True
                 # The class this very authentication just proved (and bound).
                 with shared_boundary("CREDENTIAL_PUBLIC_STATE"):
@@ -765,7 +780,11 @@ class ManagerBootstrapCoordinator:
         return client.create_upload(token, device_id, body)
 
     def append_chunk(self, alias: str, upload_id: str, body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
-        _normalized, _record, client, _payload, device_id, token = self._authenticated(alias)
+        # The upload was opened under a MACed status proof; each chunk is itself
+        # bound to the device and controller generation (challenge) and
+        # mutually authenticated (request and response MAC). A status read per
+        # chunk would add a Platform Inventory per MiB on the PPU (DEP-B T08).
+        _normalized, _record, client, device_id, token = self._enrolled(alias)
         return client.append_chunk(token, device_id, upload_id, body)
 
     def commit_upload(self, alias: str, upload_id: str) -> tuple[int, dict[str, Any]]:
