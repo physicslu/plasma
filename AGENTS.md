@@ -147,7 +147,7 @@ These rules apply to ChatGPT Direct, Path 2 and Path 3. They do not add approval
 
 ## Approval, Git and completion
 
-Gate 1 = bounded plan before implementation. After approval, finish all in-scope work autonomously. Gate 2 = explicit merge approval for a specific merge-ready PR (verify HEAD, CI, Rulesets, Reviews, Threads, Mergeability). Merge does not authorize deployment or hardware operations.
+Gate 1 = bounded plan before implementation. After approval, finish all in-scope work autonomously. Gate 2 = explicit merge approval for a specific merge-ready PR (verify exact HEAD, main synchronization, required CI, Reviews, Threads and Mergeability). Rely on GitHub to enforce active Rulesets and branch protections through the normal PR merge operation; manually reading or enumerating Rulesets is not a routine pre-merge requirement. Unavailable Rulesets metadata alone is not a blocker. Never bypass or weaken branch protections; investigate the applicable rule when GitHub rejects the merge or there is concrete evidence of a protection problem. Merge does not authorize deployment or hardware operations.
 
 Report: exact SHA, Path, executor/Runner, run/job ID (if any), observed result, blocked/not-run items, changed files, tests/CI, outstanding safety/recovery concerns, next Gate. Be concise; never portray intended tests as completed.
 
