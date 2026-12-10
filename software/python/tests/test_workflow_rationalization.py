@@ -67,7 +67,12 @@ def test_web_validation_preserves_fast_and_e2e_event_boundaries() -> None:
     assert "needs.scope.outputs.reuse != 'true'" in e2e
     assert "needs.scope.outputs.reuse != 'true'" in integration
     scope = entrypoint.split("  scope:\n", 1)[1].split("  integration-source:\n", 1)[0]
-    assert "if: github.event_name == 'push' && github.ref == 'refs/heads/main'" in scope
+    evidence = next(step for step in yaml.load(entrypoint, Loader=yaml.BaseLoader)["jobs"]["scope"]["steps"] if step.get("id") == "evidence")
+    assert evidence["if"] == (
+        "(github.event_name == 'push' && github.ref == 'refs/heads/main') || "
+        "(github.event_name == 'pull_request' && github.event.action == 'synchronize')"
+    )
+    assert "args+=(--previous-pr)" in evidence["run"]
     assert "continue-on-error: true" in scope
     assert "needs: scope" in e2e
     assert "needs.scope.outputs.web == 'true' &&" in e2e
