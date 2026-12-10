@@ -24,6 +24,11 @@ Canonical Site ID 從 **1** 開始，不存在 `SITE 0`。目前 prototype 預�
 - `software/python/`：Plasma PPU control plane、Protocol v3.3 TCP Server、CLI、Plasma Gateway、共用 Python distribution manifest 與測試。
 - `controller/manager/`：Plasma Manager 原始碼與設定範例；安裝 namespace 仍為 `plasma_manager`。
 - `controller/web/`：React + TypeScript Plasma Control Station Web，包括 PMode 與 EMode。
+- `controller/bff/`：same-origin Console/BFF relay，轉發瀏覽器請求到 Plasma Manager。
+- `controller/storage/`：Controller-local storage（Catalog SQLite 等）。
+- `controller/packaging/`：Control Station 打包與安裝器（macOS / Windows / 共用工具）。
+- `controller/utilities/`：安裝相關 utilities。
+- `controller/integration/`：BFF / Manager 整合測試。
 - `data/device-catalog/`：ICPN commercial identity、canonical metadata 與 selectable Production catalog。
 - `data/ic-support/`：AI-assisted manufacturer-evidence / programming-method research artifacts；不是 production runtime authority。
 - `scripts/plasmactl`：integration host 的更新、測試、systemd reconciliation、重啟與服務管理入口。

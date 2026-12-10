@@ -93,6 +93,13 @@ PPU-level status diagnostics distinguish provider completion from Gateway respon
 
 ## PPU Job command and recovery
 
+> **Status: retained, not the product path.** The bare PPU `POST /api/jobs`
+> route below is still implemented in
+> `software/python/plasma_web/gateway_base.py` (1–32 Sites, HTTP 202). It is
+> **not** the PMode/EMode product path: product programming starts at the
+> Manager `POST /api/programming/batches`. Direct Jobs exist only for
+> direct / Mock / CD / compatibility callers.
+
 `POST /api/jobs` accepts one PPU command with `jobs` (1–32 distinct Sites).
 Each Site entry carries its own `job_id`, operation, target, Profile and Job
 Binding. The Image fields, when needed, are shared at the command level. The
@@ -123,6 +130,12 @@ GET  /api/batches/{batch_id}
 POST /api/batches/{batch_id}/cancel
 POST /api/batches/{batch_id}/targets/{facility_id}/{ppu_id}/cancel
 ```
+
+> **Status: retired at the PPU.** The PPU `POST /api/batches` route answers
+> `410 Gone` (`software/python/plasma_web/gateway.py`, `_batch_retired`).
+> Canonical Batch writes use the Manager `POST /api/programming/batches`
+> routes. The routes above are listed here only as the retired PPU surface;
+> do not submit new Batches to them.
 
 The browser-facing PMode and EMode action is whole-Batch ABORT. The PPU-target cancel route supports server/runtime containment and diagnostics; it must not be presented as permission to mutate Batch membership after START.
 
@@ -177,11 +190,22 @@ pem
 
 Only `asset_type=image` + `asset_format=binary` has an implemented normalizer today. Unsupported type/format combinations fail closed rather than pretending to be programmable Images.
 
-## Engineering Programming Asset routes (retired)
+## Engineering Programming Asset routes (retired) — and the retained bare PPU Job route
 
-The Engineering session, Programming Asset cache (`.../api/programming-assets/check`, `.../api/programming-assets`) and Engineering Job write routes (`.../api/jobs`, `.../api/jobs/{job_id}/cancel`, `POST /api/engineering/session`) are retired. They existed only to feed the standalone Engineering Job path, which U7 made unreachable: every Programming Job needs an ACTIVE Resource Reservation, held only by the Manager-owned Batch. The Gateway answers `404` for these paths, G13 controller admission leaves them unclassified, and neither the Manager relay nor the managed ingress forwards them. Programming starts at the Manager `POST /api/programming/batches`.
+### (a) Retired
+
+The Engineering session (`POST /api/engineering/session`), Programming Asset cache (`.../api/programming-assets/check`, `.../api/programming-assets`) and the Engineering-prefixed Job write routes are retired. They existed only to feed the standalone Engineering Job path, which U7 made unreachable: every Programming Job needs an ACTIVE Resource Reservation, held only by the Manager-owned Batch. The Gateway answers `404` for these paths, G13 controller admission leaves them unclassified, and neither the Manager relay nor the managed ingress forwards them. The PPU `/api/batches` route is likewise retired and answers `410 Gone` (see "Server-side Batch routes"). Programming starts at the Manager `POST /api/programming/batches`.
+
+### (b) Retained, not the product path
+
+The bare PPU route `POST /api/jobs` (with `.../api/jobs/{job_id}/cancel`, receipt and evidence-ack routes) is **retained** — it is still implemented in `software/python/plasma_web/gateway_base.py` (1–32 Sites, HTTP 202) — but it is **not** the PMode/EMode product path. It exists only for direct / Mock / CD / compatibility callers. Do not read the retired list in (a) as retiring the bare `POST /api/jobs` route; see "PPU Job command and recovery".
 
 ## Job submission
+
+> **Status: direct REST Job submission (retained, not the product path).**
+> The `startJob()` client described below is a direct client, not a Batch.
+> PMode/EMode product programming uses Manager Batches
+> (`POST /api/programming/batches`).
 
 Inline Program/Verify submits one materialized Asset directly:
 
