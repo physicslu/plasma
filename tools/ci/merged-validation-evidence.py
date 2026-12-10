@@ -466,6 +466,18 @@ def self_test():
                         parents=[base, head], before=base)
             with patch(__name__ + ".git", return_value=blob), patch(__name__ + ".runner_identity", return_value=runner):
                 self.assertEqual(lookup(api, **args)[0]["artifact_id"], 12)
+                historical = dict(repo=repo, path=path, jobs=[job], pr=pr, base=None,
+                                  head=head, tree=None, blob=blob, run=run, previous_pr=True)
+                self.assertEqual(verify_run(api, **historical)[0]["checkout"], tested)
+                for obj, key, bad in ((run, "head_sha", "0"*40),
+                                      (artifact, "expired", True),
+                                      (commit, "tree", "0"*40),
+                                      (j, "conclusion", "skipped")):
+                    old_value = obj[key]
+                    obj[key] = bad
+                    with self.assertRaises(ValueError):
+                        verify_run(api, **historical)
+                    obj[key] = old_value
                 for obj, key, bad in (
                     (pr, "merged", False), (pr, "merge_commit_sha", "0"*40),
                     (run, "conclusion", "failure"), (run, "run_attempt", 2),
@@ -540,8 +552,8 @@ def self_test():
             mock = ".github/workflows/mock-cd.yml"
             web = ".github/workflows/web-tests.yml"
             def change(path, status="M"):
-                return (":100644 100644 aaaaaaa bbbbbbb " + status + "\\0" + path + "\\0").encode()
-            for raw, expected in ((b"\\0", True), (change("AGENTS.md"), True),
+                return (":100644 100644 aaaaaaa bbbbbbb " + status + "\0" + path + "\0").encode()
+            for raw, expected in ((b"", True), (change("AGENTS.md"), True),
                                   (change("controller/web/app/page.tsx"), False),
                                   (change("tools/ci/merged-validation-evidence.py"), False),
                                   (change("AGENTS.md", "A"), False),
