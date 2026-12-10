@@ -1,0 +1,9 @@
+# NXP LPC11U24 legacy exact ICPN: source-only L2
+
+- One exact `LPC11U24FHI33/301Y` already in main; [NXP PCN 202011011I](https://www.nxp.com/pcn/202011011I) links 12NC 935297186518. Existing canonical identity and historical source are unchanged; the separately reviewed 22-row LPC11Ux cohort is excluded.
+- [NXP LPC11U2X Rev. 2.3](https://www.nxp.com/docs/en/data-sheet/LPC11U2X.pdf) Tables 1–3 and 9: exact FHI 5 × 5 mm QFN, 32 perimeter pads plus exposed VSS pad 33 (NXP HVQFN33, Catalog HVQFN32 with pin count 33). 32 KiB P-Flash, 6 KiB contiguous main SRAM, separate 2 KiB USB SRAM. RESET 2, SWCLK 19, SWDIO 25, both VDD 6/29, VSS 33. Bounded 3.0–3.6 V and 0–85 °C; SWD levels match VDD.
+- [UM10462 Rev. 4.1](https://www.nxp.com/docs/en/user-guide/UM10462.pdf) §§20.6, 20.12–20.14 maps this exact ordering base to IAP 54 Part ID 0x2988402B and documents sectors, boot/CRP exclusions and IAP 50/51/52 at the declared clock. [NXP ES_LPC11U2X](https://www.nxp.com/docs/en/errata/ES_LPC11U2X.pdf) Rev. 3, Table 2: Rev B documented; named ADC/I2C/USB errata are outside ordinary SWD/IAP. USB is excluded.
+- Pinned `5088db4c9154ca833c6d558381074b33672e127a`: lpc11xx.cfg → lpc1xxx.cfg → SWD, reset-init User Flash remap, auto Flash bank → lpc2000 probe Part ID → LPC1100 32 KiB (eight 4 KiB sectors). Qualify only `[0x1000,0x8000)`, seven ordinary sectors; retain original logical indices, exclude sector zero including CRP/vectors. Stable reset 12 MHz IRC, 256-byte aligned transfers, 1 KiB work area, 692-byte source-derived bound, separate 32-byte ROM tail. No mass erase/unlock.
+- Erase: ROM IAP prepare/erase 50/52. Program: IAP 50/51 on erased aligned blocks. Read via default memory-mapped SWD; verify intended programmed bytes via independent compare; IAP 53 for blank check. Source-only, no HIL, installed-runtime attestation, execution entitlement, or Engine rebuild.
+
+[Exact evidence and source fingerprints](nxp-lpc11u24-1-l2-source-only-v1.json).
