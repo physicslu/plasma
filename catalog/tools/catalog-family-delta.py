@@ -184,7 +184,7 @@ NXP_ONLY_FOREIGN_RESEARCH = (
 # record metadata assertions. Phase43d/g and mixed/global API tests remain
 # active. Some older phase modules also assert a minimum global count;
 # actual before/after visible and raw counts must not decrease.
-NXP_ONLY_ST_PRODUCT = (
+ST_PRODUCT_TESTS = (
     "test_device_catalog_stm32c5.py",
     "test_device_catalog_stm32f2.py",
     "test_device_catalog_stm32f3.py",
@@ -213,29 +213,6 @@ NXP_ONLY_ST_PRODUCT = (
     "test_device_catalog_phase42x.py",
     "test_device_catalog_phase42z.py",
 )
-
-
-# Historical transactions share one module with mandatory global Publisher
-# tests. Declare reviewed node ownership, never ignore the entire module.
-# Additional vendors can register their own reviewed groups here; no
-# manufacturer-specific dispatch branch is required. An unregistered group
-# remains selected. Keep the level-counter contract until the historical
-# assertions are separated from global counts.
-HISTORICAL_TRANSACTION_GROUPS = (
-    ("STMicroelectronics", ("stm32",), (
-        "test_vfqfpn36_ten_isolated_stage_publish_and_rollback",
-        "test_f102_thirteen_isolated_l1_to_l2_publish_and_rollback",
-        "test_stm32f0_isolated_publication_and_rollback",
-        "test_f101_thirty_isolated_l1_to_l2_publish_and_rollback",
-        "test_f101_high_xl_24_isolated_publish_preserves_customer_profiles",
-        "test_f100_61_isolated_publish_rollback_and_profile_preservation",
-        "test_connectivity_30_isolated_publish_rollback_and_profile_preservation",
-        "test_stm32g0_308_isolated_sqlite_import_stage_publish_rollback",
-        "test_stm32f4_387_isolated_sqlite_import_stage_publish_rollback",
-        "test_stm32f2_105_isolated_sqlite_import_stage_publish_rollback",
-    )),
-)
-HISTORICAL_TRANSACTION_MODULE = "catalog/tests/test_catalog_sqlite_repository.py"
 
 
 def import_signature(source):
@@ -362,8 +339,8 @@ def research_pytest_plan(base, head, root=ROOT):
         product = []
         # Search is cross-manufacturer; a foreign row can match an ST probe
         # through its identity or taxonomy. Retain all ST tests in that case.
-        if foreign and not any("stm32" in row for row in changed_rows):
-            for name in NXP_ONLY_ST_PRODUCT:
+        if all(vendor != "STMicroelectronics" for vendor, _ in affected) and not any("stm32" in row for row in changed_rows):
+            for name in ST_PRODUCT_TESTS:
                 path = "software/python/tests/" + name
                 if not (root / path).is_file():
                     raise ValueError("reviewed Product test missing: " + path)
@@ -475,7 +452,7 @@ def self_test():
             (root / "catalog/tests" / name).write_text("# reviewed exact fixture\n")
         for name in NXP_ONLY_FOREIGN_RESEARCH:
             (root / "catalog/tests" / name).write_text("# reviewed foreign fixture\n")
-        for name in NXP_ONLY_ST_PRODUCT:
+        for name in ST_PRODUCT_TESTS:
             test = root / "software/python/tests" / name
             test.parent.mkdir(parents=True, exist_ok=True)
             test.write_text("# reviewed Product fixture\n")
@@ -528,7 +505,7 @@ def self_test():
         local = research_pytest_plan(research_base, local_head, root)
         assert local["mode"] == "scoped" and local["affected"] == [list(nxp)], local
         assert len(local["ignore"]) == 18 and len(local["foreign_ignore"]) == 5
-        assert len(local["product_candidates"]) == len(NXP_ONLY_ST_PRODUCT)
+        assert len(local["product_candidates"]) == len(ST_PRODUCT_TESTS)
         # A cross-vendor query collision keeps Product STM32 probes.
         csv_path.write_text(csv_path.read_text() + "NXP,S12XE,STM32F103C8T6,S12XE,BASE3,QFP\n")
         bind_descriptor()
@@ -643,28 +620,6 @@ def self_test():
     assert unaffected_projection(old, owners) == unaffected_projection(added, owners)
     mutated = projected("STMicroelectronics", "STM32F4", "STM32F429BIT6", 2)
     assert unaffected_projection(old, owners) != unaffected_projection(packet([mutated, nxp_row]), owners)
-    # The historical group is generic: NXP and Microchip L1 changes can
-    # exclude the same reviewed ST nodes, while ST, shared and level drift
-    # remain selected. A hypothetical new vendor exercises the same rule.
-    expected_nodes = [HISTORICAL_TRANSACTION_MODULE + "::" + name
-                      for _, _, names in HISTORICAL_TRANSACTION_GROUPS for name in names]
-    assert historical_transaction_scope(old, added, owners) == expected_nodes
-    for vendor in ("Microchip", "FutureVendor"):
-        foreign = projected(vendor, "ExampleFamily", "EXACT3", 1)
-        mixed = packet([st_row, nxp_row, projected("NXP", "S12XE", "EXACT2", 1), foreign])
-        assert historical_transaction_scope(old, mixed, owners | {(vendor, "ExampleFamily")}) == expected_nodes
-    assert not historical_transaction_scope(old, added, {("STMicroelectronics", "STM32F4")})
-    assert not historical_transaction_scope(old, packet([st_row, projected("NXP", "S12XE", "EXACT1", 2)]), owners)
-    assert not historical_transaction_scope(old, packet([st_row, nxp_row, projected("NXP", "S12XE", "STM32F429BIT6", 1)]), owners)
-    assert not historical_transaction_scope(old, packet([mutated, nxp_row]), owners)
-    assert not historical_transaction_scope(old, added, set())
-    # Registration is exact: only reviewed existing test functions, not
-    # generic Publisher, profile, integrity or recovery tests in the module.
-    module = ast.parse((ROOT / HISTORICAL_TRANSACTION_MODULE).read_text())
-    functions = {node.name for node in module.body if isinstance(node, ast.FunctionDef)}
-    assert len(expected_nodes) == len(set(expected_nodes))
-    assert all(node.split("::", 1)[1] in functions for node in expected_nodes)
-    print("CIDA_HISTORICAL_TRANSACTION_SCOPE_SELF_TEST_PASS")
     print("CIDA_PRODUCT_SCOPE_PROOF_SELF_TEST_PASS")
     print("CATALOG_FAMILY_DELTA_SELF_TEST_PASS")
 
@@ -734,7 +689,7 @@ def unaffected_projection(raw, affected):
     return result
 
 
-def product_scope_proven(before, after, affected, tokens=("stm32",)):
+def product_scope_proven(before, after, affected):
     old, new = (json.loads(raw)["rows"] for raw in (before, after))
     def visible(rows):
         return sum(qualification["catalog_level"] in (1, 2, 3)
@@ -747,40 +702,9 @@ def product_scope_proven(before, after, affected, tokens=("stm32",)):
         searchable = " ".join(str(record.get(field) or "") for field in
                               ("vendor", "family", "subfamily", "plasma_series",
                                "identifier", "base_device", "package"))
-        if any(token in (icpn + " " + searchable).casefold() for token in tokens):
+        if "stm32" in (icpn + " " + searchable).casefold():
             return False
     return True
-
-
-def historical_transaction_scope(before, after, affected, groups=HISTORICAL_TRANSACTION_GROUPS):
-    """Select only unrelated reviewed node IDs after exact projection proof.
-
-    Historical tests assert global fixed L0/L2/L3 counts and can probe a
-    foreign identity through unqualified STM32 prefix/subfamily matching.
-    Until those assertions are decoupled, only L1-only changes with unchanged
-    non-L1 projections and collision-free taxonomy can omit these nodes.
-    Shared paths are rejected by the caller's Git delta planner.
-    """
-    def non_l1(raw):
-        rows = json.loads(raw)["rows"]
-        result = []
-        for vendor, icpn, record, qualification in rows:
-            if qualification["catalog_level"] == 1:
-                continue
-            record["catalog"].pop("revision_sha256")
-            result.append([vendor, icpn, record, qualification])
-        return result
-
-    if (not affected or unaffected_projection(before, affected) != unaffected_projection(after, affected)
-            or non_l1(before) != non_l1(after)):
-        return []
-    vendors = {vendor for vendor, _ in affected}
-    return [
-        HISTORICAL_TRANSACTION_MODULE + "::" + name
-        for owner, tokens, names in groups
-        if owner not in vendors and product_scope_proven(before, after, affected, tokens)
-        for name in names
-    ]
 
 
 def verified_research_plan(base, head):
@@ -808,7 +732,6 @@ def verified_research_plan(base, head):
         result["ignore"] += result.pop("foreign_ignore")
         candidates = result.pop("product_candidates")
         result["product_ignore"] = candidates if product_scope_proven(before_raw, after_raw, affected) else []
-        result["historical_deselect"] = historical_transaction_scope(before_raw, after_raw, affected)
         result["unaffected_exact_count"] = len(after)
         print("CIDA_UNAFFECTED_PROJECTION_PASS", len(after), file=sys.stderr)
         return result
@@ -847,7 +770,7 @@ if __name__ == "__main__":
                     raise ValueError("prepared pytest plan binding mismatch")
                 if result["mode"] not in ("scoped", "all"):
                     raise ValueError("unknown prepared pytest plan mode")
-                if result["mode"] == "all" and (result["ignore"] or result.get("product_ignore") or result.get("historical_deselect")):
+                if result["mode"] == "all" and (result["ignore"] or result.get("product_ignore")):
                     raise ValueError("full fallback must not exclude tests")
                 if result["mode"] == "scoped" and not result.get("unaffected_exact_count"):
                     raise ValueError("prepared scope lacks exact projection evidence")
@@ -862,8 +785,7 @@ if __name__ == "__main__":
         else:
             print("CATALOG_RESEARCH_PYTEST_PLAN " + json.dumps(result, sort_keys=True), file=sys.stderr)
             subprocess.run([sys.executable, "-m", "pytest", "-q", "catalog/tests", "--durations=30",
-                            *("--ignore=" + path for path in result["ignore"]),
-                            *("--deselect=" + node for node in result.get("historical_deselect", []))], cwd=ROOT, check=True)
+                            *("--ignore=" + path for path in result["ignore"])], cwd=ROOT, check=True)
     else:
         result = plan(args.base, args.head)
         print(json.dumps(result, sort_keys=True), file=sys.stderr)

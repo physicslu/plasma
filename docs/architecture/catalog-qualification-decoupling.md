@@ -222,3 +222,32 @@ Resolve the plan once in the existing Catalog job; both pytest steps use
 that exact-checkout-bound plan. A missing or invalid proof falls back to
 full relevant suites. No Product schema, Runtime, test assertion or data
 change. Hosted full/scoped evidence and broader dependency coverage pending.
+
+
+### CIDA-C owner-approved simplified historical transaction disposition
+
+The ten completed STM32 cohort publication replays (VFQFPN36, F102, F0,
+F101 low/medium and high/XL, F100, Connectivity, G0, F4 and F2) are retired
+from live tests. Their source-pinned evidence and exact historical test
+implementations remain in Git at `1f9d1faee64ba9a621a58826a270521c6e5e846a`; no qualification data or
+evidence is modified. The existing shared Publisher suite keeps approval
+binding, reader atomicity, evidence tampering, exact applicability,
+customer data and recovery tests. One current representative L2 batch
+regression retains batch validation, duplicate rejection, source/profile/
+identity/geometry negative cases, idempotency, unaffected qualification
+equality, relative level deltas, customer profiles and rollback. Exact held
+STM32 negative probes remain a lightweight Registry assertion. No special
+historical routing or new framework. Other historical scenarios with
+unreviewed unique assertions remain unchanged pending their own disposition.
+
+For new MCU work, separate Family-specific exact Qualification and
+admission assertions from shared Publisher transaction tests; do not
+introduce a frozen full-Catalog count or a new permanent historical
+publication replay for each admission. Global contracts always run as
+applicable. Explicit reviewed ownership, unchanged-family projection and
+cross-vendor query checks authorize exclusions; shared/unknown/unresolved
+paths retain full fallback. The previously reviewed STM32 Product group
+can be a candidate for any unrelated manufacturer (not only NXP), subject
+to the same existing proof. Other Research groups remain conservative
+until their dependencies are verified. New vendor registration and
+actual hosted scope/timing and AC01–AC09 acceptance are not yet proven.
