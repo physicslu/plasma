@@ -100,6 +100,8 @@ The PPU STATUS contract exposes browser-safe Job summaries containing operationa
 
 Production presentation derives actual result/operation semantics from Job truth rather than guessing from strings.
 
+PUI-01 preserves the existing Site presentation, result latches and Batch statistics. No independent Clear Result control is added: the current display is replaced by the next admitted Batch, and existing setup/source changes may reset the local preview according to their existing behavior. Neither clearing a preview nor opening a read-only receipt removes Manager history or resolves OUTCOME_UNKNOWN. An independent display-only clear must not alter the retained Site verdict or cumulative statistics.
+
 The current Production Mock prototype also maintains browser execution state while it drives the selected virtual PPUs. This prototype state is not a durable factory production ledger. Server restart durability, audit retention and production traceability remain separate requirements.
 
 ## 3. Canonical operation display codes
