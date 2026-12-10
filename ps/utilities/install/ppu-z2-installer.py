@@ -590,7 +590,7 @@ def _default_python_probe(path: Path) -> Mapping[str, object]:
     )
     try:
         completed = subprocess.run(
-            [str(path), "-c", code],
+            [str(path), "-I", "-B", "-c", code],
             check=False,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -1018,7 +1018,32 @@ def _restore_directory(snapshot: DirectorySnapshot) -> None:
     os.chown(snapshot.path, snapshot.uid, snapshot.gid)
 
 
-def _copy_release(verified: VerifiedRelease, target: Path, *, in_use: bool = False) -> dict[str, object]:
+def _service_invocations(units: Sequence[str]) -> dict[str, str]:
+    """A running-version witness; absent or inactive units require activation."""
+    result = {}
+    try:
+        for unit in units:
+            reply = subprocess.run(["systemctl", "show", unit, "--property=ActiveState,InvocationID"],
+                                   capture_output=True, text=True, timeout=5, check=True)
+            fields = dict(line.split("=", 1) for line in reply.stdout.splitlines() if "=" in line)
+            identity = fields.get("InvocationID", "")
+            if fields.get("ActiveState") != "active" or not re.fullmatch(r"[0-9a-f]{32}", identity):
+                continue
+            result[unit] = identity
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    return result
+
+
+def _release_fingerprint(root: Path) -> tuple:
+    return tuple((str(path.relative_to(root)), info.st_dev, info.st_ino, info.st_mode,
+                  info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+                 for path in [root, *sorted(root.rglob("*"))]
+                 for info in [path.lstat()])
+
+
+def _copy_release(verified: VerifiedRelease, target: Path, *, in_use: bool = False,
+                  proofs: dict | None = None) -> dict[str, object]:
     """Install, reuse or repair the immutable ``releases/<release-id>`` tree.
 
     Same-release repair (DEP-B B06-04): an installed tree that fails its own
@@ -1032,8 +1057,16 @@ def _copy_release(verified: VerifiedRelease, target: Path, *, in_use: bool = Fal
     if target.exists() or target.is_symlink():
         if not target.is_dir() or target.is_symlink():
             raise Z2InstallerError(f"release target is not a regular directory: {target}")
+        binding = (verified.archive_sha256, _sha256(verified.root / "SHA256SUMS"))
+        fingerprint = _release_fingerprint(target)
+        key = (str(target), binding)
         try:
-            _verify_internal_hashes(target)
+            if proofs is None or proofs.get(key) != fingerprint:
+                _verify_internal_hashes(target)
+                if _release_fingerprint(target) != fingerprint:
+                    raise Z2InstallerError("release tree changed during verification")
+                if proofs is not None:
+                    proofs[key] = fingerprint
         except Z2InstallerError as exc:
             damage = str(exc)
         else:
@@ -1210,6 +1243,9 @@ def _install_base_release(
     on_rollback: Callable[[], None] | None = None,
     unit_renderer: Callable[..., dict[str, str]] | None = None,
     config_writer: Callable[[Path, str, int], None] | None = None,
+    activation_inputs: Mapping[str, object] | None = None,
+    release_proofs: dict | None = None,
+    helper_snapshot: FileSnapshot | None = None,
 ) -> dict[str, object]:
     """``on_rollback`` (Full-Copy) restores the previous control plane and its
     Worker before the previous Runtime is restarted; its failure is a rollback
@@ -1228,6 +1264,9 @@ def _install_base_release(
         for path in (config_path, server_unit, gateway_unit, *(item[0] for item in stage_c))
     )
 
+    if helper_snapshot is not None:
+        snapshots += (helper_snapshot,)
+
     ensure_service_account()
     _prepare_stage_c_runtime(paths)
     _repair_admission_socket_dac(
@@ -1239,7 +1278,7 @@ def _install_base_release(
     _prepare_config_directory(paths.config_root)
     paths.state_root.mkdir(parents=True, exist_ok=True)
     paths.log_root.mkdir(parents=True, exist_ok=True)
-    release_tree = _copy_release(verified, release_target)
+    release_tree = _copy_release(verified, release_target, proofs=release_proofs)
     _chown_tree(paths.state_root, SERVICE_USER, SERVICE_GROUP)
     _chown_tree(paths.log_root, SERVICE_USER, SERVICE_GROUP)
 
@@ -1257,33 +1296,70 @@ def _install_base_release(
         gateway_host=gateway_host,
     )
 
-    (config_writer or _write_text_atomic)(config_path, config, 0o640)
-    os.chown(
-        config_path,
-        pwd.getpwnam(SERVICE_USER).pw_uid,
-        grp.getgrnam(SERVICE_GROUP).gr_gid,
-    )
-    _write_text_atomic(server_unit, units["plasma-server.service"])
-    _write_text_atomic(gateway_unit, units["plasma-web.service"])
     try:
+        (config_writer or _write_text_atomic)(config_path, config, 0o640)
+        os.chown(
+            config_path,
+            pwd.getpwnam(SERVICE_USER).pw_uid,
+            grp.getgrnam(SERVICE_GROUP).gr_gid,
+        )
+        _write_text_atomic(server_unit, units["plasma-server.service"])
+        _write_text_atomic(gateway_unit, units["plasma-web.service"])
+        if helper_snapshot is not None:
+            _write_text_atomic(helper_snapshot.path, units[RUNTIME_ACTIVATION_SERVICE])
         for path, text, mode in stage_c:
             _write_text_atomic(path, text, mode)
             os.chown(path, 0, grp.getgrnam(SERVICE_GROUP).gr_gid if path.suffix == ".json" else 0)
         _atomic_symlink(paths.current, release_target)
-        systemctl("daemon-reload")
-        # Existing Stage C services require a new interpreter/control plane.
-        # New ones start via the canonical server drop-in's Wants/After.
+        managed = (*STAGE_C_SERVICES, "plasma-server.service", "plasma-web.service",
+                   RUNTIME_ACTIVATION_SERVICE)
+        try:
+            last = _read_object(paths.install_root / "last-install.json", "last activation")
+        except Z2InstallerError:
+            last = {}
+        invocations = _service_invocations(managed)
+        def proven(unit):
+            return (last.get("result") == "PASS" and last.get("release_id") == verified.release_id
+                    and invocations.get(unit)
+                    and invocations[unit] == (last.get("service_invocations") or {}).get(unit))
+        changed_paths = {item.path for item in snapshots if _snapshot_file(item.path) != item}
+        units_changed = bool(changed_paths)
+        inputs = activation_inputs or {}
+        changed = (previous != release_target or release_tree["action"] != "reused"
+                   or inputs.get("python_action") != "reused"
+                   or inputs.get("control_plane_changed") is not False)
+        own_units = {paths.systemd_root / unit for unit in managed}
+        shared_stage_change = bool(changed_paths - own_units - {config_path})
+        restart_server = (changed or shared_stage_change
+                          or bool(changed_paths & {config_path, server_unit})
+                          or not proven("plasma-server.service"))
+        restart_gateway = (restart_server or gateway_unit in changed_paths
+                           or (helper_snapshot is not None and helper_snapshot.path in changed_paths)
+                           or not proven("plasma-web.service") or not proven(RUNTIME_ACTIVATION_SERVICE))
+        if previous is not None and not restart_gateway:
+            try:
+                health_check(gateway_host)
+            except Exception:
+                restart_server = restart_gateway = True
+        restarted = []
+        if units_changed:
+            systemctl("daemon-reload")
         existing = {item.path.name for item in snapshots if item.existed}
         for service in STAGE_C_SERVICES:
-            if service in existing:
+            if service in existing and (changed or shared_stage_change or not proven(service)
+                                        or paths.systemd_root / service in changed_paths
+                                        or (service == "plasma-site-worker.service"
+                                            and inputs.get("engine_changed") is not False)):
                 systemctl("restart", service)
-        systemctl("enable", "--now", "plasma-server.service")
-        systemctl("enable", "--now", "plasma-web.service")
-        if previous is not None:
-            # enable --now does not restart an already running service; an
-            # upgrade must actually run the new release before health_check.
-            systemctl("restart", "plasma-server.service")
-            systemctl("restart", "plasma-web.service")
+                restarted.append(service)
+        if previous is None or restart_gateway:
+            systemctl("enable", "--now", "plasma-server.service")
+            systemctl("enable", "--now", "plasma-web.service")
+        if previous is not None and restart_gateway:
+            # A single systemd transaction coalesces Requires=/PartOf= propagation.
+            runtime_units = (["plasma-server.service"] if restart_server else []) + ["plasma-web.service"]
+            systemctl("restart", *runtime_units)
+            restarted.extend((*runtime_units, RUNTIME_ACTIVATION_SERVICE))
         readiness = dict(health_check(gateway_host))
         for service in STAGE_C_SERVICES:
             systemctl("is-active", "--quiet", service)
@@ -1358,6 +1434,15 @@ def _install_base_release(
         },
         "previous_release": str(previous) if previous is not None else None,
         "release_tree": release_tree,
+        "activation": {
+            "restarted": restarted,
+            "started": [u for u in managed if u not in restarted
+                        and (u not in existing or previous is None)],
+            "reused": [u for u in managed if u not in restarted
+                       and u in existing and previous is not None],
+            "daemon_reload": units_changed,
+        },
+        "service_invocations": _service_invocations(managed),
         "hardware_boundary": EXPECTED_HARDWARE_BOUNDARY,
         "not_claimed": [
             "Managed PS Loopback",
@@ -1721,6 +1806,8 @@ def install_release(
     health_check=_health_ready,
     ensure_service_account=_ensure_service_account,
     on_rollback=None,
+    activation_inputs=None,
+    release_proofs=None,
 ) -> dict[str, object]:
     # Reject invalid fresh-install topology before any files or units are touched.
     if type(site_count) is not int or not 1 <= site_count <= MAX_SUPPORTED_SITES:
@@ -1737,7 +1824,6 @@ def install_release(
     )
 
     helper_unit.parent.mkdir(parents=True, exist_ok=True)
-    _write_text_atomic(helper_unit, units[RUNTIME_ACTIVATION_SERVICE])
 
     original_writer = _write_text_atomic
 
@@ -1746,6 +1832,8 @@ def install_release(
     def preserving_writer(path: Path, content: str, mode: int = 0o644) -> None:
         nonlocal migrated_sites
         if path == config_path and existing_config.existed:
+            if _snapshot_file(path) != existing_config:
+                raise Z2InstallerError("PPU configuration changed during deployment")
             migrated = migrate_empty_sites(existing_config.content or b"")
             if migrated is None:
                 path.chmod(0o640)
@@ -1771,6 +1859,9 @@ def install_release(
             on_rollback=on_rollback,
             unit_renderer=render_systemd_units,
             config_writer=preserving_writer,
+            activation_inputs=activation_inputs,
+            release_proofs=release_proofs,
+            helper_snapshot=helper_snapshot,
         )
     except Exception as activation_exc:
         helper_rollback_errors: list[str] = []

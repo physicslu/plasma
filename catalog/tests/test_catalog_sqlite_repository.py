@@ -268,8 +268,8 @@ def _reviewed_l2_packet(record, l2, evidence_path: Path) -> None:
     }
 
 
-def test_data_only_publish_l1_search_rollback_and_audit(publisher_fixture, tmp_path: Path, monkeypatch) -> None:
-    repo, initial, record, l1, _ = publisher_fixture
+def test_data_only_publish_l1_search_rollback_and_audit(representative_publisher_fixture, tmp_path: Path, monkeypatch) -> None:
+    repo, initial, record, l1, _ = representative_publisher_fixture
     _observe_product(repo, tmp_path, monkeypatch)
     assert selector.search_response("q=STM32F103C8T6-TEST-EXACT")[1]["total_count"] == 0
     stage = repo.stage_revision([{"record": asdict(record), "qualification": l1}], actor="catalog-owner")
@@ -1012,8 +1012,8 @@ def test_official_exact_source_requires_manufacturer_https_and_bounded_redirect(
         CatalogEngineeringRepository._fetch_official_exact_source(url)
 
 
-def test_rejected_publication_keeps_active_and_local_namespace_isolated(publisher_fixture, tmp_path: Path) -> None:
-    repo, initial, record, l1, supported = publisher_fixture
+def test_rejected_publication_keeps_active_and_local_namespace_isolated(representative_publisher_fixture, tmp_path: Path) -> None:
+    repo, initial, record, l1, supported = representative_publisher_fixture
     duplicate = [{"record": asdict(record), "qualification": l1}] * 2
     with pytest.raises(DeviceCatalogIntegrityError, match="duplicate"):
         repo.stage_revision(duplicate, actor="owner")
@@ -1136,9 +1136,9 @@ def test_customer_and_official_same_exact_icpn_coexist_across_publish_rollback(
 
 
 def test_customer_profile_links_to_existing_official_ic_without_identity_or_qualification_change(
-    initial_product_artifact, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    representative_initial_product_artifact, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    product, initial = _controller(initial_product_artifact, tmp_path, monkeypatch)
+    product, initial = _controller(representative_initial_product_artifact, tmp_path, monkeypatch)
     official = product.read_active().catalog.resolve("STMicroelectronics", "STM32F103C8T6")
     assert official is not None
     customer = {
@@ -1326,8 +1326,8 @@ def test_staged_approval_binding_rejects_substitution(representative_publisher_f
         assert conn.execute("SELECT count(*) FROM catalog_audit_events WHERE action='PUBLISH'").fetchone()[0] == count
 
 
-def test_stage_identity_is_bound_to_actor_and_parent(publisher_fixture, tmp_path: Path) -> None:
-    repo, initial, record, l1, _ = publisher_fixture
+def test_stage_identity_is_bound_to_actor_and_parent(representative_publisher_fixture, tmp_path: Path) -> None:
+    repo, initial, record, l1, _ = representative_publisher_fixture
     changes = [{"record": asdict(record), "qualification": l1}]
     owner_stage = repo.stage_revision(changes, actor="owner")
     other_stage = repo.stage_revision(changes, actor="other")

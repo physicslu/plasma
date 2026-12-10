@@ -398,3 +398,15 @@ checks and assertions are unchanged. Full manifest/qualification parity,
 data-only publication and exact qualification tests still use the complete
 Catalog. No new test exclusions or reuse authorization. Verify hosted
 results and measured durations before extending the experiment.
+
+First fixture experiment accepted at e53469559cf46755e6854ba52f5f786972d20679:
+2/2 hosted workflows PASS (SQLite 48507440191/job 149016941274).
+Product 157 tests/227.83s; Research 324 tests/385.52s; workflow wall
+672s. Catalog restored from cache, so not equivalent to #1732's new-input
+H7 publication. Five originally targeted generic tests no longer appear
+in the top 30 Research durations; exact individual timings unavailable.
+This is a test-implementation checkpoint, not the H7 acceptance benchmark.
+Extend the representative baseline to four reviewed generic L1
+publication, actor/parent, local namespace/rejection and customer-link
+contracts. All assertions retained; full manifest and exact qualification
+regressions remain unchanged.
