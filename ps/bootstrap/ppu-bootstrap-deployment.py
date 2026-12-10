@@ -28,7 +28,7 @@ import tempfile
 import time
 import uuid
 import zipfile
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable, Mapping, Sequence
@@ -203,13 +203,13 @@ class DeploymentRecord:
     package_kind: str | None = None
     asset_activation_previous: dict[str, Any] | None = None
     asset_activation_fpga: bool = False
-    phase_durations_ms: dict[str, float] = field(default_factory=dict)
 
 
 class Journal:
     def __init__(self, path: Path, clock: Callable[[], float] = time.time):
         self.path = path
         self.clock = clock
+        self.phase_durations_ms: dict[str, float] = {}
 
     def read(self) -> DeploymentRecord | None:
         if not self.path.exists():
@@ -239,12 +239,17 @@ class Journal:
     def write(self, record: DeploymentRecord, state: str, **updates: Any) -> None:
         tick = time.monotonic()
         if state == "received":
+            self.phase_durations_ms.clear()
             self._phase_started = tick
         else:
             elapsed = (tick - getattr(self, "_phase_started", tick)) * 1000
-            record.phase_durations_ms[record.state] = round(
-                record.phase_durations_ms.get(record.state, 0.0) + elapsed, 3)
+            self.phase_durations_ms[record.state] = round(
+                self.phase_durations_ms.get(record.state, 0.0) + elapsed, 3)
             self._phase_started = tick
+            print("plasma-deployment-stage " + json.dumps({
+                "transaction_id": record.transaction_id, "phase": record.state,
+                "duration_ms": round(elapsed, 3), "monotonic_s": tick,
+            }, sort_keys=True), file=sys.stderr)
         record.sequence += 1
         record.state = state
         record.updated_at_epoch_s = self.clock()
@@ -2362,7 +2367,7 @@ class DeploymentCoordinator:
                     sidecar=request.sidecar,
                     extract_to=Path(temporary) / "verified",
                 )
-                record.phase_durations_ms["kit_verification"] = round((time.monotonic() - stage_started) * 1000, 3)
+                self.journal.phase_durations_ms["kit_verification"] = round((time.monotonic() - stage_started) * 1000, 3)
                 stage_started = time.monotonic()
                 pending = _python_tree_state(
                     self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root))
@@ -2378,11 +2383,11 @@ class DeploymentCoordinator:
                 if probed != Path(request.plasma_python):
                     python_runtime = type(python_runtime)(
                         **{**vars(python_runtime), "path": Path(request.plasma_python)})
-                record.phase_durations_ms["python_verification"] = round((time.monotonic() - stage_started) * 1000, 3)
+                self.journal.phase_durations_ms["python_verification"] = round((time.monotonic() - stage_started) * 1000, 3)
                 stage_started = time.monotonic()
                 plane, engine_plan = self._verify_control_plane(
                     verified, request.openocd_engine_id)
-                record.phase_durations_ms["engine_control_plane_verification"] = round((time.monotonic() - stage_started) * 1000, 3)
+                self.journal.phase_durations_ms["engine_control_plane_verification"] = round((time.monotonic() - stage_started) * 1000, 3)
             except Exception as exc:
                 self.journal.write(
                     record,
@@ -2450,7 +2455,7 @@ class DeploymentCoordinator:
                     try:
                         return self.installer._health_ready(host)
                     finally:
-                        record.phase_durations_ms["service_readiness"] = round((time.monotonic() - readiness_started) * 1000, 3)
+                        self.journal.phase_durations_ms["service_readiness"] = round((time.monotonic() - readiness_started) * 1000, 3)
 
                 if previous is not None:
                     # The upgrade restarts the running Runtime: take its bounded
@@ -2583,6 +2588,7 @@ class DeploymentCoordinator:
             "result": "PASS",
             "transaction": asdict(record),
             "installer_evidence": dict(evidence),
+            "phase_durations_ms": dict(self.journal.phase_durations_ms),
             "control_plane": {
                 "identity": identity,
                 "changed_files": changed,
@@ -2630,7 +2636,8 @@ def _component_plan(evidence: Mapping[str, Any], changed: Sequence[str],
                     "repaired": "repair"}.get(python_action, "unknown"),
          "integrity": (python_tree or {}).get("integrity", "NOT_VERIFIED")},
         {"component": "services",
-         "action": "reuse" if evidence.get("activation", {}).get("restarted") == [] else "restart",
+         "action": ("start" if evidence.get("activation", {}).get("started")
+                    else "reuse" if evidence.get("activation", {}).get("restarted") == [] else "restart"),
          **evidence.get("activation", {})},
     ]
 

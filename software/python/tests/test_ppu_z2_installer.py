@@ -844,7 +844,7 @@ def test_release_proof_reuse_is_bound_to_input_and_live_file_state(tmp_path, mon
     assert calls == [target, target, target]
 
 
-@pytest.mark.parametrize("change", [None, "engine", "control_plane", "invocation"])
+@pytest.mark.parametrize("change", [None, "engine", "control_plane", "invocation", "python", "unit", "unhealthy", "worker_unit"])
 def test_same_release_selectively_restarts_only_dependent_services(tmp_path, monkeypatch, change):
     paths = _install_paths(tmp_path)
     ids = {u: "a" * 32 for u in (*installer.STAGE_C_SERVICES, "plasma-server.service",
@@ -853,20 +853,28 @@ def test_same_release_selectively_restarts_only_dependent_services(tmp_path, mon
     _run_install(tmp_path, monkeypatch, paths)
     if change == "invocation":
         ids["plasma-site-worker.service"] = "b" * 32
+    elif change == "unhealthy":
+        ids.pop("plasma-web.service")
+    elif change in {"unit", "worker_unit"}:
+        unit = paths.systemd_root / ("plasma-web.service" if change == "unit" else "plasma-site-worker.service")
+        unit.write_text(unit.read_text() + "# changed locally\n")
     calls = _run_install(tmp_path, monkeypatch, paths, activation_inputs={
         "control_plane_changed": change == "control_plane", "engine_changed": change == "engine",
-        "python_action": "reused"})
+        "python_action": "installed" if change == "python" else "reused"})
     restarts = [call[1:] for call in calls if call[0] == "restart"]
     if change is None:
         assert restarts == []
-    elif change in {"engine", "invocation"}:
+        assert not any(call[0] in {"enable", "daemon-reload"} for call in calls)
+    elif change in {"engine", "invocation", "worker_unit"}:
         assert restarts == [("plasma-site-worker.service",)]
+    elif change in {"unhealthy", "unit"}:
+        assert restarts == [("plasma-web.service",)]
     else:
         assert restarts == [(u,) for u in installer.STAGE_C_SERVICES] + [
             ("plasma-server.service", "plasma-web.service")]
     evidence = json.loads((paths.install_root / "last-install.json").read_text())
     assert set(evidence["activation"]["restarted"]) == {u for call in restarts for u in call} | (
-        {installer.RUNTIME_ACTIVATION_SERVICE} if change == "control_plane" else set())
+        {installer.RUNTIME_ACTIVATION_SERVICE} if change in {"control_plane", "python", "unit", "unhealthy"} else set())
 
 
 def test_config_write_failure_is_rolled_back_with_units_and_previous_release(tmp_path, monkeypatch):
@@ -887,3 +895,14 @@ def test_config_write_failure_is_rolled_back_with_units_and_previous_release(tmp
     with pytest.raises(installer.Z2InstallerError, match="previous configuration/release was restored"):
         _run_install(tmp_path, monkeypatch, paths)
     assert all(p.read_bytes() == contents for p, contents in originals.items())
+
+
+def test_fresh_activation_reports_started_services_instead_of_reuse(tmp_path, monkeypatch):
+    paths = _install_paths(tmp_path)
+    _run_install(tmp_path, monkeypatch, paths)
+    evidence = json.loads((paths.install_root / "last-install.json").read_text())
+    assert evidence["activation"]["reused"] == []
+    assert evidence["activation"]["restarted"] == []
+    assert set(evidence["activation"]["started"]) == {
+        *installer.STAGE_C_SERVICES, "plasma-server.service", "plasma-web.service",
+        installer.RUNTIME_ACTIVATION_SERVICE}

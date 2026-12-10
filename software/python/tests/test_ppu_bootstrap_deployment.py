@@ -387,4 +387,5 @@ def test_journal_records_observed_monotonic_phase_duration(tmp_path, monkeypatch
     journal.write(record, "received")
     journal.write(record, "verifying")
     journal.write(record, "verified")
-    assert journal.read().phase_durations_ms == {"received": 125.0, "verifying": 250.0}
+    assert journal.phase_durations_ms == {"received": 125.0, "verifying": 250.0}
+    assert "phase_durations_ms" not in json.loads(journal.path.read_text())
