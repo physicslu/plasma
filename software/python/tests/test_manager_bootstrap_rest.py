@@ -693,6 +693,27 @@ class RuntimeCompletionClassificationTests(unittest.TestCase):
                 bootstrap["runtime_deployment"]["state"] = state
                 self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
 
+    def test_local_display_never_masks_independent_bundle_receipt(self):
+        runtime = {"schema": "plasma.ppu.runtime-deployment-state.v1",
+                   "state": "succeeded", "source": "local",
+                   "coordinator_transaction_id": "d" * 32, "release_id": "V2"}
+        record = {"state": "succeeded", "transaction_id": "a" * 32,
+                  "mode": "activate", "fpga_load": False,
+                  "result": {"result": "PASS", "mode": "activate",
+                             "stage": "bundle_install_and_activate",
+                             "coordinator_receipt": {"api_transaction_id": "a" * 32,
+                                 "coordinator_transaction_id": "b" * 32,
+                                 "coordinator_state": "asset_set_active"}}}
+        bootstrap = {"deployment": runtime, "api_deployment": record,
+                     "runtime_deployment": runtime,
+                     "runtime": {"state": "runtime_active", "release_id": "V2"},
+                     "bootstrap": {"installed_software_release_id": "V2",
+                                   "running_software_release_id": "V2"}}
+        check = BootstrapPlasmaManagerHandler._runtime_completion_block
+        self.assertIsNone(check(bootstrap))
+        record["result"]["coordinator_receipt"]["api_transaction_id"] = "c" * 32
+        self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
+
     def test_correlated_bundle_success_needs_no_bootstrap_restart(self):
         for mode, fpga_load, stage, state in (
                 ("stage_only", False, "bundle_staged_only", "bundle_installed"),

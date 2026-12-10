@@ -387,11 +387,15 @@ def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
             return view
         manifest = _read_json(manifest_path)
         files = manifest.get("files") if isinstance(manifest, dict) else None
+        engine = _cached_script(Path(__file__).with_name("ppu-bootstrap-deployment.py"),
+                                "plasma_ppu_completion_identity")
+        installed = engine.resident_code_identity(product / "bootstrap")
         if (not isinstance(files, dict) or not files
                 or any(not isinstance(name, str) or name.startswith("/") or ".." in Path(name).parts
                        or not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None
                        or (product / "bootstrap" / name).is_symlink()
-                       or _sha256(product / "bootstrap" / name) != digest
+                       or (installed[name] if name in installed
+                           else _sha256(product / "bootstrap" / name)) != digest
                        for name, digest in files.items())):
             return view
         if (receipt.get("coordinator_transaction_id") != tx
@@ -405,21 +409,43 @@ def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
             return view
         api_tx = receipt.get("api_transaction_id")
         if api_tx is not None:
-            result = api_record.get("result") if isinstance(api_record, dict) else None
-            coordinator_receipt = result.get("coordinator_receipt") if isinstance(result, dict) else None
-            install_result = result.get("install_evidence") if isinstance(result, dict) else None
-            if (not isinstance(api_record, dict) or api_record.get("state") != "succeeded"
-                    or api_record.get("transaction_id") != api_tx
-                    or not isinstance(coordinator_receipt, dict)
-                    or coordinator_receipt.get("api_transaction_id") != api_tx
-                    or coordinator_receipt.get("coordinator_transaction_id") != tx
-                    or result.get("result") != "PASS" or result.get("kit_release_id") != release_id
-                    or not isinstance(install_result, dict)
-                    or install_result.get("archive_sha256") != artifact):
+            if (not isinstance(api_tx, str) or not UPLOAD_ID_RE.fullmatch(api_tx)
+                    or receipt.get("mode") != "http"
+                    or (journal.get("kind") == "ppu-runtime"
+                        and journal.get("api_transaction_id") != api_tx)
+                    or not isinstance(api_record, dict)):
                 return view
-            if (receipt.get("mode") != "http" or
-                    (journal.get("api_transaction_id") != api_tx
-                     if journal.get("kind") == "ppu-runtime" else False)):
+            result = api_record.get("result")
+            if api_record.get("transaction_id") == api_tx:
+                if api_record.get("state") == "reconciled":
+                    # Recovery has its own durable, exact-transaction proof.
+                    # It never fabricates a successful runner result.
+                    if not _runtime_reconciliation_verified(
+                            paths, api_record, api_tx, tx, release_id, artifact):
+                        return view
+                else:
+                    coordinator_receipt = result.get("coordinator_receipt") if isinstance(result, dict) else None
+                    install_result = result.get("install_evidence") if isinstance(result, dict) else None
+                    if (api_record.get("state") != "succeeded"
+                            or not isinstance(coordinator_receipt, dict)
+                            or coordinator_receipt.get("api_transaction_id") != api_tx
+                            or coordinator_receipt.get("coordinator_transaction_id") != tx
+                            or result.get("result") != "PASS" or result.get("kit_release_id") != release_id
+                            or not isinstance(install_result, dict)
+                            or install_result.get("archive_sha256") != artifact):
+                        return view
+            elif not (
+                # The API slot is shared with B2/B3 and FPGA resolution. A
+                # different, explicitly identified non-Runtime transaction
+                # does not invalidate the installed Runtime's own proof.
+                (api_record.get("state") == "admitted" and isinstance(result, dict)
+                 and result.get("stage") == "package_admission_only")
+                or (api_record.get("mode") in ("stage_only", "activate")
+                    and type(api_record.get("fpga_load")) is bool
+                    and api_record.get("state") in {"succeeded", "failed"})
+                or (api_record.get("kind") == FPGA_RESOLVE_KIND
+                    and api_record.get("state") in {"fpga_planned", "succeeded", "failed"})
+            ):
                 return view
         elif receipt.get("mode") != "local":
             return view
@@ -427,10 +453,7 @@ def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
             view["state"] = ("running" if receipt.get("state") == "scheduled"
                              else "recovery_required")
             return view
-        engine = _load_script(Path(__file__).with_name("ppu-bootstrap-deployment.py"),
-                              "plasma_ppu_completion_identity")
         running = _read_json(paths.state_root / "bootstrap-running-code.json")
-        installed = engine.resident_code_identity(product / "bootstrap")
         if (not isinstance(running, dict) or running.get("pid") != os.getpid()
                 or running.get("resident") != installed):
             return view
@@ -441,6 +464,44 @@ def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
                 "bootstrap_restart": receipt}
     except (OSError, ValueError, BootstrapServiceError, KeyError, TypeError):
         return view
+
+
+def _runtime_reconciliation_verified(paths: ServicePaths, record: Mapping[str, Any],
+                                     api_tx: str, tx: str, release_id: str,
+                                     artifact: str) -> bool:
+    """Consume the existing sealed reconciliation proof, not a new receipt."""
+    reconciliation = record.get("reconciliation")
+    if not isinstance(reconciliation, dict):
+        return False
+    evidence_path = paths.reconciliation_root / f"{api_tx}.json"
+    if (reconciliation.get("schema") != RECONCILE_SCHEMA
+            or reconciliation.get("decision") != "CONFIRMED_EXECUTED_VERIFIED"
+            or reconciliation.get("coordinator_transaction_id") != tx
+            or reconciliation.get("release_id") != release_id
+            or reconciliation.get("evidence_record") != f"{paths.reconciliation_root.name}/{api_tx}.json"
+            or evidence_path.is_symlink()
+            or not isinstance(reconciliation.get("evidence_record_sha256"), str)
+            or _file_sha256(evidence_path) != reconciliation["evidence_record_sha256"]):
+        return False
+    evidence = _read_private_json(evidence_path)
+    coordinator = evidence.get("coordinator")
+    original = evidence.get("original_api_record")
+    return (
+        evidence.get("schema") == RECONCILE_SCHEMA
+        and evidence.get("decision") == "CONFIRMED_EXECUTED_VERIFIED"
+        and evidence.get("api_transaction_id") == api_tx
+        and isinstance(original, dict)
+        and original.get("transaction_id") == api_tx
+        and original.get("state") == "recovery_required"
+        and original.get("error_code") == RECONCILE_ERROR_CODE
+        and isinstance(coordinator, dict)
+        and coordinator.get("api_transaction_id") == api_tx
+        and coordinator.get("transaction_id") == tx
+        and coordinator.get("kind") == "ppu-runtime"
+        and coordinator.get("state") == "runtime_active"
+        and coordinator.get("release_id") == release_id
+        and coordinator.get("artifact_sha256") == artifact
+    )
 
 
 def _read_coordinator_journal(paths: ServicePaths) -> dict[str, Any] | None:

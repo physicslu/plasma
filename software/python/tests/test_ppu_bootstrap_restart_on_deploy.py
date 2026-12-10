@@ -252,6 +252,90 @@ def test_latest_verified_runtime_deployment_supersedes_only_terminal_history(tmp
         assert record is None
 
 
+@pytest.mark.parametrize("later", ["b2", "b3", "fpga", "foreign_runtime", "unresolved"])
+def test_api_runtime_completion_survives_only_independent_terminal_operations(tmp_path, later):
+    paths, runtime, record = _completion_fixture(tmp_path, source="api")
+    if later == "b2":
+        record = {"state": "admitted", "transaction_id": "c" * 32,
+                  "result": {"stage": "package_admission_only"}}
+    elif later in {"b3", "fpga"}:
+        record = {"state": "succeeded", "transaction_id": "c" * 32}
+        if later == "b3":
+            record.update(mode="activate", fpga_load=False)
+        else:
+            record["kind"] = "fpga-resolve"
+        _write_json(paths.coordinator_journal, {
+            "schema_version": 1, "sequence": 2, "transaction_id": "d" * 32,
+            "kind": "bundle" if later == "b3" else "fpga-resolve",
+            "state": "asset_set_active" if later == "b3" else "fpga_loaded",
+            "api_transaction_id": "c" * 32})
+    else:
+        record["transaction_id"] = "c" * 32
+        if later == "unresolved":
+            record["state"] = "recovery_required"
+    state = service._runtime_deployment_state(paths, runtime, record)
+    if later in {"b2", "b3", "fpga"}:
+        assert state["state"] == "succeeded"
+        assert state["api_transaction_id"] == "a" * 32
+        assert state["coordinator_transaction_id"] == "b" * 32
+    else:
+        assert state["state"] != "succeeded"
+
+
+@pytest.mark.parametrize("damage", [None, "digest", "artifact", "missing", "restart"])
+def test_reconciled_api_runtime_requires_exact_existing_proof(tmp_path, damage):
+    paths, runtime, record = _completion_fixture(tmp_path, source="api")
+    api_tx = record["transaction_id"]
+    tx = "b" * 32
+    release_id = runtime["release_id"]
+    original = {**record, "state": "recovery_required",
+                "error_code": service.RECONCILE_ERROR_CODE, "result": None}
+    journal = json.loads(paths.coordinator_journal.read_text())
+    evidence = {"schema": service.RECONCILE_SCHEMA,
+                "decision": "CONFIRMED_EXECUTED_VERIFIED",
+                "api_transaction_id": api_tx, "original_api_record": original,
+                "coordinator": journal}
+    if damage == "artifact":
+        evidence["coordinator"]["artifact_sha256"] = "0" * 64
+    path = paths.reconciliation_root / f"{api_tx}.json"
+    _write_json(path, evidence)
+    record = {**original, "state": "reconciled", "reconciliation": {
+        "schema": service.RECONCILE_SCHEMA, "decision": evidence["decision"],
+        "coordinator_transaction_id": tx, "release_id": release_id,
+        "evidence_record": f"{paths.reconciliation_root.name}/{api_tx}.json",
+        "evidence_record_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}}
+    if damage == "digest":
+        record["reconciliation"]["evidence_record_sha256"] = "0" * 64
+    elif damage == "missing":
+        path.unlink()
+    elif damage == "restart":
+        receipt = json.loads(paths.restart_receipt.read_text())
+        receipt["state"] = "failed"
+        _write_json(paths.restart_receipt, receipt)
+    state = service._runtime_deployment_state(paths, runtime, record)
+    assert (state["state"] == "succeeded") == (damage is None)
+    assert record["result"] is None
+
+
+def test_status_reuses_resident_hashes_and_cached_helper(tmp_path, monkeypatch):
+    paths, runtime, record = _completion_fixture(tmp_path)
+    assert service._runtime_deployment_state(paths, runtime, record)["state"] == "succeeded"
+    sha256 = service._sha256
+
+    def manifest_only(path):
+        assert path.name != "ppu-bootstrap-service.py"
+        return sha256(path)
+
+    def no_reload(*args, **kwargs):
+        raise AssertionError("unchanged read-only helper reloaded")
+
+    monkeypatch.setattr(service, "_sha256", manifest_only)
+    monkeypatch.setattr(service, "_load_script", no_reload)
+    assert service._runtime_deployment_state(paths, runtime, record)["state"] == "succeeded"
+    (paths.product_root / "bootstrap/ppu-bootstrap-service.py").write_text("changed")
+    assert service._runtime_deployment_state(paths, runtime, record)["state"] != "succeeded"
+
+
 @pytest.mark.parametrize("source", ["api", "local"])
 def test_same_version_update_uses_new_transaction_without_restarting_unchanged_code(tmp_path, source):
     paths, runtime, record = _completion_fixture(tmp_path, source=source, tx="d" * 32)

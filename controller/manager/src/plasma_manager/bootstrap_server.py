@@ -245,12 +245,13 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                     or runtime_state.get("source") not in {"api", "local"}
                     or not isinstance(runtime_state.get("coordinator_transaction_id"), str)):
                 return "ppu_platform_maintenance_active", "PPU Runtime identity contradicts deployment evidence"
-            record = bootstrap.get("deployment")
-            # Bundle v3 has its own correlated B3 receipt below. A Runtime
-            # completion does not certify a later Bundle activation.
+            # Local completion may be the display record, but never replaces
+            # the actual B3 transaction for its independent admission check.
+            record = bootstrap.get("api_deployment", bootstrap.get("deployment"))
             if not isinstance(record, dict) or record.get("mode") not in {"stage_only", "activate"}:
                 return None
-        record = bootstrap.get("deployment")
+        else:
+            record = bootstrap.get("deployment")
         if not isinstance(record, dict) or record.get("state") != "succeeded":
             return None
         if record.get("kind") == "fpga-resolve":
