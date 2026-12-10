@@ -586,7 +586,7 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
                                            qualification_registry=BeforeXL())
     snapshot = repo.read_active()
     assert Counter(q["catalog_level"] for q in snapshot.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - (2154 - 20) - 77, 2: 2154 - 20, 3: 77,
+        0: 204, 1: manifest_count() - 204 - (2188 - 20) - 77, 2: 2188 - 20, 3: 77,
     }
     old_l3 = {key: (snapshot.catalog.resolve(*key), value)
               for key, value in snapshot.qualifications.items()
@@ -673,7 +673,7 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
     assert repo.publish_staged(stage, actor="xl-test") == published
     after = repo.read_active()
     assert Counter(q["catalog_level"] for q in after.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - 2154 - 77, 2: 2154, 3: 77,
+        0: 204, 1: manifest_count() - 204 - 2188 - 77, 2: 2188, 3: 77,
     }
     assert {key: (after.catalog.resolve(*key), value)
             for key, value in after.qualifications.items()
@@ -725,7 +725,7 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
                                            qualification_registry=BeforePublication())
     old = repo.read_active()
     assert Counter(q["catalog_level"] for q in old.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - (2154 - 12) - 77, 2: 2154 - 12, 3: 77,
+        0: 204, 1: manifest_count() - 204 - (2188 - 12) - 77, 2: 2188 - 12, 3: 77,
     }
     assert all(old.qualifications[("stmicroelectronics", name.casefold())]["programming"] is None
                for name in exacts)
@@ -822,7 +822,7 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
     assert published != before
     after = repo.read_active()
     assert Counter(q["catalog_level"] for q in after.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - 2154 - 77, 2: 2154, 3: 77,
+        0: 204, 1: manifest_count() - 204 - 2188 - 77, 2: 2188, 3: 77,
     }
     assert len(after.qualifications) == manifest_count()
     assert {key: (after.catalog.resolve(*key), q) for key, q in after.qualifications.items()
