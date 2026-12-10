@@ -1,4 +1,4 @@
-"""Exact source-backed Catalog L1 only; not an OpenOCD execution test."""
+"""Exact source-backed Catalog identity and bounded source-only L2; not an OpenOCD execution test."""
 import csv
 import hashlib
 import json
@@ -15,7 +15,7 @@ PIN = "5088db4c9154ca833c6d558381074b33672e127a"
 
 
 class TestNxpS32k144L1Admission(unittest.TestCase):
-    def test_exact_identity_route_and_l1_only(self):
+    def test_exact_identity_route_and_bounded_l2(self):
         packet = json.loads((RESEARCH / "nxp-s32k144-26-l1-source-review-v1.json").read_bytes())
         self.assertEqual(packet["source_commit"], PIN)
         self.assertEqual(packet["target_cfg"], "tcl/target/s32k.cfg")
@@ -49,12 +49,35 @@ class TestNxpS32k144L1Admission(unittest.TestCase):
                 self.assertEqual(route[0]["source_commit"], PIN)
                 self.assertFalse(route[0]["executable"])
                 q = registry.describe("NXP", key)
-                self.assertEqual(q["catalog_level"], 1)
+                self.assertEqual(q["catalog_level"], 2)
                 self.assertTrue(q["selector_visible"])
-                self.assertFalse(q["job_selectable"])
+                self.assertTrue(q["job_selectable"])
                 self.assertFalse(q["execution_authorized"])
+                self.assertFalse(q["physical_programming_qualified"] or q["installed_runtime_attested"])
+                self.assertEqual(q["registry_id"], "plasma-openocd-nxp-s32k144-5088-v1")
+                self.assertEqual(set(q["operations"]), {"probe", "erase", "program", "read", "verify"})
+                programming = q["programming"]
+                geom = programming["flash_geometry"]
+                self.assertEqual((geom["erase_unit_bytes"], geom["program_unit_bytes"]), (4096, 16))
+                self.assertEqual((geom["main_flash_start"], geom["main_flash_size_bytes"]), ("0x00001000", 508 * 1024))
+                self.assertEqual(len(geom["variants"][0]["sectors"]), 127)
+                self.assertEqual(geom["variants"][0]["sectors"][0]["logical_index"], 1)
+                self.assertIn("reset-default 24 MHz", programming["blocked_operations"])
         for unknown in ("S32K144", "FS32K144HAT0MLFT_UNVERIFIED"):
             self.assertEqual(registry.describe("NXP", unknown)["identity_state"], "NOT_IDENTIFIED")
+
+    def test_source_lock_and_next_family_fail_closed(self):
+        from unittest.mock import patch
+        from catalog.qualification import programming_qualification as mod
+        from plasma_web.device_catalog import DeviceCatalogIntegrityError
+
+        reg = get_default_programming_qualification_registry()
+        unrelated, *_ = [r for r in get_default_device_catalog().records
+                         if (r.vendor, r.family) == ("NXP", "S32K146")]
+        self.assertEqual(reg.describe("NXP", unrelated.identifier)["catalog_level"], 1)
+        with patch.object(mod, "_S32K144_BLOB", "0" * 40):
+            with self.assertRaisesRegex(DeviceCatalogIntegrityError, "S32K144 source lock drift"):
+                mod._NxpS32k144SourceOnlyProvider(get_default_device_catalog(), ROOT)
 
     def test_manifest_hashes_the_published_exact_source(self):
         source = RESEARCH / "nxp-s32k144-26-commercial-l1-v1.csv"

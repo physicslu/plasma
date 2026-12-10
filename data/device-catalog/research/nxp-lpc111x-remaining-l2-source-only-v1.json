@@ -1,0 +1,585 @@
+{
+  "schema": "plasma.nxp.lpc111x.l2-exact-supplement.v1",
+  "status": "REVIEWED_SOURCE_ONLY",
+  "prior_snapshot": "data/device-catalog/research/nxp-lpc111x-47-l2-review-v2.json",
+  "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "provider_source_lock_id": "plasma-openocd-nxp-lpc111x-5088-v1",
+  "target_cfg": "tcl/target/lpc11xx.cfg",
+  "driver": "lpc2000",
+  "expires_on_provider_change": true,
+  "promoted": 3,
+  "xl_retained": 34,
+  "execution_authorized": false,
+  "physical_programming_qualified": false,
+  "source_artifacts": {
+    "datasheet": {
+      "url": "https://www.nxp.com/docs/en/data-sheet/LPC111X.pdf",
+      "sha256": "7def5af2a3708dae599cb896d53193860a97f5a6ea1312851db4e7478d47dc91"
+    },
+    "manual": {
+      "url": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/28119/2/UM10398.pdf",
+      "revision": "12.4",
+      "sha256": "e61a97c3d3c0d45440cc634d8955672b4d79e17e8dbdf840beecc1ffc1064e26"
+    },
+    "errata_small": {
+      "url": "https://www.nxp.com/docs/en/errata/ES_LPC1110_11_12_14.pdf",
+      "sha256": "43a77423b1243155c1f0a5ff2c8c1a76fc1a72107983b32fb0e9c8fd068f1263"
+    },
+    "errata_family": {
+      "url": "https://www.nxp.com/docs/en/errata/ES_LPC111X.pdf",
+      "sha256": "ee878c520613bc82986052d93e809d0bf1f903793f226d54f679982a7b978f31"
+    },
+    "quality": {
+      "url": "https://www.nxp.com/products/LPC1100?tab=Package_Quality_Tab",
+      "sha256": "64910c39c112bfae91d87c5de684443801368c00c5637f2b6031871853128a47"
+    },
+    "src/flash/nor/lpc2000.c": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c",
+      "sha256": "c93bf5eb0d2278341388b4210e2c06f4baa58a3c7c6553f47b73dfd66665411d"
+    },
+    "src/target/target.c": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/target/target.c",
+      "sha256": "ec5c69fa8ff309d7402f1f0a2bff007571ff0cc7510c39b709c2c53de52e13cb"
+    },
+    "tcl/target/lpc11xx.cfg": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/lpc11xx.cfg",
+      "sha256": "8991998c68e263accafe1fd1825a2f2eb54110f7a04da674f1513038acc9b5ae"
+    },
+    "tcl/target/lpc1xxx.cfg": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/lpc1xxx.cfg",
+      "sha256": "61e439cdfd5aa2b77de41c450ba77d90218587501462fea7848cd2b785ac4c3c"
+    }
+  },
+  "operations": {
+    "probe": {
+      "source": "lpc2000.c 1221-1269; UM10398 45-46,443",
+      "state": "SUPPORTED_SOURCE_ONLY",
+      "observation": "CMD54 nonzero ID followed by driver switch to LPC1100 and exact bank size; direct register identity is a bounded precondition, not built-in probe enforcement."
+    },
+    "erase": {
+      "source": "lpc2000.c 971-1046; UM10398 442-443",
+      "state": "SUPPORTED_SOURCE_ONLY",
+      "observation": "Prepare CMD50 then CMD52, check CMD_SUCCESS; sector bounds 4 KiB, CCLK 12 MHz. Source supports normal operation, not transport failure recovery."
+    },
+    "program": {
+      "source": "lpc2000.c 1048-1220; UM10398 442",
+      "state": "SUPPORTED_SOURCE_ONLY",
+      "observation": "CMD50 and CMD51; 256/512 byte writes with checked RAM transfer in full-multiple profile; checks CMD_SUCCESS. Tail branch and checksum mutation excluded."
+    },
+    "read": {
+      "source": "lpc2000.c 1603-1616; core.c 123-126",
+      "state": "SUPPORTED_SOURCE_ONLY",
+      "observation": "default_flash_read -> target_read_buffer; read programmed region."
+    },
+    "verify": {
+      "source": "core.c 129-164 default_flash_verify CRC; independent direct read comparison required",
+      "state": "SUPPORTED_SOURCE_ONLY",
+      "independent_signature_review": {
+        "source": "UM10398 Rev12.4 p451 section 26.10.2",
+        "state": "DOCUMENTED_CORRECTED_DATA_SIGNATURE_NOT_ESTABLISHED_AS_RAW_ERASE_CHECK",
+        "note": "No existing pinned LPC2000 operation integration demonstrated; not an admission prerequisite or substitute for IAP result validity."
+      },
+      "observation": "default_flash_verify compares image CRC with target checksum; default_flash_read provides independent byte readback; not raw ECC erased-state proof."
+    },
+    "blank_check": {
+      "source": "lpc2000.c 855\u2013906, erase_check registration; UM10398 Rev12.4 p443",
+      "state": "REVIEWED_NORMAL_OPERATION",
+      "observation": "IAP CMD53 per sector distinguishes CMD_SUCCESS and SECTOR_NOT_BLANK. Not independent proof after a failed target algorithm."
+    }
+  },
+  "bounded": {
+    "cclk_khz": 12000,
+    "erase_bytes": 4096,
+    "program_alignment": 256,
+    "vdd_programming_v": [
+      3.0,
+      3.6
+    ],
+    "max_flash_write_c": 85,
+    "exclude_crp": true,
+    "valid_input_vector_checksum": true
+  },
+  "reliability_separate": "Existing unobserved failure propagation and incomplete-status paths are not general L2 vetoes; vendor ROM.1 defeats required normal E/P on XL and is retained explicitly.",
+  "rows": [
+    {
+      "icpn": "LPC1110FD20,529",
+      "base_device": "LPC1110FD20",
+      "nxp_12nc": "935297015529",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1110FD20_cm_529.html",
+      "flash_kib": 4,
+      "sram_kib": 1,
+      "part_ids": [
+        "0x0A07102B",
+        "0x1A07102B"
+      ],
+      "official_register_part_ids": [
+        "0x0A07102B",
+        "0x1A07102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "SO20",
+      "pin_mapping_status": "EXACT_OEM_BASE_PACKAGE_CROSSWALK",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": [],
+      "official_iap_part_ids": [
+        "0x0A07102B",
+        "0x1A07102B"
+      ],
+      "iap_identity_source": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/28119/2/UM10398.pdf#page=431",
+      "pin_proof": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/28119/2/UM10398.pdf#page=168",
+      "lifecycle": "Active",
+      "physical_programming_qualified": false,
+      "errata": "ES_LPC1110_11_12_14 Rev.2, revision A",
+      "working_sram": {
+        "base": 268435456,
+        "physical_bytes": 1024,
+        "configured_bytes": 1024,
+        "probe_bytes": 260,
+        "highest_normal_allocation_end_exclusive": 692,
+        "program_iap_frame_bytes": 180,
+        "program_buffer_bytes": 512,
+        "rom_tail_start": 992,
+        "rom_tail_bytes": 32
+      }
+    },
+    {
+      "icpn": "LPC1110FD20Y",
+      "base_device": "LPC1110FD20",
+      "nxp_12nc": "935297015518",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1110FD20Y.html",
+      "flash_kib": 4,
+      "sram_kib": 1,
+      "part_ids": [
+        "0x0A07102B",
+        "0x1A07102B"
+      ],
+      "official_register_part_ids": [
+        "0x0A07102B",
+        "0x1A07102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "SO20",
+      "pin_mapping_status": "EXACT_OEM_BASE_PACKAGE_CROSSWALK",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": [],
+      "official_iap_part_ids": [
+        "0x0A07102B",
+        "0x1A07102B"
+      ],
+      "iap_identity_source": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/28119/2/UM10398.pdf#page=431",
+      "pin_proof": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/28119/2/UM10398.pdf#page=168",
+      "lifecycle": "Active",
+      "physical_programming_qualified": false,
+      "errata": "ES_LPC1110_11_12_14 Rev.2, revision A",
+      "working_sram": {
+        "base": 268435456,
+        "physical_bytes": 1024,
+        "configured_bytes": 1024,
+        "probe_bytes": 260,
+        "highest_normal_allocation_end_exclusive": 692,
+        "program_iap_frame_bytes": 180,
+        "program_buffer_bytes": 512,
+        "rom_tail_start": 992,
+        "rom_tail_bytes": 32
+      }
+    },
+    {
+      "icpn": "LPC1112FHI33/102,5",
+      "base_device": "LPC1112FHI33/102",
+      "nxp_12nc": "935297404551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHI33_102_cm_5.html",
+      "flash_kib": 16,
+      "sram_kib": 2,
+      "part_ids": [
+        "0x2524D02B"
+      ],
+      "official_register_part_ids": [],
+      "official_id_match": false,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "EXACT_OEM_BASE_PACKAGE_CROSSWALK",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": [],
+      "official_iap_part_ids": [
+        "0x2524D02B"
+      ],
+      "official_iap_part_id_source": {
+        "url": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/27417/1/user%20manual%20lpc1114.pdf",
+        "rev": "12.4",
+        "page": 432,
+        "table": 387
+      },
+      "iap_identity_source": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/28119/2/UM10398.pdf#page=432",
+      "pin_proof": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/28119/2/UM10398.pdf#page=143",
+      "lifecycle": "Active",
+      "physical_programming_qualified": false,
+      "errata": "ES_LPC111X Rev.6.1 revisions A/B/C, LPC1100L not XL",
+      "working_sram": {
+        "base": 268435456,
+        "physical_bytes": 2048,
+        "configured_bytes": 1024,
+        "probe_bytes": 260,
+        "highest_normal_allocation_end_exclusive": 692,
+        "program_iap_frame_bytes": 180,
+        "program_buffer_bytes": 512,
+        "rom_tail_start": 2016,
+        "rom_tail_bytes": 32
+      }
+    }
+  ],
+  "xl_rows": [
+    {
+      "icpn": "LPC1111FHN33/103,5",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_103_cm_5.html",
+      "nxp_12nc": "935297253551",
+      "part_ids": [
+        "0x00010013"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1111FHN33/103K",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_103K.html",
+      "nxp_12nc": "935297253557",
+      "part_ids": [
+        "0x00010013"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1111FHN33/203,5",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_203_cm_5.html",
+      "nxp_12nc": "935295627551",
+      "part_ids": [
+        "0x00010012"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1111JHN33/103E",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111JHN33_103E.html",
+      "nxp_12nc": "935303818551",
+      "part_ids": [
+        "0x00010013"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1111JHN33/203E",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111JHN33_203E.html",
+      "nxp_12nc": "935303819551",
+      "part_ids": [
+        "0x00010012"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1112FHN33/103,5",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_103_cm_5.html",
+      "nxp_12nc": "935297254551",
+      "part_ids": [
+        "0x00020023"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1112FHN33/203,5",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_203_cm_5.html",
+      "nxp_12nc": "935295629551",
+      "part_ids": [
+        "0x00020022"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1112JHI33/203E",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112JHI33_203E.html",
+      "nxp_12nc": "935301583551",
+      "part_ids": [
+        "0x00020022"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1112JHN33/103E",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112JHN33_103E.html",
+      "nxp_12nc": "935303817551",
+      "part_ids": [
+        "0x00020023"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1112JHN33/203E",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112JHN33_203E.html",
+      "nxp_12nc": "935303816551",
+      "part_ids": [
+        "0x00020022"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1113JBD48/303QL",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113JBD48_303QL.html",
+      "nxp_12nc": "935303813151",
+      "part_ids": [
+        "0x00030030"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1113JHN33/203E",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113JHN33_203E.html",
+      "nxp_12nc": "935303814551",
+      "part_ids": [
+        "0x00030032"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1113JHN33/303E",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113JHN33_303E.html",
+      "nxp_12nc": "935303815551",
+      "part_ids": [
+        "0x00030030"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1114FBD48/303,1",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_303_cm_1.html",
+      "nxp_12nc": "935295624151",
+      "part_ids": [
+        "0x00040040"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1114FBD48/303EL",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_303EL.html",
+      "nxp_12nc": "935295624157",
+      "part_ids": [
+        "0x00040040"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1114FBD48/303J",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_303J.html",
+      "nxp_12nc": "935295624118",
+      "part_ids": [
+        "0x00040040"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1114FBD48/323,1",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_323_cm_1.html",
+      "nxp_12nc": "935297255151",
+      "part_ids": [
+        "0x00040060"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1114FBD48/323J",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_323J.html",
+      "nxp_12nc": "935297255118",
+      "part_ids": [
+        "0x00040060"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1114FBD48/333,1",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_333_cm_1.html",
+      "nxp_12nc": "935297256151",
+      "part_ids": [
+        "0x00040070"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1114FBD48/333J",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_333J.html",
+      "nxp_12nc": "935297256118",
+      "part_ids": [
+        "0x00040070"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1114JBD48/303QL",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114JBD48_303QL.html",
+      "nxp_12nc": "935303809151",
+      "part_ids": [
+        "0x00040040"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1114JBD48/323QL",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114JBD48_323QL.html",
+      "nxp_12nc": "935303811151",
+      "part_ids": [
+        "0x00040060"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1114JBD48/333QL",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114JBD48_333QL.html",
+      "nxp_12nc": "935303812151",
+      "part_ids": [
+        "0x00040070"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1114JHI33/303E",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114JHI33_303E.html",
+      "nxp_12nc": "935303854551",
+      "part_ids": [
+        "0x00040040"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1114JHN33/203E",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114JHN33_203E.html",
+      "nxp_12nc": "935303833551",
+      "part_ids": [
+        "0x00040042"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1114JHN33/303E",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114JHN33_303E.html",
+      "nxp_12nc": "935303834551",
+      "part_ids": [
+        "0x00040040"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1114JHN33/333E",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114JHN33_333E.html",
+      "nxp_12nc": "935303292551",
+      "part_ids": [
+        "0x00040070"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1115FBD48/303,1",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1115FBD48_303_cm_1.html",
+      "nxp_12nc": "935297262151",
+      "part_ids": [
+        "0x00050080"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1115FBD48/303EL",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1115FBD48_303EL.html",
+      "nxp_12nc": "935297262157",
+      "part_ids": [
+        "0x00050080"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1115FET48/303EL",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1115FET48_303EL.html",
+      "nxp_12nc": "935300405157",
+      "part_ids": [
+        "0x00050080"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1115FET48/303QL",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1115FET48_303QL.html",
+      "nxp_12nc": "935300405151",
+      "part_ids": [
+        "0x00050080"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1115FET48/303Y",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1115FET48_303Y.html",
+      "nxp_12nc": "935300405518",
+      "part_ids": [
+        "0x00050080"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1115JBD48/303QL",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1115JBD48_303QL.html",
+      "nxp_12nc": "935303294151",
+      "part_ids": [
+        "0x00050080"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    },
+    {
+      "icpn": "LPC1115JET48/303QL",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1115JET48_303QL.html",
+      "nxp_12nc": "935303293151",
+      "part_ids": [
+        "0x00050080"
+      ],
+      "disposition": "RETAIN_L1_ROM1",
+      "scope": "A/B/C affected XL; pinned driver fails on normal ROM false BUSY for required erase/program"
+    }
+  ]
+}

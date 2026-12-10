@@ -43,7 +43,13 @@ class NxpBatchL1AdmissionTests(unittest.TestCase):
         self.assertEqual(sum(r.identifier == "LPC11U24FHI33/301Y" for r in rows), 1)
         for row in rows:
             q = registry.describe("NXP", row.identifier)
-            promoted = row.family == "LPC111X" and row.identifier in nxp_lpc111x_l2_keys()
+            promoted = (
+                (row.family == "LPC111X" and row.identifier in nxp_lpc111x_l2_keys())
+                or row.family in {"LPC11UXX", "LPC11U2X", "S32K144", "S32K146"}
+                or (row.family == "K10" and row.base_device in {"K10DX32M5", "K10DX64M5", "K10DX128M5"})
+                or (row.family == "K10" and row.pin_count == "144" and row.base_device in
+                    {"K10DX128M10", "K10DX256M10", "K10DN512M10"})
+            )
             self.assertEqual(q["catalog_level"], 2 if promoted else 1, row.identifier)
             self.assertTrue(q["selector_visible"], row.identifier)
             self.assertIs(q["job_selectable"], promoted, row.identifier)
