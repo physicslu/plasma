@@ -550,6 +550,90 @@ class _Stm32H7QualificationProvider:
                 "physical_programming_qualified": False}
 
 
+_LPC_U24_PACKET = "data/device-catalog/research/nxp-lpc11u24-1-l2-source-only-v1.json"
+_LPC_U24_BLOB = "c0cc975fd73fce86bd0eee70a064f91da4b501cb"
+_LPC_U24_PRIOR = "data/device-catalog/research/nxp-lpc11u24-1-commercial-l1-v1.csv"
+_LPC_U24_ORIGIN = "data/device-catalog/research/nxp-11-lpc11u-lpc83x-phase1-official-material-v1.csv"
+_LPC_U24_KEY = "LPC11U24FHI33/301Y"
+_LPC_U24_LOCK = "plasma-openocd-nxp-lpc11u24-legacy-5088-v1"
+
+
+class _NxpLpc11u24LegacySourceOnlyProvider(_NxpLpc111xQualificationProvider):
+    """One original LPC11U24: ordinary unlocked Flash above sector zero."""
+
+    def __init__(self, catalog: DeviceCatalog, root: Path):
+        def locked(path, expected):
+            raw = (root / path).read_bytes()
+            actual = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+            _require(actual == expected, "LPC11U24 source lock drift: " + path)
+            return raw
+
+        p = json.loads(locked(_LPC_U24_PACKET, _LPC_U24_BLOB))
+        locks = p["repo_locks"]
+        prior, = csv.DictReader(locked(_LPC_U24_PRIOR, locks[_LPC_U24_PRIOR]).decode().splitlines())
+        origin = {r["icpn"]: r for r in csv.DictReader(locked(
+            _LPC_U24_ORIGIN, locks[_LPC_U24_ORIGIN]).decode().splitlines())}[_LPC_U24_KEY]
+        engine = json.loads(locked(_L4_ENGINE, locks[_L4_ENGINE]))["upstream"]
+        artifacts = json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))["artifacts"]
+        r = catalog.resolve("NXP", _LPC_U24_KEY)
+        _require(p["status"] == "REVIEWED_SOURCE_ONLY" and p["registry_id"] == _LPC_U24_LOCK
+                 and p["source_commit"] == engine["commit"] == _LPC_SOURCE
+                 and (p["target_config"], p["helper"], p["driver"], p["flash_driver_variant"], p["transport"])
+                    == (_LPC_CFG, "tcl/target/lpc1xxx.cfg", "src/flash/nor/lpc2000.c", "LPC1100", "SWD")
+                 and p["target_id"] == "0x2988402B" and p["revision_scope"] == ["B"]
+                 and tuple(p["operations"]) == ("probe", "erase", "program", "read", "verify")
+                 and all(p["operations"].values()) and p["execution_authorized"] is p["installed_runtime_attested"]
+                    is p["physical_programming_qualified"] is False, "LPC11U24 bounded source-only scope")
+        pins, scope = p["pinout"], p["scope"]
+        _require(r is not None and r.production_admitted and r.identity_state == "IDENTIFIED"
+                 and p["manufacturer"] == prior["manufacturer"] == "NXP"
+                 and r.identifier == p["icpn"] == prior["icpn"] == _LPC_U24_KEY
+                 and r.family == prior["family"] == "LPC11U2X"
+                 and r.base_device == prior["base_device"] == origin["manufacturer_base"] == p["manufacturer_base"]
+                 and r.target_config == prior["openocd_target_config"] == _LPC_CFG
+                 and r.package == prior["package"] == pins["canonical_package"] == "HVQFN32"
+                 and int(r.pin_count or 0) == int(prior["pin_count"]) == pins["pin_count"] == 33
+                 and pins["nxp_package"] == "HVQFN33" and pins["body_mm"] == [5, 5] and pins["perimeter_pads"] == 32
+                 and (pins["reset"], pins["swclk"], pins["swdio"], pins["vdd"], pins["exposed_vss"])
+                    == (2, 19, 25, [6, 29], 33)
+                 and r.flash_size == prior["flash_size"] == "32 KiB"
+                 and r.source_authority == prior["source_authority"] == p["packaging"]
+                 and p["nxp_12nc"] == origin["manufacturer_12nc"] == "935297186518"
+                 and p["nxp_12nc"] in r.source_reference, "LPC11U24 exact identity/pin mapping drift")
+        _require((scope["physical_flash_kib"], scope["main_sram_kib"], scope["erase_unit_bytes"],
+                  scope["program_unit_bytes"], scope["safe_start"], scope["safe_stop_exclusive"],
+                  scope["work_area_bytes"], scope["program_peak_bytes"], scope["rom_reserved_tail_bytes"],
+                  scope["clock_khz"]) == (32, 6, 4096, 256, 4096, 32768, 1024, 692, 32, 12000)
+                 and scope["vdd_v"] == [3.0, 3.6] and scope["temperature_c"] == [0, 85],
+                 "LPC11U24 ordinary Flash window drift")
+        self._entries = {("NXP", _LPC_U24_KEY): {"flash_kib": 32, "part_ids": [p["target_id"]],
+                                               "revision_scope": p["revision_scope"]}}
+        self._scope = scope
+        self._data = {"required_operations": list(p["operations"]),
+                      "electrical": {"vdd_programming_v": {"min": 3.0, "max": 3.6},
+                                     "external_vpp_required": False, "swd_io_supply": "VDD",
+                                     "swd_probe_level_must_match_supply": True},
+                      "blocked_operations": p["excluded"], "constraints": p["constraints"]}
+        self._provider = {"provider_id": "plasma-openocd", "version": engine["version"],
+                          "source_commit": _LPC_SOURCE, "runtime_id": artifacts["x86_64"]["engine_id"],
+                          "target_config": _LPC_CFG, "flash_driver": "lpc2000"}
+
+    def describe(self, manufacturer, exact_icpn):
+        result = super().describe(manufacturer, exact_icpn)
+        if (manufacturer, exact_icpn) not in self._entries:
+            return result
+        result["registry_id"] = _LPC_U24_LOCK
+        program, scope = result["programming"], self._scope
+        start, stop, sector = scope["safe_start"], scope["safe_stop_exclusive"], scope["erase_unit_bytes"]
+        program["programming_profile_id"] = "nxp-lpc11u24-revb-iap-source-v1"
+        program["memory_geometry_profile_id"] = "nxp-lpc11u24-32kib-above-sector-zero-v1"
+        geo = program["flash_geometry"]
+        geo["main_flash_start"], geo["main_flash_size_bytes"] = f"0x{start:08X}", stop - start
+        geo["variants"][0]["sectors"] = [s for s in geo["variants"][0]["sectors"]
+                                         if start <= int(s["address"], 16) < stop and s["size_bytes"] == sector]
+        return result
+
+
 class ProgrammingQualificationRegistry:
     """Canonical Programming Qualification projection over evidence providers."""
 
@@ -874,6 +958,9 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
     if source_files_available(root, (_H7_AUDIT, _H7_B2, _H7_CATALOG, _L4_ENGINE, _L4_ARTIFACTS)):
         assert root is not None
         providers.append(_Stm32H7QualificationProvider(catalog, root))
+    if source_files_available(root, (_LPC_U24_PACKET, _LPC_U24_PRIOR, _LPC_U24_ORIGIN, _L4_ENGINE, _L4_ARTIFACTS)):
+        assert root is not None
+        providers.append(_NxpLpc11u24LegacySourceOnlyProvider(catalog, root))
     return ProgrammingQualificationRegistry(
         catalog,
         tuple(providers),

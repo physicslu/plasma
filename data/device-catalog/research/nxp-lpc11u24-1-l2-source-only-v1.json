@@ -1,0 +1,125 @@
+{
+  "schema": "plasma.nxp.lpc11u24.source-only.v1",
+  "status": "REVIEWED_SOURCE_ONLY",
+  "registry_id": "plasma-openocd-nxp-lpc11u24-legacy-5088-v1",
+  "manufacturer": "NXP",
+  "icpn": "LPC11U24FHI33/301Y",
+  "nxp_12nc": "935297186518",
+  "manufacturer_base": "LPC11U24FHI33/301",
+  "target_id": "0x2988402B",
+  "revision_scope": [
+    "B"
+  ],
+  "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "target_config": "tcl/target/lpc11xx.cfg",
+  "helper": "tcl/target/lpc1xxx.cfg",
+  "driver": "src/flash/nor/lpc2000.c",
+  "flash_driver_variant": "LPC1100",
+  "transport": "SWD",
+  "pc_notice": "https://www.nxp.com/pcn/202011011I",
+  "packaging": "https://www.nxp.com/products/LPC11U00?tab=Package_Quality_Tab",
+  "pinout": {
+    "nxp_package": "HVQFN33",
+    "canonical_package": "HVQFN32",
+    "body_mm": [
+      5,
+      5
+    ],
+    "pin_count": 33,
+    "perimeter_pads": 32,
+    "reset": 2,
+    "swclk": 19,
+    "swdio": 25,
+    "vdd": [
+      6,
+      29
+    ],
+    "exposed_vss": 33
+  },
+  "scope": {
+    "physical_flash_kib": 32,
+    "main_sram_kib": 6,
+    "separate_usb_sram_kib": 2,
+    "erase_unit_bytes": 4096,
+    "program_unit_bytes": 256,
+    "safe_start": 4096,
+    "safe_stop_exclusive": 32768,
+    "work_area_bytes": 1024,
+    "max_staging_bytes": 512,
+    "program_peak_bytes": 692,
+    "rom_reserved_tail_bytes": 32,
+    "clock_khz": 12000,
+    "vdd_v": [
+      3.0,
+      3.6
+    ],
+    "temperature_c": [
+      0,
+      85
+    ]
+  },
+  "operations": {
+    "probe": "IAP 54 and exact Part ID; SW-DP alone is not silicon identity",
+    "erase": "IAP 50 then 52, ordinary whole sectors 1-7 at 12 MHz",
+    "program": "IAP 50 then 51, pre-erased 256-byte aligned complete blocks",
+    "read": "default_flash_read over SWD; ordinary programmed bytes",
+    "verify": "independent read/compare of intended bytes; IAP 53 for blank check, not raw erased ECC"
+  },
+  "excluded": [
+    "sector zero, CRP and boot vectors",
+    "mass erase",
+    "readout unlock",
+    "USB ROM or ISP",
+    "EEPROM and boot ROM",
+    "OTP, protection or security changes",
+    "partial 256-byte program",
+    "external Flash"
+  ],
+  "constraints": [
+    "Rev B documented package marking, exact IAP Part ID and access without CRP; no ID or geometry override.",
+    "Stable reset-halted 12 MHz IRC, User Flash mapped at 0, bounded work-area usage; interrupt handlers and USB ROM inactive.",
+    "Only whole physical sectors 1–7 and pre-erased 256-byte aligned complete transfers; no reprogram of an ECC group without erase.",
+    "Configured 1 KiB work area contains up to 692 bytes; never use the ROM-reserved tail 32 bytes of the separate main SRAM allocation.",
+    "Use 3.0–3.6 V, 0–85 °C bounded subset; SWD logic at VDD, both VDD pads and exposed VSS; no external VPP.",
+    "Do not touch Flash sector 0 (including 0x2FC CRP and vector checksum); no mass erase or device unlock.",
+    "No HIL, runtime attestation, physical programming, or execution authorization."
+  ],
+  "repo_locks": {
+    "data/device-catalog/research/nxp-lpc11u24-1-commercial-l1-v1.csv": "0298ee4f8dac009588069adfda932efa7960bcdc",
+    "data/device-catalog/research/nxp-11-lpc11u-lpc83x-phase1-official-material-v1.csv": "0a90ceb12dde7e37fbee0e1ede0f230bea0891f5",
+    "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+    "release/plasma-openocd-engine-artifacts.json": "502f10b292d04d996e104da66d08a2514e68fdb7"
+  },
+  "source_artifacts": {
+    "LPC11U2X": {
+      "url": "https://www.nxp.com/docs/en/data-sheet/LPC11U2X.pdf",
+      "sha256": "199be422868cce305e6e3a0dc6b4d60cef12f68c2617665eb10d61311e191e51"
+    },
+    "UM10462": {
+      "url": "https://www.nxp.com/docs/en/user-guide/UM10462.pdf",
+      "sha256": "6ce647dd135029a8c6f6be05320d74469c46566feb6d6e960298e98d2e40a11f"
+    },
+    "ES_LPC11U2X": {
+      "url": "https://www.nxp.com/docs/en/errata/ES_LPC11U2X.pdf",
+      "sha256": "727ca7224d340421c16b044f1fe0188092591732617df7b257b11a60ead0dc0c"
+    },
+    "tcl/target/lpc11xx.cfg": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/lpc11xx.cfg",
+      "sha256": "8991998c68e263accafe1fd1825a2f2eb54110f7a04da674f1513038acc9b5ae",
+      "git_blob": "d288e2a32b08b5e9ad26b7c86fb7035e8e08b1b6"
+    },
+    "tcl/target/lpc1xxx.cfg": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/lpc1xxx.cfg",
+      "sha256": "61e439cdfd5aa2b77de41c450ba77d90218587501462fea7848cd2b785ac4c3c",
+      "git_blob": "59b63936ba2b0b814998572f218193ae6a7eb5eb"
+    },
+    "src/flash/nor/lpc2000.c": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c",
+      "sha256": "c93bf5eb0d2278341388b4210e2c06f4baa58a3c7c6553f47b73dfd66665411d",
+      "git_blob": "1b338ee2e62a616f4daefb11ce0576e5b4d1c42a"
+    }
+  },
+  "execution_authorized": false,
+  "installed_runtime_attested": false,
+  "physical_programming_qualified": false
+}
