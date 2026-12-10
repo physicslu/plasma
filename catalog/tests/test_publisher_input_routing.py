@@ -110,3 +110,21 @@ def test_promotion_report_and_research_test_ownership_do_not_duplicate() -> None
             assert _routes(owner, pattern), (event, pattern)
         for test in (ROOT / "catalog/tests").glob("test_nxp_*_l1_admission*.py"):
             assert _routes(owner, test.relative_to(ROOT).as_posix())
+
+
+def test_ctd_sqlite_responsibility_inventory_is_explicit_and_fail_safe() -> None:
+    import ast
+    from conftest import CTD_ROLES, SQLITE_RESPONSIBILITIES, catalog_test_responsibilities
+
+    path = "catalog/tests/test_catalog_sqlite_repository.py"
+    tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
+    nodes = {node.name for node in tree.body
+             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+             and node.name.startswith("test_")}
+    assert set(SQLITE_RESPONSIBILITIES) == nodes
+    assert all(roles and len(set(roles)) == len(roles) and set(roles) <= set(CTD_ROLES)
+               for roles in SQLITE_RESPONSIBILITIES.values())
+    assert catalog_test_responsibilities(path, "test_readers_observe_complete_revision_during_publish") == ("transaction",)
+    assert set(catalog_test_responsibilities(path, "test_current_l2_batch_transaction_contract")) == {"qualification", "transaction"}
+    assert catalog_test_responsibilities(path, "unknown_new_test") == CTD_ROLES
+    assert catalog_test_responsibilities("catalog/tests/test_future_vendor.py", "test_unknown") == CTD_ROLES

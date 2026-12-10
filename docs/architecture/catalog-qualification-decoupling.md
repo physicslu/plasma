@@ -326,3 +326,63 @@ when resumed; do not blindly apply stale count or retired-script patches.
 Main ruleset requires PR and resolved threads, owner Gate 2 remains binding.
 Full exact projection parity against current main is separately triggered
 on benchmark-only #1730; final exact HEAD CI and preflight pending.
+
+
+### CIDA-C final acceptance and post-merge benchmark — 2026-12-10
+
+Owner Gate 2 approved; merged #1720 at
+`0f0186e29acd2880ecb529773bf821520bb7d9f3`, exact accepted HEAD
+`f97757e55dcfc7f599489e4b47f3909d2bb9cb3c` (10/10 workflows PASS,
+identical merged tree). Full parity #1730: 6957 exact projections identical;
+L0 204, L1 4488, L2 2188, L3 77. Final isolated replay #1732 of the same
+34 STM32H7 B2 L1-to-L2 qualifications: head
+`ae60eb1b874714eacfc8f2891de70ceedaa68ede`, run 48502732205, job
+149000816431, 7/7 workflows PASS; exact tree equals merged #1720.
+No live publication or production data change by the benchmark.
+
+| Benchmark | Product (s) | Research (s) | SQLite wall (s) | Product / Research tests |
+|---|---:|---:|---:|---:|
+| #1727 original | 266.44 | 935.49 | 1263 | 157 / 335 |
+| #1729 intermediate | 234.60 | 664.30 | 960 | 157 / 323 |
+| #1732 final | 198.42 | 541.56 | 796 | 157 / 323 |
+
+Observed wall reduction 467s (37.0%); different hosted runners preclude
+attributing the full reduction to the implementation. #1732 mode all,
+no exclusions, cache mode write. Cold/warm fixture byte equality,
+wrong-producer rejection, multi-vendor Git scope, source-key invalidation
+and Runtime-independent key PASS. Hosted warm-hit timing and actual
+Microchip admission benchmark remain unverified.
+
+## CTD-01 — Catalog test responsibility decoupling
+
+Owner approved bounded implementation following CIDA-C. Reuse the existing
+planner, Publisher, qualification registry, pytest and artifact mechanisms.
+Two dimensions: reviewed manufacturer/family ownership and R (research),
+Q (qualification), T (transaction/publication), P (Product consumer).
+Mixed tests belong to all applicable roles; unknown inputs stay shared.
+No production qualification, schema, Engine, Runtime, deployment or hardware
+changes; no new workflow or approval gate. Gate 2 remains owner-only.
+
+M01: inventory exact SQLite repository test nodes and actual responsibilities;
+retain unique negative contracts. M02: prove acceptance reuse against exact
+source/evidence, code/dependencies, test and environment identities, with
+missing/stale/tampered evidence forcing the applicable checks. Existing
+component receipts prove the Catalog artifact, not independent research
+acceptance for a changed component. M03: separate repeatable generic
+transaction contracts from current publication integrity and qualification
+checks; preserve real publication and necessary current data checks.
+M04: integrate responsibility with existing multi-vendor delta planner,
+including mixed changes and conservative full fallback. M05: benchmark
+the same H7 workload (796s baseline, aspirational 300s) and exact parity.
+
+AC01–AC10: R/Q/T/P ownership; accepted-evidence reuse; affected exact
+qualification; transaction routing; invalidated-evidence/full fallback;
+L0–L3 and execution boundary; full exact projection parity; actual H7
+benchmark; multiple manufacturers; synchronized exact-HEAD CI and Gate 2.
+Timing targets are measured aspirations, not permission to weaken tests.
+
+Initial implementation: explicit responsibility map for all current SQLite
+repository test functions, mixed-role markers, unknown shared fallback,
+collection counts and inventory regression. Existing CI still executes the
+same tests and retains the existing family exclusions only; no new reuse
+or skip authorization is claimed. Remaining M02–M05 acceptance pending.

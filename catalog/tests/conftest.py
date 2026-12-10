@@ -14,6 +14,88 @@ for path in (Path(__file__).resolve().parent, ROOT):
         sys.path.insert(0, str(path))
 
 
+# CTD-01: explicit reviewed responsibilities, not a filename-based skip rule.
+# A mixed contract belongs to all relevant roles. Unreviewed nodes are shared
+# and may not be excluded by responsibility. Collection never implies reuse.
+CTD_ROLES = ("research", "qualification", "transaction", "product")
+SQLITE_RESPONSIBILITIES = {
+    "test_real_production_manifest_full_records_metadata_and_search_parity": ("transaction", "product"),
+    "test_shadow_captures_unmodified_l0_to_l3_projections_and_never_execution": ("qualification", "transaction"),
+    "test_shadow_rejects_different_qualification_catalog": ("qualification", "transaction"),
+    "test_shadow_duplicate_identity_aborts_without_changing_active_revision": ("transaction",),
+    "test_shadow_rejects_mutated_sqlite_rows_or_missing_db": ("transaction", "product"),
+    "test_incompatible_schema_fails_closed": ("transaction", "product"),
+    "test_publisher_baseline_clones_are_independent": ("transaction",),
+    "test_data_only_publish_l1_search_rollback_and_audit": ("qualification", "transaction", "product"),
+    "test_l1_to_l2_requires_evidence_and_known_provider_profile": ("qualification", "transaction"),
+    "test_l1_to_l2_uses_existing_exact_provider_applicability": ("qualification", "transaction"),
+    "test_rollback_rejects_cross_revision_l3_loss_without_audit": ("qualification", "transaction"),
+    "test_historical_ufqfpn36_route_rejects_corrected_vfqfpn36_identity": ("qualification", "transaction"),
+    "test_xl_exact_twenty_isolated_publish_and_rollback": ("qualification", "transaction"),
+    "test_low_density_twelve_publish_from_l1_without_active_profile": ("qualification", "transaction"),
+    "test_locked_source_admits_new_profile_without_python_exact_registry": ("qualification", "transaction"),
+    "test_v2_schema_upgrade_keeps_revisions_and_audit": ("transaction",),
+    "test_official_exact_source_requires_manufacturer_https_and_bounded_redirect": ("research", "transaction"),
+    "test_rejected_publication_keeps_active_and_local_namespace_isolated": ("transaction",),
+    "test_readers_observe_complete_revision_during_publish": ("transaction",),
+    "test_customer_and_official_same_exact_icpn_coexist_across_publish_rollback": ("transaction", "product"),
+    "test_customer_profile_links_to_existing_official_ic_without_identity_or_qualification_change": ("transaction", "product"),
+    "test_link_does_not_allow_nonofficial_ic_and_survives_official_rollback": ("transaction", "product"),
+    "test_management_local_batch_atomic_preview_and_selector_refresh": ("transaction", "product"),
+    "test_staged_approval_binding_rejects_substitution": ("transaction",),
+    "test_stage_identity_is_bound_to_actor_and_parent": ("transaction",),
+    "test_product_export_is_fresh_complete_and_revision_bound": ("transaction", "product"),
+    "test_product_export_rejects_noncanonical_unpublished_qualification": ("qualification", "transaction"),
+    "test_current_product_update_rollback_and_profile_recovery": ("transaction", "product"),
+    "test_data_only_display_retains_exact_manufacturer_baseline_without_route_escalation": ("qualification", "product"),
+    "test_current_l2_batch_transaction_contract": ("qualification", "transaction"),
+    "test_current_stm32_held_qualification_is_not_promoted": ("qualification",),
+    "test_catalog_fingerprint_streaming_preserves_canonical_digest": ("transaction",),
+}
+
+
+def catalog_test_responsibilities(path, name):
+    if path == "catalog/tests/test_catalog_sqlite_repository.py":
+        return SQLITE_RESPONSIBILITIES.get(name, CTD_ROLES)
+    # Other modules stay conservative until their actual dependencies have
+    # been reviewed. Do not infer responsibility from manufacturer names.
+    return CTD_ROLES
+
+
+def pytest_configure(config):
+    for role in CTD_ROLES:
+        config.addinivalue_line("markers", f"ctd_{role}: reviewed or conservatively shared CTD-01 responsibility")
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(items):
+    for item in items:
+        path = item.path.relative_to(ROOT).as_posix()
+        name = getattr(item, "originalname", None) or item.name.split("[", 1)[0]
+        for role in catalog_test_responsibilities(path, name):
+            item.add_marker(f"ctd_{role}")
+
+
+def pytest_collection_finish(session):
+    from collections import Counter
+    import json
+
+    # Count exact collected nodes after existing manufacturer exclusions;
+    # mixed-role nodes appear once per applicable role. No new exclusions.
+    counts = Counter()
+    for item in session.items:
+        for role in CTD_ROLES:
+            if item.get_closest_marker(f"ctd_{role}"):
+                counts[role] += 1
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    if reporter:
+        reporter.write_line("CTD_RESPONSIBILITY_COLLECTION " + json.dumps({
+            "selected_nodes": len(session.items),
+            "role_counts": dict(sorted(counts.items())),
+            "policy": "classification-only; no responsibility-based CI exclusions",
+        }, sort_keys=True))
+
+
 @pytest.fixture(scope="session")
 def publisher_baseline(tmp_path_factory):
     """Import the canonical qualified Engineering Catalog once per test session."""
