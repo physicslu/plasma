@@ -572,20 +572,57 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
                 self.assertFalse(qualification["job_selectable"])
                 self.assertFalse(qualification["execution_authorized"])
 
+        # The verified Product artifact above checks every exact ICPN's
+        # qualification. Exercise the real HTTP projection for ALL 122 rows
+        # using bounded pagination instead of two full database verification
+        # passes per individual exact search (244 redundant HTTP requests).
+        expected = {record.identifier for record in rows}
+        for levels in ("1,2,3", "2"):
+            found = {}
+            offset = 0
+            total = None
+            while total is None or offset < total:
                 status, payload = self.request(
-                    f"/api/devices/search?q={record.identifier}&limit=20")
+                    f"/api/devices/search?q=ATSAML&levels={levels}&limit=100&offset={offset}")
                 self.assertEqual(status, 200)
                 self.assertEqual(payload["scope"], "customer_ic_selector")
-                self.assertEqual(payload["levels"], [1, 2, 3])
-                self.assertEqual(payload["catalog_size"], EXPECTED_CUSTOMER_SELECTOR_SIZE)
-                found = [x for x in payload["results"] if x["icpn"] == record.identifier]
-                self.assertEqual(len(found), 1)
-                self.assertEqual(found[0]["catalog_level"], 1)
-                self.assertFalse(found[0]["job_selectable"])
-                self.assertEqual(found[0]["backend"]["mapping_status"], "no_mapping")
+                self.assertEqual(payload["levels"], [int(level) for level in levels.split(",")])
+                self.assertEqual(payload["offset"], offset)
+                if total is None:
+                    total = payload["total_count"]
+                self.assertEqual(payload["total_count"], total)
+                self.assertEqual(len(payload["results"]), min(100, max(0, total - offset)))
+                if levels == "1,2,3":
+                    self.assertEqual(payload["catalog_size"], EXPECTED_CUSTOMER_SELECTOR_SIZE)
+                for result in payload["results"]:
+                    if result["icpn"] in expected:
+                        self.assertNotIn(result["icpn"], found)
+                        found[result["icpn"]] = result
+                offset += 100
+            if levels == "2":
+                self.assertEqual(found, {})
+            else:
+                self.assertEqual(set(found), expected)
+                for code, result in found.items():
+                    with self.subTest(icpn=code):
+                        self.assertEqual(result["catalog_level"], 1)
+                        self.assertFalse(result["job_selectable"])
+                        self.assertEqual(result["backend"]["mapping_status"], "no_mapping")
 
+        # Retain exact-search and level exclusion checks at representative
+        # boundaries, independently of the exhaustive family projection.
+        for record in (rows[0], rows[len(rows) // 2], rows[-1]):
+            with self.subTest(exact_search=record.identifier):
+                code = quote(record.identifier, safe="")
+                status, payload = self.request(
+                    f"/api/devices/search?q={code}&limit=20")
+                self.assertEqual(status, 200)
+                matches = [row for row in payload["results"] if row["icpn"] == record.identifier]
+                self.assertEqual(len(matches), 1)
+                self.assertEqual(matches[0]["catalog_level"], 1)
+                self.assertFalse(matches[0]["job_selectable"])
                 status, excluded = self.request(
-                    f"/api/devices/search?q={record.identifier}&levels=2&limit=20")
+                    f"/api/devices/search?q={code}&levels=2&limit=20")
                 self.assertEqual(status, 200)
                 self.assertEqual(excluded["total_count"], 0)
 
