@@ -57,7 +57,7 @@ Implementation facts:
 - It is **not FastAPI**.
 - It does **not use WebSocket**.
 - Web Console uses REST polling.
-- `plasma_manager` is optional and not required for local PPU execution.
+- `plasma_manager` is optional and not required for local PPU execution (standalone PPU only). For a Control Station it is required; see the next bullet (U10, schema v7).
 - Manager deployment is required: the Control Station is Manager-managed only (U10); the integration profile accepts only `PLASMA_MANAGER_ENABLED=1` (schema v7).
 - Manager fleet observation is read-only, but Manager also owns explicit bounded control relays. The managed allowlist includes health/status/settings surfaces plus current Job, Programming Asset, Engineering session/target, Site Desired/runtime-activation and network-commissioning routes. The legacy PPU `POST /api/batches` and its Batch/Target cancel writes are not relayed through Manager; canonical Batch writes use Manager's `/api/programming/batches` routes. Job relay remains for current Mock/CD and compatibility callers pending separate migration.
 - Managed routing is **not** a generic reverse proxy. Exact methods and paths are allowlisted in `controller/manager/src/plasma_manager/server.py`; Browser traffic reaches those routes through the same-origin BFF.
