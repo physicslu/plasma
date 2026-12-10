@@ -430,3 +430,23 @@
 
 .programmingOperationSetupHidden { display: none !important; }
 .productionProgrammingWorkflow.programmingOperationWorkflow { grid-template-columns: minmax(0, 1fr); }
+
+/* Apply the operator touch targets only inside the Programming Job. Existing
+ * Site status, statistics, navigation and theme tokens retain their owners. */
+.programmingJobPanel {
+  --operator-field-label-font-size: 16px;
+  --operator-helper-font-size: 14px;
+  --operator-control-min-height: 48px;
+  --operator-control-font-size: 16px;
+  --operator-checkbox-size: 20px;
+  --operator-action-min-height: 60px;
+  --operator-action-font-size: 18px;
+  --operator-status-label-font-size: 14px;
+  --operator-status-value-font-size: 18px;
+}
+.programmingJobPanel .programmingJobField > strong,
+.programmingJobPanel .programmingJobImageContent > small { line-height: 1.5; }
+.programmingJobPanel .programmingJobImageControl > button,
+.programmingJobPanel .programmingSourceSelector > button { min-height: 48px; min-width: 48px; }
+.programmingJobPanel .programmingJobStart { border-color: #2563eb; background: #2563eb; }
+.programmingJobPanel .programmingJobAbort { border-color: #d92d20; background: #d92d20; }
