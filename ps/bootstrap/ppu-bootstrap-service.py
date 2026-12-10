@@ -66,7 +66,7 @@ DEPLOYMENT_API_IN_FLIGHT_STATES = {"queued", "running"}
 DEPLOYMENT_API_TERMINAL_STATES = {"succeeded", "admitted", "failed", "recovery_required",
                                   "reconciled", "fpga_planned"}
 COORDINATOR_SAFE_RESTART_STATES = {
-    "runtime_active", "engineering_active", "package_active",
+    "runtime_active", "package_active",
     "bundle_installed", "asset_set_active", "rolled_back", "verify_failed",
     "fpga_loaded", "fpga_load_denied", "fpga_identity_failed",
 }
