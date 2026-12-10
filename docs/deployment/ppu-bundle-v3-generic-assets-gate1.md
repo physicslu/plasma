@@ -15,7 +15,7 @@ Console -> Bootstrap B1 upload/commit
                          "mode":"activate"|"stage_only","fpga_load":boolean,
                          "authorization":{owner-operation}}
         -> DeploymentCoordinator (existing deployment.lock + journal)
-        -> existing Z2 Installer Core, verified Bundle v3 ZIP only
+        -> existing single-file Z2 installer, verified Bundle v3 ZIP only
         -> /opt/plasma/assets/staged/<archive_sha256>/
         -> standard activate: connection-held Runtime Job quiescence lease
         -> /opt/plasma/assets/active.json (atomic replace + fsync)
