@@ -309,10 +309,12 @@ def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
                 "state": api_record["state"], "source": "api",
                 "api_transaction_id": api_record["transaction_id"]}
     journal = _read_coordinator_journal(paths)
-    if journal is None and api_record is None:
+    if journal is None or (journal.get("kind") != "ppu-runtime"
+                           and journal.get("state") in COORDINATOR_SAFE_RESTART_STATES):
         # The built-in Mock PPU starts an Engineering runtime directly; it has
-        # no physical Runtime deployment transaction to certify. Keep its
-        # existing commissioning path while requiring the trusted Mock target.
+        # no physical Runtime deployment transaction to certify. Its Bundle
+        # activation can write a Coordinator journal, but that is a separate
+        # admission contract. Preserve unresolved API transactions above.
         try:
             if _trusted_package_target(paths).get("platform") == MOCK_PLATFORM:
                 return None

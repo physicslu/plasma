@@ -335,6 +335,15 @@ def test_mock_runtime_without_physical_deployment_keeps_commissioning_available(
     assert service._runtime_deployment_state(paths, runtime, None) is None
     assert service._runtime_deployment_state(
         paths, runtime, {"state": "running", "transaction_id": "a" * 32})["state"] == "running"
+    _write_json(paths.coordinator_journal, {"schema_version": 1, "sequence": 1,
+                                            "kind": "bundle", "state": "asset_set_active",
+                                            "transaction_id": "b" * 32})
+    bundle = {"state": "succeeded", "transaction_id": "a" * 32}
+    assert service._runtime_deployment_state(paths, runtime, bundle) is None
+    journal = json.loads(paths.coordinator_journal.read_text())
+    journal["state"] = "recovery_required"
+    _write_json(paths.coordinator_journal, journal)
+    assert service._runtime_deployment_state(paths, runtime, bundle)["state"] != "succeeded"
 
 
 # 1 -------------------------------------------------------------------------------
