@@ -5,6 +5,8 @@ on:
     paths:
       - ".github/workflows/mock-cd.yml"
       - "tools/ci/merged-validation-evidence.py"
+      - ".github/cbo-impact-shadow.py"
+      - ".github/cbo-impact-graph.json"
       - "demo/tools/mock-cd.py"
       - "demo/tests/render-deployment.test.mjs"
       - "scripts/render-start.sh"
@@ -33,6 +35,8 @@ on:
     paths:
       - ".github/workflows/mock-cd.yml"
       - "tools/ci/merged-validation-evidence.py"
+      - ".github/cbo-impact-shadow.py"
+      - ".github/cbo-impact-graph.json"
       - "demo/tools/mock-cd.py"
       - "demo/tests/render-deployment.test.mjs"
       - "scripts/render-start.sh"
@@ -79,8 +83,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-          # Read-only checkout credentials allow fetching the prior tested merge tree.
+          fetch-depth: 2
+          persist-credentials: ${{ github.event_name == 'pull_request' }}
       - name: Verify merged PR validation evidence
         id: evidence
         env:

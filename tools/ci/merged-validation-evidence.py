@@ -230,6 +230,15 @@ def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run,
                 0 < artifact["size_in_bytes"] <= MAX_BYTES, "invalid evidence artifact")
         receipt = verify_zip(api(f"repos/{repo}/actions/artifacts/{aid}/zip", binary=True), artifact)
         if previous_pr:
+            execution_steps = {
+                "full-stack-smoke": "Run ephemeral Plasma full-stack acceptance",
+                "test": "Build and source/SSR tests",
+                "e2e": "Playwright E2E",
+                "integration-source": "Test integration backend Web source contract without building",
+            }
+            require(name in execution_steps and any(
+                s.get("name") == execution_steps[name] and s.get("conclusion") == "success"
+                for s in j.get("steps", [])), "historical validation was not executed")
             # The sealed receipt names the historical checkout; verify its
             # tree and both parents against GitHub below, not today's PR base.
             require(isinstance(receipt, dict), "invalid historical receipt")
@@ -354,7 +363,7 @@ def previous_pr_evidence(api, *, repo, path, jobs, pr, current, current_run):
             try:
                 git("cat-file", "-e", previous + "^{commit}")
             except subprocess.CalledProcessError:
-                git("fetch", "--no-tags", "origin", previous)
+                git("fetch", "--no-tags", "--depth=1", "origin", previous)
             require(git("rev-parse", previous + "^{tree}") == evidence[0]["tree"],
                     "local historical tree mismatch")
             if cbo.active_reuse(previous, current, path, jobs):
@@ -466,9 +475,14 @@ def self_test():
                         parents=[base, head], before=base)
             with patch(__name__ + ".git", return_value=blob), patch(__name__ + ".runner_identity", return_value=runner):
                 self.assertEqual(lookup(api, **args)[0]["artifact_id"], 12)
+                j["steps"].insert(0, {"name": "Run ephemeral Plasma full-stack acceptance", "conclusion": "success"})
                 historical = dict(repo=repo, path=path, jobs=[job], pr=pr, base=None,
                                   head=head, tree=None, blob=blob, run=run, previous_pr=True)
                 self.assertEqual(verify_run(api, **historical)[0]["checkout"], tested)
+                j["steps"][0]["conclusion"] = "skipped"
+                with self.assertRaises(ValueError):
+                    verify_run(api, **historical)
+                j["steps"][0]["conclusion"] = "success"
                 for obj, key, bad in ((run, "head_sha", "0"*40),
                                       (artifact, "expired", True),
                                       (commit, "tree", "0"*40),

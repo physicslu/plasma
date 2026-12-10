@@ -452,7 +452,7 @@ def analyze(base, head, graph, inventory, event="pull_request", branch=None, act
         required = {w:set(r["job_ids"]) for w,r in live.items()}
     result["required_validation"] = [{"workflow":w,"jobs":sorted(j)} for w,j in sorted(required.items())]
     result["preserve"] = sorted(live)
-    # Even reviewed candidates are never actionable; manual/scheduled, privileged,
+    # Broad shadow candidates remain observational; manual/scheduled, privileged,
     # required, unknown routes and actual job outcomes have not been reconciled.
     if result["data_only_candidate"] and not full:
         for w in sorted(graph["review_only_candidates"]):
@@ -622,7 +622,7 @@ def route_regression():
             "effective_base":"fixture","reasons":[],"proposed_review_only":["fpga.yml"]}
     route_comparison(result,{"workflows":[row]},"main","synchronize")
     require(result["proposed_review_only"]==[] and result["native_filter_exclusions"]==["fpga.yml"],"no fictitious savings")
-    # The analyzer has no route-control outputs; protected and unresolved
+    # The broad shadow report has no route-control outputs; protected and unresolved
     # candidates must remain preserved even when their path would match.
     result={"event":"pull_request","paths":[{"path":"pl/a"}],"effective_base":"fixture",
             "reasons":[],"proposed_review_only":["fpga.yml"],"skip_authorized":False}

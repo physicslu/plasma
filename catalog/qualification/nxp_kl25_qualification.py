@@ -292,3 +292,137 @@ def get_default_nxp_kl25_qualification_provider() -> NxpKl25QualificationProvide
         return None
     _require(root is not None, "root missing despite full evidence")
     return NxpKl25QualificationProvider(get_default_device_catalog(), root)
+
+
+SOURCE_ONLY_PACKET = "data/device-catalog/research/nxp-kl25-12-l2-source-only-v1.json"
+SOURCE_ONLY_BLOB = "3e02085233478c4b868e4babf12e5ecc084c8216"
+SOURCE_ONLY_ARTIFACTS = "release/plasma-openocd-engine-artifacts.json"
+SOURCE_ONLY_RECEIPT = "release/openocd-qualification/engine-evidence-v1.json"
+SOURCE_ONLY_CATALOG = "data/device-catalog/research/nxp-kl25-commercial-icpn.csv"
+SOURCE_ONLY_OPERATIONS = ("probe", "erase", "program", "read", "verify")
+_SOURCE_ONLY_PIN_IDS = {"VFM4": 2, "VFT4": 4, "VLH4": 5, "VLK4": 6}
+_SOURCE_ONLY_PFSIZE = {32: [3], 64: [5], 128: [7, 15]}
+
+
+def _git_blob(raw: bytes) -> str:
+    return hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
+
+
+class NxpKl25SourceOnlyQualificationProvider:
+    """Exact bounded ADR-0002 evidence. This is not an executable backend."""
+
+    def __init__(self, catalog: DeviceCatalog, root: Path) -> None:
+        raw = (root / SOURCE_ONLY_PACKET).read_bytes()
+        _require(_git_blob(raw) == SOURCE_ONLY_BLOB, "source-only evidence blob mismatch")
+        packet = json.loads(raw)
+        for path, expected in packet["repo_locks"].items():
+            _require(_git_blob((root / path).read_bytes()) == expected, "source-only input drift: " + path)
+        engine = json.loads((root / ENGINE_INPUTS).read_bytes())["upstream"]
+        artifact = json.loads((root / SOURCE_ONLY_ARTIFACTS).read_bytes())["artifacts"]
+        release = json.loads((root / SOURCE_ONLY_RECEIPT).read_bytes())["route_acceptance"]
+        route = release["routes"]["nxp-kl25"]
+        report = route["report"]
+        receipt = release["sources"][route["source"]]
+        condition = packet["normal_conditions"]
+        _require(packet["status"] == "REVIEWED_SOURCE_ONLY" and packet["provider"] == {
+            "id": "plasma-openocd", "commit": engine["commit"],
+            "target_cfg": "tcl/target/kl25.cfg", "flash_driver": "kinetis",
+        } and packet["execution_authorized"] is packet["installed_runtime_attested"]
+            is packet["physical_programming_qualified"] is False
+            and list(packet["operations"]) == list(SOURCE_ONLY_OPERATIONS)
+            and all(e["state"] == "SUPPORTED_SOURCE_ONLY" for e in packet["operations"].values())
+            and report["exact_icpn"] == ICPN and report["host_parser"] == "PASS"
+            and report["adapter_initialized"] is report["flash_geometry_probed"] is False
+            and report["engine"]["engine_id"] == artifact["armv7l"]["engine_id"]
+            and receipt["run_id"] == packet["noinit"]["run_id"]
+            and receipt["artifact_id"] == packet["noinit"]["artifact_id"]
+            and (condition["first_program_byte"], condition["protected_sector_start"],
+                 condition["protected_sector_end"], condition["erase_bytes"], condition["program_bytes"])
+                == (2048, 1024, 2048, 1024, 4),
+            "bounded source-only review and parse-only receipt")
+        source_cfg = json.loads((root / UNIFIED_CFG_LOCK).read_bytes())
+        for path in ("tcl/target/kl25.cfg", "tcl/target/klx.cfg"):
+            _require(packet["pinned_sources"][path]["git_blob_sha1"]
+                     == source_cfg["target_configs"][path]["git_blob_sha1"], "source-only target input drift")
+        _require(packet["pinned_sources"]["src/flash/nor/kinetis.c"]["git_blob_sha1"]
+                 == source_cfg["flash_driver"]["git_blob_sha1"], "source-only driver input drift")
+
+        self._packet = packet
+        self._entries: dict[str, dict[str, Any]] = {}
+        for row in packet["rows"]:
+            n = row["exact_icpn"]
+            exact = catalog.resolve(VENDOR, n)
+            geom = row["pflash"]
+            size = geom["pflash_size_kib"]
+            pin_id = _SOURCE_ONLY_PIN_IDS.get(n[-4:])
+            _require(n not in self._entries and row["manufacturer"] == VENDOR
+                     and exact is not None and exact.production_admitted
+                     and exact.identity_state == "IDENTIFIED" and exact.family == "KL25"
+                     and exact.target_config == "tcl/target/kl25.cfg"
+                     and exact.base_device == row["base_device"] == f"MKL25Z{size}"
+                     and exact.package == row["package"] and int(exact.pin_count) == row["pin_count"]
+                     and exact.flash_size == f"{size} KiB" and pin_id == row["silicon"]["sim_pinid"]
+                     and row["silicon"]["sdid_match"] == "0x25100000"
+                     and row["silicon"]["sdid_mask"] == "0xFFF00000"
+                     and row["silicon"]["sram_kib"] == size // 8
+                     and geom["fcfg1_pfsize_allowed"] == _SOURCE_ONLY_PFSIZE.get(size)
+                     and geom["fcfg2_maxaddr0_expected"] == size // 8
+                     and row["program_scope"] == {"start": 2048, "end_exclusive": size * 1024}
+                     and row["operations"] == "SUPPORTED_SOURCE_ONLY" and row["hardware_observed"] is False
+                     and row["material_number"].isdigit() and len(row["material_number"]) == 12
+                     and all(row["package_map"][key] for key in ("swd_clk", "swd_dio", "reset_b", "vdd", "vss")),
+                     "source-only applicability: " + n)
+            self._entries[n] = row
+        _require(set(self._entries) == {
+            f"MKL25Z{size}{suffix}" for size in _SOURCE_ONLY_PFSIZE for suffix in _SOURCE_ONLY_PIN_IDS
+        } and len({row["material_number"] for row in self._entries.values()}) == 12, "source-only exact set")
+        self._provider = {"provider_id": "plasma-openocd", "version": engine["version"],
+                          "source_commit": engine["commit"], "runtime_id": artifact["x86_64"]["engine_id"],
+                          "target_config": "tcl/target/kl25.cfg", "flash_driver": "kinetis"}
+
+    @property
+    def reviewed_exact_keys(self) -> tuple[tuple[str, str], ...]:
+        return tuple((VENDOR, n) for n in self._entries)
+
+    def lookup(self, manufacturer: str, exact_icpn: str) -> dict[str, Any] | None:
+        return self.describe(manufacturer, exact_icpn) if (manufacturer, exact_icpn) in self.reviewed_exact_keys else None
+
+    def describe(self, manufacturer: str, exact_icpn: str) -> dict[str, Any]:
+        row = self._entries.get(exact_icpn) if manufacturer == VENDOR else None
+        if row is None:
+            return {"software_state": "UNKNOWN", "reviewed": False}
+        start, end = row["program_scope"]["start"], row["program_scope"]["end_exclusive"]
+        size = row["pflash"]["pflash_size_kib"]
+        return {"schema_version": "1.0.0", "registry_id": self._packet["registry_id"],
+                "software_state": "SUPPORTED", "reviewed": True, "provider": dict(self._provider),
+                "operations": {op: {"state": "SUPPORTED", "scope": "host_only_source_review"}
+                               for op in SOURCE_ONLY_OPERATIONS},
+                "programming": {"programming_profile_id": "nxp-kl25-ftfa-source-v1",
+                    "memory_geometry_profile_id": f"nxp-kl25-{size}kib-above-fcf-v1",
+                    "debug_transport": ["SWD"],
+                    "electrical": {"vdd_programming_v": {"min": 3.0, "max": 3.6},
+                                   "external_vpp_required": False, "swd_io_supply": "VDD",
+                                   "swd_probe_level_must_match_supply": True},
+                    "flash_geometry": {"main_flash_start": f"0x{start:08X}", "main_flash_size_bytes": end - start,
+                        "erase_unit": "sector", "erase_unit_bytes": 1024, "program_unit": "longword",
+                        "program_unit_bytes": 4,
+                        "variants": [{"bank_mode": "single", "sectors": [
+                            {"address": f"0x{address:08X}", "size_bytes": 1024, "bank": 1,
+                             "logical_index": address // 1024} for address in range(start, end, 1024)]}]},
+                    "blocked_operations": list(self._packet["excluded"]),
+                    "backend_constraints": [*self._packet["constraints"],
+                        f"Exact material {row['material_number']}; package PINID {row['silicon']['sim_pinid']}.",
+                        "Bounded source review: 3.0–3.6 V, 0–85°C, 1000 kHz SWD; main-production ordering revision."]},
+                "installed_runtime_attested": False, "hardware_runtime_ready": False,
+                "physical_programming_qualified": False}
+
+
+@lru_cache(maxsize=1)
+def get_default_nxp_kl25_source_only_provider() -> NxpKl25SourceOnlyQualificationProvider | None:
+    root = default_runtime_evidence_root()
+    sources = (SOURCE_ONLY_PACKET, SOURCE_ONLY_CATALOG, ENGINE_INPUTS, SOURCE_ONLY_ARTIFACTS,
+               SOURCE_ONLY_RECEIPT, UNIFIED_CFG_LOCK, "data/device-catalog/research/nxp-kl25-current-source-review-v2.json")
+    if not source_files_available(root, sources):
+        return None
+    _require(root is not None, "missing source-only evidence root")
+    return NxpKl25SourceOnlyQualificationProvider(get_default_device_catalog(), root)

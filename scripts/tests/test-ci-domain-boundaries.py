@@ -528,6 +528,9 @@ def validate_component_build_boundaries() -> None:
     # Only the two reviewed hosted workflows opt into same-PR active reuse.
     for workflow in ("mock-cd.yml", "web-tests.yml"):
         require(read(workflow), "--previous-pr", owner=workflow)
+        for event in ("pull_request", "push"):
+            for path in (".github/cbo-impact-shadow.py", ".github/cbo-impact-graph.json"):
+                assert routes(paths_for(read(workflow), event), path), (workflow, event, path)
     forbid(browser, "reuse-validation:", owner="Mock Browser safety")
     for workflow in ("python-tests.yml", "ppu-release.yml"):
         contract = read(workflow)
