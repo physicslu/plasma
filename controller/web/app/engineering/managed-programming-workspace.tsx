@@ -217,7 +217,7 @@ function fromAvailability(availability: ManagedAvailability): Readiness | null {
 }
 
 export default function ManagedProgrammingWorkspace() {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const liveUpdates = useSyncExternalStore(subscribeManagerEventsStatus, getManagerEventsStatus, () => "polling" as const);
 
   const [connection, setConnection] = useState<ConnectionState>("connecting");
@@ -1196,7 +1196,7 @@ export default function ManagedProgrammingWorkspace() {
           <div className="productionProgrammingRight">
             <ProgrammingJobPanel
               mode="engineering"
-              title="PROGRAMMING JOB"
+              title={t("pmode.programmingJob")}
               collapsed={jobCollapsed}
               onToggleCollapsed={() => setJobCollapsed(current => !current)}
               expandLabel={locale === "zh-TW" ? "展開" : "Show"}
@@ -1204,8 +1204,8 @@ export default function ManagedProgrammingWorkspace() {
               targetDevice={targetDevice}
               onTargetChange={selectTargetDevice}
               targetDisabled={active}
-              targetPlaceholder="Search ICPN / IC identifier..."
-              targetLabel="Target IC"
+              targetPlaceholder={t("programming.targetSearch")}
+              targetLabel={t("pmode.targetIc")}
               targetLevels={PICKER_LEVELS}
               profile={(
                 <ProgrammingProfileSelector
@@ -1220,7 +1220,7 @@ export default function ManagedProgrammingWorkspace() {
                   onProfiles={setProfileViews}
                 />
               )}
-              imageLabel="Programming Source"
+              imageLabel={t("programming.source")}
               source={{ value: source, disabled: active, onChange: changeSource }}
               image={{
                 name: imageName,
@@ -1228,39 +1228,39 @@ export default function ManagedProgrammingWorkspace() {
                 source: file ? `user_${source}` : "none",
                 hint: imageHint,
                 details: fileDetails,
-                browseLabel: file ? "Change..." : "Browse...",
+                browseLabel: file ? t("programming.changeFile") : t("pmode.browse"),
                 browseDisabled: active,
                 inputDisabled: active,
                 inputAriaLabel: `Engineering Programming ${sourceLabel} file`,
                 accept: PROGRAMMING_SOURCE_ACCEPT[source],
                 onFileChange: next => selectFile(next),
               }}
-              operationsLabel="Operations"
+              operationsLabel={t("pmode.operations")}
               operations={SEQUENCE_OPERATIONS.map(item => ({
                 key: item,
                 code: OPERATION_LABELS[item].code,
-                label: OPERATION_LABELS[item].label,
+                label: t(`programming.${item}`),
                 // An Operation no Route declares stays unchecked and disabled: never a fake capability.
                 checked: checkedOperations[item] && (declaredOperations.includes(item) || !siteIds.length),
                 disabled: active || (siteIds.length > 0 && !declaredOperations.includes(item)),
                 ariaLabel: `Engineering operation ${item}`,
                 onChange: () => toggleOperation(item),
               }))}
-              policyLabel="Batch Policy"
+              policyLabel={t("pmode.batchPolicy")}
               policy={{
-                repeatLabel: "Repeat",
+                repeatLabel: t("pmode.repeat"),
                 repeatValue: repeatCount,
                 repeatDisabled: active,
                 repeatAriaLabel: "Repeat Count",
                 onRepeatChange: setRepeatCount,
                 replaceIc: {
-                  label: "Replace IC each Cycle",
+                  label: t("programming.replaceIc"),
                   checked: replaceIc,
                   disabled: active,
                   ariaLabel: "Replace IC before next Cycle",
                   onChange: setReplaceIc,
                 },
-                retryLabel: "Retry",
+                retryLabel: t("pmode.retry"),
                 retryValue: String(retryLimit),
                 retryDisabled: active,
                 retryMax: MAX_RETRY_LIMIT,
@@ -1269,14 +1269,14 @@ export default function ManagedProgrammingWorkspace() {
                   const parsed = Number.parseInt(value, 10);
                   setRetryLimit(Number.isFinite(parsed) ? Math.min(MAX_RETRY_LIMIT, Math.max(0, parsed)) : 0);
                 },
-                stopLabel: "Stop Policy",
+                stopLabel: t("pmode.stopPolicy"),
                 stopValue: stopPolicy.kind === "never" ? "never" : String(stopPolicy.threshold),
                 stopDisabled: active,
                 stopAriaLabel: "Engineering Stop Policy",
                 // A threshold no Batch could reach is not a policy: the list
                 // stops at the number of Sites this Batch actually covers.
                 stopOptions: [
-                  { value: "never", label: "Never" },
+                  { value: "never", label: t("pmode.never") },
                   ...siteIds.map((_id, index) => ({
                     value: String(index + 1),
                     label: `${index + 1} failed Site${index === 0 ? "" : "s"}`,
@@ -1293,13 +1293,13 @@ export default function ManagedProgrammingWorkspace() {
               startLabel={waiting.length
                 ? continuing.length ? `START · CONTINUE ${continuing.map(unit => siteLabel(unit.site_id)).join(", ")}`
                   : "START · MARK THE REPLACED SITE(S)"
-                : "START PROGRAMMING"}
+                : t("pmode.start")}
               startDisabled={waiting.length ? !continuing.length : !readiness.ready || repeatValue == null}
               onStart={start}
-              statusLabel="BATCH STATUS"
+              statusLabel={t("pmode.batchStatus")}
               statusValue={phaseLabel}
               statusClassName={`readiness-${readiness.ready ? "batch-ready" : phase !== "idle" ? "running" : "programming-unavailable"}`}
-              abortLabel={batch?.stop_requested && batch.outcome == null ? "STOP REQUESTED" : "STOP QUEUING"}
+              abortLabel={batch?.stop_requested && batch.outcome == null ? t("programming.stopRequested") : t("programming.stopQueuing")}
               abortDisabled={!batch || batch.outcome != null || batch.stop_requested || stopping}
               onAbort={stopQueuing}
             />
@@ -1309,7 +1309,7 @@ export default function ManagedProgrammingWorkspace() {
                 <b>{readiness.label}</b><span>{readiness.reason}</span>
                 {!active && ppu && unavailableSiteIds.length > 0 && (
                   <button type="button" onClick={() => updateSiteSelection(siteIds.filter(id => capabilities.get(id)?.programmable))}>
-                    Deselect unavailable Sites
+                    {t("programming.deselectUnavailable")}
                   </button>
                 )}
               </div>
