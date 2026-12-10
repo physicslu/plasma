@@ -399,13 +399,10 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/ctd-local-scope" 1b14f356591dfd7b5bba32f82f7778977019745f
           trap 'git worktree remove --force "$RUNNER_TEMP/ctd-local-scope"' EXIT
           cd "$RUNNER_TEMP/ctd-local-scope"
-          # Rebind the existing disposable hosted environment to the detached
-          # checkout without resolving or changing the accepted dependencies.
-          python -m pip install --no-deps -e ./software/python
-          python -m pip check
-          python -c 'from pathlib import Path; import plasma_web.device_catalog as m; p=Path(m.__file__).resolve(); assert p.is_relative_to(Path.cwd().resolve()), p; print("CTD_REHEARSAL_IMPORT_ROOT_PASS", p)'
+          # Verify the original installed environment before changing the
+          # editable distribution RECORD (which binds its checkout path).
           python - <<'PY'
-          import importlib.util, json, subprocess, sys
+          import hashlib, importlib.metadata, importlib.util, json, subprocess, sys
           from pathlib import Path
 
           def load(name, path):
@@ -454,6 +451,49 @@ jobs:
           else:
               raise AssertionError("unmerged receipt must never authorize production reuse")
           head = "1b14f356591dfd7b5bba32f82f7778977019745f"
+          # Diagnostic-only rebind after verifying the original environment.
+          # The project source delta is exactly the reviewed evidence file.
+          # All other installed distributions must remain byte-identical.
+          delta = subprocess.check_output(
+              ["git", "diff", "--name-only", base, head], text=True).splitlines()
+          assert delta == ["data/device-catalog/research/NXP_S12XE_286_L1_ADMISSION_V1.md"], delta
+
+          def dependency_inventory():
+              rows = []
+              for dist in importlib.metadata.distributions():
+                  name = dist.metadata["Name"].lower()
+                  if name == "plasma-multichannel":
+                      continue
+                  record = dist.read_text("RECORD")
+                  assert record is not None, name
+                  rows.append((name, dist.version, hashlib.sha256(record.encode()).hexdigest()))
+              return sorted(rows)
+
+          before = dependency_inventory()
+          subprocess.run([sys.executable, "-m", "pip", "install", "--no-deps",
+                          "-e", "./software/python"], check=True)
+          subprocess.run([sys.executable, "-m", "pip", "check"], check=True)
+          # Fresh interpreter avoids any metadata cache and proves all
+          # non-project dependencies and the actual import root.
+          after_script = """
+          import hashlib, importlib.metadata, json
+          from pathlib import Path
+          import plasma_web.device_catalog as module
+          assert Path(module.__file__).resolve().is_relative_to(Path.cwd().resolve())
+          rows = []
+          for dist in importlib.metadata.distributions():
+              name = dist.metadata["Name"].lower()
+              if name != "plasma-multichannel":
+                  record = dist.read_text("RECORD")
+                  assert record is not None, name
+                  rows.append((name, dist.version, hashlib.sha256(record.encode()).hexdigest()))
+          print(json.dumps(sorted(rows)))
+          """
+          import textwrap
+          after = json.loads(subprocess.check_output(
+              [sys.executable, "-c", textwrap.dedent(after_script)], text=True))
+          assert after == [list(row) for row in before], "non-project dependency identity changed"
+          print("CTD_REHEARSAL_IMPORT_ROOT_AND_DEPENDENCIES_PASS", flush=True)
           proposed = planner.verified_research_plan(base, head)
           assert proposed["mode"] == "scoped", proposed
           assert proposed["affected"] == [["NXP", "S12XE"]], proposed
