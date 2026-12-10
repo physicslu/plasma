@@ -75,6 +75,15 @@ Path 2 and Path 3 may share the existing SWPC Runner/account where approved scop
 
 ## 4. Execution, evidence and failure
 
+For an authorized PPU Runtime deployment acceptance or benchmark, normal Path 2
+uses the existing Manager API route (`plasmactl ppu update`) through Bootstrap
+API and the Deployment Coordinator. Direct device-local CLI is reserved for
+explicitly scoped factory, maintenance, clean-install, recovery or Local CLI
+qualification. An API failure is recorded and diagnosed; it never triggers an
+automatic SSH or Local CLI installation. Local CLI success is not API
+deployment evidence. Same-version Update and elapsed-time claims follow the
+same route.
+
 Apply the [shared execution permission and evidence contract (SEPC-01)](plasma-development-common.md) to each SWPC Work Order. Use existing authorized writable evidence collection and the exact admitted argv/identity. A preferred evidence path denial may be resolved before mutation by an approved equivalent destination; this does not extend the fixed CLI route, owner bridge or sandbox. Report sanitized functional evidence and reconcile any uncertain transaction before further execution.
 
 Execute real SWPC acceptance **before Gate 2** if the task requires it. Record actual Runner/Run/Job, source SHA, commands, exit status, expected/observed result, hashes and relevant recovery. Use PASS/FAIL/NOT_RUN only for observed conditions. A GitHub-hosted mock is not SWPC/Z2/DUT evidence. Reuse valid existing results, fix only demonstrated gaps and rerun affected tests. An unavailable dispatcher, denied privilege or unsafe device state is an explicit blocker, never PASS. Never deploy or touch hardware beyond the Owner-approved Gate 1 scope.
