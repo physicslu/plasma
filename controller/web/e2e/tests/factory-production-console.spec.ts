@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { expect, test, type Page } from "@playwright/test";
 import { FIRMWARE, legacyRequests, mockFleet, mockManager, type RunScript } from "./managed-programming-helpers";
 import {
@@ -96,7 +97,7 @@ test("START snapshots Batch membership; running selection is locked and only who
   const job = programmingJob(page);
   await programmingJobOperation(job, "program").uncheck();
   await programmingJobOperation(job, "verify").uncheck();
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect.poll(() => counters.batches.length).toBe(1);
   expect(counters.batches[0].body.targets).toEqual([{ ppu_alias: ppuId, site_ids: [1, 2] }]);
@@ -142,7 +143,7 @@ test("Production Batch exposes planned IC quantity, 1 Hz activity, and Batch tim
   await expect(page.locator('[data-kpi="total-ic"] b')).toHaveText("20");
   await expect(page.locator('[data-kpi="batch-time"] b')).toHaveText("00:00:00");
   await expect(programmingJobAction(job, "start")).toBeEnabled();
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect.poll(() => counters.batches.length).toBe(1);
   expect(counters.batches[0].body.repeat).toBe(10);

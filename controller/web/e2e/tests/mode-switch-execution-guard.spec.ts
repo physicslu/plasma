@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { expect, test, type Page } from "@playwright/test";
 import { FIRMWARE, mockFleet, mockManager, type Counters, type RunScript } from "./managed-programming-helpers";
 import {
@@ -71,7 +72,7 @@ async function startProductionBatch(page: Page) {
     name: "app.bin", mimeType: "application/octet-stream", buffer: FIRMWARE,
   });
   await expect(programmingJobStatusValue(job)).toHaveText("MANAGER BATCH READY");
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
   await expectModeLocked(page, "工程模式");
   return job;
 }
@@ -85,7 +86,7 @@ async function startEngineeringBatch(page: Page) {
   const job = sharedProgrammingJob(page, "engineering");
   await programmingJobOperation(job, "program").uncheck();
   await programmingJobOperation(job, "verify").uncheck();
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
   return job;
 }
 

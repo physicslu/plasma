@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { FIRMWARE, legacyRequests, mockManager, type MockPpu } from "./managed-programming-helpers";
@@ -57,7 +58,7 @@ test("Engineering audit log reconstructs operator actions and filters without tr
 
   await programmingJobOperation(job, "verify").uncheck();
   await expect(log).toContainText("[USR] [OPS] ERASE → PROGRAM");
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect(log).toContainText("[RESULT] PASS", { timeout: 20_000 });
   expect(counters.batches).toHaveLength(1);

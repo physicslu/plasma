@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { legacyRequests, mockFleet, mockManager } from "./managed-programming-helpers";
@@ -60,7 +61,7 @@ test("Engineering Erase Batch targets exactly the selected Facility, PPU and Sit
   const job = programmingJob(page, "engineering");
   await programmingJobOperation(job, "program").uncheck();
   await programmingJobOperation(job, "verify").uncheck();
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect.poll(() => counters.batches.length).toBe(1);
   expect(counters.batches[0].body.targets).toEqual([{ ppu_alias: "mock-facility-02-ppu-03", site_ids: [6] }]);
@@ -80,7 +81,7 @@ test("the Programming Image is self-contained in every Manager Batch", async ({ 
   const imageA = Buffer.alloc(32 * 1024, 0x5a);
   const imageB = Buffer.alloc(32 * 1024, 0xa5);
   const runBatch = async (count: number) => {
-    await programmingJobAction(job, "start").click();
+    await confirmProgrammingStart(programmingJobAction(job, "start"));
     await expect.poll(() => counters.batches.length).toBe(count);
     await expect(log.locator("span").filter({ hasText: "[RESULT] PASS" })).toHaveCount(count, { timeout: 20_000 });
     await expect(programmingJobAction(job, "start")).toBeEnabled();

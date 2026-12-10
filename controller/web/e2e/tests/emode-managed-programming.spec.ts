@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -117,7 +118,7 @@ test("a stale busy Site after Batch PASS blocks the next Start without shrinking
   await job.getByLabel("Engineering Programming Image file").setInputFiles(firmwareFile);
   const start = job.getByRole("button", { name: /START PROGRAMMING/ });
   await expect(start).toBeEnabled();
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect.poll(() => counters.batches.length).toBe(1);
   // Model the old Fleet snapshot surviving the Manager's terminal Batch.
   ppu.busySites = [3];
@@ -133,7 +134,7 @@ test("a stale busy Site after Batch PASS blocks the next Start without shrinking
   // A later Fleet observation makes the complete selection ready again.
   ppu.busySites = [];
   await expect(start).toBeEnabled({ timeout: 15_000 });
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect.poll(() => counters.batches.length).toBe(2);
   for (const item of counters.batches) {
     expect(item.body.targets).toEqual([{ ppu_alias: "z2", site_ids: [2, 3] }]);
@@ -184,7 +185,7 @@ for (const combination of COMBINATIONS) {
       await job.getByLabel("Engineering Programming Image file").setInputFiles(firmwareFile);
     }
     await expect(start).toBeEnabled();
-    await start.dblclick();
+    await confirmProgrammingStart(start, true);
     await expect(jobLog(workspace)).toContainText("[RUN] PASS ·");
     // One plan, one run, one Job: the list is sent as chosen, never as flash_cycle.
     expect(counters.plans).toHaveLength(1);
@@ -236,7 +237,7 @@ test("an Operation no Programming Route declares is disabled, not a fake capabil
   const row = workspace.locator("tr", { has: page.getByLabel("Select SITE 2 for programming") });
   await expect(row.locator(".engineeringStage")).toHaveCount(2);
   await expect(row.locator('.engineeringStage[data-stage="erase"]')).toHaveCount(0);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(jobLog(workspace)).toContainText("[RUN] PASS ·");
   expect(counters.plans[0].body.operations).toEqual(["program", "verify"]);
 });
@@ -818,7 +819,7 @@ test("a lost Programming Start answer also holds READ on the same PPU; a Batch t
   const counters = await mockManager(page, { batchStatus: 504 });
   const { workspace, start } = await configure(page);
   const parts = holdParts(workspace);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(workspace.getByTestId("managed-start-unknown")).toContainText("The Batch request outcome is unknown");
   await expect(parts.hold).toContainText("the PROGRAMMING Start request on PPU z2");
   await expect(parts.read).toBeDisabled();
@@ -847,7 +848,7 @@ test("a Batch the Manager admitted whose answer was lost is reconciled to that B
   const counters = await mockManager(page, { batchLost: true, script: () => ({ runningPolls: 1 }) });
   const { workspace, start } = await configure(page);
   const parts = holdParts(workspace);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(parts.hold).toContainText("the PROGRAMMING Start request on PPU z2");
   await expect(parts.read).toBeDisabled();
   await parts.reconcile.click();
@@ -868,7 +869,7 @@ test("a Batch the Manager admitted whose answer was lost is reconciled to that B
 test("a Batch start ID the Manager does not issue is a refusal: no Batch request, no hold", async ({ page }) => {
   const counters = await mockManager(page, { issueStatus: 503 });
   const { workspace, start } = await configure(page);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(workspace.getByLabel("Engineering job log")).toContainText("The Manager did not issue a start ID");
   await expect(workspace.getByTestId("managed-start-hold")).toHaveCount(0);
   expect(counters.batches).toHaveLength(0);
@@ -905,7 +906,7 @@ test("READ and a Batch run lock each other out and READ keeps the E / P / V resu
   const { workspace, job, start } = await configure(page);
   const button = workspace.getByRole("button", { name: "Read SITE 2 Flash" });
   const result = workspace.locator('tr[data-site-selected="true"] .engineeringResult');
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(button).toBeDisabled(); // a programming run owns the Site
   await expect(jobLog(workspace)).toContainText("[RUN] PASS ·", { timeout: 20_000 });
   await expect(result).toHaveText("PASS");
@@ -927,7 +928,7 @@ test("READ and a Batch run lock each other out and READ keeps the E / P / V resu
 test("one Start plans and executes: Firmware Resource Reuse → one Job → PASS receipt", async ({ page }) => {
   const counters = await mockManager(page);
   const { workspace, start } = await configure(page);
-  await start.dblclick(); // a double click still submits exactly one plan and one run
+  await confirmProgrammingStart(start, true); // a double click still submits exactly one plan and one run
   await expect(jobLog(workspace)).toContainText("[RUN] PASS ·");
   expect(counters.plans).toHaveLength(1);
   expect(counters.starts).toHaveLength(1);
@@ -973,7 +974,7 @@ test("one Start plans and executes: Firmware Resource Reuse → one Job → PASS
 test("Firmware cache miss runs B1/B2/B3 through the Manager, then one Job", async ({ page }) => {
   const counters = await mockManager(page, { script: () => ({ activationRequired: true }) });
   const { workspace, start } = await configure(page);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(jobLog(workspace)).toContainText("[RUN] PASS ·");
   await expect(jobLog(workspace)).toContainText("B1 upload → B2 admit → B3 activate (no FPGA load)");
   for (const step of ["B1_UPLOAD: PASS", "B2_ADMIT: PASS", "B3_ACTIVATE: PASS", "PROGRAMMING_SUBMIT: ACCEPTED", "VERIFY_RECEIPT: PASS"]) {
@@ -989,7 +990,7 @@ test("Firmware cache miss runs B1/B2/B3 through the Manager, then one Job", asyn
 test("switching Firmware ↔ Bundle clears file, plan and run state and creates no Job", async ({ page }) => {
   const counters = await mockManager(page);
   const { workspace, job, start } = await configure(page);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(jobLog(workspace)).toContainText("[RUN] PASS ·");
   const before = writes(counters).length;
 
@@ -1015,7 +1016,7 @@ test("switching Firmware ↔ Bundle clears file, plan and run state and creates 
 test("Bundle Resource Reuse: the user's Bundle bytes go to the Manager unchanged → PASS", async ({ page }) => {
   const counters = await mockManager(page);
   const { workspace, start } = await configure(page, "bundle");
-  await start.dblclick();
+  await confirmProgrammingStart(start, true);
   await expect(jobLog(workspace)).toContainText("[RUN] PASS ·");
   expect(counters.plans).toHaveLength(1);
   expect(counters.starts).toHaveLength(1);
@@ -1032,7 +1033,7 @@ test("Bundle Resource Reuse: the user's Bundle bytes go to the Manager unchanged
 test("Bundle cache miss is admitted and activated by the Manager (B1/B2/B3) → PASS", async ({ page }) => {
   const counters = await mockManager(page, { script: () => ({ activationRequired: true }) });
   const { workspace, start } = await configure(page, "bundle");
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(jobLog(workspace)).toContainText("[RUN] PASS ·");
   await expect(jobLog(workspace)).toContainText("B3_ACTIVATE: PASS");
   await expect(jobLog(workspace)).toContainText("Resources Activated");
@@ -1043,7 +1044,7 @@ test("incompatible Bundle fails closed: no run, no Job, exact reason", async ({ 
   const counters = await mockManager(page, { script: () => ({
     planError: { code: "bundle_resource_not_qualified", message: "BUNDLE_RESOURCE_NOT_ROUTE" } }) });
   const { workspace, start } = await configure(page, "bundle");
-  await start.click();
+  await confirmProgrammingStart(start);
   const blocked = workspace.getByTestId("managed-blocked");
   await expect(blocked).toContainText("no Job was submitted");
   await expect(blocked).toContainText("bundle_resource_not_qualified");
@@ -1058,7 +1059,7 @@ test("Manager OUTCOME_UNKNOWN is never resubmitted and latches Start until ackno
   const counters = await mockManager(page, { script: () => ({
     outcome: "OUTCOME_UNKNOWN", reason: "JOB_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT" }) });
   const { workspace, start } = await configure(page);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(jobLog(workspace)).toContainText("[RUN] OUTCOME UNKNOWN ·");
   await expect(jobLog(workspace)).toContainText("DO_NOT_RESUBMIT");
   await expect(workspace.getByTestId("managed-unresolved")).toContainText("Nothing was resubmitted");
@@ -1077,7 +1078,7 @@ test("a lost start response (Manager timeout) is OUTCOME UNKNOWN and is not retr
   const counters = await mockManager(page, { script: () => ({
     startStatus: 504, startError: { code: "manager_unavailable", message: "Manager Bootstrap path is unavailable" } }) });
   const { workspace, start } = await configure(page);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(workspace.getByTestId("managed-start-unknown")).toContainText("OUTCOME UNKNOWN");
   await expect(workspace.getByTestId("managed-start-unknown")).toContainText("Nothing was resubmitted");
   await page.waitForTimeout(2500);
@@ -1089,7 +1090,7 @@ test("a lost start response (Manager timeout) is OUTCOME UNKNOWN and is not retr
 test("SAFE_OFF not verified is never PASS, even if a run record claims PASS", async ({ page }) => {
   await mockManager(page, { script: () => ({ outcome: "FAIL", reason: "SAFE_OFF_NOT_VERIFIED", safeOff: false }) });
   const first = await configure(page);
-  await first.start.click();
+  await confirmProgrammingStart(first.start);
   await expect(jobLog(first.workspace)).toContainText("[RUN] FAIL ·");
   await expect(jobLog(first.workspace)).toContainText("[RUN] FAIL · SAFE_OFF_NOT_VERIFIED ·");
   await expect(jobLog(first.workspace)).toContainText("SAFE_OFF NOT VERIFIED");
@@ -1124,7 +1125,7 @@ test("Manager-side refusals at plan time submit no Job (Recovery / SEALED / busy
   const counters = await mockManager(page, { script: () => ({ planStatus: 409,
     planError: { code: "ppu_recovery_required", message: "PPU Active Asset Set requires explicit recovery" } }) });
   const { workspace, start } = await configure(page);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(workspace.getByTestId("managed-blocked")).toContainText("ppu_recovery_required");
   await expect(workspace.getByTestId("managed-blocked")).toContainText("no Job was submitted");
   expect(counters.starts).toHaveLength(0);
@@ -1134,7 +1135,7 @@ test("a start refused by the Manager (unresolved OUTCOME_UNKNOWN latch) is a def
   const counters = await mockManager(page, { script: () => ({ startStatus: 409,
     startError: { code: "programming_outcome_unknown_unresolved", message: "run 00 ended OUTCOME_UNKNOWN; reconcile and acknowledge first" } }) });
   const { workspace, start } = await configure(page);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(workspace.getByTestId("managed-blocked")).toContainText("programming_outcome_unknown_unresolved");
   expect(counters.starts).toHaveLength(1);
   expect(counters.polls).toBe(0);
@@ -1177,7 +1178,7 @@ test("Manager Registry unreachable shows the backend offline instead of an empty
 test("Readback mismatch is FAIL, whether the Manager reports it or a PASS record carries a wrong readback", async ({ page }) => {
   await mockManager(page, { script: () => ({ outcome: "FAIL", reason: "READBACK_SHA256_MISMATCH", readbackOk: false }) });
   const { workspace, start } = await configure(page);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(jobLog(workspace)).toContainText("[RUN] FAIL ·");
   await expect(jobLog(workspace)).toContainText("[RUN] FAIL · READBACK_SHA256_MISMATCH ·");
   await expect(jobLog(workspace)).toContainText(`Readback SHA256 ${"0".repeat(64)}`);
@@ -1187,7 +1188,7 @@ test("Readback mismatch is FAIL, whether the Manager reports it or a PASS record
 test("switching the Programming Source cannot bypass an unresolved OUTCOME_UNKNOWN lock", async ({ page }) => {
   const counters = await mockManager(page, { script: () => ({ outcome: "OUTCOME_UNKNOWN", reason: "JOB_RESULT_UNKNOWN_DO_NOT_RESUBMIT" }) });
   const { workspace, job, start } = await configure(page);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(workspace.getByTestId("managed-unresolved")).toBeVisible();
   await job.getByRole("radio", { name: "Bundle", exact: true }).click();
   await job.getByLabel("Engineering Programming Bundle file").setInputFiles(bundleFile);
@@ -1211,7 +1212,7 @@ test("the Mock-only Engineering provider answering 503 (real PPU Runtime) no lon
   const { workspace, start } = await configure(page);
   await expect(workspace.locator("tbody tr")).toHaveCount(8);
   await expect(workspace.getByLabel("Selected Engineering PPU")).toContainText("PPU ID: z2-hil");
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(jobLog(workspace)).toContainText("[RUN] PASS ·");
   expect(providerCalls).toBe(0);
   expect(legacyRequests(counters)).toEqual([]);
@@ -1223,7 +1224,7 @@ test("a run on a Mock Site is labelled a Mock result; a hardware-path Site is no
   await mockManager(page, { ppus: [{ ...Z2, siteInterface: "mock" }],
     routes: [{ ...operationsRoute(), site_interface: "mock" }] });
   const mock = await configure(page);
-  await mock.start.click();
+  await confirmProgrammingStart(mock.start);
   await expect(jobLog(mock.workspace)).toContainText("[RUN] PASS ·");
   await expect(jobLog(mock.workspace)).toContainText("[EVIDENCE] MOCK RESULT · Site interface mock");
   await expect(jobLog(mock.workspace)).toContainText("never a hardware qualification");
@@ -1232,7 +1233,7 @@ test("a run on a Mock Site is labelled a Mock result; a hardware-path Site is no
 test("a run on an openocd Site reports its interface and carries no Mock label", async ({ page }) => {
   await mockManager(page);
   const { workspace, start } = await configure(page);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(jobLog(workspace)).toContainText("[RUN] PASS ·");
   await expect(jobLog(workspace)).toContainText("[EVIDENCE] Site interface: openocd");
   await expect(jobLog(workspace)).not.toContainText("MOCK RESULT");
@@ -1266,7 +1267,7 @@ test("Batch Policy: Repeat defaults to 1; Retry and Stop Policy are real, bounde
   await expect(job.getByRole("button", { name: /ABORT/ })).toHaveCount(0);
   await expect(job.getByRole("button", { name: /STOP QUEUING/ })).toBeDisabled();
   await expect(job.locator('[data-programming-job-policy="note"]')).toContainText(/OUTCOME UNKNOWN (永不重送|is never resubmitted)/);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(jobLog(workspace)).toContainText("[RUN] PASS ·");
   expect(counters.batches).toHaveLength(1);
   expect(counters.batches[0].body).toMatchObject({
@@ -1285,7 +1286,7 @@ test("a definite FAIL is retried by the Manager with a new plan, run and Job; th
   });
   const { workspace, job, start } = await configure(page);
   await setPolicy(job, "2");
-  await start.dblclick();
+  await confirmProgrammingStart(start, true);
   await expect(jobLog(workspace)).toContainText(
     /\[RESULT\] PASS · Batch \S+ · 1 Site\(s\) · Site final PASS 1 · FAIL 0 · PARTIAL 0 · BLOCKED 0 · UNKNOWN 0 · Job Attempts 2 · Retry 1/,
     { timeout: 20_000 });
@@ -1311,7 +1312,7 @@ test("the Retry limit bounds the attempts; an exhausted Batch is one FAIL", asyn
   const counters = await mockManager(page, { script: () => ({ outcome: "FAIL", reason: "PROGRAMMING_NOT_PASS" }) });
   const { workspace, job, start } = await configure(page);
   await setPolicy(job, "1");
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(jobLog(workspace)).toContainText(/\[RESULT\] FAIL · RETRY_LIMIT_EXHAUSTED · Batch \S+ · 1 Site\(s\).*2 attempt\(s\)/, { timeout: 20_000 });
   expect(counters.jobs).toHaveLength(2);
   const summary = page.getByRole("region", { name: "Engineering Batch Summary" });
@@ -1323,7 +1324,7 @@ test("OUTCOME UNKNOWN is never retried, whatever the Retry limit, and stays latc
   const counters = await mockManager(page, { script: () => ({ outcome: "OUTCOME_UNKNOWN", reason: "JOB_STATUS_UNKNOWN_DO_NOT_RESUBMIT" }) });
   const { workspace, job, start } = await configure(page);
   await setPolicy(job, "5");
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(jobLog(workspace)).toContainText(/\[RESULT\] OUTCOME UNKNOWN · JOB_STATUS_UNKNOWN_DO_NOT_RESUBMIT · Batch \S+ · 1 Site\(s\).*1 attempt\(s\)/);
   expect(counters.jobs).toHaveLength(1);
   await expect(jobLog(workspace)).not.toContainText("RETRY ("); // no retry decision
@@ -1336,7 +1337,7 @@ test("a FAIL without verified SAFE_OFF is not retried", async ({ page }) => {
   const counters = await mockManager(page, { script: () => ({ outcome: "FAIL", reason: "SAFE_OFF_NOT_VERIFIED", safeOff: false }) });
   const { workspace, job, start } = await configure(page);
   await setPolicy(job, "3");
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(jobLog(workspace)).toContainText(/RETRY_NOT_ELIGIBLE_SAFE_OFF_NOT_VERIFIED · Batch \S+ · 1 Site\(s\).*1 attempt\(s\)/);
   await expect(jobLog(workspace)).toContainText("SAFE_OFF NOT VERIFIED · NO RETRY (SAFE_OFF_NOT_VERIFIED)");
   expect(counters.jobs).toHaveLength(1);
@@ -1346,7 +1347,7 @@ test("Stop Policy '1 failed Site' stops queuing after the first FAIL even with r
   const counters = await mockManager(page, { script: () => ({ outcome: "FAIL", reason: "PROGRAMMING_NOT_PASS" }) });
   const { workspace, job, start } = await configure(page);
   await setPolicy(job, "3", "1");
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(jobLog(workspace)).toContainText(/STOP_POLICY_FAILED_SITES_THRESHOLD_REACHED · Batch \S+ · 1 Site\(s\).*1 attempt\(s\)/);
   expect(counters.jobs).toHaveLength(1);
 });
@@ -1355,7 +1356,7 @@ test("STOP QUEUING only stops unsubmitted attempts: the running Job is observed 
   const counters = await mockManager(page, { script: () => ({ outcome: "FAIL", reason: "PROGRAMMING_NOT_PASS", runningPolls: 4 }) });
   const { workspace, job, start } = await configure(page);
   await setPolicy(job, "3");
-  await start.click();
+  await confirmProgrammingStart(start);
   const stop = job.getByRole("button", { name: /STOP QUEUING/ });
   await expect(stop).toBeEnabled();
   await stop.click();
@@ -1375,7 +1376,7 @@ test("a lost Batch response is OUTCOME UNKNOWN: the Browser never resends it", a
   const counters = await mockManager(page, { batchStatus: 504 });
   const { workspace, job, start } = await configure(page);
   await setPolicy(job, "3");
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(workspace.getByTestId("managed-start-unknown")).toContainText("The Batch request outcome is unknown");
   await expect(workspace.getByTestId("managed-start-unknown")).toContainText("Nothing was resubmitted");
   expect(counters.batches).toHaveLength(1);
@@ -1414,7 +1415,7 @@ test("EMode programs many Sites of one PPU as ONE Batch, and each Site is judged
   await workspace.getByLabel("Select SITE 3 for programming").check();
   await job.getByLabel("Engineering Programming Image file").setInputFiles(firmwareFile);
   await expect(workspace.locator('tr[data-site-selected="true"]')).toHaveCount(2);
-  await job.getByRole("button", { name: /START PROGRAMMING/ }).click();
+  await confirmProgrammingStart(job.getByRole("button", { name: /START PROGRAMMING/ }));
 
   await expect(jobLog(workspace)).toContainText(
     /\[RESULT\] FAIL · \S+ · Batch \S+ · 2 Site\(s\) · Site final PASS 1 · FAIL 1 · PARTIAL 0 · BLOCKED 0 · UNKNOWN 0 · Job Attempts 2 · Retry 0/,
@@ -1455,7 +1456,7 @@ test("concurrent Site lanes: every Site's attempt and Manager run receipt is log
   await workspace.getByLabel("Select SITE 2 for programming").check();
   await workspace.getByLabel("Select SITE 3 for programming").check();
   await job.getByLabel("Engineering Programming Image file").setInputFiles(firmwareFile);
-  await job.getByRole("button", { name: /START PROGRAMMING/ }).click();
+  await confirmProgrammingStart(job.getByRole("button", { name: /START PROGRAMMING/ }));
 
   const log = jobLog(workspace);
   await expect(log).toContainText(
@@ -1498,7 +1499,7 @@ for (const unitProgress of [true, false]) {
     await workspace.getByLabel("Select SITE 2 for programming").check();
     await workspace.getByLabel("Select SITE 3 for programming").check();
     await job.getByLabel("Engineering Programming Image file").setInputFiles(firmwareFile);
-    await job.getByRole("button", { name: /START PROGRAMMING/ }).click();
+    await confirmProgrammingStart(job.getByRole("button", { name: /START PROGRAMMING/ }));
 
     const row = (siteId: number) => workspace.locator("tr", { has: page.getByLabel(`Select SITE ${siteId} for programming`) });
     const stages = (siteId: number) => row(siteId).locator(".engineeringStage");
@@ -1525,7 +1526,7 @@ test("E Mode retains short stage transitions without claiming PASS before the Re
   const job = await selectIc(page);
   await workspace.getByLabel("Select SITE 2 for programming").check();
   await job.getByLabel("Engineering Programming Image file").setInputFiles(firmwareFile);
-  await job.getByRole("button", { name: /START PROGRAMMING/ }).click();
+  await confirmProgrammingStart(job.getByRole("button", { name: /START PROGRAMMING/ }));
   const row = workspace.locator("tr", { has: page.getByLabel("Select SITE 2 for programming") });
   await expect(row.locator('.engineeringStage[data-state="completed"]')).toHaveCount(3, { timeout: 10_000 });
   await expect(row.locator(".engineeringResult")).toHaveText("—");
@@ -1539,7 +1540,7 @@ test("E Mode running LED breathes every second and respects reduced motion", asy
   const job = await selectIc(page);
   await workspace.getByLabel("Select SITE 2 for programming").check();
   await job.getByLabel("Engineering Programming Image file").setInputFiles(firmwareFile);
-  await job.getByRole("button", { name: /START PROGRAMMING/ }).click();
+  await confirmProgrammingStart(job.getByRole("button", { name: /START PROGRAMMING/ }));
   const led = workspace.locator('.engineeringStage[data-stage="verify"][data-state="running"] i');
   await expect(led).toBeVisible({ timeout: 10_000 });
   await expect(led).toHaveCSS("animation-name", "engineeringStagePulse");
@@ -1619,7 +1620,7 @@ test("Manual Repeat: a paused Site is continued by the same START, once, with it
     await route.fulfill({ json: { ok: true, batch_id: batchId, total: all.length, offset,
       next_offset: offset + records.length, records } });
   });
-  await start.click();
+  await confirmProgrammingStart(start);
   const resume = job.getByRole("button", { name: /CONTINUE SITE-02/ });
   await expect(resume).toBeEnabled();
   expect(started).toMatchObject({ repeat: 2, replace_ic_before_next_cycle: true });
@@ -1689,7 +1690,7 @@ test("Manual Repeat: with two Sites waiting, START continues only the Site marke
     waitingSites.delete(Number(body.site_id));
     await route.fulfill({ json: { ok: true, duplicate: false, batch: view() } });
   });
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(job.getByRole("status", { name: "BATCH STATUS" })).toContainText("WAITING · REPLACE IC");
   // Two Sites wait: nothing is continued until the operator names a replaced Site.
   const blocked = job.getByRole("button", { name: /MARK THE REPLACED SITE/ });

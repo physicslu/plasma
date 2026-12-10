@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { expect, test, type Page } from "@playwright/test";
 import {
   BUNDLE, FIRMWARE, RESOURCE_SHA, Z2, legacyRequests, mockManager, sha,
@@ -70,7 +71,7 @@ test("one Manager Start and ONE canonical Batch serves two PPUs with separate Jo
   await expect(job.getByLabel("Repeat Count")).toHaveValue("1");
   await expect(job.getByLabel("Replace IC before next Cycle")).toBeChecked();
   await expect(start).toBeEnabled();
-  await start.dblclick();
+  await confirmProgrammingStart(start, true);
   await finished(page);
   expect(counters.issued).toHaveLength(1);
   expect(counters.batches).toHaveLength(1);
@@ -96,7 +97,7 @@ test("Site PASS/FAIL is per-Unit, not inferred from Batch HTTP 200; yield counts
   const counters = await mockManager(page, { ppus: [{ ...Z2, enabledSites: [1, 2] }], script });
   const { job, start } = await prepare(page, [["z2", [1, 2]]]);
   await job.getByLabel("Site Retry Limit").fill("0");
-  await start.click();
+  await confirmProgrammingStart(start);
   await finished(page);
   await expect(site(page, "z2", 1)).toHaveAttribute("data-site-state", "success");
   await expect(site(page, "z2", 2)).toHaveAttribute("data-site-state", "faulted");
@@ -114,7 +115,7 @@ test("UNKNOWN latches its PPU but another PPU can complete; no blind repeat", as
   });
   const { job, start } = await prepare(page, [["z2", [1, 2]], ["line2", [2]]]);
   await job.getByLabel("Site Retry Limit").fill("0");
-  await start.click();
+  await confirmProgrammingStart(start);
   await finished(page);
   await expect(site(page, "z2", 1)).toHaveAttribute("data-site-state", "error");
   await expect(site(page, "z2", 2)).toHaveAttribute("data-site-state", "stopped");
@@ -151,7 +152,7 @@ test("native Manager Retry is bounded 0..5 and only a definite FAIL can retry", 
   await expect(start).toBeDisabled();
   await retry.fill("1");
   await expect(start).toBeEnabled();
-  await start.click();
+  await confirmProgrammingStart(start);
   await finished(page);
   expect(counters.batches).toHaveLength(1);
   expect(counters.batches[0].body.retry_limit).toBe(1);
@@ -166,7 +167,7 @@ test("Stop Policy is enforced by Manager, and does not resubmit later Sites", as
   const { job, start } = await prepare(page, [["z2", [1, 2]], ["line2", [2]]]);
   await job.getByLabel("Site Retry Limit").fill("0");
   await job.getByLabel("Stop Policy").selectOption("1");
-  await start.click();
+  await confirmProgrammingStart(start);
   await finished(page);
   expect(counters.batches[0].body.stop_policy).toEqual({ kind: "failed_sites", threshold: 1 });
   expect(counters.starts).toHaveLength(1);
@@ -178,7 +179,7 @@ test("ABORT uses canonical Manager Stop API; in-flight Job completes without res
     ppus: [Z2, LINE2], script: () => ({ runningPolls: 6 }),
   });
   const { job, start } = await prepare(page, [["z2", [2]], ["line2", [2]]]);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(site(page, "z2", 2)).toHaveAttribute("data-site-state", "running");
   await job.getByRole("button", { name: "ABORT" }).click();
   await finished(page);
@@ -200,7 +201,7 @@ test("switching Image to Bundle clears source and never submits by itself", asyn
 test("Bundle goes unchanged in one canonical multi-PPU request", async ({ page }) => {
   const counters = await mockManager(page, { ppus: [Z2, LINE2] });
   const { start } = await prepare(page, [["z2", [2]], ["line2", [2]]], "bundle");
-  await start.click();
+  await confirmProgrammingStart(start);
   await finished(page);
   expect(counters.batches).toHaveLength(1);
   expect(Buffer.from(String(counters.batches[0].body.bundle_base64), "base64").equals(BUNDLE)).toBe(true);
@@ -212,7 +213,7 @@ test("definite 4xx refusal does not start a Site and does not pretend success", 
     batchStatus: 422, batchError: { code: "bundle_resource_not_qualified", message: "Resource Set mismatch" },
   });
   const { start } = await prepare(page, [["z2", [2]]]);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(factoryLog(page)).toContainText("Resource Set mismatch");
   expect(counters.batches).toHaveLength(1);
   expect(counters.jobs).toHaveLength(0);
@@ -223,7 +224,7 @@ test("browser reload observes the SAME durable Manager Batch, never queues new J
     ppus: [Z2, LINE2], script: () => ({ runningPolls: 8 }),
   });
   const { start } = await prepare(page, [["z2", [2]], ["line2", [2]]]);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(site(page, "z2", 2)).toHaveAttribute("data-site-state", "running");
   await page.reload();
   await expect(page.getByRole("status", { name: "BATCH STATUS" })).toHaveText(/RUNNING|SUCCESS/, { timeout: 20_000 });
@@ -243,7 +244,7 @@ test("UNKNOWN appearing after reload retains a Start hold after terminal Batch c
       : { runningPolls: 4 },
   });
   const { start } = await prepare(page, [["z2", [2]], ["line2", [2]]]);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(site(page, "z2", 2)).toHaveAttribute("data-site-state", "running");
   await page.reload();
   await expect(page.getByTestId("managed-readiness"))
@@ -258,7 +259,7 @@ test("UNKNOWN appearing after reload retains a Start hold after terminal Batch c
 test("lost Batch POST response is held by Start ID and read-only reconciled, never resent", async ({ page }) => {
   const counters = await mockManager(page, { batchLost: true });
   const { start } = await prepare(page, [["z2", [2]]]);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(page.getByTestId("managed-readiness")).toContainText("START RECONCILIATION REQUIRED");
   expect(counters.batches).toHaveLength(1);
   await page.reload();
@@ -274,7 +275,7 @@ test("Erase-only is one Manager programming Job with an explicit Route flash ran
   await job.locator('[data-programming-job-operation="verify"]').uncheck();
   const start = job.getByRole("button", { name: /START PROGRAMMING/ });
   await expect(start).toBeEnabled();
-  await start.click();
+  await confirmProgrammingStart(start);
   await finished(page);
   expect(counters.batches[0].body.operations).toEqual(["erase"]);
   expect(counters.batches[0].body).not.toHaveProperty("image_base64");
@@ -288,7 +289,7 @@ for (const retainStart of [true, false]) {
  test(`unreadable persisted Batch with ${retainStart ? "immutable Start" : "only the older Batch ID"} stays held before IC selection and submits nothing`, async ({ page }) => {
   const counters = await mockManager(page, { script: () => ({ runningPolls: 6 }) });
   const { start } = await prepare(page, [["z2", [2]]]);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(site(page, "z2", 2)).toHaveAttribute("data-site-state", "running");
   const held = await page.evaluate(() => sessionStorage.getItem("plasma-managed-production-start-v1"));
   expect(held).toMatch(/^[0-9a-f]{32}$/);
@@ -319,7 +320,7 @@ test("a journal response for a different Start cannot replace the immutable relo
   const { start } = await prepare(page, [["z2", [2]]]);
   const accepted = page.waitForResponse(response => response.request().method() === "POST"
     && response.url().endsWith("/api/manager/programming/batches"));
-  await start.click();
+  await confirmProgrammingStart(start);
   const { batch } = await (await accepted).json();
   await expect(site(page, "z2", 2)).toHaveAttribute("data-site-state", "running");
   await page.route("**/api/manager/programming/batches/*", route => route.fulfill({
@@ -343,7 +344,7 @@ test("concurrent Site lanes: every Site gets its own Manager run receipt and one
   const counters = await mockManager(page, { ppus: [{ ...Z2, enabledSites: [1, 2] }], concurrentLanes: true });
   const { job, start } = await prepare(page, [["z2", [1, 2]]]);
   await job.getByLabel("Site Retry Limit").fill("0");
-  await start.click();
+  await confirmProgrammingStart(start);
   await finished(page);
   await expect(site(page, "z2", 1)).toHaveAttribute("data-site-state", "success");
   await expect(site(page, "z2", 2)).toHaveAttribute("data-site-state", "success");
@@ -380,7 +381,7 @@ for (const count of [1, 2, 8]) {
       batchTiming: { startedAt: "2026-11-16T12:00:00+00:00", finishedAt: "2026-11-16T12:00:16+00:00" },
     });
     const { start } = await prepare(page, [["z2", sites]]);
-    await start.click();
+    await confirmProgrammingStart(start);
     await finished(page);
     const time = page.locator('[data-kpi="batch-time"]');
     await expect(time).toContainText("00:00:16");
@@ -398,7 +399,7 @@ test("running Manager Batch Time ticks without another submission and refresh re
     batchTiming: { startedAt, finishedAt: new Date().toISOString() },
   });
   const { start } = await prepare(page, [["z2", [2]]]);
-  await start.click();
+  await confirmProgrammingStart(start);
   const time = page.locator('[data-kpi="batch-time"]');
   await expect(time).not.toContainText("UNKNOWN");
   await expect(page.getByRole("status", { name: "BATCH STATUS" })).toHaveText(/RUNNING/);
@@ -415,7 +416,7 @@ test("running Manager Batch Time ticks without another submission and refresh re
 test("a lost Start reconciled after completion retains terminal Batch Time on reload", async ({ page }) => {
   const counters = await mockManager(page, { batchLost: true });
   const { start } = await prepare(page, [["z2", [2]]]);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(page.getByTestId("managed-readiness")).toContainText("START RECONCILIATION REQUIRED");
   await page.getByRole("button", { name: "RECONCILE MANAGER START" }).click();
   await finished(page);
@@ -473,7 +474,7 @@ test("Manual Repeat: with two Sites waiting, START continues only the tile marke
     waitingSites.delete(Number(body.site_id));
     await route.fulfill({ json: { ok: true, duplicate: false, batch: view() } });
   });
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(job.getByRole("button", { name: /MARK THE REPLACED SITE/ })).toBeDisabled();
   // Rounds are settled Cycles (FAIL included); PASS and FAIL stay separate.
   await expect(summary(page)).toContainText(/PROCESSED IC\s*2/);
@@ -667,7 +668,7 @@ async function startRepeat(page: Page, repeat = "10", replaceIc = true) {
   await job.getByLabel("Repeat Count").fill(repeat);
   await job.getByLabel("Site Retry Limit").fill("3");
   if (!replaceIc) await job.getByLabel("Replace IC before next Cycle").uncheck();
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect(page.getByRole("status", { name: "BATCH STATUS" })).toHaveText(/RUNNING|WAITING/);
   return job;
 }
