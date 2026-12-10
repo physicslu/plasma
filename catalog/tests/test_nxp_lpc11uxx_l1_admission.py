@@ -81,7 +81,7 @@ class TestNxpLpc11uxxL1Admission(unittest.TestCase):
         self.assertEqual(set(u35["part_ids"]), {"0x0001BC40", "0x0000BC40"})
         self.assertFalse(packet["execution_authorized"] or packet["hardware_programming_qualified"])
         reg = get_default_programming_qualification_registry()
-        self.assertIsNone(mod._NxpLpc11uxSourceOnlyProvider(get_default_device_catalog(), ROOT).describe("NXP", "LPC11U24FHI33/301Y"))
+        self.assertIsNone(mod._NxpLpc11uxSourceOnlyProvider(get_default_device_catalog(), ROOT).lookup("NXP", "LPC11U24FHI33/301Y"))
         self.assertEqual(reg.describe("NXP", "LPC11U24FHI33/301Y")["registry_id"], "plasma-openocd-nxp-lpc11u24-legacy-5088-v1")
         with patch.object(mod, "_LPC_U_PACKET_BLOB", "0" * 40):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "LPC11Ux source lock drift"):

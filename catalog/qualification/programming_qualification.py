@@ -486,7 +486,7 @@ class _NxpLpc111xQualificationProvider:
         sectors = [{"address": f"0x{i * 4096:08X}", "size_bytes": 4096,
                     "bank": 1, "logical_index": i} for i in range(size // 4096)]
         constraints = list(data["constraints"])
-        if exact_icpn in self._supplement_keys:
+        if exact_icpn in getattr(self, "_supplement_keys", ()):
             constraints[0] = "Official exact IAP CMD54 Part ID and auto-probed geometry agree; a direct DEVICE_ID read is not used."
             constraints[2] = ("Start with the 1 KiB work area unused: probe uses 260 B; program allocates 180+512 B "
                               "from SRAM base. Preserve top 32 B. No other working-area allocations or active app.")

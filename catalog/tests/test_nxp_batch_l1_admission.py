@@ -55,5 +55,64 @@ class NxpBatchL1AdmissionTests(unittest.TestCase):
             self.assertIs(q["job_selectable"], promoted, row.identifier)
             self.assertFalse(q["execution_authorized"], row.identifier)
 
+    def test_integrated_nxp_exact_level_reconciliation(self):
+        import csv
+        import json
+        from collections import Counter
+        from pathlib import Path
+        from catalog_admission_expectations import nxp_lpc111x_initial_l2_keys
+        from catalog.qualification.catalog_promotion_framework import CatalogPromotionFramework
+
+        research = Path(__file__).resolve().parents[2] / "data/device-catalog/research"
+        packets = (
+            ("nxp-kl25-12-l2-source-only-v1.json", 12),
+            ("nxp-lpc111x-remaining-l2-source-only-v1.json", 3),
+            ("nxp-lpc11ux-22-l2-source-only-v1.json", 22),
+            ("nxp-s32k144-26-l2-source-only-v1.json", 26),
+            ("nxp-s32k146-22-l2-source-only-v1.json", 22),
+            ("nxp-lpc81x-7-l2-source-only-v1.json", 7),
+            ("nxp-lpc11u24-1-l2-source-only-v1.json", 1),
+            ("nxp-k10-m50-dx-15-l2-source-only-v1.json", 15),
+            ("nxp-k10-m100-144pin-6-l2-source-only-v1.json", 6),
+        )
+        promoted = set()
+        for filename, count in packets:
+            packet = json.loads((research / filename).read_text())
+            rows = packet.get("rows", [packet])
+            if count == 7:
+                rows = [row for row in rows if row["disposition"] == "SUPPORTED_SOURCE_ONLY"]
+            keys = {row.get("exact_icpn", row.get("icpn")) for row in rows}
+            self.assertNotIn(None, keys, filename)
+            self.assertEqual(len(keys), count, filename)
+            self.assertFalse(promoted & keys, filename)
+            promoted.update(keys)
+        self.assertEqual(len(promoted), 114)
+        initial = nxp_lpc111x_initial_l2_keys()
+        self.assertEqual(len(initial), 44)
+        self.assertFalse(initial & promoted)
+        with (research / "nxp-mpc5747c-15-commercial-l1-v1.csv").open(newline="") as source:
+            new_l1 = {row["icpn"] for row in csv.DictReader(source)}
+        self.assertEqual(len(new_l1), 15)
+        self.assertFalse(new_l1 & (initial | promoted))
+        catalog = get_default_device_catalog()
+        registry = get_default_programming_qualification_registry()
+        actual = set()
+        counts = Counter()
+        for row in catalog.records:
+            if row.vendor != "NXP":
+                continue
+            q = registry.describe("NXP", row.identifier)
+            counts[q["catalog_level"]] += 1
+            if q["catalog_level"] == 2:
+                actual.add(row.identifier)
+            if row.identifier in promoted | new_l1:
+                self.assertFalse(q["execution_authorized"], row.identifier)
+                self.assertFalse(q["physical_programming_qualified"], row.identifier)
+                self.assertEqual(q["catalog_level"], 1 if row.identifier in new_l1 else 2)
+        self.assertEqual(actual, initial | promoted)
+        self.assertEqual(counts, {0: 101, 1: 1069, 2: 158})
+        report = CatalogPromotionFramework(catalog, registry).report
+        self.assertEqual(report["catalog_level_counts"]["3"], 77)
+
 if __name__ == "__main__":
     unittest.main()
