@@ -92,14 +92,23 @@ def runner_identity(path, *, component_only=False):
 
 
 def receipt_runner_identity(path):
+    # Catalog family reuse relies on reviewed source/test dependencies and
+    # current shared regression, not an identical hosted environment.
+    # Retain full environment metadata when available for exact promotion.
+    if path == CATALOG_WORKFLOW:
+        try:
+            return runner_identity(path)
+        except ValueError:
+            return {key: os.environ.get(key, "") for key in
+                    ("ImageOS", "ImageVersion", "RUNNER_OS", "RUNNER_ARCH")}
     try:
         return runner_identity(path)
     except IncompleteDistributionEvidence as exc:
         # Controller/PPU candidate promotion verifies the canonical component
         # input key separately. Keep its job provenance even if full test
         # environment identity is unavailable. Never authorize test skipping
-        # from this restricted receipt. Catalog skips pytest on promotion,
-        # so its receipt must still prove the complete environment.
+        # from this restricted receipt. Exact promotion still uses the
+        # existing environment verification, including for Catalog.
         require(path in COMPONENT_ONLY_WORKFLOWS, str(exc))
         print(f"Validation evidence restricted to component promotion: {exc}")
         return {**runner_identity(path, component_only=True), "scope": "component-only"}
@@ -237,7 +246,14 @@ def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run,
                             for step in ("Run ICPN SQLite pytest suite",
                                          "Run Research and Qualification tests")),
                     "baseline full Catalog tests not accepted")
-        verify_runner_identity(path, receipt["runner"], component_only=component_only)
+        if require_catalog_full:
+            # Owner-approved CTD-01 scope: exact merged full acceptance plus
+            # reviewed dependency/affected-projection checks in the planner.
+            # Runner metadata is provenance, not a family-reuse prerequisite.
+            # Current transaction/publication and shared Product tests remain.
+            require(isinstance(receipt["runner"], dict), "invalid runner provenance")
+        else:
+            verify_runner_identity(path, receipt["runner"], component_only=component_only)
         checkout = receipt["checkout"]
         require(isinstance(checkout, str) and SHA.fullmatch(checkout), "invalid checkout identity")
         c = api(f"repos/{repo}/git/commits/{checkout}")
@@ -321,8 +337,9 @@ def self_test():
                     verify_runner_identity(path, receipt, component_only=True)
                     with self.assertRaises(IncompleteDistributionEvidence):
                         verify_runner_identity(path, receipt)
-                with self.assertRaises(ValueError):
-                    receipt_runner_identity(catalog)
+                self.assertEqual(receipt_runner_identity(catalog), base)
+                with self.assertRaises(IncompleteDistributionEvidence):
+                    verify_runner_identity(catalog, base)
                 with self.assertRaises(ValueError):
                     verify_runner_identity(catalog, {**base, "scope": "component-only"}, component_only=True)
             with patch.dict(os.environ, base), patch.object(
@@ -425,6 +442,13 @@ def self_test():
 
                 reseal()
                 self.assertEqual(lookup(api, **args, require_catalog_full=True)[0]["artifact_id"], 12)
+                with patch(__name__ + ".runner_identity", return_value={**runner, "ImageVersion": "different",
+                           "python": "another supported version", "packages": "0" * 64}):
+                    self.assertEqual(lookup(api, **args, require_catalog_full=True)[0]["artifact_id"], 12)
+                    with self.assertRaises(ValueError):
+                        lookup(api, **args)  # Exact component promotion remains strict.
+                with patch(__name__ + ".runner_identity", side_effect=IncompleteDistributionEvidence("fixture")):
+                    self.assertEqual(lookup(api, **args, require_catalog_full=True)[0]["artifact_id"], 12)
                 receipt["catalog_full_regression"] = False
                 reseal()
                 self.assertEqual(lookup(api, **args)[0]["artifact_id"], 12)

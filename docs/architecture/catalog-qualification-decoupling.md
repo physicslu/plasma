@@ -365,8 +365,16 @@ changes; no new workflow or approval gate. Gate 2 remains owner-only.
 
 M01: inventory exact SQLite repository test nodes and actual responsibilities;
 retain unique negative contracts. M02: prove acceptance reuse against exact
-source/evidence, code/dependencies, test and environment identities, with
-missing/stale/tampered evidence forcing the applicable checks. Existing
+source/evidence, reviewed code/test/dependency inputs, with
+missing/stale/tampered evidence forcing the applicable checks. Owner decision
+(2026-12-10): Catalog family-test acceptance reuse does not require identical
+Python versions, OS/Runner images or installed distribution RECORD hashes.
+The current CI must install its declared dependencies and pass affected and
+shared regression. Existing Git delta rules retain full fallback for changed
+shared code, test/dependency declarations, unknown inputs or projection drift.
+Runner metadata remains diagnostic provenance; exact component promotion
+and unrelated product CI policies are unchanged. Do not add one-off
+environment reconstruction or a new workflow/gate for Catalog research. Existing
 component receipts prove the Catalog artifact, not independent research
 acceptance for a changed component. M03: separate repeatable generic
 transaction contracts from current publication integrity and qualification
