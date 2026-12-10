@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
@@ -57,7 +58,7 @@ test("standalone PMode Mock submits one Manager Batch without an IC selection or
   const start = page.getByRole("button", { name: /START PROGRAMMING/ });
   await expect(start).toBeEnabled({ timeout: 30_000 });
   expect(traffic.batches).toEqual([]);
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect.poll(() => traffic.batches.length, { timeout: 15_000 }).toBe(1);
   const sent = traffic.batches[0];
   expect(sent.body.icpn).toBe("STM32F103C8T6");
@@ -139,7 +140,7 @@ test("EMode owns real per-Site E/P/V/R and Read download through the Manager Man
       const before = traffic.batches.length;
       await setEngineeringOperations(job, [operation]);
       await expect(start).toBeEnabled();
-      await start.click();
+      await confirmProgrammingStart(start);
       await expect.poll(() => traffic.batches.length, { timeout: 15_000 }).toBe(before + 1);
       const sent = traffic.batches[before];
       expect(sent.body.targets).toEqual([{ ppu_alias: managed.ppuA, site_ids: [siteId] }]);
@@ -214,7 +215,7 @@ test("EMode Manager Batch carries a non-contiguous Site subset × selected opera
 
   const start = job.getByRole("button", { name: /START PROGRAMMING/ });
   await expect(start).toBeEnabled();
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect.poll(() => traffic.batches.length, { timeout: 15_000 }).toBe(1);
 
   const sent = traffic.batches[0];
@@ -257,7 +258,7 @@ test("EMode Manager Batch programs every Site of one PPU with one Image, one Job
   await setEngineeringSites(workspace, allSites, managed.ppuASites);
   await setEngineeringOperations(job, ["program"]);
   await job.getByLabel("Engineering Programming Image file").setInputFiles(imageFile("engineering-all-sites.bin", image));
-  await job.getByRole("button", { name: /START PROGRAMMING/ }).click();
+  await confirmProgrammingStart(job.getByRole("button", { name: /START PROGRAMMING/ }));
   await expect.poll(() => traffic.batches.length, { timeout: 15_000 }).toBe(1);
   const sent = traffic.batches[0];
   expect(sent.body.targets).toEqual([{ ppu_alias: managed.ppuA, site_ids: allSites }]);

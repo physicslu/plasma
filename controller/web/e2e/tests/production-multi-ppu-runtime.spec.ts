@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import {
@@ -86,7 +87,7 @@ test("real Production Mock shares one Programming Image across two PPUs for Eras
   await enableControllerLiveUpdates(page);
   const job = await openTwoPpuProductionSet(page, ["erase", "program", "verify"]);
   await expect(page.locator('main[data-programming-backend="manager"]')).toHaveAttribute("data-manager-observation", "live", { timeout: 20_000 });
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect.poll(() => traffic.batches.length, { timeout: 15_000 }).toBe(1);
   const sent = traffic.batches[0];
@@ -132,7 +133,7 @@ test("real Production Mock shares one Programming Image across two PPUs for Eras
 test("real Production Mock submits one Manager Batch for two PPUs (Erase) and completes both", async ({ page, request }) => {
   const traffic = observeManagedTraffic(page);
   const job = await openTwoPpuProductionSet(page, ["erase"]);
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect.poll(() => traffic.batches.length, { timeout: 15_000 }).toBe(1);
   const sent = traffic.batches[0];
@@ -173,7 +174,7 @@ test("real Production Mock ABORT is whole-Batch STOP QUEUING: started Jobs compl
   // Same-IC Debug: every Cycle continues by itself, so queued work exists to stop.
   await job.getByLabel("Repeat Count").fill(String(repeat));
   await job.getByLabel("Replace IC before next Cycle").uncheck();
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect.poll(() => traffic.batches.length, { timeout: 15_000 }).toBe(1);
   const sent = traffic.batches[0];

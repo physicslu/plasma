@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FIRMWARE, Z2, mockManager } from "./managed-programming-helpers";
 
@@ -127,7 +128,7 @@ test("EMode has the four chapters, 2-1 … 2-4, and no duplicated result UI", as
   await expect(job.getByRole("status", { name: "BATCH STATUS" })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("emode-1680-ready.png"), fullPage: true });
 
-  await job.getByRole("button", { name: /START PROGRAMMING/ }).click();
+  await confirmProgrammingStart(job.getByRole("button", { name: /START PROGRAMMING/ }));
   const log = workspace.getByLabel("Engineering job log");
   await expect(log).toContainText("[RUN] PASS ·", { timeout: 20_000 });
 
@@ -198,7 +199,7 @@ for (const width of [1680, 820]) {
     await expect(page.locator("[data-receipt-site]")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath(`pmode-${width}-ready.png`), fullPage: true });
 
-    await job.getByRole("button", { name: /START PROGRAMMING/ }).click();
+    await confirmProgrammingStart(job.getByRole("button", { name: /START PROGRAMMING/ }));
     await expect(page.getByRole("status", { name: "BATCH STATUS" })).toHaveText(/SUCCESS|PARTIAL|ERROR/, { timeout: 30_000 });
     await expect(page.getByText("RECEIPTS & DIAGNOSTICS")).toHaveCount(0);
     await expect(page.locator("[data-receipt-site]")).toHaveCount(0);

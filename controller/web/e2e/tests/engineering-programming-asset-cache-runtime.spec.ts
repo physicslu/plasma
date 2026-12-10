@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { createHash } from "node:crypto";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import {
@@ -50,7 +51,7 @@ async function runProgram(
 ) {
   const start = job.getByRole("button", { name: /START PROGRAMMING/ });
   await expect(start).toBeEnabled();
-  await start.click();
+  await confirmProgrammingStart(start);
   await expect.poll(() => traffic.batches.length, { timeout: 15_000 }).toBe(expectedBatches);
   const sent = traffic.batches[expectedBatches - 1];
   await expect.poll(() => sent.batchId, { timeout: 15_000 }).toMatch(/^[0-9a-f]{32}$/);

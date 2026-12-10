@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { expect, test, type Page } from "@playwright/test";
 import { FIRMWARE, Z2, mockManager } from "./managed-programming-helpers";
 
@@ -56,7 +57,7 @@ test("EMode: New -> edit -> Save -> the Batch names only the saved revision", as
 
   await workspace.getByLabel("Select SITE 2 for programming").check();
   await job.getByLabel("Engineering Programming Image file").setInputFiles(firmwareFile);
-  await job.getByRole("button", { name: /START PROGRAMMING/ }).click();
+  await confirmProgrammingStart(job.getByRole("button", { name: /START PROGRAMMING/ }));
   await expect.poll(() => counters.batches.length).toBe(1);
   const body = counters.batches[0].body;
   const savedId = (await select.inputValue()).slice("user:".length);
@@ -153,7 +154,7 @@ test("EMode Edit / Duplicate / Delete, then PMode runs the saved revision", asyn
   await pmode.selectOption(`user:${savedId}`);
   await expect(production.locator("[data-programming-profile-summary]")).toContainText("Fast SWD · r2");
   await production.getByLabel("Production Programming Image file").setInputFiles(firmwareFile);
-  await production.getByRole("button", { name: /START PROGRAMMING/ }).click();
+  await confirmProgrammingStart(production.getByRole("button", { name: /START PROGRAMMING/ }));
   await expect.poll(() => counters.batches.length).toBe(1);
   expect(counters.batches[0].body.profile).toEqual({ profile_id: savedId, revision: 2,
     snapshot_sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
