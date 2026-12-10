@@ -9,6 +9,7 @@ import { useJobSetting } from "../workspace-session";
 import { BatchSummary } from "../operator-ui/batch-summary";
 import { OperatorPanelHeader } from "../operator-ui/operator-panel";
 import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
+import { ProgrammingBatchReceiptLookup } from "../operator-ui/programming-run-view";
 import { PROGRAMMING_SOURCE_ACCEPT } from "../operator-ui/programming-source-selector";
 import { getProductionLogHistory, productionLogEntry, recordConsoleEvent, type ConsoleEvent } from "../operator-ui/production-log-api";
 import type { OperatorLogEntry } from "../operator-ui/operator-log-panel";
@@ -1143,6 +1144,7 @@ export default function ManagedProgrammingWorkspace() {
           meta={`${runContext ? "Current Run" : "Run Preview"} · ${statisticsMeta(statistics)}`}
         />
 
+        {batch && !active && batch.outcome != null && <ProgrammingBatchReceiptLookup key={batch.batch_id} batchId={batch.batch_id} />}
         <button type="button" className="programmingOperationViewToggle" aria-pressed={operationView} onClick={() => {
           if (operationView) { setSetupCollapsed(false); setJobCollapsed(false); }
           setOperationView(current => !current);
