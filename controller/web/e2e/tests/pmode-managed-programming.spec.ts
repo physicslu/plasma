@@ -833,3 +833,44 @@ test("PMode START cancellation and operation-view settings preserve equipment se
   expect(counters.batches).toHaveLength(1);
   await expect(summary(page)).toContainText("100.0%");
 });
+
+
+test("completed PMode receipt is tied to the selected Site and lookup performs no writes", async ({ page }) => {
+  const counters = await mockManager(page, { ppus: [Z2, LINE2] });
+  const { start } = await prepare(page, [["z2", [2]], ["line2", [2]]]);
+  await confirmProgrammingStart(start);
+  await finished(page);
+  const before = writes(counters).length;
+  await page.getByRole("button", { name: "View receipt", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "View receipt" });
+  await expect(dialog).toBeVisible();
+  const selector = dialog.getByRole("combobox");
+  await expect(selector.locator("option")).toHaveCount(3);
+  await selector.selectOption("0");
+  await expect(dialog.getByTestId("run-outcome")).toHaveText("PASS");
+  await expect(dialog.getByTestId("run-policy")).toContainText("PPU z2 · Site 2");
+  await expect(dialog.getByTestId("receipt-job")).not.toHaveText("—");
+  await selector.selectOption("1");
+  await expect(dialog.getByTestId("run-policy")).toContainText("PPU line2 · Site 2");
+  await expect(dialog.getByTestId("run-outcome")).toHaveText("PASS");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(writes(counters)).toHaveLength(before);
+  expect(counters.batches).toHaveLength(1);
+  await expect(summary(page)).toContainText("100.0%");
+});
+
+test("PMode START confirmation fails closed when a selected PPU becomes unavailable", async ({ page }) => {
+  const ppu: MockPpu = { ...Z2 };
+  const counters = await mockManager(page, { ppus: [ppu] });
+  const { start } = await prepare(page, [["z2", [2]]]);
+  await start.click();
+  const confirm = page.getByTestId("confirm-programming-start");
+  await expect(confirm).toBeEnabled();
+  ppu.busySites = [2];
+  await expect(confirm).toBeDisabled({ timeout: 20_000 });
+  await expect(page.getByRole("dialog", { name: "Confirm START Programming" })).toContainText("Settings or readiness changed");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(counters.issued).toHaveLength(0);
+  expect(counters.batches).toHaveLength(0);
+});

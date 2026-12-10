@@ -71,3 +71,48 @@ test("Production Programming Job follows a constrained content column at a wide 
   await expect.poll(() => shell.evaluate(element => element.clientWidth)).toBeLessThanOrEqual(1040);
   await expectConstrainedProgrammingJob(page);
 });
+
+
+test("64-Site operation view increases visible Site density without changing the committed selection", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1680, height: 900 });
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+  const counters = await mockManager(page, { ppus: mockFleet(1, Array(8).fill(8)) });
+  await page.goto("/fleet");
+  await expect(page.getByRole("heading", { name: factoryConsoleHeading })).toBeVisible();
+  await page.getByRole("button", { name: "Select all Sites on all PPUs", exact: true }).click();
+  await page.getByRole("button", { name: "SET PRODUCTION SITES", exact: true }).click();
+  const live = page.locator(".factoryLiveStatus");
+  const cards = live.locator(".factorySiteLedCard");
+  await expect(live.locator(".factoryPpuRow")).toHaveCount(8);
+  await expect(cards).toHaveCount(64);
+  await expect(live.locator('[data-batch-selected="true"]')).toHaveCount(64);
+  const summary = page.getByRole("region", { name: "Production Batch Summary" });
+  const job = programmingJob(page);
+  const visibleCards = () => cards.evaluateAll(nodes => nodes.filter(node => {
+    const r = node.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight;
+  }).length);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const expanded = await visibleCards();
+  await page.getByRole("button", { name: "Operation View", exact: true }).click();
+  await expect(page.locator(".productionSiteSelection")).toBeHidden();
+  await expect(job.locator("[data-programming-job-fields]")).toHaveCount(0);
+  await expect(job.locator('[data-programming-job-action="start"]')).toBeVisible();
+  await expect(job.locator('[data-programming-job-action="abort"]')).toBeVisible();
+  await expect(summary).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const collapsed = await visibleCards();
+  expect(collapsed).toBeGreaterThan(expanded);
+  await testInfo.attach("64-site-viewport-counts", { body: JSON.stringify({ expanded, collapsed, total: 64 }), contentType: "application/json" });
+  await page.screenshot({ path: testInfo.outputPath("64-site-operation-view.png"), fullPage: true });
+  await page.getByRole("button", { name: "繁中", exact: true }).click();
+  await expect(page.getByRole("button", { name: "展開全部設定", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "展開全部設定", exact: true }).click();
+  await expect(job).toContainText("目標 IC");
+  await expect(job).toContainText("1.25 MiB");
+  await page.getByRole("button", { name: "EN", exact: true }).click();
+  await expect(job).toContainText("Target IC");
+  await expect(live.locator('[data-batch-selected="true"]')).toHaveCount(64);
+  expect(counters.issued).toHaveLength(0);
+  expect(counters.batches).toHaveLength(0);
+});
