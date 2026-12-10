@@ -209,9 +209,9 @@ export function engineeringJob(page: Page) {
 
 export async function selectEngineeringIc(page: Page) {
   const job = engineeringJob(page);
-  await job.getByPlaceholder("Search ICPN / IC identifier...").fill(managed.icpn);
+  await job.getByLabel("Target IC", { exact: true }).fill(managed.icpn);
   await job.getByRole("option", { name: new RegExp(managed.icpn) }).first().click();
-  await expect(job.getByPlaceholder("Search ICPN / IC identifier...")).toHaveValue(managed.icpn);
+  await expect(job.getByLabel("Target IC", { exact: true })).toHaveValue(managed.icpn);
   return job;
 }
 

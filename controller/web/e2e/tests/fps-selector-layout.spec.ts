@@ -49,7 +49,7 @@ test("iPad landscape hides only the Production Site Selection body", async ({ pa
   await openProduction(page, { width: 1194, height: 834 });
 
   const selection = page.getByRole("region", { name: "SYSTEM SETUP & TARGETING" });
-  const programmingJob = page.getByRole("region", { name: "PROGRAMMING JOB" });
+  const programmingJob = page.getByRole("region", { name: "Production Programming Job" });
   const liveStatus = page.getByRole("region", { name: "LIVE SITE STATUS" });
   await expect(selection.locator(".operatorPanelBody")).toBeVisible();
   await expect(programmingJob).toBeVisible();

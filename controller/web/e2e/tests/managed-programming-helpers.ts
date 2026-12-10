@@ -223,6 +223,14 @@ export async function mockManager(page: Page, options: {
   unitProgress?: boolean;
   /** Authoritative Manager wall-clock fixture; never a sum of Site durations. */
   batchTiming?: { startedAt: string; finishedAt: string };
+  /** Receipt regression: simulate the real Manager after the last settled Cycle
+   * has left the active Attempt List and a Run has been pruned by retention. */
+  archiveCompletedReceipts?: boolean;
+  prunedReceiptAliases?: string[];
+  /** Inject a fault ONLY in the completed Run GET, not the Batch evidence. */
+  receiptReadFault?: { alias: string; kind: "job-id" | "receipt-job-id" | "403" | "500" | "network" };
+  /** Fault injection for the completed Batch GET. */
+  receiptBatchReadStatus?: 403 | 500;
   /** Programming Profile v2: a save answers 409 (another client saved first). */
   profileConflict?: boolean;
 } = {}) {
@@ -490,9 +498,21 @@ export async function mockManager(page: Page, options: {
     counters.polls += 1;
     const runId = new URL(r.request().url()).pathname.split("/").pop()!;
     const state = runs.get(runId);
-    if (!state) return r.fulfill(json({ ok: false, error: { code: "programming_run_not_found", message: "not found" } }, 404));
+    if (!state || (options.archiveCompletedReceipts && options.prunedReceiptAliases?.includes(state.alias))) {
+      return r.fulfill(json({ ok: false, error: { code: "programming_run_not_found", message: "not found" } }, 404));
+    }
     state.polls += 1;
-    await r.fulfill(json({ ok: true, run: runRecord(runId) }));
+    const run = runRecord(runId);
+    const fault = options.receiptReadFault;
+    if (run.outcome && fault?.alias === state.alias) {
+      if (fault.kind === "network") return r.abort("failed");
+      if (fault.kind === "403" || fault.kind === "500") {
+        return r.fulfill(json({ ok: false, error: { code: "receipt_read_failed", message: "injected read failure" } }, Number(fault.kind)));
+      }
+      if (fault.kind === "job-id") run.job.job_id = "wrong-run-job-id";
+      if (fault.kind === "receipt-job-id" && run.receipt) run.receipt.job_id = "wrong-receipt-job-id";
+    }
+    await r.fulfill(json({ ok: true, run }));
   });
   // ---- EMode Batch: the mock Manager applies the same Retry / Stop contract
   // over a Target Set. By default it walks the Sites one at a time; with
@@ -715,6 +735,30 @@ export async function mockManager(page: Page, options: {
       },
       auto_retry: "DISABLED",
     };
+    if (options.archiveCompletedReceipts && batch.outcome) {
+      record.units = units.map(unit => {
+        const last = unit.attempts.at(-1);
+        const run = last ? runRecord(last.run_id) : null;
+        const receipt = run?.receipt;
+        const settled = unit.outcome === "PASS" || unit.outcome === "FAIL";
+        if (!settled || !run || !receipt) return unit;
+        return { ...unit, attempts: [], progress: null, cycle: {
+          planned: 1, index: 1, cycle_id: run.run_id, state: "ENDED", disposition: "COMPLETED",
+          settled: 1, pass: unit.outcome === "PASS" ? 1 : 0, fail: unit.outcome === "FAIL" ? 1 : 0,
+          retry_attempts: Math.max(0, unit.attempts.length - 1), attempts: unit.attempts.length,
+          remaining: 0, continue_seq: 0, continued_seq: 0, wait_reason: null,
+          last: { cycle_index: 1, cycle_id: run.run_id, outcome: unit.outcome,
+            reason: unit.reason, attempts: unit.attempts.length, settled_at: "t",
+            receipt: { run_id: run.run_id, job_id: receipt.job_id, job_state: receipt.job_state,
+              flash_result: receipt.flash_result, safe_off: receipt.safe_off,
+              job_binding_confirmed: true, job_binding_sha256: receipt.observed_job_binding_sha256,
+              resource_set_sha256: receipt.observed_resource_set_sha256,
+              readback_sha256: receipt.readback_sha256, bytes_verified: receipt.bytes_verified } },
+        } };
+      });
+      record.attempts = [];
+      record.current_run = null;
+    }
     // The projection a single-Site Batch has always carried.
     if (units.length === 1) {
       record.ppu_alias = units[0].ppu_alias;
@@ -788,7 +832,11 @@ export async function mockManager(page: Page, options: {
   await page.route(/\/api\/manager\/programming\/batches\/[0-9a-f]{32}$/, async (r: Route) => {
     counters.polls += 1;
     const batchId = new URL(r.request().url()).pathname.split("/").pop()!;
-    advance(batches.get(batchId)!);
+    const batch = batches.get(batchId)!;
+    advance(batch);
+    if (batch.outcome && options.receiptBatchReadStatus) {
+      return r.fulfill(json({ ok: false, error: { code: "batch_read_failed", message: "injected read failure" } }, options.receiptBatchReadStatus));
+    }
     await r.fulfill(json({ ok: true, batch: batchRecord(batchId) }));
   });
   await page.route(/\/api\/manager\/programming\/batches\/[0-9a-f]{32}\/stop$/, async (r: Route) => {

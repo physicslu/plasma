@@ -138,7 +138,7 @@ def test_exact_replay_of_last_chunk_is_idempotent_and_anything_else_is_refused(t
     assert (accepted["received_bytes"], accepted["last_chunk_offset"]) == (len(first), 0)
     assert accepted["last_chunk_sha256"] == hashlib.sha256(first).hexdigest()
     before = (partial.read_bytes(), meta_path.read_bytes(), partial.stat().st_mtime_ns)
-    assert chunk(0, first) == accepted  # exact replay
+    assert chunk(0, first) == {**accepted, "replayed": True}  # exact replay
     assert (partial.read_bytes(), meta_path.read_bytes(), partial.stat().st_mtime_ns) == before
     for offset, data in ((0, b"PLASMA-"), (0, first[:-1]), (1, first[1:]), (len(first) + 1, second)):
         with pytest.raises(service.BootstrapServiceError, match="chunk offset must equal"):

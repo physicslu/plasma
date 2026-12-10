@@ -9,6 +9,7 @@ import { useJobSetting } from "../workspace-session";
 import { BatchSummary } from "../operator-ui/batch-summary";
 import { OperatorPanelHeader } from "../operator-ui/operator-panel";
 import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
+import { ProgrammingBatchReceiptLookup } from "../operator-ui/programming-run-view";
 import { PROGRAMMING_SOURCE_ACCEPT } from "../operator-ui/programming-source-selector";
 import { getProductionLogHistory, productionLogEntry, recordConsoleEvent, type ConsoleEvent } from "../operator-ui/production-log-api";
 import type { OperatorLogEntry } from "../operator-ui/operator-log-panel";
@@ -51,7 +52,7 @@ import {
   runVerdict,
   siteCapability,
   siteLabel,
-  sourceFileReadiness,
+  sourceFileReadiness, localizedSourceFileReason,
   type LockedInput,
   type ManagedAvailability,
   type ManagedBatchRequest,
@@ -217,7 +218,7 @@ function fromAvailability(availability: ManagedAvailability): Readiness | null {
 }
 
 export default function ManagedProgrammingWorkspace() {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const liveUpdates = useSyncExternalStore(subscribeManagerEventsStatus, getManagerEventsStatus, () => "polling" as const);
 
   const [connection, setConnection] = useState<ConnectionState>("connecting");
@@ -275,6 +276,7 @@ export default function ManagedProgrammingWorkspace() {
   const [clock, setClock] = useState(() => Date.now());
   const [setupCollapsed, setSetupCollapsed] = useState(false);
   const [jobCollapsed, setJobCollapsed] = useState(false);
+  const [operationView, setOperationView] = useState(false);
 
   const startLock = useRef(false);
   const continueLock = useRef(false);
@@ -419,6 +421,12 @@ export default function ManagedProgrammingWorkspace() {
   const reading = readPhase !== "idle";
   // One Site, one Job: a Batch run and a READ Job lock each other out.
   const active = phase !== "idle" || reading;
+  const programmingRunning = phase === "running";
+  useEffect(() => {
+    if (!programmingRunning) return;
+    const timer = window.setTimeout(() => setOperationView(true), 0);
+    return () => window.clearTimeout(timer);
+  }, [programmingRunning]);
   // The global mode-switch guard: an EMode Batch or READ holds the same
   // execution lease as a PMode Batch until its Manager answer is terminal.
   useEffect(() => (active ? beginBatchExecutionActivity() : undefined), [active]);
@@ -516,7 +524,7 @@ export default function ManagedProgrammingWorkspace() {
     }
     if (!needsImage) return { ready: true, label: "BATCH READY", reason: "" };
     const sourceBlock = sourceFileReadiness(source, file);
-    if (sourceBlock) return notReady(sourceBlock.label, sourceBlock.reason);
+    if (sourceBlock) return notReady(sourceBlock.label, localizedSourceFileReason(sourceBlock, t));
     return { ready: true, label: "BATCH READY", reason: "" };
   })();
 
@@ -1086,14 +1094,14 @@ export default function ManagedProgrammingWorkspace() {
   const elapsed = runContext ? (runContext.finishedAt ?? clock) - runContext.startedAt : null;
   const sourceLabel = source === "bundle" ? "Bundle" : "Image";
   const imageName = file?.name
-    ?? (source === "bundle" ? "Select canonical Bundle v3 (.zip)..." : "Select programming image (.bin)...");
+    ?? (source === "bundle" ? t("programming.chooseBundle") : t("programming.chooseImage"));
   const imageHint = locked
     ? `Locked ${locked.source} · ${locked.size} B · SHA256 ${locked.sha256}`
     : operations && !needsImage
-      ? "Erase only: no Programming Image is used; the Flash range of the Programming Profile is erased and proven blank."
+      ? t("programming.eraseHint")
     : source === "bundle"
-      ? "Your own canonical Bundle v3. The Manager verifies it against the qualified Programming Route."
-      : "Binary Programming Image (.bin). The Manager builds the canonical Bundle v3.";
+      ? t("programming.bundleHint")
+      : t("programming.imageHint");
   const repeatParsed = /^\d+$/.test(repeatCount.trim()) ? Number(repeatCount.trim()) : NaN;
   const repeatValue = Number.isSafeInteger(repeatParsed) && repeatParsed >= 1 && repeatParsed <= MAX_REPEAT
     ? repeatParsed : null;
@@ -1137,11 +1145,16 @@ export default function ManagedProgrammingWorkspace() {
           items={kpis}
           ariaLabel="Engineering Batch Summary"
           title="BATCH SUMMARY"
-          meta={`${runContext ? "Current Run" : "Run Preview"} · ${statisticsMeta(statistics)}`}
+          meta={`${runContext ? "Current Run" : "Run Preview"} · ${statisticsMeta(statistics)} · ${statistics.sites} ${t("programming.lanes")}`}
         />
 
-        <div className="productionProgrammingWorkflow">
-          <section className={`productionProgrammingCard targetingCard ${setupCollapsed ? "is-collapsed" : ""}`}>
+        {batch && !active && batch.outcome != null && <ProgrammingBatchReceiptLookup key={batch.batch_id} batchId={batch.batch_id} />}
+        <button type="button" className="programmingOperationViewToggle" aria-pressed={operationView} onClick={() => {
+          if (operationView) { setSetupCollapsed(false); setJobCollapsed(false); }
+          setOperationView(current => !current);
+        }}>{t(operationView ? "programming.setupView" : "programming.operationView")}</button>
+        <div className={`productionProgrammingWorkflow ${operationView ? "programmingOperationWorkflow" : ""}`}>
+          <section className={`productionProgrammingCard targetingCard ${setupCollapsed ? "is-collapsed" : ""} ${operationView ? "programmingOperationSetupHidden" : ""}`}>
             <OperatorPanelHeader
               number={1}
               title="SYSTEM SETUP & TARGETING"
@@ -1183,6 +1196,7 @@ export default function ManagedProgrammingWorkspace() {
                   ))}
                 </select>
               </label>
+              <button type="button" className="programmingOperationViewToggle" title={t("programming.selectEligibleHint")} disabled={active || !ppu || !ppu.sites.some(site => capabilities.get(site.site_id)?.programmable)} onClick={() => updateSiteSelection((ppu?.sites ?? []).filter(site => siteIds.includes(site.site_id) || capabilities.get(site.site_id)?.programmable).map(site => site.site_id))}>{t("programming.selectAllSites")}</button>
               <div className="topologyFoot" aria-label="Selected Engineering PPU">
                 <b>{facility?.displayName ?? "No Facility"} / {ppu?.displayName ?? "No PPU"}</b>
                 {' · '}Manager Alias: {ppu?.alias ?? "—"}{' · '}PPU ID: {ppu?.ppuId ?? "—"}{' · '}{ppu?.siteCount ?? 0} Sites
@@ -1196,16 +1210,16 @@ export default function ManagedProgrammingWorkspace() {
           <div className="productionProgrammingRight">
             <ProgrammingJobPanel
               mode="engineering"
-              title="PROGRAMMING JOB"
-              collapsed={jobCollapsed}
-              onToggleCollapsed={() => setJobCollapsed(current => !current)}
+              title={t("pmode.programmingJob")}
+              collapsed={operationView || jobCollapsed}
+              onToggleCollapsed={() => { if (operationView) { setOperationView(false); setJobCollapsed(false); } else setJobCollapsed(current => !current); }}
               expandLabel={locale === "zh-TW" ? "展開" : "Show"}
               collapseLabel={locale === "zh-TW" ? "收合" : "Hide"}
               targetDevice={targetDevice}
               onTargetChange={selectTargetDevice}
               targetDisabled={active}
-              targetPlaceholder="Search ICPN / IC identifier..."
-              targetLabel="Target IC"
+              targetPlaceholder={t("programming.targetSearch")}
+              targetLabel={t("pmode.targetIc")}
               targetLevels={PICKER_LEVELS}
               profile={(
                 <ProgrammingProfileSelector
@@ -1220,7 +1234,7 @@ export default function ManagedProgrammingWorkspace() {
                   onProfiles={setProfileViews}
                 />
               )}
-              imageLabel="Programming Source"
+              imageLabel={t("programming.source")}
               source={{ value: source, disabled: active, onChange: changeSource }}
               image={{
                 name: imageName,
@@ -1228,39 +1242,39 @@ export default function ManagedProgrammingWorkspace() {
                 source: file ? `user_${source}` : "none",
                 hint: imageHint,
                 details: fileDetails,
-                browseLabel: file ? "Change..." : "Browse...",
+                browseLabel: file ? t("programming.changeFile") : t("pmode.browse"),
                 browseDisabled: active,
                 inputDisabled: active,
                 inputAriaLabel: `Engineering Programming ${sourceLabel} file`,
                 accept: PROGRAMMING_SOURCE_ACCEPT[source],
                 onFileChange: next => selectFile(next),
               }}
-              operationsLabel="Operations"
+              operationsLabel={t("pmode.operations")}
               operations={SEQUENCE_OPERATIONS.map(item => ({
                 key: item,
                 code: OPERATION_LABELS[item].code,
-                label: OPERATION_LABELS[item].label,
+                label: t(`programming.${item}`),
                 // An Operation no Route declares stays unchecked and disabled: never a fake capability.
                 checked: checkedOperations[item] && (declaredOperations.includes(item) || !siteIds.length),
                 disabled: active || (siteIds.length > 0 && !declaredOperations.includes(item)),
                 ariaLabel: `Engineering operation ${item}`,
                 onChange: () => toggleOperation(item),
               }))}
-              policyLabel="Batch Policy"
+              policyLabel={t("pmode.batchPolicy")}
               policy={{
-                repeatLabel: "Repeat",
+                repeatLabel: t("pmode.repeat"),
                 repeatValue: repeatCount,
                 repeatDisabled: active,
                 repeatAriaLabel: "Repeat Count",
                 onRepeatChange: setRepeatCount,
                 replaceIc: {
-                  label: "Replace IC each Cycle",
+                  label: t("programming.replaceIc"),
                   checked: replaceIc,
                   disabled: active,
                   ariaLabel: "Replace IC before next Cycle",
                   onChange: setReplaceIc,
                 },
-                retryLabel: "Retry",
+                retryLabel: t("pmode.retry"),
                 retryValue: String(retryLimit),
                 retryDisabled: active,
                 retryMax: MAX_RETRY_LIMIT,
@@ -1269,14 +1283,14 @@ export default function ManagedProgrammingWorkspace() {
                   const parsed = Number.parseInt(value, 10);
                   setRetryLimit(Number.isFinite(parsed) ? Math.min(MAX_RETRY_LIMIT, Math.max(0, parsed)) : 0);
                 },
-                stopLabel: "Stop Policy",
+                stopLabel: t("pmode.stopPolicy"),
                 stopValue: stopPolicy.kind === "never" ? "never" : String(stopPolicy.threshold),
                 stopDisabled: active,
                 stopAriaLabel: "Engineering Stop Policy",
                 // A threshold no Batch could reach is not a policy: the list
                 // stops at the number of Sites this Batch actually covers.
                 stopOptions: [
-                  { value: "never", label: "Never" },
+                  { value: "never", label: t("pmode.never") },
                   ...siteIds.map((_id, index) => ({
                     value: String(index + 1),
                     label: `${index + 1} failed Site${index === 0 ? "" : "s"}`,
@@ -1293,13 +1307,28 @@ export default function ManagedProgrammingWorkspace() {
               startLabel={waiting.length
                 ? continuing.length ? `START · CONTINUE ${continuing.map(unit => siteLabel(unit.site_id)).join(", ")}`
                   : "START · MARK THE REPLACED SITE(S)"
-                : "START PROGRAMMING"}
+                : t("pmode.start")}
               startDisabled={waiting.length ? !continuing.length : !readiness.ready || repeatValue == null}
+              startConfirmation={waiting.length ? null : {
+                identity: JSON.stringify({ alias: ppu?.alias, siteIds, icpn, operations, source, repeat: repeatValue, retry: retryLimit, stop: stopPolicy, replaceIc, profile: selectedProfile?.reference, finalization, eraseRange: jobRoute ? [jobRoute.flash_base, jobRoute.flash_size] : null }),
+                file: needsImage ? file : null,
+                rows: [
+                  [t("programming.targets"), `${ppu?.alias ?? "—"} · ${siteIds.length} Sites: ${siteIds.join(", ")}`],
+                  [t("pmode.targetIc"), icpn ?? "—"],
+                  [t("programming.file"), needsImage ? file?.name ?? "—" : t("programming.noFile")],
+                  [t("pmode.operations"), operations?.join(" → ").toUpperCase() ?? "—"],
+                  [t("pmode.repeat"), String(repeatValue ?? 1)], [t("pmode.retry"), String(retryLimit)],
+                  [t("pmode.stopPolicy"), stopPolicy.kind === "never" ? t("pmode.never") : String(stopPolicy.threshold)],
+                  [t("programming.replaceIc"), replaceIc ? "YES" : "NO"],
+                  [t("programming.profile"), selectedProfile?.view.display_name ?? "Default"],
+                  [t("programming.finalization"), finalization],
+                ],
+              }}
               onStart={start}
-              statusLabel="BATCH STATUS"
+              statusLabel={t("pmode.batchStatus")}
               statusValue={phaseLabel}
               statusClassName={`readiness-${readiness.ready ? "batch-ready" : phase !== "idle" ? "running" : "programming-unavailable"}`}
-              abortLabel={batch?.stop_requested && batch.outcome == null ? "STOP REQUESTED" : "STOP QUEUING"}
+              abortLabel={batch?.stop_requested && batch.outcome == null ? t("programming.stopRequested") : t("programming.stopQueuing")}
               abortDisabled={!batch || batch.outcome != null || batch.stop_requested || stopping}
               onAbort={stopQueuing}
             />
@@ -1309,7 +1338,7 @@ export default function ManagedProgrammingWorkspace() {
                 <b>{readiness.label}</b><span>{readiness.reason}</span>
                 {!active && ppu && unavailableSiteIds.length > 0 && (
                   <button type="button" onClick={() => updateSiteSelection(siteIds.filter(id => capabilities.get(id)?.programmable))}>
-                    Deselect unavailable Sites
+                    {t("programming.deselectUnavailable")}
                   </button>
                 )}
               </div>
