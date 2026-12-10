@@ -62,6 +62,7 @@ QUALIFICATION_LOCAL_INPUTS = {
     "data/device-catalog/qualification/nxp/lpc111x.json": ("NXP", "LPC111X"),
     "data/device-catalog/research/nxp-lpc111x-47-l2-review-v2.json": ("NXP", "LPC111X"),
     "data/device-catalog/research/nxp-lpc111x-81-l1-source-review-v1.json": ("NXP", "LPC111X"),
+    "data/device-catalog/research/nxp-lpc111x-remaining-l2-source-only-v1.json": ("NXP", "LPC111X"),
     "data/device-catalog/qualification/stmicroelectronics/stm32f2.json": ("STMicroelectronics", "STM32F2"),
     "release/openocd-qualification/plasma-openocd-5088-stm32f2-20261203-v1.json": ("STMicroelectronics", "STM32F2"),
     "release/openocd-qualification/plasma-openocd-stm32f2-5088-source-lock-v1.json": ("STMicroelectronics", "STM32F2"),

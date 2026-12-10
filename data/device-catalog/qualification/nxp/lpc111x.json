@@ -15,5 +15,7 @@
     "LPC1110FD20,529",
     "LPC1110FD20Y",
     "LPC1112FHI33/102,5"
-  ]
+  ],
+  "supplement": "data/device-catalog/research/nxp-lpc111x-remaining-l2-source-only-v1.json",
+  "supplement_blob": "1afcea6af67afb3ca4f45c653cb30db31e327d43"
 }

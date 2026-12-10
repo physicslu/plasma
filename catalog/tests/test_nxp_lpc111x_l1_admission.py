@@ -1,6 +1,6 @@
 """Exact identity and bounded source-only L2; not an OpenOCD execution test."""
 import csv
-from catalog_admission_expectations import nxp_lpc111x_l2_keys
+from catalog_admission_expectations import nxp_lpc111x_initial_l2_keys, nxp_lpc111x_l2_keys
 import hashlib
 import json
 import unittest
@@ -108,16 +108,17 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
         self.assertIn("DIRECT_DEVICE_ID_REGISTER_MAPPING_NOT_LISTED_IAP_ID_CONFIRMED", iap_only["l2_gaps"])
         self.assertIn("PIN_OVERVIEW_EXACT_BASE_NOT_LISTED", iap_only["l2_gaps"])
         self.assertEqual(review["promoted"], 44)
-        self.assertEqual(set(review["reviewed_exact_keys"]), nxp_lpc111x_l2_keys())
+        self.assertEqual(set(review["reviewed_exact_keys"]), nxp_lpc111x_initial_l2_keys())
         self.assertFalse(review["execution_authorized"])
         self.assertFalse(review["physical_programming_qualified"])
         registry = get_default_programming_qualification_registry()
         for row in review["rows"]:
             self.assertEqual(row["part_ids"], expected[row["icpn"]]["part_ids"])
             self.assertEqual(row["official_id_match"], row["official_register_part_ids"] == row["part_ids"])
+            historical = row["icpn"] in nxp_lpc111x_initial_l2_keys()
+            self.assertEqual(row["disposition"], "SUPPORTED_SOURCE_ONLY" if historical else "RETAIN_L1")
+            self.assertIs(bool(row["l2_gaps"]), not historical)
             promoted = row["icpn"] in nxp_lpc111x_l2_keys()
-            self.assertEqual(row["disposition"], "SUPPORTED_SOURCE_ONLY" if promoted else "RETAIN_L1")
-            self.assertIs(bool(row["l2_gaps"]), not promoted)
             q = registry.describe("NXP", row["icpn"])
             self.assertEqual(q["catalog_level"], 2 if promoted else 1)
             self.assertIs(q["job_selectable"], promoted)
@@ -134,6 +135,46 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
                 self.assertEqual(geometry["erase_unit_bytes"], 4096)
                 self.assertEqual(geometry["program_unit_bytes"], 256)
                 self.assertEqual(len(geometry["variants"][0]["sectors"]), row["flash_kib"] // 4)
+
+    def test_supplement_preserves_34_xl_and_physical_admission(self):
+        from unittest.mock import patch
+        from catalog.qualification import data_qualification as mod
+        from plasma_web.device_catalog import DeviceCatalogIntegrityError
+        delta = json.loads((RESEARCH / "nxp-lpc111x-remaining-l2-source-only-v1.json").read_bytes())
+        supp = nxp_lpc111x_l2_keys() - nxp_lpc111x_initial_l2_keys()
+        self.assertEqual({r["icpn"] for r in delta["rows"]}, supp)
+        self.assertEqual((delta["promoted"], delta["xl_retained"]), (3, 34))
+        registry = get_default_programming_qualification_registry()
+        for row in delta["rows"]:
+            with self.subTest(icpn=row["icpn"]):
+                e = registry.describe("NXP", row["icpn"])
+                self.assertEqual(e["catalog_level"], 2)
+                self.assertTrue(e["job_selectable"])
+                self.assertFalse(e["execution_authorized"] or e["installed_runtime_attested"])
+                self.assertFalse(e["physical_programming_qualified"] or e["verified_configurations"])
+                self.assertEqual(row["official_iap_part_ids"], row["part_ids"])
+                s = row["working_sram"]
+                self.assertEqual(s["highest_normal_allocation_end_exclusive"], 692)
+                self.assertLessEqual(s["highest_normal_allocation_end_exclusive"], s["rom_tail_start"])
+                self.assertIn("CMD54", str(e["programming"]["backend_constraints"]))
+        for row in delta["xl_rows"]:
+            self.assertEqual(row["disposition"], "RETAIN_L1_ROM1")
+            e = registry.describe("NXP", row["icpn"])
+            self.assertEqual(e["catalog_level"], 1)
+            self.assertFalse(e["job_selectable"])
+        load = mod.load_json
+        descriptor = "nxp/lpc111x.json"
+
+        def wrong_supplement_digest(root, path):
+            obj = load(root, path)
+            if path == mod.DIRECTORY / descriptor:
+                obj["supplement_blob"] = "0" * 40
+            return obj
+
+        with patch.object(mod, "load_json", side_effect=wrong_supplement_digest):
+            with self.assertRaisesRegex(DeviceCatalogIntegrityError, "source lock drift"):
+                mod.load_qualification_family(
+                    get_default_device_catalog(), ROOT, "NXP", "LPC111X", descriptor)
 
     def test_manifest_hashes_the_published_exact_source(self):
         source = RESEARCH / "nxp-lpc111x-81-commercial-l1-v1.csv"

@@ -1,0 +1,459 @@
+{
+  "schema": "plasma.nxp.kinetis-k10-m100-144.source-only.v1",
+  "status": "REVIEWED_SOURCE_ONLY",
+  "registry_id": "plasma-openocd-nxp-k10-m100-144-5088-v1",
+  "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "revision_scope": {
+    "physical_marking": "5N22D",
+    "sim_sdid_revid": 13,
+    "sdid_type": 256,
+    "pin_id": 10
+  },
+  "nxp_exact_12nc_notice": "https://www.nxp.com/pcn/202504007I",
+  "pcn": {
+    "url": "https://www.farnell.com/datasheets/1829028.pdf#page=1",
+    "number": 15955,
+    "verification": "Freescale original rendered affected MPN table p.1 checked against the exact 144-pin row set; p.3 change description, including corrected FTFL errata; p.5 no change to orderable code, mask marking changes.",
+    "manufacturer": "Freescale Semiconductor",
+    "raw_bytes_archived": false
+  },
+  "target_config": "tcl/target/kx.cfg",
+  "debug_transport": "SWD",
+  "flash_driver": "kinetis",
+  "sources": {
+    "nxp_datasheet": {
+      "url": "https://www.nxp.com/docs/en/data-sheet/K10P144M100SF2V2.pdf",
+      "sha256": "e7f8244913e95cc425ed85fa1c17cc377486ac14d7d7d33e8e881f04b76ff9c8",
+      "git_blob_sha1": "d938d56f41226f9ad15ecfa0be502019779256e8"
+    },
+    "freescale_rm": {
+      "url": "https://iw.component-world.com/datasheets/0f/MK10DX256VMD10.pdf",
+      "sha256": "93f28c956d0eb0649e8c429bbd11cf470f44f3618e9d1190f1d00472b7967c71",
+      "git_blob_sha1": "0472ef6a08228c0ef0a56d375e3740c5e14bef45"
+    },
+    "nxp_revision_bulletin": {
+      "url": "https://www.nxp.com/docs/en/engineering-bulletin/EB782.pdf",
+      "sha256": "1b46e7748f6bca0966f2144ddf8093bb07cfef9e25981929465443cfe46161e9",
+      "git_blob_sha1": "f08d4e70e0e61727c9132daf6d37c9a12bc23d19"
+    },
+    "nxp_5N22D_errata": {
+      "url": "https://www.nxp.com/docs/en/errata/KINETIS_5N22D.pdf",
+      "sha256": "10ff4f84299436086b9be0372df63480a8efd2c9a54dfa6430520d46fbb6bf37",
+      "git_blob_sha1": "87b016514d6c356e21170f092faf9d8ae9b9ed84"
+    },
+    "cfg": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/kx.cfg",
+      "sha256": "cf7dc42f0a311511614c4bf0cafd1d058217ce162cad23c56254b7291a916ac1",
+      "git_blob_sha1": "d75724a111e61c22e3d21514ffa35ce0a6a969e9"
+    },
+    "helper": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/swj-dp.tcl",
+      "sha256": "aad132008735bbafea3d18a304632c638f0fb99bfc19530c9f577eda2b10410a",
+      "git_blob_sha1": "f2b233fb78133fd5e45395fd307674c16a65ed70"
+    },
+    "driver": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c",
+      "sha256": "85a0cbb0be0b83992885b1fc8c5d1d6cb610dcc334e40349a30271d12f4e7a3b",
+      "git_blob_sha1": "c18f16646c30cfa99c41d7290a03d627d286e770"
+    }
+  },
+  "electrical": {
+    "vdd": [
+      3.0,
+      3.6
+    ],
+    "t_ambient_c": [
+      0,
+      85
+    ],
+    "flash_clock_nominal_hz": 25000000,
+    "adapter_clock_max_hz": 1000000,
+    "external_vpp": false
+  },
+  "physical_erase_unit": 2048,
+  "physical_program_unit": 8,
+  "section_buffer_bytes": 2048,
+  "ram_bytes": 4096,
+  "excluded": [
+    "vectors and complete first FCF sector",
+    "mass erase and unlocking",
+    "security and Flash protection updates",
+    "FlexNVM/Data Flash/EEPROM operations",
+    "memory partition and RAM-mode changes",
+    "active or initialized Flash swap",
+    "older mask revisions",
+    "low-power operation",
+    "EZPort and JTAG routes"
+  ],
+  "normal_scope": [
+    "Factory-default unswapped Flash configuration; DN swap control uninitialized and SWAP=0, no swap indicator allocated. SWAP=0 alone is not proof of uninitialized swap.",
+    "Stable reset-halted normal RUN at the documented nominal 25 MHz flash clock, not the low-power boot divider; SWD at <=1 MHz, matching 3.0–3.6 V VDD/VDDA, supplies and resets per the per-package matrix; EzPort deselected.",
+    "Unsecured target, ordinary destination sectors unprotected, already-visible RAMRDY acceleration RAM in both paths; do not select or reconfigure FlexRAM.",
+    "Erase before programming; complete 8-byte phrases, no section crossing a 2 KiB sector or bank boundary, stage at most 2 KiB into lower half of 4 KiB RAM.",
+    "Read ordinary P-Flash directly and independently compare all intended bytes. Do not treat section-write status or a Flash blank-check as payload Verify.",
+    "L2 source-only Catalog evidence; does not grant Job execution admission, installed-runtime attestation, hardware readiness or permission."
+  ],
+  "operations": {
+    "probe": "SWD then FTFL SIM_SDID type 0x100/PINID 10/REVID 0xD and real FCFG1/2; generic ARM SW-DP ID is not a silicon identity.",
+    "erase": "FTFL Erase Flash Sector 0x09 for unprotected ordinary sectors outside the vector/FCF sector.",
+    "program": "FTFL Program Section 0x0B: 8 B phrase; at most one 2 KiB sector; dedicated or RAMRDY ordinary acceleration RAM as listed.",
+    "read": "Default Flash memory READ through SWD in mapped P-Flash window.",
+    "verify": "Independent direct read of every programmed byte and compare, not the program command return value."
+  },
+  "timing": {
+    "datasheet_table": 21,
+    "sector_erase_max_ms": 114,
+    "program_section_2k_typ_ms": 9.3,
+    "driver_poll_timeout_ms": 250
+  },
+  "source_sections": {
+    "datasheet": "Rev. 3 Jun 2013, pp. 1–2, §§5.2.1, 5.3.1, 6.1, §7 ordering and §8.1 pin matrix (LQFP144 vs MAPBGA144).",
+    "reference_manual": "K10P144M100SF2V2RM Rev. 2 Jun 2012, §§3.5.1.2–3, 12.2.6, 12.2.13–14, 29.34.2, 29.4.12.5–8, 29.4.12.14 and swap field.",
+    "openocd": "kx.cfg kinetis create_banks; kinetis.c K10 M100 case, FCFG probe, bank probe, erase, kinetis_write_inner/sections, default READ and Verify.",
+    "errata": "5N22D Rev. 2 Sep 2025; normal reset-halted SWD excludes CJTAG/JTAG modes and low-power transitions in documented entries."
+  },
+  "reliability_separate": "Pinned section helper status is not fully propagated. Track independently; the bounded intended operation requires direct independent payload compare.",
+  "repo_locks": {
+    "data/device-catalog/research/nxp-k10-64-commercial-l1-v1.csv": "a0078051007e750ca646b3e8acf5ece13747bb6f",
+    "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+    "release/plasma-openocd-engine-artifacts.json": "502f10b292d04d996e104da66d08a2514e68fdb7"
+  },
+  "execution_authorized": false,
+  "installed_runtime_attested": false,
+  "physical_programming_qualified": false,
+  "rows": [
+    {
+      "exact_icpn": "MK10DN512VLQ10",
+      "material_12nc": "935324542557",
+      "manufacturer_ordering_url": "https://www.nxp.com/part/MK10DN512VLQ10",
+      "identity_source": "https://www.nxp.com/products/K10_100?tab=Package_Quality_Tab",
+      "base_device": "K10DN512M10",
+      "physical_package": "LQFP144",
+      "physical_pins": 144,
+      "pinout": {
+        "swdclk": "50",
+        "swdio": "53",
+        "reset_b": "74",
+        "ezp_cs_b": "54",
+        "vdd": [
+          "5",
+          "16",
+          "43",
+          "56",
+          "70",
+          "94",
+          "108",
+          "122",
+          "135"
+        ],
+        "vss": [
+          "6",
+          "17",
+          "22",
+          "44",
+          "57",
+          "71",
+          "93",
+          "107",
+          "121",
+          "134"
+        ],
+        "vdda": "31",
+        "vssa": "34",
+        "vrefh": "32",
+        "vrefl": "33",
+        "vbat": "42"
+      },
+      "physical_program_flash_bytes": 524288,
+      "revid": 13,
+      "sdid_type": 256,
+      "pin_id": 10,
+      "fcfg1_pfsize": 11,
+      "fcfg1_nvmsize": 0,
+      "fcfg2_pflsh": 1,
+      "fcfg2_maxaddr0": 32,
+      "fcfg2_maxaddr1": 32,
+      "window": [
+        2048,
+        524288
+      ],
+      "bank_count": 2,
+      "ram_path": "dedicated_accel_ram"
+    },
+    {
+      "exact_icpn": "MK10DN512VMD10",
+      "material_12nc": "935317505557",
+      "manufacturer_ordering_url": "https://www.nxp.com/part/MK10DN512VMD10",
+      "identity_source": "https://www.nxp.com/products/K10_100?tab=Package_Quality_Tab",
+      "base_device": "K10DN512M10",
+      "physical_package": "LBGA144",
+      "physical_pins": 144,
+      "pinout": {
+        "swdclk": "J5",
+        "swdio": "K7",
+        "reset_b": "L12",
+        "ezp_cs_b": "L7",
+        "vdd": [
+          "E5",
+          "E6",
+          "E7",
+          "E8",
+          "F5",
+          "F8"
+        ],
+        "vss": [
+          "F6",
+          "F7",
+          "H3",
+          "G7",
+          "G8",
+          "H7",
+          "H8",
+          "M10"
+        ],
+        "vdda": "H5",
+        "vssa": "H6",
+        "vrefh": "G5",
+        "vrefl": "G6",
+        "vbat": "L6"
+      },
+      "physical_program_flash_bytes": 524288,
+      "revid": 13,
+      "sdid_type": 256,
+      "pin_id": 10,
+      "fcfg1_pfsize": 11,
+      "fcfg1_nvmsize": 0,
+      "fcfg2_pflsh": 1,
+      "fcfg2_maxaddr0": 32,
+      "fcfg2_maxaddr1": 32,
+      "window": [
+        2048,
+        524288
+      ],
+      "bank_count": 2,
+      "ram_path": "dedicated_accel_ram"
+    },
+    {
+      "exact_icpn": "MK10DX128VLQ10",
+      "material_12nc": "935317671557",
+      "manufacturer_ordering_url": "https://www.nxp.com/part/MK10DX128VLQ10",
+      "identity_source": "https://www.nxp.com/products/K10_100?tab=Package_Quality_Tab",
+      "base_device": "K10DX128M10",
+      "physical_package": "LQFP144",
+      "physical_pins": 144,
+      "pinout": {
+        "swdclk": "50",
+        "swdio": "53",
+        "reset_b": "74",
+        "ezp_cs_b": "54",
+        "vdd": [
+          "5",
+          "16",
+          "43",
+          "56",
+          "70",
+          "94",
+          "108",
+          "122",
+          "135"
+        ],
+        "vss": [
+          "6",
+          "17",
+          "22",
+          "44",
+          "57",
+          "71",
+          "93",
+          "107",
+          "121",
+          "134"
+        ],
+        "vdda": "31",
+        "vssa": "34",
+        "vrefh": "32",
+        "vrefl": "33",
+        "vbat": "42"
+      },
+      "physical_program_flash_bytes": 131072,
+      "revid": 13,
+      "sdid_type": 256,
+      "pin_id": 10,
+      "fcfg1_pfsize": 7,
+      "fcfg1_nvmsize": 7,
+      "fcfg2_pflsh": 0,
+      "fcfg2_maxaddr0": 16,
+      "fcfg2_maxaddr1": 16,
+      "window": [
+        2048,
+        131072
+      ],
+      "bank_count": 1,
+      "ram_path": "already_ordinary_flexram"
+    },
+    {
+      "exact_icpn": "MK10DX128VMD10",
+      "material_12nc": "935319971557",
+      "manufacturer_ordering_url": "https://www.nxp.com/part/MK10DX128VMD10",
+      "identity_source": "https://www.nxp.com/products/K10_100?tab=Package_Quality_Tab",
+      "base_device": "K10DX128M10",
+      "physical_package": "LBGA144",
+      "physical_pins": 144,
+      "pinout": {
+        "swdclk": "J5",
+        "swdio": "K7",
+        "reset_b": "L12",
+        "ezp_cs_b": "L7",
+        "vdd": [
+          "E5",
+          "E6",
+          "E7",
+          "E8",
+          "F5",
+          "F8"
+        ],
+        "vss": [
+          "F6",
+          "F7",
+          "H3",
+          "G7",
+          "G8",
+          "H7",
+          "H8",
+          "M10"
+        ],
+        "vdda": "H5",
+        "vssa": "H6",
+        "vrefh": "G5",
+        "vrefl": "G6",
+        "vbat": "L6"
+      },
+      "physical_program_flash_bytes": 131072,
+      "revid": 13,
+      "sdid_type": 256,
+      "pin_id": 10,
+      "fcfg1_pfsize": 7,
+      "fcfg1_nvmsize": 7,
+      "fcfg2_pflsh": 0,
+      "fcfg2_maxaddr0": 16,
+      "fcfg2_maxaddr1": 16,
+      "window": [
+        2048,
+        131072
+      ],
+      "bank_count": 1,
+      "ram_path": "already_ordinary_flexram"
+    },
+    {
+      "exact_icpn": "MK10DX256VLQ10",
+      "material_12nc": "935324543557",
+      "manufacturer_ordering_url": "https://www.nxp.com/part/MK10DX256VLQ10",
+      "identity_source": "https://www.nxp.com/products/K10_100?tab=Package_Quality_Tab",
+      "base_device": "K10DX256M10",
+      "physical_package": "LQFP144",
+      "physical_pins": 144,
+      "pinout": {
+        "swdclk": "50",
+        "swdio": "53",
+        "reset_b": "74",
+        "ezp_cs_b": "54",
+        "vdd": [
+          "5",
+          "16",
+          "43",
+          "56",
+          "70",
+          "94",
+          "108",
+          "122",
+          "135"
+        ],
+        "vss": [
+          "6",
+          "17",
+          "22",
+          "44",
+          "57",
+          "71",
+          "93",
+          "107",
+          "121",
+          "134"
+        ],
+        "vdda": "31",
+        "vssa": "34",
+        "vrefh": "32",
+        "vrefl": "33",
+        "vbat": "42"
+      },
+      "physical_program_flash_bytes": 262144,
+      "revid": 13,
+      "sdid_type": 256,
+      "pin_id": 10,
+      "fcfg1_pfsize": 9,
+      "fcfg1_nvmsize": 9,
+      "fcfg2_pflsh": 0,
+      "fcfg2_maxaddr0": 32,
+      "fcfg2_maxaddr1": 32,
+      "window": [
+        2048,
+        262144
+      ],
+      "bank_count": 1,
+      "ram_path": "already_ordinary_flexram"
+    },
+    {
+      "exact_icpn": "MK10DX256VMD10",
+      "material_12nc": "935324533557",
+      "manufacturer_ordering_url": "https://www.nxp.com/part/MK10DX256VMD10",
+      "identity_source": "https://www.nxp.com/products/K10_100?tab=Package_Quality_Tab",
+      "base_device": "K10DX256M10",
+      "physical_package": "LBGA144",
+      "physical_pins": 144,
+      "pinout": {
+        "swdclk": "J5",
+        "swdio": "K7",
+        "reset_b": "L12",
+        "ezp_cs_b": "L7",
+        "vdd": [
+          "E5",
+          "E6",
+          "E7",
+          "E8",
+          "F5",
+          "F8"
+        ],
+        "vss": [
+          "F6",
+          "F7",
+          "H3",
+          "G7",
+          "G8",
+          "H7",
+          "H8",
+          "M10"
+        ],
+        "vdda": "H5",
+        "vssa": "H6",
+        "vrefh": "G5",
+        "vrefl": "G6",
+        "vbat": "L6"
+      },
+      "physical_program_flash_bytes": 262144,
+      "revid": 13,
+      "sdid_type": 256,
+      "pin_id": 10,
+      "fcfg1_pfsize": 9,
+      "fcfg1_nvmsize": 9,
+      "fcfg2_pflsh": 0,
+      "fcfg2_maxaddr0": 32,
+      "fcfg2_maxaddr1": 32,
+      "window": [
+        2048,
+        262144
+      ],
+      "bank_count": 1,
+      "ram_path": "already_ordinary_flexram"
+    }
+  ]
+}

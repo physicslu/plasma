@@ -1,0 +1,891 @@
+{
+  "schema_version": "1.0.0",
+  "audit_id": "nxp-kl25-12-l2-source-only-v1",
+  "registry_id": "plasma-openocd-nxp-kl25-5088-v1",
+  "status": "REVIEWED_SOURCE_ONLY",
+  "provider": {
+    "id": "plasma-openocd",
+    "commit": "5088db4c9154ca833c6d558381074b33672e127a",
+    "target_cfg": "tcl/target/kl25.cfg",
+    "flash_driver": "kinetis"
+  },
+  "repo_locks": {
+    "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+    "release/plasma-openocd-engine-artifacts.json": "502f10b292d04d996e104da66d08a2514e68fdb7",
+    "release/openocd-qualification/nxp-kl25-unified-target-config-source-lock-v1.json": "bfb3170ccfff837d0bdda3081cf9480e1ce2bfbb",
+    "data/device-catalog/research/nxp-kl25-current-source-review-v2.json": "92b526ed30b2e159e45f3eff2e3b59fff2f86e72",
+    "data/device-catalog/research/nxp-kl25-commercial-icpn.csv": "53087e9082445e7948f88e688ecd890b0454d788"
+  },
+  "noinit": {
+    "route": "nxp-kl25",
+    "run_id": 47629271608,
+    "artifact_id": 15978599147,
+    "one_example_exact": "MKL25Z128VLK4",
+    "scope": "configuration parsing only; no silicon probe, operation or HIL"
+  },
+  "operations": {
+    "probe": {
+      "state": "SUPPORTED_SOURCE_ONLY",
+      "basis": "kl25.cfg -> klx.cfg directly selects SWD; kinetis_probe_chip SIM_SDID/FCFG1/2; RM §§9.2,12.2.7,12.2.13–.14; DPIDR separate from silicon"
+    },
+    "erase": {
+      "state": "SUPPORTED_SOURCE_ONLY",
+      "basis": "kinetis_erase sector loop; RM §27.4.10.5 FTFA Erase Flash Sector; normal unprotected sectors from 0x800 only"
+    },
+    "program": {
+      "state": "SUPPORTED_SOURCE_ONLY",
+      "basis": "kinetis_write_inner FS_PROGRAM_LONGWORD; loader sends aligned 4-byte FTFA command; RM §27.4.10.4 previously-erased longword, no partial writes"
+    },
+    "read": {
+      "state": "SUPPORTED_SOURCE_ONLY",
+      "basis": "kinetis default_flash_read; RM program flash mapped at zero; halted RUN normal unlocked AHB-AP"
+    },
+    "verify": {
+      "state": "SUPPORTED_SOURCE_ONLY",
+      "basis": "generic target memory/image verify on ordinary P-Flash, not mass erase or whole-block Read 1s Section (e5751)"
+    }
+  },
+  "normal_conditions": {
+    "erase_bytes": 1024,
+    "program_bytes": 4,
+    "protected_sector_start": 1024,
+    "protected_sector_end": 2048,
+    "first_program_byte": 2048,
+    "work_area_address": "0x20000000",
+    "work_area_bytes": 1024,
+    "swd_khz": 1000,
+    "ftfa_run_mode": "halted RUN, enabled Flash and valid Flash clock, no app/DMA competition",
+    "electrical": {
+      "working_vdd_v": [
+        3.0,
+        3.6
+      ],
+      "nominal_vdd_v": 3.3,
+      "temperature_scope_c": [
+        0,
+        85
+      ],
+      "sources": [
+        "KL25P80M48SF0 Rev.5 §2/§3/§5.1",
+        "2N97F e6665"
+      ]
+    }
+  },
+  "constraints": [
+    "Source-only ordinary P-Flash image scoped at and above 0x800; excludes vectors and the entire FCF sector.",
+    "One existing P-Flash bank, exact FCFG geometry, cleared access protections for the declared window, halt/RUN.",
+    "Program address and length aligned to 4 bytes, destination previously erased, no writes by other masters, independent verify.",
+    "Configured 1 KiB SRAM work area available; firmware not active.",
+    "Scope not an installed runtime/OPF authorization, boot-from-blank profile or physical acceptance."
+  ],
+  "excluded": [
+    "whole-chip/full-image provisioning",
+    "vector sector 0 and FCF sector 1",
+    "security, protection changes and unlock",
+    "mass erase",
+    "partial-tail/reprogram of uncleared words",
+    "full-block RD1SEC",
+    "secured devices"
+  ],
+  "reliability_outside_scope": [
+    "FTFA slow longword failure-status diagnostic, watchdog/timeouts and abnormal transport recovery remain separate reliability work.",
+    "No inference that loss of status handling has been tested or that existing controller accepts jobs for these parts."
+  ],
+  "execution_authorized": false,
+  "installed_runtime_attested": false,
+  "physical_programming_qualified": false,
+  "source_artifacts": {
+    "KL2x-quality.html": {
+      "url": "https://www.nxp.com/products/KL2x?tab=Package_Quality_Tab",
+      "sha256": "c1af2ab90334a9fa3730e9e7d1126493bfd5b1a4519fd68bc2f446092502d64f"
+    },
+    "KL25DS.pdf": {
+      "url": "https://www.nxp.com/docs/en/data-sheet/KL25P80M48SF0.pdf",
+      "sha256": "e42271b7f612ac1b0812001e62bef10d217be4a61dbee5bb0a1e5c4076209a3b"
+    },
+    "KL25RM.pdf": {
+      "url": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/kinetis/8734/1/KL25P80M48SF0RM.pdf",
+      "sha256": "7911a7d9f8192fa317960feabc9377d0fd81a9b90d31f8070cae9612cb237241"
+    },
+    "mask1.pdf": {
+      "url": "https://www.nxp.com/docs/en/errata/KINETIS_L_1N97F.pdf",
+      "sha256": "f72e59df643986863ef61690ea2b8298e3bb453707d2f916cc00c2533d94c59b"
+    },
+    "mask2.pdf": {
+      "url": "https://www.nxp.com/docs/en/errata/KINETIS_L_2N97F.pdf",
+      "sha256": "5587db04858e630023bc09ffa88cfe4df3ba624a27e3eae34d8a4466bd22878b"
+    }
+  },
+  "pinned_sources": {
+    "tcl/target/kl25.cfg": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/kl25.cfg",
+      "git_blob_sha1": "916edf6853c3f26a004d2ca5a2f0e08f43a24093",
+      "sha256": "81481fa43561528abc00385634db8dd680b357c00bafc91db08b004cc7ae0f4a"
+    },
+    "tcl/target/klx.cfg": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/klx.cfg",
+      "git_blob_sha1": "a0a326fb06fba899bd0ff529f0f45fea9175c56d",
+      "sha256": "56c69873904a807ffb92a9dcfcfad2cf8098281e52aff1807752b7b763231994"
+    },
+    "src/flash/nor/kinetis.c": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c",
+      "git_blob_sha1": "c18f16646c30cfa99c41d7290a03d627d286e770",
+      "sha256": "85a0cbb0be0b83992885b1fc8c5d1d6cb610dcc334e40349a30271d12f4e7a3b"
+    },
+    "contrib/loaders/flash/kinetis/kinetis_flash.inc": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/contrib/loaders/flash/kinetis/kinetis_flash.inc",
+      "git_blob_sha1": "c93797b7b91ee7dd568c72e0e49b166afb485f57",
+      "sha256": "b1f83bf2f9000a96f487eb698e1f84377f941897e46ac114be8ca008ee2ea822"
+    },
+    "src/flash/nor/core.c": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/core.c",
+      "git_blob_sha1": "d8c7d5c15133bad6224c0fb6ed71e10af21d7d85",
+      "sha256": "f6061513e87a638dc7b9b49275b8712f0c90700a5f83317061577e4dadc1efa5"
+    },
+    "src/target/target.c": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/target/target.c",
+      "git_blob_sha1": "b1e28f0087ff5c94b2c77faebb7607705338777f",
+      "sha256": "ec5c69fa8ff309d7402f1f0a2bff007571ff0cc7510c39b709c2c53de52e13cb"
+    },
+    "src/target/armv7m.c": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/target/armv7m.c",
+      "git_blob_sha1": "6db73553047c08aaf5479465c2cba3eb5347747d",
+      "sha256": "bad4d28011bff683971e17efd961e1956e1ee2adef6be12c221ab95f7e78029e"
+    }
+  },
+  "rows": [
+    {
+      "exact_icpn": "MKL25Z128VFM4",
+      "manufacturer": "NXP",
+      "material_number": "935311163557",
+      "base_device": "MKL25Z128",
+      "package": "HVQFN",
+      "pin_count": 32,
+      "package_map": {
+        "swd_clk": 10,
+        "swd_dio": 13,
+        "reset_b": 19,
+        "vdd": [
+          15
+        ],
+        "vss": [
+          2,
+          16
+        ],
+        "vdda": 7,
+        "vssa": 8,
+        "pinid": 2,
+        "package": "HVQFN32"
+      },
+      "ordering_row": {
+        "source": "https://www.nxp.com/docs/en/data-sheet/KL25P80M48SF0.pdf",
+        "locator": "p.2 Ordering Information; §7.3 Table 37, main-production revision coding"
+      },
+      "material_url": "https://www.nxp.com/webapp/chemical-content/MKL25Z128VFM4.html",
+      "lifecycle": "Active",
+      "package_quality_url": "https://www.nxp.com/products/KL2x?tab=Package_Quality_Tab",
+      "silicon": {
+        "sdid_match": "0x25100000",
+        "sdid_mask": "0xFFF00000",
+        "sim_pinid": 2,
+        "main_ordering_revision": "blank (main)",
+        "revid_handling": "identify against manufacturer marking; not inferred from DPIDR and not proof of observed silicon",
+        "reviewed_mask_documents": [
+          "1N97F",
+          "2N97F"
+        ],
+        "sram_kib": 16
+      },
+      "pflash": {
+        "pflash_size_kib": 128,
+        "pflash_first_invalid_byte": 131072,
+        "erase_sector_bytes": 1024,
+        "program_longword_bytes": 4,
+        "fcfg1_pfsize_allowed": [
+          7,
+          15
+        ],
+        "fcfg2_maxaddr0_expected": 16
+      },
+      "program_scope": {
+        "start": 2048,
+        "end_exclusive": 131072
+      },
+      "operations": "SUPPORTED_SOURCE_ONLY",
+      "hardware_observed": false
+    },
+    {
+      "exact_icpn": "MKL25Z128VFT4",
+      "manufacturer": "NXP",
+      "material_number": "935324637557",
+      "base_device": "MKL25Z128",
+      "package": "HVQFN",
+      "pin_count": 48,
+      "package_map": {
+        "swd_clk": 17,
+        "swd_dio": 20,
+        "reset_b": 26,
+        "vdd": [
+          1,
+          22
+        ],
+        "vss": [
+          2,
+          23
+        ],
+        "vdda": 9,
+        "vssa": 12,
+        "pinid": 4,
+        "package": "HVQFN48"
+      },
+      "ordering_row": {
+        "source": "https://www.nxp.com/docs/en/data-sheet/KL25P80M48SF0.pdf",
+        "locator": "p.2 Ordering Information; §7.3 Table 37, main-production revision coding"
+      },
+      "material_url": "https://www.nxp.com/webapp/chemical-content/MKL25Z128VFT4.html",
+      "lifecycle": "Active",
+      "package_quality_url": "https://www.nxp.com/products/KL2x?tab=Package_Quality_Tab",
+      "silicon": {
+        "sdid_match": "0x25100000",
+        "sdid_mask": "0xFFF00000",
+        "sim_pinid": 4,
+        "main_ordering_revision": "blank (main)",
+        "revid_handling": "identify against manufacturer marking; not inferred from DPIDR and not proof of observed silicon",
+        "reviewed_mask_documents": [
+          "1N97F",
+          "2N97F"
+        ],
+        "sram_kib": 16
+      },
+      "pflash": {
+        "pflash_size_kib": 128,
+        "pflash_first_invalid_byte": 131072,
+        "erase_sector_bytes": 1024,
+        "program_longword_bytes": 4,
+        "fcfg1_pfsize_allowed": [
+          7,
+          15
+        ],
+        "fcfg2_maxaddr0_expected": 16
+      },
+      "program_scope": {
+        "start": 2048,
+        "end_exclusive": 131072
+      },
+      "operations": "SUPPORTED_SOURCE_ONLY",
+      "hardware_observed": false
+    },
+    {
+      "exact_icpn": "MKL25Z128VLH4",
+      "manufacturer": "NXP",
+      "material_number": "935311016557",
+      "base_device": "MKL25Z128",
+      "package": "LQFP",
+      "pin_count": 64,
+      "package_map": {
+        "swd_clk": 22,
+        "swd_dio": 25,
+        "reset_b": 34,
+        "vdd": [
+          3,
+          30,
+          48
+        ],
+        "vss": [
+          4,
+          31,
+          47
+        ],
+        "vdda": 13,
+        "vssa": 16,
+        "pinid": 5,
+        "package": "LQFP64"
+      },
+      "ordering_row": {
+        "source": "https://www.nxp.com/docs/en/data-sheet/KL25P80M48SF0.pdf",
+        "locator": "p.2 Ordering Information; §7.3 Table 37, main-production revision coding"
+      },
+      "material_url": "https://www.nxp.com/webapp/chemical-content/MKL25Z128VLH4.html",
+      "lifecycle": "Active",
+      "package_quality_url": "https://www.nxp.com/products/KL2x?tab=Package_Quality_Tab",
+      "silicon": {
+        "sdid_match": "0x25100000",
+        "sdid_mask": "0xFFF00000",
+        "sim_pinid": 5,
+        "main_ordering_revision": "blank (main)",
+        "revid_handling": "identify against manufacturer marking; not inferred from DPIDR and not proof of observed silicon",
+        "reviewed_mask_documents": [
+          "1N97F",
+          "2N97F"
+        ],
+        "sram_kib": 16
+      },
+      "pflash": {
+        "pflash_size_kib": 128,
+        "pflash_first_invalid_byte": 131072,
+        "erase_sector_bytes": 1024,
+        "program_longword_bytes": 4,
+        "fcfg1_pfsize_allowed": [
+          7,
+          15
+        ],
+        "fcfg2_maxaddr0_expected": 16
+      },
+      "program_scope": {
+        "start": 2048,
+        "end_exclusive": 131072
+      },
+      "operations": "SUPPORTED_SOURCE_ONLY",
+      "hardware_observed": false
+    },
+    {
+      "exact_icpn": "MKL25Z128VLK4",
+      "manufacturer": "NXP",
+      "material_number": "935323324557",
+      "base_device": "MKL25Z128",
+      "package": "LQFP",
+      "pin_count": 80,
+      "package_map": {
+        "swd_clk": 26,
+        "swd_dio": 29,
+        "reset_b": 42,
+        "vdd": [
+          7,
+          38,
+          60
+        ],
+        "vss": [
+          8,
+          39,
+          59
+        ],
+        "vdda": 17,
+        "vssa": 20,
+        "pinid": 6,
+        "package": "LQFP80"
+      },
+      "ordering_row": {
+        "source": "https://www.nxp.com/docs/en/data-sheet/KL25P80M48SF0.pdf",
+        "locator": "p.2 Ordering Information; §7.3 Table 37, main-production revision coding"
+      },
+      "material_url": "https://www.nxp.com/webapp/chemical-content/MKL25Z128VLK4.html",
+      "lifecycle": "Active",
+      "package_quality_url": "https://www.nxp.com/products/KL2x?tab=Package_Quality_Tab",
+      "silicon": {
+        "sdid_match": "0x25100000",
+        "sdid_mask": "0xFFF00000",
+        "sim_pinid": 6,
+        "main_ordering_revision": "blank (main)",
+        "revid_handling": "identify against manufacturer marking; not inferred from DPIDR and not proof of observed silicon",
+        "reviewed_mask_documents": [
+          "1N97F",
+          "2N97F"
+        ],
+        "sram_kib": 16
+      },
+      "pflash": {
+        "pflash_size_kib": 128,
+        "pflash_first_invalid_byte": 131072,
+        "erase_sector_bytes": 1024,
+        "program_longword_bytes": 4,
+        "fcfg1_pfsize_allowed": [
+          7,
+          15
+        ],
+        "fcfg2_maxaddr0_expected": 16
+      },
+      "program_scope": {
+        "start": 2048,
+        "end_exclusive": 131072
+      },
+      "operations": "SUPPORTED_SOURCE_ONLY",
+      "hardware_observed": false
+    },
+    {
+      "exact_icpn": "MKL25Z32VFM4",
+      "manufacturer": "NXP",
+      "material_number": "935325763557",
+      "base_device": "MKL25Z32",
+      "package": "HVQFN",
+      "pin_count": 32,
+      "package_map": {
+        "swd_clk": 10,
+        "swd_dio": 13,
+        "reset_b": 19,
+        "vdd": [
+          15
+        ],
+        "vss": [
+          2,
+          16
+        ],
+        "vdda": 7,
+        "vssa": 8,
+        "pinid": 2,
+        "package": "HVQFN32"
+      },
+      "ordering_row": {
+        "source": "https://www.nxp.com/docs/en/data-sheet/KL25P80M48SF0.pdf",
+        "locator": "p.2 Ordering Information; §7.3 Table 37, main-production revision coding"
+      },
+      "material_url": "https://www.nxp.com/webapp/chemical-content/MKL25Z32VFM4.html",
+      "lifecycle": "Active",
+      "package_quality_url": "https://www.nxp.com/products/KL2x?tab=Package_Quality_Tab",
+      "silicon": {
+        "sdid_match": "0x25100000",
+        "sdid_mask": "0xFFF00000",
+        "sim_pinid": 2,
+        "main_ordering_revision": "blank (main)",
+        "revid_handling": "identify against manufacturer marking; not inferred from DPIDR and not proof of observed silicon",
+        "reviewed_mask_documents": [
+          "1N97F",
+          "2N97F"
+        ],
+        "sram_kib": 4
+      },
+      "pflash": {
+        "pflash_size_kib": 32,
+        "pflash_first_invalid_byte": 32768,
+        "erase_sector_bytes": 1024,
+        "program_longword_bytes": 4,
+        "fcfg1_pfsize_allowed": [
+          3
+        ],
+        "fcfg2_maxaddr0_expected": 4
+      },
+      "program_scope": {
+        "start": 2048,
+        "end_exclusive": 32768
+      },
+      "operations": "SUPPORTED_SOURCE_ONLY",
+      "hardware_observed": false
+    },
+    {
+      "exact_icpn": "MKL25Z32VFT4",
+      "manufacturer": "NXP",
+      "material_number": "935317748557",
+      "base_device": "MKL25Z32",
+      "package": "HVQFN",
+      "pin_count": 48,
+      "package_map": {
+        "swd_clk": 17,
+        "swd_dio": 20,
+        "reset_b": 26,
+        "vdd": [
+          1,
+          22
+        ],
+        "vss": [
+          2,
+          23
+        ],
+        "vdda": 9,
+        "vssa": 12,
+        "pinid": 4,
+        "package": "HVQFN48"
+      },
+      "ordering_row": {
+        "source": "https://www.nxp.com/docs/en/data-sheet/KL25P80M48SF0.pdf",
+        "locator": "p.2 Ordering Information; §7.3 Table 37, main-production revision coding"
+      },
+      "material_url": "https://www.nxp.com/webapp/chemical-content/MKL25Z32VFT4.html",
+      "lifecycle": "Active",
+      "package_quality_url": "https://www.nxp.com/products/KL2x?tab=Package_Quality_Tab",
+      "silicon": {
+        "sdid_match": "0x25100000",
+        "sdid_mask": "0xFFF00000",
+        "sim_pinid": 4,
+        "main_ordering_revision": "blank (main)",
+        "revid_handling": "identify against manufacturer marking; not inferred from DPIDR and not proof of observed silicon",
+        "reviewed_mask_documents": [
+          "1N97F",
+          "2N97F"
+        ],
+        "sram_kib": 4
+      },
+      "pflash": {
+        "pflash_size_kib": 32,
+        "pflash_first_invalid_byte": 32768,
+        "erase_sector_bytes": 1024,
+        "program_longword_bytes": 4,
+        "fcfg1_pfsize_allowed": [
+          3
+        ],
+        "fcfg2_maxaddr0_expected": 4
+      },
+      "program_scope": {
+        "start": 2048,
+        "end_exclusive": 32768
+      },
+      "operations": "SUPPORTED_SOURCE_ONLY",
+      "hardware_observed": false
+    },
+    {
+      "exact_icpn": "MKL25Z32VLH4",
+      "manufacturer": "NXP",
+      "material_number": "935320015557",
+      "base_device": "MKL25Z32",
+      "package": "LQFP",
+      "pin_count": 64,
+      "package_map": {
+        "swd_clk": 22,
+        "swd_dio": 25,
+        "reset_b": 34,
+        "vdd": [
+          3,
+          30,
+          48
+        ],
+        "vss": [
+          4,
+          31,
+          47
+        ],
+        "vdda": 13,
+        "vssa": 16,
+        "pinid": 5,
+        "package": "LQFP64"
+      },
+      "ordering_row": {
+        "source": "https://www.nxp.com/docs/en/data-sheet/KL25P80M48SF0.pdf",
+        "locator": "p.2 Ordering Information; §7.3 Table 37, main-production revision coding"
+      },
+      "material_url": "https://www.nxp.com/webapp/chemical-content/MKL25Z32VLH4.html",
+      "lifecycle": "Active",
+      "package_quality_url": "https://www.nxp.com/products/KL2x?tab=Package_Quality_Tab",
+      "silicon": {
+        "sdid_match": "0x25100000",
+        "sdid_mask": "0xFFF00000",
+        "sim_pinid": 5,
+        "main_ordering_revision": "blank (main)",
+        "revid_handling": "identify against manufacturer marking; not inferred from DPIDR and not proof of observed silicon",
+        "reviewed_mask_documents": [
+          "1N97F",
+          "2N97F"
+        ],
+        "sram_kib": 4
+      },
+      "pflash": {
+        "pflash_size_kib": 32,
+        "pflash_first_invalid_byte": 32768,
+        "erase_sector_bytes": 1024,
+        "program_longword_bytes": 4,
+        "fcfg1_pfsize_allowed": [
+          3
+        ],
+        "fcfg2_maxaddr0_expected": 4
+      },
+      "program_scope": {
+        "start": 2048,
+        "end_exclusive": 32768
+      },
+      "operations": "SUPPORTED_SOURCE_ONLY",
+      "hardware_observed": false
+    },
+    {
+      "exact_icpn": "MKL25Z32VLK4",
+      "manufacturer": "NXP",
+      "material_number": "935323406557",
+      "base_device": "MKL25Z32",
+      "package": "LQFP",
+      "pin_count": 80,
+      "package_map": {
+        "swd_clk": 26,
+        "swd_dio": 29,
+        "reset_b": 42,
+        "vdd": [
+          7,
+          38,
+          60
+        ],
+        "vss": [
+          8,
+          39,
+          59
+        ],
+        "vdda": 17,
+        "vssa": 20,
+        "pinid": 6,
+        "package": "LQFP80"
+      },
+      "ordering_row": {
+        "source": "https://www.nxp.com/docs/en/data-sheet/KL25P80M48SF0.pdf",
+        "locator": "p.2 Ordering Information; §7.3 Table 37, main-production revision coding"
+      },
+      "material_url": "https://www.nxp.com/webapp/chemical-content/MKL25Z32VLK4.html",
+      "lifecycle": "Active",
+      "package_quality_url": "https://www.nxp.com/products/KL2x?tab=Package_Quality_Tab",
+      "silicon": {
+        "sdid_match": "0x25100000",
+        "sdid_mask": "0xFFF00000",
+        "sim_pinid": 6,
+        "main_ordering_revision": "blank (main)",
+        "revid_handling": "identify against manufacturer marking; not inferred from DPIDR and not proof of observed silicon",
+        "reviewed_mask_documents": [
+          "1N97F",
+          "2N97F"
+        ],
+        "sram_kib": 4
+      },
+      "pflash": {
+        "pflash_size_kib": 32,
+        "pflash_first_invalid_byte": 32768,
+        "erase_sector_bytes": 1024,
+        "program_longword_bytes": 4,
+        "fcfg1_pfsize_allowed": [
+          3
+        ],
+        "fcfg2_maxaddr0_expected": 4
+      },
+      "program_scope": {
+        "start": 2048,
+        "end_exclusive": 32768
+      },
+      "operations": "SUPPORTED_SOURCE_ONLY",
+      "hardware_observed": false
+    },
+    {
+      "exact_icpn": "MKL25Z64VFM4",
+      "manufacturer": "NXP",
+      "material_number": "935317756557",
+      "base_device": "MKL25Z64",
+      "package": "HVQFN",
+      "pin_count": 32,
+      "package_map": {
+        "swd_clk": 10,
+        "swd_dio": 13,
+        "reset_b": 19,
+        "vdd": [
+          15
+        ],
+        "vss": [
+          2,
+          16
+        ],
+        "vdda": 7,
+        "vssa": 8,
+        "pinid": 2,
+        "package": "HVQFN32"
+      },
+      "ordering_row": {
+        "source": "https://www.nxp.com/docs/en/data-sheet/KL25P80M48SF0.pdf",
+        "locator": "p.2 Ordering Information; §7.3 Table 37, main-production revision coding"
+      },
+      "material_url": "https://www.nxp.com/webapp/chemical-content/MKL25Z64VFM4.html",
+      "lifecycle": "Active",
+      "package_quality_url": "https://www.nxp.com/products/KL2x?tab=Package_Quality_Tab",
+      "silicon": {
+        "sdid_match": "0x25100000",
+        "sdid_mask": "0xFFF00000",
+        "sim_pinid": 2,
+        "main_ordering_revision": "blank (main)",
+        "revid_handling": "identify against manufacturer marking; not inferred from DPIDR and not proof of observed silicon",
+        "reviewed_mask_documents": [
+          "1N97F",
+          "2N97F"
+        ],
+        "sram_kib": 8
+      },
+      "pflash": {
+        "pflash_size_kib": 64,
+        "pflash_first_invalid_byte": 65536,
+        "erase_sector_bytes": 1024,
+        "program_longword_bytes": 4,
+        "fcfg1_pfsize_allowed": [
+          5
+        ],
+        "fcfg2_maxaddr0_expected": 8
+      },
+      "program_scope": {
+        "start": 2048,
+        "end_exclusive": 65536
+      },
+      "operations": "SUPPORTED_SOURCE_ONLY",
+      "hardware_observed": false
+    },
+    {
+      "exact_icpn": "MKL25Z64VFT4",
+      "manufacturer": "NXP",
+      "material_number": "935325764557",
+      "base_device": "MKL25Z64",
+      "package": "HVQFN",
+      "pin_count": 48,
+      "package_map": {
+        "swd_clk": 17,
+        "swd_dio": 20,
+        "reset_b": 26,
+        "vdd": [
+          1,
+          22
+        ],
+        "vss": [
+          2,
+          23
+        ],
+        "vdda": 9,
+        "vssa": 12,
+        "pinid": 4,
+        "package": "HVQFN48"
+      },
+      "ordering_row": {
+        "source": "https://www.nxp.com/docs/en/data-sheet/KL25P80M48SF0.pdf",
+        "locator": "p.2 Ordering Information; §7.3 Table 37, main-production revision coding"
+      },
+      "material_url": "https://www.nxp.com/webapp/chemical-content/MKL25Z64VFT4.html",
+      "lifecycle": "Active",
+      "package_quality_url": "https://www.nxp.com/products/KL2x?tab=Package_Quality_Tab",
+      "silicon": {
+        "sdid_match": "0x25100000",
+        "sdid_mask": "0xFFF00000",
+        "sim_pinid": 4,
+        "main_ordering_revision": "blank (main)",
+        "revid_handling": "identify against manufacturer marking; not inferred from DPIDR and not proof of observed silicon",
+        "reviewed_mask_documents": [
+          "1N97F",
+          "2N97F"
+        ],
+        "sram_kib": 8
+      },
+      "pflash": {
+        "pflash_size_kib": 64,
+        "pflash_first_invalid_byte": 65536,
+        "erase_sector_bytes": 1024,
+        "program_longword_bytes": 4,
+        "fcfg1_pfsize_allowed": [
+          5
+        ],
+        "fcfg2_maxaddr0_expected": 8
+      },
+      "program_scope": {
+        "start": 2048,
+        "end_exclusive": 65536
+      },
+      "operations": "SUPPORTED_SOURCE_ONLY",
+      "hardware_observed": false
+    },
+    {
+      "exact_icpn": "MKL25Z64VLH4",
+      "manufacturer": "NXP",
+      "material_number": "935320016557",
+      "base_device": "MKL25Z64",
+      "package": "LQFP",
+      "pin_count": 64,
+      "package_map": {
+        "swd_clk": 22,
+        "swd_dio": 25,
+        "reset_b": 34,
+        "vdd": [
+          3,
+          30,
+          48
+        ],
+        "vss": [
+          4,
+          31,
+          47
+        ],
+        "vdda": 13,
+        "vssa": 16,
+        "pinid": 5,
+        "package": "LQFP64"
+      },
+      "ordering_row": {
+        "source": "https://www.nxp.com/docs/en/data-sheet/KL25P80M48SF0.pdf",
+        "locator": "p.2 Ordering Information; §7.3 Table 37, main-production revision coding"
+      },
+      "material_url": "https://www.nxp.com/webapp/chemical-content/MKL25Z64VLH4.html",
+      "lifecycle": "Active",
+      "package_quality_url": "https://www.nxp.com/products/KL2x?tab=Package_Quality_Tab",
+      "silicon": {
+        "sdid_match": "0x25100000",
+        "sdid_mask": "0xFFF00000",
+        "sim_pinid": 5,
+        "main_ordering_revision": "blank (main)",
+        "revid_handling": "identify against manufacturer marking; not inferred from DPIDR and not proof of observed silicon",
+        "reviewed_mask_documents": [
+          "1N97F",
+          "2N97F"
+        ],
+        "sram_kib": 8
+      },
+      "pflash": {
+        "pflash_size_kib": 64,
+        "pflash_first_invalid_byte": 65536,
+        "erase_sector_bytes": 1024,
+        "program_longword_bytes": 4,
+        "fcfg1_pfsize_allowed": [
+          5
+        ],
+        "fcfg2_maxaddr0_expected": 8
+      },
+      "program_scope": {
+        "start": 2048,
+        "end_exclusive": 65536
+      },
+      "operations": "SUPPORTED_SOURCE_ONLY",
+      "hardware_observed": false
+    },
+    {
+      "exact_icpn": "MKL25Z64VLK4",
+      "manufacturer": "NXP",
+      "material_number": "935325719557",
+      "base_device": "MKL25Z64",
+      "package": "LQFP",
+      "pin_count": 80,
+      "package_map": {
+        "swd_clk": 26,
+        "swd_dio": 29,
+        "reset_b": 42,
+        "vdd": [
+          7,
+          38,
+          60
+        ],
+        "vss": [
+          8,
+          39,
+          59
+        ],
+        "vdda": 17,
+        "vssa": 20,
+        "pinid": 6,
+        "package": "LQFP80"
+      },
+      "ordering_row": {
+        "source": "https://www.nxp.com/docs/en/data-sheet/KL25P80M48SF0.pdf",
+        "locator": "p.2 Ordering Information; §7.3 Table 37, main-production revision coding"
+      },
+      "material_url": "https://www.nxp.com/webapp/chemical-content/MKL25Z64VLK4.html",
+      "lifecycle": "Active",
+      "package_quality_url": "https://www.nxp.com/products/KL2x?tab=Package_Quality_Tab",
+      "silicon": {
+        "sdid_match": "0x25100000",
+        "sdid_mask": "0xFFF00000",
+        "sim_pinid": 6,
+        "main_ordering_revision": "blank (main)",
+        "revid_handling": "identify against manufacturer marking; not inferred from DPIDR and not proof of observed silicon",
+        "reviewed_mask_documents": [
+          "1N97F",
+          "2N97F"
+        ],
+        "sram_kib": 8
+      },
+      "pflash": {
+        "pflash_size_kib": 64,
+        "pflash_first_invalid_byte": 65536,
+        "erase_sector_bytes": 1024,
+        "program_longword_bytes": 4,
+        "fcfg1_pfsize_allowed": [
+          5
+        ],
+        "fcfg2_maxaddr0_expected": 8
+      },
+      "program_scope": {
+        "start": 2048,
+        "end_exclusive": 65536
+      },
+      "operations": "SUPPORTED_SOURCE_ONLY",
+      "hardware_observed": false
+    }
+  ]
+}

@@ -92,6 +92,29 @@ def _single_bank_sectors(size_kib: int, sizes: list[int]) -> list[dict[str, Any]
     return [{"bank_mode": "single", "db1m": None, "sectors": sectors}]
 
 
+def lpc_iap_programming(entry, data, profile_id, geometry_prefix, *, supplement=False):
+    size = entry["flash_kib"] * 1024
+    sectors = [{"address": f"0x{i * 4096:08X}", "size_bytes": 4096,
+                "bank": 1, "logical_index": i} for i in range(size // 4096)]
+    constraints = list(data["constraints"])
+    if supplement:
+        constraints[0] = ("Official exact IAP CMD54 Part ID and auto-probed geometry agree; "
+                          "a direct DEVICE_ID read is not used.")
+        constraints[2] = ("Start with the 1 KiB work area unused: probe uses 260 B; program allocates 180+512 B "
+                          "from SRAM base. Preserve top 32 B. No other working-area allocations or active app.")
+    return {
+        "programming_profile_id": profile_id,
+        "memory_geometry_profile_id": f'{geometry_prefix}-{entry["flash_kib"]}kib-v1',
+        "debug_transport": ["SWD"], "electrical": deepcopy(data["electrical"]),
+        "flash_geometry": {"main_flash_start": "0x00000000", "main_flash_size_bytes": size,
+            "erase_unit": "sector", "erase_unit_bytes": 4096, "program_unit": "iap_copy",
+            "program_unit_bytes": 256, "variants": [{"bank_mode": "single", "sectors": sectors}]},
+        "blocked_operations": list(data["blocked_operations"]),
+        "backend_constraints": [*constraints, "Reviewed Part ID: " + ", ".join(entry["part_ids"]),
+                                "Revision marking: " + ", ".join(entry["revision_scope"])],
+    }
+
+
 def _rom_iap_noinit(catalog, root, vendor, family, rules):
     packet = locked_json(root, rules["packet"], rules["packet_blob"])
     original = locked_json(root, rules["ordering_review"], rules["ordering_review_blob"])
@@ -163,25 +186,64 @@ def _rom_iap_noinit(catalog, root, vendor, family, rules):
     _require(len(entries) == packet["promoted"]
              and list(entries) == [(vendor, k) for k in packet["reviewed_exact_keys"]],
              "LPC111x reviewed exact count drift")
+    # Preserve the original #1705 qualification and NoInit inputs.
+    supplement_keys = set()
+    if "supplement" in rules:
+        delta = locked_json(root, rules["supplement"], rules["supplement_blob"])
+        _require(delta["schema"] == "plasma.nxp.lpc111x.l2-exact-supplement.v1"
+                 and delta["status"] == data["status"]
+                 and delta["prior_snapshot"] == rules["packet"]
+                 and delta["source_commit"] == rules["source_commit"]
+                 and delta["provider_source_lock_id"] == rules["source_lock_id"]
+                 and delta["target_cfg"] == rules["target_config"] and delta["driver"] == "lpc2000"
+                 and delta["operations"] == packet["operations"]
+                 and delta["execution_authorized"] is delta["physical_programming_qualified"] is False
+                 and delta["promoted"] == len(delta["rows"]) == 3,
+                 "LPC111x exact supplement boundaries")
+        excluded = {e["icpn"] for e in delta["xl_rows"]}
+        _require(excluded == set(source) - non_xl and len(excluded) == delta["xl_retained"] == 34
+                 and all(e["disposition"] == "RETAIN_L1_ROM1"
+                         and e["part_ids"] == source[e["icpn"]]["part_ids"] for e in delta["xl_rows"]),
+                 "LPC111x XL remains L1")
+        for e in delta["rows"]:
+            key = e["icpn"]
+            exact = catalog.resolve(vendor, key)
+            parent = source[key]
+            sram = e["working_sram"]
+            small = e["base_device"] == "LPC1110FD20"
+            capacity = 1024 if small else 2048
+            pin = packet["pin_profiles"][e["pin_profile"]]
+            _require(key in set(rules["exact_hold"]) and key not in supplement_keys
+                     and exact is not None and exact.production_admitted and exact.identity_state == "IDENTIFIED"
+                     and exact.family == family and exact.target_config == rules["target_config"]
+                     and exact.base_device == parent["base_device"] == e["base_device"]
+                     and exact.package == parent["package"] and int(exact.pin_count or 0) == parent["pin_count"]
+                     and exact.flash_size == f'{e["flash_kib"]} KiB' and e["flash_kib"] == parent["flash_kib"]
+                     and e["nxp_12nc"] == parent["nxp_12nc"] and e["nxp_12nc"] in exact.source_reference
+                     and e["official_material_url"] == parent["exact_material_url"]
+                     and e["official_material_url"] in exact.source_reference
+                     and e["part_ids"] == e["official_iap_part_ids"] == parent["part_ids"]
+                     and e["disposition"] == "SUPPORTED_SOURCE_ONLY" and not e["l2_gaps"]
+                     and e["pin_mapping_status"] == "EXACT_OEM_BASE_PACKAGE_CROSSWALK"
+                     and all(pin[k] for k in ("SWCLK", "SWDIO", "RESET", "VDD", "VSS"))
+                     and e["revision_scope"] == (["A"] if small else ["A", "B", "C"])
+                     and e["sram_kib"] * 1024 == capacity == sram["physical_bytes"]
+                     and sram["base"] == 0x10000000 and sram["configured_bytes"] == 1024
+                     and sram["probe_bytes"] == 260 and sram["program_iap_frame_bytes"] == 180
+                     and sram["program_buffer_bytes"] == 512
+                     and sram["highest_normal_allocation_end_exclusive"] == 692
+                     and 692 <= sram["rom_tail_start"] == capacity - sram["rom_tail_bytes"]
+                     and sram["rom_tail_bytes"] == 32,
+                     "LPC111x supplement exact applicability: " + key)
+            entries[(vendor, key)] = e
+            supplement_keys.add(key)
+        _require(supplement_keys == set(rules["exact_hold"]), "LPC111x supplemental exact set")
     provider = {"provider_id": "plasma-openocd", "version": engine["version"],
                       "source_commit": rules["source_commit"], "runtime_id": artifacts["x86_64"]["engine_id"],
                       "target_config": rules["target_config"], "flash_driver": rules["flash_driver"]}
-    programming = {}
-    for key, e in entries.items():
-        size = e["flash_kib"] * 1024
-        sectors = [{"address": f"0x{i * 4096:08X}", "size_bytes": 4096,
-                    "bank": 1, "logical_index": i} for i in range(size // 4096)]
-        programming[key] = {
-            "programming_profile_id": rules["programming_profile_id"],
-            "memory_geometry_profile_id": f'{rules["geometry_prefix"]}-{e["flash_kib"]}kib-v1',
-            "debug_transport": ["SWD"], "electrical": data["electrical"],
-            "flash_geometry": {"main_flash_start": "0x00000000", "main_flash_size_bytes": size,
-                "erase_unit": "sector", "erase_unit_bytes": 4096, "program_unit": "iap_copy",
-                "program_unit_bytes": 256, "variants": [{"bank_mode": "single", "sectors": sectors}]},
-            "blocked_operations": data["blocked_operations"],
-            "backend_constraints": [*data["constraints"], "Reviewed Part ID: " + ", ".join(e["part_ids"]),
-                                    "Revision marking: " + ", ".join(e["revision_scope"])],
-        }
+    programming = {key: lpc_iap_programming(entry, data, rules["programming_profile_id"],
+                                               rules["geometry_prefix"], supplement=key[1] in supplement_keys)
+                   for key, entry in entries.items()}
     return rules["source_lock_id"], provider, programming
 
 
@@ -358,7 +420,7 @@ def load_qualification_family(catalog: DeviceCatalog, root: Path, vendor, family
     try:
         _require(_safe_json_path(descriptor), "invalid qualification descriptor path")
         rules = load_json(root, DIRECTORY / descriptor)
-        for field in ("packet", "lock", "ordering_review"):
+        for field in ("packet", "lock", "ordering_review", "supplement"):
             if field in rules:
                 _require(_safe_json_path(rules[field]), "invalid evidence path")
         method = {

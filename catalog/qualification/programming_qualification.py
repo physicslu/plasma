@@ -24,11 +24,15 @@ from plasma_web.device_catalog import (
     get_default_device_catalog,
 )
 from catalog.qualification.openocd_software_qualification import get_default_openocd_software_qualification_registry
-from catalog.qualification.nxp_kl25_qualification import get_default_nxp_kl25_qualification_provider
+from catalog.qualification.nxp_kl25_qualification import (
+    get_default_nxp_kl25_qualification_provider, get_default_nxp_kl25_source_only_provider,
+)
 from catalog.qualification.stm32f0_qualification import get_default_stm32f0_qualification_provider
 from catalog.qualification.stm32g0_qualification import get_default_stm32g0_qualification_provider
 from catalog.qualification.stm32f4_qualification import get_default_stm32f4_qualification_provider
-from catalog.qualification.data_qualification import MANIFEST as DATA_QUALIFICATION_MANIFEST, load_qualification_providers
+from catalog.qualification.data_qualification import (
+    MANIFEST as DATA_QUALIFICATION_MANIFEST, load_qualification_providers, lpc_iap_programming,
+)
 from catalog.qualification.stm32f3_qualification import get_default_stm32f3_qualification_provider
 from catalog.qualification.stm32f7_qualification import get_default_stm32f7_qualification_provider
 from catalog.qualification.stm32g4_qualification import get_default_stm32g4_qualification_provider
@@ -50,6 +54,7 @@ from catalog.qualification.nxp_mpc5605bk_route_evidence import admitted_nxp_mpc5
 from catalog.qualification.nxp_mpc5606bk_route_evidence import admitted_nxp_mpc5606bk_programming_routes
 from catalog.qualification.nxp_mpc5602d_route_evidence import admitted_nxp_mpc5602d_programming_routes
 from catalog.qualification.nxp_mpc5604c_route_evidence import admitted_nxp_mpc5604c_programming_routes
+from catalog.qualification.route_evidence_admission import AdmittedRouteCandidateRegistry, RouteEvidence
 from catalog.qualification.physical_compatibility import (
     PhysicalCompatibilityRegistry,
     get_default_physical_compatibility_registry,
@@ -83,6 +88,76 @@ class ProgrammingQualificationProvider(Protocol):
 def _require(condition: bool, reason: str) -> None:
     if not condition:
         raise DeviceCatalogIntegrityError(f"Programming qualification: {reason}")
+
+
+# Bounded engineering-only MPC5747C L1 route; not shipped, no PLASMA backend.
+_MPC5747C_IDENTITY_URL = "https://www.nxp.com/products/MPC574xB-C-G?tab=Package_Quality_Tab"
+_MPC5747C_CODE_FLASH_GUIDE = "https://www.nxp.com/docs/en/data-sheet/MPC5748G.pdf"
+_MPC5747C_ROUTE_URL = "https://www.pemicro.com/downloads/flash_algorithm/FlashAlgorithms_Internal_FREESCALE_QORIVVAP.cfm"
+_MPC5747C_PROVIDER_ID = "pemicro-progppcnexus-qorivva-jtag-research"
+_MPC5747C_IDENTITY_SHA256 = "fb09abdb190065d181ca0e7f6a9126debc2370fb6eadbf64941af4c2227fc1f4"
+_MPC5747C_ROUTE_SHA256 = "599829de9798cf468f9e457e7a5a9e47e0b4c1dd6b5f5e6dcc935d8891bc28b2"
+_MPC5747C_CODE_FLASH_GUIDE_SHA256 = "d95f949afca18b9bc7048ac66009128419d0a0d8499389c64972bdefe0b3c6e9"
+_MPC5747C_COHORT_SHA256 = "e97804f0e8f80352b69ebd25a92dec54e715a5830a29b6c62983f57a6470e36e"
+_MPC5747C_SOURCE_TYPE = "official_nxp_exact_material_and_reviewed_pemicro_cflash"
+# Tool publisher's version is retained exactly, including its marker if present.
+_MPC5747C_ALGORITHMS = {
+    "MPC5747C": ('NXP_MPC5747C_4MB_CFlash.pcp', '1.00', 3584),
+}
+
+
+def admitted_nxp_mpc5747c_programming_routes(catalog: DeviceCatalog) -> AdmittedRouteCandidateRegistry:
+    rows = sorted(
+        (r for r in catalog.records if (r.vendor, r.family) == ("NXP", "MPC5747C")),
+        key=lambda row: row.identifier,
+    )
+    if not rows:
+        return AdmittedRouteCandidateRegistry(catalog, ())
+    if len(rows) != 15 or len({row.identifier for row in rows}) != 15:
+        raise DeviceCatalogIntegrityError("MPC5747C admission: exact 15-row cohort drifted")
+
+    reviewed = []
+    exact_identity = []
+    material_numbers = set()
+    for row in rows:
+        source = row.source_reference or ""
+        base = row.base_device or ""
+        algorithm = _MPC5747C_ALGORITHMS.get(base)
+        material = re.search(r"Material/12NC ([0-9]{12}), Active;", source)
+        point = "https://www.nxp.com/webapp/chemical-content/"
+        if (
+            algorithm is None or material is None or material[1] in material_numbers
+            or row.mapping_status != "no_mapping" or row.target_config
+            or row.source_type != _MPC5747C_SOURCE_TYPE or row.source_authority != _MPC5747C_IDENTITY_URL
+            or f"manufacturer HTML SHA256 {_MPC5747C_IDENTITY_SHA256};" not in source
+            or f"basePartNumber={base};" not in source
+            or point not in source or _MPC5747C_CODE_FLASH_GUIDE not in source
+            or row.package not in {"HLQFP176", "LBGA324", "LBGA256"}
+            or row.pin_count != re.search(r"[0-9]+$",row.package)[0]
+            or row.flash_size != f"{algorithm[2]} KiB"
+            or not re.match(r"^SPC?5747C[A-Z0-9]+$", row.identifier)
+        ):
+            raise DeviceCatalogIntegrityError("MPC5747C admission: identity or route drift: " + row.identifier)
+        material_numbers.add(material[1])
+        exact_identity.append("|".join((row.identifier, base, row.package or "", row.flash_size, source)))
+        reviewed.append(RouteEvidence(
+            manufacturer="NXP", exact_icpn=row.identifier, base_device=base,
+            identity_source=_MPC5747C_IDENTITY_URL, identity_sha256=_MPC5747C_IDENTITY_SHA256,
+            base_device_source=source,
+            provider_id=_MPC5747C_PROVIDER_ID, provider_version=algorithm[1],
+            provider_source_commit="", route_kind="OFFICIAL_PATH",
+            route_source_path=_MPC5747C_ROUTE_URL, route_source_blob="", route_source_sha256=_MPC5747C_ROUTE_SHA256,
+            applicability="VERIFIED_BASE_DEVICE",
+            applicability_source=(
+                f"PEmicro official PROGPPCNEXUS / Qorivva JTAG: {algorithm[0]} {algorithm[1]}; "
+                f"{algorithm[2]} KiB normal on-chip Code Flash of {base}; "
+                f"NXP MPC5747C Data Sheet Table 2, ordinary code blocks 0–13 {_MPC5747C_CODE_FLASH_GUIDE} SHA256 {_MPC5747C_CODE_FLASH_GUIDE_SHA256}. "
+                "Not an OpenOCD mapping; excludes Data Flash, EEPROM, external Flash, OTP, TestFlash, shadow and protected regions."
+            ),
+        ))
+    if hashlib.sha256("\n".join(exact_identity).encode()).hexdigest() != _MPC5747C_COHORT_SHA256:
+        raise DeviceCatalogIntegrityError("MPC5747C admission: reviewed identity custody digest drift")
+    return AdmittedRouteCandidateRegistry(catalog, tuple(reviewed))
 
 
 # Bounded STM32L4 exact source-only adapter. Keep in this existing Catalog-only
@@ -249,7 +324,36 @@ class _Stm32L4QualificationProvider:
                 "physical_programming_qualified": False}
 
 
-# Bounded LPC111x normal-operation applicability; existing Catalog-only authority.
+# Shared description protocol for the other LPC cohorts admitted by #1741.
+_LPC_SOURCE = "5088db4c9154ca833c6d558381074b33672e127a"
+_LPC_CFG = "tcl/target/lpc11xx.cfg"
+_LPC_LOCK = "plasma-openocd-nxp-lpc111x-5088-v1"
+
+
+class _NxpLpcIapProjection:
+    """Common presentation used by the existing separately reviewed LPC cohorts."""
+
+    @property
+    def reviewed_exact_keys(self):
+        return tuple(self._entries)
+
+    def lookup(self, manufacturer, exact_icpn):
+        return self.describe(manufacturer, exact_icpn) if (manufacturer, exact_icpn) in self._entries else None
+
+    def describe(self, manufacturer, exact_icpn):
+        e = self._entries.get((manufacturer, exact_icpn))
+        if e is None:
+            return {"software_state": "UNKNOWN", "reviewed": False}
+        data = self._data
+        return {"schema_version": "1.0.0", "registry_id": _LPC_LOCK, "software_state": "SUPPORTED",
+                "reviewed": True, "provider": dict(self._provider),
+                "operations": {op: {"state": "SUPPORTED", "scope": "host_only_source_review"}
+                               for op in data["required_operations"]},
+                "programming": lpc_iap_programming(e, data, "nxp-lpc111x-iap-source-v1", "nxp-lpc111x"),
+                "installed_runtime_attested": False, "hardware_runtime_ready": False,
+                "physical_programming_qualified": False}
+
+
 # H7 normal-operation evidence is separate from historical research/NoInit.
 _H7_AUDIT = "data/ic-support/research/stm32h7-single-bank-source-audit-v1.json"
 _H7_AUDIT_BLOB = "c65544de2361e1be8d294947ab510d9477dafc1e"
@@ -421,6 +525,699 @@ class _Stm32H7QualificationProvider:
                             for s in g["sector_ranges"]]}]},
                     "blocked_operations": list(q["blocked_operations"]),
                     "backend_constraints": list(q["constraints"]) + (list(self._b2["additional_constraints"]) if b2 else [])},
+                "installed_runtime_attested": False, "hardware_runtime_ready": False,
+                "physical_programming_qualified": False}
+
+
+_LPC_U_PACKET = "data/device-catalog/research/nxp-lpc11ux-22-l2-source-only-v1.json"
+_LPC_U_PACKET_BLOB = "18ef16c15e7cd02218e838adb22c01fdef8478d8"
+_LPC_U_L1 = "data/device-catalog/research/nxp-lpc11uxx-22-l1-source-review-v1.json"
+_LPC_U_L1_BLOB = "4c9ff760d945d5d6c1473435e46784aa0c675628"
+_LPC_U_LOCK = "plasma-openocd-nxp-lpc11ux-5088-v1"
+
+
+class _NxpLpc11uxSourceOnlyProvider(_NxpLpcIapProjection):
+    """New exact LPC11Ux cohort, reusing the bounded LPC2000 projection only."""
+
+    def __init__(self, catalog: DeviceCatalog, root: Path) -> None:
+        def locked(path, expected=None):
+            raw = (root / path).read_bytes()
+            if expected is not None:
+                _require(hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+                         == expected, "LPC11Ux source lock drift: " + path)
+            return json.loads(raw)
+
+        packet = locked(_LPC_U_PACKET, _LPC_U_PACKET_BLOB)
+        prior = locked(_LPC_U_L1, _LPC_U_L1_BLOB)
+        engine = locked(_L4_ENGINE)["upstream"]
+        artifact = locked(_L4_ARTIFACTS)["artifacts"]
+        cfg = packet["scope"]
+        _require(packet["schema"] == "plasma.nxp.lpc11ux.l2-source-only-v1"
+                 and packet["status"] == "REVIEWED_SOURCE_ONLY"
+                 and packet["provider_source_lock_id"] == _LPC_U_LOCK
+                 and packet["source_l1"] == _LPC_U_L1
+                 and packet["source_commit"] == prior["source_commit"] == engine["commit"] == _LPC_SOURCE
+                 and packet["target_cfg"] == prior["target_cfg"] == _LPC_CFG
+                 and packet["helper"] == prior["helper"] == "tcl/target/lpc1xxx.cfg"
+                 and packet["transport"] == "SWD" and packet["flash_driver"] == "lpc2000"
+                 and packet["execution_authorized"] is packet["hardware_programming_qualified"] is False
+                 and (cfg["erase_bytes"], cfg["program_bytes"], cfg["work_area_bytes"], cfg["program_peak_bytes"],
+                      cfg["probe_bytes"], cfg["rom_reserved_tail_bytes"], cfg["clock_khz"]) == (4096, 256, 1024, 692, 260, 32, 12000)
+                 and tuple(packet["source_operations"]) == ("probe", "erase", "program", "read", "verify")
+                 and all(packet["source_operations"].values()),
+                 "LPC11Ux exact source-only boundary")
+        source = {e["icpn"]: e for e in prior["rows"]}
+        rows = packet["rows"]
+        _require(len(source) == len(rows) == len({i["icpn"] for i in rows}) == 22
+                 and set(source) == {i["icpn"] for i in rows} and "LPC11U24FHI33/301Y" not in source,
+                 "LPC11Ux exact cohort boundary")
+        self._entries = {}
+        for e in rows:
+            key = e["icpn"]
+            parent = source[key]
+            part = catalog.resolve("NXP", key)
+            rev, excluded, ram = {
+                "LPC11U1x": (["B"], ["A"], (4,)),
+                "LPC11U2x": (["B"], [], (6, 8)),
+                "LPC11U3x": (["A"], [], (8,)),
+            }[e["subfamily"]]
+            _require(part is not None and part.production_admitted and part.identity_state == "IDENTIFIED"
+                     and part.family == parent["family"] == e["family"] and part.target_config == _LPC_CFG
+                     and part.base_device == parent["base_device"] == e["base_device"]
+                     and part.package == parent["package"] == e["package"]
+                     and int(part.pin_count or 0) == parent["pin_count"] == e["pin_count"]
+                     and part.flash_size == f'{e["flash_kib"]} KiB' and e["flash_kib"] == parent["flash_kib"]
+                     and e["flash_kib"] in (16, 24, 32, 40, 48, 64, 96) and e["sector_kib"] == parent["sector_kib"] == 4
+                     and e["nxp_12nc"] == parent["nxp_12nc"] and e["nxp_12nc"] in part.source_reference
+                     and e["exact_material_url"] == parent["exact_material_url"]
+                     and e["exact_material_url"] in part.source_reference
+                     and e["part_ids"] == parent["part_ids"]
+                     and e["primary_sram_kib"] in ram and e["revision_scope"] == rev
+                     and e["not_admitted_revisions"] == excluded and bool(e["revision_limit"])
+                     and e["lifecycle"] == parent["lifecycle"] == "Active"
+                     and e["disposition"] == "SUPPORTED_SOURCE_ONLY" and e["actual_hardware_evidence"] is False
+                     and all(e["official_pinout"][x] for x in ("RESET", "SWCLK", "SWDIO", "VDD", "VSS")),
+                     "LPC11Ux exact applicability: " + key)
+            self._entries[("NXP", key)] = e
+        self._data = {"required_operations": list(packet["source_operations"]),
+                      "electrical": deepcopy(packet["electrical"]), "blocked_operations": list(packet["excluded"]),
+                      "constraints": list(packet["constraints"])}
+        self._provider = {"provider_id": "plasma-openocd", "version": engine["version"],
+                          "source_commit": _LPC_SOURCE, "runtime_id": artifact["x86_64"]["engine_id"],
+                          "target_config": _LPC_CFG, "flash_driver": "lpc2000"}
+
+    def describe(self, manufacturer, exact_icpn):
+        result = super().describe(manufacturer, exact_icpn)
+        if (manufacturer, exact_icpn) not in self._entries:
+            return result
+        item = self._entries[(manufacturer, exact_icpn)]
+        result["registry_id"] = _LPC_U_LOCK
+        program = result["programming"]
+        program["programming_profile_id"] = "nxp-lpc11ux-iap-source-v1"
+        program["memory_geometry_profile_id"] = f'nxp-lpc11ux-{item["flash_kib"]}kib-v1'
+        program["backend_constraints"].append(item["revision_limit"])
+        return result
+
+
+_S32K144_PACKET = "data/device-catalog/research/nxp-s32k144-26-l2-source-only-v1.json"
+_S32K144_PRIOR = "data/device-catalog/research/nxp-s32k144-26-l1-source-review-v1.json"
+_S32K144_BLOB = "eacb6355032fe974900bb5cc5cb67f524095efbc"
+_S32K144_LOCK = "plasma-openocd-nxp-s32k144-5088-v1"
+_S32K144_CFG = "tcl/target/s32k.cfg"
+
+
+class _NxpS32k144SourceOnlyProvider:
+    """Exact 0N57U P-Flash applicability; never an executable backend."""
+
+    def __init__(self, catalog: DeviceCatalog, root: Path):
+        def load(path, blob):
+            raw = (root / path).read_bytes()
+            _require(hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest() == blob,
+                     "S32K144 source lock drift: " + path)
+            return json.loads(raw)
+
+        q = load(_S32K144_PACKET, _S32K144_BLOB)
+        prior, engine, artifact = (load(p, q["repo_locks"][p]) for p in (_S32K144_PRIOR, _L4_ENGINE, _L4_ARTIFACTS))
+        self._entries = {}
+        self._packet = q
+        route, flash, electrical = (q[k] for k in ("route", "flash", "electrical"))
+        _require(q["status"] == "REVIEWED_SOURCE_ONLY" and q["registry_id"] == _S32K144_LOCK
+                 and q["source_commit"] == prior["source_commit"] == engine["upstream"]["commit"] == _LPC_SOURCE
+                 and route["target_config"] == prior["target_cfg"] == _S32K144_CFG
+                 and route["helper"] == prior["helper"] and route["driver"] == prior["driver"]
+                 and route["transport"] == "SWD" and route["adapter_khz"] == 1000
+                 and q["execution_authorized"] is q["physical_programming_qualified"]
+                    is q["installed_runtime_attested"] is False
+                 and tuple(q["ops"]) == ("probe", "erase", "program", "read", "verify") and all(q["ops"].values())
+                 and (flash["qualified_start"], flash["qualified_end_exclusive"], flash["sector_bytes"],
+                      flash["program_unit_bytes"], flash["staging_max_bytes"], flash["banks"])
+                    == (4096, 524288, 4096, 16, 512, 1)
+                 and electrical["requires_documented_normal_run_clock"] is True
+                 and (electrical["flash_clock_min_mhz"], electrical["flash_clock_max_mhz"]) == (25, 26.67)
+                 and q["silicon"] == {"sdid_match": "0x14400000", "sdid_mask": "0xFFF00000",
+                                      "revid": 1, "mask_marking": "0N57U"}
+                 and all(q["pinned_sources"][path]["sha256"] == prior["archive_sha256"][path]
+                         for path in (_S32K144_CFG, route["helper"], route["driver"])),
+                 "S32K144 common bounded normal scope")
+        parents = {p["icpn"]: p for p in prior["rows"]}
+        _require(len(parents) == len(q["rows"]) == len({p["icpn"] for p in q["rows"]}) == 26
+                 and len({p["nxp_12nc"] for p in q["rows"]}) == 26, "S32K144 exact cohort size")
+        package_ids = {"LQFP48": 2, "LQFP64": 3, "LQFP100": 4, "LBGA100": 8}
+        for p in q["rows"]:
+            key = p["icpn"]
+            b = parents[key]
+            r = catalog.resolve("NXP", key)
+            _require(r is not None and r.production_admitted and r.identity_state == "IDENTIFIED"
+                     and r.family == r.base_device == b["base_device"] == p["base_device"] == "S32K144"
+                     and r.target_config == _S32K144_CFG and r.mapping_status == "mapped"
+                     and r.package == p["package"] == b["package"]
+                     and int(r.pin_count or 0) == p["pin_count"] == b["pin_count"]
+                     and r.flash_size == f'{b["flash_kib"]} KiB' == "512 KiB"
+                     and p["nxp_12nc"] == b["nxp_12nc"] and p["nxp_12nc"] in r.source_reference
+                     and p["exact_material_url"] == b["exact_material_url"]
+                     and p["exact_material_url"] in r.source_reference
+                     and p["revision"] == {"revid_expected": 1, "mask_marking": "0N57U",
+                                           "package_field": package_ids[p["package"]]}
+                     and p["lifecycle"] == b["lifecycle"] == "Active" and p["pcn_0n57u_row"] > 0
+                     and p["source_only"] is True and bool(p["exact_pin_map"]),
+                     "S32K144 exact applicability: " + key)
+            self._entries[("NXP", key)] = p
+        self._provider = {"provider_id": "plasma-openocd", "version": engine["upstream"]["version"],
+                          "source_commit": _LPC_SOURCE, "runtime_id": artifact["artifacts"]["x86_64"]["engine_id"],
+                          "target_config": _S32K144_CFG, "flash_driver": "kinetis"}
+
+    @property
+    def reviewed_exact_keys(self):
+        return tuple(self._entries)
+
+    def lookup(self, manufacturer, exact_icpn):
+        return self.describe(manufacturer, exact_icpn) if (manufacturer, exact_icpn) in self._entries else None
+
+    def describe(self, manufacturer, exact_icpn):
+        row = self._entries.get((manufacturer, exact_icpn))
+        if row is None:
+            return {"software_state": "UNKNOWN", "reviewed": False}
+        p = self._packet
+        start, end = p["flash"]["qualified_start"], p["flash"]["qualified_end_exclusive"]
+        return {"schema_version": "1.0.0", "registry_id": _S32K144_LOCK,
+                "software_state": "SUPPORTED", "reviewed": True, "provider": dict(self._provider),
+                "operations": {op: {"state": "SUPPORTED", "scope": "host_only_source_review"} for op in p["ops"]},
+                "programming": {"programming_profile_id": "nxp-s32k144-ftfc-source-v1",
+                    "memory_geometry_profile_id": "nxp-s32k144-512kib-above-fcf-v1",
+                    "debug_transport": ["SWD"],
+                    "electrical": {"vdd_programming_v": {"min": 3.0, "max": 3.6},
+                                   "external_vpp_required": False, "swd_io_supply": "VDD",
+                                   "swd_probe_level_must_match_supply": True},
+                    "flash_geometry": {"main_flash_start": f"0x{start:08X}", "main_flash_size_bytes": end - start,
+                        "erase_unit": "sector", "erase_unit_bytes": 4096, "program_unit": "section_phrase_pair",
+                        "program_unit_bytes": 16, "variants": [{"bank_mode": "single", "sectors": [
+                            {"address": f"0x{offset:08X}", "size_bytes": 4096, "bank": 1,
+                             "logical_index": offset // 4096} for offset in range(start, end, 4096)]}]},
+                    "blocked_operations": list(p["excluded"]),
+                    "backend_constraints": [*p["constraints"],
+                        f"Exact material {row['nxp_12nc']}; SIM_SDID package field {row['revision']['package_field']}."]},
+                "installed_runtime_attested": False, "hardware_runtime_ready": False,
+                "physical_programming_qualified": False}
+
+
+_S32K146_PACKET = "data/device-catalog/research/nxp-s32k146-22-l2-source-only-v1.json"
+_S32K146_PRIOR = "data/device-catalog/research/nxp-s32k146-22-l1-source-review-v1.json"
+_S32K146_BLOB = "21387843485f281bd1fdc426b249793c54f5c95e"
+_S32K146_LOCK = "plasma-openocd-nxp-s32k146-5088-v1"
+_S32K146_CFG = "tcl/target/s32k.cfg"
+
+
+class _NxpS32k146SourceOnlyProvider:
+    """Exact 0N73V P-Flash applicability; never an executable backend."""
+
+    def __init__(self, catalog: DeviceCatalog, root: Path):
+        def load(path, blob):
+            raw = (root / path).read_bytes()
+            _require(hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest() == blob,
+                     "S32K146 source lock drift: " + path)
+            return json.loads(raw)
+
+        q = load(_S32K146_PACKET, _S32K146_BLOB)
+        prior, engine, artifact = (load(p, q["repo_locks"][p]) for p in (_S32K146_PRIOR, _L4_ENGINE, _L4_ARTIFACTS))
+        self._entries = {}
+        self._packet = q
+        route, flash, electrical = (q[k] for k in ("route", "flash", "electrical"))
+        _require(q["status"] == "REVIEWED_SOURCE_ONLY" and q["registry_id"] == _S32K146_LOCK
+                 and q["source_commit"] == prior["source_commit"] == engine["upstream"]["commit"] == _LPC_SOURCE
+                 and route["target_config"] == prior["target_cfg"] == _S32K146_CFG
+                 and route["helper"] == prior["helper"] and route["driver"] == prior["driver"]
+                 and route["transport"] == "SWD" and route["adapter_khz"] == 1000
+                 and q["execution_authorized"] is q["physical_programming_qualified"]
+                    is q["installed_runtime_attested"] is False
+                 and tuple(q["ops"]) == ("probe", "erase", "program", "read", "verify") and all(q["ops"].values())
+                 and (flash["qualified_start"], flash["qualified_end_exclusive"], flash["sector_bytes"],
+                      flash["program_unit_bytes"], flash["staging_max_bytes"], flash["banks"])
+                    == (4096, 1048576, 4096, 16, 512, 2)
+                 and flash["regions"] == [
+                     {"bank": 1, "physical_start": 0, "qualified_start": 4096, "end_exclusive": 524288},
+                     {"bank": 2, "physical_start": 524288, "qualified_start": 524288, "end_exclusive": 1048576},
+                 ]
+                 and electrical["requires_documented_normal_run_clock"] is True
+                 and (electrical["flash_clock_min_mhz"], electrical["flash_clock_max_mhz"]) == (25, 26.67)
+                 and q["silicon"] == {"sdid_match": "0x14600000", "sdid_mask": "0xFFF00000",
+                                      "revid": 0, "mask_marking": "0N73V"}
+                 and all(q["pinned_sources"][path]["sha256"] == prior["archive_sha256"][path]
+                         for path in (_S32K146_CFG, route["helper"], route["driver"])),
+                 "S32K146 common bounded normal scope")
+        parents = {p["icpn"]: p for p in prior["rows"]}
+        _require(len(parents) == len(q["rows"]) == len({p["icpn"] for p in q["rows"]}) == 22
+                 and len({p["nxp_12nc"] for p in q["rows"]}) == 22, "S32K146 exact cohort size")
+        package_ids = {"LQFP64": 3, "LQFP100": 4, "LQFP144": 6, "LBGA100": 8}
+        for p in q["rows"]:
+            key = p["icpn"]
+            b = parents[key]
+            r = catalog.resolve("NXP", key)
+            _require(r is not None and r.production_admitted and r.identity_state == "IDENTIFIED"
+                     and r.family == r.base_device == b["base_device"] == p["base_device"] == "S32K146"
+                     and r.target_config == _S32K146_CFG and r.mapping_status == "mapped"
+                     and r.package == p["package"] == b["package"]
+                     and int(r.pin_count or 0) == p["pin_count"] == b["pin_count"]
+                     and r.flash_size == f'{b["flash_kib"]} KiB' == "1024 KiB"
+                     and p["nxp_12nc"] == b["nxp_12nc"] and p["nxp_12nc"] in r.source_reference
+                     and p["exact_material_url"] == b["exact_material_url"]
+                     and p["exact_material_url"] in r.source_reference
+                     and p["revision"] == {"revid_expected": 0, "mask_marking": "0N73V",
+                                           "package_field": package_ids[p["package"]]}
+                     and p["lifecycle"] == b["lifecycle"] == "Active" and p["pcn_0n73v_row"] > 0
+                     and p["source_only"] is True and all(p["exact_pin_map"].get(k)
+                         for k in ("SWD_CLK", "SWD_DIO", "RESET_b", "VDD", "VDDA", "VSS", "VREFH", "VREFL")),
+                     "S32K146 exact applicability: " + key)
+            self._entries[("NXP", key)] = p
+        self._provider = {"provider_id": "plasma-openocd", "version": engine["upstream"]["version"],
+                          "source_commit": _LPC_SOURCE, "runtime_id": artifact["artifacts"]["x86_64"]["engine_id"],
+                          "target_config": _S32K146_CFG, "flash_driver": "kinetis"}
+
+    @property
+    def reviewed_exact_keys(self):
+        return tuple(self._entries)
+
+    def lookup(self, manufacturer, exact_icpn):
+        return self.describe(manufacturer, exact_icpn) if (manufacturer, exact_icpn) in self._entries else None
+
+    def describe(self, manufacturer, exact_icpn):
+        row = self._entries.get((manufacturer, exact_icpn))
+        if row is None:
+            return {"software_state": "UNKNOWN", "reviewed": False}
+        p = self._packet
+        start, end = p["flash"]["qualified_start"], p["flash"]["qualified_end_exclusive"]
+        return {"schema_version": "1.0.0", "registry_id": _S32K146_LOCK,
+                "software_state": "SUPPORTED", "reviewed": True, "provider": dict(self._provider),
+                "operations": {op: {"state": "SUPPORTED", "scope": "host_only_source_review"} for op in p["ops"]},
+                "programming": {"programming_profile_id": "nxp-s32k146-ftfc-source-v1",
+                    "memory_geometry_profile_id": "nxp-s32k146-1024kib-dual-above-fcf-v1",
+                    "debug_transport": ["SWD"],
+                    "electrical": {"vdd_programming_v": {"min": 3.0, "max": 3.6},
+                                   "external_vpp_required": False, "swd_io_supply": "VDD",
+                                   "swd_probe_level_must_match_supply": True},
+                    "flash_geometry": {"main_flash_start": f"0x{start:08X}", "main_flash_size_bytes": end - start,
+                        "erase_unit": "sector", "erase_unit_bytes": 4096, "program_unit": "section_phrase_pair",
+                        "program_unit_bytes": 16, "variants": [{"bank_mode": "dual", "sectors": [
+                            {"address": f"0x{offset:08X}", "size_bytes": 4096, "bank": region["bank"],
+                             "logical_index": (offset - region["physical_start"]) // 4096}
+                            for region in p["flash"]["regions"]
+                            for offset in range(region["qualified_start"], region["end_exclusive"], 4096)]}]},
+                    "blocked_operations": list(p["excluded"]),
+                    "backend_constraints": [*p["constraints"],
+                        f"Exact material {row['nxp_12nc']}; SIM_SDID package field {row['revision']['package_field']}."]},
+                "installed_runtime_attested": False, "hardware_runtime_ready": False,
+                "physical_programming_qualified": False}
+
+
+_LPC81_PACKET = "data/device-catalog/research/nxp-lpc81x-7-l2-source-only-v1.json"
+_LPC81_BLOB = "9b9ccf534df94eba18d907ce1be900e91c254346"
+_LPC81_PRIOR = "data/device-catalog/research/nxp-lpc81x-8-commercial-l1-v1.csv"
+_LPC81_ORIGIN = "data/device-catalog/research/nxp-8-lpc81x-phase1-official-material-v1.csv"
+_LPC81_CFG = "tcl/target/lpc8xx.cfg"
+_LPC81_LOCK = "plasma-openocd-nxp-lpc81x-5088-v1"
+
+
+class _NxpLpc81xSourceOnlyProvider(_NxpLpcIapProjection):
+    """Ordinary LPC811/LPC812 ROM IAP; exact part IDs, no implicit alias/admission."""
+
+    def __init__(self, catalog: DeviceCatalog, root: Path):
+        def locked(path, expected):
+            raw = (root / path).read_bytes()
+            actual = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+            _require(actual == expected, "LPC81x source lock drift: " + path)
+            return raw
+
+        p = json.loads(locked(_LPC81_PACKET, _LPC81_BLOB))
+        locks = p["repo_locks"]
+        prior = {r["icpn"]: r for r in csv.DictReader(locked(_LPC81_PRIOR, locks[_LPC81_PRIOR]).decode().splitlines())}
+        original = {r["icpn"]: r for r in csv.DictReader(locked(_LPC81_ORIGIN, locks[_LPC81_ORIGIN]).decode().splitlines())}
+        engine = json.loads(locked(_L4_ENGINE, locks[_L4_ENGINE]))["upstream"]
+        artifacts = json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))["artifacts"]
+        scope = p["scope"]
+        _require(p["status"] == "REVIEWED_SOURCE_ONLY" and p["registry_id"] == _LPC81_LOCK
+                 and p["source_commit"] == engine["commit"] == _LPC_SOURCE
+                 and (p["target_config"], p["helper"], p["driver"], p["transport"])
+                    == (_LPC81_CFG, "tcl/target/lpc1xxx.cfg", "src/flash/nor/lpc2000.c", "SWD")
+                 and (scope["start"], scope["erase_unit_bytes"], scope["program_transfer_bytes"],
+                      scope["device_min_write_alignment"], scope["work_area_bytes"], scope["peak_ram_bytes"],
+                      scope["reserved_ram_tail_bytes"], scope["clock_khz"]) == (1024, 1024, 256, 64, 1024, 516, 32, 12000)
+                 and scope["vdd_v"] == [3.0, 3.6] and scope["temperature_c"] == [0, 85]
+                 and tuple(p["operations"]) == ("probe", "erase", "program", "read", "verify")
+                 and all(p["operations"].values())
+                 and p["execution_authorized"] is p["installed_runtime_attested"]
+                    is p["physical_programming_qualified"] is False, "LPC81x bounded source-only scope")
+        self._entries = {}
+        self._scope = scope
+        self._data = {"required_operations": list(p["operations"]),
+                      "electrical": {"vdd_programming_v": {"min": 3.0, "max": 3.6},
+                                     "external_vpp_required": False, "swd_io_supply": "VDD",
+                                     "swd_probe_level_must_match_supply": True},
+                      "blocked_operations": p["excluded"], "constraints": p["constraints"]}
+        part_ids = {"LPC811M001JDH16": "0x00008110", "LPC812M101JDH16": "0x00008120",
+                    "LPC812M101JD20": "0x00008121", "LPC812M101JDH20": "0x00008122"}
+        _require(len(prior) == len(original) == len(p["rows"]) == len({e["icpn"] for e in p["rows"]}) == 8
+                 and len({e["nxp_12nc"] for e in p["rows"]}) == 8, "LPC81x distinct exact cohort")
+        for e in p["rows"]:
+            key = e["icpn"]
+            b, a = prior[key], original[key]
+            r = catalog.resolve("NXP", key)
+            _require(r is not None and r.production_admitted and r.identity_state == "IDENTIFIED"
+                     and r.family == b["family"] == "LPC81X" and r.target_config == _LPC81_CFG
+                     and r.base_device == b["base_device"] == a["manufacturer_base"] == e["base_device"]
+                     and r.package == b["package"] == a["package"] == e["package"]
+                     and int(r.pin_count or 0) == int(b["pin_count"]) == e["pin_count"]
+                     and r.flash_size == b["flash_size"] == f'{e["flash_kib"]} KiB'
+                     and r.source_authority == e["manufacturer_url"]
+                     and e["nxp_12nc"] == a["manufacturer_12nc"] and e["nxp_12nc"] in r.source_reference
+                     and a["manufacturer_status"] == "Active"
+                     and e["rom_revisions"] == ["1A/13.1", "2A/13.2", "4C/13.4"]
+                     and e["sram_kib"] >= 2
+                     and all(e["pinout"].get(pin) for pin in ("reset", "swdio", "swclk", "vdd", "vss")),
+                     "LPC81x exact source applicability: " + key)
+            if key == "LPC812M101JTB16X":
+                _require(e["disposition"] == "HOLD_L1_ID_CONFLICT" and bool(p["hold_reason"]),
+                         "LPC81x XSON16 ambiguous Part ID must remain L1")
+                continue
+            _require(e["disposition"] == "SUPPORTED_SOURCE_ONLY"
+                     and e["target_id"] == part_ids.get(e["base_device"]),
+                     "LPC81x exact Part ID: " + key)
+            self._entries[("NXP", key)] = {**e, "part_ids": [e["target_id"]], "revision_scope": e["rom_revisions"]}
+        _require(len(self._entries) == 7, "LPC81x seven reviewed exact parts")
+        self._provider = {"provider_id": "plasma-openocd", "version": engine["version"],
+                          "source_commit": _LPC_SOURCE, "runtime_id": artifacts["x86_64"]["engine_id"],
+                          "target_config": _LPC81_CFG, "flash_driver": "lpc2000"}
+
+    def describe(self, manufacturer, exact_icpn):
+        result = super().describe(manufacturer, exact_icpn)
+        e = self._entries.get((manufacturer, exact_icpn))
+        if e is None:
+            return result
+        result["registry_id"] = _LPC81_LOCK
+        program = result["programming"]
+        unit = self._scope["erase_unit_bytes"]
+        start, end = self._scope["start"], e["flash_kib"] * 1024
+        program["programming_profile_id"] = "nxp-lpc81x-iap-source-v1"
+        program["memory_geometry_profile_id"] = f'nxp-lpc81x-{e["flash_kib"]}kib-above-sector-zero-v1'
+        program["flash_geometry"] = {"main_flash_start": f"0x{start:08X}", "main_flash_size_bytes": end - start,
+                                    "erase_unit": "sector", "erase_unit_bytes": unit,
+                                    "program_unit": "iap_copy", "program_unit_bytes": self._scope["program_transfer_bytes"],
+                                    "variants": [{"bank_mode": "single", "sectors": [
+                                        {"address": f"0x{offset:08X}", "size_bytes": unit,
+                                         "bank": 1, "logical_index": offset // unit}
+                                        for offset in range(start, end, unit)]}]}
+        return result
+
+
+_LPC_U24_PACKET = "data/device-catalog/research/nxp-lpc11u24-1-l2-source-only-v1.json"
+_LPC_U24_BLOB = "c0cc975fd73fce86bd0eee70a064f91da4b501cb"
+_LPC_U24_PRIOR = "data/device-catalog/research/nxp-lpc11u24-1-commercial-l1-v1.csv"
+_LPC_U24_ORIGIN = "data/device-catalog/research/nxp-11-lpc11u-lpc83x-phase1-official-material-v1.csv"
+_LPC_U24_KEY = "LPC11U24FHI33/301Y"
+_LPC_U24_LOCK = "plasma-openocd-nxp-lpc11u24-legacy-5088-v1"
+
+
+class _NxpLpc11u24LegacySourceOnlyProvider(_NxpLpcIapProjection):
+    """One original LPC11U24: ordinary unlocked Flash above sector zero."""
+
+    def __init__(self, catalog: DeviceCatalog, root: Path):
+        def locked(path, expected):
+            raw = (root / path).read_bytes()
+            actual = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+            _require(actual == expected, "LPC11U24 source lock drift: " + path)
+            return raw
+
+        p = json.loads(locked(_LPC_U24_PACKET, _LPC_U24_BLOB))
+        locks = p["repo_locks"]
+        prior, = csv.DictReader(locked(_LPC_U24_PRIOR, locks[_LPC_U24_PRIOR]).decode().splitlines())
+        origin = {r["icpn"]: r for r in csv.DictReader(locked(
+            _LPC_U24_ORIGIN, locks[_LPC_U24_ORIGIN]).decode().splitlines())}[_LPC_U24_KEY]
+        engine = json.loads(locked(_L4_ENGINE, locks[_L4_ENGINE]))["upstream"]
+        artifacts = json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))["artifacts"]
+        r = catalog.resolve("NXP", _LPC_U24_KEY)
+        _require(p["status"] == "REVIEWED_SOURCE_ONLY" and p["registry_id"] == _LPC_U24_LOCK
+                 and p["source_commit"] == engine["commit"] == _LPC_SOURCE
+                 and (p["target_config"], p["helper"], p["driver"], p["flash_driver_variant"], p["transport"])
+                    == (_LPC_CFG, "tcl/target/lpc1xxx.cfg", "src/flash/nor/lpc2000.c", "LPC1100", "SWD")
+                 and p["target_id"] == "0x2988402B" and p["revision_scope"] == ["B"]
+                 and tuple(p["operations"]) == ("probe", "erase", "program", "read", "verify")
+                 and all(p["operations"].values()) and p["execution_authorized"] is p["installed_runtime_attested"]
+                    is p["physical_programming_qualified"] is False, "LPC11U24 bounded source-only scope")
+        pins, scope = p["pinout"], p["scope"]
+        _require(r is not None and r.production_admitted and r.identity_state == "IDENTIFIED"
+                 and p["manufacturer"] == prior["manufacturer"] == "NXP"
+                 and r.identifier == p["icpn"] == prior["icpn"] == _LPC_U24_KEY
+                 and r.family == prior["family"] == "LPC11U2X"
+                 and r.base_device == prior["base_device"] == origin["manufacturer_base"] == p["manufacturer_base"]
+                 and r.target_config == prior["openocd_target_config"] == _LPC_CFG
+                 and r.package == prior["package"] == pins["canonical_package"] == "HVQFN32"
+                 and int(r.pin_count or 0) == int(prior["pin_count"]) == pins["pin_count"] == 33
+                 and pins["nxp_package"] == "HVQFN33" and pins["body_mm"] == [5, 5] and pins["perimeter_pads"] == 32
+                 and (pins["reset"], pins["swclk"], pins["swdio"], pins["vdd"], pins["exposed_vss"])
+                    == (2, 19, 25, [6, 29], 33)
+                 and r.flash_size == prior["flash_size"] == "32 KiB"
+                 and r.source_authority == prior["source_authority"] == p["packaging"]
+                 and p["nxp_12nc"] == origin["manufacturer_12nc"] == "935297186518"
+                 and p["nxp_12nc"] in r.source_reference, "LPC11U24 exact identity/pin mapping drift")
+        _require((scope["physical_flash_kib"], scope["main_sram_kib"], scope["erase_unit_bytes"],
+                  scope["program_unit_bytes"], scope["safe_start"], scope["safe_stop_exclusive"],
+                  scope["work_area_bytes"], scope["program_peak_bytes"], scope["rom_reserved_tail_bytes"],
+                  scope["clock_khz"]) == (32, 6, 4096, 256, 4096, 32768, 1024, 692, 32, 12000)
+                 and scope["vdd_v"] == [3.0, 3.6] and scope["temperature_c"] == [0, 85],
+                 "LPC11U24 ordinary Flash window drift")
+        self._entries = {("NXP", _LPC_U24_KEY): {"flash_kib": 32, "part_ids": [p["target_id"]],
+                                               "revision_scope": p["revision_scope"]}}
+        self._scope = scope
+        self._data = {"required_operations": list(p["operations"]),
+                      "electrical": {"vdd_programming_v": {"min": 3.0, "max": 3.6},
+                                     "external_vpp_required": False, "swd_io_supply": "VDD",
+                                     "swd_probe_level_must_match_supply": True},
+                      "blocked_operations": p["excluded"], "constraints": p["constraints"]}
+        self._provider = {"provider_id": "plasma-openocd", "version": engine["version"],
+                          "source_commit": _LPC_SOURCE, "runtime_id": artifacts["x86_64"]["engine_id"],
+                          "target_config": _LPC_CFG, "flash_driver": "lpc2000"}
+
+    def describe(self, manufacturer, exact_icpn):
+        result = super().describe(manufacturer, exact_icpn)
+        if (manufacturer, exact_icpn) not in self._entries:
+            return result
+        result["registry_id"] = _LPC_U24_LOCK
+        program, scope = result["programming"], self._scope
+        start, stop, sector = scope["safe_start"], scope["safe_stop_exclusive"], scope["erase_unit_bytes"]
+        program["programming_profile_id"] = "nxp-lpc11u24-revb-iap-source-v1"
+        program["memory_geometry_profile_id"] = "nxp-lpc11u24-32kib-above-sector-zero-v1"
+        geo = program["flash_geometry"]
+        geo["main_flash_start"], geo["main_flash_size_bytes"] = f"0x{start:08X}", stop - start
+        geo["variants"][0]["sectors"] = [s for s in geo["variants"][0]["sectors"]
+                                         if start <= int(s["address"], 16) < stop and s["size_bytes"] == sector]
+        return result
+
+
+_K10DX_PACKET = "data/device-catalog/research/nxp-k10-m50-dx-15-l2-source-only-v1.json"
+_K10DX_PACKET_BLOB = "be02a3ba72927bcbb57a44b63ebfa4b92c0e144b"
+_K10DX_PRIOR = "data/device-catalog/research/nxp-k10-64-commercial-l1-v1.csv"
+_K10DX_LOCK = "plasma-openocd-nxp-k10-m50-dx-5088-v1"
+
+
+class _NxpK10M50DxSourceOnlyProvider:
+    """P-Flash only; exact 4N86B DX and already-ordinary FlexRAM."""
+
+    def __init__(self, catalog: DeviceCatalog, root: Path):
+        def locked(path, expected):
+            raw = (root / path).read_bytes()
+            actual = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+            _require(actual == expected, "K10 M50 DX source lock drift: " + path)
+            return raw
+
+        p = json.loads(locked(_K10DX_PACKET, _K10DX_PACKET_BLOB))
+        locks = p["repo_locks"]
+        prior = {r["icpn"]: r for r in csv.DictReader(locked(
+            _K10DX_PRIOR, locks[_K10DX_PRIOR]).decode().splitlines())}
+        engine = json.loads(locked(_L4_ENGINE, locks[_L4_ENGINE]))["upstream"]
+        artifacts = json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))["artifacts"]
+        scope = p["scope"]
+        _require(p["status"] == "REVIEWED_SOURCE_ONLY" and p["registry_id"] == _K10DX_LOCK
+                 and p["source_commit"] == engine["commit"] == _L4_SOURCE
+                 and (p["target_cfg"], p["helper"], p["driver"], p["transport"], p["revision_marking"])
+                    == ("tcl/target/kx.cfg", "tcl/target/swj-dp.tcl", "src/flash/nor/kinetis.c", "SWD", "4N86B")
+                 and (scope["start"], scope["flash_banks"], scope["erase_unit_bytes"], scope["program_unit_bytes"],
+                      scope["program_section_limit"], scope["flexram_available"], scope["flash_clock_max_hz"])
+                    == (2048, 1, 1024, 4, 1024, 2048, 25000000)
+                 and scope["flexram_ordinary_ready_required"] is True
+                 and scope["vdd_v"] == [3.0, 3.6] and scope["temperature_c"] == [0, 85]
+                 and tuple(p["operations"]) == ("probe", "erase", "program", "read", "verify")
+                 and all(p["operations"].values()) and p["execution_authorized"] is p["installed_runtime_attested"]
+                    is p["physical_programming_qualified"] is False, "K10 M50 DX bounded source review")
+        self._entries = {}
+        self._scope = scope
+        self._data = p
+        self._provider = {"provider_id": "plasma-openocd", "version": engine["version"],
+                          "source_commit": _L4_SOURCE, "runtime_id": artifacts["x86_64"]["engine_id"],
+                          "target_config": p["target_cfg"], "flash_driver": "kinetis"}
+        keys = {k for k, r in prior.items() if r["series"] == "Kinetis K10 50 MHz"
+                and r["base_device"] in {"K10DX32M5", "K10DX64M5", "K10DX128M5"}}
+        _require(len(prior) == 64 and len(keys) == len(p["rows"]) == len({e["12nc"] for e in p["rows"]}) == 15
+                 and {e["exact_icpn"] for e in p["rows"]} == keys,
+                 "K10 M50 DX exact cohort drift")
+        for e in p["rows"]:
+            k = e["exact_icpn"]
+            b = prior[k]
+            r = catalog.resolve("NXP", k)
+            pins, kib = e["pinout"], e["pflash_kib"]
+            _require(r is not None and r.production_admitted and r.identity_state == "IDENTIFIED"
+                     and r.family == b["family"] == "K10" and b["manufacturer"] == "NXP"
+                     and r.mapping_status == b["mapping_status"] == "no_mapping" and not r.target_config
+                     and r.base_device == b["base_device"] == e["ordering_base"]
+                     and r.package == b["package"] == e["canonical_package"]
+                     and int(r.pin_count or 0) == int(b["pin_count"]) == e["manufacturer_pin_count"]
+                     and r.flash_size == b["flash_size"] == f"{kib} KiB"
+                     and e["12nc"] in r.source_reference and e["12nc"] in b["source_reference"]
+                     and e["part_source"] == r.source_authority == b["source_authority"]
+                     and (e["sim_sdid_famid"], e["nvm_kib"], e["fcfg1_nvmsize"], e["fcfg2_pflsh"],
+                          e["expected_pflash_blocks"], e["scope_revision_marking"]) == (0, 32, 3, 0, 1, "4N86B")
+                     and e["sim_sdid_pinid"] == {32: 2, 48: 4, 64: 5}[e["manufacturer_pin_count"]]
+                     and e["fcfg1_pfsize"] == {32: 3, 64: 5, 128: 7}[kib]
+                     and e["ordinary_window"] == [2048, kib * 1024]
+                     and e["refmanual"]["body_archived"] is True
+                     and all(pins.get(x) for x in ("swdclk", "swdio", "reset_b", "vdd", "vss", "vdda", "vssa", "ezp_cs_b")),
+                     "K10 M50 DX exact source applicability drift: " + k)
+            self._entries[("NXP", k)] = e
+
+    @property
+    def reviewed_exact_keys(self):
+        return tuple(self._entries)
+
+    def lookup(self, manufacturer, exact_icpn):
+        return self.describe(manufacturer, exact_icpn) if (manufacturer, exact_icpn) in self._entries else None
+
+    def describe(self, manufacturer, exact_icpn):
+        e = self._entries.get((manufacturer, exact_icpn))
+        if e is None:
+            return {"software_state": "UNKNOWN", "reviewed": False}
+        start, end = e["ordinary_window"]
+        sector = self._scope["erase_unit_bytes"]
+        sectors = [{"address": f"0x{offset:08X}", "size_bytes": sector, "bank": 1,
+                    "logical_index": offset // sector} for offset in range(start, end, sector)]
+        return {"schema_version": "1.0.0", "registry_id": _K10DX_LOCK, "software_state": "SUPPORTED",
+                "reviewed": True, "provider": dict(self._provider),
+                "operations": {op: {"state": "SUPPORTED", "scope": "host_only_source_review"}
+                               for op in self._data["operations"]},
+                "programming": {"programming_profile_id": "nxp-k10-m50-dx-ftfl-section-source-v1",
+                    "memory_geometry_profile_id": f'nxp-k10-m50-dx-{e["pflash_kib"]}kib-above-fcf-v1',
+                    "debug_transport": ["SWD"],
+                    "electrical": {"vdd_programming_v": {"min": 3.0, "max": 3.6},
+                                   "external_vpp_required": False, "swd_io_supply": "VDD",
+                                   "swd_probe_level_must_match_supply": True},
+                    "flash_geometry": {"main_flash_start": f"0x{start:08X}", "main_flash_size_bytes": end - start,
+                        "erase_unit": "sector", "erase_unit_bytes": sector, "program_unit": "longword",
+                        "program_unit_bytes": 4, "variants": [{"bank_mode": "single", "sectors": sectors}]},
+                    "blocked_operations": list(self._data["excluded"]),
+                    "backend_constraints": [*self._data["constraints"],
+                        f"SIM_SDID family 0, PINID {e['sim_sdid_pinid']}; FCFG1 PFSIZE {e['fcfg1_pfsize']}, NVMSIZE 3; PFLSH 0."]},
+                "installed_runtime_attested": False, "hardware_runtime_ready": False,
+                "physical_programming_qualified": False}
+
+
+_K10144_PACKET = "data/device-catalog/research/nxp-k10-m100-144pin-6-l2-source-only-v1.json"
+_K10144_PACKET_BLOB = "b172a306febd057df30d516296ce3d086e2183f3"
+_K10144_PRIOR = "data/device-catalog/research/nxp-k10-64-commercial-l1-v1.csv"
+_K10144_LOCK = "plasma-openocd-nxp-k10-m100-144-5088-v1"
+
+
+class _NxpK10M100Pin144SourceOnlyProvider:
+    """P-Flash only; exact 5N22D, 144-pin DX and DN."""
+
+    def __init__(self, catalog: DeviceCatalog, root: Path):
+        def locked(path, expected):
+            raw = (root / path).read_bytes()
+            actual = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+            _require(actual == expected, "K10 M100 144 source lock drift: " + path)
+            return raw
+
+        p = json.loads(locked(_K10144_PACKET, _K10144_PACKET_BLOB))
+        locks = p["repo_locks"]
+        prior = {r["icpn"]: r for r in csv.DictReader(locked(
+            _K10144_PRIOR, locks[_K10144_PRIOR]).decode().splitlines())}
+        engine = json.loads(locked(_L4_ENGINE, locks[_L4_ENGINE]))["upstream"]
+        artifacts = json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))["artifacts"]
+        _require(p["status"] == "REVIEWED_SOURCE_ONLY" and p["registry_id"] == _K10144_LOCK
+                 and p["source_commit"] == engine["commit"] == _L4_SOURCE
+                 and (p["target_config"], p["flash_driver"], p["debug_transport"]) == ("tcl/target/kx.cfg", "kinetis", "SWD")
+                 and p["revision_scope"] == {"physical_marking": "5N22D", "sim_sdid_revid": 13, "sdid_type": 256, "pin_id": 10}
+                 and (p["physical_erase_unit"], p["physical_program_unit"], p["section_buffer_bytes"], p["ram_bytes"])
+                     == (2048, 8, 2048, 4096)
+                 and p["electrical"] == {"vdd": [3.0, 3.6], "t_ambient_c": [0, 85],
+                     "flash_clock_nominal_hz": 25000000, "adapter_clock_max_hz": 1000000, "external_vpp": False}
+                 and set(p["operations"]) == {"probe", "erase", "program", "read", "verify"}
+                 and all(p["operations"].values()) and p["execution_authorized"] is p["installed_runtime_attested"]
+                    is p["physical_programming_qualified"] is False, "K10 M100 144 bounded source review")
+        self._entries = {}
+        self._data = p
+        self._provider = {"provider_id": "plasma-openocd", "version": engine["version"],
+                          "source_commit": _L4_SOURCE, "runtime_id": artifacts["x86_64"]["engine_id"],
+                          "target_config": p["target_config"], "flash_driver": "kinetis"}
+        keys = {k for k, r in prior.items() if r["series"] == "Kinetis K10 100 MHz" and r["pin_count"] == "144"}
+        _require(len(prior) == 64 and len(keys) == len(p["rows"]) == len({e["material_12nc"] for e in p["rows"]}) == 6
+                 and {e["exact_icpn"] for e in p["rows"]} == keys, "K10 M100 144 exact cohort drift")
+        for e in p["rows"]:
+            k = e["exact_icpn"]
+            b = prior[k]
+            r = catalog.resolve("NXP", k)
+            pins, size = e["pinout"], e["physical_program_flash_bytes"]
+            kib = size // 1024
+            dn = b["base_device"] == "K10DN512M10"
+            _require(r is not None and r.production_admitted and r.identity_state == "IDENTIFIED"
+                     and r.family == b["family"] == "K10" and b["manufacturer"] == "NXP"
+                     and r.mapping_status == b["mapping_status"] == "no_mapping" and not r.target_config
+                     and r.base_device == b["base_device"] == e["base_device"]
+                     and r.package == b["package"] == e["physical_package"] and r.package in {"LQFP144", "LBGA144"}
+                     and int(r.pin_count or 0) == e["physical_pins"] == 144
+                     and r.flash_size == b["flash_size"] == f"{kib} KiB"
+                     and e["material_12nc"] in r.source_reference and e["material_12nc"] in b["source_reference"]
+                     and e["identity_source"] == r.source_authority == b["source_authority"]
+                     and (e["sdid_type"], e["pin_id"], e["revid"]) == (0x100, 10, 13)
+                     and (e["bank_count"], e["fcfg2_pflsh"], e["ram_path"]) ==
+                         ((2, 1, "dedicated_accel_ram") if dn else (1, 0, "already_ordinary_flexram"))
+                     and e["fcfg1_pfsize"] == {128: 7, 256: 9, 512: 11}.get(kib)
+                     and e["fcfg1_nvmsize"] == {128: 7, 256: 9, 512: 0}.get(kib)
+                     and e["fcfg2_maxaddr0"] == e["fcfg2_maxaddr1"] == size // (16384 if dn else 8192)
+                     and e["window"] == [2048, size]
+                     and all(pins.get(x) for x in ("swdclk", "swdio", "reset_b", "vdd", "vss", "vdda", "vssa", "ezp_cs_b")),
+                     "K10 M100 144 exact source applicability drift: " + k)
+            self._entries[("NXP", k)] = e
+
+    @property
+    def reviewed_exact_keys(self):
+        return tuple(self._entries)
+
+    def lookup(self, manufacturer, exact_icpn):
+        return self.describe(manufacturer, exact_icpn) if (manufacturer, exact_icpn) in self._entries else None
+
+    def describe(self, manufacturer, exact_icpn):
+        e = self._entries.get((manufacturer, exact_icpn))
+        if e is None:
+            return {"software_state": "UNKNOWN", "reviewed": False}
+        start, end = e["window"]
+        sector = self._data["physical_erase_unit"]
+        bank_size = end // e["bank_count"]
+        sectors = [{"address": f"0x{offset:08X}", "size_bytes": sector, "bank": 1 + offset // bank_size,
+                    "logical_index": (offset % bank_size) // sector} for offset in range(start, end, sector)]
+        return {"schema_version": "1.0.0", "registry_id": _K10144_LOCK, "software_state": "SUPPORTED",
+                "reviewed": True, "provider": dict(self._provider),
+                "operations": {op: {"state": "SUPPORTED", "scope": "host_only_source_review"}
+                               for op in self._data["operations"]},
+                "programming": {"programming_profile_id": "nxp-k10-m100-144-ftfl-section-source-v1",
+                    "memory_geometry_profile_id": f"nxp-k10-m100-144-{end // 1024}kib-above-fcf-v1",
+                    "debug_transport": ["SWD"],
+                    "electrical": {"vdd_programming_v": {"min": 3.0, "max": 3.6},
+                                   "external_vpp_required": False, "swd_io_supply": "VDD",
+                                   "swd_probe_level_must_match_supply": True},
+                    "flash_geometry": {"main_flash_start": f"0x{start:08X}", "main_flash_size_bytes": end - start,
+                        "erase_unit": "sector", "erase_unit_bytes": sector, "program_unit": "phrase",
+                        "program_unit_bytes": 8, "variants": [{"bank_mode": ("dual" if e["bank_count"] == 2 else "single"),
+                                                               "sectors": sectors}]},
+                    "blocked_operations": list(self._data["excluded"]),
+                    "backend_constraints": [*self._data["normal_scope"],
+                        f"5N22D: SIM_SDID type 0x100, PINID 10, REVID 0xD; RAM path {e['ram_path']}; "
+                        f"FCFG1 PFSIZE {e['fcfg1_pfsize']}, NVMSIZE {e['fcfg1_nvmsize']}; PFLSH {e['fcfg2_pflsh']}."]},
                 "installed_runtime_attested": False, "hardware_runtime_ready": False,
                 "physical_programming_qualified": False}
 
@@ -714,7 +1511,7 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
     openocd = get_default_openocd_software_qualification_registry()
     if openocd is not None:
         providers.append(openocd)
-    nxp_kl25 = get_default_nxp_kl25_qualification_provider()
+    nxp_kl25 = get_default_nxp_kl25_source_only_provider() or get_default_nxp_kl25_qualification_provider()
     if nxp_kl25 is not None:
         providers.append(nxp_kl25)
     stm32f0 = get_default_stm32f0_qualification_provider()
@@ -746,6 +1543,27 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
     if source_files_available(root, (_H7_AUDIT, _H7_B2, _H7_CATALOG, _L4_ENGINE, _L4_ARTIFACTS)):
         assert root is not None
         providers.append(_Stm32H7QualificationProvider(catalog, root))
+    if source_files_available(root, (_LPC_U_PACKET, _LPC_U_L1, _L4_ENGINE, _L4_ARTIFACTS)):
+        assert root is not None
+        providers.append(_NxpLpc11uxSourceOnlyProvider(catalog, root))
+    if source_files_available(root, (_S32K144_PACKET, _S32K144_PRIOR, _L4_ENGINE, _L4_ARTIFACTS)):
+        assert root is not None
+        providers.append(_NxpS32k144SourceOnlyProvider(catalog, root))
+    if source_files_available(root, (_S32K146_PACKET, _S32K146_PRIOR, _L4_ENGINE, _L4_ARTIFACTS)):
+        assert root is not None
+        providers.append(_NxpS32k146SourceOnlyProvider(catalog, root))
+    if source_files_available(root, (_LPC81_PACKET, _LPC81_PRIOR, _LPC81_ORIGIN, _L4_ENGINE, _L4_ARTIFACTS)):
+        assert root is not None
+        providers.append(_NxpLpc81xSourceOnlyProvider(catalog, root))
+    if source_files_available(root, (_LPC_U24_PACKET, _LPC_U24_PRIOR, _LPC_U24_ORIGIN, _L4_ENGINE, _L4_ARTIFACTS)):
+        assert root is not None
+        providers.append(_NxpLpc11u24LegacySourceOnlyProvider(catalog, root))
+    if source_files_available(root, (_K10DX_PACKET, _K10DX_PRIOR, _L4_ENGINE, _L4_ARTIFACTS)):
+        assert root is not None
+        providers.append(_NxpK10M50DxSourceOnlyProvider(catalog, root))
+    if source_files_available(root, (_K10144_PACKET, _K10144_PRIOR, _L4_ENGINE, _L4_ARTIFACTS)):
+        assert root is not None
+        providers.append(_NxpK10M100Pin144SourceOnlyProvider(catalog, root))
     return ProgrammingQualificationRegistry(
         catalog,
         tuple(providers),
@@ -769,6 +1587,7 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
             admitted_nxp_mpc5606bk_programming_routes(catalog),
             admitted_nxp_mpc5602d_programming_routes(catalog),
             admitted_nxp_mpc5604c_programming_routes(catalog),
+            admitted_nxp_mpc5747c_programming_routes(catalog),
         ),
         physical_compatibility=get_default_physical_compatibility_registry(),
         family_ready=get_default_family_ready_registry(),
