@@ -1,5 +1,5 @@
 import { confirmProgrammingStart, expandProgrammingSettings } from "./programming-job-test-helpers";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { FIRMWARE, legacyRequests, mockFleet, mockManager, operationsRoute, type MockPpu } from "./managed-programming-helpers";
 import {
   programmingJobAction,
@@ -67,15 +67,19 @@ function mixedFleet(): MockPpu[] {
   ];
 }
 
-test("ISO-01–04/06: mixed Fleet Select All submits only physical targets; Mock Demo exposes only mock targets", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
-  const counters = await mockManager(page, { ppus: mixedFleet() });
+async function installMockSettings(page: Page) {
   const profile = { error_rate_per_mille: 0, base_time_ms: 100, throughput_bytes_per_second: 65536, jitter_ms: 0 };
   await page.route("**/api/mock/runtime?scope=mock-fleet", route => route.fulfill({ json: {
     ok: true, mock_runtime: { profile_id: "iso-test", revision: 1, enabled: true, default_image_size_bytes: 65536,
       operations: { erase: profile, program: profile, verify: profile, read: profile },
       seed: { mode: "fixed", fixed_seed: 1 } },
   } }));
+}
+
+test("ISO-01–04/06: mixed Fleet Select All submits only physical targets; Mock Demo exposes only mock targets", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+  const counters = await mockManager(page, { ppus: mixedFleet() });
+  await installMockSettings(page);
   await page.goto("/fleet");
   const tree = page.locator(".productionTree");
   await expect(tree.locator(".productionTreePpu")).toHaveCount(1);
@@ -128,3 +132,66 @@ test("ISO-05/06: class changes after confirmation opens do not issue a Start ID 
   expect(counters.batches).toEqual([]);
   expect(counters.jobs).toEqual([]);
 });
+
+for (const fromMock of [false, true]) {
+  test(`ISO-09: ${fromMock ? "running Mock" : "UNKNOWN physical"} Batch remains held across console change and reload`, async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+    const ownerPath = fromMock ? "/fleet/mock" : "/fleet";
+    const foreignPath = fromMock ? "/fleet" : "/fleet/mock";
+    const ownerAlias = fromMock ? "hardware-looking-mock" : "mock-looking-physical";
+    const counters = await mockManager(page, { ppus: mixedFleet(), script: () => fromMock
+      ? { runningPolls: 10000 }
+      : { outcome: "OUTCOME_UNKNOWN", reason: "JOB_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT", runningPolls: 1 },
+    });
+    await installMockSettings(page);
+    await page.goto(ownerPath);
+    if (fromMock) {
+      await expect(page.locator(".productionTreePpu")).toContainText("2/2 Sites");
+      await page.getByRole("button", { name: "Clear All", exact: true }).click();
+    }
+    await commitProductionSites(page, "mixed", ownerAlias, [1]);
+    await chooseTestTarget(page);
+    await productionOperation(page, "P").uncheck();
+    await productionOperation(page, "V").uncheck();
+    const job = programmingJob(page);
+    await expect(programmingJobStatusValue(job)).toHaveText("MANAGER BATCH READY");
+    await confirmProgrammingStart(programmingJobAction(job, "start"));
+    await expect.poll(() => counters.batches.length).toBe(1);
+    if (fromMock) {
+      await expect(page.locator('[data-production-site="1"]')).toHaveAttribute("data-site-state", "running");
+    } else {
+      await expect(page.getByTestId("managed-readiness")).toContainText("START RECONCILIATION REQUIRED");
+    }
+    const readJournal = () => page.evaluate(() => ({
+      start: sessionStorage.getItem("plasma-managed-production-start-v1"),
+      batch: sessionStorage.getItem("plasma-managed-production-batch-v1"),
+    }));
+    const held = await readJournal();
+    expect(held.start).toMatch(/^[0-9a-f]{32}$/);
+    expect(held.batch).toMatch(/^[0-9a-f]{32}$/);
+
+    await page.goto(foreignPath);
+    for (let reload = 0; reload < 2; reload += 1) {
+      if (reload) await page.reload();
+      await expect(page.getByTestId("managed-readiness")).toContainText("START RECONCILIATION REQUIRED");
+      await expect(page.getByRole("alert").filter({ hasText: "A Batch outside this console's PPU class remains unresolved." })).toBeVisible();
+      await expect(page.locator(".productionTree")).not.toContainText(ownerAlias);
+      await expect(page.locator(`[data-production-ppu="${ownerAlias}"]`)).toHaveCount(0);
+      await expect(programmingJobAction(programmingJob(page), "start")).toBeDisabled();
+      expect(await readJournal()).toEqual(held);
+      expect(counters.issued).toHaveLength(1);
+      expect(counters.batches).toHaveLength(1);
+      expect(counters.jobs).toHaveLength(1);
+    }
+    await page.goto(ownerPath);
+    if (fromMock) {
+      await expect(programmingJobStatusValue(programmingJob(page))).toHaveText("RUNNING");
+    } else {
+      await expect(page.getByTestId("managed-readiness")).toContainText("START RECONCILIATION REQUIRED");
+    }
+    expect(await readJournal()).toEqual(held);
+    expect(counters.issued).toHaveLength(1);
+    expect(counters.batches).toHaveLength(1);
+    expect(counters.jobs).toHaveLength(1);
+  });
+}

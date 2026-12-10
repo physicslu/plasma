@@ -177,8 +177,10 @@ jobs:
           echo "key=$key" >> "$GITHUB_OUTPUT"
 
       - name: Resolve Catalog test ownership and unaffected projection
+        id: catalog-test-plan
         if: steps.promotion.outputs.mode != 'PROMOTED'
         env:
+          GH_TOKEN: ${{ github.token }}
           PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
           DELTA_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         shell: bash
@@ -193,9 +195,11 @@ jobs:
             base="$DELTA_BASE"
           fi
           python catalog/tools/catalog-family-delta.py prepare-pytest --base "$base" --head "$head" --plan-file "$RUNNER_TEMP/catalog-test-plan.json"
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/catalog-test-plan.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Run ICPN SQLite pytest suite
         if: steps.promotion.outputs.mode != 'PROMOTED'
         env:
+          CTD_PLAN_SHA256: ${{ steps.catalog-test-plan.outputs.sha256 }}
           PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
           DELTA_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         shell: bash
@@ -215,6 +219,7 @@ jobs:
       - name: Run Research and Qualification tests
         if: steps.promotion.outputs.mode != 'PROMOTED'
         env:
+          CTD_PLAN_SHA256: ${{ steps.catalog-test-plan.outputs.sha256 }}
           PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
           DELTA_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         shell: bash
@@ -358,6 +363,9 @@ jobs:
           retention-days: 14
       - name: Record exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          CTD_PLAN_FILE: ${{ runner.temp }}/catalog-test-plan.json
+          CTD_PLAN_SHA256: ${{ steps.catalog-test-plan.outputs.sha256 }}
         run: python3 tools/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
       - name: Upload exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}

@@ -296,6 +296,214 @@ def _deployment_api_record(paths: ServicePaths) -> dict[str, Any] | None:
     return record
 
 
+def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
+                              api_record: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Read the latest Runtime completion from existing durable evidence.
+
+    The API record is retained verbatim as transaction history. A later local
+    Coordinator transaction may supersede its *completion view*, never an
+    unresolved API transaction or a recovery condition.
+    """
+    if api_record is not None and api_record["state"] in DEPLOYMENT_API_IN_FLIGHT_STATES | {"recovery_required"}:
+        return {"schema": "plasma.ppu.runtime-deployment-state.v1",
+                "state": api_record["state"], "source": "api",
+                "api_transaction_id": api_record["transaction_id"]}
+    journal = _read_coordinator_journal(paths)
+    if journal is None or (journal.get("kind") != "ppu-runtime"
+                           and journal.get("state") in COORDINATOR_SAFE_RESTART_STATES):
+        # The built-in Mock PPU starts an Engineering runtime directly; it has
+        # no physical Runtime deployment transaction to certify. Its Bundle
+        # activation can write a Coordinator journal, but that is a separate
+        # admission contract. Preserve unresolved API transactions above.
+        try:
+            if _trusted_package_target(paths).get("platform") == MOCK_PLATFORM:
+                return None
+        except (BootstrapServiceError, OSError, ValueError):
+            pass
+    if runtime.get("state") != "runtime_absent":
+        try:
+            fd = os.open(paths.coordinator_lock, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        except OSError:
+            return {"schema": "plasma.ppu.runtime-deployment-state.v1",
+                    "state": "outcome_unknown", "source": "unverified"}
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+                return {"schema": "plasma.ppu.runtime-deployment-state.v1",
+                        "state": "outcome_unknown", "source": "unverified"}
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return {"schema": "plasma.ppu.runtime-deployment-state.v1",
+                        "state": "running", "source": "coordinator"}
+            # A non-blocking observation only; the Coordinator and
+            # Programming admission retain their own ownership locks.
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+    if journal is not None and journal.get("kind") not in {
+            "ppu-runtime", "bundle", "fpga-resolve", "asset-set", "host-only-package"}:
+        return {"schema": "plasma.ppu.runtime-deployment-state.v1",
+                "state": "outcome_unknown", "source": "unverified"}
+    if journal is None and runtime.get("state") != "runtime_absent":
+        return {"schema": "plasma.ppu.runtime-deployment-state.v1",
+                "state": "outcome_unknown", "source": "unverified"}
+    if journal is not None and journal.get("state") not in COORDINATOR_SAFE_RESTART_STATES:
+        return {"schema": "plasma.ppu.runtime-deployment-state.v1",
+                "state": "recovery_required" if journal.get("state") == "recovery_required" else "running",
+                "source": "coordinator", "coordinator_transaction_id": journal["transaction_id"]}
+    if runtime.get("state") == "runtime_absent" and journal is None:
+        return None
+    view: dict[str, Any] = {"schema": "plasma.ppu.runtime-deployment-state.v1",
+                            "state": "outcome_unknown", "source": "unverified"}
+    try:
+        product = paths.product_root
+        release_id = runtime.get("release_id")
+        if runtime.get("state") != "runtime_active" or not isinstance(release_id, str):
+            return view
+        release = (product / "current").resolve(strict=True)
+        if release.name != release_id or not release.is_dir():
+            return view
+        install = _read_json(product / "install/last-install.json")
+        identity = _read_json(product / "bootstrap/control-plane.json")
+        receipt = _restart_receipt(paths)
+        if not all(isinstance(item, dict) for item in (install, identity, receipt)):
+            return view
+        tx = identity.get("transaction_id")
+        artifact = identity.get("release_archive_sha256")
+        manifest_sha = identity.get("control_plane_manifest_sha256")
+        if (identity.get("schema") != "plasma.ppu.control-plane-identity.v1"
+                or not isinstance(tx, str) or not tx
+                or not isinstance(artifact, str) or re.fullmatch(r"[0-9a-f]{64}", artifact) is None
+                or not isinstance(manifest_sha, str) or re.fullmatch(r"[0-9a-f]{64}", manifest_sha) is None
+                or identity.get("release_id") != release_id
+                or identity.get("release_git_sha") != runtime.get("git_sha")
+                or install.get("result") != "PASS" or install.get("release_id") != release_id
+                or install.get("archive_sha256") != artifact
+                or install.get("release_root") != str(release)):
+            return view
+        manifest_path = release / "runtime/control-plane/control-plane-manifest.json"
+        if manifest_path.is_symlink() or _sha256(manifest_path) != manifest_sha:
+            return view
+        manifest = _read_json(manifest_path)
+        files = manifest.get("files") if isinstance(manifest, dict) else None
+        engine = _cached_script(Path(__file__).with_name("ppu-bootstrap-deployment.py"),
+                                "plasma_ppu_completion_identity")
+        installed = engine.resident_code_identity(product / "bootstrap")
+        if (not isinstance(files, dict) or not files
+                or any(not isinstance(name, str) or name.startswith("/") or ".." in Path(name).parts
+                       or not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+                       or (product / "bootstrap" / name).is_symlink()
+                       or (installed[name] if name in installed
+                           else _sha256(product / "bootstrap" / name)) != digest
+                       for name, digest in files.items())):
+            return view
+        if (receipt.get("coordinator_transaction_id") != tx
+                or receipt.get("release_id") != release_id
+                or receipt.get("control_plane_manifest_sha256") != manifest_sha):
+            return view
+        if journal is not None and journal.get("kind") == "ppu-runtime" and (
+                journal.get("transaction_id") != tx or journal.get("state") != "runtime_active"
+                or journal.get("release_id") != release_id
+                or journal.get("artifact_sha256") != artifact):
+            return view
+        api_tx = receipt.get("api_transaction_id")
+        if api_tx is not None:
+            if (not isinstance(api_tx, str) or not UPLOAD_ID_RE.fullmatch(api_tx)
+                    or receipt.get("mode") != "http"
+                    or (journal.get("kind") == "ppu-runtime"
+                        and journal.get("api_transaction_id") != api_tx)
+                    or not isinstance(api_record, dict)):
+                return view
+            result = api_record.get("result")
+            if api_record.get("transaction_id") == api_tx:
+                if api_record.get("state") == "reconciled":
+                    # Recovery has its own durable, exact-transaction proof.
+                    # It never fabricates a successful runner result.
+                    if not _runtime_reconciliation_verified(
+                            paths, api_record, api_tx, tx, release_id, artifact):
+                        return view
+                else:
+                    coordinator_receipt = result.get("coordinator_receipt") if isinstance(result, dict) else None
+                    install_result = result.get("install_evidence") if isinstance(result, dict) else None
+                    if (api_record.get("state") != "succeeded"
+                            or not isinstance(coordinator_receipt, dict)
+                            or coordinator_receipt.get("api_transaction_id") != api_tx
+                            or coordinator_receipt.get("coordinator_transaction_id") != tx
+                            or result.get("result") != "PASS" or result.get("kit_release_id") != release_id
+                            or not isinstance(install_result, dict)
+                            or install_result.get("archive_sha256") != artifact):
+                        return view
+            elif not (
+                # The API slot is shared with B2/B3 and FPGA resolution. A
+                # different, explicitly identified non-Runtime transaction
+                # does not invalidate the installed Runtime's own proof.
+                (api_record.get("state") == "admitted" and isinstance(result, dict)
+                 and result.get("stage") == "package_admission_only")
+                or (api_record.get("mode") in ("stage_only", "activate")
+                    and type(api_record.get("fpga_load")) is bool
+                    and api_record.get("state") in {"succeeded", "failed"})
+                or (api_record.get("kind") == FPGA_RESOLVE_KIND
+                    and api_record.get("state") in {"fpga_planned", "succeeded", "failed"})
+            ):
+                return view
+        elif receipt.get("mode") != "local":
+            return view
+        if receipt.get("state") not in {"not_required", "restarted"}:
+            view["state"] = ("running" if receipt.get("state") == "scheduled"
+                             else "recovery_required")
+            return view
+        running = _read_json(paths.state_root / "bootstrap-running-code.json")
+        if (not isinstance(running, dict) or running.get("pid") != os.getpid()
+                or running.get("resident") != installed):
+            return view
+        return {"schema": "plasma.ppu.runtime-deployment-state.v1", "state": "succeeded",
+                "source": "api" if api_tx is not None else "local",
+                "api_transaction_id": api_tx, "coordinator_transaction_id": tx,
+                "release_id": release_id, "artifact_sha256": artifact,
+                "bootstrap_restart": receipt}
+    except (OSError, ValueError, BootstrapServiceError, KeyError, TypeError):
+        return view
+
+
+def _runtime_reconciliation_verified(paths: ServicePaths, record: Mapping[str, Any],
+                                     api_tx: str, tx: str, release_id: str,
+                                     artifact: str) -> bool:
+    """Consume the existing sealed reconciliation proof, not a new receipt."""
+    reconciliation = record.get("reconciliation")
+    if not isinstance(reconciliation, dict):
+        return False
+    evidence_path = paths.reconciliation_root / f"{api_tx}.json"
+    if (reconciliation.get("schema") != RECONCILE_SCHEMA
+            or reconciliation.get("decision") != "CONFIRMED_EXECUTED_VERIFIED"
+            or reconciliation.get("coordinator_transaction_id") != tx
+            or reconciliation.get("release_id") != release_id
+            or reconciliation.get("evidence_record") != f"{paths.reconciliation_root.name}/{api_tx}.json"
+            or evidence_path.is_symlink()
+            or not isinstance(reconciliation.get("evidence_record_sha256"), str)
+            or _file_sha256(evidence_path) != reconciliation["evidence_record_sha256"]):
+        return False
+    evidence = _read_private_json(evidence_path)
+    coordinator = evidence.get("coordinator")
+    original = evidence.get("original_api_record")
+    return (
+        evidence.get("schema") == RECONCILE_SCHEMA
+        and evidence.get("decision") == "CONFIRMED_EXECUTED_VERIFIED"
+        and evidence.get("api_transaction_id") == api_tx
+        and isinstance(original, dict)
+        and original.get("transaction_id") == api_tx
+        and original.get("state") == "recovery_required"
+        and original.get("error_code") == RECONCILE_ERROR_CODE
+        and isinstance(coordinator, dict)
+        and coordinator.get("api_transaction_id") == api_tx
+        and coordinator.get("transaction_id") == tx
+        and coordinator.get("kind") == "ppu-runtime"
+        and coordinator.get("state") == "runtime_active"
+        and coordinator.get("release_id") == release_id
+        and coordinator.get("artifact_sha256") == artifact
+    )
+
+
 def _read_coordinator_journal(paths: ServicePaths) -> dict[str, Any] | None:
     """Bounded, non-following read of the existing Coordinator's private journal."""
     path = paths.coordinator_journal
@@ -2377,7 +2585,19 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                     "operation_authorization": "plasma.ppu.owner-operation-authorization.v1",
                     "request_authentication": self.owner.request_auth.SCHEMA,
                 }
-                payload["deployment"] = _deployment_api_record(self.owner.bootstrap_paths)
+                api_deployment = _deployment_api_record(self.owner.bootstrap_paths)
+                payload["api_deployment"] = api_deployment
+                payload["runtime_deployment"] = _runtime_deployment_state(
+                    self.owner.bootstrap_paths, payload["runtime"], api_deployment)
+                if (payload["runtime_deployment"] is not None
+                        and payload["runtime_deployment"].get("state") == "succeeded"):
+                    payload["bootstrap"]["installed_software_release_id"] = payload["runtime_deployment"]["release_id"]
+                    payload["bootstrap"]["running_software_release_id"] = payload["runtime_deployment"]["release_id"]
+                payload["deployment"] = (
+                    payload["runtime_deployment"]
+                    if payload["runtime_deployment"] is not None
+                    and payload["runtime_deployment"].get("source") == "local"
+                    else api_deployment)
                 payload["bootstrap_restart"] = _restart_receipt(self.owner.bootstrap_paths)
                 # Device-local target identity (root-provisioned, never sent by a
                 # client). An authenticated read is MACed, so the Manager can
@@ -2409,9 +2629,18 @@ class BootstrapHandler(BaseHTTPRequestHandler):
             return
         if path == "/v1/deployment":
             try:
+                base_paths = self.owner.base_module.BootstrapPaths(
+                    self.owner.bootstrap_paths.product_root,
+                    self.owner.bootstrap_paths.state_root,
+                    self.owner.bootstrap_paths.machine_id_path,
+                )
+                api_deployment = _deployment_api_record(self.owner.bootstrap_paths)
                 self._json(
                     HTTPStatus.OK,
-                    {"ok": True, "deployment": _deployment_api_record(self.owner.bootstrap_paths),
+                    {"ok": True, "deployment": api_deployment,
+                     "runtime_deployment": _runtime_deployment_state(
+                         self.owner.bootstrap_paths,
+                         vars(self.owner.base_module.inspect_runtime(base_paths)), api_deployment),
                      "bootstrap_restart": _restart_receipt(self.owner.bootstrap_paths)},
                 )
             except BootstrapServiceError as exc:

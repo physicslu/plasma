@@ -435,8 +435,10 @@ test("a lost Start reconciled after completion retains terminal Batch Time on re
   expect(counters.jobs).toHaveLength(1);
 });
 
-test("Manual Repeat: with two Sites waiting, START continues only the tile marked as replaced", async ({ page }) => {
-  await mockManager(page, { ppus: [{ ...Z2, enabledSites: [1, 2] }] });
+for (const reclassified of [false, true]) {
+ test(reclassified ? "ISO-06: Continue rejects a PPU reclassified after the replacement mark" : "Manual Repeat: with two Sites waiting, START continues only the tile marked as replaced", async ({ page }) => {
+  const ppus: MockPpu[] = [{ ...Z2, enabledSites: [1, 2], ppuClass: "physical" }];
+  const counters = await mockManager(page, { ppus });
   const { job, start } = await prepare(page, [["z2", [1, 2]]]);
   await job.getByLabel("Repeat Count").fill("3");
   const continues: Array<Record<string, unknown>> = [];
@@ -486,13 +488,25 @@ test("Manual Repeat: with two Sites waiting, START continues only the tile marke
   // Rounds are settled Cycles (FAIL included); PASS and FAIL stay separate.
   await expect(summary(page)).toContainText(/PROCESSED IC\s*2/);
   await page.getByLabel(/SITE-01 IC replaced$/).check();
-  await job.getByRole("button", { name: /CONTINUE z2 SITE-01$/ }).click();
+  const continueButton = job.getByRole("button", { name: /CONTINUE z2 SITE-01$/ });
+  await expect(continueButton).toBeEnabled();
+  if (reclassified) {
+    ppus[0].ppuClass = "mock";
+    await continueButton.click();
+    await expect(page.getByRole("alert").filter({ hasText: "PPU class or enrollment changed; Continue refused. Nothing was submitted." })).toBeVisible();
+    expect(continues).toEqual([]);
+    expect(counters.issued).toHaveLength(1);
+    expect(counters.jobs).toHaveLength(0);
+    return;
+  }
+  await continueButton.click();
   await expect.poll(() => continues.length).toBe(1);
   expect(continues).toEqual([{ ppu_alias: "z2", site_id: 1, continue_seq: 1 }]);
   await expect(job.getByRole("button", { name: /MARK THE REPLACED SITE/ })).toBeDisabled();
   await page.waitForTimeout(1500);
   expect(continues).toHaveLength(1);
-});
+ });
+}
 
 // ---------------------------------------------------------------------------
 // Repeat evidence logging: Run Outcome, Cycle Outcome, Site Lane and Batch
