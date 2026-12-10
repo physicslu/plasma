@@ -205,7 +205,7 @@ def validate_contract_facts(markdown: list[Path]) -> list[str]:
     gateway_doc = (ROOT / "docs/architecture/gateway-communication-recovery.md").read_text(encoding="utf-8")
 
     config_version = source_integer(
-        ROOT / "scripts/plasmactl",
+        ROOT / "utilities/plasmactl/backends/plasmactl-integration",
         "deployment config version",
         r"^current_config_version=(\d+)$",
     )
