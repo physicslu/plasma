@@ -225,6 +225,20 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             and not item.get("errors")
         )
 
+    @staticmethod
+    def _runtime_completion_block(bootstrap):
+        if not isinstance(bootstrap, dict):
+            return None
+        record = bootstrap.get("deployment")
+        if (not isinstance(record, dict) or record.get("state") != "succeeded"
+                or record.get("kind", "ppu-runtime") != "ppu-runtime"):
+            return None
+        completion = base_server.runtime_update_completion({**record,
+            "bootstrap_restart": bootstrap.get("bootstrap_restart")})
+        if completion != "COMPLETED":
+            return "ppu_platform_maintenance_active", f"Update completion is {completion}; Bootstrap readiness is not proven"
+        return None
+
     def _platform_write_block(self, alias: str) -> tuple[str, str] | None:
         if self._update_owner(alias) is not None:
             return "ppu_platform_update_owned", "an Update transaction owns this PPU"
@@ -242,6 +256,9 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         bootstrap = platform.get("bootstrap")
         if not isinstance(bootstrap, dict):
             return None
+        completion = self._runtime_completion_block(bootstrap)
+        if completion is not None:
+            return completion
         deployment = bootstrap.get("deployment")
         deployment_state = deployment.get("state") if isinstance(deployment, dict) else None
         runtime = bootstrap.get("runtime")
@@ -353,6 +370,9 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                     "active PPU Jobs must finish or be cancelled before Platform maintenance")
         platform = self._bootstrap().status(alias)
         bootstrap = platform.get("bootstrap")
+        completion = self._runtime_completion_block(bootstrap)
+        if completion is not None:
+            return completion
         runtime = bootstrap.get("runtime") if isinstance(bootstrap, dict) else None
         deployment = bootstrap.get("deployment") if isinstance(bootstrap, dict) else None
         runtime_state = runtime.get("state") if isinstance(runtime, dict) else None
@@ -504,9 +524,21 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         try:
             owner = self._update_owner(alias)
             payload = self._bootstrap().status(alias)
+            platform = payload.get("bootstrap")
+            pending = self._runtime_completion_block(platform)
+            if pending is not None:
+                record = platform["deployment"]
+                platform["deployment"] = {**record, "runtime_deployment_state": "succeeded", "state": "running"}
             if owner is not None:
                 payload["update"] = {"state": owner.phase, "upload_id": owner.upload_id,
                                      "next_offset": owner.next_offset}
+                # The Coordinator may be done while Bootstrap's resident code
+                # still awaits restart/readiness. The complete Update is not.
+                platform = payload.get("bootstrap")
+                record = platform.get("deployment") if isinstance(platform, dict) else None
+                if isinstance(record, dict) and record.get("upload_id") == owner.upload_id and record.get("state") == "succeeded":
+                    platform["deployment"] = {**record, "runtime_deployment_state": "succeeded",
+                        "state": "recovery_required" if owner.phase == "RECOVERY_REQUIRED" else "running"}
         except Exception as exc:
             self._bootstrap_error(exc)
             return
@@ -657,6 +689,9 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 "manager_rtt_ms": manager_rtt_ms,
             }
         self._json(status, payload)
+
+    def _refresh_platform_owner(self, alias: str) -> None:
+        self._update_owner(alias)
 
     def _update_owner(self, alias: str):
         gate = self._operation_gate()
@@ -902,6 +937,10 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 finally:
                     gate.end_platform_launch(alias)
         except Exception as exc:
+            if isinstance(exc, ControllerReplacedError):
+                owner = self._operation_gate().update_owner(alias)
+                if owner is not None:
+                    self._operation_gate().change_update(alias, phase="OUTCOME_UNKNOWN" if owner.submitted is not None else "ABORTING")
             self._bootstrap_error(exc)
             return
         self._json(

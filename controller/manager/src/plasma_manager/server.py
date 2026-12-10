@@ -139,6 +139,21 @@ class UpdateLease:
     submitted: float | None = None
 
 
+def runtime_update_completion(record: dict) -> str:
+    """The complete Update includes Bootstrap's correlated restart/readiness."""
+    tx, result, restart = record.get("transaction_id"), record.get("result"), record.get("bootstrap_restart")
+    receipt = result.get("coordinator_receipt") if isinstance(result, dict) else None
+    if (not isinstance(result, dict) or result.get("result") != "PASS"
+            or not isinstance(restart, dict) or not isinstance(receipt, dict)
+            or restart.get("api_transaction_id") != tx
+            or restart.get("coordinator_transaction_id") != receipt.get("coordinator_transaction_id")
+            or restart.get("release_id") != result.get("kit_release_id")):
+        return "OUTCOME_UNKNOWN"
+    if restart.get("state") in {"not_required", "restarted"}:
+        return "COMPLETED"
+    return "DEPLOYING" if restart.get("state") == "scheduled" else "RECOVERY_REQUIRED"
+
+
 class PPUOperationGate:
     """One gate for managed writes, launches and complete Update ownership.
 
@@ -222,8 +237,12 @@ class PPUOperationGate:
                 return
             owner.transaction_id = tx
             state, result = record.get("state"), record.get("result")
-            if state == "succeeded" and isinstance(result, dict) and result.get("result") == "PASS":
-                self._updates.pop(alias)
+            if state == "succeeded":
+                completion = runtime_update_completion(record)
+                if completion == "COMPLETED":
+                    self._updates.pop(alias)
+                else:
+                    owner.phase = completion
             elif state in {"failed", "reconciled"}:
                 # Bootstrap reports failed only after unchanged preinstall or
                 # an exact verify_failed/rolled_back Coordinator receipt.
@@ -325,6 +344,9 @@ class ManagerRequest:
 
     def _operation_gate(self) -> PPUOperationGate:
         return type(self).operation_gate
+
+    def _refresh_platform_owner(self, alias: str) -> None:
+        """Bootstrap-enabled Manager observes expired/terminal Update owners."""
 
     def _platform_write_block(self, alias: str) -> tuple[str, str] | None:
         """Subclass hook for durable Platform-deployment admission state."""
@@ -526,6 +548,7 @@ class ManagerRequest:
         )
 
     def _handle_registry_lifecycle(self, alias: str) -> None:
+        self._refresh_platform_owner(alias)
         gate = self._operation_gate()
         if not gate.try_begin_managed_write(alias):
             self._json(
@@ -594,6 +617,7 @@ class ManagerRequest:
         self._json(HTTPStatus.OK, {"ok": True, "entry": record.as_dict(), "registry": self._registry_snapshot()})
 
     def _handle_registry_remove(self, alias: str) -> None:
+        self._refresh_platform_owner(alias)
         gate = self._operation_gate()
         if not gate.try_begin_managed_write(alias):
             self._json(
@@ -655,6 +679,7 @@ class ManagerRequest:
         if self.registry_store is None or self._registry_lifecycle(alias) != REGISTRY_LIFECYCLE_COMMISSIONED:
             self._handle_network_commissioning_post_unlocked(alias)
             return
+        self._refresh_platform_owner(alias)
         gate = self._operation_gate()
         if not gate.try_begin_managed_write(alias):
             self._json(
@@ -1028,6 +1053,7 @@ class ManagerRequest:
             self._relay_managed_ppu_request_unlocked(alias, target_path, query)
             return
 
+        self._refresh_platform_owner(alias)
         gate = self._operation_gate()
         if not gate.try_begin_managed_write(alias):
             self._json(

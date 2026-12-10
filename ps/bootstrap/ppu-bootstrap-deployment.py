@@ -130,9 +130,9 @@ class DeploymentRequest:
     sidecar: Path
     plasma_python: Path
     gateway_host: str
-    ppu_id: str
-    facility_id: str
-    display_name: str
+    ppu_id: str | None = None
+    facility_id: str | None = None
+    display_name: str | None = None
     site_count: int = 8  # Fresh-install topology; existing canonical config wins.
     qualification_fail_health_check: bool = False
     api_transaction_id: str | None = None
@@ -3120,9 +3120,9 @@ def _parser() -> argparse.ArgumentParser:
     deploy.add_argument("--sidecar", type=Path)
     deploy.add_argument("--plasma-python", type=Path, required=True)
     deploy.add_argument("--gateway-host", required=True)
-    deploy.add_argument("--ppu-id", required=True)
-    deploy.add_argument("--facility-id", required=True)
-    deploy.add_argument("--display-name", default="Plasma PPU")
+    deploy.add_argument("--ppu-id")
+    deploy.add_argument("--facility-id")
+    deploy.add_argument("--display-name")
     deploy.add_argument("--site-count", type=int, default=8,
                         help="Site count for fresh PPU configuration (1..8); upgrades preserve existing YAML")
     deploy.add_argument("--api-transaction-id", help="optional Bootstrap API correlation ID; not authority")

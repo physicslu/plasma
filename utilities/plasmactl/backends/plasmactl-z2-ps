@@ -270,11 +270,11 @@ activate_release() {
     --release-artifact "$release_artifact"
     --plasma-python "$plasma_python"
     --gateway-host "$gateway_host"
-    --ppu-id "$ppu_id"
-    --facility-id "$facility_id"
-    --display-name "$display_name"
     --site-count "$site_count"
   )
+  if [[ "$command" == "install" ]]; then
+    args+=(--ppu-id "$ppu_id" --facility-id "$facility_id" --display-name "$display_name")
+  fi
   [[ -n "$release_sidecar" ]] && args+=(--sidecar "$release_sidecar")
   [[ -n "$api_transaction_id" ]] && args+=(--api-transaction-id "$api_transaction_id")
   [[ -n "${openocd_engine_id:-}" ]] && args+=(--openocd-engine-id "$openocd_engine_id")

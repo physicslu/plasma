@@ -1282,14 +1282,19 @@ def _install_base_release(
     _chown_tree(paths.state_root, SERVICE_USER, SERVICE_GROUP)
     _chown_tree(paths.log_root, SERVICE_USER, SERVICE_GROUP)
 
-    config = render_ppu_config(
-        ppu_id=ppu_id,
-        facility_id=facility_id,
-        display_name=display_name,
-        state_root=paths.state_root,
-        log_root=paths.log_root,
-        site_count=site_count,
-    )
+    if config_path.is_file():
+        config = config_path.read_text(encoding="utf-8")
+    else:
+        if not all(isinstance(value, str) and value for value in (ppu_id, facility_id, display_name)):
+            raise Z2InstallerError("first install requires explicit PPU identity inputs")
+        config = render_ppu_config(
+            ppu_id=ppu_id,
+            facility_id=facility_id,
+            display_name=display_name,
+            state_root=paths.state_root,
+            log_root=paths.log_root,
+            site_count=site_count,
+        )
     units = (unit_renderer or _render_base_systemd_units)(
         paths=paths,
         python_runtime=python_runtime,
@@ -1797,6 +1802,9 @@ def install_release(
     if type(site_count) is not int or not 1 <= site_count <= MAX_SUPPORTED_SITES:
         raise Z2InstallerError("site_count must be an integer between 1 and 8")
     config_path = paths.config_root / "ppu.yaml"
+    if not config_path.is_file() and not all(
+            isinstance(value, str) and value for value in (ppu_id, facility_id, display_name)):
+        raise Z2InstallerError("first install requires explicit PPU identity inputs")
     helper_unit = paths.systemd_root / RUNTIME_ACTIVATION_SERVICE
     helper_snapshot = _snapshot_file(helper_unit)
     existing_config = _snapshot_file(config_path)
