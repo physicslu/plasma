@@ -431,9 +431,9 @@
 .programmingOperationSetupHidden { display: none !important; }
 .productionProgrammingWorkflow.programmingOperationWorkflow { grid-template-columns: minmax(0, 1fr); }
 
-/* Apply the operator touch targets only inside the Programming Job. Existing
- * Site status, statistics, navigation and theme tokens retain their owners. */
-.programmingJobPanel {
+/* Apply the operator touch targets only inside the Programming Job body.
+ * Panel headers and all Site / statistics presentation retain their owners. */
+.programmingJobPanel > .operatorPanelBody {
   --operator-field-label-font-size: 16px;
   --operator-helper-font-size: 14px;
   --operator-control-min-height: 48px;
@@ -450,3 +450,27 @@
 .programmingJobPanel .programmingSourceSelector > button { min-height: 48px; min-width: 48px; }
 .programmingJobPanel .programmingJobStart { border-color: #2563eb; background: #2563eb; }
 .programmingJobPanel .programmingJobAbort { border-color: #d92d20; background: #d92d20; }
+
+/* Larger operator typography must not expand the grid's intrinsic width.
+ * Preserve desktop geometry; let the existing controls wrap in narrow views. */
+.programmingJobStatus { grid-template-columns: minmax(0, 1fr); }
+.programmingJobStatus > *, .programmingJobStart, .programmingJobAbort,
+.programmingJobPolicyNote, .programmingJobImageHint { min-width: 0; overflow-wrap: anywhere; }
+.programmingJobPolicyControls label { min-width: 0; max-width: 100%; }
+.programmingJobPolicyControls select { max-width: 100%; }
+@container engineering-programming (max-width: 700px) {
+  .engineeringProgrammingV2 .programmingJobPolicyControls label {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  .engineeringProgrammingV2 .programmingJobPolicyControls select { min-width: 0; }
+  .engineeringProgrammingV2 .programmingJobOperationChecks label {
+    max-width: 100%;
+    white-space: normal;
+  }
+}
+@media (max-width: 900px) {
+  .programmingJobPolicyControls label { flex-wrap: wrap; white-space: normal; }
+  .programmingJobPolicyControls select { min-width: 0; }
+  .programmingJobOperationChecks { flex-wrap: wrap; }
+}
