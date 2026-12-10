@@ -2636,7 +2636,8 @@ def _component_plan(evidence: Mapping[str, Any], changed: Sequence[str],
                     "repaired": "repair"}.get(python_action, "unknown"),
          "integrity": (python_tree or {}).get("integrity", "NOT_VERIFIED")},
         {"component": "services",
-         "action": "reuse" if evidence.get("activation", {}).get("restarted") == [] else "restart",
+         "action": ("start" if evidence.get("activation", {}).get("started")
+                    else "reuse" if evidence.get("activation", {}).get("restarted") == [] else "restart"),
          **evidence.get("activation", {})},
     ]
 

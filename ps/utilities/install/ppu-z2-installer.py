@@ -1322,35 +1322,44 @@ def _install_base_release(
             return (last.get("result") == "PASS" and last.get("release_id") == verified.release_id
                     and invocations.get(unit)
                     and invocations[unit] == (last.get("service_invocations") or {}).get(unit))
-        units_changed = any(_snapshot_file(item.path) != item for item in snapshots)
+        changed_paths = {item.path for item in snapshots if _snapshot_file(item.path) != item}
+        units_changed = bool(changed_paths)
         inputs = activation_inputs or {}
         changed = (previous != release_target or release_tree["action"] != "reused"
-                   or units_changed or inputs.get("python_action") != "reused"
+                   or inputs.get("python_action") != "reused"
                    or inputs.get("control_plane_changed") is not False)
-        restart_runtime = changed or any(not proven(u) for u in (
-            "plasma-server.service", "plasma-web.service", RUNTIME_ACTIVATION_SERVICE))
-        if previous is not None and not restart_runtime:
+        own_units = {paths.systemd_root / unit for unit in managed}
+        shared_stage_change = bool(changed_paths - own_units - {config_path})
+        restart_server = (changed or shared_stage_change
+                          or bool(changed_paths & {config_path, server_unit})
+                          or not proven("plasma-server.service"))
+        restart_gateway = (restart_server or gateway_unit in changed_paths
+                           or (helper_snapshot is not None and helper_snapshot.path in changed_paths)
+                           or not proven("plasma-web.service") or not proven(RUNTIME_ACTIVATION_SERVICE))
+        if previous is not None and not restart_gateway:
             try:
                 health_check(gateway_host)
             except Exception:
-                restart_runtime = True
+                restart_server = restart_gateway = True
         restarted = []
         if units_changed:
             systemctl("daemon-reload")
         existing = {item.path.name for item in snapshots if item.existed}
         for service in STAGE_C_SERVICES:
-            if service in existing and (changed or not proven(service)
+            if service in existing and (changed or shared_stage_change or not proven(service)
+                                        or paths.systemd_root / service in changed_paths
                                         or (service == "plasma-site-worker.service"
                                             and inputs.get("engine_changed") is not False)):
                 systemctl("restart", service)
                 restarted.append(service)
-        if previous is None or restart_runtime:
+        if previous is None or restart_gateway:
             systemctl("enable", "--now", "plasma-server.service")
             systemctl("enable", "--now", "plasma-web.service")
-        if previous is not None and restart_runtime:
-            # One systemd transaction coalesces Requires=/PartOf= dependencies.
-            systemctl("restart", "plasma-server.service", "plasma-web.service")
-            restarted.extend(("plasma-server.service", "plasma-web.service", RUNTIME_ACTIVATION_SERVICE))
+        if previous is not None and restart_gateway:
+            # A single systemd transaction coalesces Requires=/PartOf= propagation.
+            runtime_units = (["plasma-server.service"] if restart_server else []) + ["plasma-web.service"]
+            systemctl("restart", *runtime_units)
+            restarted.extend((*runtime_units, RUNTIME_ACTIVATION_SERVICE))
         readiness = dict(health_check(gateway_host))
         for service in STAGE_C_SERVICES:
             systemctl("is-active", "--quiet", service)
@@ -1425,8 +1434,14 @@ def _install_base_release(
         },
         "previous_release": str(previous) if previous is not None else None,
         "release_tree": release_tree,
-        "activation": {"restarted": restarted, "reused": [u for u in managed if u not in restarted],
-                       "daemon_reload": units_changed},
+        "activation": {
+            "restarted": restarted,
+            "started": [u for u in managed if u not in restarted
+                        and (u not in existing or previous is None)],
+            "reused": [u for u in managed if u not in restarted
+                       and u in existing and previous is not None],
+            "daemon_reload": units_changed,
+        },
         "service_invocations": _service_invocations(managed),
         "hardware_boundary": EXPECTED_HARDWARE_BOUNDARY,
         "not_claimed": [
