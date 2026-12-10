@@ -890,6 +890,84 @@ test("completed PMode receipts survive archived Attempts and pruned Run details 
   await expect(summary(page)).toContainText("100.0%");
 });
 
+test("PMode receipt rejects mismatched Job identities for active and archived Attempt evidence", async ({ page }) => {
+  const options: Parameters<typeof mockManager>[1] = { ppus: [Z2, LINE2] };
+  const counters = await mockManager(page, options);
+  const { start } = await prepare(page, [["z2", [2]], ["line2", [2]]]);
+  await confirmProgrammingStart(start);
+  await finished(page);
+  const before = writes(counters).length;
+  const open = page.getByRole("button", { name: "View receipt", exact: true });
+  const dialog = page.getByRole("dialog", { name: "View receipt" });
+  for (const archived of [false, true]) {
+    options.archiveCompletedReceipts = archived;
+    await open.click();
+    const selector = dialog.getByRole("combobox");
+    await expect(selector.locator("option")).toHaveCount(3);
+    for (const kind of ["job-id", "receipt-job-id"] as const) {
+      options.receiptReadFault = { alias: "z2", kind };
+      await selector.selectOption("0");
+      await expect(dialog.getByRole("status")).toHaveText("Receipt identity mismatch; inconsistent Run / Job evidence rejected.");
+      await expect(dialog.getByTestId("run-outcome")).toHaveCount(0);
+      await expect(dialog.getByTestId("receipt-job")).toHaveCount(0);
+      await expect(dialog.getByTestId("archived-receipt")).toHaveCount(0);
+      await selector.selectOption("");
+    }
+    options.receiptReadFault = undefined;
+    await selector.selectOption("0");
+    await expect(dialog.getByTestId("receipt-job")).toContainText("job-z2-site2-");
+    await expect(dialog.getByTestId("run-outcome")).toHaveText("PASS");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toBeHidden();
+  }
+  expect(writes(counters)).toHaveLength(before);
+  expect(counters.batches).toHaveLength(1);
+  await expect(summary(page)).toContainText("100.0%");
+});
+
+test("PMode receipt distinguishes access and service errors from missing retained detail", async ({ page }) => {
+  const options: Parameters<typeof mockManager>[1] = { ppus: [Z2, LINE2] };
+  const counters = await mockManager(page, options);
+  const { start } = await prepare(page, [["z2", [2]], ["line2", [2]]]);
+  await confirmProgrammingStart(start);
+  await finished(page);
+  const before = writes(counters).length;
+  const open = page.getByRole("button", { name: "View receipt", exact: true });
+  const dialog = page.getByRole("dialog", { name: "View receipt" });
+  const denied = "Receipt access denied; check permissions.";
+  const failed = "Receipt query failed; check connection or Manager service and retry.";
+  for (const [status, message] of [[403, denied], [500, failed]] as const) {
+    options.receiptBatchReadStatus = status;
+    await open.click();
+    await expect(dialog.getByRole("status")).toHaveText(message);
+    await expect(dialog.getByRole("combobox")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toBeHidden();
+  }
+  options.receiptBatchReadStatus = undefined;
+  // Even when a valid historical summary exists, do not treat transport or
+  // authorization failure as an authoritative Run-not-found response.
+  options.archiveCompletedReceipts = true;
+  await open.click();
+  const selector = dialog.getByRole("combobox");
+  await expect(selector.locator("option")).toHaveCount(3);
+  for (const [kind, message] of [["403", denied], ["500", failed], ["network", failed]] as const) {
+    options.receiptReadFault = { alias: "z2", kind };
+    await selector.selectOption("0");
+    await expect(dialog.getByRole("status")).toHaveText(message);
+    await expect(dialog.getByTestId("run-outcome")).toHaveCount(0);
+    await expect(dialog.getByTestId("archived-receipt")).toHaveCount(0);
+    await selector.selectOption("");
+  }
+  options.receiptReadFault = undefined;
+  await selector.selectOption("0");
+  await expect(dialog.getByTestId("receipt-job")).toContainText("job-z2-site2-");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(writes(counters)).toHaveLength(before);
+  expect(counters.batches).toHaveLength(1);
+  await expect(summary(page)).toContainText("100.0%");
+});
+
 test("PMode START confirmation fails closed when a selected PPU becomes unavailable", async ({ page }) => {
   const ppu: MockPpu = { ...Z2 };
   const counters = await mockManager(page, { ppus: [ppu] });

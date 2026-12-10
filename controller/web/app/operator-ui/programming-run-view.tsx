@@ -141,11 +141,20 @@ function receiptTarget(batch: ProgrammingBatch, unit: ProgrammingBatchUnit) {
   // The latest settled Cycle may already be archived. Do not infer a Run
   // from the Batch outcome, or accidentally use another Site's current_run.
   if (last?.receipt?.run_id && (!attempt || (attempt.cycle_index ?? attempt.job_key.cycle ?? 0) < last.cycle_index)) {
-    return { runId: last.receipt.run_id, cycle: last.cycle_index, attempt: last.attempts, historical: last.receipt, outcome: last.outcome };
+    return last.receipt.job_id ? { runId: last.receipt.run_id, jobId: last.receipt.job_id, cycle: last.cycle_index,
+      attempt: last.attempts, historical: last.receipt, outcome: last.outcome } : null;
   }
-  return attempt?.run_id ? { runId: attempt.run_id, cycle: attempt.cycle_index ?? attempt.job_key.cycle, attempt: attempt.attempt,
-    historical: last?.receipt?.run_id === attempt.run_id ? last.receipt : null,
-    outcome: attempt.outcome } : null;
+  if (!attempt?.run_id || !attempt.job_id) return null;
+  const historical = last?.receipt?.run_id === attempt.run_id ? last.receipt : null;
+  // Two authoritative projections for the same Run must agree.
+  if (historical && historical.job_id !== attempt.job_id) return null;
+  return { runId: attempt.run_id, jobId: attempt.job_id, cycle: attempt.cycle_index ?? attempt.job_key.cycle,
+    attempt: attempt.attempt, historical, outcome: attempt.outcome };
+}
+
+function receiptQueryError(error: unknown) {
+  return error instanceof BootstrapApiError && (error.status === 401 || error.status === 403)
+    ? "programming.receiptPermissionDenied" as const : "programming.receiptQueryFailed" as const;
 }
 
 /** Read-only receipt lookup for the displayed, completed Batch. No ACK or writes. */
@@ -177,12 +186,12 @@ export function ProgrammingBatchReceiptLookup({ batchId }: { batchId: string }) 
       const value = await getProgrammingBatch(batchId);
       if (generation.current !== token) return;
       if (value.batch_id !== batchId || value.outcome == null) {
-        setMessage(t("programming.receiptUnavailable"));
+        setMessage(t(value.batch_id !== batchId ? "programming.receiptIdentityMismatch" : "programming.receiptUnavailable"));
         return;
       }
       setBatch(value);
-    } catch {
-      if (generation.current === token) setMessage(t("programming.receiptUnavailable"));
+    } catch (error) {
+      if (generation.current === token) setMessage(t(receiptQueryError(error)));
     } finally {
       if (generation.current === token) setBusy(false);
     }
@@ -205,16 +214,23 @@ export function ProgrammingBatchReceiptLookup({ batchId }: { batchId: string }) 
     try {
       const result = await loadAttemptRun(batch, unit.ppu_alias, unit.site_id, target.runId);
       if (generation.current !== token) return;
-      if (!result || result.outcome == null || result.outcome !== target.outcome) setMessage(t("programming.receiptUnavailable"));
-      else setRun(result);
+      if (!result || result.outcome == null || result.outcome !== target.outcome
+          || result.job?.job_id !== target.jobId
+          || (result.receipt && (result.receipt.job_id !== target.jobId
+            || (result.receipt.site_id != null && result.receipt.site_id !== unit.site_id)))) {
+        setMessage(t("programming.receiptIdentityMismatch"));
+      } else if (!result.receipt) {
+        setMessage(t("programming.receiptUnavailable"));
+      } else setRun(result);
     } catch (error) {
       if (generation.current !== token) return;
       // Ordinary Manager Run retention can prune detail after Cycle
       // settlement. Show only the Manager's retained evidence, never a
       // fabricated full Receipt. All other errors remain unavailable.
-      if (error instanceof BootstrapApiError && error.status === 404 && error.code === "programming_run_not_found" && target.historical) {
-        setArchived({ receipt: target.historical, outcome: target.outcome });
-      } else setMessage(t("programming.receiptUnavailable"));
+      if (error instanceof BootstrapApiError && error.status === 404 && error.code === "programming_run_not_found") {
+        if (target.historical) setArchived({ receipt: target.historical, outcome: target.outcome });
+        else setMessage(t("programming.receiptUnavailable"));
+      } else setMessage(t(receiptQueryError(error)));
     } finally {
       if (generation.current === token) setBusy(false);
     }
