@@ -193,3 +193,19 @@ AC01/02/05/06/07: partial implementation; AC03/04/08/09: final validation
 pending. Repository-wide historical script reference cleanup is not yet
 complete. Product Runtime, database query architecture, schema, evidence,
 qualification policy and deployment remain outside this PR.
+
+### CIDA-C cleanup disposition (second batch)
+
+Retire the historical v6.21/v6.31 transaction validators and their dependent
+historical test together. Their frozen pre/postimage, rewind and negative
+controls remain replayable at parent Git revision `7bdd6b936301`; current
+production integrity and Engine checks stay live. Move the complete 13-ICPN
+Phase 4.2AJ/AK lifecycle exclusion assertion into the current IC Support
+inventory test, whose manifest-derived counts and existing profile/runtime
+checks replace the two duplicate standalone inventory checks. Preserve
+all Evidence, CSV/JSON and archived workflows, plus the historical CI
+deny-list. Retain the STM32F2 policy modules (Admission imports), historical
+F2 golden replay, Phase 4.3A prioritization negative controls and three
+STM32F4 lifecycle evidence/replay tests: their unique Research assertions
+have not been proven redundant. These retained historical tests remain
+outside the live transaction-validation CI boundary.
