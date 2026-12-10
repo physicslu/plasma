@@ -860,6 +860,35 @@ test("completed PMode receipt is tied to the selected Site and lookup performs n
   await expect(summary(page)).toContainText("100.0%");
 });
 
+test("completed PMode receipts survive archived Attempts and pruned Run details without writes", async ({ page }) => {
+  const options: Parameters<typeof mockManager>[1] = { ppus: [Z2, LINE2] };
+  const counters = await mockManager(page, options);
+  const { start } = await prepare(page, [["z2", [2]], ["line2", [2]]]);
+  await confirmProgrammingStart(start);
+  await finished(page);
+  options.archiveCompletedReceipts = true;
+  options.prunedReceiptAliases = ["line2"];
+  const before = writes(counters).length;
+  await page.getByRole("button", { name: "View receipt", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "View receipt" });
+  const selector = dialog.getByRole("combobox");
+  await expect(selector.locator("option")).toHaveCount(3);
+  await expect(selector.locator("option").nth(1)).toBeEnabled();
+  await expect(selector.locator("option").nth(2)).toBeEnabled();
+  await selector.selectOption("0");
+  await expect(dialog.getByTestId("run-outcome")).toHaveText("PASS");
+  await expect(dialog.getByTestId("run-policy")).toContainText("PPU z2 · Site 2");
+  await selector.selectOption("1");
+  const archive = dialog.getByTestId("archived-receipt");
+  await expect(archive).toContainText("Detailed Run no longer retained");
+  await expect(archive).toContainText("job-line2-site2-");
+  await expect(archive.getByTestId("archived-readback")).toHaveText(sha(FIRMWARE));
+  await expect(dialog.getByTestId("run-outcome")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(writes(counters)).toHaveLength(before);
+  await expect(summary(page)).toContainText("100.0%");
+});
+
 test("PMode START confirmation fails closed when a selected PPU becomes unavailable", async ({ page }) => {
   const ppu: MockPpu = { ...Z2 };
   const counters = await mockManager(page, { ppus: [ppu] });

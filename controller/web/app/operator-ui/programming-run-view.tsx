@@ -126,7 +126,12 @@ export function ProgrammingRunView({
 }
 
 
-type LastCycleReceipt = NonNullable<NonNullable<NonNullable<ProgrammingBatchUnit["cycle"]>["last"]>["receipt"]>;
+type LastCycleReceipt = NonNullable<NonNullable<NonNullable<ProgrammingBatchUnit["cycle"]>["last"]>["receipt"]> & {
+  readback_sha256?: string | null;
+  job_binding_sha256?: string | null;
+  resource_set_sha256?: string | null;
+  bytes_verified?: number | null;
+};
 
 function receiptTarget(batch: ProgrammingBatch, unit: ProgrammingBatchUnit) {
   const attempt = unit.attempts.filter(item => item.run_id && item.outcome != null
@@ -242,7 +247,10 @@ export function ProgrammingBatchReceiptLookup({ batchId }: { batchId: string }) 
             <dt>Job ID</dt><dd>{archived.receipt.job_id ?? "—"}</dd>
             <dt>Job state</dt><dd>{archived.receipt.job_state ?? "—"}</dd>
             <dt>SAFE_OFF</dt><dd>{safeOffLabel(archived.receipt.safe_off_state, archived.receipt.safe_off)}</dd>
-            <dt>Job Binding</dt><dd>{archived.receipt.job_binding_confirmed ? "confirmed" : "—"}</dd>
+            <dt>Job Binding</dt><dd>{archived.receipt.job_binding_confirmed ? "confirmed" : "NOT confirmed"} · {archived.receipt.job_binding_sha256 ?? "—"}</dd>
+            <dt>Resource SHA256</dt><dd>{archived.receipt.resource_set_sha256 ?? "—"}</dd>
+            <dt>Readback SHA256</dt><dd data-testid="archived-readback">{archived.receipt.readback_sha256 ?? "—"}</dd>
+            <dt>Verified Bytes</dt><dd>{archived.receipt.bytes_verified ?? "—"}</dd>
           </dl>
         </section>}
         {run && <ProgrammingRunView run={run} executionInterface={batch?.ppu_class === "mock" ? "mock" : undefined} />}
