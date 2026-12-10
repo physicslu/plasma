@@ -216,9 +216,30 @@ test("real Production Mock ABORT is whole-Batch STOP QUEUING: started Jobs compl
     expect(cycles.settled).toBeGreaterThanOrEqual(ppus.length);
     expect(cycles.pass).toBe(cycles.settled);
     expect(cycles.fail).toBe(0);
+    // STOP may race with the durable dispatch reservation before the actual
+    // Start. The Manager records that reservation as BLOCKED, without a Run
+    // or Job, when its second dispatch gate sees STOP. This is not a Job
+    // cancellation or a settled Cycle. All actually submitted Jobs must PASS.
     for (const unit of batch.units) {
-      for (const attempt of unit.attempts) expect(attempt.outcome).toBe("PASS");
+      for (const attempt of unit.attempts) {
+        if (attempt.outcome === "BLOCKED") {
+          expect(attempt).toMatchObject({
+            reason: "STOP_REQUESTED_NOTHING_SUBMITTED",
+            run_id: null,
+            job_id: null,
+            state: "finished",
+          });
+        } else {
+          expect(attempt.outcome).toBe("PASS");
+          expect(attempt.run_id).toBeTruthy();
+          expect(attempt.job_id).toBeTruthy();
+        }
+      }
     }
+    const submitted = await batchRuns(request, batch);
+    expect(submitted.length).toBeGreaterThanOrEqual(ppus.length);
+    expect(submitted.length).toBe(cycles.pass);
+    for (const { run } of submitted) expect(run.outcome).toBe("PASS");
     // Queued Cycles were never submitted, and nothing is submitted after the stop.
     expect(cycles.remaining).toBeGreaterThan(0);
     expect(cycles.settled).toBeLessThan(cycles.planned);
