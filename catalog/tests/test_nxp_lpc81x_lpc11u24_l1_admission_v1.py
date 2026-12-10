@@ -1,7 +1,6 @@
-"""ADR-0002: exact LPC811/LPC812/LPC11U24 L1 route/identity gate.
+"""ADR-0002: exact LPC811/LPC812 source-only L2 and preserved LPC11U24 L1.
 
-This is identity and candidate-route evidence; it grants neither provider
-SUPPORTED nor hardware execution. Historical research original-byte gaps
+Bounded L2 source review does not grant hardware execution. Historical research original-byte gaps
 remain explicitly unarchived.
 """
 from __future__ import annotations
@@ -18,6 +17,7 @@ from pathlib import Path
 from catalog.qualification.catalog_promotion_framework import (
     CatalogPromotionFramework, EVIDENCE_CATALOG_MAPPED_ROUTE,
     MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED,
+    EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER, PLASMA_VERIFIED_CONFIGURATION_MISSING,
 )
 from plasma_web.device_catalog import get_default_device_catalog
 from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
@@ -130,7 +130,7 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
             self.assertFalse(wave["flash_programming_qualified"])
             self.assertFalse(wave["physical_hil_verified"])
 
-    def test_only_l1_visible_no_job_or_execution(self) -> None:
+    def test_exact_lpc81x_l2_without_hardware_execution(self) -> None:
         self.assertEqual(sum(r.vendor == "NXP" for r in self.catalog.records), manifest_count("NXP"))
         framework = CatalogPromotionFramework(self.catalog, self.registry)
         for icpn in EXPECTED:
@@ -139,20 +139,52 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
             self.assertEqual(record.identity_state, "IDENTIFIED")
             self.assertEqual([r.identifier for r in self.catalog.search(icpn)], [icpn])
             qual = self.registry.describe("NXP", icpn)
-            self.assertEqual(qual["catalog_level"], 1)
-            self.assertEqual(qual["catalog_level_state"], "PROGRAMMING_CANDIDATE")
-            self.assertNotEqual(qual["state"], "SUPPORTED")
-            self.assertFalse(qual["job_selectable"])
-            self.assertFalse(qual["execution_authorized"])
-            self.assertFalse(qual["physical_programming_qualified"])
+            promoted = record.family == "LPC81X" and icpn != "LPC812M101JTB16X"
+            self.assertEqual(qual["catalog_level"], 2 if promoted else 1)
+            self.assertEqual(qual["catalog_level_state"], "PROGRAMMABLE" if promoted else "PROGRAMMING_CANDIDATE")
+            self.assertEqual(qual["state"] == "SUPPORTED", promoted)
+            self.assertEqual(qual["job_selectable"], promoted)
+            self.assertFalse(qual["execution_authorized"] or qual["physical_programming_qualified"])
+            self.assertFalse(qual["installed_runtime_attested"] or qual["verified_configurations"])
+            if promoted:
+                self.assertEqual(set(qual["operations"]), {"probe", "erase", "program", "read", "verify"})
+                self.assertEqual(qual["registry_id"], "plasma-openocd-nxp-lpc81x-5088-v1")
+                geo = qual["programming"]["flash_geometry"]
+                self.assertEqual((geo["main_flash_start"], geo["erase_unit_bytes"], geo["program_unit_bytes"]),
+                                 ("0x00000400", 1024, 256))
+                size = EXPECTED[icpn][3]
+                self.assertEqual(geo["main_flash_size_bytes"], (size - 1) * 1024)
+                sect = geo["variants"][0]["sectors"]
+                self.assertEqual((sect[0]["logical_index"], len(sect)), (1, size - 1))
+                self.assertEqual(int(sect[-1]["address"], 16) + 1024, size * 1024)
+                self.assertIn("sector zero, CRP and boot vectors", qual["programming"]["blocked_operations"])
             observed = framework.observe(record)
-            self.assertEqual(observed["promotion_evidence_class"], EVIDENCE_CATALOG_MAPPED_ROUTE)
-            self.assertEqual(observed["promotion_blocker"], MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED)
+            self.assertEqual(observed["promotion_evidence_class"], EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER
+                             if promoted else EVIDENCE_CATALOG_MAPPED_ROUTE)
+            self.assertEqual(observed["promotion_blocker"], PLASMA_VERIFIED_CONFIGURATION_MISSING
+                             if promoted else MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED)
             self.assertTrue(observed["selector_visible"])
         nxp = next(r for r in framework.report["manufacturers"] if r["manufacturer"] == "NXP")
-        self.assertEqual(nxp["catalog_level_counts"], {"0": 101, "1": nxp_l1_count() - 44, "2": 44, "3": 0})
+        self.assertEqual(nxp["catalog_level_counts"], {"0": 101, "1": nxp_l1_count() - 51, "2": 51, "3": 0})
         self.assertEqual(nxp["selector_visible_exact_icpns"], nxp_l1_count())
-        self.assertEqual(nxp["job_selectable_exact_icpns"], 44)
+        self.assertEqual(nxp["job_selectable_exact_icpns"], 51)
+
+    def test_source_only_guard_and_conflicting_exact_part_id(self):
+        from unittest.mock import patch
+        from catalog.qualification import programming_qualification as mod
+        from plasma_web.device_catalog import DeviceCatalogIntegrityError
+
+        packet = json.loads((RESEARCH / "nxp-lpc81x-7-l2-source-only-v1.json").read_bytes())
+        self.assertFalse(packet["execution_authorized"] or packet["installed_runtime_attested"])
+        self.assertEqual([r["icpn"] for r in packet["rows"] if r["disposition"] != "SUPPORTED_SOURCE_ONLY"],
+                         ["LPC812M101JTB16X"])
+        self.assertIn("FLASHCFG", " ".join(packet["constraints"]))
+        self.assertIn("2 ms", " ".join(packet["constraints"]))
+        for key in ("LPC812M101JTB16X", "LPC11U24FHI33/301Y"):
+            self.assertEqual(self.registry.describe("NXP", key)["catalog_level"], 1)
+        with patch.object(mod, "_LPC81_BLOB", "0" * 40):
+            with self.assertRaisesRegex(DeviceCatalogIntegrityError, "LPC81x source lock drift"):
+                mod._NxpLpc81xSourceOnlyProvider(self.catalog, ROOT)
 
     def test_slash_material_round_trip_and_negative_aliases(self) -> None:
         exact = "LPC11U24FHI33/301Y"
