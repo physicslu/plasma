@@ -128,3 +128,19 @@ def test_ctd_sqlite_responsibility_inventory_is_explicit_and_fail_safe() -> None
     assert set(catalog_test_responsibilities(path, "test_current_l2_batch_transaction_contract")) == {"qualification", "transaction"}
     assert catalog_test_responsibilities(path, "unknown_new_test") == CTD_ROLES
     assert catalog_test_responsibilities("catalog/tests/test_future_vendor.py", "test_unknown") == CTD_ROLES
+
+
+def test_scope_or_tampered_plan_never_substitutes_for_accepted_test_evidence() -> None:
+    planner = _load("ctd_fail_closed_planner", ROOT / "catalog/tools/catalog-family-delta.py")
+    for plan in (
+        {"mode": "scoped", "unaffected_exact_count": 1,
+         "ignore": ["catalog/tests/test_changed.py"],
+         "product_ignore": ["software/python/tests/test_changed.py"]},
+        {"mode": "all", "ignore": []},
+        {"mode": "scoped", "ignore": ["catalog/tests/test_future_vendor.py"]},
+    ):
+        executable = planner.executable_pytest_plan(plan)
+        assert executable["ignore"] == []
+        assert executable["product_ignore"] == []
+        assert executable["reuse"].startswith("NOT_VERIFIED")
+        assert executable["proposed_ignore"] == plan.get("ignore", [])

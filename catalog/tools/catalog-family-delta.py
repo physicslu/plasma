@@ -813,6 +813,23 @@ def verified_research_plan(base, head):
         return {"mode": "all", "reason": str(exc), "ignore": []}
 
 
+def executable_pytest_plan(result):
+    """Scope/projection evidence is not prior test acceptance evidence.
+
+    Component receipts certify the published artifact, not a test run or its
+    dependency and environment identities. Until those are independently
+    verified, neither a prepared plan nor a fresh scope calculation may skip
+    tests. Keep the proposed selection visible for diagnosis.
+    """
+    result = dict(result)
+    result["proposed_ignore"] = result.get("ignore", [])
+    result["proposed_product_ignore"] = result.get("product_ignore", [])
+    result["ignore"] = []
+    result["product_ignore"] = []
+    result["reuse"] = "NOT_VERIFIED: independent test acceptance evidence unavailable"
+    return result
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=("plan", "self-test", "parity", "prepare-pytest", "product-pytest", "research-pytest"))
@@ -850,6 +867,7 @@ if __name__ == "__main__":
                     raise ValueError("prepared scope lacks exact projection evidence")
             except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as exc:
                 result = {"mode": "all", "reason": str(exc), "ignore": []}
+        result = executable_pytest_plan(result)
         if args.mode == "product-pytest":
             print("CATALOG_PRODUCT_PYTEST_PLAN " + json.dumps(result, sort_keys=True), file=sys.stderr)
             subprocess.run([sys.executable, "-m", "pytest", "-q", "software/python/tests",
