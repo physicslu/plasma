@@ -352,7 +352,15 @@ permissions:
 env:
   Z2_PYTHON_VERSION: "3.12.13"
   Z2_PYTHON_SOURCE_SHA256: "c08bc65a81971c1dd5783182826503369466c7e67374d1646519adf05207b684"
-  Z2_PYTHON_CACHE_SCHEMA: "v1"
+  # Build Once, Deploy Many (DSA-01 Q-02B-D). The formal CPython artifact the
+  # Z2 already runs, pinned by bytes. Only a build-input change (version,
+  # source, recipe) compiles; installer/package edits always reuse these bytes.
+  Z2_PYTHON_BUILD_RECIPE_SHA256: "e1a8c97768a6f5e1a28e1e800ed2c7bb2d1099ee2a68119233f6980849f97a8a"
+  Z2_PYTHON_ARTIFACT_SHA256: "62672f618dd1add38a9d6b5fb062bd126f22ac45383989a6c63706af2db5e991"
+  Z2_PYTHON_TREE_SHA256SUMS: "34bd3fe0e5f0705a01c3d25a91147145d68c6d62465f4e6f104f72b3f45e67d0"
+  Z2_PYTHON_PRODUCER_RUN: "48311670052"
+  Z2_PYTHON_PRODUCER_SHA: "e3d51f8977cb234d71af3a79cf5e753bca1e9c22"
+  Z2_PYTHON_RELEASE_TAG: "z2-python-3.12.13-62672f618dd1"
 
 jobs:
   scope-ps-kit:
@@ -422,15 +430,57 @@ jobs:
             software/python/tests/test_z2_ps_release_cache_contract.py \
             software/python/tests/test_z2_bootstrap_deployment_call_graph.py
 
-      - name: Restore verified ARMv7 Python build cache
+      - name: Check the pinned build identity
+        id: pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          recipe="$(sha256sum scripts/build-z2-python-runtime.sh | cut -d' ' -f1)"
+          if [[ "$recipe" == "$Z2_PYTHON_BUILD_RECIPE_SHA256" ]]; then
+            echo "pin_matches=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "pin_matches=false" >> "$GITHUB_OUTPUT"
+            echo "Build input changed (recipe $recipe): compiling; the pin must be updated" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Restore the pinned ARMv7 Python artifact
         id: z2-python-cache
+        if: steps.pin.outputs.pin_matches == 'true'
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/z2-python-artifact
-          key: >-
-            z2-python-${{ env.Z2_PYTHON_CACHE_SCHEMA }}-${{ runner.os }}-armv7-ubuntu22.04-
-            py${{ env.Z2_PYTHON_VERSION }}-${{ env.Z2_PYTHON_SOURCE_SHA256 }}-
-            ${{ hashFiles('scripts/build-z2-python-runtime.sh', 'scripts/z2-python-runtime.py') }}
+          key: z2-python-artifact-v1-armv7l-${{ env.Z2_PYTHON_ARTIFACT_SHA256 }}
+
+      - name: Restore the pinned artifact by immutable producer or release
+        if: steps.pin.outputs.pin_matches == 'true' && steps.z2-python-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="plasma-python-$Z2_PYTHON_VERSION-linux-armv7l.tar.gz"
+          out="$RUNNER_TEMP/z2-python-artifact"
+          fetched="$RUNNER_TEMP/z2-python-fetch"
+          mkdir -p "$out" "$fetched"
+          source=""
+          meta="$(gh run view "$Z2_PYTHON_PRODUCER_RUN" --repo "$REPOSITORY" \
+            --json event,headBranch,headSha,status,conclusion \
+            --jq '[.event,.headBranch,.headSha,.status,.conclusion]|join(" ")' || true)"
+          if [[ "$meta" == "push main $Z2_PYTHON_PRODUCER_SHA completed success" ]] &&
+             gh run download "$Z2_PYTHON_PRODUCER_RUN" --repo "$REPOSITORY" --dir "$fetched" \
+               --name "plasma-z2-python-$Z2_PYTHON_VERSION-linux-armv7l-$Z2_PYTHON_PRODUCER_SHA"; then
+            source="producer run $Z2_PYTHON_PRODUCER_RUN"
+          elif gh release download "$Z2_PYTHON_RELEASE_TAG" --repo "$REPOSITORY" --dir "$fetched" \
+               --pattern "$name" --pattern "$name.sha256"; then
+            source="release $Z2_PYTHON_RELEASE_TAG"
+          else
+            echo "::error::Z2_PYTHON_PINNED_ARTIFACT_UNAVAILABLE: cache, producer run and release are all unavailable. Never recompile to replace a pinned artifact; restore $Z2_PYTHON_ARTIFACT_SHA256 from the SWPC Release Archive."
+            exit 1
+          fi
+          echo "$Z2_PYTHON_ARTIFACT_SHA256  $fetched/$name" | sha256sum --check --strict
+          mv "$fetched/$name" "$fetched/$name.sha256" "$out/"
+          echo "Pinned Python artifact restored from $source" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up QEMU for ARMv7 build and runtime smoke
         uses: docker/setup-qemu-action@v4
@@ -439,18 +489,29 @@ jobs:
           platforms: arm
 
       - name: Build CPython against Ubuntu 22.04 ARMv7 userspace
-        if: steps.z2-python-cache.outputs.cache-hit != 'true'
+        if: steps.pin.outputs.pin_matches != 'true'
         shell: bash
         run: bash scripts/build-z2-python-runtime.sh "$RUNNER_TEMP/z2-python-artifact"
 
       - name: Verify Python artifact without executing ARM code on x86 host
+        id: verify
+        env:
+          PIN_MATCHES: ${{ steps.pin.outputs.pin_matches }}
         shell: bash
         run: |
           set -euo pipefail
           artifact="$RUNNER_TEMP/z2-python-artifact/plasma-python-$Z2_PYTHON_VERSION-linux-armv7l.tar.gz"
           test -f "$artifact"
           test -f "$artifact.sha256"
-          python scripts/z2-python-runtime.py verify "$artifact" --sidecar "$artifact.sha256"
+          python scripts/z2-python-runtime.py verify "$artifact" --sidecar "$artifact.sha256" > "$RUNNER_TEMP/z2-python-verify.json"
+          read -r archive tree < <(python -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["archive_sha256"], r["tree_sha256sums"])' "$RUNNER_TEMP/z2-python-verify.json")
+          echo "Python artifact $archive / tree $tree" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$PIN_MATCHES" == "true" ]]; then
+            [[ "$archive" == "$Z2_PYTHON_ARTIFACT_SHA256" && "$tree" == "$Z2_PYTHON_TREE_SHA256SUMS" ]] || {
+              echo "::error::Z2_PYTHON_PIN_MISMATCH: artifact $archive / tree $tree is not the pinned identity"
+              exit 1
+            }
+          fi
 
       - name: Install Python artifact on fresh Ubuntu 22.04 ARMv7 userspace
         shell: bash
@@ -475,18 +536,16 @@ jobs:
               test "$(python3 -c "import sys; print(sys.version_info[:2])")" != "$(/opt/plasma/python/${PYTHON_VERSION}/bin/python3 -c "import sys; print(sys.version_info[:2])")"
             '
 
-      - name: Save verified ARMv7 Python build cache
+      - name: Save the pinned ARMv7 Python artifact
         if: >-
+          steps.pin.outputs.pin_matches == 'true' &&
           steps.z2-python-cache.outputs.cache-hit != 'true' &&
           (github.event_name == 'push' ||
            (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/z2-python-artifact
-          key: >-
-            z2-python-${{ env.Z2_PYTHON_CACHE_SCHEMA }}-${{ runner.os }}-armv7-ubuntu22.04-
-            py${{ env.Z2_PYTHON_VERSION }}-${{ env.Z2_PYTHON_SOURCE_SHA256 }}-
-            ${{ hashFiles('scripts/build-z2-python-runtime.sh', 'scripts/z2-python-runtime.py') }}
+          key: z2-python-artifact-v1-armv7l-${{ env.Z2_PYTHON_ARTIFACT_SHA256 }}
 
       - name: Upload qualified Plasma Python runtime candidate
         uses: actions/upload-artifact@v4
@@ -497,6 +556,13 @@ jobs:
             ${{ runner.temp }}/z2-python-artifact/plasma-python-${{ env.Z2_PYTHON_VERSION }}-linux-armv7l.tar.gz.sha256
           if-no-files-found: error
           retention-days: 14
+
+      - name: Refuse an unpinned compile as a release input
+        if: steps.pin.outputs.pin_matches != 'true'
+        shell: bash
+        run: |
+          echo "::error::Z2_PYTHON_PIN_UPDATE_REQUIRED: a build input changed. Review the candidate above, then pin its artifact, tree, recipe and trusted producer run; a new tree on an existing Z2 is a REPLACE that needs an Owner decision."
+          exit 1
 
   plasma-openocd-engine:
     needs: scope-ps-kit
@@ -625,8 +691,6 @@ jobs:
           IDENTITY: ${{ steps.release.outputs.identity }}
           PPU_ARCHIVE: ${{ steps.release.outputs.archive }}
           EXPECTED_PPU_DIGEST: ${{ needs.ppu-release.outputs.archive_sha256 }}
-          LEGACY_INSTALLER_CORE_COMMIT: 783102b9e5521bbced4be4fb1f3f494bdcab299c
-          LEGACY_INSTALLER_CORE_SHA256: 8613b3a14c0854f08c9dc69f4cd68b098deb75f2eda36f159356bddf8a18e515
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/plasma-z2-ps-kit-$IDENTITY"
@@ -642,13 +706,6 @@ jobs:
           cp scripts/z2-python-runtime.py "$root/scripts/z2-python-runtime.py"
           cp scripts/openocd-runtime.py "$root/scripts/openocd-runtime.py"
           cp ps/utilities/install/ppu_runtime_local_readiness.py "$root/scripts/ppu_runtime_local_readiness.py"
-          # One-time #1433 transition: a pre-#1433 installed Bootstrap (783102b9e)
-          # refuses a kit without this file. Exact pinned bytes from that commit;
-          # this kit's single-file installer never loads it, and the Full-Copy
-          # coordinator removes it from /opt/plasma/bootstrap after install.
-          git show "$LEGACY_INSTALLER_CORE_COMMIT:scripts/ppu-z2-installer-core.py" \
-            > "$root/scripts/ppu-z2-installer-core.py"
-          echo "$LEGACY_INSTALLER_CORE_SHA256  $root/scripts/ppu-z2-installer-core.py" | sha256sum -c -
           cp "$PPU_ARCHIVE" "$PPU_ARCHIVE.sha256" "$root/artifacts/"
           printf '%s  %s\n' "$EXPECTED_PPU_DIGEST" "$root/artifacts/$(basename "$PPU_ARCHIVE")" | sha256sum --strict -c -
           cp "$RUNNER_TEMP/z2-python-artifact/"* "$root/artifacts/"

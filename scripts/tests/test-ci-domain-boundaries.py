@@ -725,10 +725,13 @@ def validate_component_job_scope() -> None:
             *(( (path,), False) for path in microchip_tests),
             (microchip_tests, False),
             ((), True),
-            (("catalog/qualification/programming_qualification.py",), True),
+            (("catalog/qualification/programming_qualification.py",), False),
+            (("catalog/qualification/route_evidence_admission.py",), False),
             (("data/device-catalog/research/microchip_l1_admission_queue_v1.py",), True),
-            (("unknown-input",), True),
-            ((microchip_tests[0], "unknown-input"), True),
+            (("data/device-catalog/research/microchip-pic32mx-893-commercial-l1-v1.csv",), True),
+            ((microchip_tests[0], "data/device-catalog/research/microchip-pic32mx-85-devid-route-v1.json"), True),
+            (("unknown-input",), False),
+            ((microchip_tests[0], "unknown-input"), False),
         ):
             git("reset", "--hard", base)
             for path in changed_paths:
@@ -820,10 +823,24 @@ def main() -> int:
     # absorb product packaging or ICPN/SQLite qualification.
     require(python_tests, "--plasma-ci-suite=general", owner="Python CI suite routing")
     icpn_tests = read("python-icpn-sqlite.yml")
-    require(icpn_tests, "--plasma-ci-suite=icpn-sqlite", owner="ICPN SQLite suite")
+    require(icpn_tests, 'python catalog/tools/catalog-family-delta.py prepare-pytest --base "$base" --head "$head"',
+            owner="ICPN shared verified pytest plan")
+    require(icpn_tests, 'python catalog/tools/catalog-family-delta.py product-pytest --base "$base" --head "$head"',
+            owner="ICPN SQLite suite")
     for token in ('"data/device-catalog/**"', '"controller/storage/src/**"', '"catalog/qualification/**"',
-                  '"catalog/research/**"', '"catalog/tests/**"', "python -m pytest -q catalog/tests"):
+                  '"catalog/research/**"', '"catalog/tests/**"', '"catalog/tools/catalog-family-delta.py"',
+                  "python catalog/tools/catalog-family-delta.py self-test",
+                  'python catalog/tools/catalog-family-delta.py research-pytest --base "$base" --head "$head"'):
         require(icpn_tests, token, owner="ICPN SQLite path-filtered ownership")
+    family_delta = (ROOT / "catalog/tools/catalog-family-delta.py").read_text(encoding="utf-8")
+    require(family_delta, '"--plasma-ci-suite=icpn-sqlite"', owner="ICPN SQLite suite execution")
+    require(family_delta, "CIDA_PRODUCT_SCOPE_PROOF_SELF_TEST_PASS", owner="ICPN Product scope proof")
+    require(family_delta, 'sys.executable, "-m", "pytest", "-q", "catalog/tests"',
+            owner="ICPN Research pytest execution")
+    require(family_delta, '"mode": "all", "reason": str(exc), "ignore": []',
+            owner="ICPN Research unknown-input full fallback")
+    require(family_delta, "CIDA_RESEARCH_PYTEST_GIT_DELTA_PASS",
+            owner="ICPN Research Git delta regression")
     forbid(icpn_tests, '"software/python/**"', owner="ICPN SQLite no blanket PS trigger")
     require_count(
         repository_contracts.split("\nconcurrency:", 1)[0],

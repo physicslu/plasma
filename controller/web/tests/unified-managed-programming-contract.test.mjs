@@ -100,7 +100,8 @@ test("Start is double-click safe and the manual Prepare step is gone from EMode"
   // Manual Repeat: START pressed while Sites wait is their Continue, nothing else.
   assert.match(emode, /if \(awaitingUnits\(batch\)\.length\) \{\s*await continueSites\(\);\s*return;\s*\}/);
   assert.doesNotMatch(emode, /Prepare Programming|Confirm programming|confirmedPlanId/);
-  assert.match(emode, /: "START PROGRAMMING"\}/);
+  assert.match(emode, /: t\("pmode\.start"\)\}/);
+  assert.match(emode, /startConfirmation=\{waiting\.length \? null : \{/);
 });
 
 test("EMode Operations are E / P / V checkboxes sent as one operations list; Read is a separate Job", () => {
@@ -168,7 +169,7 @@ test("EMode sections are numbered 1 / 2 (2-1 … 2-4) / 3 / 4 and no current fea
   const icPickerCss = await read("app/devices/ic-picker-field.css");
   assert.match(emode, /<OperatorPanelHeader\s+number=\{1\}\s+title="SYSTEM SETUP & TARGETING"/);
   // One number per title: the shared header renders "1." … "4."; no title carries one.
-  assert.match(emode, /title="PROGRAMMING JOB"/);
+  assert.match(emode, /title=\{t\("pmode\.programmingJob"\)\}/);
   assert.match(panel, /export const PROGRAMMING_JOB_SECTION = 2;/);
   assert.match(panel, /number=\{PROGRAMMING_JOB_SECTION\}/);
   // One source of the sub-item numbering: 2-1 … 2-4 in EMode and PMode alike.
@@ -177,10 +178,10 @@ test("EMode sections are numbered 1 / 2 (2-1 … 2-4) / 3 / 4 and no current fea
   for (const [index, label] of [[1, "targetLabel"], [2, "imageLabel"], [3, "operationsLabel"], [4, "policyLabel"]]) {
     assert.ok(panel.includes(`<strong>{fieldNumber(${index})} {${label}}</strong>`));
   }
-  assert.match(emode, /targetLabel="Target IC"/);
-  assert.match(emode, /imageLabel="Programming Source"/);
-  assert.match(emode, /operationsLabel="Operations"/);
-  assert.match(emode, /policyLabel="Batch Policy"/);
+  assert.match(emode, /targetLabel=\{t\("pmode\.targetIc"\)\}/);
+  assert.match(emode, /imageLabel=\{t\("programming\.source"\)\}/);
+  assert.match(emode, /operationsLabel=\{t\("pmode\.operations"\)\}/);
+  assert.match(emode, /policyLabel=\{t\("pmode\.batchPolicy"\)\}/);
   assert.match(emode, /<OperatorPanelHeader\s+number=\{3\}\s+title="LIVE SITE STATUS"/);
   assert.match(logPanel, /number=\{4\}/);
   // Compact aligned controls of the numbered Programming Job.
@@ -227,7 +228,7 @@ test("EMode Batch Policy: Repeat / Retry / Stop Policy are decided by the Manage
   assert.match(emode, /retryMax: MAX_RETRY_LIMIT/);
   assert.match(emode, /\{ kind: "failed_sites", threshold \}/);
   // The stop control is "stop queuing": it is never labelled or wired as an abort / cancel.
-  assert.match(emode, /"STOP QUEUING"/);
+  assert.match(emode, /t\("programming\.stopQueuing"\)/);
   assert.doesNotMatch(emode, /abortLabel="ABORT"|cancelJob|\/cancel/);
   assert.match(emode, /stopProgrammingBatch\(/);
   assert.doesNotMatch(emode, /siteRetryLimit|site_retry_limit|repeat_count/);
@@ -292,6 +293,7 @@ test("PMode discovers Manager Registry/Fleet and requires live Site interface ad
 });
 
 test("PR-D PMode submits ONE canonical Manager Target Set instead of a Browser job queue", () => {
+  assert.match(factory, /startConfirmation=\{waitingSites\.length \? null : \{/);
   assert.match(factory, /await runManagedBatch\(request, \{/);
   assert.match(factory, /const targets = batchTargets\.map\(active => \(\{/);
   assert.match(factory, /ppu_alias: active\.target\.ppu_id, site_ids: \[\.\.\.active\.siteIds\]/);
@@ -380,13 +382,15 @@ test("EMode and PMode number the same four chapters and the same Programming Job
   assert.match(emode, /<OperatorPanelHeader\s+number=\{1\}\s+title="SYSTEM SETUP & TARGETING"/);
   assert.match(emode, /<OperatorPanelHeader\s+number=\{3\}\s+title="LIVE SITE STATUS"/);
   assert.match(logPanel, /number=\{4\}/);
-  assert.match(factory, /systemSetup: "SYSTEM SETUP & TARGETING"/);
+  const catalog = await read("app/i18n.tsx");
+  assert.match(catalog, /"pmode\.systemSetup": "SYSTEM SETUP & TARGETING"/);
   assert.match(factory, /number=\{1\}\s+title=\{text\.systemSetup\}/);
   assert.match(factory, /number=\{3\}\s+title=\{text\.liveStatus\}/);
   assert.match(factory, /<ProductionLogPanel number=\{4\}/);
   assert.match(productionLog, /number=\{number\}/);
   // PMode keeps its own Site presentation and its domain name in the meta line.
-  assert.match(factory, /productionSelection: "PRODUCTION SITE SELECTION"/);
+  assert.match(factory, /text\.productionSelection/);
+  assert.match(catalog, /"pmode\.productionSelection": "PRODUCTION SITE SELECTION"/);
   assert.match(factory, /productionTree/);
   // 2-1 … 2-4 for both modes, from one rule in the shared panel.
   assert.match(panel, /const fieldNumber = \(index: number\) => `\$\{PROGRAMMING_JOB_SECTION\}-\$\{index\}\.`/);

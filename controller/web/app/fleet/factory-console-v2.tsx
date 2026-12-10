@@ -9,6 +9,7 @@ import type { MockRuntimeSettings } from "../mock-runtime-api";
 import { useI18n } from "../i18n";
 import { BatchSummary } from "../operator-ui/batch-summary";
 import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
+import { ProgrammingBatchReceiptLookup } from "../operator-ui/programming-run-view";
 import {
   ProgrammingProfileSelector, selectedProfileOf, type ProfileSelection,
 } from "../engineering/programming-profile-editor";
@@ -35,7 +36,7 @@ import {
   ManagedProgrammingBlocked, ManagedStartOutcomeUnknown,
   PROGRAMMING_OPERATION_LABELS, attemptVerdict, batchSiteVerdict, routeDeclaring, routeSequenceOperations,
   loadUnitRun, managedCycleHistory, runManagedBatch, runOfUnit, unitCycleLabel,
-  siteLabel, sourceFileReadiness,
+  siteLabel, sourceFileReadiness, localizedSourceFileReason,
   type ManagedTopology, type ProgrammingSource, type RoutesState,
 } from "../programming/managed-programming";
 import { getProgrammingBatch, getStartReconciliation, normalizeOperations,
@@ -112,96 +113,7 @@ const MANAGED_BATCH_STORAGE_KEY = "plasma-managed-production-batch-v1";
 const MANAGED_START_STORAGE_KEY = "plasma-managed-production-start-v1";
 const operationCodes: Record<Operation, string> = { erase: "E", program: "P", verify: "V", read: "R" };
 
-const copy = {
-  "zh-TW": {
-    title: "PMODE · FACTORY CONSOLE",
-    provider: "Programming Provider",
-    loading: "正在載入 Programming Provider…",
-    offline: "Programming 功能目前不可用。PPU 與 Gateway 連線狀態獨立判定。",
-    gatewayUnreachable: "Plasma Web REST Gateway 無法連線。",
-    systemSetup: "SYSTEM SETUP & TARGETING",
-    productionSelection: "PRODUCTION SITE SELECTION",
-    productionSelectionHint: "Tree 定義 Production Set；進入量產後仍可在 Live Site Status 決定下一個 Batch 的 PPU / Site membership。",
-    showSelection: "展開",
-    hideSelection: "收起",
-    selectAll: "全選",
-    clearAll: "全部取消",
-    applySet: "SET PRODUCTION SITES",
-    productionSet: "Production Set",
-    noProductionSet: "尚未建立 Production Set。",
-    programmingJob: "PROGRAMMING JOB",
-    targetIc: "Target IC",
-    browse: "Browse…",
-    operations: "Operations",
-    batchPolicy: "Batch Policy",
-    repeat: "Repeat",
-    retry: "Retry",
-    stopPolicy: "Stop Policy",
-    never: "Never",
-    start: "START PROGRAMMING",
-    abort: "ABORT",
-    batchStatus: "BATCH STATUS",
-    liveStatus: "LIVE SITE STATUS",
-    liveHint: "Checkbox 決定下一個 Batch；START 後 membership 鎖定，執行中只允許整批 ABORT。",
-    factoryLog: "FACTORY LOG",
-    clearLog: "清除 Log",
-    ready: "READY",
-    running: "RUNNING",
-    success: "PASS",
-    faulted: "FAIL",
-    error: "ERROR",
-    stopped: "STOPPED",
-    cancelled: "CANCELLED",
-    disabled: "DISABLED",
-    partial: "PARTIAL",
-    loadFailed: "PPU 狀態載入失敗",
-    batchSelectionLocked: "Batch 執行中，PPU / Site membership 已鎖定；只能使用整批 ABORT。",
-  },
-  "en-US": {
-    title: "PMODE · FACTORY CONSOLE",
-    provider: "Programming Provider",
-    loading: "Loading Programming Provider…",
-    offline: "Programming is currently unavailable. PPU and Gateway connectivity are reported independently.",
-    gatewayUnreachable: "Plasma Web REST Gateway is unreachable.",
-    systemSetup: "SYSTEM SETUP & TARGETING",
-    productionSelection: "PRODUCTION SITE SELECTION",
-    productionSelectionHint: "The tree defines the Production Set. Live Site Status independently defines the next Batch PPU / Site membership.",
-    showSelection: "Show",
-    hideSelection: "Hide",
-    selectAll: "Select All",
-    clearAll: "Clear All",
-    applySet: "SET PRODUCTION SITES",
-    productionSet: "Production Set",
-    noProductionSet: "No Production Set has been committed.",
-    programmingJob: "PROGRAMMING JOB",
-    targetIc: "Target IC",
-    browse: "Browse…",
-    operations: "Operations",
-    batchPolicy: "Batch Policy",
-    repeat: "Repeat",
-    retry: "Retry",
-    stopPolicy: "Stop Policy",
-    never: "Never",
-    start: "START PROGRAMMING",
-    abort: "ABORT",
-    batchStatus: "BATCH STATUS",
-    liveStatus: "LIVE SITE STATUS",
-    liveHint: "Checkboxes define the next Batch. Membership is immutable after START; only whole-Batch ABORT is allowed while running.",
-    factoryLog: "FACTORY LOG",
-    clearLog: "Clear Log",
-    ready: "READY",
-    running: "RUNNING",
-    success: "PASS",
-    faulted: "FAIL",
-    error: "ERROR",
-    stopped: "STOPPED",
-    cancelled: "CANCELLED",
-    disabled: "DISABLED",
-    partial: "PARTIAL",
-    loadFailed: "PPU status load failed",
-    batchSelectionLocked: "Batch membership is locked while running; only whole-Batch ABORT is available.",
-  },
-} as const;
+const copyKeys = ["title","provider","loading","offline","gatewayUnreachable","systemSetup","productionSelection","productionSelectionHint","showSelection","hideSelection","selectAll","clearAll","applySet","productionSet","noProductionSet","programmingJob","targetIc","browse","operations","batchPolicy","repeat","retry","stopPolicy","never","start","abort","batchStatus","liveStatus","liveHint","factoryLog","clearLog","ready","running","success","faulted","error","stopped","cancelled","disabled","partial","loadFailed","batchSelectionLocked"] as const;
 
 function nowTime(): string {
   return new Date().toLocaleTimeString("en-GB", { hour12: false });
@@ -390,7 +302,7 @@ function ppuState(sites: SiteRuntime[]): SiteRunState | "partial" {
 
 
 export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null }: { mockOnly?: boolean; mockSettings?: MockRuntimeSettings | null }) {
-  const { locale } = useI18n();
+  const { t } = useI18n();
   useEffect(() => {
     if (!mockOnly) return;
     void fetch("/api/manager/ppu", { cache: "no-store" }).then(async response => {
@@ -400,7 +312,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     }).catch(() => { /* REST reconciliation remains authoritative. */ });
   }, [mockOnly]);
   const liveUpdates = useSyncExternalStore(subscribeManagerEventsStatus, getManagerEventsStatus, () => "polling" as const);
-  const text = copy[locale];
+  const text = Object.fromEntries(copyKeys.map(key => [key, t(`pmode.${key}`)])) as Record<typeof copyKeys[number], string>;
   const {
     hydrated: workspaceHydrated,
     pmodDraftSelection, setPmodDraftSelection,
@@ -438,6 +350,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [historyDate, setHistoryDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [programmingJobCollapsed, setProgrammingJobCollapsed] = useState(false);
+  const [operationView, setOperationView] = useState(false);
 
   // Formal Control Station: Manager Registry / Fleet / Programming Routes and
   // Manager programming runs.
@@ -997,6 +910,11 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   const batchSubmitting = batchCommandState === "submitting";
   const batchAborting = batchCommandState === "aborting";
   const batchRunning = serverBatchRunning || batchSubmitting || batchAborting;
+  useEffect(() => {
+    if (!serverBatchRunning) return;
+    const timer = window.setTimeout(() => setOperationView(true), 0);
+    return () => window.clearTimeout(timer);
+  }, [serverBatchRunning]);
 
   useEffect(() => {
     if (batchRunning) return;
@@ -1141,7 +1059,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     const blocker = managedBatchBlocker(managedTopology, managedRoutes.routes, icpn,
       batchTargets.map(active => ({ alias: active.target.ppu_id, siteIds: active.siteIds })));
     if (blocker) return blocked("programming-unavailable", blocker.label, blocker.reason);
-    if (!policyValid) return blocked("programming-unavailable", "POLICY INVALID", "Managed Repeat is 1; Retry must be 0–5; Stop threshold must be within the Target Set.");
+    if (!policyValid) return blocked("programming-unavailable", "POLICY INVALID", t("programming.policyInvalid"));
     if (!managedChosen || !managedRoute) return blocked("no-op", "OPERATIONS INVALID",
       "Select a valid ordered E / P / V list (Erase + Verify without Program is unsupported) with one qualified Route.");
     if (mockOnly && !mockSettings) return blocked("programming-unavailable", "MOCK SETTINGS UNAVAILABLE", "Wait for the managed Mock settings to load.");
@@ -1150,7 +1068,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     }
     const sourceBlock = managedNeedsFile && !mockGeneratedImage ? sourceFileReadiness(programmingSource, managedFile) : null;
     if (sourceBlock) return blocked(sourceBlock.label === "FILE INVALID" ? "image-invalid" : "image-required",
-      sourceBlock.label, sourceBlock.reason);
+      sourceBlock.label, localizedSourceFileReason(sourceBlock, t));
     // Ready for the restricted sequential mode only; never a generic production READY.
     return { code: "batch-ready", label: MANAGED_PRODUCTION_MODE.readyLabel, ready: true, reason: "" };
   })();
@@ -1531,13 +1449,18 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
               items={kpis}
               ariaLabel="Production Batch Summary"
               title="BATCH SUMMARY"
-              meta={`${batchSnapshot ? "Current Batch" : "Batch Preview"} · ${statisticsMeta(statistics)}`}
+              meta={`${batchSnapshot ? "Current Batch" : "Batch Preview"} · ${statisticsMeta(statistics)} · ${statistics.sites} ${t("programming.lanes")}`}
             />
 
+            {batchSnapshot && !batchRunning && terminalServerBatchStates.has(batchSnapshot.state) && <ProgrammingBatchReceiptLookup key={batchSnapshot.batch_id} batchId={batchSnapshot.batch_id} />}
+            <button type="button" className="programmingOperationViewToggle" aria-pressed={operationView} onClick={() => {
+              if (operationView) { setSelectorCollapsed(false); setProgrammingJobCollapsed(false); }
+              setOperationView(current => !current);
+            }}>{t(operationView ? "programming.setupView" : "programming.operationView")}</button>
             <OperatorPanel
               number={1}
               title={text.systemSetup}
-              className={`productionSiteSelection ${selectorCollapsed ? "is-collapsed" : ""}`}
+              className={`productionSiteSelection ${selectorCollapsed ? "is-collapsed" : ""} ${operationView ? "programmingOperationSetupHidden" : ""}`}
               meta={`${text.productionSet}: ${productionSetCounts.sites} Sites / ${productionSetCounts.ppus} PPUs`}
               actions={(
                 <button
@@ -1553,7 +1476,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
               <p className="selectionHint"><b>{text.productionSelection}</b> — {text.productionSelectionHint}</p>
               <div className="productionTreeToolbar">
                 <div>
-                  <button type="button" onClick={selectEverything} disabled={batchRunning}>{text.selectAll}</button>
+                  <button type="button" onClick={selectEverything} disabled={batchRunning}>{t("programming.selectAllPpus")}</button>
                   <button type="button" onClick={clearEverything} disabled={batchRunning || !draftCounts.sites}>{text.clearAll}</button>
                   <button type="button" className="commitProductionSet" onClick={() => void applyProductionSet()} disabled={batchRunning || !draftCounts.sites}>{text.applySet}</button>
                 </div>
@@ -1626,8 +1549,8 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
             <ProgrammingJobPanel
               mode="production"
               title={text.programmingJob}
-              collapsed={programmingJobCollapsed}
-              onToggleCollapsed={() => setProgrammingJobCollapsed(current => !current)}
+              collapsed={operationView || programmingJobCollapsed}
+              onToggleCollapsed={() => { if (operationView) { setOperationView(false); setProgrammingJobCollapsed(false); } else setProgrammingJobCollapsed(current => !current); }}
               expandLabel={text.showSelection}
               collapseLabel={text.hideSelection}
               targetDevice={targetDevice}
@@ -1649,16 +1572,14 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                   onProfiles={setProfileViews}
                 />
               )}
-              imageLabel="Programming Source"
+              imageLabel={t("programming.source")}
               source={{ value: programmingSource, disabled: batchRunning, onChange: changeProgrammingSource }}
               image={{
                 name: managedFile?.name
-                  ?? (mockGeneratedImage ? `Generated · mock-default.bin · ${mockImageBytes / 1024} KiB` : programmingSource === "bundle" ? "Select canonical Bundle v3 (.zip)…" : "Select programming image (.bin)…"),
+                  ?? (mockGeneratedImage ? `Generated · mock-default.bin · ${mockImageBytes / 1024} KiB` : programmingSource === "bundle" ? t("programming.chooseBundle") : t("programming.chooseImage")),
                 title: managedFile?.name,
                 source: managedFile ? `user_${programmingSource}` : mockGeneratedImage ? "mock_generated" : "none",
-                hint: mockGeneratedImage ? "Mock-only default image; optionally browse for a custom BIN." : programmingSource === "bundle"
-                  ? "Your own canonical Bundle v3. The Manager verifies it against the qualified Programming Route."
-                  : "Binary Programming Image (.bin). The Manager builds the canonical Bundle v3.",
+                hint: mockGeneratedImage ? t("programming.mockImageHint") : t(programmingSource === "bundle" ? "programming.bundleHint" : "programming.imageHint"),
                 browseLabel: text.browse,
                 browseDisabled: batchRunning,
                 inputDisabled: batchRunning,
@@ -1678,7 +1599,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
               operations={managedOperationOptions.map(operation => ({
                 key: operation,
                 code: PROGRAMMING_OPERATION_LABELS[operation].code,
-                label: PROGRAMMING_OPERATION_LABELS[operation].label,
+                label: t(`programming.${operation}`),
                 checked: managedOperations.includes(operation),
                 disabled: batchRunning,
                 onChange: () => setManagedOperations(current => current.includes(operation)
@@ -1693,7 +1614,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                 repeatAriaLabel: "Repeat Count",
                 onRepeatChange: setRepeatCount,
                 replaceIc: {
-                  label: "Replace IC each Cycle",
+                  label: t("programming.replaceIc"),
                   checked: replaceIc,
                   disabled: batchRunning,
                   ariaLabel: "Replace IC before next Cycle",
@@ -1703,7 +1624,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                 retryValue: siteRetryLimit,
                 retryMax: 5,
                 retryDisabled: batchRunning,
-                note: `Manager-owned Batch · Repeat 1–10000 Cycles per Site (a FAIL settles one Cycle; Retries never add one) · Retry 0–5 only for definite eligible FAIL (never OUTCOME UNKNOWN) · ABORT stops pending submissions but never cancels an accepted Job.${batchSnapshot?.awaiting_continue?.length ? ` · WAITING: ${batchSnapshot.awaiting_continue.map(site => `${site.ppu_id} Site ${site.site_id} — ${site.detail}`).join(" | ")} — replace the IC, tick that Site as replaced${(batchSnapshot?.sites.length ?? 0) > 1 ? "" : " (one-Site Session: not needed)"} and press START. Unmarked Sites keep waiting.` : ""}`,
+                note: `${t("programming.policyNote")}${batchSnapshot?.awaiting_continue?.length ? ` · WAITING: ${batchSnapshot.awaiting_continue.map(site => `${site.ppu_id} Site ${site.site_id} — ${site.detail}`).join(" | ")} — replace the IC, tick that Site as replaced${(batchSnapshot?.sites.length ?? 0) > 1 ? "" : " (one-Site Session: not needed)"} and press START. Unmarked Sites keep waiting.` : ""}`,
                 retryAriaLabel: "Site Retry Limit",
                 onRetryChange: setSiteRetryLimit,
                 stopLabel: text.stopPolicy,
@@ -1721,6 +1642,20 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                   : `${text.start} · MARK THE REPLACED SITE(S)`
                 : text.start}
               startDisabled={waitingSites.length ? !continuingSites.length : !batchReadiness.ready || !policyValid}
+              startConfirmation={waitingSites.length ? null : {
+                identity: JSON.stringify({ targets: batchTargets.map(item => [item.target.ppu_id, item.siteIds]), icpn, operations: managedChosen, source: programmingSource, generated: mockGeneratedImage ? mockImageBytes : null, repeat: repeatValue, retry: retryValue, stop: thresholdValue, replaceIc, profile: selectedProfileOf(profileViews, profileSelection)?.reference, finalization, eraseRange: managedRoute ? [managedRoute.flash_base, managedRoute.flash_size] : null }),
+                file: managedNeedsFile ? managedFile : null,
+                rows: [
+                  [t("programming.targets"), `${batchCounts.ppus} PPU / ${batchCounts.sites} Sites · ${batchTargets.map(item => `${item.target.ppu_id}: ${item.siteIds.join(", ")}`).join("; ")}`],
+                  [text.targetIc, icpn ?? "—"],
+                  [t("programming.file"), !managedNeedsFile ? t("programming.noFile") : managedFile?.name ?? `${t("programming.generatedFile")} (${mockImageBytes / 1024} KiB)`],
+                  [text.operations, managedChosen?.join(" → ").toUpperCase() ?? "—"],
+                  [text.repeat, String(repeatValue ?? 1)], [text.retry, String(retryValue ?? 0)], [text.stopPolicy, thresholdValue == null ? text.never : String(thresholdValue)],
+                  [t("programming.replaceIc"), replaceIc ? "YES" : "NO"],
+                  [t("programming.profile"), selectedProfileOf(profileViews, profileSelection)?.view.display_name ?? "Default"],
+                  [t("programming.finalization"), finalization],
+                ],
+              }}
               onStart={executeBatch}
               statusLabel={text.batchStatus}
               statusValue={batchStatusLabel}

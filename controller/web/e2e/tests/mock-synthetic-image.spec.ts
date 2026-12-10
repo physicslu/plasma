@@ -1,3 +1,4 @@
+import { confirmProgrammingStart, expandProgrammingSettings } from "./programming-job-test-helpers";
 import { expect, test } from "@playwright/test";
 import { FIRMWARE, legacyRequests, mockFleet, mockManager, operationsRoute } from "./managed-programming-helpers";
 import {
@@ -39,7 +40,7 @@ test("Production on a Mock Site submits the operator Image in the Manager Batch,
     name: "mock-site.bin", mimeType: "application/octet-stream", buffer: FIRMWARE,
   });
   await expect(programmingJobStatusValue(job)).toHaveText("MANAGER BATCH READY");
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect.poll(() => counters.batches.length).toBe(1);
   const submitted = counters.batches[0].body;
@@ -51,6 +52,7 @@ test("Production on a Mock Site submits the operator Image in the Manager Batch,
   expect(legacyRequests(counters)).toEqual([]);
 
   await expect(programmingJobStatusValue(job)).toHaveText("SUCCESS", { timeout: 20_000 });
+  await expandProgrammingSettings(page);
   await expect(imageName).toHaveText("mock-site.bin");
   await expect(page.getByLabel("Production batch log")).toContainText("MOCK RESULT");
 });

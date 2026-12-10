@@ -30,7 +30,7 @@ async function installManager(page: Page, siteInterface: "mock" | "openocd") {
 
 const submissions = (counters: Counters) => counters.batches.length + counters.issued.length + legacyRequests(counters).length;
 
-async function chooseFileFromButton(page: Page, buttonName: string, expectedFileName: string) {
+async function chooseFileFromButton(page: Page, buttonName: string | RegExp, expectedFileName: string) {
   const chooserPromise = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: buttonName, exact: true }).click();
   const chooser = await chooserPromise;
@@ -50,7 +50,7 @@ async function expectEngineeringV2Geometry(page: Page) {
   expect(actionBox).not.toBeNull();
   expect(imageBox!.y + imageBox!.height).toBeLessThanOrEqual(operationBox!.y);
   expect(operationBox!.y + operationBox!.height).toBeLessThanOrEqual(actionBox!.y);
-  await expect(image.locator("[data-image-source]")).toHaveCSS("font-size", "10px");
+  await expect(image.locator("[data-image-source]")).toHaveCSS("font-size", "16px");
 }
 
 test("PMode readiness on a Mock Site requires a Programming Image; no synthetic Image is offered", async ({ page }) => {
@@ -105,7 +105,7 @@ test("EMode readiness on a Mock Site requires a Programming Image and READ stays
   await expect(fileName).not.toContainText("Synthetic");
   await expect(readiness).toHaveText("IMAGE REQUIRED");
   await expect(execute).toBeDisabled();
-  await chooseFileFromButton(page, "Browse...", "emode-test.bin");
+  await chooseFileFromButton(page, /^(Browse…|選擇檔案…)$/, "emode-test.bin");
   await expect(fileName).toHaveText("emode-test.bin");
   await expect(fileName).toHaveAttribute("data-image-source", "user_image");
   await expect(readiness).toHaveText("BATCH READY");
@@ -134,7 +134,7 @@ test("hardware-path Sites remain fail-closed without a Programming Image in both
   const pmodJob = programmingJob(page);
   const program = productionOperation(page, "P");
   if (!(await program.isChecked())) await program.check();
-  await expect(programmingJobField(pmodJob, "image").locator("[data-image-source]")).toHaveText("Select programming image (.bin)…");
+  await expect(programmingJobField(pmodJob, "image").locator("[data-image-source]")).toHaveText(/^(Select programming image \(\.bin\)…|選擇燒錄映像檔（\.bin）…)$/);
   await expect(programmingJobStatusValue(pmodJob)).toHaveText("IMAGE REQUIRED");
   await expect(programmingJobAction(pmodJob, "start")).toBeDisabled();
   expect(submissions(counters)).toBe(0);

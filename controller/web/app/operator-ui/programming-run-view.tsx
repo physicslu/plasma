@@ -1,5 +1,8 @@
-import type { ProgrammingRun } from "../engineering/bundle-programming-api";
-import { runProgressPercent, runVerdict } from "../programming/managed-programming";
+import { useRef, useState } from "react";
+import { getProgrammingBatch, type ProgrammingBatch, type ProgrammingBatchUnit, type ProgrammingRun } from "../engineering/bundle-programming-api";
+import { useI18n } from "../i18n";
+import { BootstrapApiError } from "../engineering/ppu-bootstrap-api";
+import { loadAttemptRun, runProgressPercent, runVerdict } from "../programming/managed-programming";
 import { safeOffLabel } from "../programming/batch-statistics";
 import "./programming-source-selector.css";
 
@@ -119,5 +122,156 @@ export function ProgrammingRunView({
         </div>
       )}
     </section>
+  );
+}
+
+
+type LastCycleReceipt = NonNullable<NonNullable<NonNullable<ProgrammingBatchUnit["cycle"]>["last"]>["receipt"]> & {
+  readback_sha256?: string | null;
+  job_binding_sha256?: string | null;
+  resource_set_sha256?: string | null;
+  bytes_verified?: number | null;
+};
+
+function receiptTarget(batch: ProgrammingBatch, unit: ProgrammingBatchUnit) {
+  const attempt = unit.attempts.filter(item => item.run_id && item.outcome != null
+    && item.job_key.batch_id === batch.batch_id && item.job_key.ppu_alias === unit.ppu_alias
+    && item.job_key.site_id === unit.site_id).at(-1);
+  const last = unit.cycle?.last;
+  // The latest settled Cycle may already be archived. Do not infer a Run
+  // from the Batch outcome, or accidentally use another Site's current_run.
+  if (last?.receipt?.run_id && (!attempt || (attempt.cycle_index ?? attempt.job_key.cycle ?? 0) < last.cycle_index)) {
+    return last.receipt.job_id ? { runId: last.receipt.run_id, jobId: last.receipt.job_id, cycle: last.cycle_index,
+      attempt: last.attempts, historical: last.receipt, outcome: last.outcome } : null;
+  }
+  if (!attempt?.run_id || !attempt.job_id) return null;
+  const historical = last?.receipt?.run_id === attempt.run_id ? last.receipt : null;
+  // Two authoritative projections for the same Run must agree.
+  if (historical && historical.job_id !== attempt.job_id) return null;
+  return { runId: attempt.run_id, jobId: attempt.job_id, cycle: attempt.cycle_index ?? attempt.job_key.cycle,
+    attempt: attempt.attempt, historical, outcome: attempt.outcome };
+}
+
+function receiptQueryError(error: unknown) {
+  return error instanceof BootstrapApiError && (error.status === 401 || error.status === 403)
+    ? "programming.receiptPermissionDenied" as const : "programming.receiptQueryFailed" as const;
+}
+
+/** Read-only receipt lookup for the displayed, completed Batch. No ACK or writes. */
+export function ProgrammingBatchReceiptLookup({ batchId }: { batchId: string }) {
+  const { t } = useI18n();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const generation = useRef(0);
+  const [batch, setBatch] = useState<ProgrammingBatch | null>(null);
+  const [selected, setSelected] = useState("");
+  const [run, setRun] = useState<ProgrammingRun | null>(null);
+  const [archived, setArchived] = useState<{ receipt: LastCycleReceipt; outcome: string | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  function closeLookup() {
+    generation.current++;
+    setBatch(null);
+    setSelected("");
+    setRun(null);
+    setArchived(null);
+    setBusy(false);
+    setMessage("");
+  }
+  async function openLookup() {
+    closeLookup();
+    const token = ++generation.current;
+    dialogRef.current?.showModal();
+    setBusy(true);
+    try {
+      const value = await getProgrammingBatch(batchId);
+      if (generation.current !== token) return;
+      if (value.batch_id !== batchId || value.outcome == null) {
+        setMessage(t(value.batch_id !== batchId ? "programming.receiptIdentityMismatch" : "programming.receiptUnavailable"));
+        return;
+      }
+      setBatch(value);
+    } catch (error) {
+      if (generation.current === token) setMessage(t(receiptQueryError(error)));
+    } finally {
+      if (generation.current === token) setBusy(false);
+    }
+  }
+  async function selectReceipt(value: string) {
+    setSelected(value);
+    setRun(null);
+    setArchived(null);
+    setMessage("");
+    const token = ++generation.current;
+    setBusy(false);
+    if (!batch || batch.batch_id !== batchId || value === "") return;
+    const unit = batch.units[Number(value)];
+    const target = unit ? receiptTarget(batch, unit) : null;
+    if (!unit || !target) {
+      setMessage(t("programming.receiptUnavailable"));
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await loadAttemptRun(batch, unit.ppu_alias, unit.site_id, target.runId);
+      if (generation.current !== token) return;
+      if (!result || result.outcome == null || result.outcome !== target.outcome
+          || result.job?.job_id !== target.jobId
+          || (result.receipt && (result.receipt.job_id !== target.jobId
+            || (result.receipt.site_id != null && result.receipt.site_id !== unit.site_id)))) {
+        setMessage(t("programming.receiptIdentityMismatch"));
+      } else if (!result.receipt) {
+        setMessage(t("programming.receiptUnavailable"));
+      } else setRun(result);
+    } catch (error) {
+      if (generation.current !== token) return;
+      // Ordinary Manager Run retention can prune detail after Cycle
+      // settlement. Show only the Manager's retained evidence, never a
+      // fabricated full Receipt. All other errors remain unavailable.
+      if (error instanceof BootstrapApiError && error.status === 404 && error.code === "programming_run_not_found") {
+        if (target.historical) setArchived({ receipt: target.historical, outcome: target.outcome });
+        else setMessage(t("programming.receiptUnavailable"));
+      } else setMessage(t(receiptQueryError(error)));
+    } finally {
+      if (generation.current === token) setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" className="programmingOperationViewToggle" onClick={() => void openLookup()}>{t("programming.receipt")}</button>
+      <dialog ref={dialogRef} className="programmingStartConfirmation" aria-label={t("programming.receipt")} onClose={closeLookup}>
+        <h2>{t("programming.receipt")}</h2>
+        <p>Batch {batchId}</p>
+        {batch?.ppu_class === "mock" && <p>MOCK RESULT · Simulation only</p>}
+        {batch && (
+          <label>{t("programming.receiptSite")}
+            <select value={selected} onChange={event => void selectReceipt(event.target.value)}>
+              <option value="">—</option>
+              {batch.units.map((unit, index) => {
+                const target = receiptTarget(batch, unit);
+                return <option key={`${unit.ppu_alias}/${unit.site_id}`} value={index} disabled={!target}>{unit.ppu_alias} · Site {unit.site_id}{target ? ` · Cycle ${target.cycle ?? "—"} · Attempt ${target.attempt}` : ""}</option>;
+              })}
+            </select>
+          </label>
+        )}
+        {busy && <p role="status">{t("programming.receiptLoading")}</p>}
+        {message && <p role="status">{message}</p>}
+        {archived && <section aria-label={t("programming.receiptArchived")} data-testid="archived-receipt">
+          <p>{t("programming.receiptArchived")}</p>
+          <dl>
+            <dt>Outcome</dt><dd>{archived.outcome ?? "—"}</dd>
+            <dt>Run ID</dt><dd>{archived.receipt.run_id ?? "—"}</dd>
+            <dt>Job ID</dt><dd>{archived.receipt.job_id ?? "—"}</dd>
+            <dt>Job state</dt><dd>{archived.receipt.job_state ?? "—"}</dd>
+            <dt>SAFE_OFF</dt><dd>{safeOffLabel(archived.receipt.safe_off_state, archived.receipt.safe_off)}</dd>
+            <dt>Job Binding</dt><dd>{archived.receipt.job_binding_confirmed ? "confirmed" : "NOT confirmed"} · {archived.receipt.job_binding_sha256 ?? "—"}</dd>
+            <dt>Resource SHA256</dt><dd>{archived.receipt.resource_set_sha256 ?? "—"}</dd>
+            <dt>Readback SHA256</dt><dd data-testid="archived-readback">{archived.receipt.readback_sha256 ?? "—"}</dd>
+            <dt>Verified Bytes</dt><dd>{archived.receipt.bytes_verified ?? "—"}</dd>
+          </dl>
+        </section>}
+        {run && <ProgrammingRunView run={run} executionInterface={batch?.ppu_class === "mock" ? "mock" : undefined} />}
+        <div className="programmingConfirmationActions"><button type="button" onClick={() => dialogRef.current?.close()}>{t("programming.cancel")}</button></div>
+      </dialog>
+    </>
   );
 }

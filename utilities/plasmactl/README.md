@@ -108,7 +108,7 @@ plasmactl program status --batch-id B --wait
 | `scripts/plasmactl` Bash profile router (310 LOC) | MIGRATE | `plasma_cli/operations.py`; launcher kept (Z2 kit and installed symlink); Path 2 invokes the owner-authorized exact-argv CLI without a second command allowlist |
 | `plasmactl test receipt` | MIGRATE | `plasmactl program receipt` (single name) |
 | `scripts/plasma_programming_load.py`, `specs/programming-loading-benchmark-v1.schema.json`, Path 2 `p2hw-*` claim | DELETE | `plasmactl program` + `tools/diagnostics/plasma_hil_timing.py` |
-| `scripts/plasma_program.py` | RETAIN | single-PPU Bundle commissioning (B1/B2/B3, Runtime Kit); submits no Programming Job (U7: direct flash/run retired); uses neutral `ppu_bootstrap_transport.py` |
+| `scripts/plasma_program.py`, `scripts/ppu-deploy` | DELETE | `plasmactl ppu update` and `plasmactl ppu bundle` use the Manager Bootstrap routes and an exclusive journal |
 | `scripts/plasmactl-*` backends | REMOVED | one canonical implementation in `utilities/plasmactl/backends/`; no repository aliases |
 | `tools/engineering/diagnostics/plasma_engineering_hil.py` (`hil programming`) | RETAIN | Blue Pill A/B + USB CDC verification harness (unique CDC check) |
 | `software/python/plasma_client/cli.py` (`plasma`) | RETAIN | PPU-local debug client (status / cancel only; U7 retired its direct program/erase/verify/read) |
@@ -125,5 +125,18 @@ former repository `scripts/plasmactl-*` paths are removed. Internal callers
 use the canonical backend directory or the Operator launcher.
 The Z2 PS kit materializes only its required backend into its own `scripts/`
 for standalone execution. A standalone Python wheel without a checkout still
-has no deployment backend. Engineering `plasma_program.py` and the PPU Gateway
-debug client are not additional Operator CLIs.
+has no deployment backend. The PPU Gateway debug client remains separate.
+
+## Remote PPU Update and Bundle
+
+`plasmactl ppu update --manager-url ORIGIN --ppu ALIAS --kit KIT --sha256 SHA256 --journal NEW_FILE`
+uploads one exact full Runtime Kit and submits one deployment. The trusted CI
+artifact handoff may supply the Kit path with `--source-sha SHA40` instead of
+`--kit`. `plasmactl ppu bundle` uses the same upload contract with `--bundle`,
+and performs the existing B2 admission followed by explicit B3 activation;
+`--admit-only` stops after B2. `--fpga-load` is an explicit B3 request and
+requires separate hardware authorization. Every submission needs a new journal.
+An unknown response is observed only through `plasmactl ppu reconcile
+--journal FILE`; it is never submitted again. `plasmactl ppu status --ppu ALIAS
+--manager-url ORIGIN` is read only. These commands do not grant deployment or
+hardware authority.

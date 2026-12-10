@@ -8,7 +8,8 @@ The ownership rule is explicit:
 
 ```text
 Browser / UI
-    -> observes Plasma Gateway responses and presents reconnect state
+    -> same-origin Console/BFF -> Plasma Manager -> selected PPU Plasma Gateway
+    -> observes Plasma Gateway responses (via the Manager/BFF) and presents reconnect state
 
 Plasma Gateway
     -> owns PPU request deadline, retry count, communication backoff,
@@ -17,6 +18,10 @@ Plasma Gateway
 PPU
     -> executes the requested status / Job operation
 ```
+
+The Browser does not talk to a Plasma Gateway directly. The standalone path
+(Browser -> local Vite proxy -> local Plasma Gateway) is retired; see
+[Configuration Architecture](configuration-architecture.md) §1 and §6.
 
 A browser transport watchdog must never expire before the Plasma Gateway has had enough time to complete its declared PPU communication policy.
 
@@ -50,8 +55,12 @@ Canonical Engineering status requests are:
 
 ```text
 GET /api/engineering/targets/{facility_id}/{ppu_id}/api/status
-GET /api/engineering/targets/{facility_id}/{ppu_id}/api/status?site={site_id}&job={job_id}
 ```
+
+Site and Job query filters are retired: the Gateway rejects any status query
+parameter (`software/python/plasma_web/gateway.py` only allows an empty query
+set). Each response observes the whole PPU. An older terminal Job can be
+recovered by its exact receipt route (`GET /api/jobs/{job_id}/receipt`).
 
 These routes execute PPU communication inside the Plasma Gateway policy boundary. The Browser does not apply its own PPU attempt timeout or retry count.
 
@@ -64,7 +73,7 @@ E2002 CONNECTION_TIMEOUT
 
 PMode may perform a later background status re-probe after one complete Plasma Gateway request has failed. That UI recovery loop is a new observation request; it is not another IC attempt, does not increment manufacturing retry statistics, and does not replace the Plasma Gateway's PPU communication retry ownership.
 
-The browser still has an HTTP transport watchdog to detect a Plasma Gateway/public-path request that never completes. Its deadline is derived from `ppu_response_budget_ms` plus a transport margin. The margin exists only to prevent an outer browser timeout from racing the authoritative Plasma Gateway policy.
+The browser still has an HTTP transport watchdog to detect a Plasma Gateway request via the Manager/BFF same-origin path that never completes. Its deadline is derived from `ppu_response_budget_ms` plus a transport margin. The margin exists only to prevent an outer browser timeout from racing the authoritative Plasma Gateway policy.
 
 ## Response-boundary diagnostics
 
@@ -81,7 +90,7 @@ The fields `provider_elapsed_ms`, `response_write_elapsed_ms`, and `total_elapse
 The semantics are deliberately narrow:
 
 - `engineering_ppu_status_ok` means the Plasma Gateway obtained a PPU/provider payload successfully. It does **not** prove that the HTTP response was written successfully or received by the Browser.
-- `engineering_ppu_status_response_sent` means the Plasma Gateway handler's response-write call returned successfully. It does **not** prove that Vite, Cloudflare/public ingress, or the Browser received or acknowledged the response.
+- `engineering_ppu_status_response_sent` means the Plasma Gateway handler's response-write call returned successfully. It does **not** prove that the Manager/BFF, or the Browser, received or acknowledged the response.
 - `engineering_ppu_status_response_error` means the provider phase succeeded but the Plasma Gateway response-write call raised an exception. The diagnostic includes `error_type` plus provider/write/total timing.
 - `engineering_ppu_status_error` remains a provider/PPU communication failure; response-write failures must not be misclassified as PPU failures.
 
@@ -142,9 +151,9 @@ Terminal states include `SUCCESS`, `PARTIAL`, `ERROR`, and `CANCELLED`. A reconn
 1. Record `batch_id` when applicable, Facility, PPU, Site, current `job_id`, policy revision and timestamps.
 2. Distinguish submission failure (no accepted Job identity) from status-observation failure (accepted Job identity may exist).
 3. For PPU-level Engineering observation, correlate `engineering_ppu_status_start`, optional `engineering_ppu_status_retry`, `engineering_ppu_status_ok` / `engineering_ppu_status_error`, and the response-boundary event `engineering_ppu_status_response_sent` / `engineering_ppu_status_response_error`.
-4. If `engineering_ppu_status_error` occurs, investigate the PPU/provider communication path and the Plasma Gateway retry classification before blaming the public path.
+4. If `engineering_ppu_status_error` occurs, investigate the PPU/provider communication path and the Plasma Gateway retry classification before blaming the Manager/BFF or Browser path.
 5. If `engineering_ppu_status_ok` is followed by `engineering_ppu_status_response_error`, the provider completed but the Plasma Gateway response-write boundary failed; do not classify that incident as a PPU programming failure.
-6. If `engineering_ppu_status_ok` and `engineering_ppu_status_response_sent` are both present but the Browser still times out, the Plasma Gateway provider and handler response-write call both completed. Investigate the downstream Vite proxy / public ingress / Browser fetch path without claiming any one component as root cause until evidence identifies it.
+6. If `engineering_ppu_status_ok` and `engineering_ppu_status_response_sent` are both present but the Browser still times out, the Plasma Gateway provider and handler response-write call both completed. Investigate the downstream Manager/BFF same-origin path and Browser fetch path without claiming any one component as root cause until evidence identifies it.
 7. If `engineering_ppu_status_ok` appears without either response-boundary event, inspect the Plasma Gateway handler/write path and confirm the deployed version before drawing conclusions.
 8. Check `communication_state` and `communication_attempt` before classifying a Batch event.
 9. Preserve `ERROR` as an infrastructure outcome; never convert it to IC `FAIL` merely to close a Batch.
