@@ -110,7 +110,7 @@ jobs:
           # Obtain only exact pinned datasheet pages. Preserve row text and page
           # number for independent column/alias inspection; this is not admission.
           pages = {"DS13311": (63, 94), "DS13312": (64, 95), "DS13315": (55, 90)}
-          pattern = re.compile(r"(?<![A-Za-z0-9_])(?:VDDSMPS|VLXSMPS|VFBSMPS|VSSSMPS|VDDLDO(?:[123])?|VCAP(?:[123])?|PDR_ON|VDD33USB|VDD50USB|NRST|BOOT0|PA13|PA14|VDDA|VSSA|VREF[+-]|VBAT|VDD|VSS)(?![A-Za-z0-9_])")
+          pattern = re.compile(r"(?:PA13|PA14|SWDIO|SWCLK|JTMS|JTCK|PDR_ON|BOOT0|NRST|VDDSMPS|VLXSMPS|VFBSMPS|VSSSMPS|VDDLDO|VCAP|VDD33USB|VDD50USB|VDDA|VSSA|VREF|VBAT|VDD|VSS)")
           for d in p["documents"]:
               if d["id"] not in pages:
                   continue
@@ -126,7 +126,7 @@ jobs:
                   output = subprocess.check_output(["pdftotext","-layout","-f",str(start),"-l",str(end),str(pdf),"-"],text=True)
                   for page_no, page in enumerate(output.split("\f"), start):
                       for line in page.splitlines():
-                          if pattern.search(line) and re.match(r"^\s*(?:[-–]|[A-Z]{1,2}\d+|\d+)\s",line):
+                          if pattern.search(line):
                               print("H7_B2_PIN_ROW", json.dumps({"id":d["id"],"page":page_no,"row":line.rstrip()}),flush=True)
           PY
 

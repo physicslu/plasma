@@ -41,3 +41,25 @@ for d in p["documents"]:
     else:
         assert d["id"] in ("DS13311", "DS13312") and d["prior_sha256"] is None
 print("H7_B2_DOCUMENT_LOCK_PASS 6/6; 4 prior hashes match")
+
+# Replay nine actual manufacturer pin-table fields against each locked XML row.
+c = p["power_pin_crosscheck"]
+assert c["receipt"] == {"head": "29380b2e5e2c24577a1f0f91e30507176e94b687", "run_id": 48469202740, "job_id": 148888843676}
+assert c["matched_exact"] == 34 and len(c["groups"]) == 17
+assert len(c["fields"]) == 9
+covered = set()
+for group, g in c["groups"].items():
+    n = c["document_column_counts"][g["document"]]
+    i = g["column_zero_based"]
+    assert 0 <= i < n
+    for k in c["fields"]:
+        observed = sorted({r["cells"][i] for r in c["source_rows"] if r["document"] == g["document"] and r["cells"][n] == k and r["cells"][i] != "-"})
+        assert observed == g["positions"][k]
+    for icpn in g["exact_icpns"]:
+        assert icpn not in covered
+        covered.add(icpn)
+        row = expected[icpn]
+        assert group == row["series"] + " " + row["package"]
+        assert g["positions"] == {k: sorted(row["positions"][k]) for k in c["fields"]}
+assert covered == set(expected)
+print("H7_B2_POWER_PIN_CROSSCHECK_PASS exact=34 groups=17 fields=9")

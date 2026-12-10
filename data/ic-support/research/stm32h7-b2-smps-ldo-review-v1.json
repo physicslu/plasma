@@ -1658,5 +1658,1318 @@
     "head": "ebcc873b1597d47508973b423672751648a72807",
     "run_id": 48467051909,
     "job_id": 148881624510
+  },
+  "power_pin_crosscheck": {
+    "status": "NINE_FIELD_PDF_XML_EXACT_MATCH",
+    "receipt": {
+      "head": "29380b2e5e2c24577a1f0f91e30507176e94b687",
+      "run_id": 48469202740,
+      "job_id": 148888843676
+    },
+    "fields": [
+      "VDDSMPS",
+      "VLXSMPS",
+      "VFBSMPS",
+      "VSSSMPS",
+      "VDDLDO",
+      "VCAP",
+      "PDR_ON",
+      "VDD33USB",
+      "VDD50USB"
+    ],
+    "document_column_counts": {
+      "DS13311": 8,
+      "DS13312": 8,
+      "DS13315": 7
+    },
+    "source_rows": [
+      {
+        "document": "DS13311",
+        "page": 64,
+        "cells": [
+          "4",
+          "9",
+          "D1",
+          "14",
+          "H11",
+          "E2",
+          "F2",
+          "14",
+          "VSSSMPS"
+        ]
+      },
+      {
+        "document": "DS13311",
+        "page": 64,
+        "cells": [
+          "5",
+          "10",
+          "D2",
+          "15",
+          "J10",
+          "E1",
+          "F1",
+          "15",
+          "VLXSMPS"
+        ]
+      },
+      {
+        "document": "DS13311",
+        "page": 64,
+        "cells": [
+          "6",
+          "11",
+          "E1",
+          "16",
+          "K11",
+          "F1",
+          "G1",
+          "16",
+          "VDDSMPS"
+        ]
+      },
+      {
+        "document": "DS13311",
+        "page": 64,
+        "cells": [
+          "7",
+          "12",
+          "E2",
+          "17",
+          "L10",
+          "F2",
+          "G2",
+          "17",
+          "VFBSMPS"
+        ]
+      },
+      {
+        "document": "DS13311",
+        "page": 75,
+        "cells": [
+          "33",
+          "44",
+          "G6",
+          "68",
+          "Y3",
+          "N10",
+          "R13",
+          "80",
+          "VCAP"
+        ]
+      },
+      {
+        "document": "DS13311",
+        "page": 75,
+        "cells": [
+          "-",
+          "46",
+          "F7",
+          "70",
+          "W2",
+          "M10",
+          "R14",
+          "82",
+          "VDDLDO"
+        ]
+      },
+      {
+        "document": "DS13311",
+        "page": 81,
+        "cells": [
+          "-",
+          "-",
+          "-",
+          "90",
+          "K1",
+          "G12",
+          "E15",
+          "120",
+          "VDD50USB"
+        ]
+      },
+      {
+        "document": "DS13311",
+        "page": 81,
+        "cells": [
+          "-",
+          "-",
+          "E8",
+          "91",
+          "J2",
+          "G13",
+          "F13",
+          "121",
+          "VDD33USB"
+        ]
+      },
+      {
+        "document": "DS13311",
+        "page": 83,
+        "cells": [
+          "49",
+          "72",
+          "D8",
+          "103",
+          "D1",
+          "D13",
+          "A14",
+          "133",
+          "VCAP"
+        ]
+      },
+      {
+        "document": "DS13311",
+        "page": 84,
+        "cells": [
+          "-",
+          "74",
+          "E6",
+          "105",
+          "C2",
+          "D12",
+          "A13",
+          "135",
+          "VDDLDO"
+        ]
+      },
+      {
+        "document": "DS13311",
+        "page": 84,
+        "cells": [
+          "-",
+          "76",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "VDD33USB"
+        ]
+      },
+      {
+        "document": "DS13311",
+        "page": 91,
+        "cells": [
+          "66",
+          "97",
+          "D8",
+          "140",
+          "B9",
+          "A4",
+          "A4",
+          "172",
+          "VCAP"
+        ]
+      },
+      {
+        "document": "DS13311",
+        "page": 92,
+        "cells": [
+          "-",
+          "-",
+          "D3",
+          "142",
+          "L8",
+          "C4",
+          "D4",
+          "174",
+          "PDR_ON"
+        ]
+      },
+      {
+        "document": "DS13311",
+        "page": 92,
+        "cells": [
+          "-",
+          "99",
+          "E6",
+          "143",
+          "D9",
+          "B4",
+          "A3",
+          "175",
+          "VDDLDO"
+        ]
+      },
+      {
+        "document": "DS13312",
+        "page": 65,
+        "cells": [
+          "4",
+          "9",
+          "D1",
+          "14",
+          "H11",
+          "E2",
+          "F2",
+          "14",
+          "VSSSMPS"
+        ]
+      },
+      {
+        "document": "DS13312",
+        "page": 65,
+        "cells": [
+          "5",
+          "10",
+          "D2",
+          "15",
+          "J10",
+          "E1",
+          "F1",
+          "15",
+          "VLXSMPS"
+        ]
+      },
+      {
+        "document": "DS13312",
+        "page": 65,
+        "cells": [
+          "6",
+          "11",
+          "E1",
+          "16",
+          "K11",
+          "F1",
+          "G1",
+          "16",
+          "VDDSMPS"
+        ]
+      },
+      {
+        "document": "DS13312",
+        "page": 65,
+        "cells": [
+          "7",
+          "12",
+          "E2",
+          "17",
+          "L10",
+          "F2",
+          "G2",
+          "17",
+          "VFBSMPS"
+        ]
+      },
+      {
+        "document": "DS13312",
+        "page": 76,
+        "cells": [
+          "33",
+          "44",
+          "G6",
+          "68",
+          "Y3",
+          "N10",
+          "R13",
+          "80",
+          "VCAP"
+        ]
+      },
+      {
+        "document": "DS13312",
+        "page": 76,
+        "cells": [
+          "-",
+          "46",
+          "F7",
+          "70",
+          "W2",
+          "M10",
+          "R14",
+          "82",
+          "VDDLDO"
+        ]
+      },
+      {
+        "document": "DS13312",
+        "page": 82,
+        "cells": [
+          "-",
+          "-",
+          "-",
+          "90",
+          "K1",
+          "G12",
+          "E15",
+          "120",
+          "VDD50USB"
+        ]
+      },
+      {
+        "document": "DS13312",
+        "page": 82,
+        "cells": [
+          "-",
+          "-",
+          "E8",
+          "91",
+          "J2",
+          "G13",
+          "F13",
+          "121",
+          "VDD33USB"
+        ]
+      },
+      {
+        "document": "DS13312",
+        "page": 84,
+        "cells": [
+          "49",
+          "72",
+          "D8",
+          "103",
+          "D1",
+          "D13",
+          "A14",
+          "133",
+          "VCAP"
+        ]
+      },
+      {
+        "document": "DS13312",
+        "page": 85,
+        "cells": [
+          "-",
+          "74",
+          "E6",
+          "105",
+          "C2",
+          "D12",
+          "A13",
+          "135",
+          "VDDLDO"
+        ]
+      },
+      {
+        "document": "DS13312",
+        "page": 85,
+        "cells": [
+          "-",
+          "76",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "VDD33USB"
+        ]
+      },
+      {
+        "document": "DS13312",
+        "page": 92,
+        "cells": [
+          "66",
+          "97",
+          "D8",
+          "140",
+          "B9",
+          "A4",
+          "A4",
+          "172",
+          "VCAP"
+        ]
+      },
+      {
+        "document": "DS13312",
+        "page": 93,
+        "cells": [
+          "-",
+          "-",
+          "D3",
+          "142",
+          "L8",
+          "C4",
+          "D4",
+          "174",
+          "PDR_ON"
+        ]
+      },
+      {
+        "document": "DS13312",
+        "page": 93,
+        "cells": [
+          "-",
+          "99",
+          "E6",
+          "143",
+          "D9",
+          "B4",
+          "A3",
+          "175",
+          "VDDLDO"
+        ]
+      },
+      {
+        "document": "DS13315",
+        "page": 64,
+        "cells": [
+          "-",
+          "-",
+          "-",
+          "-",
+          "E2",
+          "F2",
+          "14",
+          "VSSSMPS"
+        ]
+      },
+      {
+        "document": "DS13315",
+        "page": 64,
+        "cells": [
+          "-",
+          "-",
+          "-",
+          "-",
+          "E1",
+          "F1",
+          "15",
+          "VLXSMPS"
+        ]
+      },
+      {
+        "document": "DS13315",
+        "page": 64,
+        "cells": [
+          "-",
+          "-",
+          "-",
+          "-",
+          "F1",
+          "G1",
+          "16",
+          "VDDSMPS"
+        ]
+      },
+      {
+        "document": "DS13315",
+        "page": 64,
+        "cells": [
+          "-",
+          "-",
+          "-",
+          "-",
+          "F2",
+          "G2",
+          "17",
+          "VFBSMPS"
+        ]
+      },
+      {
+        "document": "DS13315",
+        "page": 72,
+        "cells": [
+          "F8",
+          "48",
+          "71",
+          "H7",
+          "N10",
+          "R13",
+          "80",
+          "VCAP"
+        ]
+      },
+      {
+        "document": "DS13315",
+        "page": 72,
+        "cells": [
+          "-",
+          "-",
+          "-",
+          "-",
+          "M10",
+          "R14",
+          "82",
+          "VDDLDO"
+        ]
+      },
+      {
+        "document": "DS13315",
+        "page": 77,
+        "cells": [
+          "-",
+          "-",
+          "-",
+          "-",
+          "G12",
+          "E15",
+          "120",
+          "VDD50USB"
+        ]
+      },
+      {
+        "document": "DS13315",
+        "page": 77,
+        "cells": [
+          "F6",
+          "-",
+          "95",
+          "C11",
+          "G13",
+          "F13",
+          "121",
+          "VDD33USB"
+        ]
+      },
+      {
+        "document": "DS13315",
+        "page": 79,
+        "cells": [
+          "E7",
+          "73",
+          "106",
+          "G9",
+          "D13",
+          "A14",
+          "133",
+          "VCAP"
+        ]
+      },
+      {
+        "document": "DS13315",
+        "page": 79,
+        "cells": [
+          "-",
+          "-",
+          "-",
+          "-",
+          "D12",
+          "A13",
+          "135",
+          "VDDLDO"
+        ]
+      },
+      {
+        "document": "DS13315",
+        "page": 84,
+        "cells": [
+          "-",
+          "-",
+          "-",
+          "-",
+          "A4",
+          "A4",
+          "172",
+          "VCAP"
+        ]
+      },
+      {
+        "document": "DS13315",
+        "page": 84,
+        "cells": [
+          "F7",
+          "-",
+          "143",
+          "E5",
+          "C4",
+          "D4",
+          "174",
+          "PDR_ON"
+        ]
+      },
+      {
+        "document": "DS13315",
+        "page": 84,
+        "cells": [
+          "-",
+          "-",
+          "-",
+          "-",
+          "B4",
+          "A3",
+          "175",
+          "VDDLDO"
+        ]
+      }
+    ],
+    "groups": {
+      "STM32H725 UFBGA169": {
+        "document": "DS13311",
+        "column_zero_based": 5,
+        "positions": {
+          "VDDSMPS": [
+            "F1"
+          ],
+          "VLXSMPS": [
+            "E1"
+          ],
+          "VFBSMPS": [
+            "F2"
+          ],
+          "VSSSMPS": [
+            "E2"
+          ],
+          "VDDLDO": [
+            "B4",
+            "D12",
+            "M10"
+          ],
+          "VCAP": [
+            "A4",
+            "D13",
+            "N10"
+          ],
+          "PDR_ON": [
+            "C4"
+          ],
+          "VDD33USB": [
+            "G13"
+          ],
+          "VDD50USB": [
+            "G12"
+          ]
+        },
+        "exact_icpns": [
+          "STM32H725AGI3",
+          "STM32H725AGI3TR",
+          "STM32H725AGI6"
+        ]
+      },
+      "STM32H725 UFBGA176": {
+        "document": "DS13311",
+        "column_zero_based": 6,
+        "positions": {
+          "VDDSMPS": [
+            "G1"
+          ],
+          "VLXSMPS": [
+            "F1"
+          ],
+          "VFBSMPS": [
+            "G2"
+          ],
+          "VSSSMPS": [
+            "F2"
+          ],
+          "VDDLDO": [
+            "A13",
+            "A3",
+            "R14"
+          ],
+          "VCAP": [
+            "A14",
+            "A4",
+            "R13"
+          ],
+          "PDR_ON": [
+            "D4"
+          ],
+          "VDD33USB": [
+            "F13"
+          ],
+          "VDD50USB": [
+            "E15"
+          ]
+        },
+        "exact_icpns": [
+          "STM32H725IGK3",
+          "STM32H725IGK3TR",
+          "STM32H725IGK6"
+        ]
+      },
+      "STM32H725 LQFP176": {
+        "document": "DS13311",
+        "column_zero_based": 7,
+        "positions": {
+          "VDDSMPS": [
+            "16"
+          ],
+          "VLXSMPS": [
+            "15"
+          ],
+          "VFBSMPS": [
+            "17"
+          ],
+          "VSSSMPS": [
+            "14"
+          ],
+          "VDDLDO": [
+            "135",
+            "175",
+            "82"
+          ],
+          "VCAP": [
+            "133",
+            "172",
+            "80"
+          ],
+          "PDR_ON": [
+            "174"
+          ],
+          "VDD33USB": [
+            "121"
+          ],
+          "VDD50USB": [
+            "120"
+          ]
+        },
+        "exact_icpns": [
+          "STM32H725IGT6"
+        ]
+      },
+      "STM32H725 TFBGA100": {
+        "document": "DS13311",
+        "column_zero_based": 2,
+        "positions": {
+          "VDDSMPS": [
+            "E1"
+          ],
+          "VLXSMPS": [
+            "D2"
+          ],
+          "VFBSMPS": [
+            "E2"
+          ],
+          "VSSSMPS": [
+            "D1"
+          ],
+          "VDDLDO": [
+            "E6",
+            "F7"
+          ],
+          "VCAP": [
+            "D8",
+            "G6"
+          ],
+          "PDR_ON": [
+            "D3"
+          ],
+          "VDD33USB": [
+            "E8"
+          ],
+          "VDD50USB": []
+        },
+        "exact_icpns": [
+          "STM32H725VGH3",
+          "STM32H725VGH6"
+        ]
+      },
+      "STM32H725 LQFP100": {
+        "document": "DS13311",
+        "column_zero_based": 1,
+        "positions": {
+          "VDDSMPS": [
+            "11"
+          ],
+          "VLXSMPS": [
+            "10"
+          ],
+          "VFBSMPS": [
+            "12"
+          ],
+          "VSSSMPS": [
+            "9"
+          ],
+          "VDDLDO": [
+            "46",
+            "74",
+            "99"
+          ],
+          "VCAP": [
+            "44",
+            "72",
+            "97"
+          ],
+          "PDR_ON": [],
+          "VDD33USB": [
+            "76"
+          ],
+          "VDD50USB": []
+        },
+        "exact_icpns": [
+          "STM32H725VGT3",
+          "STM32H725VGT3TR",
+          "STM32H725VGT6",
+          "STM32H725VGT6TR"
+        ]
+      },
+      "STM32H725 WLCSP115": {
+        "document": "DS13311",
+        "column_zero_based": 4,
+        "positions": {
+          "VDDSMPS": [
+            "K11"
+          ],
+          "VLXSMPS": [
+            "J10"
+          ],
+          "VFBSMPS": [
+            "L10"
+          ],
+          "VSSSMPS": [
+            "H11"
+          ],
+          "VDDLDO": [
+            "C2",
+            "D9",
+            "W2"
+          ],
+          "VCAP": [
+            "B9",
+            "D1",
+            "Y3"
+          ],
+          "PDR_ON": [
+            "L8"
+          ],
+          "VDD33USB": [
+            "J2"
+          ],
+          "VDD50USB": [
+            "K1"
+          ]
+        },
+        "exact_icpns": [
+          "STM32H725VGY6TR"
+        ]
+      },
+      "STM32H725 LQFP144": {
+        "document": "DS13311",
+        "column_zero_based": 3,
+        "positions": {
+          "VDDSMPS": [
+            "16"
+          ],
+          "VLXSMPS": [
+            "15"
+          ],
+          "VFBSMPS": [
+            "17"
+          ],
+          "VSSSMPS": [
+            "14"
+          ],
+          "VDDLDO": [
+            "105",
+            "143",
+            "70"
+          ],
+          "VCAP": [
+            "103",
+            "140",
+            "68"
+          ],
+          "PDR_ON": [
+            "142"
+          ],
+          "VDD33USB": [
+            "91"
+          ],
+          "VDD50USB": [
+            "90"
+          ]
+        },
+        "exact_icpns": [
+          "STM32H725ZGT3",
+          "STM32H725ZGT3TR",
+          "STM32H725ZGT6",
+          "STM32H725ZGT6TR"
+        ]
+      },
+      "STM32H730 UFBGA169": {
+        "document": "DS13315",
+        "column_zero_based": 4,
+        "positions": {
+          "VDDSMPS": [
+            "F1"
+          ],
+          "VLXSMPS": [
+            "E1"
+          ],
+          "VFBSMPS": [
+            "F2"
+          ],
+          "VSSSMPS": [
+            "E2"
+          ],
+          "VDDLDO": [
+            "B4",
+            "D12",
+            "M10"
+          ],
+          "VCAP": [
+            "A4",
+            "D13",
+            "N10"
+          ],
+          "PDR_ON": [
+            "C4"
+          ],
+          "VDD33USB": [
+            "G13"
+          ],
+          "VDD50USB": [
+            "G12"
+          ]
+        },
+        "exact_icpns": [
+          "STM32H730ABI6Q"
+        ]
+      },
+      "STM32H730 UFBGA176": {
+        "document": "DS13315",
+        "column_zero_based": 5,
+        "positions": {
+          "VDDSMPS": [
+            "G1"
+          ],
+          "VLXSMPS": [
+            "F1"
+          ],
+          "VFBSMPS": [
+            "G2"
+          ],
+          "VSSSMPS": [
+            "F2"
+          ],
+          "VDDLDO": [
+            "A13",
+            "A3",
+            "R14"
+          ],
+          "VCAP": [
+            "A14",
+            "A4",
+            "R13"
+          ],
+          "PDR_ON": [
+            "D4"
+          ],
+          "VDD33USB": [
+            "F13"
+          ],
+          "VDD50USB": [
+            "E15"
+          ]
+        },
+        "exact_icpns": [
+          "STM32H730IBK6Q",
+          "STM32H730IBK6QTR"
+        ]
+      },
+      "STM32H730 LQFP176": {
+        "document": "DS13315",
+        "column_zero_based": 6,
+        "positions": {
+          "VDDSMPS": [
+            "16"
+          ],
+          "VLXSMPS": [
+            "15"
+          ],
+          "VFBSMPS": [
+            "17"
+          ],
+          "VSSSMPS": [
+            "14"
+          ],
+          "VDDLDO": [
+            "135",
+            "175",
+            "82"
+          ],
+          "VCAP": [
+            "133",
+            "172",
+            "80"
+          ],
+          "PDR_ON": [
+            "174"
+          ],
+          "VDD33USB": [
+            "121"
+          ],
+          "VDD50USB": [
+            "120"
+          ]
+        },
+        "exact_icpns": [
+          "STM32H730IBT6Q"
+        ]
+      },
+      "STM32H735 UFBGA169": {
+        "document": "DS13312",
+        "column_zero_based": 5,
+        "positions": {
+          "VDDSMPS": [
+            "F1"
+          ],
+          "VLXSMPS": [
+            "E1"
+          ],
+          "VFBSMPS": [
+            "F2"
+          ],
+          "VSSSMPS": [
+            "E2"
+          ],
+          "VDDLDO": [
+            "B4",
+            "D12",
+            "M10"
+          ],
+          "VCAP": [
+            "A4",
+            "D13",
+            "N10"
+          ],
+          "PDR_ON": [
+            "C4"
+          ],
+          "VDD33USB": [
+            "G13"
+          ],
+          "VDD50USB": [
+            "G12"
+          ]
+        },
+        "exact_icpns": [
+          "STM32H735AGI6"
+        ]
+      },
+      "STM32H735 UFBGA176": {
+        "document": "DS13312",
+        "column_zero_based": 6,
+        "positions": {
+          "VDDSMPS": [
+            "G1"
+          ],
+          "VLXSMPS": [
+            "F1"
+          ],
+          "VFBSMPS": [
+            "G2"
+          ],
+          "VSSSMPS": [
+            "F2"
+          ],
+          "VDDLDO": [
+            "A13",
+            "A3",
+            "R14"
+          ],
+          "VCAP": [
+            "A14",
+            "A4",
+            "R13"
+          ],
+          "PDR_ON": [
+            "D4"
+          ],
+          "VDD33USB": [
+            "F13"
+          ],
+          "VDD50USB": [
+            "E15"
+          ]
+        },
+        "exact_icpns": [
+          "STM32H735IGK3",
+          "STM32H735IGK6"
+        ]
+      },
+      "STM32H735 LQFP176": {
+        "document": "DS13312",
+        "column_zero_based": 7,
+        "positions": {
+          "VDDSMPS": [
+            "16"
+          ],
+          "VLXSMPS": [
+            "15"
+          ],
+          "VFBSMPS": [
+            "17"
+          ],
+          "VSSSMPS": [
+            "14"
+          ],
+          "VDDLDO": [
+            "135",
+            "175",
+            "82"
+          ],
+          "VCAP": [
+            "133",
+            "172",
+            "80"
+          ],
+          "PDR_ON": [
+            "174"
+          ],
+          "VDD33USB": [
+            "121"
+          ],
+          "VDD50USB": [
+            "120"
+          ]
+        },
+        "exact_icpns": [
+          "STM32H735IGT3",
+          "STM32H735IGT6"
+        ]
+      },
+      "STM32H735 TFBGA100": {
+        "document": "DS13312",
+        "column_zero_based": 2,
+        "positions": {
+          "VDDSMPS": [
+            "E1"
+          ],
+          "VLXSMPS": [
+            "D2"
+          ],
+          "VFBSMPS": [
+            "E2"
+          ],
+          "VSSSMPS": [
+            "D1"
+          ],
+          "VDDLDO": [
+            "E6",
+            "F7"
+          ],
+          "VCAP": [
+            "D8",
+            "G6"
+          ],
+          "PDR_ON": [
+            "D3"
+          ],
+          "VDD33USB": [
+            "E8"
+          ],
+          "VDD50USB": []
+        },
+        "exact_icpns": [
+          "STM32H735VGH3",
+          "STM32H735VGH6"
+        ]
+      },
+      "STM32H735 LQFP100": {
+        "document": "DS13312",
+        "column_zero_based": 1,
+        "positions": {
+          "VDDSMPS": [
+            "11"
+          ],
+          "VLXSMPS": [
+            "10"
+          ],
+          "VFBSMPS": [
+            "12"
+          ],
+          "VSSSMPS": [
+            "9"
+          ],
+          "VDDLDO": [
+            "46",
+            "74",
+            "99"
+          ],
+          "VCAP": [
+            "44",
+            "72",
+            "97"
+          ],
+          "PDR_ON": [],
+          "VDD33USB": [
+            "76"
+          ],
+          "VDD50USB": []
+        },
+        "exact_icpns": [
+          "STM32H735VGT6"
+        ]
+      },
+      "STM32H735 WLCSP115": {
+        "document": "DS13312",
+        "column_zero_based": 4,
+        "positions": {
+          "VDDSMPS": [
+            "K11"
+          ],
+          "VLXSMPS": [
+            "J10"
+          ],
+          "VFBSMPS": [
+            "L10"
+          ],
+          "VSSSMPS": [
+            "H11"
+          ],
+          "VDDLDO": [
+            "C2",
+            "D9",
+            "W2"
+          ],
+          "VCAP": [
+            "B9",
+            "D1",
+            "Y3"
+          ],
+          "PDR_ON": [
+            "L8"
+          ],
+          "VDD33USB": [
+            "J2"
+          ],
+          "VDD50USB": [
+            "K1"
+          ]
+        },
+        "exact_icpns": [
+          "STM32H735VGY6TR"
+        ]
+      },
+      "STM32H735 LQFP144": {
+        "document": "DS13312",
+        "column_zero_based": 3,
+        "positions": {
+          "VDDSMPS": [
+            "16"
+          ],
+          "VLXSMPS": [
+            "15"
+          ],
+          "VFBSMPS": [
+            "17"
+          ],
+          "VSSSMPS": [
+            "14"
+          ],
+          "VDDLDO": [
+            "105",
+            "143",
+            "70"
+          ],
+          "VCAP": [
+            "103",
+            "140",
+            "68"
+          ],
+          "PDR_ON": [
+            "142"
+          ],
+          "VDD33USB": [
+            "91"
+          ],
+          "VDD50USB": [
+            "90"
+          ]
+        },
+        "exact_icpns": [
+          "STM32H735ZGT3",
+          "STM32H735ZGT3TR",
+          "STM32H735ZGT6"
+        ]
+      }
+    },
+    "matched_exact": 34,
+    "remaining": "full SWD, reset, boot, common supply, analog and USB connection review; no L2 admission"
   }
 }
