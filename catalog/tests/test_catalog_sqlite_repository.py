@@ -1336,6 +1336,7 @@ def test_product_export_is_fresh_complete_and_revision_bound(
     clone_publisher_baseline(repo.path)
     _, source_revision = publisher_baseline
     assert repo.read_active().revision_sha256 == source_revision
+    registry = get_default_programming_qualification_registry()
     target = tmp_path / "product.sqlite3"
     with pytest.raises(DeviceCatalogIntegrityError, match="source revision mismatch"):
         repo.export_product_snapshot(target, expected_source_revision="0" * 64, actor="owner")
