@@ -8,10 +8,9 @@ from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
 
-from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
-from plasma_web.device_catalog import default_catalog_manifest_path, get_default_device_catalog
+from product_catalog_fixture import seed_product_catalog, product_level_counts
+from plasma_web.device_catalog import get_default_device_catalog
 from plasma_manager.server import PlasmaManagerHandler, PlasmaManagerHTTPServer
-from plasma_web.programming_qualification import get_default_programming_qualification_registry
 
 EXPECTED = {
     "STM32F205RCT7TR": ("LQFP", "64", "256 KiB", "-40 to 105 C", "TR"),
@@ -42,14 +41,11 @@ def test_phase43g_exact_icpns_are_catalog_admitted_without_runtime_claims() -> N
 
 
 def test_phase43g_exact_icpns_are_exposed_by_rest_catalog() -> None:
-    level_counts = get_default_programming_qualification_registry().summary["catalog_level_counts"]
+    level_counts = product_level_counts()
     expected_catalog_size = sum(level_counts[str(level)] for level in (1, 2, 3))
     with tempfile.TemporaryDirectory(prefix="plasma-catalog-rest-") as directory:
         database = Path(directory) / "catalog.sqlite3"
-        CatalogSqliteShadowRepository(database).import_verified_manifest(
-            default_catalog_manifest_path(),
-            qualification_registry=get_default_programming_qualification_registry(),
-        )
+        seed_product_catalog(database)
         with patch.dict(os.environ, {"PLASMA_CATALOG_SQLITE_DB": str(database)}):
             server = PlasmaManagerHTTPServer(("127.0.0.1", 0), PlasmaManagerHandler)
             thread = threading.Thread(target=server.serve_forever, daemon=True)

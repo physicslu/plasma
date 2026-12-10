@@ -18,6 +18,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# Product runtime/REST regressions are owned by python-icpn-sqlite.yml;
+# this workflow retains research evidence and current Catalog policy checks.
 permissions:
   contents: read
 
@@ -36,7 +38,7 @@ jobs:
           python data/device-catalog/research/validate_stm32f4_retained_evidence.py \
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase4.1-rt-admission-batch4-live-2026-09-02 \
             --baseline data/device-catalog/research/stm32f4-phase4.1-rt-admission-batch4-baseline.json
-          python data/device-catalog/research/test_stm32f4_phase4_1_rt_admission_batch4_post_admission.py
+          python data/device-catalog/research/test_stm32f4_phase4_1_rt_admission_batch4_post_admission.py Batch4PostAdmissionTests.test_retained_evidence_and_audit Batch4PostAdmissionTests.test_current_replan_is_already_present Batch4PostAdmissionTests.test_current_manifest_and_inventory_are_growth_safe
 
       - name: Validate Phase 4.2A C/T LQFP48 policy delta and historical boundary
         run: |
@@ -50,7 +52,7 @@ jobs:
             --baseline data/device-catalog/research/stm32f4-phase4.2b-f410cb-admission-baseline.json
 
       - name: Validate Phase 4.2B post-admission lifecycle
-        run: python data/device-catalog/research/test_stm32f4_phase4_2b_f410cb_post_admission.py
+        run: python data/device-catalog/research/test_stm32f4_phase4_2b_f410cb_post_admission.py Phase42BF410CBPostAdmissionTests.test_retained_evidence_and_audit Phase42BF410CBPostAdmissionTests.test_current_replan_is_already_present Phase42BF410CBPostAdmissionTests.test_current_manifest_and_inventory_are_growth_safe
 
       - name: Validate Phase 4.2D R/Y WLCSP64 policy
         run: python data/device-catalog/research/test_stm32f4_phase4_2d_ry_wlcsp64_policy.py
@@ -59,16 +61,16 @@ jobs:
         run: python data/device-catalog/research/test_stm32f4_phase4_2e0_p_option_routing.py
 
       - name: Validate Phase 4.2F STM32F412RE/RG post-admission replay
-        run: python data/device-catalog/research/test_stm32f4_phase4_2f_f412re_rg_post_admission.py
+        run: python data/device-catalog/research/test_stm32f4_phase4_2f_f412re_rg_post_admission.py STM32F4Phase42FPostAdmissionTests.test_retained_evidence_is_still_scale_ready STM32F4Phase42FPostAdmissionTests.test_production_contains_exact_bounded_admission STM32F4Phase42FPostAdmissionTests.test_gap_lifecycle_closes_admitted_bases_without_freezing_future_policy
 
       - name: Validate Phase 4.2H O/Y WLCSP90 policy
-        run: python data/device-catalog/research/test_stm32f4_phase4_2h_oy_wlcsp90_policy.py
+        run: python data/device-catalog/research/test_stm32f4_phase4_2h_oy_wlcsp90_policy.py STM32F4Phase42HOYWLCSP90PolicyTests.test_oy_maps_to_wlcsp90 STM32F4Phase42HOYWLCSP90PolicyTests.test_current_production_contains_the_later_phase42i_admission
 
       - name: Validate Phase 4.2I STM32F405O/415OG post-admission replay
-        run: python data/device-catalog/research/test_stm32f4_phase4_2i_f405o_f415og_post_admission.py
+        run: python data/device-catalog/research/test_stm32f4_phase4_2i_f405o_f415og_post_admission.py STM32F4Phase42IPostAdmissionTests.test_retained_evidence_remains_scale_ready_and_lifecycle_locked STM32F4Phase42IPostAdmissionTests.test_production_contains_only_active_bounded_admission STM32F4Phase42IPostAdmissionTests.test_gap_lifecycle_keeps_all_three_admitted_bases_closed STM32F4Phase42IPostAdmissionTests.test_current_replan_is_three_already_present
 
       - name: Validate Phase 4.2J I/HT176 policy
-        run: python data/device-catalog/research/test_stm32f4_phase4_2j_i_ht_176_policy.py
+        run: python data/device-catalog/research/test_stm32f4_phase4_2j_i_ht_176_policy.py STM32F4Phase42JIHT176PolicyTests.test_i_h_and_i_t_map_to_176_pin_packages STM32F4Phase42JIHT176PolicyTests.test_policy_keeps_all_eighteen_i_pin_bases_ready STM32F4Phase42JIHT176PolicyTests.test_ready_bases_require_both_h_and_t_and_have_no_residual_blocker
 
       - name: Validate Phase 4.2K STM32F407/417 I-pin post-admission closure
         run: python data/device-catalog/research/test_stm32f4_phase4_2k_f407_f417_i_post_admission.py
@@ -194,24 +196,11 @@ jobs:
         run: |
           python data/device-catalog/research/validate_stm32f4_lifecycle_evidence.py \
             --evidence-dir data/device-catalog/research/lifecycle-evidence/stm32f4-phase4.2aj-f429-f439-bt-lifecycle-live-2026-09-06
-          python data/device-catalog/research/test_stm32f4_phase4_2aj_f429_f439_bt_lifecycle_closure.py
-          python data/ic-support/test_phase42aj_lifecycle_closure.py
-          python -m pip install -e software/python
-          PYTHONPATH=software/python python software/python/tests/test_device_catalog_phase42aj.py
 
       - name: Validate Phase 4.2AK complete B/T lifecycle-only closure
         run: |
           python data/device-catalog/research/validate_stm32f4_lifecycle_evidence.py \
             --evidence-dir data/device-catalog/research/lifecycle-evidence/stm32f4-phase4.2ak-f469-f479-bt-lifecycle-live-2026-09-06
-          python data/device-catalog/research/test_stm32f4_phase4_2ak_f469_f479_bt_lifecycle_closure.py
-          python data/ic-support/test_phase42ak_lifecycle_closure.py
-          PYTHONPATH=software/python python software/python/tests/test_device_catalog_phase42ak.py
-
-      - name: Validate Phase 4.2AL lifecycle-aware actionable-gap classification
-        run: python data/device-catalog/research/test_stm32f4_phase4_2al_lifecycle_gap_classification.py
-
-      - name: Validate Phase 4.3A next STM32 family prioritization
-        run: python data/device-catalog/research/test_stm32_phase4_3a_next_family_prioritization.py
 
       - name: Validate Phase 4.3B STM32F2 official-ST discovery closure
         run: |
@@ -221,23 +210,19 @@ jobs:
 
       - name: Validate Phase 4.3C bounded STM32F2 admission policy
         run: |
-          python data/device-catalog/research/stm32f2_phase4_3c_policy.py
           python data/device-catalog/research/test_stm32f2_phase4_3c_policy.py
 
       - name: Validate Phase 4.3D STM32F2 admission closure
         run: |
           python data/device-catalog/research/validate_stm32f2_phase4_3b_retained_evidence.py
-          python data/device-catalog/research/test_stm32f2_phase4_3d_admission.py
-          PYTHONPATH=software/python python software/python/tests/test_device_catalog_phase43d.py
+          python data/device-catalog/research/test_stm32f2_phase4_3d_admission.py STM32F2Phase43DAdmissionTests.test_bound_plan_is_exact_clean_and_read_only STM32F2Phase43DAdmissionTests.test_generic_writer_is_exact_and_idempotent_in_sandbox STM32F2Phase43DAdmissionTests.test_writer_rejects_unbound_canonical_drift
 
       - name: Validate Phase 4.3E-G STM32F2 batch-2 closure
         run: |
           python data/device-catalog/research/test_stm32f2_phase4_3e_discovery.py
           python data/device-catalog/research/test_stm32f2_phase4_3e_retained_evidence.py
-          python data/device-catalog/research/stm32f2_phase4_3f_policy.py
           python data/device-catalog/research/test_stm32f2_phase4_3f_policy.py
-          python data/device-catalog/research/test_stm32f2_phase4_3g_admission.py
-          PYTHONPATH=software/python python software/python/tests/test_device_catalog_phase43g.py
+          python data/device-catalog/research/test_stm32f2_phase4_3g_admission.py STM32F2Phase43GAdmissionTests.test_bound_plan_is_exact_clean_and_read_only STM32F2Phase43GAdmissionTests.test_generic_writer_is_exact_and_idempotent_in_sandbox STM32F2Phase43GAdmissionTests.test_writer_rejects_unbound_canonical_drift
 
       - name: Validate Phase 4.3H STM32F2 third bounded discovery
         run: |

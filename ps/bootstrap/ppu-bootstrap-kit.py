@@ -297,16 +297,13 @@ def install_verified_kit(
         str(kit.openocd_artifact),
         "--openocd-sidecar",
         str(kit.openocd_sidecar),
+        # Install and Update alike: the verified Python artifact is reused when
+        # the installed tree matches it, and repairs it when damaged (B06-04).
+        "--python-artifact",
+        str(kit.python_artifact),
+        "--python-sidecar",
+        str(kit.python_sidecar),
     ]
-    if command == "install":
-        argv.extend(
-            [
-                "--python-artifact",
-                str(kit.python_artifact),
-                "--python-sidecar",
-                str(kit.python_sidecar),
-            ]
-        )
     if api_transaction_id is not None:
         argv.extend(["--api-transaction-id", api_transaction_id])
     environment = os.environ.copy()

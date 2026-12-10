@@ -4,9 +4,9 @@ on:
   pull_request:
     paths:
       - ".github/workflows/device-catalog-backend-candidate-registry-v1.yml"
-      - "software/python/plasma_web/backend_candidate_registry.py"
+      - "catalog/qualification/backend_candidate_registry.py"
       - "software/python/plasma_web/gateway.py"
-      - "software/python/tests/test_icpn_backend_candidate_registry_v1.py"
+      - "catalog/tests/test_icpn_backend_candidate_registry_v1.py"
       - "controller/web/app/devices/ic-selector.tsx"
       - "controller/web/app/devices/devices.css"
       - "controller/web/app/device-catalog-api.ts"
@@ -18,9 +18,9 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/device-catalog-backend-candidate-registry-v1.yml"
-      - "software/python/plasma_web/backend_candidate_registry.py"
+      - "catalog/qualification/backend_candidate_registry.py"
       - "software/python/plasma_web/gateway.py"
-      - "software/python/tests/test_icpn_backend_candidate_registry_v1.py"
+      - "catalog/tests/test_icpn_backend_candidate_registry_v1.py"
       - "controller/web/app/devices/ic-selector.tsx"
       - "controller/web/app/devices/devices.css"
       - "controller/web/app/device-catalog-api.ts"
@@ -48,14 +48,14 @@ jobs:
         run: python catalog/tools/device-catalog-production-invariants.py
       - name: Audit all existing ICPN OpenOCD source provenance
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: .:software/python
         run: |
-          python -m unittest discover -s software/python/tests -p 'test_icpn_backend_provenance_v1.py' -v
+          python -m unittest discover -s catalog/tests -p 'test_icpn_backend_provenance_v1.py' -v
       - name: Test 362 research-only Backend Candidate Registry records
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: .:software/python
         run: |
-          python -m unittest discover -s software/python/tests -p 'test_icpn_backend_candidate_registry_v1.py' -v
+          python -m unittest discover -s catalog/tests -p 'test_icpn_backend_candidate_registry_v1.py' -v
       - name: Test gateway device catalog route regression
         env:
           PYTHONPATH: software/python

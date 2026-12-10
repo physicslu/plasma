@@ -75,7 +75,7 @@ class QualificationInstaller:
     def _previous_current(self, current):
         return self.previous
 
-    def _copy_release(self, verified, target):
+    def _copy_release(self, verified, target, *, in_use=False, proofs=None):
         Path(target).mkdir(parents=True, exist_ok=True)
 
     def _health_ready(self, host):
@@ -166,6 +166,12 @@ def test_kit_propagates_api_id_to_existing_plasmactl_without_new_installer(tmp_p
     )
     assert result["result"] == "PASS"
     assert commands[0][-2:] == ["--api-transaction-id", "f" * 32]
+    # Update (deploy) carries the verified Python artifact so its installed
+    # tree is re-proved, reused or repaired (DEP-B B06-04).
+    assert commands[0][2] == "deploy"
+    python_args = commands[0].index("--python-artifact")
+    assert commands[0][python_args:python_args + 4] == [
+        "--python-artifact", str(kit.python_artifact), "--python-sidecar", str(kit.python_sidecar)]
     kit_tool.install_verified_kit(
         kit, gateway_host="127.0.0.1", ppu_id="ppu-01", facility_id="lab",
         display_name="PPU", product_root=product, runner=runner,

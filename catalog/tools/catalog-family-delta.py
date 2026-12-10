@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import ast
+import csv
 import hashlib
 import json
 import os
@@ -15,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "data/device-catalog/production/icpn-v1-manifest.json"
-FAMILIES = ("STM32F3", "STM32F7", "STM32G4", "STM32L4", "STM32L0")
+FAMILIES = ("STM32F3", "STM32F7", "STM32G4", "STM32L4", "STM32L0", "STM32H7")
 
 # Explicitly reviewed family-owned staging inputs, not prefix matching.
 # Only entries for active FAMILIES participate; shared engine, aggregate
@@ -49,6 +51,8 @@ FAMILY_EVIDENCE = {
         "data/ic-support/research/stm32h7-single-bank-source-audit-v1.json",
         "data/ic-support/test_stm32h7_classic_qualification_staging.py",
         "data/ic-support/test_stm32h7_single_bank_source_audit.py",
+        "data/ic-support/research/stm32h7-b2-smps-ldo-review-v1.json",
+        "data/ic-support/test_stm32h7_b2_smps_ldo_review.py",
     ),
 }
 
@@ -125,6 +129,249 @@ def plan(base, head, root=ROOT):
         return {"mode": "all", "reason": str(exc), "staging": list(FAMILIES)}
 
 
+# CIDA-C: reviewed read-only cohort tests. Their setUpClass and assertions
+# bind to one exact NXP family plus its literal public-search query. Other
+# modules, including aggregate NXP, Publisher and Product contracts, are
+# never excluded by this map. A changed test/module/evidence file is not
+# assumed to be family-local.
+NXP_SELECTOR_COHORTS = (
+    "K10", "S12G", "S12P", "S12XE", "S12XS",
+    "MPC5602B", "MPC5602D", "MPC5603B", "MPC5604B", "MPC5604C",
+    "MPC5605BK", "MPC5606BK", "MPC5607B", "MPC5746C", "MPC5748G",
+)
+
+
+# Reviewed exact-identity/manifest tests (no broad public Selector queries).
+# All listed families own the module; negative identity probes are independent
+# of the source family and must retain the module if an edited row names one.
+NXP_EXACT_COHORTS = {
+    "test_nxp_s32k144_l1_admission.py": (
+        ("S32K144",), ("S32K144", "FS32K144HAT0MLFT_UNVERIFIED")),
+    "test_nxp_s32k146_l1_admission.py": (
+        ("S32K146",), ("S32K146", "FS32K146HAT0MLHT_UNVERIFIED")),
+    "test_nxp_s32k148_l1_admission.py": (
+        ("S32K148",), ("S32K148", "FS32K148HAT0MLQT_UNVERIFIED")),
+    "test_nxp_lpc11uxx_l1_admission.py": (
+        ("LPC11UXX", "LPC11U2X"), ("LPC11UXX", "LPC11U24FBD48/301,UNVERIFIED")),
+}
+
+
+# Existing, reviewed family modules only. A new file or an unreviewed
+# dependency must not inherit ownership from a filename prefix.
+NXP_ADMISSION_COUNTS = (64, 159, 54, 286, 50, 36, 17, 34, 56, 16,
+                        23, 18, 23, 34, 32)
+LOCAL_ADMISSION_INPUTS = {}
+for _family, _count in zip(NXP_SELECTOR_COHORTS, NXP_ADMISSION_COUNTS, strict=True):
+    for _path in (
+        "catalog/qualification/nxp_" + _family.lower() + "_route_evidence.py",
+        "catalog/tests/test_nxp_" + _family.lower() + "_l1_admission.py",
+        f"data/device-catalog/research/NXP_{_family}_{_count}_L1_ADMISSION_V1.md",
+    ):
+        LOCAL_ADMISSION_INPUTS[_path] = ("NXP", _family)
+
+# Reviewed manufacturer-wide modules, including aggregate counts and
+# exact negative probes. New vendors may register reviewed ownership here;
+# unregistered tests remain selected. Shared Registry/guard edits stay full.
+VENDOR_RESEARCH_TESTS = {
+    "STMicroelectronics": (
+        "test_c5_host_loader_guard_v1.py",
+        "test_h5_host_readback_guard_v1.py",
+        "test_stm32f103_low_density_v10_candidate.py",
+    ),
+    "Microchip": (
+        "test_microchip_pic32mx_893_l1_admission.py",
+        "test_microchip_saml1x_route_evidence.py",
+    ),
+}
+# Existing Microchip route adapters are family-local, but their common
+# admission guard is deliberately NOT classified as local.
+LOCAL_ADMISSION_INPUTS.update({
+    "catalog/qualification/microchip_pic32mx_route_evidence.py": ("Microchip", "PIC32MX"),
+    "catalog/tests/test_microchip_pic32mx_893_l1_admission.py": ("Microchip", "PIC32MX"),
+    "catalog/qualification/microchip_saml1x_route_evidence.py": ("Microchip", "SAML1X"),
+    "catalog/tests/test_microchip_saml1x_route_evidence.py": ("Microchip", "SAML1X"),
+})
+
+
+# Inspected Product modules: STM32-specific exact/negative search and
+# record metadata assertions. Phase43d/g and mixed/global API tests remain
+# active. Some older phase modules also assert a minimum global count;
+# actual before/after visible and raw counts must not decrease.
+ST_PRODUCT_TESTS = (
+    "test_device_catalog_stm32c5.py",
+    "test_device_catalog_stm32f2.py",
+    "test_device_catalog_stm32f3.py",
+    "test_device_catalog_stm32f7.py",
+    "test_device_catalog_stm32h5.py",
+    "test_device_catalog_stm32n6.py",
+    "test_device_catalog_stm32wb0.py",
+    "test_device_catalog_stm32wl3.py",
+    "test_device_catalog_phase42aa.py",
+    "test_device_catalog_phase42ac.py",
+    "test_device_catalog_phase42ae.py",
+    "test_device_catalog_phase42ag.py",
+    "test_device_catalog_phase42ai.py",
+    "test_device_catalog_phase42aj.py",
+    "test_device_catalog_phase42ak.py",
+    "test_device_catalog_phase42i.py",
+    "test_device_catalog_phase42k.py",
+    "test_device_catalog_phase42l.py",
+    "test_device_catalog_phase42m.py",
+    "test_device_catalog_phase42n.py",
+    "test_device_catalog_phase42p.py",
+    "test_device_catalog_phase42q.py",
+    "test_device_catalog_phase42t.py",
+    "test_device_catalog_phase42u.py",
+    "test_device_catalog_phase42v.py",
+    "test_device_catalog_phase42x.py",
+    "test_device_catalog_phase42z.py",
+)
+
+
+def import_signature(source):
+    return sorted(ast.dump(node, include_attributes=False)
+                  for node in ast.walk(ast.parse(source))
+                  if isinstance(node, (ast.Import, ast.ImportFrom)))
+
+
+def verified_delta_rows(revision, path, descriptor, key, root):
+    """Bind exact Git bytes, parsed identities and row count to the manifest."""
+    import io
+
+    raw = subprocess.check_output(["git", "show", revision + ":" + path], cwd=root)
+    if (hashlib.sha256(raw).hexdigest() != descriptor["sha256"]
+            or hashlib.sha1(f"blob {len(raw)}\0".encode() + raw,
+                            usedforsecurity=False).hexdigest() != descriptor["git_blob_sha"]):
+        raise ValueError("source digest mismatch: " + path)
+    reader = csv.DictReader(io.StringIO(raw.decode("utf-8")), strict=True)
+    fields = ("manufacturer", "family", "icpn", "series", "base_device", "package")
+    header = reader.fieldnames or ()
+    if not set(fields).issubset(header) or len(header) != len(set(header)):
+        raise ValueError("unrecognized source schema")
+    rows = []
+    seen = set()
+    for row in reader:
+        if None in row or any(value is None for value in row.values()):
+            raise ValueError("malformed source row: " + path)
+        values = tuple(row[f].strip() for f in fields)
+        if values[:2] != key or not all(values[:5]):
+            raise ValueError("source row does not match family descriptor")
+        identity = (values[0].casefold(), values[2].casefold())
+        if identity in seen:
+            raise ValueError("duplicate exact source identity")
+        seen.add(identity)
+        rows.append((identity, " ".join(values).casefold()))
+    if len(rows) != descriptor["row_count"]:
+        raise ValueError("source row count mismatch: " + path)
+    return rows
+
+
+def research_pytest_plan(base, head, root=ROOT):
+    """Select reviewed canonical CSV and existing Family-local inputs.
+
+    Unknown paths, new/deleted/renamed files, changed imports, shared code and
+    unreviewed evidence stay full. A scoped plan is only a candidate until
+    actual unaffected-family projection equality is verified before pytest.
+    """
+    try:
+        if not all(re.fullmatch("[0-9a-f]{40}", rev) for rev in (base, head)):
+            raise ValueError("unresolved Git commit")
+        before_manifest = json.loads(git("show", base + ":" + MANIFEST, cwd=root))
+        after_manifest = json.loads(git("show", head + ":" + MANIFEST, cwd=root))
+        before, after = descriptors(before_manifest), descriptors(after_manifest)
+        status = [line.split("\t", 1) for line in
+                  git("diff", "--name-status", "--no-renames", base, head, cwd=root).splitlines()]
+        if not status or any(len(item) != 2 or item[0] != "M" for item in status):
+            raise ValueError("new/deleted/renamed/unresolved input")
+        changed = {item[1] for item in status}
+        local = changed & LOCAL_ADMISSION_INPUTS.keys()
+        for path in local:
+            if path.endswith(".py") and import_signature(git("show", base + ":" + path, cwd=root)) != import_signature(git("show", head + ":" + path, cwd=root)):
+                raise ValueError("family Python dependencies changed: " + path)
+        result = select(before_manifest, after_manifest, changed - local)
+        if result["mode"] != "scoped" or set(before) != set(after):
+            raise ValueError("shared dependency or family inventory changed")
+        data_affected = {tuple(key) for key in result["affected"]}
+        affected = data_affected | {LOCAL_ADMISSION_INPUTS[path] for path in local}
+        if not affected:
+            raise ValueError("no resolved family delta")
+        allowed = set(local)
+        if data_affected:
+            allowed.add(MANIFEST)
+        changed_rows = []
+        changed_identities = set()
+        for key in affected:
+            old_path, old_descriptor = before[key]
+            new_path, new_descriptor = after[key]
+            if old_path != new_path or not new_path.endswith(".csv"):
+                raise ValueError("source moved or non-CSV")
+            if key in data_affected:
+                if old_descriptor == new_descriptor or new_path not in changed:
+                    raise ValueError("delta not bound to updated descriptor and source")
+                allowed.add(new_path)
+            elif old_descriptor != new_descriptor:
+                raise ValueError("unresolved family descriptor delta")
+            for revision, descriptor in ((base, old_descriptor), (head, new_descriptor)):
+                for identity, searchable in verified_delta_rows(revision, new_path, descriptor, key, root):
+                    changed_identities.add(identity)
+                    changed_rows.append(searchable)
+        if changed != allowed:
+            raise ValueError("shared or unreviewed input changed")
+        # Restrict exclusions to NXP cohorts with an exact family contract.
+        # Even an unrelated family can alter the broad public query if its
+        # identity/taxonomy contains the same tokens. Keep that cohort in this case.
+        ignored = []
+        for family in NXP_SELECTOR_COHORTS:
+            if ("NXP", family) in affected:
+                continue
+            tokens = ("nxp", family.casefold())
+            if any(all(t in row for t in tokens) for row in changed_rows):
+                continue
+            test = "catalog/tests/test_nxp_" + family.lower() + "_l1_admission.py"
+            if not (root / test).is_file():
+                raise ValueError("reviewed test missing: " + test)
+            ignored.append(test)
+        for name, (families, negative_icpns) in NXP_EXACT_COHORTS.items():
+            if any(("NXP", family) not in before for family in families):
+                raise ValueError("reviewed family missing: " + name)
+            if any(("NXP", family) in affected for family in families):
+                continue
+            if any(("nxp", icpn.casefold()) in changed_identities for icpn in negative_icpns):
+                continue
+            test = "catalog/tests/" + name
+            if not (root / test).is_file():
+                raise ValueError("reviewed test missing: " + test)
+            ignored.append(test)
+        foreign = []
+        affected_vendors = {vendor for vendor, _ in affected}
+        for owner, names in VENDOR_RESEARCH_TESTS.items():
+            if owner in affected_vendors:
+                continue
+            # ST backend candidate registry contains unqualified family probes.
+            # A foreign STM32 taxonomy must keep those tests selected.
+            if owner == "STMicroelectronics" and any("stm32" in row for row in changed_rows):
+                continue
+            for name in names:
+                test = "catalog/tests/" + name
+                if not (root / test).is_file():
+                    raise ValueError("reviewed foreign test missing: " + test)
+                foreign.append(test)
+        product = []
+        # Search is cross-manufacturer; a foreign row can match an ST probe
+        # through its identity or taxonomy. Retain all ST tests in that case.
+        if all(vendor != "STMicroelectronics" for vendor, _ in affected) and not any("stm32" in row for row in changed_rows):
+            for name in ST_PRODUCT_TESTS:
+                path = "software/python/tests/" + name
+                if not (root / path).is_file():
+                    raise ValueError("reviewed Product test missing: " + path)
+                product.append(path)
+        return {"mode": "scoped", "affected": [list(key) for key in sorted(affected)],
+                "ignore": ignored, "foreign_ignore": foreign, "product_candidates": product}
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, csv.Error, SyntaxError,
+            subprocess.CalledProcessError) as exc:
+        return {"mode": "all", "reason": str(exc), "ignore": []}
+
+
 def self_test():
     import copy
     m = json.loads((ROOT / MANIFEST).read_text())
@@ -151,11 +398,9 @@ def self_test():
     for family in FAMILIES:
         for evidence_path in FAMILY_EVIDENCE[family]:
             assert select(m, m, [evidence_path])["staging"] == [family]
-            assert select(m, m, [evidence_path, "software/python/plasma_web/programming_qualification.py"])["staging"] == list(FAMILIES)
+            assert select(m, m, [evidence_path, "catalog/qualification/programming_qualification.py"])["staging"] == list(FAMILIES)
     assert select(m, m, [*FAMILY_EVIDENCE["STM32F3"], *FAMILY_EVIDENCE["STM32G4"]])["staging"] == ["STM32F3", "STM32G4"]
-    # An H7-only delta cannot silently disappear before H7 is activated.
-    if "STM32H7" not in FAMILIES:
-        assert select(m, m, [FAMILY_EVIDENCE["STM32H7"][0]])["mode"] == "all"
+    assert select(m, m, list(FAMILY_EVIDENCE["STM32H7"]))["staging"] == ["STM32H7"]
     # Engine receipts can affect multiple routes and are not family packets.
     assert select(m, m, ["release/openocd-qualification/engine-evidence-v1.json"])["mode"] == "all"
     assert select(m, m, ["data/ic-support/test_stm32unknown_qualification_staging.py"])["mode"] == "all"
@@ -215,6 +460,206 @@ def self_test():
         git("commit", "-qm", "Remove F7 packet", cwd=root)
         deleted_head = git("rev-parse", "HEAD", cwd=root).strip()
         assert plan(mixed_head, deleted_head, root)["staging"] == ["STM32F7"]
+        # Research selection tests use real Git source and descriptor changes.
+        # Existing staging synthetic CSVs deliberately lack canonical columns;
+        # create a separate well-formed fixture with one exact family.
+        git("reset", "--hard", base, cwd=root)
+        for family in NXP_SELECTOR_COHORTS:
+            test = root / ("catalog/tests/test_nxp_" + family.lower() + "_l1_admission.py")
+            test.parent.mkdir(parents=True, exist_ok=True)
+            test.write_text("# reviewed cohort fixture\n")
+        for name in NXP_EXACT_COHORTS:
+            (root / "catalog/tests" / name).write_text("# reviewed exact fixture\n")
+        for names in VENDOR_RESEARCH_TESTS.values():
+            for name in names:
+                (root / "catalog/tests" / name).write_text("# reviewed foreign fixture\n")
+        for name in ST_PRODUCT_TESTS:
+            test = root / "software/python/tests" / name
+            test.parent.mkdir(parents=True, exist_ok=True)
+            test.write_text("# reviewed Product fixture\n")
+        route = root / "catalog/qualification/nxp_s12xe_route_evidence.py"
+        route.parent.mkdir(parents=True, exist_ok=True)
+        route.write_text("import hashlib\nCOUNT = 1\n")
+        evidence = root / "data/device-catalog/research/NXP_S12XE_286_L1_ADMISSION_V1.md"
+        evidence.write_text("historical evidence\n")
+        csv_path = root / src[nxp][0]
+        header = "manufacturer,family,icpn,series,base_device,package\n"
+        csv_path.write_text(header + "NXP,S12XE,EXACT1,S12XE,BASE1,QFP\n")
+        clean = copy.deepcopy(m)
+        descriptor = next(x for x in clean["sources"] if (x["manufacturer"], x["family"]) == nxp)
+        lpc_key = ("NXP", "LPC11U2X")
+        lpc_path = root / src[lpc_key][0]
+        lpc_path.write_text(header + "NXP,LPC11U2X,LPC1,LPC11U2X,BASE1,QFP\n")
+        lpc_descriptor = next(x for x in clean["sources"]
+                              if (x["manufacturer"], x["family"]) == lpc_key)
+
+        def bind_descriptor(path=csv_path, item=descriptor):
+            raw = path.read_bytes()
+            item["row_count"] = len(raw.splitlines()) - 1
+            item["sha256"] = hashlib.sha256(raw).hexdigest()
+            item["git_blob_sha"] = hashlib.sha1(
+                f"blob {len(raw)}".encode() + bytes([0]) + raw,
+                usedforsecurity=False).hexdigest()
+            manifest_path.write_text(json.dumps(clean))
+        # Existing foreign families and a hypothetical registered-source
+        # manufacturer share the identical manifest-bound Git path.
+        foreign_keys = (st, ("Microchip", "PIC32MX"), ("FutureVendor", "FutureFamily"))
+        foreign_paths = {}
+        for key in foreign_keys:
+            if key in src:
+                path = root / src[key][0]
+                item = next(x for x in clean["sources"] if (x["manufacturer"], x["family"]) == key)
+            else:
+                item = dict(descriptor, manufacturer=key[0], family=key[1],
+                            path="../research/future-family.csv")
+                clean["sources"].append(item)
+                path = root / "data/device-catalog/research/future-family.csv"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(header + f"{key[0]},{key[1]},FOREIGN1,{key[1]},BASE1,QFP\n")
+            foreign_paths[key] = (path, item)
+            bind_descriptor(path, item)
+        bind_descriptor(lpc_path, lpc_descriptor)
+        bind_descriptor()
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "Research selection baseline", cwd=root)
+        research_base = git("rev-parse", "HEAD", cwd=root).strip()
+        csv_path.write_text(header + "NXP,S12XE,EXACT1,S12XE,BASE1,QFP\nNXP,S12XE,EXACT2,S12XE,BASE2,QFP\n")
+        bind_descriptor()
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "S12XE isolated delta", cwd=root)
+        research_head = git("rev-parse", "HEAD", cwd=root).strip()
+        research = research_pytest_plan(research_base, research_head, root)
+        assert research["mode"] == "scoped" and len(research["ignore"]) == 18, research
+        assert not any("s12xe" in path for path in research["ignore"])
+        assert len(research["foreign_ignore"]) == 5
+        # Representative in-place admission: CSV, manifest, existing route
+        # Python, existing evidence and its test change in the same transaction.
+        route.write_text("import hashlib\nCOUNT = 2\n")
+        evidence.write_text("updated evidence\n")
+        (root / "catalog/tests/test_nxp_s12xe_l1_admission.py").write_text("# updated reviewed cohort fixture\n")
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "family Python and evidence delta", cwd=root)
+        local_head = git("rev-parse", "HEAD", cwd=root).strip()
+        local = research_pytest_plan(research_base, local_head, root)
+        assert local["mode"] == "scoped" and local["affected"] == [list(nxp)], local
+        assert len(local["ignore"]) == 18 and len(local["foreign_ignore"]) == 5
+        assert len(local["product_candidates"]) == len(ST_PRODUCT_TESTS)
+        # A cross-vendor query collision keeps Product STM32 probes.
+        csv_path.write_text(csv_path.read_text() + "NXP,S12XE,STM32F103C8T6,S12XE,BASE3,QFP\n")
+        bind_descriptor()
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "cross-vendor ST search collision", cwd=root)
+        collision_head = git("rev-parse", "HEAD", cwd=root).strip()
+        collision = research_pytest_plan(research_base, collision_head, root)
+        assert collision["mode"] == "scoped" and not collision["product_candidates"], collision
+        git("reset", "--hard", local_head, cwd=root)
+        bind_descriptor()
+        python_only = research_pytest_plan(research_head, local_head, root)
+        assert python_only["mode"] == "scoped", python_only
+        route.write_text("import hashlib\nimport os\nCOUNT = 2\n")
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "unreviewed imports", cwd=root)
+        assert research_pytest_plan(research_base, git("rev-parse", "HEAD", cwd=root).strip(), root)["mode"] == "all"
+        git("reset", "--hard", research_head, cwd=root)
+        # The LPC11UXX module owns both LPC11UXX and LPC11U2X sources.
+        lpc_path.write_text(lpc_path.read_text() + "NXP,LPC11U2X,LPC2,LPC11U2X,BASE2,QFP\n")
+        bind_descriptor(lpc_path, lpc_descriptor)
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "S12XE plus LPC11U2X", cwd=root)
+        mixed_family_head = git("rev-parse", "HEAD", cwd=root).strip()
+        mixed_family = research_pytest_plan(research_base, mixed_family_head, root)
+        assert mixed_family["mode"] == "scoped" and len(mixed_family["ignore"]) == 17, mixed_family
+        assert not any("lpc11uxx" in path for path in mixed_family["ignore"])
+        git("reset", "--hard", research_head, cwd=root)
+        bind_descriptor(lpc_path, lpc_descriptor)
+        # A broad query may match another family via taxonomy or ICPN.
+        csv_path.write_text(csv_path.read_text() + "NXP,S12XE,EXACT3,S12XE,K10,QFP\n")
+        bind_descriptor()
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "overlapping public query", cwd=root)
+        overlap_head = git("rev-parse", "HEAD", cwd=root).strip()
+        overlap = research_pytest_plan(research_base, overlap_head, root)
+        assert overlap["mode"] == "scoped" and len(overlap["ignore"]) == 17, overlap
+        assert not any("k10" in path for path in overlap["ignore"])
+        # A different NXP Family can admit an identity previously probed as absent.
+        csv_path.write_text(csv_path.read_text() + "NXP,S12XE,S32K144,S12XE,BASE3,QFP\n")
+        bind_descriptor()
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "cross-family negative identity overlap", cwd=root)
+        negative_head = git("rev-parse", "HEAD", cwd=root).strip()
+        negative = research_pytest_plan(research_base, negative_head, root)
+        assert negative["mode"] == "scoped" and len(negative["ignore"]) == 16, negative
+        assert not any("s32k144" in path for path in negative["ignore"])
+        # A syntactically valid but false manifest digest cannot authorize exclusions.
+        descriptor["sha256"] = "a" * 64
+        manifest_path.write_text(json.dumps(clean))
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "false digest", cwd=root)
+        invalid_head = git("rev-parse", "HEAD", cwd=root).strip()
+        assert research_pytest_plan(research_base, invalid_head, root)["mode"] == "all"
+        git("reset", "--hard", negative_head, cwd=root)
+        # A bound but duplicated exact identity still forces full validation.
+        csv_path.write_text(csv_path.read_text() + "NXP,S12XE,EXACT1,S12XE,BASE1,QFP\n")
+        bind_descriptor()
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "duplicate exact identity", cwd=root)
+        duplicate_head = git("rev-parse", "HEAD", cwd=root).strip()
+        assert research_pytest_plan(research_base, duplicate_head, root)["mode"] == "all"
+        git("reset", "--hard", negative_head, cwd=root)
+        (root / "shared-dependency").write_text("changed\n")
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "shared source", cwd=root)
+        mixed_research = git("rev-parse", "HEAD", cwd=root).strip()
+        assert research_pytest_plan(research_base, mixed_research, root)["ignore"] == []
+        assert research_pytest_plan("", research_head, root)["ignore"] == []
+        csv_path.unlink()
+        git("add", "-A", cwd=root)
+        git("commit", "-qm", "deleted canonical source", cwd=root)
+        deleted_research = git("rev-parse", "HEAD", cwd=root).strip()
+        assert research_pytest_plan(research_head, deleted_research, root)["ignore"] == []
+        # Exercise symmetric manufacturer scope with real Git changes.
+        for key, expected in ((st, 2), (("Microchip", "PIC32MX"), 3),
+                              (("FutureVendor", "FutureFamily"), 5)):
+            git("reset", "--hard", research_base, cwd=root)
+            clean = json.loads(manifest_path.read_text())
+            path, _ = foreign_paths[key]
+            item = next(x for x in clean["sources"] if (x["manufacturer"], x["family"]) == key)
+            with path.open("a") as stream:
+                stream.write(f"{key[0]},{key[1]},FOREIGN2,{key[1]},BASE2,QFP\n")
+            bind_descriptor(path, item)
+            git("add", ".", cwd=root)
+            git("commit", "-qm", "isolated " + key[0], cwd=root)
+            scope = research_pytest_plan(research_base, git("rev-parse", "HEAD", cwd=root).strip(), root)
+            assert scope["mode"] == "scoped" and scope["affected"] == [list(key)], scope
+            assert len(scope["ignore"]) == 19 and len(scope["foreign_ignore"]) == expected, scope
+            assert len(scope["product_candidates"]) == (0 if key == st else len(ST_PRODUCT_TESTS)), scope
+        git("reset", "--hard", research_base, cwd=root)
+        clean = json.loads(manifest_path.read_text())
+        for key in (st, ("Microchip", "PIC32MX")):
+            path, _ = foreign_paths[key]
+            item = next(x for x in clean["sources"] if (x["manufacturer"], x["family"]) == key)
+            with path.open("a") as stream:
+                stream.write(f"{key[0]},{key[1]},FOREIGN2,{key[1]},BASE2,QFP\n")
+            bind_descriptor(path, item)
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "mixed ST and Microchip", cwd=root)
+        mixed_vendor = research_pytest_plan(research_base, git("rev-parse", "HEAD", cwd=root).strip(), root)
+        assert mixed_vendor["mode"] == "scoped" and len(mixed_vendor["affected"]) == 2, mixed_vendor
+        assert not mixed_vendor["foreign_ignore"] and not mixed_vendor["product_candidates"], mixed_vendor
+        print("CIDA_MULTI_VENDOR_GIT_SCOPE_PASS")
+        print("CIDA_RESEARCH_PYTEST_GIT_DELTA_PASS", json.dumps({
+            "isolated_ignored": len(research["ignore"]),
+            "family_python_evidence_ignored": len(local["ignore"]),
+            "foreign_ignored": len(local["foreign_ignore"]),
+            "product_candidates": len(local["product_candidates"]),
+            "product_query_collision_candidates": 0,
+            "changed_imports_ignored": 0,
+            "overlap_ignored": len(overlap["ignore"]),
+            "negative_identity_overlap_ignored": len(negative["ignore"]),
+            "mixed_family_ignored": len(mixed_family["ignore"]),
+            "false_digest_ignored": 0, "duplicate_identity_ignored": 0, "shared_ignored": 0,
+            "missing_base_ignored": 0, "deleted_ignored": 0,
+        }, sort_keys=True))
         print("CIDA_FAMILY_EVIDENCE_GIT_DELTA_PASS", json.dumps({
             "f7_only": 1, "f3_f7": 2, "deleted_f7": 1,
             "shared": len(shared_plan["staging"]),
@@ -223,13 +668,34 @@ def self_test():
             "total_staging": len(FAMILIES), "nxp_only": len(nxp_plan["staging"]),
             "stm32f3_only": len(st_plan["staging"]), "shared": len(shared_plan["staging"]),
         }, sort_keys=True))
+    # Product exclusion proof is conservative on global count floors and
+    # actual projected taxonomy, not just raw source fields.
+    def projected(vendor, family, icpn, level):
+        return [vendor, icpn, {"family": family, "catalog": {"revision_sha256": "revision"},
+                              "identifier": icpn, "vendor": vendor},
+                {"catalog_level": level}]
+    st_row = projected("STMicroelectronics", "STM32F4", "STM32F429BIT6", 1)
+    nxp_row = projected("NXP", "S12XE", "EXACT1", 1)
+    def packet(rows):
+        return json.dumps({"rows": rows})
+    owners = {("NXP", "S12XE")}
+    old = packet([st_row, nxp_row])
+    added = packet([st_row, nxp_row, projected("NXP", "S12XE", "EXACT2", 1)])
+    assert product_scope_proven(old, added, owners)
+    assert not product_scope_proven(old, packet([st_row]), owners)
+    assert not product_scope_proven(old, packet([st_row, projected("NXP", "S12XE", "EXACT1", 0)]), owners)
+    assert not product_scope_proven(old, packet([st_row, nxp_row, projected("NXP", "S12XE", "STM32F429BIT6", 1)]), owners)
+    assert unaffected_projection(old, owners) == unaffected_projection(added, owners)
+    mutated = projected("STMicroelectronics", "STM32F4", "STM32F429BIT6", 2)
+    assert unaffected_projection(old, owners) != unaffected_projection(packet([mutated, nxp_row]), owners)
+    print("CIDA_PRODUCT_SCOPE_PROOF_SELF_TEST_PASS")
     print("CATALOG_FAMILY_DELTA_SELF_TEST_PASS")
 
 
 PROJECTION = r"""
 import json
 from plasma_web.device_catalog import get_default_device_catalog
-from plasma_web.programming_qualification import get_default_programming_qualification_registry
+from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
 catalog = get_default_device_catalog()
 registry = get_default_programming_qualification_registry()
 rows = []
@@ -274,16 +740,126 @@ def parity(base):
             subprocess.run(["git", "worktree", "remove", "--force", str(tree)], cwd=ROOT, check=True)
 
 
+def unaffected_projection(raw, affected):
+    """Keep all untouched record and qualification fields except global revision.
+
+    The manifest revision is expected to change for every record when a new
+    identity is admitted. It is verified independently by Publisher tests.
+    No other evidence digest, provider, level or execution field is normalized.
+    """
+    data = json.loads(raw)
+    result = []
+    for vendor, icpn, record, qualification in data["rows"]:
+        if (vendor, record["family"]) in affected:
+            continue
+        record["catalog"].pop("revision_sha256")
+        result.append([vendor, icpn, record, qualification])
+    return result
+
+
+def product_scope_proven(before, after, affected):
+    old, new = (json.loads(raw)["rows"] for raw in (before, after))
+    def visible(rows):
+        return sum(qualification["catalog_level"] in (1, 2, 3)
+                   for _, _, _, qualification in rows)
+    if len(new) < len(old) or visible(new) < visible(old):
+        return False
+    for vendor, icpn, record, _ in old + new:
+        if (vendor, record["family"]) not in affected:
+            continue
+        searchable = " ".join(str(record.get(field) or "") for field in
+                              ("vendor", "family", "subfamily", "plasma_series",
+                               "identifier", "base_device", "package"))
+        if "stm32" in (icpn + " " + searchable).casefold():
+            return False
+    return True
+
+
+def verified_research_plan(base, head):
+    result = research_pytest_plan(base, head)
+    if result["mode"] != "scoped":
+        return result
+    try:
+        # The actual checked-out code/data must be the selected postimage.
+        if git("rev-parse", head + "^{tree}").strip() != git("rev-parse", "HEAD^{tree}").strip():
+            raise ValueError("selected head tree differs from checkout")
+        affected = {tuple(key) for key in result["affected"]}
+        with tempfile.TemporaryDirectory(prefix="plasma-catalog-scope-") as directory:
+            tree = Path(directory) / "baseline"
+            subprocess.run(["git", "worktree", "add", "--detach", str(tree), base],
+                           cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+            try:
+                before_raw, after_raw = projection(tree), projection(ROOT)
+                before = unaffected_projection(before_raw, affected)
+                after = unaffected_projection(after_raw, affected)
+                if before != after:
+                    raise ValueError("unaffected Catalog identity/qualification projection drift")
+            finally:
+                subprocess.run(["git", "worktree", "remove", "--force", str(tree)],
+                               cwd=ROOT, check=True)
+        foreign = result.pop("foreign_ignore")
+        candidates = result.pop("product_candidates")
+        st_proven = product_scope_proven(before_raw, after_raw, affected)
+        # Recheck projected taxonomy and global count floors before excluding
+        # any ST-owned tests; other manufacturer aggregate checks rely on
+        # unaffected exact projection equality.
+        st_modules = {"catalog/tests/" + name for name in VENDOR_RESEARCH_TESTS["STMicroelectronics"]}
+        result["ignore"] += [path for path in foreign if path not in st_modules or st_proven]
+        result["product_ignore"] = candidates if st_proven else []
+        result["unaffected_exact_count"] = len(after)
+        print("CIDA_UNAFFECTED_PROJECTION_PASS", len(after), file=sys.stderr)
+        return result
+    except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as exc:
+        return {"mode": "all", "reason": str(exc), "ignore": []}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("plan", "self-test", "parity"))
+    parser.add_argument("mode", choices=("plan", "self-test", "parity", "prepare-pytest", "product-pytest", "research-pytest"))
     parser.add_argument("--base", default="")
     parser.add_argument("--head", default="")
+    parser.add_argument("--plan-file", type=Path)
     args = parser.parse_args()
     if args.mode == "self-test":
         self_test()
     elif args.mode == "parity":
         parity(args.base)
+    elif args.mode == "prepare-pytest":
+        if args.plan_file is None:
+            parser.error("--plan-file required")
+        result = verified_research_plan(args.base, args.head)
+        result.update(base=args.base, head=args.head, checkout=git("rev-parse", "HEAD").strip())
+        args.plan_file.write_text(json.dumps(result, sort_keys=True), encoding="utf-8")
+        print("CATALOG_VERIFIED_PYTEST_PLAN " + json.dumps(result, sort_keys=True), file=sys.stderr)
+    elif args.mode in ("product-pytest", "research-pytest"):
+        if args.plan_file is None:
+            result = verified_research_plan(args.base, args.head)
+        else:
+            # Only accept the same job's prepared plan for its exact checkout.
+            # A missing, stale or malformed plan must never skip tests.
+            try:
+                result = json.loads(args.plan_file.read_text(encoding="utf-8"))
+                if (result["base"] != args.base or result["head"] != args.head
+                        or result["checkout"] != git("rev-parse", "HEAD").strip()):
+                    raise ValueError("prepared pytest plan binding mismatch")
+                if result["mode"] not in ("scoped", "all"):
+                    raise ValueError("unknown prepared pytest plan mode")
+                if result["mode"] == "all" and (result["ignore"] or result.get("product_ignore")):
+                    raise ValueError("full fallback must not exclude tests")
+                if result["mode"] == "scoped" and not result.get("unaffected_exact_count"):
+                    raise ValueError("prepared scope lacks exact projection evidence")
+            except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as exc:
+                result = {"mode": "all", "reason": str(exc), "ignore": []}
+        if args.mode == "product-pytest":
+            print("CATALOG_PRODUCT_PYTEST_PLAN " + json.dumps(result, sort_keys=True), file=sys.stderr)
+            subprocess.run([sys.executable, "-m", "pytest", "-q", "software/python/tests",
+                            "--plasma-ci-suite=icpn-sqlite", "--durations=30",
+                            *("--ignore=" + path for path in result.get("product_ignore", []))],
+                           cwd=ROOT, check=True)
+        else:
+            print("CATALOG_RESEARCH_PYTEST_PLAN " + json.dumps(result, sort_keys=True), file=sys.stderr)
+            subprocess.run([sys.executable, "-m", "pytest", "-q", "catalog/tests", "--durations=30",
+                            *("--ignore=" + path for path in result["ignore"])], cwd=ROOT, check=True)
     else:
         result = plan(args.base, args.head)
         print(json.dumps(result, sort_keys=True), file=sys.stderr)

@@ -147,3 +147,149 @@ def test_archive_rejects_symlink_members(tmp_path: Path) -> None:
             sidecar=sidecar,
             extract_to=tmp_path / "verify",
         )
+
+
+# --- DEP-B B06-04: installed tree integrity, reuse and same-version repair -------------
+
+def _built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str = "out",
+           marker: str = "") -> tuple[Path, Path]:
+    prefix = _fake_prefix(tmp_path / name)
+    if marker:
+        (prefix / "lib" / "python3.12" / "os.py").write_text(marker, encoding="utf-8")
+    monkeypatch.setattr(MODULE, "_probe_python", lambda _path: _arm_probe())
+    monkeypatch.setattr(MODULE, "_require_target", lambda: None)
+    built = MODULE.build_artifact(python_root=prefix, output_dir=tmp_path / name / "dist",
+                                  source_ref="cpython-v3.12.13")
+    return Path(str(built["artifact"])), Path(str(built["sidecar"]))
+
+
+def _install(artifact: Path, sidecar: Path, product: Path, **kwargs) -> dict:
+    return MODULE.install_artifact(artifact, sidecar=sidecar, product_root=product, **kwargs)
+
+
+def test_installed_tree_is_bound_to_the_verified_input_and_reused_unchanged(tmp_path, monkeypatch):
+    artifact, sidecar = _built(tmp_path, monkeypatch)
+    product = tmp_path / "product"
+    first = _install(artifact, sidecar, product)
+    target = product / "python" / "3.12.13"
+    assert (first["tree"], first["integrity"]) == ({"action": "installed"}, "VERIFIED")
+    sums = (target / "SHA256SUMS").read_bytes()
+    assert hashlib.sha256(sums).hexdigest() == first["tree_sha256sums"]
+    assert b"  lib/python3.12/os.py\n" in sums and b"runtime.json" not in sums
+    MODULE._verify_hashes(target)
+    inode = (target / "lib/python3.12/os.py").stat().st_ino
+    again = _install(artifact, sidecar, product)
+    assert again["tree"] == {"action": "reused"}
+    assert (target / "lib/python3.12/os.py").stat().st_ino == inode
+    assert not list(product.glob("python/*.damaged-*"))
+
+
+def _damage(target: Path, kind: str) -> None:
+    lib = target / "lib/python3.12"
+    if kind == "missing":
+        (lib / "os.py").unlink()
+    elif kind == "corrupt":
+        (lib / "os.py").write_text("# tampered\n", encoding="utf-8")
+    elif kind == "extra":
+        (lib / "sitecustomize.py").write_text("import evil\n", encoding="utf-8")
+    elif kind == "symlink":
+        (lib / "os.py").unlink()
+        (lib / "os.py").symlink_to("/usr/lib/python3/os.py")
+    elif kind == "sums":
+        (target / "SHA256SUMS").unlink()
+
+
+@pytest.mark.parametrize("kind", ["missing", "corrupt", "extra", "symlink", "sums"])
+def test_damaged_same_version_tree_is_repaired_and_the_damage_preserved(tmp_path, monkeypatch, kind):
+    artifact, sidecar = _built(tmp_path, monkeypatch)
+    product = tmp_path / "product"
+    _install(artifact, sidecar, product)
+    target = product / "python" / "3.12.13"
+    _damage(target, kind)
+    result = _install(artifact, sidecar, product, in_use=False)
+    assert result["tree"]["action"] == "repaired" and result["integrity"] == "VERIFIED"
+    MODULE._verify_hashes(target)
+    preserved = Path(result["tree"]["preserved_damaged_tree"])
+    assert preserved.is_dir() and preserved.name.startswith("3.12.13.damaged-")
+    assert not (product / "python" / ".3.12.13.staging").exists()
+
+
+def test_damaged_tree_in_use_is_only_staged_and_never_reported_verified(tmp_path, monkeypatch):
+    artifact, sidecar = _built(tmp_path, monkeypatch)
+    product = tmp_path / "product"
+    _install(artifact, sidecar, product)
+    target = product / "python" / "3.12.13"
+    # The installed Runtime's services run this tree: in_use is derived.
+    (product / "install" / "last-install.json").write_text(json.dumps(
+        {"plasma_python": {"path": str(target / "bin" / "python3")}}), encoding="utf-8")
+    _damage(target, "corrupt")
+    result = _install(artifact, sidecar, product)
+    assert result["tree"]["action"] == "repair_deferred"
+    assert result["integrity"] == "REPAIR_DEFERRED"
+    assert (target / "lib/python3.12/os.py").read_text() == "# tampered\n"  # untouched in place
+    staged = Path(result["tree"]["staged"])
+    assert staged == product / "python" / ".3.12.13.staging"
+    MODULE._verify_hashes(staged)
+    retained = json.loads((product / "install" / "python-runtime.json").read_text())
+    assert retained["integrity"] == "REPAIR_DEFERRED"
+    assert retained["python_path"] == str(target / "bin" / "python3")
+
+
+def test_self_consistent_different_payload_of_the_same_version_is_refused(tmp_path, monkeypatch):
+    first, first_sidecar = _built(tmp_path, monkeypatch, "a")
+    other, other_sidecar = _built(tmp_path, monkeypatch, "b", marker="# another build\n")
+    product = tmp_path / "product"
+    _install(first, first_sidecar, product)
+    target = product / "python" / "3.12.13"
+    before = (target / "SHA256SUMS").read_bytes()
+    with pytest.raises(MODULE.PythonRuntimeArtifactError, match="differs from verified input"):
+        _install(other, other_sidecar, product)
+    assert (target / "SHA256SUMS").read_bytes() == before
+    assert not list(product.glob("python/*.damaged-*"))
+
+
+def test_symlinked_python_target_is_refused(tmp_path, monkeypatch):
+    artifact, sidecar = _built(tmp_path, monkeypatch)
+    product = tmp_path / "product"
+    (product / "python").mkdir(parents=True)
+    (tmp_path / "elsewhere").mkdir()
+    (product / "python" / "3.12.13").symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(MODULE.PythonRuntimeArtifactError, match="not a regular directory"):
+        _install(artifact, sidecar, product)
+
+
+def test_verify_reports_the_same_tree_identity_the_device_records(tmp_path, monkeypatch):
+    """Build Once (DSA-01 Q-02B-D): CI pins exactly what install evidence binds."""
+    artifact, sidecar = _built(tmp_path, monkeypatch)
+    verified = MODULE.verify_artifact(artifact, sidecar=sidecar, extract_to=tmp_path / "verified")
+    evidence = _install(artifact, sidecar, tmp_path / "product")
+    assert verified["tree_sha256sums"] == evidence["tree_sha256sums"]
+    assert verified["archive_sha256"] == evidence["artifact_sha256"]
+    other, other_sidecar = _built(tmp_path, monkeypatch, name="other", marker="# other payload\n")
+    assert MODULE.verify_artifact(other, sidecar=other_sidecar, extract_to=tmp_path / "v2")[
+        "tree_sha256sums"] != verified["tree_sha256sums"]
+
+
+def test_identical_artifact_reuse_never_extracts_and_hashes_installed_tree_once(tmp_path, monkeypatch):
+    artifact, sidecar = _built(tmp_path, monkeypatch)
+    product = tmp_path / "product"
+    _install(artifact, sidecar, product)
+    target = product / "python/3.12.13"
+    verified = []
+    real = MODULE._verify_hashes
+    def verify(path):
+        verified.append(path)
+        return real(path)
+    def no_extract(*args):
+        pytest.fail("same artifact was unnecessarily extracted")
+    monkeypatch.setattr(MODULE, "_verify_hashes", verify)
+    monkeypatch.setattr(MODULE, "_extract_safe", no_extract)
+    monkeypatch.setenv("PLASMA_DEPLOYMENT_PROOF_ID", "a" * 64)
+    result = _install(artifact, sidecar, product)
+    assert result["tree"] == {"action": "reused"}
+    assert verified == [target]
+    assert result["tree_proof"]["artifact_extracted"] is False
+    assert result["tree_proof"]["transaction_id"] == "a" * 64
+    artifact.write_bytes(artifact.read_bytes() + b"tampered")
+    with pytest.raises(MODULE.PythonRuntimeArtifactError, match="SHA-256 mismatch"):
+        _install(artifact, sidecar, product)

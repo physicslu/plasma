@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-import sys
 
 # Standalone unittest and pytest importlib collection use the same test-only helpers.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -27,15 +26,10 @@ sys.path.insert(0, str(staged_control_plane()))
 
 @pytest.fixture(scope="session")
 def _phase_rest_qualified_catalog(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
-    from plasma_web.device_catalog import default_catalog_manifest_path
-    from plasma_web.programming_qualification import get_default_programming_qualification_registry
+    from product_catalog_fixture import seed_product_catalog
 
     database = tmp_path_factory.mktemp("phase-rest-qualified-catalog") / "catalog.db"
-    CatalogSqliteShadowRepository(database).import_verified_manifest(
-        default_catalog_manifest_path(),
-        qualification_registry=get_default_programming_qualification_registry(),
-    )
+    seed_product_catalog(database)
     return database
 
 
@@ -76,19 +70,12 @@ _CI_PACKAGING_MANAGER_CASES = frozenset({
     "test_packaged_manager_serves_selector_from_its_own_catalog",
     "test_catalog_export_is_raw_git_blob_bytes_even_with_autocrlf",
 })
+# Research and Qualification tests live in catalog/tests (Catalog CI). These
+# are the Product consumers of the Catalog artifact (Selector, Manager, REST).
 _CI_ICPN_SQLITE_PATTERNS = (
-    "test_catalog_*.py",
     "test_device_catalog*.py",
-    "test_ic_selector_*.py",
-    "test_icpn_*.py",
     "test_manager_sqlite_selector.py",
     "test_manager_device_selector.py",
-    "test_manufacturer_device_basic.py",
-    "test_microchip_*.py",
-    "test_nxp_*.py",
-    "test_programming_qualification.py",
-    "test_route_evidence_admission.py",
-    "test_physical_compatibility_l3.py",
 )
 
 

@@ -258,6 +258,9 @@ if expected and status.get("engine_id") != expected:
 activate_release() {
   require_root
   require_command python3
+  # One fresh scope for the Python proof and the Coordinator child, never a later update.
+  export PLASMA_DEPLOYMENT_PROOF_ID
+  PLASMA_DEPLOYMENT_PROOF_ID="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
   install_or_reuse_python
   install_or_reuse_openocd
   local -a args=(
