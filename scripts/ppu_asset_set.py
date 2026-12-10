@@ -640,3 +640,152 @@ def activate_verified(
         "generation": now["generation"], "already_active": False,
         "fpga": "NOT_RUN", "ready": False,
     }
+
+
+# --- DEP-B B04: Default FPGA Image Library and Job-driven resolution -------
+#
+# The Library is the set of verified immutable staged Sets on this PPU that
+# carry exactly one ``fpga-image`` Package (Root ``bundle-load`` loads such a
+# Set by SHA alone). The catalog below pins the owner-approved default images
+# (PR #1703, owner comment 7540382667) by exact Bundle/BIN/Manifest digests and
+# records each one's ACTUAL validation level. Installed is not qualified:
+# only ``programming`` grants Job-driven use, and only for the listed Sites
+# and operations. Golden ``base.bin`` stays under the protected Root.
+FPGA_LIBRARY_SCHEMA = "plasma.ppu.fpga-library.v1"
+FPGA_LIBRARY = (
+    {
+        "image_id": "z2-swd-opp-v1-cd216fca3509",
+        "asset_set_sha256": "071985a37632809ae675425074b8c3ad72e255f9d2380c66b2f64695612618c4",
+        "bin_sha256": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0",
+        "manifest_sha256": "060abac302d77ae4b3355a7c17dce559c7672e5eb3762f0cfa67b70472e5b818",
+        "source_commit": "cd216fca35090b365b6f42bf39fa69a2729fb0d0", "build_run": 46276576435,
+        "sites": 2,
+        # docs/evidence/unified-openocd-u2-2026-11-30: two Sites x five, E/P/V 10/10 PASS.
+        "programming": {"protocol": "swd", "sites": [1, 2],
+                        "operations": ["erase", "program", "verify"]},
+        "verified": ["fpga_load", "identity", "swd_epv_sites_1_2"],
+        "not_verified": ["read", "electrical_protection"],
+    },
+    {
+        "image_id": "plasma-multi-v3-pynq-z2-4s-m15-b7b35543600d",
+        "asset_set_sha256": "a87e40a02c5261730f45ef6192906382453c65d5cdddfcfa3f28d37c35618e53",
+        "bin_sha256": "50b21b81bda102bd29ddb6af9da05e0b482fa88acbd51ce6047f46ecc160aef6",
+        "manifest_sha256": "daccf44af9862f25f9b75d6ca7e175d295455db3c3d488246eda9367baafd140",
+        "source_commit": "b7b35543600dd4359f140942326fe067c7a09860", "build_run": 46898668743,
+        "sites": 4,
+        # #1611/#1615: load, identity, Common/Pin Router ABI 2.0, Site 2 DPIDR only.
+        "programming": None,
+        "verified": ["fpga_load", "identity", "common_register", "pin_router_abi_2_0",
+                     "site2_swd_dpidr"],
+        "not_verified": ["epv", "site3_site4_swd", "electrical_protection"],
+    },
+)
+SWD_SITE_RESOURCE = "swd-v5-site{}"
+JOB_OPERATIONS = frozenset({"erase", "program", "verify", "read"})
+
+
+def _catalog_entry(handoff_image: Mapping[str, Any], asset_set_sha256: str) -> dict[str, Any] | None:
+    for entry in FPGA_LIBRARY:
+        if (entry["asset_set_sha256"] == asset_set_sha256
+                and entry["image_id"] == handoff_image["image_id"]
+                and entry["bin_sha256"] == handoff_image["bin_sha256"]
+                and entry["manifest_sha256"] == handoff_image["manifest_sha256"]):
+            return entry
+    return None
+
+
+def fpga_library(product_root: Path) -> list[dict[str, Any]]:
+    """Every verified staged Set with one FPGA Image, re-hashed on each read."""
+    _assets, staged, _active = _root(product_root)
+    entries: list[dict[str, Any]] = []
+    if not staged.is_dir():
+        return entries
+    for candidate in sorted(staged.iterdir()):
+        if not HEX64.fullmatch(candidate.name) or candidate.is_symlink() or not candidate.is_dir():
+            continue
+        try:
+            if not bundle_has_fpga_image(product_root, candidate.name):
+                continue
+            image = resolve_staged_fpga_handoff(product_root, candidate.name)["fpga_image"]
+            paired = _json_file(candidate / image["manifest_relative_path"], max_bytes=8192)
+        except AssetSetError:
+            continue  # damaged or foreign: never a resolution candidate
+        resources = paired.get("mmio_resources")
+        entries.append({
+            "asset_set_sha256": candidate.name, "image_id": image["image_id"],
+            "bin_sha256": image["bin_sha256"], "manifest_sha256": image["manifest_sha256"],
+            "board_id": image["board_id"], "fpga_part": image["fpga_part"],
+            "abi_version": image["abi_version_claim"],
+            "mmio_resources": sorted(resources) if isinstance(resources, list) else [],
+            "catalog": _catalog_entry(image, candidate.name),
+        })
+    return entries
+
+
+def resolve_job_fpga(
+    *, library: list[Mapping[str, Any]], loaded: Mapping[str, Any] | None, boot_id: str | None,
+    requirement: Mapping[str, Any], target: Mapping[str, Any] | None,
+    engine_abi: int | None, active_image: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """ADR-0004 PPU-level decision before any Site work: reuse | switch | refuse.
+
+    Pure: no I/O and no hardware action. ``loaded`` is the Root journal,
+    ``active_image`` the exact Image a Bundle-bound Active Set requires (no
+    substitution then). Without one, the Job's capability is the SWD ABI-v5
+    resource of every requested Site. A switch target must be an exact,
+    compatible and QUALIFIED Library entry; one candidate only.
+    """
+    def refuse(code: str) -> dict[str, Any]:
+        return {"decision": "refuse", "code": code, "asset_set_sha256": None, "image_id": None}
+
+    sites, operations = requirement.get("site_ids"), requirement.get("operations")
+    if (type(sites) is not list or not sites or len(set(sites)) != len(sites)
+            or any(type(s) is not int or isinstance(s, bool) or not 1 <= s <= 64 for s in sites)
+            or type(operations) is not list or not operations
+            or any(op not in JOB_OPERATIONS for op in operations)):
+        return refuse("FPGA_REQUIREMENT_INVALID")
+    if (not isinstance(loaded, Mapping) or loaded.get("status") != "IMAGE"
+            or not boot_id or loaded.get("boot_id") != boot_id
+            or type(loaded.get("image_id")) is not str
+            or type(loaded.get("firmware_sha256")) is not str):
+        return refuse("FPGA_STATE_UNKNOWN")  # never switch from an unproven PL
+    if not isinstance(target, Mapping) or type(engine_abi) is not int:
+        return refuse("FPGA_PLATFORM_UNKNOWN")
+    needed = {SWD_SITE_RESOURCE.format(site) for site in sites}
+
+    def compatible(entry: Mapping[str, Any]) -> bool:
+        return ((entry["board_id"], entry["fpga_part"]) == (target.get("board"), target.get("fpga_part"))
+                and type(entry["abi_version"]) is int and entry["abi_version"] >> 16 == engine_abi
+                and needed <= set(entry["mmio_resources"]))
+
+    def qualified(entry: Mapping[str, Any]) -> bool:
+        grant = (entry.get("catalog") or {}).get("programming")
+        return (isinstance(grant, Mapping) and set(sites) <= set(grant["sites"])
+                and set(operations) <= set(grant["operations"]))
+
+    def same(entry: Mapping[str, Any]) -> bool:
+        return (entry["image_id"] == loaded["image_id"]
+                and entry["bin_sha256"] == loaded["firmware_sha256"])
+
+    if active_image is not None:
+        pool = [e for e in library if e["image_id"] == active_image.get("image_id")
+                and e["bin_sha256"] == active_image.get("bin_sha256")]
+    else:
+        pool = list(library)
+    usable = [e for e in pool if compatible(e) and qualified(e)]
+    current = next((e for e in usable if same(e)), None)
+    if current is not None:
+        return {"decision": "reuse", "code": "FPGA_ACTIVE_IMAGE_COMPATIBLE",
+                "asset_set_sha256": current["asset_set_sha256"], "image_id": current["image_id"]}
+    if not pool:
+        return refuse("FPGA_IMAGE_NOT_IN_LIBRARY")
+    if not any(compatible(e) for e in pool):
+        return refuse("FPGA_IMAGE_INCOMPATIBLE")
+    if not usable:
+        return refuse("FPGA_IMAGE_NOT_QUALIFIED")
+    images = {(e["image_id"], e["bin_sha256"]) for e in usable}
+    if len(images) != 1:
+        return refuse("FPGA_RESOLUTION_AMBIGUOUS")
+    chosen = sorted(usable, key=lambda e: e["asset_set_sha256"])[0]
+    return {"decision": "switch", "code": "FPGA_SWITCH_REQUIRED",
+            "asset_set_sha256": chosen["asset_set_sha256"], "image_id": chosen["image_id"]}

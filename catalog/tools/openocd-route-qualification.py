@@ -63,6 +63,10 @@ ROUTES = {
     ],
     "stm32l0": [
         "test_stm32l0_qualification_staging.py"
+    ],
+    # Keep the original pinned NoInit input path and blob.
+    "stm32h7-classic": [
+        "test_stm32h7_classic_qualification_staging.py"
     ]
 }
 ENGINE_PIN = "release/plasma-openocd-engine-artifacts.json"
@@ -95,6 +99,12 @@ def valid_report(route, report, pin):
                 and report.get("engine", {}).get("engine_id") == pin
                 and report.get("physical_programming_qualified") is False
                 and report.get("flash_operation_requested") is False)
+    if route == "stm32h7-classic" and report.get("routes") != [
+        {"dual_bank": 0, "dual_core": 0, "declared_banks": 1},
+        {"dual_bank": 1, "dual_core": 0, "declared_banks": 2},
+        {"dual_bank": 1, "dual_core": 1, "declared_banks": 4},
+    ]:
+        return False
     return (report.get("result") == "PASS"
             and report.get("scope") in ("config_only_noinit", "pinned_unified_engine_config_only_noinit")
             and report.get("engine_id") == pin

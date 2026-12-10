@@ -12,12 +12,12 @@
 
 
 **Gate 1 scope (PR #1241):** existing Bootstrap API, single Coordinator,
-single Lock and Journal, existing Z2 PS Installer Core. No B4, previous-version
+single Lock and Journal, existing single-file Z2 PS installer. No B4, previous-version
 backup, Runtime service restart, FPGA load or DUT operations.
 
 ## What is now implemented
 
-1. **Factory Bootstrap** ships the reviewed Installer Core, the canonical
+1. **Factory Bootstrap** ships the reviewed single-file Z2 installer, the canonical
    v3 verifier and a private `ppu-b3-smoke-policy.json` pinning the **exact
    source commit, ZIP SHA256, device target, bundle name and actions**.
    The ZIP is built deterministically as a CI artifact and included in
@@ -35,7 +35,7 @@ backup, Runtime service restart, FPGA load or DUT operations.
    source SHA and trusted target. The Bootstrap worker invokes the existing
    Coordinator CLI in `install-bundle` mode; that single Coordinator controls
    the existing exclusive Lock/Journal and rechecks the archive. The existing
-   Z2 Installer Core stages and re-verifies only the three reviewed Packages.
+   single-file Z2 installer stages and re-verifies only the three reviewed Packages.
 5. Files install to `/opt/plasma/bundles/ppu-b3-smoke`, **not** a Runtime
    Active Pointer. A previous B3-owned directory may be directly replaced,
    with no retained old-version backup/B4. Unknown/unowned or symlinked

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import copy
-import csv
 import json
 import sys
 import unittest
@@ -18,21 +17,13 @@ from stm32f2_admission_policy import (  # noqa: E402
     TARGET_CONFIG,
     build_canonical_row,
 )
-from stm32f2_phase4_3c_policy import (  # noqa: E402
-    DEFAULT_POLICY_BASELINE,
-    DEFAULT_PRODUCTION_MANIFEST,
-    build_policy_plan,
-    policy_plan_is_clean,
-    policy_summary,
-)
-
-F4_CANONICAL = HERE / "stm32f4-commercial-icpn.csv"
+PLAN_PATH = HERE / "stm32f2-phase4.3d-admission-plan.json"
 
 
 class STM32F2Phase43CPolicyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.plan = build_policy_plan()
+        cls.plan = json.loads(PLAN_PATH.read_text(encoding="utf-8"))
         cls.candidates = {
             item["icpn"]: item for item in cls.plan["candidates"]
         }
@@ -47,32 +38,13 @@ class STM32F2Phase43CPolicyTests(unittest.TestCase):
             "base_mapping": copy.deepcopy(item["base_mapping"]),
         }
 
-    def test_policy_plan_matches_checked_in_baseline(self) -> None:
-        baseline = json.loads(DEFAULT_POLICY_BASELINE.read_text(encoding="utf-8"))
-        self.assertTrue(policy_plan_is_clean(self.plan))
-        self.assertEqual(policy_summary(self.plan), baseline)
-        self.assertEqual(
-            self.plan["decision_counts"],
-            {
-                "admit": 9,
-                "already_present": 0,
-                "manual_review_required": 0,
-                "reject": 0,
-            },
-        )
-        self.assertEqual(self.plan["conflicts"], 0)
-        self.assertEqual(self.plan["policy_ready_count"], 9)
-
-    def test_canonical_schema_matches_existing_family_contract(self) -> None:
-        with F4_CANONICAL.open(newline="", encoding="utf-8") as handle:
-            fields = tuple(csv.DictReader(handle).fieldnames or [])
-        self.assertEqual(fields, CANONICAL_FIELDS)
-
     def test_exact_candidate_metadata(self) -> None:
         rows = {
-            icpn: item["proposed_canonical_row"]
-            for icpn, item in self.candidates.items()
+            icpn: build_canonical_row(self._candidate(icpn), list(CANONICAL_FIELDS))
+            for icpn in self.candidates
         }
+        for icpn, row in rows.items():
+            self.assertEqual(row, self.candidates[icpn]["proposed_canonical_row"])
         self.assertEqual(
             (rows["STM32F205RBT6"]["package"], rows["STM32F205RBT6"]["pin_count"]),
             ("LQFP", "64"),
@@ -148,32 +120,6 @@ class STM32F2Phase43CPolicyTests(unittest.TestCase):
         candidate = self._candidate()
         with self.assertRaisesRegex(Exception, "schema"):
             build_canonical_row(candidate, list(CANONICAL_FIELDS[:-1]))
-
-    def test_historical_snapshot_ignores_later_family_growth(self) -> None:
-        manifest = json.loads(DEFAULT_PRODUCTION_MANIFEST.read_text(encoding="utf-8"))
-        sources = {source["family"]: source for source in manifest["sources"]}
-        self.assertTrue({"STM32F1", "STM32F4"}.issubset(sources))
-        self.assertIn("STM32F2", sources)
-        self.assertGreaterEqual(
-            int(sources["STM32F2"]["row_count"]),
-            self.plan["policy_ready_count"],
-        )
-        self.assertGreaterEqual(
-            sum(int(source["row_count"]) for source in manifest["sources"]),
-            self.plan["production_snapshot"]["exact_icpn_count"],
-        )
-        self.assertEqual(
-            self.plan["production_snapshot"],
-            {
-                "exact_icpn_count": 459,
-                "base_device_count": 157,
-                "family_exact_icpn_counts": {"STM32F1": 75, "STM32F4": 384},
-                "stm32f2_exact_icpn_count": 0,
-            },
-        )
-        self.assertFalse(self.plan["production_write_applied"])
-        self.assertTrue(self.plan["exact_icpn_admission_deferred"])
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,9 +18,7 @@ from typing import Any
 from urllib.parse import parse_qs
 
 
-from .catalog_sqlite_selector import read_selector_view
-from .catalog_sqlite_repository import CatalogSqliteShadowRepository
-from pathlib import Path
+from .catalog_sqlite_selector import catalog_level_counts, search_catalog
 from .device_catalog import (
     DEFAULT_SEARCH_LIMIT,
     MAX_SEARCH_LIMIT,
@@ -85,44 +83,16 @@ def _device_search_payload(
     # Runtime authority is the active, qualified SQLite revision alone.
     # Missing configuration must never silently select the legacy Manifest.
     database_path = os.environ.get(SQLITE_SELECTOR_DB_ENV, "").strip()
-    catalog, qualification_cache, level_counts, active_revision = read_selector_view(database_path, True)
-
-    def qualification_for(record: Any) -> dict[str, Any]:
-        exact_icpn = record.icpn or record.identifier
-        key = (record.vendor.casefold(), exact_icpn.casefold())
-        qualification = qualification_cache.get(key)
-        if qualification is None:
-            raise DeviceCatalogIntegrityError("SQLite Selector qualification record unavailable")
-        return qualification
-
-    def visible(record: Any) -> bool:
-        level = qualification_for(record).get("catalog_level")
-        return isinstance(level, int) and level in levels and level >= 1
-
-    matches, total_count = catalog.search_with_total(
-        query,
-        limit=limit,
-        offset=offset,
-        predicate=visible,
-    )
-
-    linked_profiles = CatalogSqliteShadowRepository(Path(database_path)).linked_customer_profiles(
-        {(record.vendor.casefold(), record.identifier.casefold()) for record in catalog.records}
-    )
-    linked_by_key = {
-        (entry["record"]["vendor"].casefold(), entry["record"]["identifier"].casefold()): entry
-        for entry in linked_profiles
-    }
+    page = search_catalog(database_path, query, limit, offset, levels)
     results = []
-    for record in matches:
+    for record, qualification, attached in page.rows:
         item = record.to_payload()
         # Source identity and the verified active SQLite snapshot are distinct.
         # Bind both to this same read; never re-query the active pointer.
-        item["catalog"]["active_revision_sha256"] = active_revision
+        item["catalog"]["active_revision_sha256"] = page.revision
         # Explicitly separate immutable Official IC identity from a customer-
         # owned Profile link. Profile metadata never changes Job admission.
         item["ic_origin"] = "OFFICIAL"
-        attached = linked_by_key.get((record.vendor.casefold(), record.identifier.casefold()))
         item["linked_customer_profile"] = (
             {
                 "origin": "CUSTOMER",
@@ -131,7 +101,6 @@ def _device_search_payload(
                 "verification": "UNVERIFIED",
             } if attached is not None else None
         )
-        qualification = qualification_for(record)
         product_display = qualification.get("product_display")
         published_only = product_display is not None or bool(qualification.get("data_only_publication"))
         item["catalog_level"] = qualification["catalog_level"]
@@ -162,33 +131,19 @@ def _device_search_payload(
         item["programming_qualification"] = qualification
         results.append(item)
 
-    catalog_size = sum(int(level_counts[str(level)]) for level in levels)
-    local_results = []
-    for entry in CatalogSqliteShadowRepository(Path(database_path)).local_records():
-        local_record = entry["record"]
-        if query.casefold() in (local_record["vendor"] + " " + local_record["identifier"] + " " + local_record.get("family", "")).casefold():
-            local_results.append(entry)
-    # A Profile waiting for an Official revision remains visible as CUSTOMER,
-    # not falsely promoted to Official nor hidden from its owner.
-    for linked in linked_profiles:
-        if linked["link_status"] != "PENDING_OFFICIAL":
-            continue
-        local_record = linked["record"]
-        if query.casefold() in (local_record["vendor"] + " " + local_record["identifier"] + " " + local_record.get("family", "")).casefold():
-            local_results.append(linked)
     return {
         "ok": True,
         "rest_contract_version": WEB_REST_CONTRACT_VERSION,
         "scope": "customer_ic_selector",
         "query": query,
         "levels": list(levels),
-        "catalog_size": catalog_size,
+        "catalog_size": page.catalog_size,
         "count": len(results),
-        "total_count": total_count,
+        "total_count": page.total_count,
         "limit": limit,
         "offset": offset,
         "results": results,
-        **({"local_results": local_results[:MAX_SEARCH_LIMIT]} if local_results else {}),
+        **({"local_results": page.local_results} if page.local_results else {}),
     }
 
 
@@ -201,10 +156,7 @@ def search(query: str, limit: int, offset: int = 0, *, levels: tuple[int, ...] =
 
 def warm() -> dict[str, int]:
     """Validate the active SQLite Catalog/Qualification revision; never load source fallback."""
-    _catalog, _qualifications, counts = read_selector_view(
-        os.environ.get(SQLITE_SELECTOR_DB_ENV, "").strip()
-    )
-    return {str(level): int(counts[str(level)]) for level in range(4)}
+    return catalog_level_counts(os.environ.get(SQLITE_SELECTOR_DB_ENV, "").strip())
 
 
 def unavailable_payload(message: str) -> dict[str, Any]:

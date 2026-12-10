@@ -18,6 +18,7 @@ from functools import partial
 import importlib.util
 import json
 import os
+import platform
 import shutil
 import stat
 import socket
@@ -55,10 +56,6 @@ QUALIFICATION_HEALTH_FAILURE = "qualification-injected post-activation health-ch
 CONTROL_PLANE_IDENTITY = "control-plane.json"
 CONTROL_PLANE_IDENTITY_SCHEMA = "plasma.ppu.control-plane-identity.v1"
 CONTROL_PLANE_SNAPSHOT_SCHEMA = "plasma.ppu.control-plane-snapshot.v1"
-# Retired Bootstrap files a pre-#1433 Bootstrap still holds. Snapshotted (so a
-# rollback restores the old Bootstrap intact) and removed after a verified
-# control-plane install, so only the single-file installer remains.
-RETIRED_CONTROL_PLANE_FILES = ("ppu-z2-installer-core.py",)
 CONTROL_PLANE_SERVICES = ("plasma-package-control.service", "plasma-site-worker.service")
 ENGINE_SELECTION_NAME = "site-worker-engine.json"
 # ADR-0011 / U2: the Runtime deployment selects the Kit-pinned Unified OpenOCD
@@ -270,6 +267,72 @@ class _RuntimeQuiesceDenied(DeploymentError):
     """The running Runtime refused (or could not grant) its upgrade quiesce gate."""
 
 
+class _ReleaseStagingRefused(DeploymentError):
+    """The immutable release tree could not be staged; nothing active changed."""
+
+
+class _PythonRuntimeRefused(DeploymentError):
+    """The installed Plasma Python tree is not bound to its verified input; nothing changed."""
+
+
+class _PythonRepairFailed(DeploymentError):
+    """The post-quiesce Python swap failed and the previous tree was put back."""
+
+
+PYTHON_EVIDENCE = Path("install") / "python-runtime.json"
+
+
+def _python_tree_state(product_root: Path, verify: Callable[[Path], None]) -> dict[str, Any]:
+    """DEP-B B06-04: prove the installed Plasma Python tree from its binding.
+
+    ``install/python-runtime.json`` records the SHA-256 of the SHA256SUMS the
+    Python tool derived from its verified artifact; the tree carries that
+    exact file. Integrity is VERIFIED only when the tree verifies against it
+    and its digest is the recorded one. A staged ``repair_deferred`` copy is
+    proven the same way. No binding at all stays NOT_VERIFIED.
+    """
+    try:
+        evidence = json.loads((product_root / PYTHON_EVIDENCE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"integrity": "NOT_VERIFIED", "detail": "no Python runtime evidence"}
+    if not isinstance(evidence, dict) or not _HEX64.fullmatch(str(evidence.get("tree_sha256sums", ""))):
+        return {"integrity": "NOT_VERIFIED", "detail": "no Python runtime integrity binding",
+                "evidence": evidence if isinstance(evidence, dict) else None}
+    python_root = product_root / "python"
+    target = python_root / str(evidence.get("python_version"))
+    tree = evidence.get("tree") if isinstance(evidence.get("tree"), dict) else {}
+    state: dict[str, Any] = {"evidence": evidence, "target": target, "tree": tree}
+
+    def proven(root: Path) -> str | None:
+        try:
+            _verified_tree(root, verify)
+            if _sha256_file(root / "SHA256SUMS") != evidence["tree_sha256sums"]:
+                return "SHA256SUMS is not the verified input's"
+        except Exception as exc:  # damaged, missing or untrusted member
+            return str(exc)[:300]
+        return None
+
+    if tree.get("action") == "repair_deferred":
+        staging = python_root / f".{target.name}.staging"
+        damage = proven(staging) if Path(str(tree.get("staged"))) == staging else "staged path is not canonical"
+        state.update(integrity="FAILED", staging=staging, repair="pending" if damage is None else "invalid",
+                     detail=tree.get("damage") if damage is None else damage)
+        return state
+    damage = proven(target)
+    state.update(integrity="FAILED" if damage else "VERIFIED", detail=damage)
+    return state
+
+
+def _sha256_file(path: Path) -> str:
+    if path.is_symlink() or not path.is_file():
+        raise DeploymentError(f"not a regular file: {path.name}")
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 class _ControlPlaneNotMutated(DeploymentError):
     """Control-plane snapshot could not be taken; nothing was replaced."""
 
@@ -310,6 +373,180 @@ def _installed_file_mismatch(install_root: Path, relative: str, expected: str) -
     if actual == expected:
         return None
     return f"{relative} reason=digest expected={expected} actual={actual} size={size}"
+
+
+INVENTORY_SCHEMA = "plasma.ppu.platform-inventory.v1"
+INVENTORY_SERVICES = (
+    "plasma-bootstrap.service", "plasma-server.service", "plasma-web.service",
+    "plasma-package-control.service", "plasma-site-worker.service",
+)
+FPGA_ROOT_STATE = Path("/var/lib/plasma-privileged/fpga-deployment-state.json")
+
+
+_TREE_PROOFS: dict[str, tuple[Any, ...]] = {}
+LAST_INSTALL_EVIDENCE = Path("install") / "last-install.json"
+# Status reports the result a deployment transaction recorded after its own
+# full digest proof; it never walks or re-hashes a tree (seconds per read on a
+# PPU, enough to starve uploads and Gateway start-up and to time out callers).
+LAST_FULL_VERIFICATION = "last_full_verification_by_deployment_transaction"
+
+
+def _recorded_verification(path: Path) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """One evidence file a transaction wrote, and when: no tree access."""
+    verification: dict[str, Any] = {"basis": LAST_FULL_VERIFICATION, "recorded_at_epoch_s": None,
+                                    "live_rehash": "NOT_RUN"}
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        verification["recorded_at_epoch_s"] = path.stat().st_mtime
+    except (OSError, ValueError):
+        return None, verification
+    return (record if isinstance(record, dict) else None), verification
+
+
+def _release_tree_record(product_root: Path, release: Path) -> dict[str, Any]:
+    """Status view of the active release tree from ``install/last-install.json``."""
+    record, verification = _recorded_verification(product_root / LAST_INSTALL_EVIDENCE)
+    tree = record.get("release_tree") if isinstance(record, dict) else None
+    verification["tree_action"] = tree.get("action") if isinstance(tree, dict) else None
+    if (not isinstance(record, dict) or record.get("result") != "PASS"
+            or record.get("release_id") != release.name
+            or Path(str(record.get("release_root"))) != release):
+        return {"integrity": "NOT_VERIFIED", "verification": verification,
+                "detail": "no full verification recorded for this release by a deployment transaction"}
+    return {"integrity": "VERIFIED", "verification": verification, "detail": None}
+
+
+def _python_tree_record(product_root: Path) -> dict[str, Any]:
+    """Status view of the Plasma Python trees from ``install/python-runtime.json``.
+
+    Distinguishes the active tree, a staged pending repair and the last full
+    verification result. The tree binding digest alone is never reported as a
+    live verification; the per-file proof stays in the deployment transaction.
+    """
+    record, verification = _recorded_verification(product_root / PYTHON_EVIDENCE)
+    if record is None:
+        return {"integrity": "NOT_VERIFIED", "detail": "no Python runtime evidence",
+                "verification": verification}
+    if not _HEX64.fullmatch(str(record.get("tree_sha256sums", ""))):
+        return {"integrity": "NOT_VERIFIED", "detail": "no Python runtime integrity binding",
+                "evidence": record, "verification": verification}
+    target = product_root / "python" / str(record.get("python_version"))
+    tree = record.get("tree") if isinstance(record.get("tree"), dict) else {}
+    verification.update(result=record.get("integrity"), tree_action=tree.get("action"))
+    trees: dict[str, Any] = {"active": str(target), "staging": None, "repair": None}
+    state: dict[str, Any] = {"evidence": record, "verification": verification, "trees": trees}
+    if tree.get("action") == "repair_deferred":
+        staging = target.with_name(f".{target.name}.staging")
+        trees.update(staging=str(staging),
+                     repair="pending" if staging.is_dir() and not staging.is_symlink() else "staging_missing")
+        # The active tree failed its last full proof; the staged copy replaces it after quiesce.
+        return {**state, "integrity": "FAILED", "detail": tree.get("damage")}
+    return {**state, "integrity": "VERIFIED" if record.get("integrity") == "VERIFIED" else "NOT_VERIFIED",
+            "detail": None}
+
+
+def _tree_fingerprint(root: Path) -> tuple[Any, ...]:
+    entries = []
+    for path in sorted(root.rglob("*")):
+        info = path.lstat()
+        entries.append((path.relative_to(root).as_posix(), info.st_mode, info.st_size,
+                        info.st_mtime_ns, info.st_ctime_ns, info.st_ino))
+    return tuple(entries)
+
+
+def _verified_tree(root: Path, verify: Callable[[Path], None]) -> None:
+    """Full digest proof, re-run whenever any member's stat identity changes."""
+    fingerprint = _tree_fingerprint(root)
+    if _TREE_PROOFS.get(str(root)) == fingerprint:
+        return
+    _TREE_PROOFS.pop(str(root), None)
+    verify(root)
+    _TREE_PROOFS[str(root)] = fingerprint
+
+
+def _systemd_unit_states(units: Sequence[str]) -> dict[str, str]:
+    """``systemctl is-active`` per unit; an unavailable systemd is UNKNOWN."""
+    try:
+        completed = subprocess.run(["systemctl", "is-active", *units], capture_output=True,
+                                   text=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    states = completed.stdout.split()
+    if len(states) != len(units):
+        return {}
+    return dict(zip(units, states))
+
+
+def _running(units: Mapping[str, str], required: Sequence[str]) -> Any:
+    if not all(unit in units for unit in required):
+        return "UNKNOWN"
+    return all(units[unit] == "active" for unit in required)
+
+
+def _fpga_inventory(helper: ModuleType, product: Path, assets: Mapping[str, Any],
+                    target: Mapping[str, Any] | None, *, root_state: Path = FPGA_ROOT_STATE) -> dict[str, Any]:
+    """Installed (Active Set Image) vs Loaded (Root journal) vs Qualified (never here)."""
+    item = {"id": "fpga-image", "version": None, "installed": False, "integrity": "NOT_VERIFIED",
+            "running": "NOT_APPLICABLE", "active": False, "loaded": "UNKNOWN",
+            "qualification": "NOT_VERIFIED", "detail": None}
+    checks: list[dict[str, Any]] = []
+    image = None
+    if assets.get("state") == "ACTIVE":
+        try:
+            if helper.bundle_has_fpga_image(product, assets["asset_set_sha256"]):
+                image = helper.resolve_staged_fpga_handoff(product, assets["asset_set_sha256"])["fpga_image"]
+        except Exception as exc:
+            item.update(integrity="FAILED", detail=str(exc)[:200])
+    if image is not None:
+        item.update(version=image["image_id"], installed=True, active=True, integrity="VERIFIED",
+                    image={key: image[key] for key in ("package_id", "package_version", "bin_sha256",
+                                                       "hwh_sha256", "manifest_sha256", "board_id",
+                                                       "fpga_part", "abi_version_claim")})
+        if isinstance(target, Mapping):
+            checks.append({"check": "fpga_image_target",
+                           "result": "PASS" if (image["board_id"], image["fpga_part"])
+                           == (target.get("board"), target.get("fpga_part")) else "FAIL",
+                           "detail": {"image": [image["board_id"], image["fpga_part"]]}})
+    try:
+        state = json.loads(root_state.read_text(encoding="utf-8"))
+        loaded = {key: state.get(key) for key in ("status", "image_id", "firmware_sha256", "boot_id")}
+    except (OSError, ValueError, AttributeError):
+        loaded = None
+    if isinstance(loaded, dict):
+        item["loaded_image"] = loaded
+        if image is not None:
+            # Same image identity AND bytes; boot/session ownership is the Root's.
+            item["loaded"] = (loaded["status"] == "IMAGE" and loaded["image_id"] == image["image_id"]
+                              and loaded["firmware_sha256"] == image["bin_sha256"])
+    if not item["installed"] and item["detail"] is None:
+        item["detail"] = "no FPGA Image in the Active Asset Set"
+    return {"component": item, "checks": checks}
+
+
+def _hardware_profile(product: Path, target: Mapping[str, Any] | None,
+                      hardware_revision: str | None, machine: str) -> dict[str, Any]:
+    """Declared (root-provisioned) and observed values are kept apart."""
+    memory = None
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
+            if line.startswith("MemTotal:"):
+                memory = int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        memory = None
+    try:
+        usage = shutil.disk_usage(product if product.exists() else product.parent)
+        storage = {"path": str(product), "total_bytes": usage.total, "free_bytes": usage.free}
+    except OSError:
+        storage = None
+    return {
+        "declared": {"target": dict(target) if isinstance(target, Mapping) else None,
+                     "hardware_revision": hardware_revision,
+                     "source": "root-provisioned target profile"},
+        "observed": {"cpu_architecture": machine, "cpu_count": os.cpu_count(),
+                     "memory_bytes": memory, "storage": storage},
+        "sites": {"design_capacity": 8, "physically_installed": "UNKNOWN",
+                  "interface_capability": "UNKNOWN"},
+    }
 
 
 def _fsync_directory(path: Path) -> None:
@@ -493,6 +730,39 @@ class DeploymentCoordinator:
             "bundle_schema": verified.schema,
         }
 
+    def _complete_python_repair(self, state: Mapping[str, Any]) -> dict[str, Any]:
+        """Swap in the staged, proven Python tree; keep the damaged one aside."""
+        target, staging = Path(state["target"]), Path(state["staging"])
+        preserved = target.with_name(f"{target.name}.damaged-{time.time_ns()}")
+        try:
+            _TREE_PROOFS.pop(str(staging), None)
+            _verified_tree(staging, self.installer._verify_internal_hashes)
+            os.replace(target, preserved)
+        except Exception as exc:
+            raise _PythonRepairFailed(f"staged Python tree not swapped: {exc}") from exc
+        try:
+            os.replace(staging, target)
+        except OSError as exc:
+            try:
+                os.replace(preserved, target)
+            except OSError as restore_exc:
+                raise DeploymentError(
+                    f"Python repair swap failed and restore failed: {restore_exc}") from exc
+            raise _PythonRepairFailed(f"Python repair swap failed; previous tree restored: {exc}") from exc
+        evidence = dict(state["evidence"])
+        evidence["tree"] = {**dict(state["tree"]), "action": "repaired",
+                            "preserved_damaged_tree": str(preserved)}
+        evidence["tree"].pop("staged", None)
+        evidence["integrity"] = "VERIFIED"
+        path = self.paths.product_root / PYTHON_EVIDENCE
+        temporary = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+        temporary.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(temporary, path)
+        repaired = _python_tree_state(self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root))
+        if repaired["integrity"] != "VERIFIED":
+            raise DeploymentError(f"repaired Python tree does not verify: {repaired.get('detail')}")
+        return repaired
+
     def _installer_paths(self):
         return self.installer.InstallPaths(
             product_root=self.paths.product_root,
@@ -512,6 +782,190 @@ class DeploymentCoordinator:
             current.update(state="RECOVERY_REQUIRED", ready=False,
                            coordinator_state=record.state)
         return current
+
+    def platform_inventory(
+        self, *, target: Mapping[str, Any] | None, hardware_revision: str | None,
+        unit_states: Callable[[Sequence[str]], Mapping[str, str]] | None = None,
+    ) -> dict[str, Any]:
+        """DEP-B read-only Platform Inventory over the existing records.
+
+        One projection of the Hardware Profile (root-provisioned declaration
+        vs host observation), the installed Release and the components this
+        Coordinator manages. Release and Plasma Python trees report the last
+        full digest proof a deployment transaction recorded (with its basis and
+        time), never a per-read re-hash; small artifacts (control plane,
+        engine, Active Set, FPGA Library) are re-proved from bytes; anything
+        else stays NOT_VERIFIED. Installed is
+        not Running, Running is not Qualified: no FPGA/Site/IC qualification
+        is ever derived here.
+        """
+        product = self.paths.product_root
+        units = (unit_states or _systemd_unit_states)(INVENTORY_SERVICES)
+        components: list[dict[str, Any]] = []
+        checks: list[dict[str, Any]] = []
+
+        def component(cid: str, **fields: Any) -> dict[str, Any]:
+            item = {"id": cid, "version": None, "installed": False, "integrity": "NOT_VERIFIED",
+                    "running": "UNKNOWN", "active": False, "qualification": "NOT_VERIFIED",
+                    "detail": None, **fields}
+            components.append(item)
+            return item
+
+        def check(name: str, result: str, detail: Any = None) -> None:
+            checks.append({"check": name, "result": result, "detail": detail})
+
+        # Runtime release: integrity is the last full SHA256SUMS proof recorded
+        # by a deployment transaction (Update re-proves and repairs, B06-04);
+        # identity from release.json. Status never walks or re-hashes the tree.
+        release = runtime_manifest = None
+        try:
+            release = (product / "current").resolve(strict=True) if (product / "current").is_symlink() else None
+        except OSError:
+            release = None
+        runtime = component("runtime-release")
+        if release is not None:
+            runtime.update(installed=True, active=True, version=release.name,
+                           **_release_tree_record(product, release))
+            try:
+                runtime_manifest = self.installer._verify_release_manifest(release)
+            except Exception as exc:
+                runtime.update(integrity="FAILED", detail=str(exc)[:300])
+            runtime["running"] = _running(units, ("plasma-server.service", "plasma-web.service"))
+        # Control plane installed into the Bootstrap tree by the same transaction.
+        plane = component("bootstrap-control-plane")
+        identity_path = self.paths.bootstrap_install_root / CONTROL_PLANE_IDENTITY
+        try:
+            identity = json.loads(identity_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            identity = None
+        if isinstance(identity, dict) and identity.get("schema") == CONTROL_PLANE_IDENTITY_SCHEMA:
+            plane.update(installed=True, version=identity.get("release_id"),
+                         running=_running(units, ("plasma-bootstrap.service",)))
+            manifest_path = (release / "runtime" / "control-plane" / "control-plane-manifest.json"
+                             if release is not None else None)
+            if runtime["integrity"] == "VERIFIED" and identity.get("release_id") == release.name:
+                try:
+                    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                    mismatches = [m for name, digest in manifest["files"].items()
+                                  if (m := _installed_file_mismatch(
+                                      self.paths.bootstrap_install_root, name, digest)) is not None]
+                except (OSError, ValueError, KeyError, AttributeError) as exc:
+                    manifest, mismatches = {"site_worker_protocol": None}, [f"manifest: {exc}"]
+                plane["active"] = True
+                plane["integrity"] = "FAILED" if mismatches else "VERIFIED"
+                plane["detail"] = mismatches[:5] or None
+                check("site_worker_protocol",
+                      "PASS" if identity.get("site_worker_protocol") == manifest["site_worker_protocol"]
+                      else "FAIL", identity.get("site_worker_protocol"))
+            else:
+                plane["detail"] = "control plane does not belong to the active verified release"
+        # Plasma Python: active tree, pending staged repair and the last full
+        # proof a transaction recorded (B06-04); never re-hashed here.
+        python = component("plasma-python")
+        python_state = _python_tree_record(product)
+        python.update(verification=python_state["verification"], trees=python_state.get("trees"))
+        evidence = python_state.get("evidence")
+        if isinstance(evidence, dict):
+            interpreter = Path(str(evidence.get("python_path", "")))
+            python.update(version=evidence.get("python_version"),
+                          installed=interpreter.is_absolute() and interpreter.is_file(),
+                          integrity=python_state["integrity"], detail=python_state.get("detail"),
+                          running=_running(units, ("plasma-server.service", "plasma-web.service")))
+        # Unified OpenOCD engine: the existing selection verifier re-hashes it.
+        engine = component("openocd-engine")
+        engine_identity: Mapping[str, Any] = {}
+        try:
+            engine_identity = self._site_engine().selected_identity(
+                record=self.paths.config_root / ENGINE_SELECTION_NAME,
+                base=product / "programming-engines" / "openocd")
+        except Exception as exc:
+            engine["detail"] = f"engine verifier unavailable: {type(exc).__name__}"
+        if engine_identity.get("selection") == "READY":
+            engine.update(version=engine_identity.get("engine_id"), installed=True, active=True,
+                          integrity="VERIFIED", running=_running(units, ("plasma-site-worker.service",)),
+                          driver_abi={engine_identity.get("adapter_driver"): engine_identity.get("driver_abi")})
+        elif engine_identity:
+            engine["detail"] = engine_identity.get("code")
+        if isinstance(identity, dict) and engine.get("driver_abi"):
+            declared = (identity.get("site_adapter") or {}).get("driver_abi") or {}
+            (driver, abi), = engine["driver_abi"].items()
+            check("site_adapter_driver_abi", "PASS" if abi in declared.get(driver, []) else "FAIL",
+                  {"adapter": declared, "engine": engine["driver_abi"]})
+        # Bundle v3 Active Asset Set and its FPGA Image (installed is not loaded).
+        assets: Mapping[str, Any]
+        try:
+            assets = self.asset_status()
+        except Exception as exc:
+            assets = {"state": "UNTRUSTED", "detail": type(exc).__name__}
+        asset = component("active-asset-set", version=assets.get("asset_set_sha256"),
+                          installed=assets.get("state") == "ACTIVE", active=assets.get("state") == "ACTIVE",
+                          integrity="VERIFIED" if assets.get("state") == "ACTIVE" else "NOT_VERIFIED",
+                          running="NOT_APPLICABLE", detail=assets.get("state"))
+        fpga = _fpga_inventory(self._asset_helper(), product, assets, target)
+        components.append(fpga["component"])
+        checks.extend(fpga["checks"])
+        # Default FPGA Image Library: installed + re-hashed here; loaded only
+        # from the Root journal; qualified only as the catalog grants.
+        loaded = fpga["component"].get("loaded_image") or {}
+        try:
+            library = self._asset_helper().fpga_library(product)
+        except Exception as exc:  # noqa: BLE001 - shown as unavailable, never as empty
+            library = []
+            check("fpga_library", "UNKNOWN", {"error": type(exc).__name__})
+        for entry in library:
+            grant = (entry.get("catalog") or {}).get("programming")
+            component("fpga-library:" + entry["image_id"], version=entry["bin_sha256"], installed=True,
+                      integrity="VERIFIED", running="NOT_APPLICABLE",
+                      active=(loaded.get("status") == "IMAGE" and loaded.get("image_id") == entry["image_id"]
+                              and loaded.get("firmware_sha256") == entry["bin_sha256"]),
+                      qualification=("QUALIFIED" if grant else "NOT_VERIFIED"),
+                      detail={"asset_set_sha256": entry["asset_set_sha256"],
+                              "approved_default": entry.get("catalog") is not None,
+                              "programming": grant, "mmio_resources": entry["mmio_resources"]})
+            if isinstance(target, Mapping):
+                check("fpga_library_target:" + entry["image_id"],
+                      "PASS" if (entry["board_id"], entry["fpga_part"])
+                      == (target.get("board"), target.get("fpga_part")) else "FAIL", None)
+        if asset["installed"]:
+            try:
+                staged = json.loads((product / "assets" / "staged" / str(assets["asset_set_sha256"])
+                                     / "manifest.json").read_text(encoding="utf-8"))["target"]
+            except (OSError, ValueError, KeyError, TypeError):
+                staged = None
+            # Exact match with the root-provisioned profile; never normalized.
+            check("bundle_admission_target",
+                  "UNKNOWN" if not isinstance(target, Mapping)
+                  else "PASS" if staged == dict(target) else "FAIL",
+                  {"bundle": staged, "device": dict(target) if isinstance(target, Mapping) else None})
+        # Runtime architecture identity and Bundle admission target keep their
+        # own semantics: linux-armv7l (release) is never equated to linux-armv7.
+        machine = platform.machine().lower()
+        if runtime_manifest is not None:
+            check("runtime_release_target",
+                  "PASS" if runtime_manifest.get("target") == "linux-armv7l" and machine.startswith("armv7")
+                  else "FAIL", {"release": runtime_manifest.get("target"), "observed_machine": machine})
+        for unit in INVENTORY_SERVICES:
+            component(unit, installed=(self.paths.systemd_root / unit).is_file(),
+                      running=units.get(unit, "UNKNOWN"), integrity="NOT_APPLICABLE",
+                      active=units.get(unit) == "active")
+        return {
+            "schema": INVENTORY_SCHEMA,
+            "hardware": _hardware_profile(product, target, hardware_revision, machine),
+            "components": components,
+            "compatibility": checks,
+            "not_claimed": ["physical_site_count", "fpga_qualification", "site_hil",
+                            "ic_programming", "publisher_authenticity"],
+        }
+
+    def _site_engine(self) -> ModuleType:
+        path = Path(__file__).with_name("ppu_site_engine.py")
+        spec = importlib.util.spec_from_file_location("plasma_ppu_inventory_site_engine", path)
+        if spec is None or spec.loader is None:
+            raise DeploymentError("SITE_ENGINE_UNAVAILABLE")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        return module
 
     def _admit_previous_transaction(self, *, recover_assets: bool = False) -> None:
         previous = self.journal.read()
@@ -908,6 +1362,90 @@ class DeploymentCoordinator:
                 "generation": active["generation"],
                 "already_active": active["already_active"]}
 
+    def plan_job_fpga(self, requirement: Mapping[str, Any], *,
+                      target: Mapping[str, Any] | None,
+                      root_state: Path = FPGA_ROOT_STATE,
+                      boot_id_path: Path = Path("/proc/sys/kernel/random/boot_id")) -> dict[str, Any]:
+        """Read-only ADR-0004 resolution: Library, Root journal, engine ABI, Active Set."""
+        helper = self._asset_helper()
+        product = self.paths.product_root
+        try:
+            library = helper.fpga_library(product)
+        except Exception as exc:  # noqa: BLE001 - an unreadable Library resolves nothing
+            return {"decision": "refuse", "code": "FPGA_LIBRARY_UNREADABLE:" + type(exc).__name__,
+                    "asset_set_sha256": None, "image_id": None}
+        try:
+            state = json.loads(root_state.read_text(encoding="utf-8"))
+            loaded = {key: state.get(key) for key in ("status", "image_id", "firmware_sha256", "boot_id")}
+        except (OSError, ValueError, AttributeError):
+            loaded = None
+        try:
+            boot_id = boot_id_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            boot_id = None
+        try:
+            engine = self._site_engine().selected_identity(
+                record=self.paths.config_root / ENGINE_SELECTION_NAME,
+                base=product / "programming-engines" / "openocd", require_root=self.engine_require_root)
+            engine_abi = engine.get("driver_abi") if engine.get("selection") == "READY" else None
+        except Exception:  # noqa: BLE001
+            engine_abi = None
+        active_image = None
+        try:
+            assets = self.asset_status()
+            if assets.get("state") == "ACTIVE" and helper.bundle_has_fpga_image(
+                    product, assets["asset_set_sha256"]):
+                active_image = helper.resolve_staged_fpga_handoff(
+                    product, assets["asset_set_sha256"])["fpga_image"]
+        except Exception:  # noqa: BLE001
+            return {"decision": "refuse", "code": "FPGA_ACTIVE_SET_UNTRUSTED",
+                    "asset_set_sha256": None, "image_id": None}
+        decision = helper.resolve_job_fpga(
+            library=library, loaded=loaded, boot_id=boot_id, requirement=requirement,
+            target=target, engine_abi=engine_abi if type(engine_abi) is int else None,
+            active_image=active_image)
+        return {**decision, "schema": "plasma.ppu.job-fpga-resolution.v1",
+                "loaded_image_id": (loaded or {}).get("image_id"),
+                "library": [{"asset_set_sha256": e["asset_set_sha256"], "image_id": e["image_id"],
+                             "qualified_for": (e.get("catalog") or {}).get("programming")}
+                            for e in library]}
+
+    def switch_job_fpga(self, asset_set_sha256: str, requirement: Mapping[str, Any], *,
+                        api_transaction_id: str, target: Mapping[str, Any] | None,
+                        **plan_inputs: Any) -> dict[str, Any]:
+        """Authorized Job-driven switch: re-plan under deployment.lock, then the
+        same quiesce lease -> Root bundle-load path as B3, without Active publish."""
+        if (not _HEX64.fullmatch(asset_set_sha256)
+                or not _API_TRANSACTION_ID.fullmatch(api_transaction_id)):
+            raise DeploymentError("FPGA_SWITCH_REQUEST_INVALID")
+        with self._deployment_lock(recover_assets=False):
+            plan = self.plan_job_fpga(requirement, target=target, **plan_inputs)
+            if plan["decision"] == "reuse":
+                # Already compatible (e.g. a concurrent switch finished): no reload.
+                return {"result": "PASS", "decision": "reuse", "fpga_load": {"requested": False},
+                        "image_id": plan["image_id"], "runtime_site_readmission": "NOT_REQUIRED"}
+            now = self.clock()
+            record = DeploymentRecord(
+                schema_version=SCHEMA_VERSION, transaction_id=self.transaction_id_factory(),
+                state="received", sequence=0, started_at_epoch_s=now, updated_at_epoch_s=now,
+                release_artifact=str(self.paths.product_root / "assets/staged" / asset_set_sha256),
+                api_transaction_id=api_transaction_id, artifact_sha256=asset_set_sha256,
+                kind="fpga-resolve", package_kind="fpga-image")
+            self.journal.write(record, "received")
+            if plan["decision"] != "switch" or plan["asset_set_sha256"] != asset_set_sha256:
+                # Journal-proven safe refusal: the PL was never touched.
+                self.journal.write(record, "fpga_load_denied", error_code="fpga_resolution_changed",
+                                   error_message=plan["code"])
+                raise DeploymentError("FPGA_RESOLUTION_CHANGED:" + plan["code"])
+            fpga_load, _active = self._b3_fpga_load_locked(
+                record, asset_set_sha256,
+                self.paths.product_root / "assets/staged" / asset_set_sha256,
+                publish_active=False)
+            return {"result": "PASS", "decision": "switch", "fpga_load": fpga_load,
+                    "image_id": plan["image_id"], "transaction": asdict(record),
+                    # Every Site session re-proves PL identity under Root admission.
+                    "runtime_site_readmission": "REQUIRED", "dut": "NOT_RUN"}
+
     def _runtime_asset_lease(self, helper: ModuleType) -> Callable[[], Any]:
         """The connection-held Runtime Job-admission lease for an Active Set switch.
 
@@ -932,7 +1470,8 @@ class DeploymentCoordinator:
 
     def _b3_fpga_load_locked(
         self, record: DeploymentRecord, asset_set_sha256: str, install_path: Path,
-    ) -> tuple[dict[str, Any], Mapping[str, Any]]:
+        *, publish_active: bool = True,
+    ) -> tuple[dict[str, Any], Mapping[str, Any] | None]:
         """B3 v2: Quiesce -> Root bundle-load -> publish active.json.
 
         Runs under the caller's deployment.lock. Journal outcomes:
@@ -996,6 +1535,16 @@ class DeploymentCoordinator:
                                    error_code="b3_fpga_download_outcome_uncertain",
                                    error_message=code[:200])
                 raise DeploymentError("B3_FPGA_LOAD_REQUIRES_RECOVERY:" + code[:200])
+            if not publish_active:
+                # Job-driven switch (ADR-0004): the Library Set is loaded, the
+                # Programming Set stays the Active Set.
+                self.journal.write(record, "fpga_loaded")
+                return ({"requested": True, "result": "fpga_loaded",
+                         "fpga_image_id": outcome["fpga_image_id"],
+                         "fpga_bin_sha256": outcome["fpga_bin_sha256"],
+                         "fpga_manifest_sha256": outcome.get("fpga_manifest_sha256"),
+                         "identity": outcome["identity"], "boot_id": outcome.get("boot_id"),
+                         "auto_restore": False}, None)
             self.journal.write(record, "activating")
             try:
                 active = helper.activate_verified(
@@ -1629,8 +2178,7 @@ class DeploymentCoordinator:
             target = snapshots / transaction_id
             target.mkdir(mode=0o700)
             entries: list[dict[str, Any]] = []
-            for relative in sorted({*plane.files, CONTROL_PLANE_IDENTITY,
-                                    *RETIRED_CONTROL_PLANE_FILES}):
+            for relative in sorted({*plane.files, CONTROL_PLANE_IDENTITY}):
                 path = install_root / relative
                 if path.is_symlink():
                     raise DeploymentError(f"CONTROL_PLANE_DESTINATION_SYMLINK:{relative}")
@@ -1687,12 +2235,6 @@ class DeploymentCoordinator:
             raise DeploymentError(
                 f"CONTROL_PLANE_INSTALL_UNVERIFIED:{first} "
                 f"(install_root={install_root} mismatched={len(mismatches)}/{len(plane.files)}: {details})")
-        for relative in RETIRED_CONTROL_PLANE_FILES:
-            if relative in plane.files:
-                raise DeploymentError(f"CONTROL_PLANE_RETIRED_FILE_SHIPPED:{relative}")
-            path = install_root / relative
-            if path.is_symlink() or path.exists():
-                path.unlink()
         identity = {
             "schema": CONTROL_PLANE_IDENTITY_SCHEMA,
             "release_id": verified.release_id,
@@ -1778,10 +2320,20 @@ class DeploymentCoordinator:
                     sidecar=request.sidecar,
                     extract_to=Path(temporary) / "verified",
                 )
+                pending = _python_tree_state(
+                    self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root))
+                probed = Path(request.plasma_python)
+                if pending.get("repair") == "pending":
+                    # The in-use tree is the damaged one: probe the proven staged
+                    # copy that replaces it after the quiesce, bound to the target path.
+                    probed = pending["staging"] / probed.relative_to(pending["target"])
                 python_runtime = self.installer.validate_plasma_python(
-                    request.plasma_python,
+                    probed,
                     product_root=self.paths.product_root,
                 )
+                if probed != Path(request.plasma_python):
+                    python_runtime = type(python_runtime)(
+                        **{**vars(python_runtime), "path": Path(request.plasma_python)})
                 plane, engine_plan = self._verify_control_plane(
                     verified, request.openocd_engine_id)
             except Exception as exc:
@@ -1826,7 +2378,18 @@ class DeploymentCoordinator:
                 )
                 target = installer_paths.releases_root / verified.release_id
                 installer_paths.releases_root.mkdir(parents=True, exist_ok=True)
-                self.installer._copy_release(verified, target)
+                try:
+                    # A damaged copy of the release the Runtime runs now is
+                    # repaired only after the quiesce (install_release).
+                    self.installer._copy_release(
+                        verified, target,
+                        in_use=previous is not None and previous.resolve() == target.resolve())
+                except Exception as exc:
+                    raise _ReleaseStagingRefused(str(exc)) from exc
+                python_tree = _python_tree_state(self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root))
+                if python_tree["integrity"] == "FAILED" and python_tree.get("repair") != "pending":
+                    raise _PythonRuntimeRefused(
+                        f"Plasma Python tree integrity failed: {python_tree.get('detail')}")
                 self.journal.write(record, "staged")
 
                 def health_check(host: str):
@@ -1843,6 +2406,10 @@ class DeploymentCoordinator:
                         (self.runtime_restart_quiesce or quiesce_runtime_for_restart)()
                     except Exception as exc:
                         raise _RuntimeQuiesceDenied(str(exc)) from exc
+                if python_tree.get("repair") == "pending":
+                    # The Runtime is quiesced (or none runs yet); the swapped-in tree is first
+                    # used by the Runtime restart that install_release does.
+                    python_tree = self._complete_python_repair(python_tree)
                 # Full-Copy: under the quiesce no Job loads control-plane code
                 # while the same-commit Bootstrap / Worker / Adapter replace it.
                 self.journal.write(record, "control_plane_installing")
@@ -1881,6 +2448,24 @@ class DeploymentCoordinator:
                     record, "verify_failed", error_code="runtime_quiesce_denied", error_message=str(exc),
                 )
                 raise DeploymentError(f"runtime upgrade quiesce denied: {exc}") from exc
+            except (_PythonRuntimeRefused, _PythonRepairFailed) as exc:
+                # Pre-quiesce refusal, or a swap undone under the quiesce: the
+                # Runtime still runs its previous tree and release.
+                self.journal.write(
+                    record, "verify_failed",
+                    error_code=("python_runtime_integrity_refused" if isinstance(exc, _PythonRuntimeRefused)
+                                else "python_runtime_repair_failed"),
+                    error_message=str(exc),
+                )
+                raise DeploymentError(f"Plasma Python runtime refused: {exc}") from exc
+            except _ReleaseStagingRefused as exc:
+                # Before the quiesce: current release, control plane, engine
+                # selection and Runtime are untouched, so this is a refusal,
+                # not an uncertain state that fences every later deployment.
+                self.journal.write(
+                    record, "verify_failed", error_code="release_staging_refused", error_message=str(exc),
+                )
+                raise DeploymentError(f"release staging refused: {exc}") from exc
             except _ControlPlaneNotMutated as exc:
                 self.journal.write(
                     record, "verify_failed", error_code="control_plane_snapshot_failed", error_message=str(exc),
@@ -1946,6 +2531,7 @@ class DeploymentCoordinator:
                 "bootstrap_service_restart_required": bool(changed),
             },
             "engine_selection": self._engine_result(engine_plan, engine_applied),
+            "component_plan": _component_plan(evidence, changed, engine_plan, python_tree),
             "capabilities": {"fpga_update": False},
             "not_claimed": [
                 "FPGA bitstream deployment",
@@ -1956,6 +2542,34 @@ class DeploymentCoordinator:
                 "physical multi-Site concurrency",
             ],
         }
+
+
+def _component_plan(evidence: Mapping[str, Any], changed: Sequence[str],
+                    engine_plan: Mapping[str, Any] | None,
+                    python_tree: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+    """DEP-B B06-02: what this Update actually did per managed component.
+
+    Derived from the decisions the transaction already made (no second
+    planner): identical components are reused, damaged ones repaired, only
+    differing ones replaced. Incompatible input never reaches this point; it
+    ends verify_failed before any mutation.
+    """
+    tree = evidence.get("release_tree") if isinstance(evidence, Mapping) else None
+    release_action = tree.get("action") if isinstance(tree, Mapping) else "unknown"
+    python_action = ((python_tree or {}).get("tree") or {}).get("action")
+    return [
+        {"component": "runtime-release", "action": {"installed": "install", "reused": "reuse",
+                                                    "repaired": "repair"}.get(release_action, "unknown")},
+        {"component": "bootstrap-control-plane",
+         "action": "update" if changed else "reuse", "changed_files": len(changed)},
+        {"component": "openocd-engine",
+         "action": "not_managed" if engine_plan is None else ("update" if engine_plan["changed"] else "reuse")},
+        {"component": "plasma-python",
+         "action": {"installed": "install", "reused": "reuse",
+                    "repaired": "repair"}.get(python_action, "unknown"),
+         "integrity": (python_tree or {}).get("integrity", "NOT_VERIFIED")},
+        {"component": "services", "action": "restart"},
+    ]
 
 
 def run_root_bundle_load(asset_set_sha256: str) -> Mapping[str, Any]:
@@ -2464,6 +3078,16 @@ def _parser() -> argparse.ArgumentParser:
     b3.add_argument("--fpga-load", action="store_true",
                     help="also load the Bundle's FPGA Image via the protected Root Entry")
 
+    fpga = sub.add_parser(
+        "resolve-fpga",
+        help="ADR-0004 Job FPGA resolution: plan (read-only), or the authorized switch")
+    fpga.add_argument("--site", type=int, action="append", required=True)
+    fpga.add_argument("--operation", action="append", required=True)
+    fpga.add_argument("--board", required=True)
+    fpga.add_argument("--fpga-part", required=True)
+    fpga.add_argument("--switch-to", help="Library Set SHA-256 of the authorized plan")
+    fpga.add_argument("--api-transaction-id")
+
     restart = sub.add_parser(
         "restart-bootstrap",
         help="guarded plasma-bootstrap restart for one successful Runtime deployment")
@@ -2501,6 +3125,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(receipt, indent=2, sort_keys=True))
         return 1 if receipt.get("state") == "failed" else 0
     installer = _load_installer(args.installer)
+    if args.command == "resolve-fpga":
+        coordinator = DeploymentCoordinator(paths=paths, installer=installer,
+                                            runtime_control_socket=args.runtime_control_socket)
+        requirement = {"site_ids": args.site, "operations": args.operation}
+        target = {"board": args.board, "fpga_part": args.fpga_part}
+        try:
+            result = (coordinator.plan_job_fpga(requirement, target=target)
+                      if args.switch_to is None else
+                      coordinator.switch_job_fpga(args.switch_to, requirement, target=target,
+                                                  api_transaction_id=args.api_transaction_id or ""))
+        except DeploymentError as exc:
+            print("ppu-bootstrap-deployment: FPGA resolution denied: " + str(exc), file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0
     if args.command == "install-bundle":
         request = BundleV3InstallRequest(
             archive=args.release_artifact,

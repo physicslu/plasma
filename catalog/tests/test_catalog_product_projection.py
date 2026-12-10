@@ -237,3 +237,17 @@ def test_product_identity_does_not_retain_embedded_engineering_source_locks() ->
     assert projected.identifier == source.identifier and projected.package == source.package
     assert project_product_record(projected) == projected
     assert project_product_record(replace(source, source_reference="docs/evidence/receipt.json")).source_reference is None
+
+
+def test_h7_source_only_sector_projection_preserves_exact_geometry() -> None:
+    registry = get_default_programming_qualification_registry()
+    for icpn, count in (("STM32H730VBT6", 1), ("STM32H723VET6", 4), ("STM32H733VGT6", 8)):
+        row = registry._catalog.resolve("STMicroelectronics", icpn)
+        source = registry.describe(row.vendor, row.identifier)
+        product = project_product_qualification(row, source)
+        assert product["programming"] == source["programming"]
+        assert product["catalog_level"] == 2 and product["execution_authorized"] is False
+        variants = product["programming"]["flash_geometry"]["variants"]
+        assert len(variants) == 1 and variants[0]["bank_mode"] == "single"
+        assert len(variants[0]["sectors"]) == count
+        validate_product_qualification(row, product)
