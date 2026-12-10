@@ -28,7 +28,7 @@ import tempfile
 import time
 import uuid
 import zipfile
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable, Mapping, Sequence
@@ -203,6 +203,7 @@ class DeploymentRecord:
     package_kind: str | None = None
     asset_activation_previous: dict[str, Any] | None = None
     asset_activation_fpga: bool = False
+    phase_durations_ms: dict[str, float] = field(default_factory=dict)
 
 
 class Journal:
@@ -236,6 +237,14 @@ class Journal:
         return record
 
     def write(self, record: DeploymentRecord, state: str, **updates: Any) -> None:
+        tick = time.monotonic()
+        if state == "received":
+            self._phase_started = tick
+        else:
+            elapsed = (tick - getattr(self, "_phase_started", tick)) * 1000
+            record.phase_durations_ms[record.state] = round(
+                record.phase_durations_ms.get(record.state, 0.0) + elapsed, 3)
+            self._phase_started = tick
         record.sequence += 1
         record.state = state
         record.updated_at_epoch_s = self.clock()
@@ -305,6 +314,16 @@ def _python_tree_state(product_root: Path, verify: Callable[[Path], None]) -> di
 
     def proven(root: Path) -> str | None:
         try:
+            proof = evidence.get("tree_proof") or {}
+            nonce = os.environ.get("PLASMA_DEPLOYMENT_PROOF_ID", "")
+            if (isinstance(proof, dict) and _HEX64.fullmatch(nonce)
+                    and proof.get("transaction_id") == nonce
+                    and proof.get("basis") == "full_per_file_verify"
+                    and proof.get("product_root") == str(product_root.resolve())
+                    and proof.get("artifact_sha256") == evidence.get("artifact_sha256")
+                    and proof.get("tree_sha256sums") == evidence.get("tree_sha256sums")
+                    and proof.get("fingerprint_sha256") == _python_fingerprint(root)):
+                _TREE_PROOFS[str(root)] = _tree_fingerprint(root)
             _verified_tree(root, verify)
             if _sha256_file(root / "SHA256SUMS") != evidence["tree_sha256sums"]:
                 return "SHA256SUMS is not the verified input's"
@@ -447,11 +466,22 @@ def _python_tree_record(product_root: Path) -> dict[str, Any]:
 
 def _tree_fingerprint(root: Path) -> tuple[Any, ...]:
     entries = []
-    for path in sorted(root.rglob("*")):
+    for path in [root, *sorted(root.rglob("*"))]:
         info = path.lstat()
         entries.append((path.relative_to(root).as_posix(), info.st_mode, info.st_size,
                         info.st_mtime_ns, info.st_ctime_ns, info.st_ino))
     return tuple(entries)
+
+
+def _python_fingerprint(root: Path) -> str:
+    # Same witness as the Python installer; only valid with its fresh scope nonce.
+    digest = hashlib.sha256()
+    for path in [root, *sorted(root.rglob("*"))]:
+        info = path.lstat()
+        digest.update(
+            f"{path.relative_to(root).as_posix()}\0{info.st_mode}\0{info.st_size}\0"
+            f"{info.st_mtime_ns}\0{info.st_ctime_ns}\0{info.st_ino}\0{info.st_dev}\n".encode("utf-8", "surrogateescape"))
+    return digest.hexdigest()
 
 
 def _verified_tree(root: Path, verify: Callable[[Path], None]) -> None:
@@ -461,6 +491,8 @@ def _verified_tree(root: Path, verify: Callable[[Path], None]) -> None:
         return
     _TREE_PROOFS.pop(str(root), None)
     verify(root)
+    if _tree_fingerprint(root) != fingerprint:
+        raise DeploymentError("tree changed during verification")
     _TREE_PROOFS[str(root)] = fingerprint
 
 
@@ -484,7 +516,8 @@ def _running(units: Mapping[str, str], required: Sequence[str]) -> Any:
 
 
 def _fpga_inventory(helper: ModuleType, product: Path, assets: Mapping[str, Any],
-                    target: Mapping[str, Any] | None, *, root_state: Path = FPGA_ROOT_STATE) -> dict[str, Any]:
+                    target: Mapping[str, Any] | None, *, root_state: Path = FPGA_ROOT_STATE,
+                    _proofs: dict | None = None) -> dict[str, Any]:
     """Installed (Active Set Image) vs Loaded (Root journal) vs Qualified (never here)."""
     item = {"id": "fpga-image", "version": None, "installed": False, "integrity": "NOT_VERIFIED",
             "running": "NOT_APPLICABLE", "active": False, "loaded": "UNKNOWN",
@@ -493,8 +526,8 @@ def _fpga_inventory(helper: ModuleType, product: Path, assets: Mapping[str, Any]
     image = None
     if assets.get("state") == "ACTIVE":
         try:
-            if helper.bundle_has_fpga_image(product, assets["asset_set_sha256"]):
-                image = helper.resolve_staged_fpga_handoff(product, assets["asset_set_sha256"])["fpga_image"]
+            if helper.bundle_has_fpga_image(product, assets["asset_set_sha256"], _proofs=_proofs):
+                image = helper.resolve_staged_fpga_handoff(product, assets["asset_set_sha256"], _proofs=_proofs)["fpga_image"]
         except Exception as exc:
             item.update(integrity="FAILED", detail=str(exc)[:200])
     if image is not None:
@@ -580,6 +613,7 @@ RUNTIME_RESTART_QUIESCE_TTL_S = 60
 def quiesce_runtime_for_restart(
     socket_path: Path | None = None,
     ttl_s: int = RUNTIME_RESTART_QUIESCE_TTL_S,
+    *, release_token: str | None = None,
 ) -> dict[str, Any]:
     """Acquire the running Runtime's bounded TTL quiesce before an upgrade restart.
 
@@ -607,7 +641,9 @@ def quiesce_runtime_for_restart(
         control.settimeout(5)
         try:
             control.connect(str(path))
-            control.sendall(json.dumps({"operation": "quiesce", "ttl_s": ttl_s}).encode() + b"\n")
+            request = ({"operation": "quiesce", "ttl_s": ttl_s} if release_token is None
+                       else {"operation": "release", "token": release_token})
+            control.sendall(json.dumps(request).encode() + b"\n")
             buffer = bytearray()
             while b"\n" not in buffer:
                 chunk = control.recv(4096)
@@ -619,8 +655,8 @@ def quiesce_runtime_for_restart(
             raise _RuntimeQuiesceDenied("RUNTIME_RESTART_QUIESCE_TRANSPORT_UNAVAILABLE") from exc
     if (not isinstance(record, dict) or record.get("ok") is not True
             or not isinstance(record.get("result"), dict)
-            or record["result"].get("ttl_s") != ttl_s
-            or type(record["result"].get("token")) is not str):
+            or (release_token is None and (record["result"].get("ttl_s") != ttl_s
+                                          or type(record["result"].get("token")) is not str))):
         message = ""
         if isinstance(record, dict) and isinstance(record.get("error"), dict):
             message = str(record["error"].get("message") or "")[:200]
@@ -772,10 +808,10 @@ class DeploymentCoordinator:
             systemd_root=self.paths.systemd_root,
         )
 
-    def asset_status(self) -> dict[str, Any]:
+    def asset_status(self, *, _proofs: dict | None = None) -> dict[str, Any]:
         """Read-only identity plus the sole transaction journal's safety fence."""
         record = self.journal.read()
-        current = self._asset_helper().read_active(self.paths.product_root)
+        current = self._asset_helper().read_active(self.paths.product_root, _proofs=_proofs)
         if record is not None and record.state in {
                 "control_plane_installing", "activating", "fpga_loading", "recovery_required",
                 "fpga_identity_failed"}:
@@ -893,22 +929,23 @@ class DeploymentCoordinator:
                   {"adapter": declared, "engine": engine["driver_abi"]})
         # Bundle v3 Active Asset Set and its FPGA Image (installed is not loaded).
         assets: Mapping[str, Any]
+        asset_proofs: dict = {}
         try:
-            assets = self.asset_status()
+            assets = self.asset_status(_proofs=asset_proofs)
         except Exception as exc:
             assets = {"state": "UNTRUSTED", "detail": type(exc).__name__}
         asset = component("active-asset-set", version=assets.get("asset_set_sha256"),
                           installed=assets.get("state") == "ACTIVE", active=assets.get("state") == "ACTIVE",
                           integrity="VERIFIED" if assets.get("state") == "ACTIVE" else "NOT_VERIFIED",
                           running="NOT_APPLICABLE", detail=assets.get("state"))
-        fpga = _fpga_inventory(self._asset_helper(), product, assets, target)
+        fpga = _fpga_inventory(self._asset_helper(), product, assets, target, _proofs=asset_proofs)
         components.append(fpga["component"])
         checks.extend(fpga["checks"])
         # Default FPGA Image Library: installed + re-hashed here; loaded only
         # from the Root journal; qualified only as the catalog grants.
         loaded = fpga["component"].get("loaded_image") or {}
         try:
-            library = self._asset_helper().fpga_library(product)
+            library = self._asset_helper().fpga_library(product, _proofs=asset_proofs)
         except Exception as exc:  # noqa: BLE001 - shown as unavailable, never as empty
             library = []
             check("fpga_library", "UNKNOWN", {"error": type(exc).__name__})
@@ -1071,13 +1108,17 @@ class DeploymentCoordinator:
         ):
             raise DeploymentError("Bootstrap API transaction identity is invalid")
         with self._deployment_lock():
+            _TREE_PROOFS.clear()
             if request.qualification_fail_health_check:
                 previous = self.installer._previous_current(self._installer_paths().current)
                 if previous is None:
                     raise DeploymentError(
                         "qualification health-check failure injection requires an existing previous release"
                     )
-            return self._execute_locked(request)
+            try:
+                return self._execute_locked(request)
+            finally:
+                _TREE_PROOFS.clear()
 
     def execute_engineering(self, request: EngineeringDeploymentRequest) -> Mapping[str, Any]:
         """Host-only qualified-installer seam; not remotely callable or Root-enabled.
@@ -2315,11 +2356,14 @@ class DeploymentCoordinator:
         with tempfile.TemporaryDirectory(prefix="plasma-bootstrap-deploy-") as temporary:
             self.journal.write(record, "verifying")
             try:
+                stage_started = time.monotonic()
                 verified = self.installer.verify_release(
                     request.release_artifact,
                     sidecar=request.sidecar,
                     extract_to=Path(temporary) / "verified",
                 )
+                record.phase_durations_ms["kit_verification"] = round((time.monotonic() - stage_started) * 1000, 3)
+                stage_started = time.monotonic()
                 pending = _python_tree_state(
                     self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root))
                 probed = Path(request.plasma_python)
@@ -2334,8 +2378,11 @@ class DeploymentCoordinator:
                 if probed != Path(request.plasma_python):
                     python_runtime = type(python_runtime)(
                         **{**vars(python_runtime), "path": Path(request.plasma_python)})
+                record.phase_durations_ms["python_verification"] = round((time.monotonic() - stage_started) * 1000, 3)
+                stage_started = time.monotonic()
                 plane, engine_plan = self._verify_control_plane(
                     verified, request.openocd_engine_id)
+                record.phase_durations_ms["engine_control_plane_verification"] = round((time.monotonic() - stage_started) * 1000, 3)
             except Exception as exc:
                 self.journal.write(
                     record,
@@ -2354,6 +2401,8 @@ class DeploymentCoordinator:
             )
             installer_paths = self._installer_paths()
             snapshot: Path | None = None
+            release_proofs: dict = {}
+            quiesce = None
             engine_applied = False
             engine_rollback: dict[str, Any] = {}
 
@@ -2383,7 +2432,8 @@ class DeploymentCoordinator:
                     # repaired only after the quiesce (install_release).
                     self.installer._copy_release(
                         verified, target,
-                        in_use=previous is not None and previous.resolve() == target.resolve())
+                        in_use=previous is not None and previous.resolve() == target.resolve(),
+                        proofs=release_proofs)
                 except Exception as exc:
                     raise _ReleaseStagingRefused(str(exc)) from exc
                 python_tree = _python_tree_state(self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root))
@@ -2393,17 +2443,21 @@ class DeploymentCoordinator:
                 self.journal.write(record, "staged")
 
                 def health_check(host: str):
+                    readiness_started = time.monotonic()
                     self.journal.write(record, "health_check")
                     if request.qualification_fail_health_check:
                         raise RuntimeError(QUALIFICATION_HEALTH_FAILURE)
-                    return self.installer._health_ready(host)
+                    try:
+                        return self.installer._health_ready(host)
+                    finally:
+                        record.phase_durations_ms["service_readiness"] = round((time.monotonic() - readiness_started) * 1000, 3)
 
                 if previous is not None:
                     # The upgrade restarts the running Runtime: take its bounded
                     # quiesce (refused while any Site executes) right before
                     # activation so no Job/Package is admitted and then killed.
                     try:
-                        (self.runtime_restart_quiesce or quiesce_runtime_for_restart)()
+                        quiesce = (self.runtime_restart_quiesce or quiesce_runtime_for_restart)()
                     except Exception as exc:
                         raise _RuntimeQuiesceDenied(str(exc)) from exc
                 if python_tree.get("repair") == "pending":
@@ -2442,6 +2496,10 @@ class DeploymentCoordinator:
                     # Restore the previous control plane and restart the Worker
                     # on it BEFORE the previous Runtime is restarted.
                     on_rollback=lambda: rollback_hooks(restore),
+                    release_proofs=release_proofs,
+                    activation_inputs={"control_plane_changed": bool(changed),
+                                       "engine_changed": bool(engine_plan and engine_plan["changed"]),
+                                       "python_action": python_tree.get("tree", {}).get("action")},
                 )
             except _RuntimeQuiesceDenied as exc:
                 self.journal.write(
@@ -2515,6 +2573,9 @@ class DeploymentCoordinator:
                 self.journal.write(record, state, error_code=code, error_message=message)
                 raise DeploymentError(f"deployment failed: {message}") from exc
 
+        if (isinstance(quiesce, dict) and quiesce.get("token")
+                and "plasma-server.service" in evidence.get("activation", {}).get("reused", [])):
+            quiesce_runtime_for_restart(self.runtime_control_socket, release_token=quiesce["token"])
         self._finish_engine_selection(record.transaction_id)
         self.journal.write(record, "runtime_active")
         return {
@@ -2568,7 +2629,9 @@ def _component_plan(evidence: Mapping[str, Any], changed: Sequence[str],
          "action": {"installed": "install", "reused": "reuse",
                     "repaired": "repair"}.get(python_action, "unknown"),
          "integrity": (python_tree or {}).get("integrity", "NOT_VERIFIED")},
-        {"component": "services", "action": "restart"},
+        {"component": "services",
+         "action": "reuse" if evidence.get("activation", {}).get("restarted") == [] else "restart",
+         **evidence.get("activation", {})},
     ]
 
 

@@ -71,7 +71,7 @@ class FakeInstaller:
         self.calls.append("previous")
         return Path("/opt/plasma/releases/1.2.2-bbbbbbbbbbbb")
 
-    def _copy_release(self, verified, target, *, in_use=False):
+    def _copy_release(self, verified, target, *, in_use=False, proofs=None):
         self.calls.append("stage")
         Path(target).mkdir(parents=True, exist_ok=True)
 
@@ -231,7 +231,7 @@ def test_release_staging_refusal_is_terminal_before_quiesce_and_admits_the_next_
     """DEP-B B06-04: a same-ID payload collision found while staging changes
     nothing active; it must not fence every later deployment as recovery."""
     class CollidingInstaller(FakeInstaller):
-        def _copy_release(self, verified, target, *, in_use=False):
+        def _copy_release(self, verified, target, *, in_use=False, proofs=None):
             self.calls.append("stage")
             raise RuntimeError("installed release checksum manifest differs from verified input")
 
@@ -257,7 +257,7 @@ def test_staging_defers_repair_of_the_release_the_runtime_runs(tmp_path: Path, r
             target = _paths(tmp_path).product_root / "releases" / "1.2.3-aaaaaaaaaaaa"
             return target if running_same_release else target.with_name("1.2.2-bbbbbbbbbbbb")
 
-        def _copy_release(self, verified, target, *, in_use=False):
+        def _copy_release(self, verified, target, *, in_use=False, proofs=None):
             seen["in_use"] = in_use
             return super()._copy_release(verified, target, in_use=in_use)
 
@@ -375,3 +375,16 @@ def test_kit_standalone_upgrade_without_runtime_socket_is_terminal_not_recovery(
     journal = json.loads(coordinator.paths.journal.read_text(encoding="utf-8"))
     assert journal["state"] == "verify_failed"
     assert journal["error_code"] == "runtime_quiesce_denied"
+
+
+def test_journal_records_observed_monotonic_phase_duration(tmp_path, monkeypatch):
+    ticks = iter([10.0, 10.125, 10.375])
+    monkeypatch.setattr(deployment.time, "monotonic", lambda: next(ticks))
+    journal = deployment.Journal(tmp_path / "journal.json", clock=lambda: 1000.0)
+    record = deployment.DeploymentRecord(schema_version=deployment.SCHEMA_VERSION,
+        transaction_id="timing", state="received", sequence=0,
+        started_at_epoch_s=1000.0, updated_at_epoch_s=1000.0, release_artifact="kit")
+    journal.write(record, "received")
+    journal.write(record, "verifying")
+    journal.write(record, "verified")
+    assert journal.read().phase_durations_ms == {"received": 125.0, "verifying": 250.0}
