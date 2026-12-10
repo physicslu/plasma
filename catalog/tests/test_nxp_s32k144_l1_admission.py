@@ -71,10 +71,22 @@ class TestNxpS32k144L1Admission(unittest.TestCase):
         from catalog.qualification import programming_qualification as mod
         from plasma_web.device_catalog import DeviceCatalogIntegrityError
 
+        catalog = get_default_device_catalog()
         reg = get_default_programming_qualification_registry()
-        unrelated, *_ = [r for r in get_default_device_catalog().records
-                         if (r.vendor, r.family) == ("NXP", "S32K146")]
-        self.assertEqual(reg.describe("NXP", unrelated.identifier)["catalog_level"], 1)
+        provider = mod._NxpS32k144SourceOnlyProvider(catalog, ROOT)
+        unrelated = [r for r in catalog.records
+                     if (r.vendor, r.family) == ("NXP", "S32K146")]
+        self.assertEqual(len(unrelated), 22)
+        for row in unrelated:
+            with self.subTest(icpn=row.identifier):
+                self.assertIsNone(provider.lookup("NXP", row.identifier))
+                self.assertEqual(provider.describe("NXP", row.identifier),
+                                 {"software_state": "UNKNOWN", "reviewed": False})
+                qualified = reg.describe("NXP", row.identifier)
+                self.assertEqual(qualified["catalog_level"], 2)
+                self.assertEqual(qualified["registry_id"],
+                                 "plasma-openocd-nxp-s32k146-5088-v1")
+                self.assertFalse(qualified["execution_authorized"])
         with patch.object(mod, "_S32K144_BLOB", "0" * 40):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "S32K144 source lock drift"):
                 mod._NxpS32k144SourceOnlyProvider(get_default_device_catalog(), ROOT)
