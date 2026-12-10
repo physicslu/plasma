@@ -54,7 +54,7 @@ export type ProgrammingJobPolicy = {
   retryLabel: string;
   retryValue: string;
   retryDisabled: boolean;
-  /** Upper bound of the Retry input (default 5). */
+  /** Managed PMode and EMode pass the canonical upper bound of 5. */
   retryMax?: number;
   retryAriaLabel: string;
   onRetryChange: (value: string) => void;
@@ -152,7 +152,7 @@ export function ProgrammingJobPanel({
   startDisabled: boolean;
   onStart: () => void | Promise<void>;
   /** Null for Continue: only a new Batch requires confirmation. */
-  startConfirmation?: { identity: string; file: File | null; rows: readonly [string, string][] } | null;
+  startConfirmation: { identity: string; file: File | null; rows: readonly [string, string][] } | null;
   statusLabel: string;
   statusValue: ReactNode;
   statusClassName?: string;
