@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { expect, test, type Page } from "@playwright/test";
 import { FIRMWARE, legacyRequests, mockFleet, mockManager, type RunScript } from "./managed-programming-helpers";
 import {
@@ -40,6 +41,11 @@ async function chooseImage(page: Page) {
     name: "app.bin", mimeType: "application/octet-stream", buffer: FIRMWARE,
   });
 }
+
+test.beforeEach(async ({ page }) => {
+  // These workflow tests assert English UI copy; locale is explicit, not an implicit default.
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+});
 
 test("Production Set stays visible while the operator changes next-Batch PPU/Site membership", async ({ page }) => {
   await installFactoryMock(page);
@@ -96,7 +102,7 @@ test("START snapshots Batch membership; running selection is locked and only who
   const job = programmingJob(page);
   await programmingJobOperation(job, "program").uncheck();
   await programmingJobOperation(job, "verify").uncheck();
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect.poll(() => counters.batches.length).toBe(1);
   expect(counters.batches[0].body.targets).toEqual([{ ppu_alias: ppuId, site_ids: [1, 2] }]);
@@ -142,7 +148,7 @@ test("Production Batch exposes planned IC quantity, 1 Hz activity, and Batch tim
   await expect(page.locator('[data-kpi="total-ic"] b')).toHaveText("20");
   await expect(page.locator('[data-kpi="batch-time"] b')).toHaveText("00:00:00");
   await expect(programmingJobAction(job, "start")).toBeEnabled();
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect.poll(() => counters.batches.length).toBe(1);
   expect(counters.batches[0].body.repeat).toBe(10);

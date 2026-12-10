@@ -324,7 +324,7 @@ export default function EngineeringPage() {
               <GatewaySettingsPanel />
             ) : (
               <div className="engineeringPlaceholder">
-                <small>EXTENSION SLOT</small>
+                <small>{t("engineering.comingSoon")}</small>
                 <h2>{active === "settings" ? settingsLabel : t(sections.find(([sectionId]) => sectionId === active)?.[1] ?? "engineering.overview")}</h2>
                 <p>{t("engineering.placeholder")}</p>
                 <div className="engineeringSlotGrid" aria-hidden="true">

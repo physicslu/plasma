@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { expect, test, type Page } from "@playwright/test";
 import { legacyRequests, mockManager, Z2 } from "./managed-programming-helpers";
 import { chooseTestTarget } from "./production-console-helpers";
@@ -38,7 +39,7 @@ test("Engineering log records the Manager Batch Programming Image submission wit
   });
   await programmingJobOperation(job, "erase").uncheck();
   await programmingJobOperation(job, "verify").uncheck();
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect(log).toContainText("[RESULT] PASS", { timeout: 20_000 });
   expect(counters.batches).toHaveLength(1);
@@ -69,7 +70,7 @@ test("a running Engineering Batch exposes the whole-Batch stop and locks per-Sit
   await programmingJobOperation(job, "program").uncheck();
   await programmingJobOperation(job, "verify").uncheck();
   await job.getByLabel("Site Retry Limit").fill("3");
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect.poll(() => counters.batches.length).toBe(1);
   await expect(programmingJobAction(job, "abort")).toBeEnabled();

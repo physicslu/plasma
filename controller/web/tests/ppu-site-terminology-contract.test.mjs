@@ -13,8 +13,11 @@ test("keeps PPU and Site as the canonical Web vocabulary after legacy console re
   assert.match(engineering, /Select PPU:/);
   assert.match(engineering, /LIVE SITE STATUS/);
   assert.match(engineering, /siteLabel\(site\.site_id\)/);
-  assert.match(production, /PRODUCTION SITE SELECTION/);
-  assert.match(production, /LIVE SITE STATUS/);
+  const catalog = await readFile(new URL("../app/i18n.tsx", import.meta.url), "utf8");
+  assert.match(production, /text\.productionSelection/);
+  assert.match(catalog, /"pmode\.productionSelection": "PRODUCTION SITE SELECTION"/);
+  assert.match(production, /text\.liveStatus/);
+  assert.match(catalog, /"pmode\.liveStatus": "LIVE SITE STATUS"/);
   assert.match(layout, /title: "Plasma Control Station"/);
 
   assert.doesNotMatch(engineering, />CHANNEL MATRIX</);
