@@ -265,3 +265,25 @@ PR that requalifies or replays only the affected transaction as necessary;
 this is not permission to bypass current validation, change historical evidence
 or merge without the existing Gate 2. Do not introduce historical replay
 routing, a new framework, or permanent per-batch tests for this lifecycle.
+
+
+### CIDA-C bounded multi-manufacturer routing and benchmark
+
+The reviewed manufacturer-owned Research modules use one ownership table,
+rather than a NXP-only exclusion branch. Microchip aggregate checks remain
+selected for any Microchip delta. Foreign STM32 taxonomy collisions, projected
+count decreases, unverified inputs and shared registry changes retain
+applicable tests. Real Git fixtures cover ST, Microchip, NXP, hypothetical
+existing-source future manufacturer and mixed-vendor scope. New family
+inventory, shared guard changes and new/unreviewed inputs remain full.
+Historical Microchip source acquisition replay is reserved for changed
+historical inputs/verifiers or manual invocation; current canonical L1
+validation remains unconditional. This does not relax the Microchip
+admission guard or modify any qualification data. Reuse the verified
+Engineering baseline for the independent fresh Product export test; still
+exercise real export, revision binding, full projection and negative checks.
+
+One-time H7 B2 workload benchmark #1729: 7/7 PASS, SQLite wall 960s vs
+#1727 1263s; Product 234.60s vs 266.44s, Research 664.30s vs 935.49s.
+Full fallback due to new/shared inputs. Runner variance applies; not proof
+of scoped delta timing. Both original qualification and evidence unchanged.

@@ -1327,12 +1327,15 @@ def test_stage_identity_is_bound_to_actor_and_parent(publisher_fixture, tmp_path
         repo.publish_staged(owner_stage, actor="owner")
     assert repo.publish_staged(restaged, actor="owner") != published
 
-def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, monkeypatch) -> None:
+def test_product_export_is_fresh_complete_and_revision_bound(
+    tmp_path: Path, monkeypatch, publisher_baseline, clone_publisher_baseline,
+) -> None:
     from plasma_web.catalog_product_projection import project_product_qualification, project_product_record
 
     repo = CatalogEngineeringRepository(tmp_path / "engineering.sqlite3")
-    registry = get_default_programming_qualification_registry()
-    source_revision = repo.import_verified_manifest(default_catalog_manifest_path(), qualification_registry=registry)
+    clone_publisher_baseline(repo.path)
+    _, source_revision = publisher_baseline
+    assert repo.read_active().revision_sha256 == source_revision
     target = tmp_path / "product.sqlite3"
     with pytest.raises(DeviceCatalogIntegrityError, match="source revision mismatch"):
         repo.export_product_snapshot(target, expected_source_revision="0" * 64, actor="owner")

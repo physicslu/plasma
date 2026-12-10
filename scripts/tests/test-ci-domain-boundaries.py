@@ -725,10 +725,13 @@ def validate_component_job_scope() -> None:
             *(( (path,), False) for path in microchip_tests),
             (microchip_tests, False),
             ((), True),
-            (("catalog/qualification/programming_qualification.py",), True),
+            (("catalog/qualification/programming_qualification.py",), False),
+            (("catalog/qualification/route_evidence_admission.py",), False),
             (("data/device-catalog/research/microchip_l1_admission_queue_v1.py",), True),
-            (("unknown-input",), True),
-            ((microchip_tests[0], "unknown-input"), True),
+            (("data/device-catalog/research/microchip-pic32mx-893-commercial-l1-v1.csv",), True),
+            ((microchip_tests[0], "data/device-catalog/research/microchip-pic32mx-85-devid-route-v1.json"), True),
+            (("unknown-input",), False),
+            ((microchip_tests[0], "unknown-input"), False),
         ):
             git("reset", "--hard", base)
             for path in changed_paths:

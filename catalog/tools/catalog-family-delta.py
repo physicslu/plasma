@@ -169,17 +169,28 @@ for _family, _count in zip(NXP_SELECTOR_COHORTS, NXP_ADMISSION_COUNTS, strict=Tr
     ):
         LOCAL_ADMISSION_INPUTS[_path] = ("NXP", _family)
 
-# These tests have been inspected, not classified by their names. The
-# Microchip tests also assert manufacturer aggregate counts, and the
-# STM32 guards use explicit ST identities and shared provider state.
-# Therefore only an independently proven NXP-only change can exclude them.
-NXP_ONLY_FOREIGN_RESEARCH = (
-    "test_c5_host_loader_guard_v1.py",
-    "test_h5_host_readback_guard_v1.py",
-    "test_stm32f103_low_density_v10_candidate.py",
-    "test_microchip_pic32mx_893_l1_admission.py",
-    "test_microchip_saml1x_route_evidence.py",
-)
+# Reviewed manufacturer-wide modules, including aggregate counts and
+# exact negative probes. New vendors may register reviewed ownership here;
+# unregistered tests remain selected. Shared Registry/guard edits stay full.
+VENDOR_RESEARCH_TESTS = {
+    "STMicroelectronics": (
+        "test_c5_host_loader_guard_v1.py",
+        "test_h5_host_readback_guard_v1.py",
+        "test_stm32f103_low_density_v10_candidate.py",
+    ),
+    "Microchip": (
+        "test_microchip_pic32mx_893_l1_admission.py",
+        "test_microchip_saml1x_route_evidence.py",
+    ),
+}
+# Existing Microchip route adapters are family-local, but their common
+# admission guard is deliberately NOT classified as local.
+LOCAL_ADMISSION_INPUTS.update({
+    "catalog/qualification/microchip_pic32mx_route_evidence.py": ("Microchip", "PIC32MX"),
+    "catalog/tests/test_microchip_pic32mx_893_l1_admission.py": ("Microchip", "PIC32MX"),
+    "catalog/qualification/microchip_saml1x_route_evidence.py": ("Microchip", "SAML1X"),
+    "catalog/tests/test_microchip_saml1x_route_evidence.py": ("Microchip", "SAML1X"),
+})
 
 
 # Inspected Product modules: STM32-specific exact/negative search and
@@ -332,8 +343,15 @@ def research_pytest_plan(base, head, root=ROOT):
                 raise ValueError("reviewed test missing: " + test)
             ignored.append(test)
         foreign = []
-        if all(vendor == "NXP" for vendor, _ in affected):
-            for name in NXP_ONLY_FOREIGN_RESEARCH:
+        affected_vendors = {vendor for vendor, _ in affected}
+        for owner, names in VENDOR_RESEARCH_TESTS.items():
+            if owner in affected_vendors:
+                continue
+            # ST backend candidate registry contains unqualified family probes.
+            # A foreign STM32 taxonomy must keep those tests selected.
+            if owner == "STMicroelectronics" and any("stm32" in row for row in changed_rows):
+                continue
+            for name in names:
                 test = "catalog/tests/" + name
                 if not (root / test).is_file():
                     raise ValueError("reviewed foreign test missing: " + test)
@@ -452,8 +470,9 @@ def self_test():
             test.write_text("# reviewed cohort fixture\n")
         for name in NXP_EXACT_COHORTS:
             (root / "catalog/tests" / name).write_text("# reviewed exact fixture\n")
-        for name in NXP_ONLY_FOREIGN_RESEARCH:
-            (root / "catalog/tests" / name).write_text("# reviewed foreign fixture\n")
+        for names in VENDOR_RESEARCH_TESTS.values():
+            for name in names:
+                (root / "catalog/tests" / name).write_text("# reviewed foreign fixture\n")
         for name in ST_PRODUCT_TESTS:
             test = root / "software/python/tests" / name
             test.parent.mkdir(parents=True, exist_ok=True)
@@ -482,6 +501,23 @@ def self_test():
                 f"blob {len(raw)}".encode() + bytes([0]) + raw,
                 usedforsecurity=False).hexdigest()
             manifest_path.write_text(json.dumps(clean))
+        # Existing foreign families and a hypothetical registered-source
+        # manufacturer share the identical manifest-bound Git path.
+        foreign_keys = (st, ("Microchip", "PIC32MX"), ("FutureVendor", "FutureFamily"))
+        foreign_paths = {}
+        for key in foreign_keys:
+            if key in src:
+                path = root / src[key][0]
+                item = next(x for x in clean["sources"] if (x["manufacturer"], x["family"]) == key)
+            else:
+                item = dict(descriptor, manufacturer=key[0], family=key[1],
+                            path="../research/future-family.csv")
+                clean["sources"].append(item)
+                path = root / "data/device-catalog/research/future-family.csv"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(header + f"{key[0]},{key[1]},FOREIGN1,{key[1]},BASE1,QFP\n")
+            foreign_paths[key] = (path, item)
+            bind_descriptor(path, item)
         bind_descriptor(lpc_path, lpc_descriptor)
         bind_descriptor()
         git("add", ".", cwd=root)
@@ -581,6 +617,36 @@ def self_test():
         git("commit", "-qm", "deleted canonical source", cwd=root)
         deleted_research = git("rev-parse", "HEAD", cwd=root).strip()
         assert research_pytest_plan(research_head, deleted_research, root)["ignore"] == []
+        # Exercise symmetric manufacturer scope with real Git changes.
+        for key, expected in ((st, 2), (("Microchip", "PIC32MX"), 3),
+                              (("FutureVendor", "FutureFamily"), 5)):
+            git("reset", "--hard", research_base, cwd=root)
+            clean = json.loads(manifest_path.read_text())
+            path, _ = foreign_paths[key]
+            item = next(x for x in clean["sources"] if (x["manufacturer"], x["family"]) == key)
+            with path.open("a") as stream:
+                stream.write(f"{key[0]},{key[1]},FOREIGN2,{key[1]},BASE2,QFP\n")
+            bind_descriptor(path, item)
+            git("add", ".", cwd=root)
+            git("commit", "-qm", "isolated " + key[0], cwd=root)
+            scope = research_pytest_plan(research_base, git("rev-parse", "HEAD", cwd=root).strip(), root)
+            assert scope["mode"] == "scoped" and scope["affected"] == [list(key)], scope
+            assert len(scope["ignore"]) == 19 and len(scope["foreign_ignore"]) == expected, scope
+            assert len(scope["product_candidates"]) == (0 if key == st else len(ST_PRODUCT_TESTS)), scope
+        git("reset", "--hard", research_base, cwd=root)
+        clean = json.loads(manifest_path.read_text())
+        for key in (st, ("Microchip", "PIC32MX")):
+            path, _ = foreign_paths[key]
+            item = next(x for x in clean["sources"] if (x["manufacturer"], x["family"]) == key)
+            with path.open("a") as stream:
+                stream.write(f"{key[0]},{key[1]},FOREIGN2,{key[1]},BASE2,QFP\n")
+            bind_descriptor(path, item)
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "mixed ST and Microchip", cwd=root)
+        mixed_vendor = research_pytest_plan(research_base, git("rev-parse", "HEAD", cwd=root).strip(), root)
+        assert mixed_vendor["mode"] == "scoped" and len(mixed_vendor["affected"]) == 2, mixed_vendor
+        assert not mixed_vendor["foreign_ignore"] and not mixed_vendor["product_candidates"], mixed_vendor
+        print("CIDA_MULTI_VENDOR_GIT_SCOPE_PASS")
         print("CIDA_RESEARCH_PYTEST_GIT_DELTA_PASS", json.dumps({
             "isolated_ignored": len(research["ignore"]),
             "family_python_evidence_ignored": len(local["ignore"]),
@@ -731,9 +797,15 @@ def verified_research_plan(base, head):
             finally:
                 subprocess.run(["git", "worktree", "remove", "--force", str(tree)],
                                cwd=ROOT, check=True)
-        result["ignore"] += result.pop("foreign_ignore")
+        foreign = result.pop("foreign_ignore")
         candidates = result.pop("product_candidates")
-        result["product_ignore"] = candidates if product_scope_proven(before_raw, after_raw, affected) else []
+        st_proven = product_scope_proven(before_raw, after_raw, affected)
+        # Recheck projected taxonomy and global count floors before excluding
+        # any ST-owned tests; other manufacturer aggregate checks rely on
+        # unaffected exact projection equality.
+        st_modules = {"catalog/tests/" + name for name in VENDOR_RESEARCH_TESTS["STMicroelectronics"]}
+        result["ignore"] += [path for path in foreign if path not in st_modules or st_proven]
+        result["product_ignore"] = candidates if st_proven else []
         result["unaffected_exact_count"] = len(after)
         print("CIDA_UNAFFECTED_PROJECTION_PASS", len(after), file=sys.stderr)
         return result
