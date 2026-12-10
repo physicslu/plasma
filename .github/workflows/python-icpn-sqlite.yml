@@ -429,7 +429,13 @@ jobs:
               return data if binary else json.loads(data)
 
           pr = api(f"repos/{repo}/pulls/1733")
-          assert pr["head"]["sha"] == base and not pr["merged"]
+          # The candidate may synchronize main while this isolated experiment
+          # runs. Bind the historical producer through its exact run/receipt,
+          # not the mutable live PR head. Do not permit a merged candidate.
+          assert pr["number"] == 1733 and not pr["merged"]
+          assert pr["head"]["repo"]["full_name"] == repo
+          assert pr["head"]["ref"] == "agent/ctd-01-test-responsibility-decoupling-20261210"
+          assert pr["base"]["ref"] == "main"
           run = api(f"repos/{repo}/actions/runs/48536258951")
           verified, = proof.verify_run(
               api, repo=repo, path=workflow, jobs=["icpn-sqlite"], pr=pr,
