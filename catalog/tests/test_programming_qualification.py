@@ -471,15 +471,35 @@ def test_stm32g0_packet_profile_and_official_source_lock_fail_closed(tmp_path: P
     with pytest.raises(DeviceCatalogIntegrityError, match="official evidence drift"):
         Stm32G0QualificationProvider(catalog, tmp_path)
 
+def _data_f2_provider(catalog, root):
+    from catalog.qualification.data_qualification import load_qualification_family
+    return load_qualification_family(
+        catalog, root, "STMicroelectronics", "STM32F2", "stmicroelectronics/stm32f2.json")
+
+
+def _copy_f2_inputs(root, target):
+    from catalog.qualification.data_qualification import ARTIFACTS, CATALOG_MANIFEST, DIRECTORY, ENGINE
+    rel = DIRECTORY / "stmicroelectronics/stm32f2.json"
+    rules = json.loads((root / rel).read_text())
+    packet, lock, source = (rules[key] for key in ("packet", "lock", "catalog"))
+    profiles = json.loads((root / lock).read_text())["profiles"]
+    for name in (rel, packet, lock, source, CATALOG_MANIFEST, ENGINE, ARTIFACTS, *profiles):
+        dest = target / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / name, dest)
+    return packet, lock, source
+
+
 def test_stm32f2_105_exact_single_bank_and_product_projection() -> None:
     from collections import Counter
     from plasma_web.catalog_product_projection import project_product_qualification
-    from catalog.qualification.stm32f2_qualification import Stm32F2QualificationProvider, PACKET
+    from catalog.qualification.data_qualification import DIRECTORY
 
     root = Path(__file__).resolve().parents[2]
-    packet = json.loads((root / PACKET).read_text())
+    rules = json.loads((root / DIRECTORY / "stmicroelectronics/stm32f2.json").read_text())
+    packet = json.loads((root / rules["packet"]).read_text())
     catalog = get_default_device_catalog()
-    provider = Stm32F2QualificationProvider(catalog, root)
+    provider = _data_f2_provider(catalog, root)
     registry = get_default_programming_qualification_registry()
     assert len(provider.reviewed_exact_keys) == 105
     assert Counter(r["flash_size_bytes"] // 1024 for r in packet["records"]) == {
@@ -513,36 +533,97 @@ def test_stm32f2_105_exact_single_bank_and_product_projection() -> None:
 def test_stm32f2_packet_and_official_source_lock_fail_closed(tmp_path: Path) -> None:
     import hashlib
     import pytest
-    from catalog.qualification.stm32f2_qualification import (
-        Stm32F2QualificationProvider, PACKET, LOCK, CATALOG, MANIFEST, ENGINE, ARTIFACTS,
-    )
-
     root = Path(__file__).resolve().parents[2]
-    lock = json.loads((root / LOCK).read_text())
-    for rel in (PACKET, LOCK, CATALOG, MANIFEST, ENGINE, ARTIFACTS, *lock["profiles"]):
-        dest = tmp_path / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(root / rel, dest)
+    packet_path, lock_path, _ = _copy_f2_inputs(root, tmp_path)
+    lock = json.loads((root / lock_path).read_text())
     catalog = get_default_device_catalog()
-    Stm32F2QualificationProvider(catalog, tmp_path)
-    path = tmp_path / PACKET
+    _data_f2_provider(catalog, tmp_path)
+    path = tmp_path / packet_path
     for field, value in (("swdio_pin", "999"), ("device_id", "0x000"),
                          ("flash_size_bytes", 999999)):
-        bad = json.loads((root / PACKET).read_text())
+        bad = json.loads((root / packet_path).read_text())
         bad["records"][0][field] = value
         path.write_text(json.dumps(bad))
         lock["qualification_packet"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
-        (tmp_path / LOCK).write_text(json.dumps(lock))
+        (tmp_path / lock_path).write_text(json.dumps(lock))
         with pytest.raises(DeviceCatalogIntegrityError, match="exact identity/route/geometry/doc drift"):
-            Stm32F2QualificationProvider(catalog, tmp_path)
-    bad = json.loads((root / PACKET).read_text())
+            _data_f2_provider(catalog, tmp_path)
+    bad = json.loads((root / packet_path).read_text())
     bad["official_documents"]["pm0059"]["pdf_sha256"] = "0" * 64
     path.write_text(json.dumps(bad))
     lock["qualification_packet"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
     lock["official_document_sha256"]["pm0059"] = "0" * 64
-    (tmp_path / LOCK).write_text(json.dumps(lock))
+    (tmp_path / lock_path).write_text(json.dumps(lock))
     with pytest.raises(DeviceCatalogIntegrityError, match="official document hash lock"):
-        Stm32F2QualificationProvider(catalog, tmp_path)
+        _data_f2_provider(catalog, tmp_path)
+
+
+def test_dq_data_only_family_and_exact_admission(tmp_path: Path) -> None:
+    """Isolated fixture restores existing reviewed data; never admits a new Product row."""
+    import csv
+    import hashlib
+    import pytest
+    from catalog.qualification.data_qualification import (
+        CATALOG_MANIFEST, DIRECTORY, MANIFEST, load_qualification_providers,
+    )
+    from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError
+
+    root = Path(__file__).resolve().parents[2]
+    packet_rel, lock_rel, source_rel = _copy_f2_inputs(root, tmp_path)
+    rules_rel = DIRECTORY / "stmicroelectronics/stm32f2.json"
+    index_rel = MANIFEST
+    index_entry = next(entry for entry in json.loads((root / index_rel).read_text())["families"]
+                       if entry["family"] == "STM32F2")
+
+    def write(path, value):
+        (tmp_path / path).write_text(json.dumps(value), encoding="utf-8")
+
+    # The real Catalog loader sees only this Family in the isolated fixture.
+    manifest = json.loads((tmp_path / CATALOG_MANIFEST).read_text())
+    own = next(row for row in manifest["sources"] if row["family"] == "STM32F2")
+    manifest["sources"] = [own]
+    write(CATALOG_MANIFEST, manifest)
+    current = DeviceCatalog.from_manifest(tmp_path / CATALOG_MANIFEST)
+    write(index_rel, {"schema_version": 1, "families": []})
+    assert load_qualification_providers(current, tmp_path) == ()
+    write(index_rel, {"schema_version": 1, "families": [index_entry]})
+    (full,) = load_qualification_providers(current, tmp_path)
+    assert len(full.reviewed_exact_keys) == 105
+
+    packet = json.loads((tmp_path / packet_rel).read_text())
+    omitted = packet["records"].pop()
+    part = ("STMicroelectronics", omitted["icpn"])
+    with (tmp_path / source_rel).open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        columns = reader.fieldnames
+        rows = [row for row in reader if row["icpn"] != part[1]]
+    with (tmp_path / source_rel).open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(rows)
+    raw = (tmp_path / source_rel).read_bytes()
+    own.update(row_count=len(rows), sha256=hashlib.sha256(raw).hexdigest(),
+               git_blob_sha=hashlib.sha1(f"blob {len(raw)}\0".encode() + raw,
+                                         usedforsecurity=False).hexdigest())
+    write(CATALOG_MANIFEST, manifest)
+    packet["canonical_catalog_sha256"] = own["sha256"]
+    write(packet_rel, packet)
+    lock = json.loads((tmp_path / lock_rel).read_text())
+    lock["qualification_packet"]["sha256"] = hashlib.sha256((tmp_path / packet_rel).read_bytes()).hexdigest()
+    write(lock_rel, lock)
+    rules = json.loads((tmp_path / rules_rel).read_text())
+    rules["batch_sizes"][omitted["batch"]] -= 1
+    write(rules_rel, rules)
+    reduced = DeviceCatalog.from_manifest(tmp_path / CATALOG_MANIFEST)
+    (without,) = load_qualification_providers(reduced, tmp_path)
+    assert set(full.reviewed_exact_keys) - set(without.reviewed_exact_keys) == {part}
+    assert without.lookup(*part) is None
+    assert all(full.describe(*key) == without.describe(*key) for key in without.reviewed_exact_keys)
+    assert full.describe(*part)["software_state"] == "SUPPORTED"
+
+    write(index_rel, {"schema_version": 1, "families": [index_entry, index_entry]})
+    with pytest.raises(DeviceCatalogIntegrityError, match="duplicate qualification family"):
+        load_qualification_providers(reduced, tmp_path)
 
 
 def test_stm32f3_reviewed_cohorts_exact_admission() -> None:
@@ -682,29 +763,31 @@ def test_stm32h7_normal_operation_exact_boundary():
 def test_catalog_qualification_family_isolation(tmp_path: Path) -> None:
     """An unrelated manifest update must not invalidate a reviewed provider."""
     import pytest
-    from catalog.qualification.stm32f2_qualification import Stm32F2QualificationProvider
     from catalog.qualification.stm32f4_qualification import Stm32F4QualificationProvider
     from catalog.qualification.stm32g0_qualification import Stm32G0QualificationProvider
-    from catalog.qualification import stm32f2_qualification as f2
     from catalog.qualification import stm32f4_qualification as f4
     from catalog.qualification import stm32g0_qualification as g0
     root = Path(__file__).resolve().parents[2]
     catalog = get_default_device_catalog()
-    for mod, cls, family in ((f2, Stm32F2QualificationProvider, "STM32F2"),
+    for mod, cls, family in ((None, _data_f2_provider, "STM32F2"),
                              (f4, Stm32F4QualificationProvider, "STM32F4"),
                              (g0, Stm32G0QualificationProvider, "STM32G0")):
         target = tmp_path / family
-        lock = json.loads((root / mod.LOCK).read_text())
-        files = (mod.PACKET, mod.LOCK, mod.CATALOG, mod.MANIFEST,
-                 mod.ENGINE, mod.ARTIFACTS, *lock["profiles"])
-        if hasattr(mod, "DEVICE_BASIC"):
-            files += (mod.DEVICE_BASIC,)
-        for rel in files:
-            dest = target / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(root / rel, dest)
+        from catalog.qualification.data_qualification import CATALOG_MANIFEST
+        if mod is None:
+            _copy_f2_inputs(root, target)
+        else:
+            lock = json.loads((root / mod.LOCK).read_text())
+            files = (mod.PACKET, mod.LOCK, mod.CATALOG, mod.MANIFEST,
+                     mod.ENGINE, mod.ARTIFACTS, *lock["profiles"])
+            if hasattr(mod, "DEVICE_BASIC"):
+                files += (mod.DEVICE_BASIC,)
+            for rel in files:
+                dest = target / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(root / rel, dest)
         before = cls(catalog, target)
-        manifest_path = target / mod.MANIFEST
+        manifest_path = target / CATALOG_MANIFEST
         manifest = json.loads(manifest_path.read_text())
         own = next(s for s in manifest["sources"] if s["family"] == family)
         other = next(s for s in manifest["sources"] if s["manufacturer"] == "NXP")

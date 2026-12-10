@@ -1,0 +1,19 @@
+{
+  "method": "rom_iap_noinit",
+  "packet": "data/device-catalog/research/nxp-lpc111x-47-l2-review-v2.json",
+  "packet_blob": "ac76e6ce3c223f22205614ce29777b380951e10f",
+  "ordering_review": "data/device-catalog/research/nxp-lpc111x-81-l1-source-review-v1.json",
+  "ordering_review_blob": "acb489496173dfaeadc7c2a6ce70110116666338",
+  "receipt_route": "nxp-lpc111x",
+  "source_lock_id": "plasma-openocd-nxp-lpc111x-5088-v1",
+  "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "target_config": "tcl/target/lpc11xx.cfg",
+  "flash_driver": "lpc2000",
+  "programming_profile_id": "nxp-lpc111x-iap-source-v1",
+  "geometry_prefix": "nxp-lpc111x",
+  "exact_hold": [
+    "LPC1110FD20,529",
+    "LPC1110FD20Y",
+    "LPC1112FHI33/102,5"
+  ]
+}
