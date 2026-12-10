@@ -209,6 +209,17 @@ def initial_product_artifact(publisher_baseline, tmp_path_factory):
     assert hashlib.sha256(artifact.read_bytes()).hexdigest() == digest
 
 
+@pytest.fixture(scope="module")
+def representative_initial_product_artifact(representative_publisher_baseline, tmp_path_factory):
+    """Real Product export from the small generic-transaction baseline."""
+    path, _ = representative_publisher_baseline
+    artifact, revision = _ship(CatalogEngineeringRepository(path),
+                               tmp_path_factory.mktemp("representative-product-artifact"))
+    digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    yield artifact, revision
+    assert hashlib.sha256(artifact.read_bytes()).hexdigest() == digest
+
+
 def test_publisher_baseline_clones_are_independent(
     tmp_path: Path, publisher_baseline, clone_publisher_baseline,
 ) -> None:
@@ -1036,8 +1047,8 @@ def test_rejected_publication_keeps_active_and_local_namespace_isolated(publishe
     assert repo.read_active().revision_sha256 == initial
 
 
-def test_readers_observe_complete_revision_during_publish(publisher_fixture, tmp_path: Path) -> None:
-    repo, initial, record, l1, _ = publisher_fixture
+def test_readers_observe_complete_revision_during_publish(representative_publisher_fixture, tmp_path: Path) -> None:
+    repo, initial, record, l1, _ = representative_publisher_fixture
     stage = repo.stage_revision([{"record": asdict(record), "qualification": l1}], actor="owner")
     observed: list[tuple[str, int]] = []
     failures: list[Exception] = []
@@ -1059,11 +1070,11 @@ def test_readers_observe_complete_revision_during_publish(publisher_fixture, tmp
 
 
 def test_customer_and_official_same_exact_icpn_coexist_across_publish_rollback(
-    publisher_fixture, initial_product_artifact, tmp_path: Path, monkeypatch,
+    representative_publisher_fixture, representative_initial_product_artifact, tmp_path: Path, monkeypatch,
 ) -> None:
     """Official and LOCAL are independent namespaces, not identity conflicts."""
-    repo, _, future_official_record, l1, _ = publisher_fixture
-    product, initial = _controller(initial_product_artifact, tmp_path, monkeypatch)
+    repo, _, future_official_record, l1, _ = representative_publisher_fixture
+    product, initial = _controller(representative_initial_product_artifact, tmp_path, monkeypatch)
     entries = [
         {"record": {"vendor": "LocalVendor", "identifier": "CUSTOM-A"},
          "profile": {"profile_id": "customer-profile-a", "operations": ["program"]}},
@@ -1197,10 +1208,10 @@ def test_customer_profile_links_to_existing_official_ic_without_identity_or_qual
 
 
 def test_link_does_not_allow_nonofficial_ic_and_survives_official_rollback(
-    publisher_fixture, initial_product_artifact, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    representative_publisher_fixture, representative_initial_product_artifact, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    repo, _, future, l1, _ = publisher_fixture
-    product, initial = _controller(initial_product_artifact, tmp_path, monkeypatch)
+    repo, _, future, l1, _ = representative_publisher_fixture
+    product, initial = _controller(representative_initial_product_artifact, tmp_path, monkeypatch)
     customer = {
         "record": {"vendor": future.vendor, "identifier": future.identifier,
                    "family": "Customer exact F1", "package": "LQFP48", "flash_size": "64 KiB"},
@@ -1239,9 +1250,9 @@ def test_link_does_not_allow_nonofficial_ic_and_survives_official_rollback(
     assert product.linked_customer_profiles()[0]["profile"] == preserved["profile"]
 
 
-def test_management_local_batch_atomic_preview_and_selector_refresh(publisher_fixture, initial_product_artifact, tmp_path: Path, monkeypatch) -> None:
-    repo, engineering_initial, official_record, l1, _ = publisher_fixture
-    product, initial = _controller(initial_product_artifact, tmp_path, monkeypatch)
+def test_management_local_batch_atomic_preview_and_selector_refresh(representative_publisher_fixture, representative_initial_product_artifact, tmp_path: Path, monkeypatch) -> None:
+    repo, engineering_initial, official_record, l1, _ = representative_publisher_fixture
+    product, initial = _controller(representative_initial_product_artifact, tmp_path, monkeypatch)
     entry = {"record": {"vendor": "LocalVendor", "identifier": "LOCAL123", "family": "Demo", "package": "QFN", "flash_size": "64 KB"},
              "profile": {"profile_id": "custom-v1", "operations": ["erase", "program"]}}
     assert product.save_local_records([entry], actor="test", dry_run=True)[0]["change"] == "ADDED"
@@ -1285,8 +1296,8 @@ def test_management_local_batch_atomic_preview_and_selector_refresh(publisher_fi
     assert product.read_active().revision_sha256 == initial
 
 @pytest.mark.parametrize("mutation", ["payload", "actor", "parent"])
-def test_staged_approval_binding_rejects_substitution(publisher_fixture, tmp_path: Path, mutation: str) -> None:
-    repo, initial, record, l1, _ = publisher_fixture
+def test_staged_approval_binding_rejects_substitution(representative_publisher_fixture, tmp_path: Path, mutation: str) -> None:
+    repo, initial, record, l1, _ = representative_publisher_fixture
     changes = [{"record": asdict(record), "qualification": l1}]
     stage = repo.stage_revision(changes, actor="owner")
     assert repo.stage_revision(changes, actor="owner") == stage
@@ -1490,8 +1501,8 @@ def test_product_export_rejects_noncanonical_unpublished_qualification(tmp_path:
         repo.export_product_snapshot(target, expected_source_revision=revision, actor="owner")
     assert not target.exists()
 
-def test_current_product_update_rollback_and_profile_recovery(publisher_fixture, tmp_path: Path, monkeypatch) -> None:
-    engineering, initial, record, l1, _ = publisher_fixture
+def test_current_product_update_rollback_and_profile_recovery(representative_publisher_fixture, tmp_path: Path, monkeypatch) -> None:
+    engineering, initial, record, l1, _ = representative_publisher_fixture
     product = CatalogEngineeringRepository(tmp_path / "product.sqlite3")
     old = engineering.export_product_snapshot(product.path, expected_source_revision=initial, actor="owner")
     stage = engineering.stage_revision([{"record": asdict(record), "qualification": l1}], actor="owner")

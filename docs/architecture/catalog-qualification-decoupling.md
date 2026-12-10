@@ -386,3 +386,15 @@ repository test functions, mixed-role markers, unknown shared fallback,
 collection counts and inventory regression. Existing CI still executes the
 same tests and retains the existing family exclusions only; no new reuse
 or skip authorization is claimed. Remaining M02–M05 acceptance pending.
+
+
+CTD-01 M03 first bounded fixture experiment: generic concurrent-reader,
+customer/official coexistence, link/rollback, local-batch management and
+Product update/recovery tests use a representative canonical-row SQLite
+baseline (all present manufacturers and L0–L3 plus original exact seeds).
+Only the isolated fixture import substitutes the manifest loader; real
+Publisher stage/publish/export, Product install/rollback/recovery, evidence
+checks and assertions are unchanged. Full manifest/qualification parity,
+data-only publication and exact qualification tests still use the complete
+Catalog. No new test exclusions or reuse authorization. Verify hosted
+results and measured durations before extending the experiment.
