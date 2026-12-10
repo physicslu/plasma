@@ -375,3 +375,16 @@ def test_kit_standalone_upgrade_without_runtime_socket_is_terminal_not_recovery(
     journal = json.loads(coordinator.paths.journal.read_text(encoding="utf-8"))
     assert journal["state"] == "verify_failed"
     assert journal["error_code"] == "runtime_quiesce_denied"
+
+
+def test_journal_records_observed_monotonic_phase_duration(tmp_path, monkeypatch):
+    ticks = iter([10.0, 10.125, 10.375])
+    monkeypatch.setattr(deployment.time, "monotonic", lambda: next(ticks))
+    journal = deployment.Journal(tmp_path / "journal.json", clock=lambda: 1000.0)
+    record = deployment.DeploymentRecord(schema_version=deployment.SCHEMA_VERSION,
+        transaction_id="timing", state="received", sequence=0,
+        started_at_epoch_s=1000.0, updated_at_epoch_s=1000.0, release_artifact="kit")
+    journal.write(record, "received")
+    journal.write(record, "verifying")
+    journal.write(record, "verified")
+    assert journal.read().phase_durations_ms == {"received": 125.0, "verifying": 250.0}

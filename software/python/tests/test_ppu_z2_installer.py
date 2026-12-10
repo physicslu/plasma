@@ -834,7 +834,9 @@ def test_release_proof_reuse_is_bound_to_input_and_live_file_state(tmp_path, mon
     assert installer._copy_release(verified, target, proofs=proofs)["action"] == "reused"
     assert installer._copy_release(verified, target, proofs=proofs)["action"] == "reused"
     assert calls == [target]
-    (target / "runtime/ppu/ppu.pyz").write_bytes(b"corrupted")
+    payload = target / "runtime/ppu/ppu.pyz"
+    payload.chmod(0o644)
+    payload.write_bytes(b"corrupted")
     assert installer._copy_release(verified, target, proofs=proofs, in_use=True)["action"] == "repair_deferred"
     assert calls == [target, target]
     # A new transaction cannot inherit the old proof.

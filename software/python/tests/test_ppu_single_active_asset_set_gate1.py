@@ -314,3 +314,26 @@ def test_p1_existing_bootstrap_serves_verified_asset_identity_over_local_get(tmp
         server.shutdown()
         server.server_close()
         worker.join(timeout=5)
+
+
+def test_inventory_proof_reuses_only_one_unchanged_set_in_one_request(tmp_path, monkeypatch):
+    co, sha, stored = stage(tmp_path)
+    real = assets._digest
+    calls = []
+    def digest(path):
+        calls.append(path)
+        return real(path)
+    monkeypatch.setattr(assets, "_digest", digest)
+    proofs = {}
+    first = assets.verify_staged(co.paths.product_root, sha, _proofs=proofs)
+    count = len(calls)
+    assert count > 0
+    assert assets.verify_staged(co.paths.product_root, sha, _proofs=proofs) == first
+    assert len(calls) == count
+    assets.verify_staged(co.paths.product_root, sha, _proofs={})
+    assert len(calls) == 2 * count
+    payload = stored / "payload/packages/custom-swd/fpga/swd.bin"
+    payload.chmod(0o600)
+    payload.write_bytes(b"tampered")
+    with pytest.raises(assets.AssetSetError, match="ASSET_SET_FILE_MISMATCH"):
+        assets.verify_staged(co.paths.product_root, sha, _proofs=proofs)

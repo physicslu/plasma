@@ -1115,7 +1115,10 @@ class DeploymentCoordinator:
                     raise DeploymentError(
                         "qualification health-check failure injection requires an existing previous release"
                     )
-            return self._execute_locked(request)
+            try:
+                return self._execute_locked(request)
+            finally:
+                _TREE_PROOFS.clear()
 
     def execute_engineering(self, request: EngineeringDeploymentRequest) -> Mapping[str, Any]:
         """Host-only qualified-installer seam; not remotely callable or Root-enabled.
@@ -2353,11 +2356,14 @@ class DeploymentCoordinator:
         with tempfile.TemporaryDirectory(prefix="plasma-bootstrap-deploy-") as temporary:
             self.journal.write(record, "verifying")
             try:
+                stage_started = time.monotonic()
                 verified = self.installer.verify_release(
                     request.release_artifact,
                     sidecar=request.sidecar,
                     extract_to=Path(temporary) / "verified",
                 )
+                record.phase_durations_ms["kit_verification"] = round((time.monotonic() - stage_started) * 1000, 3)
+                stage_started = time.monotonic()
                 pending = _python_tree_state(
                     self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root))
                 probed = Path(request.plasma_python)
@@ -2372,8 +2378,11 @@ class DeploymentCoordinator:
                 if probed != Path(request.plasma_python):
                     python_runtime = type(python_runtime)(
                         **{**vars(python_runtime), "path": Path(request.plasma_python)})
+                record.phase_durations_ms["python_verification"] = round((time.monotonic() - stage_started) * 1000, 3)
+                stage_started = time.monotonic()
                 plane, engine_plan = self._verify_control_plane(
                     verified, request.openocd_engine_id)
+                record.phase_durations_ms["engine_control_plane_verification"] = round((time.monotonic() - stage_started) * 1000, 3)
             except Exception as exc:
                 self.journal.write(
                     record,
@@ -2434,10 +2443,14 @@ class DeploymentCoordinator:
                 self.journal.write(record, "staged")
 
                 def health_check(host: str):
+                    readiness_started = time.monotonic()
                     self.journal.write(record, "health_check")
                     if request.qualification_fail_health_check:
                         raise RuntimeError(QUALIFICATION_HEALTH_FAILURE)
-                    return self.installer._health_ready(host)
+                    try:
+                        return self.installer._health_ready(host)
+                    finally:
+                        record.phase_durations_ms["service_readiness"] = round((time.monotonic() - readiness_started) * 1000, 3)
 
                 if previous is not None:
                     # The upgrade restarts the running Runtime: take its bounded
