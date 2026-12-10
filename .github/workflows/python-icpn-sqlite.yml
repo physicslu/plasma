@@ -388,3 +388,81 @@ jobs:
             ${{ runner.temp }}/catalog-component-sealed/promotion.json
           if-no-files-found: error
           retention-days: 30
+
+      - name: CTD isolated observed-receipt scoped rehearsal (never merge)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
+        shell: bash
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/ctd-local-scope" 1b14f356591dfd7b5bba32f82f7778977019745f
+          trap 'git worktree remove --force "$RUNNER_TEMP/ctd-local-scope"' EXIT
+          cd "$RUNNER_TEMP/ctd-local-scope"
+          python - <<'PY'
+          import importlib.util, json, subprocess, sys
+          from pathlib import Path
+
+          def load(name, path):
+              spec = importlib.util.spec_from_file_location(name, path)
+              module = importlib.util.module_from_spec(spec)
+              sys.modules[name] = module
+              spec.loader.exec_module(module)
+              return module
+
+          proof = load("ctd_actual_receipt", "tools/ci/merged-validation-evidence.py")
+          planner = load("ctd_actual_delta", "catalog/tools/catalog-family-delta.py")
+          repo = "physicslu/plasma"
+          base = "89c8079de720f57ab8a7736b2c4e8348c8e9cc24"
+          prior_main = "a7b149dd73f7555bbb62715cd7fbbbb2344bbee5"
+          tested = "c7d137f13b785f35f41674209ef36be0470a340b"
+          workflow = ".github/workflows/python-icpn-sqlite.yml"
+          tree = "e2d2a25024a0f2cf856752e078017a5e0ae802e9"
+
+          def api(endpoint, binary=False):
+              data = proof.gh(endpoint)
+              return data if binary else json.loads(data)
+
+          pr = api(f"repos/{repo}/pulls/1733")
+          assert pr["head"]["sha"] == base and not pr["merged"]
+          run = api(f"repos/{repo}/actions/runs/48536258951")
+          verified, = proof.verify_run(
+              api, repo=repo, path=workflow, jobs=["icpn-sqlite"], pr=pr,
+              base=prior_main, head=base, tree=tree,
+              blob="7a4226938b288ff52060dbba6a508563ee965186",
+              run=run, require_catalog_full=True)
+          assert verified["artifact_id"] == 16402795786
+          print("CTD_REAL_CANDIDATE_RECEIPT_VERIFIED_NON_AUTHORIZING", json.dumps(verified), flush=True)
+          try:
+              proof.lookup(api, repo=repo, path=workflow, jobs=["icpn-sqlite"],
+                           checkout=tested, tree=tree, parents=[prior_main, base],
+                           before=prior_main, require_catalog_full=True)
+          except ValueError as exc:
+              assert "merged" in str(exc), str(exc)
+              print("CTD_UNMERGED_BASELINE_REJECTED", str(exc), flush=True)
+          else:
+              raise AssertionError("unmerged receipt must never authorize production reuse")
+          head = "1b14f356591dfd7b5bba32f82f7778977019745f"
+          proposed = planner.verified_research_plan(base, head)
+          assert proposed["mode"] == "scoped", proposed
+          assert proposed["affected"] == [["NXP", "S12XE"]], proposed
+          assert planner.accepted_baseline(base) is None
+          blocked = planner.executable_pytest_plan(proposed)
+          assert blocked["ignore"] == blocked["product_ignore"] == []
+          # Isolated diagnostic only: exercise the downstream selection with
+          # genuine CI evidence, not a merged-baseline claim or a reusable receipt.
+          selected = planner.executable_pytest_plan(proposed, verified)
+          assert selected["reuse"] == "VERIFIED"
+          assert selected["ignore"] and selected["product_ignore"]
+          assert "catalog/tests/test_catalog_sqlite_repository.py" not in selected["ignore"]
+          assert "catalog/tests/test_nxp_s12xe_l1_admission.py" not in selected["ignore"]
+          print("CTD_REHEARSAL_ONLY_SCOPE", json.dumps(selected, sort_keys=True), flush=True)
+          for suite, args, excluded in (
+              ("Product", ["software/python/tests", "--plasma-ci-suite=icpn-sqlite"], selected["product_ignore"]),
+              ("Research", ["catalog/tests"], selected["ignore"]),
+          ):
+              print("CTD_REHEARSAL_SUITE", suite, flush=True)
+              subprocess.run([sys.executable, "-m", "pytest", "-q", *args,
+                              *("--ignore=" + path for path in excluded)], check=True)
+          print("CTD_ISOLATED_REAL_RECEIPT_SCOPE_REHEARSAL_PASS", flush=True)
+          PY
