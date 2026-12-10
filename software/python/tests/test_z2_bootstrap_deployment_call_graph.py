@@ -75,7 +75,7 @@ class QualificationInstaller:
     def _previous_current(self, current):
         return self.previous
 
-    def _copy_release(self, verified, target, *, in_use=False):
+    def _copy_release(self, verified, target, *, in_use=False, proofs=None):
         Path(target).mkdir(parents=True, exist_ok=True)
 
     def _health_ready(self, host):
