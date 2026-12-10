@@ -390,8 +390,11 @@ def parse_dynamic_work_order(event: object) -> dict:
                     and 1 <= source["run_id"] <= 999_999_999_999_999
                     and type(source["source_sha"]) is str
                     and SHA40.fullmatch(source["source_sha"]) is not None
-                    and order["script"] == "scripts/plasma_program.py"
-                    and order["argv"][0:1] == ["runtime-deploy"],
+                    and order["script"] == "scripts/plasmactl"
+                    and order["argv"][0:2] == ["ppu", "update"]
+                    and "--source-sha" in order["argv"]
+                    and order["argv"][order["argv"].index("--source-sha") + 1:
+                                      order["argv"].index("--source-sha") + 2] == [source["source_sha"]],
                     "PATH2_RUNTIME_ARTIFACT_SOURCE_DENIED")
     elif capability == "vivado-host-build":
         # Admission accepts a pinned project path from trusted main or an

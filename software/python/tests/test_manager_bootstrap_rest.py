@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import base64
+import hashlib
+from unittest.mock import patch
 import threading
 import unittest
 from http.client import HTTPConnection
@@ -55,6 +58,9 @@ class FakeBootstrapCoordinator:
         self.paired = False
         self.runtime_state = "runtime_active"
         self.deployment_state: str | None = None
+        self.upload_digest = None
+        self.restart_state = "not_required"
+        self.record_available = True
 
     def status(self, alias: str):
         self.calls.append(("status", alias, None))
@@ -66,14 +72,31 @@ class FakeBootstrapCoordinator:
                 "bootstrap": {"state": "bootstrap_ready"},
                 "identity": {"device_id": "ppu-device-0123456789abcdef"},
                 "runtime": {"state": self.runtime_state},
+                "bootstrap_restart": {"state": self.restart_state,
+                    "api_transaction_id": "b" * 32, "release_id": "release-1",
+                    "coordinator_transaction_id": "c" * 32},
                 "capabilities": {"runtime_deployment": True, "fpga_update": False},
                 "deployment": (
-                    {"state": self.deployment_state}
+                    self.deployment_record(alias)
                     if self.deployment_state is not None
                     else None
                 ),
             },
         }
+
+    def deployment_record(self, alias: str):
+        self.calls.append(("deployment_record", alias, None))
+        if not self.record_available:
+            raise OSError("disconnected")
+        if self.deployment_state is None:
+            return None
+        return {"state": self.deployment_state, "upload_id": "a" * 32,
+                "transaction_id": "b" * 32,
+                "result": {"result": "PASS", "kit_release_id": "release-1",
+                           "coordinator_receipt": {"coordinator_transaction_id": "c" * 32}},
+                "bootstrap_restart": {"state": self.restart_state,
+                    "api_transaction_id": "b" * 32, "release_id": "release-1",
+                    "coordinator_transaction_id": "c" * 32}}
 
     def enrollment(self, alias: str, body):
         self.calls.append(("enrollment", alias, dict(body)))
@@ -82,20 +105,21 @@ class FakeBootstrapCoordinator:
 
     def create_upload(self, alias: str, body):
         self.calls.append(("create_upload", alias, dict(body)))
+        self.upload_digest = body["sha256"]
         return 201, {"ok": True, "upload": {"upload_id": "a" * 32}}
 
     def append_chunk(self, alias: str, upload_id: str, body):
         self.calls.append(("append_chunk", alias, {"upload_id": upload_id, **dict(body)}))
-        return 200, {"ok": True, "upload": {"received_bytes": 3}}
+        return 200, {"ok": True, "upload": {"received_bytes": body["offset"] + len(base64.b64decode(body["data_base64"]))}}
 
     def commit_upload(self, alias: str, upload_id: str):
         self.calls.append(("commit_upload", alias, upload_id))
-        return 200, {"ok": True, "upload": {"state": "committed"}}
+        return 200, {"ok": True, "upload": {"state": "committed", "sha256": self.upload_digest}}
 
     def start_deployment(self, alias: str, body):
         self.calls.append(("start_deployment", alias, dict(body)))
         self.deployment_state = "queued"
-        return 202, {"ok": True, "deployment": {"state": "queued"}}
+        return 202, {"ok": True, "deployment": {"state": "queued", "upload_id": body["upload_id"], "transaction_id": "b" * 32}}
 
 
 class FakeRuntimeClient:
@@ -196,6 +220,17 @@ class ManagerBootstrapRestTests(unittest.TestCase):
         data = json.loads(response.read())
         connection.close()
         return response.status, data
+
+    def prepare_upload(self, *, commit=True):
+        digest = hashlib.sha256(b"abc").hexdigest()
+        status, _ = self.request("POST", "/api/registry/z2/bootstrap/uploads", {"size": 3, "sha256": digest})
+        self.assertEqual(status, 201)
+        status, _ = self.request("POST", "/api/registry/z2/bootstrap/uploads/" + "a" * 32 + "/chunks",
+                                 {"offset": 0, "data_base64": "YWJj", "sha256": digest})
+        self.assertEqual(status, 200)
+        if commit:
+            status, _ = self.request("POST", "/api/registry/z2/bootstrap/uploads/" + "a" * 32 + "/commit", {"action": "commit"})
+            self.assertEqual(status, 200)
 
     @staticmethod
     def loopback_body(endpoint: str = "ps") -> dict:
@@ -405,15 +440,12 @@ class ManagerBootstrapRestTests(unittest.TestCase):
         status, _ = self.request("POST", "/api/registry/z2/bootstrap/uploads", {"size": 3, "sha256": "0" * 64})
         self.assertEqual(status, 201)
         upload_id = "a" * 32
-        status, _ = self.request("POST", f"/api/registry/z2/bootstrap/uploads/{upload_id}/chunks", {"offset": 0, "data_base64": "YWJj", "sha256": "0" * 64})
+        status, _ = self.request("POST", f"/api/registry/z2/bootstrap/uploads/{upload_id}/chunks", {"offset": 0, "data_base64": "YWJj", "sha256": hashlib.sha256(b"abc").hexdigest()})
         self.assertEqual(status, 200)
         status, _ = self.request("POST", f"/api/registry/z2/bootstrap/uploads/{upload_id}/commit", {"action": "commit"})
         self.assertEqual(status, 200)
         status, payload = self.request("POST", "/api/registry/z2/bootstrap/deployments", {
             "upload_id": upload_id,
-            "ppu_id": "z2-dev-01",
-            "facility_id": "lab",
-            "display_name": "Plasma Z2",
         })
         self.assertEqual(status, 202)
         self.assertEqual(payload["deployment"]["state"], "queued")
@@ -427,27 +459,22 @@ class ManagerBootstrapRestTests(unittest.TestCase):
                 "/api/registry/z2/bootstrap/deployments",
                 {
                     "upload_id": "a" * 32,
-                    "ppu_id": "z2-dev-01",
-                    "facility_id": "lab",
-                    "display_name": "Plasma Z2",
                 },
             )
         finally:
             gate.end_managed_write("z2")
         self.assertEqual(status, 409)
-        self.assertEqual(payload["error"]["code"], "ppu_control_plane_busy")
+        self.assertEqual(payload["error"]["code"], "ppu_update_ownership_absent")
         self.assertNotIn("start_deployment", [call[0] for call in self.coordinator.calls])
 
     def test_durable_platform_deployment_state_blocks_registration_changes_until_terminal(self) -> None:
         self.registry.set_lifecycle("z2", "commissioned")
+        self.prepare_upload()
         status, payload = self.request(
             "POST",
             "/api/registry/z2/bootstrap/deployments",
             {
                 "upload_id": "a" * 32,
-                "ppu_id": "z2-dev-01",
-                "facility_id": "lab",
-                "display_name": "Plasma Z2",
             },
         )
         self.assertEqual(status, 202)
@@ -459,7 +486,7 @@ class ManagerBootstrapRestTests(unittest.TestCase):
             {"lifecycle": "disabled"},
         )
         self.assertEqual(status, 409)
-        self.assertEqual(payload["error"]["code"], "ppu_platform_maintenance_active")
+        self.assertEqual(payload["error"]["code"], "ppu_platform_maintenance_starting")
         self.assertEqual(self.registry.record_by_alias("z2").lifecycle, "commissioned")
 
         self.coordinator.deployment_state = "succeeded"
@@ -481,6 +508,207 @@ class ManagerBootstrapRestTests(unittest.TestCase):
         status, payload = self.request("POST", "/api/registry/z2/bootstrap/shell", {"command": "id"})
         self.assertEqual(status, 404)
         self.assertEqual(payload["error"]["code"], "bootstrap_route_not_allowed")
+
+    def test_chunks_never_fetch_inventory_and_duplicate_does_not_extend_lease(self):
+        tick = [0.0]
+        gate = PPUOperationGate(clock=lambda: tick[0])
+        BootstrapPlasmaManagerHandler.operation_gate = gate
+        self.prepare_upload(commit=False)
+        tick[0] = 100
+        before = len([c for c in self.coordinator.calls if c[0] == "status"])
+        digest = hashlib.sha256(b"abc").hexdigest()
+        status, _ = self.request("POST", "/api/registry/z2/bootstrap/uploads/" + "a" * 32 + "/chunks",
+                                 {"offset": 0, "data_base64": "YWJj", "sha256": digest})
+        self.assertEqual(status, 200)
+        self.assertEqual(len([c for c in self.coordinator.calls if c[0] == "status"]), before)
+        self.assertEqual(gate.update_owner("z2").progress, 0)
+        self.assertFalse(gate.try_begin_managed_write("z2"))
+        self.assertFalse(gate.try_begin_platform_launch("z2"))
+        tick[0] = 121
+        # Observation polls do not renew the lease; timeout obtains one MACed
+        # deployment record and proves no Runtime mutation before releasing.
+        status, _ = self.request("GET", "/api/registry/z2/bootstrap")
+        self.assertEqual(status, 200)
+        self.assertIsNone(gate.update_owner("z2"))
+
+    def test_invalid_chunks_do_not_renew_and_expired_disconnected_owner_stays_fenced(self):
+        tick = [0.0]
+        gate = PPUOperationGate(clock=lambda: tick[0])
+        BootstrapPlasmaManagerHandler.operation_gate = gate
+        self.prepare_upload(commit=False)
+        tick[0] = 119
+        for bad in ({"offset": 1, "data_base64": "YWJj", "sha256": hashlib.sha256(b"abc").hexdigest()},
+                    {"offset": 0, "data_base64": "YWJj", "sha256": "0" * 64}):
+            status, _ = self.request("POST", "/api/registry/z2/bootstrap/uploads/" + "a" * 32 + "/chunks", bad)
+            self.assertEqual(status, 400)
+        self.coordinator.record_available = False
+        tick[0] = 121
+        status, payload = self.request("POST", "/api/registry/z2/bootstrap/uploads", {"size": 3, "sha256": "0" * 64})
+        self.assertEqual(status, 409)
+        self.assertEqual(payload["error"]["code"], "ppu_update_owned")
+        self.assertEqual(gate.update_owner("z2").phase, "OUTCOME_UNKNOWN")
+        self.assertFalse(gate.try_begin_managed_write("z2"))
+        self.coordinator.record_available = True
+        self.request("GET", "/api/registry/z2/bootstrap")
+        self.assertIsNone(gate.update_owner("z2"))
+
+    def test_abort_requires_device_evidence_and_never_aborts_submitted_deployment(self):
+        self.prepare_upload(commit=False)
+        self.coordinator.record_available = False
+        path = "/api/registry/z2/bootstrap/uploads/" + "a" * 32 + "/commit"
+        self.assertEqual(self.request("POST", path, {"action": "abort"})[0], 202)
+        self.request("GET", "/api/registry/z2/bootstrap")
+        self.assertIsNotNone(BootstrapPlasmaManagerHandler.operation_gate.update_owner("z2"))
+        self.coordinator.record_available = True
+        self.request("GET", "/api/registry/z2/bootstrap")
+        self.prepare_upload()
+        self.assertEqual(self.request("POST", "/api/registry/z2/bootstrap/deployments", {"upload_id": "a" * 32})[0], 202)
+        self.assertEqual(self.request("POST", path, {"action": "abort"})[0], 409)
+        self.assertIsNotNone(BootstrapPlasmaManagerHandler.operation_gate.update_owner("z2"))
+
+    def test_deployment_unknown_is_never_resubmitted_or_released_by_deadline(self):
+        tick = [0.0]
+        gate = PPUOperationGate(clock=lambda: tick[0])
+        BootstrapPlasmaManagerHandler.operation_gate = gate
+        self.prepare_upload()
+        original = self.coordinator.start_deployment
+        def lost(alias, body):
+            original(alias, body)
+            raise OSError("response lost after acceptance")
+        # Model a translated transport failure, as the authenticated client does.
+        from plasma_manager.bootstrap import BootstrapManagerError
+        def failed(alias, body):
+            try:
+                return lost(alias, body)
+            except OSError as exc:
+                raise BootstrapManagerError(str(exc)) from exc
+        self.coordinator.start_deployment = failed
+        path = "/api/registry/z2/bootstrap/deployments"
+        self.assertEqual(self.request("POST", path, {"upload_id": "a" * 32})[0], 409)
+        tick[0] = 2000
+        self.assertEqual(self.request("POST", path, {"upload_id": "a" * 32})[0], 409)
+        self.assertEqual(len([c for c in self.coordinator.calls if c[0] == "start_deployment"]), 1)
+        self.assertFalse(gate.try_begin_managed_write("z2"))
+        self.coordinator.deployment_state = "recovery_required"
+        self.request("GET", "/api/registry/z2/bootstrap")
+        self.assertEqual(gate.update_owner("z2").phase, "RECOVERY_REQUIRED")
+        self.coordinator.deployment_state = "failed"
+        self.request("GET", "/api/registry/z2/bootstrap")
+        self.assertIsNone(gate.update_owner("z2"))
+
+    def test_success_waits_for_correlated_bootstrap_restart_and_readiness(self):
+        self.prepare_upload()
+        self.assertEqual(self.request("POST", "/api/registry/z2/bootstrap/deployments", {"upload_id": "a" * 32})[0], 202)
+        self.coordinator.deployment_state = "succeeded"
+        self.coordinator.restart_state = "scheduled"
+        self.request("GET", "/api/registry/z2/bootstrap")
+        gate = BootstrapPlasmaManagerHandler.operation_gate
+        self.assertIsNotNone(gate.update_owner("z2"))
+        self.assertFalse(gate.try_begin_managed_write("z2"))
+        self.coordinator.restart_state = "restarted"
+        self.request("GET", "/api/registry/z2/bootstrap")
+        self.assertIsNone(gate.update_owner("z2"))
+        self.assertTrue(gate.try_begin_managed_write("z2"))
+        gate.end_managed_write("z2")
+
+    def test_ownerless_chunks_after_manager_restart_fail_closed(self):
+        self.prepare_upload(commit=False)
+        BootstrapPlasmaManagerHandler.operation_gate = PPUOperationGate()
+        status, payload = self.request("POST", "/api/registry/z2/bootstrap/uploads/" + "a" * 32 + "/chunks",
+                                      {"offset": 0, "data_base64": "YWJj", "sha256": hashlib.sha256(b"abc").hexdigest()})
+        self.assertEqual(status, 409)
+        self.assertEqual(payload["error"]["code"], "ppu_update_ownership_absent")
+
+    def test_manager_restart_durable_deployment_blocks_programming(self):
+        self.coordinator.deployment_state = "running"
+        probe = object.__new__(BootstrapPlasmaManagerHandler)
+        self.assertEqual(probe._platform_mutation_block("z2", programming=True)[0],
+                         "ppu_platform_maintenance_active")
+
+
+class RuntimeCompletionClassificationTests(unittest.TestCase):
+    def test_correlated_bundle_success_needs_no_bootstrap_restart(self):
+        for mode, fpga_load, stage, state in (
+                ("stage_only", False, "bundle_staged_only", "bundle_installed"),
+                ("activate", False, "bundle_install_and_activate", "asset_set_active"),
+                ("activate", True, "bundle_install_and_fpga_load", "fpga_loaded")):
+            with self.subTest(mode=mode, fpga_load=fpga_load):
+                record = {
+                    "state": "succeeded", "transaction_id": "a" * 32,
+                    "mode": mode, "fpga_load": fpga_load,
+                    "result": {"result": "PASS", "mode": mode, "stage": stage,
+                               "coordinator_receipt": {"api_transaction_id": "a" * 32,
+                                   "coordinator_transaction_id": "b" * 32,
+                                   "coordinator_state": state}},
+                }
+                bootstrap = {"deployment": record, "bootstrap_restart": None}
+                check = BootstrapPlasmaManagerHandler._runtime_completion_block
+                self.assertIsNone(check(bootstrap))
+                # A mismatched or incomplete receipt is not proven Bundle success.
+                receipt = record["result"]["coordinator_receipt"]
+                receipt["api_transaction_id"] = "c" * 32
+                self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
+                receipt["api_transaction_id"] = "a" * 32
+                receipt["coordinator_state"] = "runtime_active"
+                self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
+                receipt["coordinator_state"] = state
+                record["kind"] = "ppu-runtime"
+                self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
+
+
+class UpdateLeaseTests(unittest.TestCase):
+    def setUp(self):
+        self.tick = [0.0]
+        self.gate = PPUOperationGate(clock=lambda: self.tick[0])
+        self.assertTrue(self.gate.try_begin_update("ppu", 2048, "d" * 64))
+        self.gate.change_update("ppu", upload_id="a" * 32, phase="UPLOADING")
+        self.gate.end_platform_launch("ppu")
+
+    def test_progress_renews_idle_but_never_maximum_lifetime(self):
+        for offset in range(20):
+            self.tick[0] = offset * 100
+            if offset < 18:
+                self.assertEqual(self.gate.update_owner("ppu").phase, "UPLOADING")
+                self.gate.update_progress("ppu", offset=offset, size=1, sha256="b" * 64)
+            else:
+                self.assertEqual(self.gate.update_owner("ppu").phase, "ABORTING")
+        self.assertFalse(self.gate.try_begin_update("ppu", 1, "e" * 64))
+
+    def test_lost_chunk_response_replay_advances_offset_without_renewal(self):
+        self.tick[0] = 100
+        self.gate.update_progress("ppu", offset=0, size=10, sha256="b" * 64, replayed=True)
+        owner = self.gate.update_owner("ppu")
+        self.assertEqual((owner.next_offset, owner.progress), (10, 0))
+
+    def test_all_conflicting_operations_block_and_other_ppu_remains_independent(self):
+        self.assertFalse(self.gate.try_begin_managed_write("ppu"))
+        self.assertFalse(self.gate.try_begin_platform_launch("ppu"))
+        self.assertFalse(self.gate.try_begin_platform_launch("ppu", owner_upload_id="b" * 32))
+        self.assertTrue(self.gate.try_begin_platform_launch("other"))
+        self.gate.end_platform_launch("other")
+        self.assertTrue(self.gate.try_begin_platform_launch("ppu", owner_upload_id="a" * 32))
+        self.assertFalse(self.gate.try_begin_platform_launch("ppu", owner_upload_id="a" * 32))
+        self.gate.end_platform_launch("ppu")
+
+    def test_expiration_does_not_release_without_explicit_remote_observation(self):
+        self.tick[0] = 121
+        self.assertEqual(self.gate.update_owner("ppu").phase, "ABORTING")
+        self.gate.observe_update("ppu", {"state": "running"})
+        self.assertIsNotNone(self.gate.update_owner("ppu"))
+        self.gate.observe_update("ppu", None)
+        self.assertIsNone(self.gate.update_owner("ppu"))
+
+    def test_deployment_deadline_and_mismatched_transaction_remain_fenced(self):
+        self.gate.change_update("ppu", phase="DEPLOYING", submitted=0, transaction_id="c" * 32)
+        self.tick[0] = 901
+        self.assertEqual(self.gate.update_owner("ppu").phase, "OUTCOME_UNKNOWN")
+        self.gate.observe_update("ppu", {"state": "failed", "upload_id": "a" * 32, "transaction_id": "d" * 32})
+        self.assertFalse(self.gate.try_begin_managed_write("ppu"))
+        self.assertFalse(self.gate.try_begin_platform_launch("ppu"))
+        self.assertTrue(self.gate.try_begin_platform_launch("ppu", recovery=True))
+        self.gate.end_platform_launch("ppu")
+        self.gate.observe_update("ppu", {"state": "failed", "upload_id": "a" * 32, "transaction_id": "c" * 32})
+        self.assertIsNone(self.gate.update_owner("ppu"))
 
 
 if __name__ == "__main__":

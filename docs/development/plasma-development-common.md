@@ -14,6 +14,37 @@ not a declaration that disabled executable controls are already enabled.
 
 **Execution routing:** ChatGPT Direct is the default; use [Path 2](plasma-path2-cli.md) for SWPC CLI or [Path 3](plasma-path3-codex.md) for SWPC Codex only when the approved task requires that executor. Path selection belongs to Gate 1.
 
+## Execution permissions and evidence
+
+**SEPC-01 — shared execution permission contract (normative, Path 2 and Path 3).** This contract governs the use of existing capabilities; it neither provisions permissions nor adds a Work Order schema, executor, approval gate or deployment route.
+
+| Resource role | Default access policy |
+| --- | --- |
+| Execution User | Existing non-root execution identity; operate only within the selected Path and approved task. |
+| Canonical owner checkout | Read-only observation unless separately authorized; use the candidate workspace for development. |
+| Candidate Workspace | Existing executor-owned workspace for scoped edits, tests and temporary evidence. |
+| Deployment Archive | Use the existing authorized archive access; preserve immutable artifact identity and do not overwrite historical releases. |
+| Temporary Evidence | Use the existing executor-owned workspace or designated writable staging area and current evidence collector. |
+| Owner Evidence Archive | Preserve historical evidence; publish only through the existing explicitly authorized owner/archive mechanism. |
+| Service Owner / Device Account | Use only the existing role-specific maintenance or device route admitted for the exact operation. Protected operations retain their executable guards. |
+
+**Resolve access before the operation, not after an avoidable stop.**
+
+1. Bind the approved operation, source, executor, target, resource role and expected evidence. Resolve actual account and path mappings from existing trusted local configuration; never infer authority from a role name, group membership, prior task, or sandbox selection.
+2. Before the first mutating operation, select a fresh per-run writable evidence destination compatible with the existing collector. Verify the required access as the effective execution identity (including parent traversal, destination ownership and any applicable sandbox). Check only resources needed for the current task; reuse valid source/artifact evidence.
+3. If a preferred evidence destination is not writable, use an existing permitted writable staging location that satisfies evidence and recovery needs, then archive through the existing authorized mechanism. An optional archive path is not an execution prerequisite when equivalent evidence can be preserved. Do not weaken a mandatory transaction journal, receipt, integrity check or recovery record.
+4. For a resource requiring another identity, use only a pre-existing, operation-specific owner delegation explicitly covered by the approved scope and selected Path. OS permission alone does not authorize switching accounts, running candidate code as the owner, bypassing a sandbox, or widening a fixed CLI route. Do not modify ACLs, ownership, sudoers, groups or sandbox configuration to recover from a denial without separate authorization.
+5. Continue the approved task when the access issue is safely resolved before mutation. Stop and report a real blocker only if no authorized equivalent route satisfies the necessary access or evidence contract, or a mandatory guard denies execution. After a mutation may have started, reconcile the exact transaction first; never retry an unknown outcome to work around a permission error.
+6. Preserve actual commands, effective execution role, exit status, sanitized error detail, source/transaction correlation and functional result in the existing evidence mechanism. Keep sensitive raw evidence in authorized local storage. An executor exit zero is not functional acceptance. Distinguish pre-operation NOT_RUN, observed FAIL and OUTCOME_UNKNOWN.
+
+**Public policy, private configuration.** Use abstract roles for newly published environment mappings and evidence in public source, PRs, Issue/Work Order text, Actions output and artifacts. Keep actual account/group identifiers, numeric identities, private absolute paths, permission/delegation grants, internal addresses and credential details in existing protected local configuration/evidence. Existing approved, nonsecret public contract references may be retained and cited as necessary to describe the canonical operation; their publication neither proves current permissions nor authorizes disclosure of additional environment mappings or sensitive evidence. This clause does not require retroactive rewriting of existing contracts or authenticated Work Orders, and does not exempt previously published sensitive data from appropriate security remediation. Use public source-relative paths and artifact/transaction identities only where suitable for publication. Never publish credentials, raw permission dumps, private session logs or unsanitized command output. Do not weaken existing redaction to improve observability. Review public-bound evidence before publication, preserve restricted originals locally, and report a sanitized failure reason rather than disclosing its private configuration.
+
+**Fixed Work Order clause:** Include the following in the existing objective/acceptance text when authoring a new SWPC Work Order or materially revising one under the existing Gate 1 rules (no new schema field). Preserve already valid Gate 1 authorizations, exact Work Order bytes, source bindings and digests; do not amend, reissue, reauthorize or invalidate an approved Work Order solely to insert this clause. Apply compatible access/evidence practices within the existing approved scope and executable guards; a material scope change still requires revised Gate 1:
+
+> Apply SEPC-01. Resolve actual resource roles using trusted local configuration. Prepare a permitted per-run evidence destination before mutation; use an existing authorized equivalent staging/archive route for ordinary path-access denial. Use only the selected Path's operation-specific authorized identity and delegation; do not change permissions or bypass guards. Continue in-scope work if resolved before mutation. Reconcile uncertain outcomes without resubmission. Preserve sanitized command/result/error evidence and report a genuine unresolved blocker without publishing private configuration.
+
+For a fixed Path 2 command, the clause describes the pre-authorized invocation and existing collector; it does not grant autonomous shell execution or retry. For Path 3, it guides the scoped executor's evidence preparation and access resolution; it does not grant a new privilege. Gate 1 and Gate 2 remain governed by root AGENTS.md.
+
 ## Programming data model
 
 Plasma separates source data, execution instructions, and target-memory data.

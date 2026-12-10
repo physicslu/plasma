@@ -141,9 +141,6 @@ def test_managed_coordinator_keeps_public_reachability_separate_from_device_bind
         "managed-ppu",
         {
             "upload_id": "a" * 32,
-            "ppu_id": "managed-ppu-01",
-            "facility_id": "swpc-simulation",
-            "display_name": "SWPC QEMU ARMv7 Z2 Simulation",
         },
     )
 
@@ -154,7 +151,7 @@ def test_managed_coordinator_keeps_public_reachability_separate_from_device_bind
     assert operation == "start_deployment"
     assert token == TOKEN
     assert body is not None
-    assert body["gateway_host"] == "10.42.0.2"
+    assert body == {"upload_id": "a" * 32, "gateway_host": "10.42.0.2"}
 
 
 def test_managed_deployment_requires_manager_owned_private_runtime_gateway_host(
@@ -171,6 +168,9 @@ def test_managed_deployment_requires_manager_owned_private_runtime_gateway_host(
     )
     coordinator.credentials.set("managed-ppu", DEVICE_ID, TOKEN)   # enrolled (LOM-P2A-2)
 
+    with pytest.raises(BootstrapManagerError, match="unsupported Manager deployment fields"):
+        coordinator.start_deployment("managed-ppu", {
+            "upload_id": "a" * 32, "ppu_id": "managed-ppu-01"})
     for value in (None, "127.0.0.1", "0.0.0.0", "ppu-managed-lab.example"):
         if value is None:
             monkeypatch.delenv(MANAGED_BOOTSTRAP_RUNTIME_GATEWAY_HOST_ENV, raising=False)
@@ -181,8 +181,5 @@ def test_managed_deployment_requires_manager_owned_private_runtime_gateway_host(
                 "managed-ppu",
                 {
                     "upload_id": "a" * 32,
-                    "ppu_id": "managed-ppu-01",
-                    "facility_id": "swpc-simulation",
-                    "display_name": "SWPC QEMU ARMv7 Z2 Simulation",
                 },
             )

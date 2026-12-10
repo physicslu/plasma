@@ -414,3 +414,63 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* New-batch confirmation is UI-only; no Site or statistics style ownership. */
+.programmingStartConfirmation { margin: auto; width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; border: 1px solid var(--line, #475467); border-radius: 12px; background: var(--panel, #fff); color: var(--text, #1a2332); padding: 24px; font-size: 16px; line-height: 1.5; }
+.programmingStartConfirmation::backdrop { background: rgb(0 0 0 / 45%); }
+.programmingStartConfirmation h2 { font-size: 24px; font-weight: 700; margin: 0 0 16px; }
+.programmingStartConfirmation dl > div { display: grid; grid-template-columns: minmax(120px, 1fr) 2fr; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line, #475467); }
+.programmingStartConfirmation dt { font-weight: 600; }
+.programmingStartConfirmation dd { margin: 0; overflow-wrap: anywhere; }
+.programmingConfirmationActions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+.programmingConfirmationActions button, .programmingOperationViewToggle { min-height: 48px; min-width: 48px; padding: 8px 16px; border: 1px solid var(--line, #475467); border-radius: 6px; font-size: 16px; font-weight: 600; background: var(--panel, #fff); color: var(--text, #1a2332); }
+.programmingConfirmationActions button:last-child { min-height: 60px; background: #2563eb; color: #fff; font-size: 18px; }
+.programmingConfirmationActions button:disabled { opacity: .5; }
+.programmingOperationViewToggle { justify-self: end; }
+
+.programmingOperationSetupHidden { display: none !important; }
+.productionProgrammingWorkflow.programmingOperationWorkflow { grid-template-columns: minmax(0, 1fr); }
+
+/* Apply the operator touch targets only inside the Programming Job body.
+ * Panel headers and all Site / statistics presentation retain their owners. */
+.programmingJobPanel > .operatorPanelBody {
+  --operator-field-label-font-size: 16px;
+  --operator-helper-font-size: 14px;
+  --operator-control-min-height: 48px;
+  --operator-control-font-size: 16px;
+  --operator-checkbox-size: 20px;
+  --operator-action-min-height: 60px;
+  --operator-action-font-size: 18px;
+  --operator-status-label-font-size: 14px;
+  --operator-status-value-font-size: 18px;
+}
+.programmingJobPanel .programmingJobField > strong,
+.programmingJobPanel .programmingJobImageContent > small { line-height: 1.5; }
+.programmingJobPanel .programmingJobImageControl > button,
+.programmingJobPanel .programmingSourceSelector > button { min-height: 48px; min-width: 48px; }
+.programmingJobPanel .programmingJobStart { border-color: #2563eb; background: #2563eb; }
+.programmingJobPanel .programmingJobAbort { border-color: #d92d20; background: #d92d20; }
+
+/* Larger operator typography must not expand the grid's intrinsic width.
+ * Preserve desktop geometry; let the existing controls wrap in narrow views. */
+.programmingJobStatus { grid-template-columns: minmax(0, 1fr); }
+.programmingJobStatus > *, .programmingJobStart, .programmingJobAbort,
+.programmingJobPolicyNote, .programmingJobImageHint { min-width: 0; overflow-wrap: anywhere; }
+.programmingJobPolicyControls label { min-width: 0; max-width: 100%; }
+.programmingJobPolicyControls select { max-width: 100%; }
+@container engineering-programming (max-width: 700px) {
+  .engineeringProgrammingV2 .programmingJobPolicyControls label {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  .engineeringProgrammingV2 .programmingJobPolicyControls select { min-width: 0; }
+  .engineeringProgrammingV2 .programmingJobOperationChecks label {
+    max-width: 100%;
+    white-space: normal;
+  }
+}
+@media (max-width: 900px) {
+  .programmingJobPolicyControls label { flex-wrap: wrap; white-space: normal; }
+  .programmingJobPolicyControls select { min-width: 0; }
+  .programmingJobOperationChecks { flex-wrap: wrap; }
+}

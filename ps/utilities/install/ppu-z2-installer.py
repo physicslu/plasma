@@ -135,130 +135,10 @@ def _sha256(path: Path) -> str:
 
 
 
-# A single PS Installer must *verify* the pre-existing engineering module
-# format before it can ever be allowed into the canonical deployment journal.
-# This does NOT authorize installation: no install_engineering_package exists.
-ENGINEERING_MODULES = frozenset({"wordport", "openocd-integration", "abtest"})
-_ENGINEERING_Z2 = frozenset({
-    "scripts/plasma_wordport_program.py",
-    "scripts/bluepill-wordport-session.py",
-    "software/python/plasma_interfaces/native_bluepill_word_port.py",
-    "software/python/plasma_interfaces/wordport_stage_monitor.py",
-    "software/python/plasma_interfaces/bluepill_remote_bitbang.py",
-})
-_ENGINEERING_SWPC = frozenset({
-    "scripts/plasma_wordport_program.py",
-    "scripts/plasma_ab_burn_in.py",
-})
-_ENGINEERING_HEX40 = re.compile(r"[0-9a-f]{40}\Z")
-_ENGINEERING_HEX64 = re.compile(r"[0-9a-f]{64}\Z")
-_ENGINEERING_MANIFEST_FIELDS = frozenset({
-    "schema", "module", "source_commit", "z2_files", "swpc_files",
-    "target_helper_sha256", "bundle_sha256",
-})
 
 
-@dataclass(frozen=True)
-class VerifiedEngineeringBundle:
-    """Integrity-checked, NOT publisher-authenticated, NOT install-approved."""
-
-    module: str
-    source_commit: str
-    archive_sha256: str
-    file_names: tuple[str, ...]
-    install_qualified: bool = False
 
 
-def _unique_engineering_json_pairs(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise Z2InstallerError("ENGINEERING_MANIFEST_DUPLICATE_JSON_KEY")
-        result[key] = value
-    return result
-
-
-def verify_engineering_package(
-    release_artifact: Path,
-    *,
-    module: str,
-    source_commit: str,
-    expected_sha256: str,
-) -> VerifiedEngineeringBundle:
-    """Host-compatible preflight for the current reviewed ppu-deploy ZIP format.
-
-    This is deliberately not an installation capability. Never run or import
-    Python supplied inside a bundle under Root. SHA verifies byte integrity,
-    not an approved Git provenance or publisher identity. An actual installer
-    must separately pin publisher/source, OS owner and staging at dispatch.
-    """
-    if (type(module) is not str or module not in ENGINEERING_MODULES
-        or type(source_commit) is not str or not _ENGINEERING_HEX40.fullmatch(source_commit)
-        or type(expected_sha256) is not str or not _ENGINEERING_HEX64.fullmatch(expected_sha256)):
-        raise Z2InstallerError("ENGINEERING_MANIFEST_IDENTITY_DENIED")
-    if (not isinstance(release_artifact, Path)
-        or release_artifact.is_symlink()
-        or not release_artifact.is_file()
-        or release_artifact.stat().st_size > 2_000_000):
-        raise Z2InstallerError("ENGINEERING_PACKAGE_UNTRUSTED")
-    if _sha256(release_artifact) != expected_sha256:
-        raise Z2InstallerError("ENGINEERING_PACKAGE_SHA256_MISMATCH")
-    try:
-        with zipfile.ZipFile(release_artifact) as archive:
-            infos = archive.infolist()
-            names = [info.filename for info in infos]
-            if (len(names) != len(set(names))
-                or set(names) != _ENGINEERING_Z2 | {"manifest.json"}
-                or len(infos) > len(_ENGINEERING_Z2) + 1
-                or sum(info.file_size for info in infos) > 2_000_000
-                or any(
-                    info.is_dir() or info.file_size > 500_000
-                    or info.flag_bits & 0x1
-                    or (stat.S_IFMT(info.external_attr >> 16) not in (0, stat.S_IFREG))
-                    for info in infos
-                )):
-                raise Z2InstallerError("ENGINEERING_PACKAGE_FILE_SET_DENIED")
-            manifest = json.loads(
-                archive.read("manifest.json"), object_pairs_hook=_unique_engineering_json_pairs
-            )
-            if not isinstance(manifest, dict) or set(manifest) != _ENGINEERING_MANIFEST_FIELDS:
-                raise Z2InstallerError("ENGINEERING_MANIFEST_FIELDS_DENIED")
-            if (manifest["schema"] != "plasma.ppu.deploy.v1"
-                or manifest["module"] != module
-                or manifest["source_commit"] != source_commit
-                or manifest["bundle_sha256"] != hashlib.sha256(
-                    json.dumps({
-                        key: value for key, value in manifest.items() if key != "bundle_sha256"
-                    }, sort_keys=True).encode()
-                ).hexdigest()
-                or not isinstance(manifest["target_helper_sha256"], str)
-                or not _ENGINEERING_HEX64.fullmatch(manifest["target_helper_sha256"])
-                or not isinstance(manifest["z2_files"], dict)
-                or set(manifest["z2_files"]) != _ENGINEERING_Z2
-                or not isinstance(manifest["swpc_files"], dict)
-                or set(manifest["swpc_files"]) != (
-                    _ENGINEERING_SWPC if module == "abtest"
-                    else {"scripts/plasma_wordport_program.py"}
-                )):
-                raise Z2InstallerError("ENGINEERING_MANIFEST_CONTENT_DENIED")
-            for relative, digest in manifest["z2_files"].items():
-                if (not isinstance(digest, str)
-                    or not _ENGINEERING_HEX64.fullmatch(digest)
-                    or hashlib.sha256(archive.read(relative)).hexdigest() != digest):
-                    raise Z2InstallerError("ENGINEERING_PACKAGE_CONTENT_SHA256_MISMATCH")
-            for digest in manifest["swpc_files"].values():
-                if not isinstance(digest, str) or not _ENGINEERING_HEX64.fullmatch(digest):
-                    raise Z2InstallerError("ENGINEERING_SWPC_DIGEST_DENIED")
-    except (OSError, zipfile.BadZipFile, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
-        if isinstance(exc, Z2InstallerError):
-            raise
-        raise Z2InstallerError("ENGINEERING_PACKAGE_PARSE_DENIED") from exc
-    return VerifiedEngineeringBundle(
-        module=module,
-        source_commit=source_commit,
-        archive_sha256=expected_sha256,
-        file_names=tuple(sorted(_ENGINEERING_Z2)),
-    )
 
 
 def _verify_sidecar(artifact: Path, sidecar: Path | None = None) -> str:
@@ -1282,14 +1162,19 @@ def _install_base_release(
     _chown_tree(paths.state_root, SERVICE_USER, SERVICE_GROUP)
     _chown_tree(paths.log_root, SERVICE_USER, SERVICE_GROUP)
 
-    config = render_ppu_config(
-        ppu_id=ppu_id,
-        facility_id=facility_id,
-        display_name=display_name,
-        state_root=paths.state_root,
-        log_root=paths.log_root,
-        site_count=site_count,
-    )
+    if config_path.is_file():
+        config = config_path.read_text(encoding="utf-8")
+    else:
+        if not all(isinstance(value, str) and value for value in (ppu_id, facility_id, display_name)):
+            raise Z2InstallerError("first install requires explicit PPU identity inputs")
+        config = render_ppu_config(
+            ppu_id=ppu_id,
+            facility_id=facility_id,
+            display_name=display_name,
+            state_root=paths.state_root,
+            log_root=paths.log_root,
+            site_count=site_count,
+        )
     units = (unit_renderer or _render_base_systemd_units)(
         paths=paths,
         python_runtime=python_runtime,
@@ -1813,6 +1698,9 @@ def install_release(
     if type(site_count) is not int or not 1 <= site_count <= MAX_SUPPORTED_SITES:
         raise Z2InstallerError("site_count must be an integer between 1 and 8")
     config_path = paths.config_root / "ppu.yaml"
+    if not config_path.is_file() and not all(
+            isinstance(value, str) and value for value in (ppu_id, facility_id, display_name)):
+        raise Z2InstallerError("first install requires explicit PPU identity inputs")
     helper_unit = paths.systemd_root / RUNTIME_ACTIVATION_SERVICE
     helper_snapshot = _snapshot_file(helper_unit)
     existing_config = _snapshot_file(config_path)

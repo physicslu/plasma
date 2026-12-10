@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { FIRMWARE, legacyRequests, mockManager, type MockPpu } from "./managed-programming-helpers";
@@ -35,7 +36,7 @@ test("Engineering audit log reconstructs operator actions and filters without tr
   await page.getByLabel("Engineering PPU", { exact: true }).selectOption(ppu2.alias);
   await expect(log).toContainText(`[USR] [TARGET] SELECT · PPU ${ppu2.alias}`);
 
-  await job.getByPlaceholder("Search ICPN / IC identifier...").fill("STM32F103");
+  await job.getByLabel("Target IC", { exact: true }).fill("STM32F103");
   await job.getByRole("option", { name: /STM32F103C8T6/ }).click();
   await expect(log).toContainText("[USR] [TARGET IC] SELECT · STMicroelectronics / STM32F103C8T6");
 
@@ -57,7 +58,7 @@ test("Engineering audit log reconstructs operator actions and filters without tr
 
   await programmingJobOperation(job, "verify").uncheck();
   await expect(log).toContainText("[USR] [OPS] ERASE → PROGRAM");
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect(log).toContainText("[RESULT] PASS", { timeout: 20_000 });
   expect(counters.batches).toHaveLength(1);

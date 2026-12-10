@@ -24,30 +24,8 @@ def _load(name: str, filename: str):
     return module
 
 
-contract = _load("ppu_unified_deployment_gate1", "ppu_unified_deployment.py")
 bootstrap = _load("ppu_bootstrap_single_entry_gate1", "ppu-bootstrap-service.py")
 coordinator = _load("ppu_bootstrap_single_coordinator_gate1", "ppu-bootstrap-deployment.py")
-client = _load("ppu_deploy_single_entry_gate1", "ppu_deploy.py")
-
-
-@pytest.mark.parametrize("module", ("wordport", "openocd-integration", "abtest"))
-def test_swpc_modules_plan_same_bootstrap_api_without_running_z2(module: str) -> None:
-    assert module in client.MODULES
-    manifest, archive, swpc = client.build_bundle(module, "a" * 40)
-    assert manifest["module"] == module
-    assert manifest["source_commit"] == "a" * 40
-    assert manifest["z2_files"] and swpc
-    plan = client.unified_api_plan(module, "a" * 40, archive)
-    assert plan["api_path"] == "/v1/deployments"
-    assert plan["kind"] == "engineering-module"
-    assert plan["module"] == module
-    assert plan["artifact_sha256"] == hashlib.sha256(archive).hexdigest()
-    assert plan["integration_state"] == "blocked-not-qualified"
-    assert plan["no_deployment"] is True
-    assert plan["shared_lock"] == str(coordinator.DeploymentPaths().lock)
-    assert plan["shared_journal"] == str(coordinator.DeploymentPaths().journal)
-
-
 def test_console_ps_runtime_uses_existing_bootstrap_request_unchanged() -> None:
     request = {
         "upload_id": "a" * 32, "gateway_host": "127.0.0.1",
@@ -55,12 +33,6 @@ def test_console_ps_runtime_uses_existing_bootstrap_request_unchanged() -> None:
     }
     assert bootstrap._deployment_request(request) == request
     assert bootstrap._deployment_request({"kind": "ppu-runtime", **request}) == request
-    plan = contract.plan_unified_deployment(
-        contract.DeploymentKind.PPU_RUNTIME,
-        source_commit="a" * 40, artifact_sha256="f" * 64,
-    )
-    assert plan.api_path == "/v1/deployments"
-    assert plan.state is contract.IntegrationState.EXISTING_RUNTIME
 
 
 @pytest.mark.parametrize("kind,reason", [
@@ -104,44 +76,16 @@ def test_runtime_request_rejects_caller_selected_executable_and_provenance() -> 
             })
 
 
-@pytest.mark.parametrize("kind,module", [
-    (contract.DeploymentKind.ENGINEERING_MODULE, None),
-    (contract.DeploymentKind.ENGINEERING_MODULE, "../unsafe"),
-    (contract.DeploymentKind.PPU_RUNTIME, "wordport"),
-    (contract.DeploymentKind.FPGA_IMAGE, "unreviewed"),
-])
-def test_single_entry_plan_rejects_unreviewed_module_kinds(kind, module) -> None:
-    with pytest.raises(contract.UnifiedDeploymentError):
-        contract.plan_unified_deployment(
-            kind, module=module, source_commit="a" * 40, artifact_sha256="f" * 64,
-        )
 
 
-def test_generic_module_name_is_not_hardcoded_to_first_three_examples() -> None:
-    plan = contract.plan_unified_deployment(
-        contract.DeploymentKind.ENGINEERING_MODULE, module="future-native-bridge",
-        source_commit="a" * 40, artifact_sha256="b" * 64,
-    )
-    assert plan.module == "future-native-bridge"
-    assert plan.state is contract.IntegrationState.BLOCKED_NOT_QUALIFIED
 
 
-@pytest.mark.parametrize("commit,digest", [
-    ("z"*40, "a"*64), ("a"*39, "a"*64),
-    ("a"*40, "g"*64), ("a"*40, "a"*63),
-])
-def test_single_entry_source_and_digest_are_exact(commit: str, digest: str) -> None:
-    with pytest.raises(contract.UnifiedDeploymentError):
-        contract.plan_unified_deployment(
-            contract.DeploymentKind.ENGINEERING_MODULE,
-            module="wordport", source_commit=commit, artifact_sha256=digest,
-        )
 
 
 def test_shared_transaction_artifacts_and_recovery_contract_preserved() -> None:
     paths = coordinator.DeploymentPaths()
-    assert contract.DEPLOYMENT_LOCK == str(paths.lock)
-    assert contract.DEPLOYMENT_JOURNAL == str(paths.journal)
+    assert str(paths.lock).endswith("deployment.lock")
+    assert str(paths.journal).endswith("deployment.json")
     assert bootstrap.COORDINATOR_SAFE_RESTART_STATES == coordinator.SAFE_RESTART_STATES
     assert "recovery_required" not in coordinator.SAFE_RESTART_STATES
     assert "runtime_active" in coordinator.SAFE_RESTART_STATES
@@ -152,14 +96,9 @@ def test_shared_transaction_artifacts_and_recovery_contract_preserved() -> None:
     assert '"rolled_back"' in source and '"recovery_required"' in source
 
 
-def test_existing_engineering_and_factory_paths_are_retained_for_migration() -> None:
-    # Do not delete current engineering deploy or the independent factory
-    # recovery mechanism before true Z2 integration/qualifying acceptance.
-    legacy = (ROOT / "scripts" / "ppu_deploy_target.py").read_text()
+def test_factory_recovery_path_remains_independent() -> None:
     factory = (ROOT / "ps/bootstrap/ppu-bootstrap-installer.py").read_text()
     root = (ROOT / "ps" / "root" / "z2" / "plasma-path2-root-entry").read_text()
-    assert "Z2_ROOT_REQUIRED" in legacy and "HARDWARE_OWNER_BUSY_OR_UNKNOWN" in legacy
-    assert "wordport" in legacy and "abtest" in legacy
     assert "plasma-bootstrap.service" in factory
     assert "download|test|restore" in root
 
@@ -399,7 +338,7 @@ def test_bootstrap_runner_passes_internal_api_id_to_verified_kit(tmp_path: Path,
     request = {"api_transaction_id": "f" * 32, "gateway_host": "127.0.0.1",
                "ppu_id": "ppu-01", "facility_id": "lab", "display_name": "PPU"}
     assert bootstrap.run_deployment_subprocess(paths, "a" * 32, request)["result"] == "PASS"
-    assert commands[0][-2:] == ["--api-transaction-id", "f" * 32]
+    assert commands[0][commands[0].index("--api-transaction-id") + 1] == "f" * 32
     with pytest.raises(bootstrap.BootstrapServiceError, match="internal Bootstrap API transaction"):
         bootstrap.run_deployment_subprocess(paths, "a" * 32, {**request, "api_transaction_id": None})
     assert len(commands) == 1

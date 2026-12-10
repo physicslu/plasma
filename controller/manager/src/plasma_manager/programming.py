@@ -920,26 +920,32 @@ class BundleProgrammingWorkflow:
                              dispatch_sites: int = 1) -> None:
         """One identity read (or the one ``activate_batch_resource`` just made),
         then atomic PPU reservation on that identity."""
-        active, ppu_id, report = observed or self._batch_resource_identity(alias, site)
-        expected = {"ppu_id": ppu_id, "asset_set_sha256": active.get("asset_set_sha256"),
-                    "generation": report.get("generation"),
-                    "resource_set_sha256": resource_sha}
-        if (active.get("state") != "ACTIVE" or report.get("state") != "VERIFIED"
-                or report.get("asset_set_sha256") != expected["asset_set_sha256"]
-                or report.get("resource_set_sha256") != resource_sha):
-            raise ProgrammingError(409, "resource_reservation_requires_active_set",
-                                   "Batch Resource identity is not Active and verified")
-        reservation = self._reservation_write(alias, {"action": "acquire", "owner_id": owner_id,
-                                                  "expected": expected})
-        if (reservation.get("state") != "ACTIVE" or
-                any(reservation.get(key) != value for key, value in expected.items()) or
-                reservation.get("owner_id") != owner_id or
-                type(reservation.get("token")) is not str or
-                type(reservation.get("epoch")) is not str):
-            raise ProgrammingError(503, "resource_reservation_untrusted", "PPU reservation identity invalid")
-        self._batch_resources[(owner_id, alias)] = {
-            "assets": active, "reservation": reservation,
-            "dispatch_sites": dispatch_sites}
+        if not self.gate.try_begin_managed_write(alias):
+            raise ProgrammingError(409, "ppu_platform_update_owned", "a PPU Update owns this device")
+        try:
+            with self._lock:
+                active, ppu_id, report = observed or self._batch_resource_identity(alias, site)
+                expected = {"ppu_id": ppu_id, "asset_set_sha256": active.get("asset_set_sha256"),
+                            "generation": report.get("generation"),
+                            "resource_set_sha256": resource_sha}
+                if (active.get("state") != "ACTIVE" or report.get("state") != "VERIFIED"
+                        or report.get("asset_set_sha256") != expected["asset_set_sha256"]
+                        or report.get("resource_set_sha256") != resource_sha):
+                    raise ProgrammingError(409, "resource_reservation_requires_active_set",
+                                           "Batch Resource identity is not Active and verified")
+                reservation = self._reservation_write(alias, {"action": "acquire", "owner_id": owner_id,
+                                                          "expected": expected})
+                if (reservation.get("state") != "ACTIVE" or
+                        any(reservation.get(key) != value for key, value in expected.items()) or
+                        reservation.get("owner_id") != owner_id or
+                        type(reservation.get("token")) is not str or
+                        type(reservation.get("epoch")) is not str):
+                    raise ProgrammingError(503, "resource_reservation_untrusted", "PPU reservation identity invalid")
+                self._batch_resources[(owner_id, alias)] = {
+                    "assets": active, "reservation": reservation,
+                    "dispatch_sites": dispatch_sites}
+        finally:
+            self.gate.end_managed_write(alias)
 
     def renew_batch_resource(self, alias: str, owner_id: str) -> None:
         session = self._batch_session(alias, owner_id)

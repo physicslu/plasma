@@ -76,6 +76,8 @@ Ordinary Path 3 uses process-scoped Git trust for the canonical SWPC owner check
 
 Select the smallest capable Path. Choosing a Path never grants additional authority beyond the approved Gate 1 scope, actual Linux privileges, Root Guard and safety checks.
 
+**Execution permissions and evidence (normative).** For SWPC work, apply the [shared execution permission and evidence contract](docs/development/plasma-development-common.md). Prepare the authorized evidence destination before mutation; resolve ordinary path-access failures through existing writable destinations or explicitly authorized role-specific delegation, not blanket stops or permission changes. Keep public policy separate from private host configuration and sanitize public Work Orders, logs and artifacts. A failed execution guard or unknown transaction outcome remains binding.
+
 ## Core engineering policies
 
 **Delta Verification / reuse accepted evidence (normative; ChatGPT Direct, Path 2, Path 3)**
@@ -114,7 +116,7 @@ These rules apply to ChatGPT Direct, Path 2 and Path 3. They do not add approval
 
 **Source priority:** executable code/config > `plasmactl` (`utilities/plasmactl/`) > package manifests > tests > current docs > historical discussion. Inspect actual implementation; never infer support from metadata or mocks.
 
-**Operator CLI (`plasmactl`).** One CLI, canonical source [`utilities/plasmactl/`](utilities/plasmactl/README.md) (Python 3.10-compatible, Path 2/3- and Runner-neutral); `scripts/plasmactl` is only its repository launcher, also shipped in the Z2 PS kit. Programming uses `plasmactl program` over the existing Manager Batch API: one start ID and one Batch per submission, a new `--journal` per submission, and on `OUTCOME_UNKNOWN` reconcile read-only (`program reconcile`), never resend. `install/deploy/verify/status/logs/restart` delegate to the existing profile backends in `utilities/plasmactl/backends/`, which own platform, systemd, Root Guard and rollback. `scripts/plasma_program.py` is single-PPU Bundle commissioning (B1–B3, Runtime Kit), not a production programming entry. Extend this CLI instead of adding parallel CLIs, wrappers or one-off runners; the retired Path 2 load benchmark and `p2hw-*` claim (#1485) stay retired.
+**Operator CLI (`plasmactl`).** One CLI, canonical source [`utilities/plasmactl/`](utilities/plasmactl/README.md) (Python 3.10-compatible, Path 2/3- and Runner-neutral); `scripts/plasmactl` is only its repository launcher, also shipped in the Z2 PS kit. Programming uses `plasmactl program` over the existing Manager Batch API: one start ID and one Batch per submission, a new `--journal` per submission, and on `OUTCOME_UNKNOWN` reconcile read-only (`program reconcile`), never resend. `install/deploy/verify/status/logs/restart` delegate to the existing profile backends in `utilities/plasmactl/backends/`, which own platform, systemd, Root Guard and rollback. `plasmactl ppu update` and `plasmactl ppu bundle` use the Manager Bootstrap API for Runtime Kit and Bundle commissioning. Extend this CLI instead of adding parallel CLIs, wrappers or one-off runners; the retired Path 2 load benchmark and `p2hw-*` claim (#1485) stay retired.
 
 **Evidence:** Hosted CI / mocks never prove Z2, FPGA load, DUT, voltage or real IC programming. Record authentic PASS / FAIL / NOT_RUN. Keep Loaded after proven successful FPGA Download is the default; functional FAIL alone is not a Golden Restore trigger. Details live in the FPGA and Embedded contracts.
 
