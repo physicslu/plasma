@@ -144,3 +144,45 @@ def test_scope_or_tampered_plan_never_substitutes_for_accepted_test_evidence() -
         assert executable["product_ignore"] == []
         assert executable["reuse"].startswith("NOT_VERIFIED")
         assert executable["proposed_ignore"] == plan.get("ignore", [])
+
+
+def test_ctd_prepared_plan_requires_accepted_baseline_and_exact_digest(tmp_path, monkeypatch) -> None:
+    import hashlib
+    planner = _load("ctd_bound_planner", ROOT / "catalog/tools/catalog-family-delta.py")
+    base, head = "a" * 40, "b" * 40
+    proposed = {"mode": "scoped", "unaffected_exact_count": 15,
+                "ignore": ["catalog/tests/test_nxp_s12xe_l1_admission.py"],
+                "product_ignore": ["software/python/tests/test_device_catalog_stm32.py"]}
+    accepted = {"merged": base, "run_id": 10, "artifact_id": 12}
+    verified = planner.executable_pytest_plan(proposed, accepted)
+    assert verified["reuse"] == "VERIFIED"
+    assert verified["ignore"] == proposed["ignore"]
+    assert verified["product_ignore"] == proposed["product_ignore"]
+    assert not planner.executable_pytest_plan({"mode": "all", "ignore": ["x"]}, accepted)["ignore"]
+    assert not planner.executable_pytest_plan({**proposed, "unaffected_exact_count": 0}, accepted)["ignore"]
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    assert planner.accepted_baseline(base) is None
+
+    path = tmp_path / "plan.json"
+    bound = {**verified, "base": base, "head": head, "checkout": head}
+
+    def write(plan):
+        path.write_text(json.dumps(plan), encoding="utf-8")
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    digest = write(bound)
+    assert planner.prepared_executable_plan(path, base, head, head, digest) == bound
+    for identity in ((base, head, head, ""), (base, head, head, "0" * 64),
+                     (base, head, "c" * 40, digest), ("c" * 40, head, head, digest)):
+        fallback = planner.prepared_executable_plan(path, *identity)
+        assert fallback["ignore"] == fallback["product_ignore"] == []
+    for changed in ({**bound, "accepted_baseline": {"merged": "c" * 40}},
+                    {**bound, "reuse": "NOT_VERIFIED"},
+                    {**bound, "unaffected_exact_count": 0},
+                    {**bound, "mode": "all"},
+                    {**bound, "ignore": "invalid"}):
+        fallback = planner.prepared_executable_plan(path, base, head, head, write(changed))
+        assert fallback["ignore"] == fallback["product_ignore"] == []
+    write(bound)
+    path.write_text(json.dumps({**bound, "ignore": ["tampered.py"]}), encoding="utf-8")
+    assert not planner.prepared_executable_plan(path, base, head, head, digest)["ignore"]

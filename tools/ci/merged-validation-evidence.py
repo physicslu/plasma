@@ -126,6 +126,23 @@ def artifact_name(job, attempt):
     return f"plasma-merged-validation-v1-{job}-{attempt}"
 
 
+CATALOG_WORKFLOW = ".github/workflows/python-icpn-sqlite.yml"
+
+
+def full_catalog_plan(checkout, base):
+    """Record full coverage only from this job's digest-bound prepared plan."""
+    try:
+        raw = Path(os.environ["CTD_PLAN_FILE"]).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != os.environ["CTD_PLAN_SHA256"]:
+            return False
+        plan = json.loads(raw)
+        return (plan["checkout"] == checkout and plan["head"] == checkout
+                and plan["base"] == base and plan["mode"] in ("all", "scoped")
+                and plan["ignore"] == [] and plan["product_ignore"] == [])
+    except (KeyError, ValueError, TypeError, OSError):
+        return False
+
+
 def record(output):
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
     pr = event["pull_request"]
@@ -142,6 +159,8 @@ def record(output):
                "workflow": path, "workflow_blob": git("rev-parse", "HEAD:" + path),
                "job": job, "run": int(os.environ["GITHUB_RUN_ID"]),
                "attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]), "runner": receipt_runner_identity(path)}
+    if path == CATALOG_WORKFLOW:
+        receipt["catalog_full_regression"] = full_catalog_plan(checkout, parents[0])
     output.write_text(json.dumps(receipt, sort_keys=True) + "\n", encoding="utf-8")
 
 
@@ -160,7 +179,8 @@ def verify_zip(content, artifact):
         return json.loads(z.read(members[0]))
 
 
-def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run, component_only=False):
+def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run,
+               component_only=False, require_catalog_full=False):
     require(run.get("event") == "pull_request" and run.get("status") == "completed"
             and run.get("conclusion") == "success" and run.get("run_attempt") == 1
             and run.get("head_sha") == head and run.get("head_branch") == pr["head"]["ref"]
@@ -202,9 +222,21 @@ def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run, compon
         expected = {"schema": SCHEMA, "repository": repo, "pr": pr["number"],
                     "head": head, "base": base, "tree": tree, "workflow": path,
                     "workflow_blob": blob, "job": name, "run": run_id, "attempt": 1}
-        require(isinstance(receipt, dict) and set(receipt) == set(expected) | {"checkout", "runner"}
-                and all(receipt.get(k) == v for k, v in expected.items()),
+        require(isinstance(receipt, dict), "receipt is not an object")
+        fields = set(expected) | {"checkout", "runner"}
+        if path == CATALOG_WORKFLOW:
+            fields.add("catalog_full_regression")
+            require(type(receipt.get("catalog_full_regression")) is bool,
+                    "Catalog coverage evidence missing")
+        require(set(receipt) == fields and all(receipt.get(k) == v for k, v in expected.items()),
                 "receipt identity mismatch")
+        if require_catalog_full:
+            require(path == CATALOG_WORKFLOW and receipt["catalog_full_regression"]
+                    and all(any(s.get("name") == step and s.get("conclusion") == "success"
+                                for s in j.get("steps", []))
+                            for step in ("Run ICPN SQLite pytest suite",
+                                         "Run Research and Qualification tests")),
+                    "baseline full Catalog tests not accepted")
         verify_runner_identity(path, receipt["runner"], component_only=component_only)
         checkout = receipt["checkout"]
         require(isinstance(checkout, str) and SHA.fullmatch(checkout), "invalid checkout identity")
@@ -219,7 +251,8 @@ def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run, compon
     return verified
 
 
-def lookup(api, *, repo, path, jobs, checkout, tree, parents, before, component_only=False):
+def lookup(api, *, repo, path, jobs, checkout, tree, parents, before,
+           component_only=False, require_catalog_full=False):
     require(len(parents) == 2 and parents[0] == before and all(SHA.fullmatch(x) for x in
             [checkout, tree, before, *parents]), "not a single PR merge push")
     require(path in WORKFLOWS and jobs and set(jobs) <= WORKFLOWS[path], "ineligible jobs")
@@ -245,7 +278,7 @@ def lookup(api, *, repo, path, jobs, checkout, tree, parents, before, component_
         try:
             return verify_run(api, repo=repo, path=path, jobs=jobs, pr=actual, base=base,
                               head=head, tree=tree, blob=git("rev-parse", "HEAD:" + path), run=run,
-                              component_only=component_only)
+                              component_only=component_only, require_catalog_full=require_catalog_full)
         except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile):
             continue
     raise ValueError("no complete matching PR validation evidence")
@@ -370,6 +403,62 @@ def self_test():
                 for delta in ({"before": head}, {"parents": [base]}, {"tree": "0"*40}):
                     with self.assertRaises(ValueError):
                         lookup(api, **{**args, **delta})
+                # Exercise the Catalog-specific coverage requirement with the
+                # same verified merged-PR, artifact and runner identities.
+                catalog, catalog_job = CATALOG_WORKFLOW, "icpn-sqlite"
+                run["path"] = catalog
+                j["name"] = catalog_job
+                j["steps"] += [{"name": step, "conclusion": "success"} for step in
+                               ("Run ICPN SQLite pytest suite", "Run Research and Qualification tests")]
+                receipt.update(workflow=catalog, job=catalog_job, catalog_full_regression=True)
+                artifact["name"] = artifact_name(catalog_job, 1)
+                args.update(path=catalog, jobs=[catalog_job])
+
+                def reseal():
+                    nonlocal content
+                    stream = io.BytesIO()
+                    with zipfile.ZipFile(stream, "w") as z:
+                        z.writestr("validation.json", json.dumps(receipt))
+                    content = stream.getvalue()
+                    artifact.update(size_in_bytes=len(content),
+                                    digest="sha256:" + hashlib.sha256(content).hexdigest())
+
+                reseal()
+                self.assertEqual(lookup(api, **args, require_catalog_full=True)[0]["artifact_id"], 12)
+                receipt["catalog_full_regression"] = False
+                reseal()
+                self.assertEqual(lookup(api, **args)[0]["artifact_id"], 12)
+                with self.assertRaises(ValueError):
+                    lookup(api, **args, require_catalog_full=True)
+                receipt.pop("catalog_full_regression")
+                reseal()
+                with self.assertRaises(ValueError):
+                    lookup(api, **args, require_catalog_full=True)
+                receipt["catalog_full_regression"] = True
+                reseal()
+                j["steps"][-1]["conclusion"] = "skipped"
+                with self.assertRaises(ValueError):
+                    lookup(api, **args, require_catalog_full=True)
+
+        def test_catalog_coverage_requires_digest_bound_full_plan(self):
+            import tempfile
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "plan.json"
+                base, checkout = "a" * 40, "b" * 40
+                plan = {"base": base, "head": checkout, "checkout": checkout,
+                        "mode": "all", "ignore": [], "product_ignore": []}
+                path.write_text(json.dumps(plan), encoding="utf-8")
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                with patch.dict(os.environ, {"CTD_PLAN_FILE": str(path), "CTD_PLAN_SHA256": digest}):
+                    self.assertTrue(full_catalog_plan(checkout, base))
+                    self.assertFalse(full_catalog_plan("c" * 40, base))
+                    path.write_text(json.dumps({**plan, "ignore": ["changed.py"]}), encoding="utf-8")
+                    self.assertFalse(full_catalog_plan(checkout, base))
+                    with patch.dict(os.environ, {"CTD_PLAN_SHA256": hashlib.sha256(path.read_bytes()).hexdigest()}):
+                        self.assertFalse(full_catalog_plan(checkout, base))
+                path.unlink()
+                with patch.dict(os.environ, {"CTD_PLAN_FILE": str(path), "CTD_PLAN_SHA256": digest}):
+                    self.assertFalse(full_catalog_plan(checkout, base))
     result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(Contract))
     return 0 if result.wasSuccessful() else 1
 
