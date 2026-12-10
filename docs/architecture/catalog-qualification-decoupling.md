@@ -251,3 +251,17 @@ can be a candidate for any unrelated manufacturer (not only NXP), subject
 to the same existing proof. Other Research groups remain conservative
 until their dependencies are verified. New vendor registration and
 actual hosted scope/timing and AC01–AC09 acceptance are not yet proven.
+
+### Normative lifecycle — one-time transaction acceptance
+
+Owner decision: all current and future MCU manufacturers follow one-time
+transaction acceptance and continuous contract verification. A completed,
+accepted publication batch does not create a permanent CI replay obligation.
+Retain the original Evidence, exact input identity and Git provenance. Keep
+current generic Publisher, integrity, recovery, authority and unique negative
+contracts executable, with affected exact Qualification validation. A concrete
+defect or invalidated evidence is handled in a separate, targeted corrective
+PR that requalifies or replays only the affected transaction as necessary;
+this is not permission to bypass current validation, change historical evidence
+or merge without the existing Gate 2. Do not introduce historical replay
+routing, a new framework, or permanent per-batch tests for this lifecycle.
