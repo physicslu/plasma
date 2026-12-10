@@ -67,10 +67,15 @@ test("Factory Console v2 separates Production Set from next Batch membership", a
   const batchSnapshotTypes = await fs.readFile(new URL("../app/batch-snapshot.ts", import.meta.url), "utf8");
 
   assert.match(route, /factory-console-v2/);
-  assert.match(source, /PRODUCTION SITE SELECTION/);
-  assert.match(source, /PROGRAMMING JOB/);
-  assert.match(source, /LIVE SITE STATUS/);
-  assert.match(source, /FACTORY LOG/);
+  const catalog = await fs.readFile(new URL("../app/i18n.tsx", import.meta.url), "utf8");
+  assert.match(source, /text\.productionSelection/);
+  assert.match(catalog, /"pmode\.productionSelection": "PRODUCTION SITE SELECTION"/);
+  assert.match(source, /title=\{text\.programmingJob\}/);
+  assert.match(catalog, /"pmode\.programmingJob": "PROGRAMMING JOB"/);
+  assert.match(source, /title=\{text\.liveStatus\}/);
+  assert.match(catalog, /"pmode\.liveStatus": "LIVE SITE STATUS"/);
+  assert.match(source, /title=\{text\.factoryLog\}/);
+  assert.match(catalog, /"pmode\.factoryLog": "FACTORY LOG"/);
   assert.match(source, /import \{ BatchSummary \} from "\.\.\/operator-ui\/batch-summary"/);
   assert.match(source, /<BatchSummary/);
   assert.doesNotMatch(source, /OperatorKpiStrip/);
@@ -143,7 +148,7 @@ test("Factory Console v2 separates Production Set from next Batch membership", a
     assert.match(statistics, new RegExp(`label: "${label}"`));
   }
   assert.match(source, /programmingJobCollapsed/);
-  assert.match(source, /collapsed=\{programmingJobCollapsed\}/);
+  assert.match(source, /collapsed=\{operationView \|\| programmingJobCollapsed\}/);
 
   assert.match(css, /--site-card-w/);
   assert.match(css, /density-dense/);

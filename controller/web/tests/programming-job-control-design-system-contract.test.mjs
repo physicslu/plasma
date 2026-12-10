@@ -136,7 +136,8 @@ test("Programming Job keeps approved body structure without owning Panel Header 
   assert.match(sharedCss, /\.programmingJobStatus\s*\{[\s\S]*min-height:\s*var\(--operator-action-min-height\)/);
   assert.doesNotMatch(sharedCss, /\.programmingJobPanel > \.operatorPanelHeader|\.programmingJobCollapseButton/);
   assert.doesNotMatch(sharedCss, /min-height:\s*(?:56|64)px/);
-  assert.doesNotMatch(sharedCss, /font-size:\s*(?:14|15|17|18)px/);
+  assert.match(sharedCss, /\.programmingJobPanel\s*\{[^}]*--operator-field-label-font-size:\s*16px;[^}]*--operator-control-min-height:\s*48px;[^}]*--operator-action-min-height:\s*60px;/s);
+  assert.match(sharedCss, /--operator-action-font-size:\s*18px/);
 });
 
 test("mode-local styles cannot re-own retired Programming Job or first-level Panel Header presentation", () => {

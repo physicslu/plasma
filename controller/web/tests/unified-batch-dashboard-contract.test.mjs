@@ -24,7 +24,7 @@ test("Production and Engineering share neutral operator summary primitives", () 
   assert.match(emode, /BatchSummary/);
   assert.doesNotMatch(emode, /OperatorKpiStrip/);
   assert.match(emode, /ariaLabel="Engineering Batch Summary"/);
-  assert.match(emode, /PROGRAMMING JOB/);
+  assert.match(emode, /title=\{t\("pmode\.programmingJob"\)\}/);
   assert.match(emode, /LIVE SITE STATUS/);
   assert.doesNotMatch(emode, /BatchTopologySummary/);
   assert.doesNotMatch(emode, /ActiveFpsSummary/);
@@ -71,13 +71,15 @@ test("Production next-Batch membership is independently selectable at PPU and Si
   assert.match(pmod, /disabled=\{batchRunning \|\| !site\.enabled\}/);
 });
 
-test("Production running Batch exposes only whole-Batch ABORT", () => {
+test("Production running Batch exposes only whole-Batch ABORT", async () => {
   assert.match(pmod, /async function abortBatch/);
   assert.match(pmod, /await stopProgrammingBatch\(activeBatchId\)/);
   assert.doesNotMatch(pmod, /cancelServerBatch/);
   assert.doesNotMatch(pmod, /Cancel PPU/);
-  assert.match(pmod, /Membership is immutable after START/i);
-  assert.match(pmod, /only whole-Batch ABORT/);
+  const catalog = await fs.readFile(new URL("../app/i18n.tsx", import.meta.url), "utf8");
+  assert.match(pmod, /text\.liveHint/);
+  assert.match(catalog, /Membership is immutable after START/i);
+  assert.match(catalog, /only whole-Batch ABORT/);
 });
 
 test("Production LED board remains the primary high-density runtime surface", () => {
