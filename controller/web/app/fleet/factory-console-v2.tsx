@@ -302,7 +302,7 @@ function ppuState(sites: SiteRuntime[]): SiteRunState | "partial" {
 
 
 export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null }: { mockOnly?: boolean; mockSettings?: MockRuntimeSettings | null }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   useEffect(() => {
     if (!mockOnly) return;
     void fetch("/api/manager/ppu", { cache: "no-store" }).then(async response => {
@@ -910,7 +910,11 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   const batchSubmitting = batchCommandState === "submitting";
   const batchAborting = batchCommandState === "aborting";
   const batchRunning = serverBatchRunning || batchSubmitting || batchAborting;
-  useEffect(() => { if (serverBatchRunning) setOperationView(true); }, [serverBatchRunning]);
+  useEffect(() => {
+    if (!serverBatchRunning) return;
+    const timer = window.setTimeout(() => setOperationView(true), 0);
+    return () => window.clearTimeout(timer);
+  }, [serverBatchRunning]);
 
   useEffect(() => {
     if (batchRunning) return;
