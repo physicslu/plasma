@@ -1,5 +1,7 @@
-import type { ProgrammingRun } from "../engineering/bundle-programming-api";
-import { runProgressPercent, runVerdict } from "../programming/managed-programming";
+import { useRef, useState } from "react";
+import { getProgrammingBatch, type ProgrammingBatch, type ProgrammingRun } from "../engineering/bundle-programming-api";
+import { useI18n } from "../i18n";
+import { loadAttemptRun, runProgressPercent, runVerdict } from "../programming/managed-programming";
 import { safeOffLabel } from "../programming/batch-statistics";
 import "./programming-source-selector.css";
 
@@ -119,5 +121,95 @@ export function ProgrammingRunView({
         </div>
       )}
     </section>
+  );
+}
+
+
+/** Read-only receipt lookup for the displayed, completed Batch. No ACK or writes. */
+export function ProgrammingBatchReceiptLookup({ batchId }: { batchId: string }) {
+  const { t } = useI18n();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const generation = useRef(0);
+  const [batch, setBatch] = useState<ProgrammingBatch | null>(null);
+  const [selected, setSelected] = useState("");
+  const [run, setRun] = useState<ProgrammingRun | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  function closeLookup() {
+    generation.current++;
+    setBatch(null);
+    setSelected("");
+    setRun(null);
+    setBusy(false);
+    setMessage("");
+  }
+  async function openLookup() {
+    closeLookup();
+    const token = ++generation.current;
+    dialogRef.current?.showModal();
+    setBusy(true);
+    try {
+      const value = await getProgrammingBatch(batchId);
+      if (generation.current !== token) return;
+      if (value.batch_id !== batchId || value.outcome == null) {
+        setMessage(t("programming.receiptUnavailable"));
+        return;
+      }
+      setBatch(value);
+    } catch {
+      if (generation.current === token) setMessage(t("programming.receiptUnavailable"));
+    } finally {
+      if (generation.current === token) setBusy(false);
+    }
+  }
+  async function selectReceipt(value: string) {
+    setSelected(value);
+    setRun(null);
+    setMessage("");
+    const token = ++generation.current;
+    setBusy(false);
+    if (!batch || batch.batch_id !== batchId || value === "") return;
+    const unit = batch.units[Number(value)];
+    const attempt = unit?.attempts.filter(item => item.run_id && item.outcome != null).at(-1);
+    if (!unit || !attempt || attempt.job_key.batch_id !== batchId || attempt.job_key.ppu_alias !== unit.ppu_alias || attempt.job_key.site_id !== unit.site_id) {
+      setMessage(t("programming.receiptUnavailable"));
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await loadAttemptRun(batch, unit.ppu_alias, unit.site_id, attempt.run_id);
+      if (generation.current !== token) return;
+      if (!result || result.outcome == null) setMessage(t("programming.receiptUnavailable"));
+      else setRun(result);
+    } catch {
+      if (generation.current === token) setMessage(t("programming.receiptUnavailable"));
+    } finally {
+      if (generation.current === token) setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" className="programmingOperationViewToggle" onClick={() => void openLookup()}>{t("programming.receipt")}</button>
+      <dialog ref={dialogRef} className="programmingStartConfirmation" aria-label={t("programming.receipt")} onClose={closeLookup}>
+        <h2>{t("programming.receipt")}</h2>
+        <p>Batch {batchId}</p>
+        {batch?.ppu_class === "mock" && <p>MOCK RESULT · Simulation only</p>}
+        {batch && (
+          <label>{t("programming.receiptSite")}
+            <select value={selected} onChange={event => void selectReceipt(event.target.value)}>
+              <option value="">—</option>
+              {batch.units.map((unit, index) => {
+                const attempt = unit.attempts.filter(item => item.run_id && item.outcome != null).at(-1);
+                return <option key={`${unit.ppu_alias}/${unit.site_id}`} value={index} disabled={!attempt}>{unit.ppu_alias} · Site {unit.site_id}{attempt ? ` · Cycle ${attempt.cycle_index ?? attempt.job_key.cycle ?? "—"} · Attempt ${attempt.attempt}` : ""}</option>;
+              })}
+            </select>
+          </label>
+        )}
+        {busy && <p role="status">{t("programming.receiptLoading")}</p>}
+        {message && <p role="status">{message}</p>}
+        {run && <ProgrammingRunView run={run} executionInterface={batch?.ppu_class === "mock" ? "mock" : undefined} />}
+        <div className="programmingConfirmationActions"><button type="button" onClick={() => dialogRef.current?.close()}>{t("programming.cancel")}</button></div>
+      </dialog>
+    </>
   );
 }
