@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 import threading
 from http.client import HTTPConnection
@@ -229,6 +230,139 @@ def test_platform_inventory_is_served_only_on_a_maced_status_read(ppu):
     assert inventory["hardware"]["sites"]["physically_installed"] == "UNKNOWN"
 
 
+def test_platform_inventory_is_deferred_while_a_platform_transaction_runs(ppu, monkeypatch):
+    """POLL-1: no full Inventory while the deployment thread is alive; the
+    existing UNAVAILABLE shape instead, and the full one once it ends."""
+    server, _paths = ppu
+    calls = []
+    real = service._platform_inventory
+    monkeypatch.setattr(service, "_platform_inventory",
+                        lambda *a, **k: calls.append(1) or real(*a, **k))
+    release = threading.Event()
+    server.deployment_thread = threading.Thread(target=release.wait, daemon=True)
+    server.deployment_thread.start()
+    try:
+        status, raw, _headers = _http(server.server_port, "GET", "/v1/status")
+        assert status == 200 and json.loads(raw)["inventory"] is None  # anonymous unchanged
+        status, raw, headers, _header, context = _signed(server.server_port, "GET", "/v1/status", None)
+        assert status == 200, raw
+        auth.verify_response(credential=TOKEN, context=context, status=status, body=raw,
+                             header=headers.get(auth.RESPONSE_HEADER))
+        payload = json.loads(raw)
+        assert payload["inventory"] == {"schema": "plasma.ppu.platform-inventory.v1",
+                                        "state": "UNAVAILABLE",
+                                        "detail": "DEFERRED_PLATFORM_TRANSACTION_IN_FLIGHT"}
+        assert "deployment" in payload and "security" in payload
+        assert calls == []
+    finally:
+        release.set()
+        server.deployment_thread.join(5)
+    status, raw, _headers, _header, _context = _signed(server.server_port, "GET", "/v1/status", None)
+    assert status == 200 and "components" in json.loads(raw)["inventory"]
+    assert calls == [1]
+
+
+def test_status_reports_explicit_interface_contract_versions(ppu):
+    """D01-1: contract versions a Manager can check; existing keys unchanged."""
+    server, _paths = ppu
+    for status, raw, *_rest in (_http(server.server_port, "GET", "/v1/status"),
+                                _signed(server.server_port, "GET", "/v1/status", None)):
+        assert status == 200, raw
+        capabilities = json.loads(raw)["capabilities"]
+        assert capabilities["contracts"] == {"bootstrap_api": 1, "job_fpga_resolution": 1}
+        assert all(type(v) is int for v in capabilities["contracts"].values())
+        assert {"runtime_deployment", "identity_update", "fpga_update",
+                "bundle_v3_b3_install"} <= set(capabilities)
+    assert service.INTERFACE_CONTRACTS["bootstrap_api"] == int(service.API_VERSION)
+
+
+def test_access_log_line_carries_handler_duration(ppu, capsys):
+    """OBS-T: the existing bootstrap-http line, plus duration_ms."""
+    server, _paths = ppu
+    capsys.readouterr()
+    status, _raw, _headers = _http(server.server_port, "GET", "/v1/health")
+    assert status == 200
+    lines = [line for line in capsys.readouterr().err.splitlines()
+             if line.startswith("bootstrap-http ") and "/v1/health" in line]
+    assert len(lines) == 1
+    assert re.search(r'"GET /v1/health HTTP/1\.[01]" 200 - duration_ms=\d+\.\d$', lines[0]), lines[0]
+
+
+def _recorded_runtime(product: Path) -> None:
+    """A Runtime whose Update left a Python repair pending (the T08 state)."""
+    release = product / "releases" / "0.2.1-test"
+    release.mkdir(parents=True)
+    (product / "current").symlink_to(release)
+    python = product / "python" / "3.12.13"
+    (python / "bin").mkdir(parents=True)
+    (python / "bin" / "python3").write_text("")
+    (product / "python" / ".3.12.13.staging").mkdir()
+    install = product / "install"
+    install.mkdir()
+    (install / "last-install.json").write_text(json.dumps({
+        "result": "PASS", "release_id": release.name, "release_root": str(release),
+        "release_tree": {"action": "reused"}}))
+    (install / "python-runtime.json").write_text(json.dumps({
+        "python_version": "3.12.13", "python_path": str(python / "bin" / "python3"),
+        "tree_sha256sums": "a" * 64, "integrity": "REPAIR_DEFERRED",
+        "tree": {"action": "repair_deferred", "damage": "SHA256SUMS missing"}}))
+
+
+def test_status_never_walks_trees_and_is_not_held_by_upload_or_deployment(ppu, monkeypatch):
+    """T08 regression: MACed status, uploads and a running deployment on one
+    PPU. Status reads stay cheap, never re-hash a Runtime/CPython tree, report
+    the pending repair, and are never serialized behind the mutation lock;
+    the mutation itself still waits for the lock."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    server, paths = ppu
+    _recorded_runtime(paths.product_root)
+    assert _signed(server.server_port, "GET", "/v1/status", None)[0] == 200   # loads the engine
+    engine = service._SCRIPT_CACHE["plasma_ppu_inventory_engine"][1]
+    installer = service._SCRIPT_CACHE["plasma_ppu_inventory_installer"][1]
+    walks = []
+
+    def refuse(*args, **_kwargs):
+        walks.append(args[0] if args else None)
+        raise AssertionError("status walked or re-hashed a tree")
+    monkeypatch.setattr(engine, "_verified_tree", refuse)
+    monkeypatch.setattr(engine, "_tree_fingerprint", refuse)
+    monkeypatch.setattr(installer, "_verify_internal_hashes", refuse)
+
+    def status_read():
+        started = time.monotonic()
+        status, raw, *_rest = _signed(server.server_port, "GET", "/v1/status", None)
+        return status, json.loads(raw), time.monotonic() - started
+
+    deployment_holds = threading.Event()
+    released = threading.Event()
+
+    def deployment():      # a running deployment's mutation section
+        with server.mutation_lock:
+            deployment_holds.set()
+            released.wait(10)
+
+    holder = threading.Thread(target=deployment)
+    holder.start()
+    assert deployment_holds.wait(5)
+    with ThreadPoolExecutor(max_workers=9) as pool:
+        upload = pool.submit(_signed, server.server_port, "POST", "/v1/uploads", UPLOAD)
+        reads = [pool.submit(status_read) for _ in range(8)]
+        results = [read.result(timeout=10) for read in reads]
+        assert not upload.done()          # the mutation waits for the deployment
+        released.set()
+        assert upload.result(timeout=10)[0] == 201
+    holder.join(5)
+    assert walks == []
+    for status, payload, elapsed in results:
+        assert status == 200 and elapsed < 2.0
+        python = {i["id"]: i for i in payload["inventory"]["components"]}["plasma-python"]
+        assert python["integrity"] == "FAILED"
+        assert python["trees"]["repair"] == "pending"
+        assert python["verification"]["live_rehash"] == "NOT_RUN"
+
+
 def test_authenticated_upload_succeeds_with_response_proof(ppu):
     server, paths = ppu
     status, raw, headers, _header, context = _signed(server.server_port, "POST", "/v1/uploads", UPLOAD)
@@ -289,7 +423,7 @@ def test_unprovisioned_device_refuses_mutation(ppu):
 
 # --- real Manager client against the real service ----------------------------
 
-def _manager(tmp_path: Path, port: int, *, endpoint_port: int | None = None):
+def _manager(tmp_path: Path, port: int, *, endpoint_port: int | None = None, timeout_s: float = 3.0):
     registry = PPURegistryStore(
         (PPURegistryEntry(endpoint="http://127.0.0.1:18080", alias="z2"),),
         tmp_path / "registry.json",
@@ -299,7 +433,7 @@ def _manager(tmp_path: Path, port: int, *, endpoint_port: int | None = None):
     def factory(_endpoint: str, timeout_s: float):
         return BootstrapHttpClient(f"http://127.0.0.1:{endpoint_port or port}", timeout_s)
 
-    return store, VerifiedManagerBootstrapCoordinator(registry, store, 3.0, client_factory=factory)
+    return store, VerifiedManagerBootstrapCoordinator(registry, store, timeout_s, client_factory=factory)
 
 
 def test_enrolled_manager_writes_with_mutual_proof(ppu, tmp_path: Path):
@@ -315,6 +449,33 @@ def test_enrolled_manager_writes_with_mutual_proof(ppu, tmp_path: Path):
     assert len(_uploads(paths)) == 1
 
 
+def test_status_timeout_is_unavailable_not_a_credential_rejection(ppu, tmp_path: Path, monkeypatch):
+    """A MACed status that cannot be read in time is not proof of a bad
+    credential: maintenance stays closed, but re-pairing is never implied."""
+    server, _paths = ppu
+    store, coordinator = _manager(tmp_path, server.server_port, timeout_s=0.5)
+    store.set("z2", server.device_id(), TOKEN, generation=1)
+    assert coordinator.status("z2")["pairing"]["authentication"] == "PROVEN"
+    release = threading.Event()
+    monkeypatch.setattr(service, "_platform_inventory", lambda *_a, **_k: release.wait(5) and None)
+    try:
+        pairing = coordinator.status("z2")["pairing"]
+    finally:
+        release.set()
+    assert pairing["authentication"] == "UNAVAILABLE"
+    assert pairing["device_authenticated"] is False and pairing["device_match"] is False
+    assert "controller_replaced" not in pairing
+    assert store.record_for("z2").token == TOKEN          # credential kept, not revoked
+
+
+def test_refused_credential_is_reported_as_rejected(ppu, tmp_path: Path):
+    server, _paths = ppu
+    store, coordinator = _manager(tmp_path, server.server_port)
+    store.set("z2", server.device_id(), WRONG, generation=1)
+    pairing = coordinator.status("z2")["pairing"]
+    assert pairing["authentication"] == "REJECTED" and pairing["device_authenticated"] is False
+
+
 def test_takeover_by_another_controller_stops_the_manager_without_retry(ppu, tmp_path: Path):
     server, paths = ppu
     store, coordinator = _manager(tmp_path, server.server_port)
@@ -322,6 +483,7 @@ def test_takeover_by_another_controller_stops_the_manager_without_retry(ppu, tmp
     seed_controller(paths.state_root, "r" * 40)     # takeover by another controller (gen 2)
     pairing = coordinator.status("z2")["pairing"]
     assert pairing["device_authenticated"] is False and pairing["controller_replaced"] is True
+    assert pairing["authentication"] == "REJECTED"
     with pytest.raises(ControllerReplacedError, match="another Control Station"):
         coordinator.create_upload("z2", {"size": 4, "sha256": "0" * 64})
     assert _uploads(paths) == []

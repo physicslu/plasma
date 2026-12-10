@@ -439,7 +439,8 @@ export default function PpuRuntimeDeployment({
           </div>
           <div className="ppuPlatformSummaryActions">
             <span className="ppuPlatformStatusPill" data-tone={pairing?.paired && pairing.device_match ? "success" : "warning"}>
-              {pairing?.paired && pairing.device_match ? "Maintenance paired" : "Maintenance required"}
+              {pairing?.paired && pairing.device_match ? "Maintenance paired"
+                : pairing?.authentication === "UNAVAILABLE" ? "Authenticated status unavailable" : "Maintenance required"}
             </span>
             <button className="ppuSiteButton" type="button" disabled={loading || busy !== null} onClick={() => void refresh()}>
               {loading ? "Checking..." : "Refresh Status"}

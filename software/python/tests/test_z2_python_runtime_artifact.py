@@ -256,3 +256,15 @@ def test_symlinked_python_target_is_refused(tmp_path, monkeypatch):
     (product / "python" / "3.12.13").symlink_to(tmp_path / "elsewhere")
     with pytest.raises(MODULE.PythonRuntimeArtifactError, match="not a regular directory"):
         _install(artifact, sidecar, product)
+
+
+def test_verify_reports_the_same_tree_identity_the_device_records(tmp_path, monkeypatch):
+    """Build Once (DSA-01 Q-02B-D): CI pins exactly what install evidence binds."""
+    artifact, sidecar = _built(tmp_path, monkeypatch)
+    verified = MODULE.verify_artifact(artifact, sidecar=sidecar, extract_to=tmp_path / "verified")
+    evidence = _install(artifact, sidecar, tmp_path / "product")
+    assert verified["tree_sha256sums"] == evidence["tree_sha256sums"]
+    assert verified["archive_sha256"] == evidence["artifact_sha256"]
+    other, other_sidecar = _built(tmp_path, monkeypatch, name="other", marker="# other payload\n")
+    assert MODULE.verify_artifact(other, sidecar=other_sidecar, extract_to=tmp_path / "v2")[
+        "tree_sha256sums"] != verified["tree_sha256sums"]

@@ -19,6 +19,8 @@ on:
       - "data/ic-support/openocd-comparison/**"
       - "data/ic-support/research/*-qualification-candidates-v*.json"
       - "data/ic-support/research/*-review-lock-v*.json"
+      - "data/ic-support/research/stm32h7-single-bank-source-audit-v1.json"
+      - "data/ic-support/research/stm32h7-b2-smps-ldo-review-v1.json"
       - "docs/architecture/stm32f103-high-xl-l2-data-only-gap-audit-20261127.md"
       - "docs/evidence/unified-openocd-u2-2026-11-30/l3/**"
       - "release/plasma-openocd-engine.json"
@@ -63,6 +65,8 @@ on:
       - "data/ic-support/openocd-comparison/**"
       - "data/ic-support/research/*-qualification-candidates-v*.json"
       - "data/ic-support/research/*-review-lock-v*.json"
+      - "data/ic-support/research/stm32h7-single-bank-source-audit-v1.json"
+      - "data/ic-support/research/stm32h7-b2-smps-ldo-review-v1.json"
       - "docs/architecture/stm32f103-high-xl-l2-data-only-gap-audit-20261127.md"
       - "docs/evidence/unified-openocd-u2-2026-11-30/l3/**"
       - "release/plasma-openocd-engine.json"
@@ -195,6 +199,7 @@ jobs:
           test "$before" = "$after"
           echo "Catalog Revision parity: PASS $before $after" | tee -a "$GITHUB_STEP_SUMMARY"
           git worktree remove --force "$baseline"
+
 
       - name: Exercise real cold-to-warm Catalog payload (isolated fixture)
         if: steps.catalog-cache.outputs.mode == 'MISS'

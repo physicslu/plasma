@@ -283,41 +283,6 @@ def test_redeploying_the_same_release_changes_nothing_and_needs_no_bootstrap_res
     assert [p.name for p in paths.control_plane_snapshots.iterdir()] == ["tx-second"]
 
 
-LEGACY_CORE = "ppu-z2-installer-core.py"
-
-
-def _seed_legacy_core(paths) -> bytes:
-    """A pre-#1433 Bootstrap tree still holds the retired installer core."""
-    payload = b"# pre-#1433 installer core (fixture bytes)\n"
-    (paths.bootstrap_install_root / LEGACY_CORE).write_bytes(payload)
-    return payload
-
-
-def test_full_copy_retires_the_legacy_installer_core_after_verified_install(tmp_path: Path):
-    _seed_device(tmp_path)
-    paths = _paths(tmp_path)
-    _seed_legacy_core(paths)
-    result = _coordinator(tmp_path, FullCopyInstaller()).execute(_request(tmp_path))
-    assert result["result"] == "PASS"
-    assert not (paths.bootstrap_install_root / LEGACY_CORE).exists()
-    plane = verify_real_control_plane()
-    assert LEGACY_CORE not in plane.files  # single-file installer only
-    index = json.loads((Path(result["control_plane"]["snapshot"]) / "index.json").read_text())
-    entry = next(e for e in index["entries"] if e["path"] == LEGACY_CORE)
-    assert entry["existed"] is True  # snapshotted, so a rollback can restore it
-
-
-def test_rollback_restores_the_legacy_installer_core_for_the_old_bootstrap(tmp_path: Path):
-    _seed_device(tmp_path)
-    paths = _paths(tmp_path)
-    payload = _seed_legacy_core(paths)
-    old_tree = _tree(paths.bootstrap_install_root)
-    with pytest.raises(deployment.DeploymentError, match="deployment failed"):
-        _coordinator(tmp_path, FullCopyInstaller(fail_install=True)).execute(_request(tmp_path))
-    assert _tree(paths.bootstrap_install_root) == old_tree
-    assert (paths.bootstrap_install_root / LEGACY_CORE).read_bytes() == payload
-
-
 # ---------------------------------------------------------- coordinator: rollback
 
 
@@ -631,6 +596,28 @@ def test_coordinator_reuses_the_bootstrap_installer_copy_routine():
 # ------------------------------------------------- DEP-B Platform Inventory (B02/B04-02)
 
 
+def _record_install(paths, verified, release, action="installed"):
+    """The evidence the installer writes after its full release-tree proof."""
+    install = paths.product_root / "install"
+    install.mkdir(parents=True, exist_ok=True)
+    (install / "last-install.json").write_text(json.dumps({
+        "result": "PASS", "release_id": verified.release_id, "release_root": str(release),
+        "release_tree": {"action": action}}))
+
+
+def _no_tree_walk(monkeypatch):
+    """Status must never walk or re-hash a Runtime or CPython tree."""
+    walks = []
+
+    def refuse(*args, **_kwargs):
+        walks.append(args[0] if args else None)
+        raise AssertionError("status walked or re-hashed a tree")
+    monkeypatch.setattr(deployment, "_verified_tree", refuse)
+    monkeypatch.setattr(deployment, "_tree_fingerprint", refuse)
+    monkeypatch.setattr(z2_installer, "_verify_internal_hashes", refuse)
+    return walks
+
+
 def _inventory_device(tmp_path: Path):
     """A real verified release made current, with its installed control plane."""
     paths = _paths(tmp_path)
@@ -639,6 +626,7 @@ def _inventory_device(tmp_path: Path):
     release.parent.mkdir(parents=True)
     z2_installer._copy_release(verified, release)
     (paths.product_root / "current").symlink_to(release)
+    _record_install(paths, verified, release)
     plane = release / "runtime" / "control-plane"
     shutil.copytree(plane, paths.bootstrap_install_root,
                     ignore=shutil.ignore_patterns("control-plane-manifest.json"))
@@ -703,20 +691,35 @@ def test_platform_inventory_never_equates_runtime_and_admission_architecture(tmp
                                                           "observed_machine": "x86_64"}
 
 
-def test_platform_inventory_detects_damage_after_a_cached_proof(tmp_path):
-    paths, _verified, release, coordinator = _inventory_device(tmp_path)
-    assert {i["id"]: i for i in _inventory(coordinator)["components"]}["runtime-release"]["integrity"] == "VERIFIED"
+def test_platform_inventory_reports_the_recorded_release_proof_without_rehashing(tmp_path, monkeypatch):
+    """Status reports the last full proof a transaction recorded, labelled as
+    such; it never re-hashes the tree, so a damaged byte is not claimed seen."""
+    paths, verified, release, coordinator = _inventory_device(tmp_path)
+    walks = _no_tree_walk(monkeypatch)
     app = release / "runtime" / "ppu" / "ppu.pyz"
     app.chmod(0o644)
     app.write_bytes(b"damaged")
-    worker = paths.bootstrap_install_root / "ppu_site_worker.py"
-    worker.chmod(0o644)
-    worker.write_text("tampered\n")
+    runtime = {i["id"]: i for i in _inventory(coordinator)["components"]}["runtime-release"]
+    assert walks == []
+    assert runtime["integrity"] == "VERIFIED"
+    assert runtime["verification"]["basis"] == deployment.LAST_FULL_VERIFICATION
+    assert runtime["verification"]["live_rehash"] == "NOT_RUN"
+    assert runtime["verification"]["tree_action"] == "installed"
+    assert isinstance(runtime["verification"]["recorded_at_epoch_s"], float)
+
+
+def test_platform_inventory_never_claims_an_unrecorded_release_proof(tmp_path, monkeypatch):
+    paths, verified, release, coordinator = _inventory_device(tmp_path)
+    _no_tree_walk(monkeypatch)
+    (paths.product_root / "install" / "last-install.json").unlink()
     by_id = {i["id"]: i for i in _inventory(coordinator)["components"]}
-    assert by_id["runtime-release"]["integrity"] == "FAILED"
-    assert "internal SHA-256 mismatch" in by_id["runtime-release"]["detail"]
+    assert by_id["runtime-release"]["integrity"] == "NOT_VERIFIED"
     # The control plane is judged only against a verified release.
     assert by_id["bootstrap-control-plane"]["integrity"] == "NOT_VERIFIED"
+    # Evidence of another release is never borrowed.
+    _record_install(paths, verified, release.with_name("other"))
+    runtime = {i["id"]: i for i in _inventory(coordinator)["components"]}["runtime-release"]
+    assert runtime["integrity"] == "NOT_VERIFIED"
 
 
 def test_platform_inventory_reports_control_plane_drift(tmp_path):
@@ -887,25 +890,78 @@ def test_failed_python_swap_restores_the_previous_tree_and_is_classified(tmp_pat
     assert evidence["integrity"] == "REPAIR_DEFERRED"  # never reported repaired
 
 
-def test_platform_inventory_proves_the_python_tree(tmp_path, monkeypatch):
+def _inventory_python_device(tmp_path, monkeypatch):
     from .test_z2_python_runtime_artifact import MODULE as python_tool, _arm_probe, _fake_prefix
     monkeypatch.setattr(python_tool, "_probe_python", lambda _path: _arm_probe())
     monkeypatch.setattr(python_tool, "_require_target", lambda: None)
     paths, _verified, _release, coordinator = _inventory_device(tmp_path)
     built = python_tool.build_artifact(python_root=_fake_prefix(tmp_path / "py"),
                                        output_dir=tmp_path / "py" / "dist", source_ref="cpython-v3.12.13")
-    python_tool.install_artifact(Path(built["artifact"]), sidecar=Path(built["sidecar"]),
+    artifact = (Path(built["artifact"]), Path(built["sidecar"]))
+    python_tool.install_artifact(artifact[0], sidecar=artifact[1],
                                  product_root=paths.product_root, in_use=False)
+    return python_tool, artifact, paths, coordinator
 
-    def python_item():
-        return {item["id"]: item for item in _inventory(coordinator)["components"]}["plasma-python"]
 
-    item = python_item()
-    assert (item["installed"], item["integrity"], item["version"]) == (True, "VERIFIED", "3.12.13")
+def _python_item(coordinator):
+    return {item["id"]: item for item in _inventory(coordinator)["components"]}["plasma-python"]
+
+
+def test_platform_inventory_reports_the_recorded_python_proof_without_rehashing(tmp_path, monkeypatch):
+    _tool, _artifact, paths, coordinator = _inventory_python_device(tmp_path, monkeypatch)
+    walks = _no_tree_walk(monkeypatch)
     (paths.product_root / "python" / "3.12.13" / "lib/python3.12/os.py").write_text("# tampered\n")
-    item = python_item()
-    assert item["integrity"] == "FAILED" and "mismatch" in item["detail"]
+    item = _python_item(coordinator)
+    assert walks == []
+    assert (item["installed"], item["integrity"], item["version"]) == (True, "VERIFIED", "3.12.13")
+    # The binding digest is never presented as a live proof of the tree.
+    assert item["verification"]["basis"] == deployment.LAST_FULL_VERIFICATION
+    assert item["verification"]["live_rehash"] == "NOT_RUN"
+    assert (item["verification"]["result"], item["verification"]["tree_action"]) == ("VERIFIED", "installed")
+    assert item["trees"] == {"active": str(paths.product_root / "python" / "3.12.13"),
+                             "staging": None, "repair": None}
     assert item["qualification"] == "NOT_VERIFIED"
+
+
+def test_platform_inventory_keeps_active_staging_and_pending_repair_apart(tmp_path, monkeypatch):
+    tool, (artifact, sidecar), paths, coordinator = _inventory_python_device(tmp_path, monkeypatch)
+    active = paths.product_root / "python" / "3.12.13"
+    (active / "lib/python3.12/os.py").write_text("# tampered\n")
+    # Update while the Runtime runs on the tree: the full proof fails, the
+    # verified copy is staged and the swap waits for quiesce (B06-04).
+    tool.install_artifact(artifact, sidecar=sidecar, product_root=paths.product_root, in_use=True)
+    walks = _no_tree_walk(monkeypatch)
+    item = _python_item(coordinator)
+    assert walks == []
+    assert item["integrity"] == "FAILED" and "mismatch" in item["detail"]
+    assert item["verification"]["result"] == "REPAIR_DEFERRED"
+    assert item["verification"]["tree_action"] == "repair_deferred"
+    assert item["trees"] == {"active": str(active), "staging": str(active.with_name(".3.12.13.staging")),
+                             "repair": "pending"}
+    shutil.rmtree(active.with_name(".3.12.13.staging"))
+    assert _python_item(coordinator)["trees"]["repair"] == "staging_missing"
+
+
+def test_platform_inventory_reports_an_unbound_python_tree_as_not_verified(tmp_path, monkeypatch):
+    _tool, _artifact, paths, coordinator = _inventory_python_device(tmp_path, monkeypatch)
+    evidence_path = paths.product_root / "install" / "python-runtime.json"
+    evidence = json.loads(evidence_path.read_text())
+    del evidence["tree_sha256sums"]  # pre-B06-04 evidence
+    evidence_path.write_text(json.dumps(evidence))
+    _no_tree_walk(monkeypatch)
+    item = _python_item(coordinator)
+    assert item["integrity"] == "NOT_VERIFIED" and item["trees"] is None
+
+
+def test_full_tree_verification_stays_in_the_deployment_transaction():
+    """Status lost the per-file proofs; the transaction phases keep them."""
+    source = (ROOT / "ps/bootstrap/ppu-bootstrap-deployment.py").read_text()
+    inventory = source[source.index("    def platform_inventory("):source.index("    def _site_engine(")]
+    assert "_verified_tree(" not in inventory and "_python_tree_state(" not in inventory
+    assert "_verify_internal_hashes" not in inventory
+    transaction = source[source.index("    def _complete_python_repair("):]
+    assert "_verified_tree(staging, self.installer._verify_internal_hashes)" in transaction
+    assert transaction.count("_python_tree_state(") >= 2
 
 
 @pytest.mark.parametrize("action,expected", [("installed", "install"), ("reused", "reuse"),

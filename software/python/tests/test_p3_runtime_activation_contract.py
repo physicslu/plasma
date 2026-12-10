@@ -131,14 +131,6 @@ def test_release_workflows_ship_one_canonical_installer() -> None:
         assert "ps/utilities/install/ppu-z2-installer.py" in source
         assert "cp scripts/ppu-z2-installer-core.py" not in source
         assert "python -m py_compile ps/utilities/install/ppu-z2-installer.py" in source
-    assert "scripts/ppu-z2-installer-core.py" not in ppu
-    # Only the one-time #1433 transition: pinned old bytes as kit data, never built or run.
-    mentions = [line.strip() for line in z2.splitlines() if "ppu-z2-installer-core.py" in line]
-    assert mentions and all(
-        line.startswith('git show "$LEGACY_INSTALLER_CORE_COMMIT:scripts/ppu-z2-installer-core.py"')
-        or '"$root/scripts/ppu-z2-installer-core.py"' in line
-        or "$root/scripts/ppu-z2-installer-core.py\" | sha256sum -c -" in line
-        for line in mentions), mentions
     assert 'cp ps/utilities/install/ppu-z2-installer.py "$root/scripts/ppu-z2-installer.py"' in z2
     assert 'test -f "$root/scripts/ppu-z2-installer.py"' in z2
     assert 'sha256sum "$(basename "$installer")"' in ppu
@@ -151,6 +143,37 @@ def test_release_workflows_ship_one_canonical_installer() -> None:
     installer_source = (ROOT / "ps/utilities/install/ppu-z2-installer.py").read_text(encoding="utf-8")
     for source in (bootstrap_kit, bootstrap_service, installer_source):
         assert "ppu-z2-installer-core.py" not in source
+
+
+# Evidence, dated development/handoff records and the normative AGENTS.md rule
+# legitimately name the retired #1433 transition.
+_RETIRED_LEGACY_CORE_HISTORY = ("docs/evidence/", "docs/development/", "AGENTS.md")
+_RETIRED_LEGACY_CORE_TOKENS = ("ppu-z2-installer-core", "RETIRED_CONTROL_PLANE_FILES",
+                               "LEGACY_INSTALLER_CORE", "783102b9e5521bbced4be4fb1f3f494bdcab299c")
+
+
+def test_retired_legacy_installer_core_has_no_live_reference() -> None:
+    """DSA-01 D07 anti-resurrection: the Kit no longer carries the pinned
+    pre-#1433 core bytes and the Coordinator no longer retires them; no live
+    source, workflow, test or current doc may bring them back."""
+    import subprocess
+
+    tracked = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, check=True,
+    ).stdout.decode().split("\0")
+    this_file = Path(__file__).resolve().relative_to(ROOT).as_posix()
+    offenders = []
+    for relative in tracked:
+        if not relative or relative == this_file or relative.startswith(_RETIRED_LEGACY_CORE_HISTORY):
+            continue
+        path = ROOT / relative
+        if path.is_symlink() or not path.is_file():
+            continue
+        text = path.read_bytes().decode("utf-8", errors="ignore")
+        for token in _RETIRED_LEGACY_CORE_TOKENS:
+            if token in text:
+                offenders.append(f"{relative}: {token}")
+    assert offenders == []
 
 
 def test_web_exposes_one_ppu_level_activation_action() -> None:

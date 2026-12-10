@@ -25,6 +25,12 @@ class DeltaTests(unittest.TestCase):
         self.assertEqual(self.plan(), [])
     def test_one_route_changed(self):
         self.assertEqual(self.plan({"stm32g4": {"changed": "digest"}}), ["stm32g4"])
+    def test_h7_route_delta_only(self):
+        self.assertEqual(self.plan({"stm32h7-classic": {"changed": "digest"}}), ["stm32h7-classic"])
+    def test_h7_route_variants_required(self):
+        self.table["route_acceptance"]["routes"]["stm32h7-classic"]["report"]["routes"].pop()
+        with self.assertRaisesRegex(ValueError, "invalid route report"):
+            self.plan()
     def test_missing_route(self):
         del self.table["route_acceptance"]["routes"]["stm32g4"]
         self.assertEqual(self.plan(), ["stm32g4"])
