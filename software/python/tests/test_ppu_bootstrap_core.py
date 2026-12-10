@@ -119,6 +119,44 @@ def test_chunked_upload_commits_only_after_full_sha256_match(tmp_path: Path):
     assert artifact.stat().st_mode & 0o777 == 0o400
 
 
+def test_exact_replay_of_last_chunk_is_idempotent_and_anything_else_is_refused(tmp_path: Path):
+    """OWN-5: a resend after a lost response returns the same receipt, no write."""
+    paths = service.ServicePaths(product_root=tmp_path / "product", state_root=tmp_path / "state")
+    first, second = b"plasma-", b"z2-kit"
+    payload = first + second
+    upload_id = service.create_upload(
+        paths, size=len(payload), sha256=hashlib.sha256(payload).hexdigest())["upload_id"]
+    partial = paths.uploads_root / f"{upload_id}.part"
+    meta_path = paths.uploads_root / f"{upload_id}.json"
+
+    def chunk(offset: int, data: bytes) -> dict:
+        return service.append_chunk(paths, upload_id, offset=offset,
+                                    data_base64=base64.b64encode(data).decode("ascii"),
+                                    sha256=hashlib.sha256(data).hexdigest())
+
+    accepted = chunk(0, first)
+    assert (accepted["received_bytes"], accepted["last_chunk_offset"]) == (len(first), 0)
+    assert accepted["last_chunk_sha256"] == hashlib.sha256(first).hexdigest()
+    before = (partial.read_bytes(), meta_path.read_bytes(), partial.stat().st_mtime_ns)
+    assert chunk(0, first) == {**accepted, "replayed": True}  # exact replay
+    assert (partial.read_bytes(), meta_path.read_bytes(), partial.stat().st_mtime_ns) == before
+    for offset, data in ((0, b"PLASMA-"), (0, first[:-1]), (1, first[1:]), (len(first) + 1, second)):
+        with pytest.raises(service.BootstrapServiceError, match="chunk offset must equal"):
+            chunk(offset, data)
+    with pytest.raises(service.BootstrapServiceError, match="chunk offset must equal"):
+        service.append_chunk(paths, upload_id, offset=0, data_base64=base64.b64encode(first).decode(),
+                             sha256=hashlib.sha256(b"other").hexdigest())
+    assert (partial.read_bytes(), meta_path.read_bytes()) == before[:2]
+    assert chunk(len(first), second)["received_bytes"] == len(payload)  # next offset still works
+    assert chunk(len(first), second)["received_bytes"] == len(payload)  # and replays
+    with pytest.raises(service.BootstrapServiceError, match="chunk offset must equal"):
+        chunk(0, first)  # only the LAST accepted chunk is replayable
+    assert service.commit_upload(paths, upload_id)["state"] == "committed"
+    assert Path(service._upload_paths(paths, upload_id).committed).read_bytes() == payload
+    with pytest.raises(service.BootstrapServiceError, match="not accepting chunks"):
+        chunk(len(first), second)  # never after commit
+
+
 def test_interrupted_bootstrap_api_transaction_fails_closed(tmp_path: Path):
     paths = service.ServicePaths(state_root=tmp_path / "state")
     paths.state_root.mkdir(parents=True)

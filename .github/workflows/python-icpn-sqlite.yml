@@ -20,7 +20,9 @@ on:
       - "data/ic-support/research/*-qualification-candidates-v*.json"
       - "data/ic-support/research/*-review-lock-v*.json"
       - "data/ic-support/research/stm32h7-single-bank-source-audit-v1.json"
+      - "data/ic-support/research/stm32h7-b2-smps-ldo-review-v1.json"
       - "docs/architecture/stm32f103-high-xl-l2-data-only-gap-audit-20261127.md"
+      - "docs/adr/0002-openocd-software-qualified-catalog-visibility.md"
       - "docs/evidence/unified-openocd-u2-2026-11-30/l3/**"
       - "release/plasma-openocd-engine.json"
       - "release/plasma-openocd-engine-artifacts.json"
@@ -32,6 +34,7 @@ on:
       - "catalog/research/**"
       - "catalog/tests/**"
       - "catalog/tools/validate-engine-qualification-evidence.py"
+      - "catalog/tools/catalog-family-delta.py"
       - "controller/packaging/tools/control-station-runtime.py"
       - "tools/ci/component-artifact-cache.py"
       - "tools/ci/runtime-data-root-contract.py"
@@ -48,6 +51,7 @@ on:
       - "software/python/tests/test_manager_sqlite_selector.py"
       - "software/python/tests/test_manager_device_selector.py"
       - ".github/workflows/python-icpn-sqlite.yml"
+      - ".github/workflows/catalog-promotion-framework.yml"
 
   pull_request:
     paths:
@@ -65,7 +69,9 @@ on:
       - "data/ic-support/research/*-qualification-candidates-v*.json"
       - "data/ic-support/research/*-review-lock-v*.json"
       - "data/ic-support/research/stm32h7-single-bank-source-audit-v1.json"
+      - "data/ic-support/research/stm32h7-b2-smps-ldo-review-v1.json"
       - "docs/architecture/stm32f103-high-xl-l2-data-only-gap-audit-20261127.md"
+      - "docs/adr/0002-openocd-software-qualified-catalog-visibility.md"
       - "docs/evidence/unified-openocd-u2-2026-11-30/l3/**"
       - "release/plasma-openocd-engine.json"
       - "release/plasma-openocd-engine-artifacts.json"
@@ -77,6 +83,7 @@ on:
       - "catalog/research/**"
       - "catalog/tests/**"
       - "catalog/tools/validate-engine-qualification-evidence.py"
+      - "catalog/tools/catalog-family-delta.py"
       - "controller/packaging/tools/control-station-runtime.py"
       - "tools/ci/component-artifact-cache.py"
       - "tools/ci/runtime-data-root-contract.py"
@@ -93,6 +100,7 @@ on:
       - "software/python/tests/test_manager_sqlite_selector.py"
       - "software/python/tests/test_manager_device_selector.py"
       - ".github/workflows/python-icpn-sqlite.yml"
+      - ".github/workflows/catalog-promotion-framework.yml"
 
   workflow_dispatch:
 
@@ -139,16 +147,6 @@ jobs:
             echo "key=$key" >> "$GITHUB_OUTPUT"
           fi
           echo "Catalog exact PR promotion: $mode" >> "$GITHUB_STEP_SUMMARY"
-      - name: Run ICPN SQLite pytest suite
-        if: steps.promotion.outputs.mode != 'PROMOTED'
-        run: python -m pytest -q software/python/tests --plasma-ci-suite=icpn-sqlite --durations=30
-      - name: Verify Research runtime data-root protections
-        if: steps.promotion.outputs.mode != 'PROMOTED'
-        run: python tools/ci/runtime-data-root-contract.py
-      - name: Run Research and Qualification tests
-        if: steps.promotion.outputs.mode != 'PROMOTED'
-        run: python -m pytest -q catalog/tests --durations=30
-
       - name: Restore exact-input qualified Catalog snapshot
         if: steps.promotion.outputs.mode != 'PROMOTED'
         id: catalog-cache
@@ -178,26 +176,58 @@ jobs:
           key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$RUNNER_TEMP/catalog-component-receipt.json")"
           echo "key=$key" >> "$GITHUB_OUTPUT"
 
-      - name: Verify Catalog revision parity across Research/Product separation
-        if: github.event_name == 'pull_request'
+      - name: Resolve Catalog test ownership and unaffected projection
+        if: steps.promotion.outputs.mode != 'PROMOTED'
+        env:
+          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
+          DELTA_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         shell: bash
         run: |
           set -euo pipefail
-          # Only while introducing the physical catalog/ split: compare the
-          # actual first parent's own Publisher with this tree's Publisher.
-          base_sha="$(git rev-parse HEAD^1)"
-          if git cat-file -e "$base_sha:catalog/qualification" 2>/dev/null; then exit 0; fi
-          echo "Catalog parity baseline main: $base_sha"
-          baseline="$RUNNER_TEMP/catalog-separation-baseline"
-          git worktree add --detach "$baseline" "$base_sha"
-          (cd "$baseline" && python controller/packaging/tools/control-station-runtime.py publish-catalog \
-            --output "$RUNNER_TEMP/catalog-separation-baseline.sqlite3" > "$RUNNER_TEMP/catalog-separation-baseline.json")
-          before="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision_sha256"])' "$RUNNER_TEMP/catalog-separation-baseline.json")"
-          after="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision_sha256"])' "$RUNNER_TEMP/catalog-component/product-revision.json")"
-          test "$before" = "$after"
-          echo "Catalog Revision parity: PASS $before $after" | tee -a "$GITHUB_STEP_SUMMARY"
-          git worktree remove --force "$baseline"
-
+          python catalog/tools/catalog-family-delta.py self-test
+          head="$(git rev-parse HEAD)"
+          base=""
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$(git rev-parse HEAD^1)" == "$DELTA_BASE" ]]; then
+            base="$DELTA_BASE"
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$DELTA_BASE" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$DELTA_BASE" "$head"; then
+            base="$DELTA_BASE"
+          fi
+          python catalog/tools/catalog-family-delta.py prepare-pytest --base "$base" --head "$head" --plan-file "$RUNNER_TEMP/catalog-test-plan.json"
+      - name: Run ICPN SQLite pytest suite
+        if: steps.promotion.outputs.mode != 'PROMOTED'
+        env:
+          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
+          DELTA_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          head="$(git rev-parse HEAD)"
+          base=""
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$(git rev-parse HEAD^1)" == "$DELTA_BASE" ]]; then
+            base="$DELTA_BASE"
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$DELTA_BASE" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$DELTA_BASE" "$head"; then
+            base="$DELTA_BASE"
+          fi
+          python catalog/tools/catalog-family-delta.py product-pytest --base "$base" --head "$head" --plan-file "$RUNNER_TEMP/catalog-test-plan.json"
+      - name: Verify Research runtime data-root protections
+        if: steps.promotion.outputs.mode != 'PROMOTED'
+        run: python tools/ci/runtime-data-root-contract.py
+      - name: Run Research and Qualification tests
+        if: steps.promotion.outputs.mode != 'PROMOTED'
+        env:
+          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
+          DELTA_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          head="$(git rev-parse HEAD)"
+          base=""
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$(git rev-parse HEAD^1)" == "$DELTA_BASE" ]]; then
+            base="$DELTA_BASE"
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$DELTA_BASE" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$DELTA_BASE" "$head"; then
+            base="$DELTA_BASE"
+          fi
+          python catalog/tools/catalog-family-delta.py research-pytest --base "$base" --head "$head" --plan-file "$RUNNER_TEMP/catalog-test-plan.json"
 
       - name: Exercise real cold-to-warm Catalog payload (isolated fixture)
         if: steps.catalog-cache.outputs.mode == 'MISS'

@@ -32,6 +32,7 @@ MIN_PYTHON = (3, 11, 0)
 TARGET_ARCHITECTURES = {"armv7", "armv7l"}
 MAX_ARCHIVE_FILES = 25_000
 MAX_UNCOMPRESSED_BYTES = 4 * 1024 * 1024 * 1024
+MAX_SUMS_BYTES = 8 * 1024 * 1024
 
 
 class PythonRuntimeArtifactError(RuntimeError):
@@ -56,7 +57,7 @@ def _probe_python(path: Path) -> dict[str, object]:
     )
     try:
         completed = subprocess.run(
-            [str(path), "-c", code],
+            [str(path), "-I", "-B", "-c", code],
             check=False,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -115,7 +116,7 @@ def _find_python(python_root: Path) -> Path:
 
 def _iter_regular_files(root: Path) -> list[Path]:
     files: list[Path] = []
-    for path in sorted(root.rglob("*")):
+    for path in [root, *sorted(root.rglob("*"))]:
         if path.is_symlink():
             raise PythonRuntimeArtifactError(f"runtime staging contains symlink after dereference: {path}")
         if path.is_file():
@@ -331,12 +332,15 @@ def _verify_hashes(root: Path) -> None:
 
 
 def verify_artifact(
-    artifact: Path, *, sidecar: Path | None = None, extract_to: Path
+    artifact: Path, *, sidecar: Path | None = None, extract_to: Path,
 ) -> dict[str, object]:
     artifact = artifact.resolve()
     if not artifact.is_file():
         raise PythonRuntimeArtifactError(f"Python runtime artifact is missing: {artifact}")
-    archive_sha256 = _verify_sidecar(artifact, sidecar)
+    return _verified_archive_contents(artifact, _verify_sidecar(artifact, sidecar), extract_to)
+
+
+def _verified_archive_contents(artifact: Path, archive_sha256: str, extract_to: Path) -> dict[str, object]:
     root = _extract_safe(artifact, extract_to)
     _verify_hashes(root)
     manifest = _read_json(root / "runtime.json")
@@ -369,6 +373,8 @@ def verify_artifact(
     return {
         "result": "PASS",
         "archive_sha256": archive_sha256,
+        # The device identity of this artifact (install evidence / B06-04).
+        "tree_sha256sums": hashlib.sha256(_tree_sums(root)).hexdigest(),
         "manifest": manifest,
         "root": str(root),
         "python_path": str(python_path),
@@ -382,17 +388,110 @@ def _tree_sums(verified_root: Path) -> bytes:
     every payload file below ``python/``; the installed tree keeps exactly
     those entries, relative to itself, as its own ``SHA256SUMS``.
     """
+    return _payload_sums((verified_root / "SHA256SUMS").read_bytes())
+
+
+def _payload_sums(artifact_sums: bytes) -> bytes:
+    """The ``python/`` entries of an artifact SHA256SUMS, relative to ``python/``."""
     entries = []
-    for line in (verified_root / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
+    for line in artifact_sums.decode("utf-8").splitlines():
         if not line.strip():
             continue
-        digest, name = line.split(maxsplit=1)
+        fields = line.split(maxsplit=1)
+        if len(fields) != 2:
+            raise PythonRuntimeArtifactError("invalid SHA256SUMS entry")
+        digest, name = fields
         name = name.lstrip("*").strip()
         if name.startswith("python/"):
             entries.append((name[len("python/"):], digest.lower()))
     if not entries:
         raise PythonRuntimeArtifactError("verified Python runtime lists no payload files")
     return "".join(f"{digest}  {name}\n" for name, digest in sorted(entries)).encode("utf-8")
+
+
+def _tree_fingerprint(root: Path) -> str:
+    """Stat identity of every member below ``root``.
+
+    The same digest as the deployment Coordinator's ``_tree_fingerprint``:
+    taken right before a full per-file proof, it lets the Coordinator reuse
+    that proof in the same transaction while no member changed (PERF-C1).
+    """
+    digest = hashlib.sha256()
+    for path in [root, *sorted(root.rglob("*"))]:
+        info = path.lstat()
+        digest.update(
+            f"{path.relative_to(root).as_posix()}\0{info.st_mode}\0{info.st_size}\0"
+            f"{info.st_mtime_ns}\0{info.st_ctime_ns}\0{info.st_ino}\0{info.st_dev}\n".encode("utf-8", "surrogateescape"))
+    return digest.hexdigest()
+
+
+def _read_archive_sums(artifact: Path) -> bytes | None:
+    """The artifact's own SHA256SUMS member, read without extracting the payload.
+
+    ``build_artifact`` stores it right after the root directory (sorted
+    ``tarfile.add``), before ``python/``. Any other layout returns None and
+    the caller takes the full extraction path.
+    """
+    try:
+        with tarfile.open(artifact, "r|gz") as archive:
+            for member in archive:
+                name = _safe_member(member.name).as_posix()
+                if name == ROOT_NAME and member.isdir():
+                    continue
+                if name != f"{ROOT_NAME}/SHA256SUMS" or not member.isfile() or member.size > MAX_SUMS_BYTES:
+                    return None
+                source = archive.extractfile(member)
+                return None if source is None else source.read(MAX_SUMS_BYTES)
+    except (OSError, tarfile.TarError, PythonRuntimeArtifactError):
+        return None
+    return None
+
+
+def _reuse_without_extraction(
+    artifact: Path, archive_sha256: str, product_root: Path
+) -> tuple[dict[str, object], Path, str] | None:
+    """PERF-C1: prove same-version REUSE without extracting the artifact.
+
+    Holds only when the last VERIFIED install evidence is bound to these exact
+    archive bytes (so their manifest was fully verified before), the
+    artifact's own SHA256SUMS member yields that recorded tree identity, and
+    the installed tree verifies once against identical SHA256SUMS. Anything
+    else (other archive, damaged, missing or extra member, different payload)
+    returns None: the full extraction path then decides reuse, repair or
+    refusal exactly as before.
+    """
+    try:
+        record = _read_json(product_root / "install" / "python-runtime.json")
+    except PythonRuntimeArtifactError:
+        return None
+    version = record.get("python_version")
+    if (record.get("result") != "PASS" or record.get("integrity") != "VERIFIED"
+            or record.get("artifact_sha256") != archive_sha256
+            or not isinstance(version, str) or version in {"", ".", ".."}
+            or PurePosixPath(version).name != version or "\\" in version):
+        return None
+    sums = _read_archive_sums(artifact)
+    if sums is None:
+        return None
+    try:
+        tree_sums = _payload_sums(sums)
+    except (PythonRuntimeArtifactError, UnicodeDecodeError):
+        return None
+    if hashlib.sha256(tree_sums).hexdigest() != record.get("tree_sha256sums"):
+        return None
+    target = product_root / "python" / version
+    if target.is_symlink() or not target.is_dir():
+        return None
+    try:
+        fingerprint = _tree_fingerprint(target)
+        _verify_hashes(target)
+        if (target / "SHA256SUMS").read_bytes() != tree_sums:
+            return None
+    except (OSError, PythonRuntimeArtifactError):
+        return None
+    if _tree_fingerprint(target) != fingerprint:
+        raise PythonRuntimeArtifactError("Python tree changed during verification")
+    return record, target, fingerprint
 
 
 def _staging_path(target: Path) -> Path:
@@ -436,6 +535,7 @@ def _install_tree(source_root: Path, tree_sums: bytes, target: Path, *, in_use: 
     if target.exists() or target.is_symlink():
         if target.is_symlink() or not target.is_dir():
             raise PythonRuntimeArtifactError(f"Python runtime target is not a regular directory: {target}")
+        fingerprint = _tree_fingerprint(target)
         try:
             _verify_hashes(target)
         except PythonRuntimeArtifactError as exc:
@@ -444,7 +544,9 @@ def _install_tree(source_root: Path, tree_sums: bytes, target: Path, *, in_use: 
             if (target / "SHA256SUMS").read_bytes() != tree_sums:
                 raise PythonRuntimeArtifactError(
                     f"installed Python runtime payload differs from verified input: {target}")
-            return {"action": "reused"}
+            if _tree_fingerprint(target) != fingerprint:
+                raise PythonRuntimeArtifactError("Python tree changed during verification")
+            return {"action": "reused", "fingerprint": fingerprint}
         staging = _stage_tree(source_root, tree_sums, target)
         if in_use:
             return {"action": "repair_deferred", "damage": damage[:300], "staged": str(staging)}
@@ -480,10 +582,23 @@ def install_artifact(
 ) -> dict[str, object]:
     _require_target()
     product_root = product_root.resolve()
+    artifact = artifact.resolve()
+    if not artifact.is_file():
+        raise PythonRuntimeArtifactError(f"Python runtime artifact is missing: {artifact}")
+    # The archive bytes are proven exactly once per install.
+    archive_sha256 = _verify_sidecar(artifact, sidecar)
+    reuse = _reuse_without_extraction(artifact, archive_sha256, product_root)
+    if reuse is not None:
+        record, target, fingerprint = reuse
+        return _record_install(
+            product_root, artifact.name, archive_sha256, target,
+            version=str(record["python_version"]), source_ref=record.get("source_ref"),
+            ownership_boundary=record.get("ownership_boundary"),
+            tree_sha256sums=str(record["tree_sha256sums"]), tree={"action": "reused"},
+            fingerprint=fingerprint, extracted=False)
     with tempfile.TemporaryDirectory(prefix="plasma-python-verify-") as temporary:
-        verified = verify_artifact(
-            artifact, sidecar=sidecar, extract_to=Path(temporary) / "verified"
-        )
+        verified = _verified_archive_contents(
+            artifact, archive_sha256, Path(temporary) / "verified")
         manifest = verified["manifest"]
         assert isinstance(manifest, dict)
         version = str(manifest["python_version"])
@@ -495,41 +610,64 @@ def install_artifact(
             in_use = _tree_in_use(product_root, target)
         tree_sums = _tree_sums(Path(str(verified["root"])))
         tree = _install_tree(source_root, tree_sums, target, in_use=in_use)
-        probed_root = target if tree["action"] != "repair_deferred" else _staging_path(target)
-        installed = _find_python(probed_root)
-        installed_probe = _probe_python(installed)
-        installed_version, machine = _validated_probe(installed_probe)
-        if installed_version != version:
-            raise PythonRuntimeArtifactError(
-                f"installed runtime version mismatch: expected {version}, got {installed_version}"
-            )
-        installed = target / installed.relative_to(probed_root)
-        install_root = product_root / "install"
-        install_root.mkdir(parents=True, exist_ok=True)
-        evidence = {
-            "schema_version": 1,
-            "result": "PASS",
-            "evidence_level": "z2-plasma-python-local-runtime",
-            "python_version": version,
-            "architecture": machine,
-            "python_path": str(installed),
-            "artifact": artifact.name,
-            "artifact_sha256": verified["archive_sha256"],
-            "source_ref": manifest.get("source_ref"),
-            "ownership_boundary": manifest.get("ownership_boundary"),
-            # DEP-B B06-04: the installed tree carries the verified input's own
-            # per-file digests; this binds them to this artifact.
-            "tree_sha256sums": hashlib.sha256(tree_sums).hexdigest(),
-            "tree": tree,
-            "integrity": "REPAIR_DEFERRED" if tree["action"] == "repair_deferred" else "VERIFIED",
-        }
-        evidence_path = install_root / "python-runtime.json"
-        temporary_evidence = evidence_path.with_name(f".{evidence_path.name}.tmp-{os.getpid()}")
-        temporary_evidence.write_text(
-            json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        fingerprint = tree.pop("fingerprint", None)
+        return _record_install(
+            product_root, artifact.name, archive_sha256, target,
+            version=version, source_ref=manifest.get("source_ref"),
+            ownership_boundary=manifest.get("ownership_boundary"),
+            tree_sha256sums=hashlib.sha256(tree_sums).hexdigest(), tree=tree,
+            fingerprint=fingerprint, extracted=True)
+
+
+def _record_install(
+    product_root: Path, artifact_name: str, archive_sha256: str, target: Path, *,
+    version: str, source_ref: object, ownership_boundary: object, tree_sha256sums: str,
+    tree: dict[str, object], fingerprint: str | None, extracted: bool,
+) -> dict[str, object]:
+    probed_root = target if tree["action"] != "repair_deferred" else _staging_path(target)
+    installed = _find_python(probed_root)
+    installed_probe = _probe_python(installed)
+    installed_version, machine = _validated_probe(installed_probe)
+    if installed_version != version:
+        raise PythonRuntimeArtifactError(
+            f"installed runtime version mismatch: expected {version}, got {installed_version}"
         )
-        os.replace(temporary_evidence, evidence_path)
-        return evidence
+    installed = target / installed.relative_to(probed_root)
+    install_root = product_root / "install"
+    install_root.mkdir(parents=True, exist_ok=True)
+    evidence = {
+        "schema_version": 1,
+        "result": "PASS",
+        "evidence_level": "z2-plasma-python-local-runtime",
+        "python_version": version,
+        "architecture": machine,
+        "python_path": str(installed),
+        "artifact": artifact_name,
+        "artifact_sha256": archive_sha256,
+        "source_ref": source_ref,
+        "ownership_boundary": ownership_boundary,
+        # DEP-B B06-04: the installed tree carries the verified input's own
+        # per-file digests; this binds them to this artifact.
+        "tree_sha256sums": tree_sha256sums,
+        "tree": tree,
+        "integrity": "REPAIR_DEFERRED" if tree["action"] == "repair_deferred" else "VERIFIED",
+        # PERF-C1: this install's one full per-file proof of the installed
+        # tree and the stat identity it was taken at (reuse only).
+        "tree_proof": None if fingerprint is None or _tree_fingerprint(target) != fingerprint else {
+            "basis": "full_per_file_verify", "fingerprint_sha256": fingerprint,
+            "verified_at_epoch_s": time.time(), "artifact_extracted": extracted,
+            "transaction_id": os.environ.get("PLASMA_DEPLOYMENT_PROOF_ID"),
+            "product_root": str(product_root), "artifact_sha256": archive_sha256,
+            "tree_sha256sums": tree_sha256sums,
+        },
+    }
+    evidence_path = install_root / "python-runtime.json"
+    temporary_evidence = evidence_path.with_name(f".{evidence_path.name}.tmp-{os.getpid()}")
+    temporary_evidence.write_text(
+        json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    os.replace(temporary_evidence, evidence_path)
+    return evidence
 
 
 def main(argv: Sequence[str] | None = None) -> int:

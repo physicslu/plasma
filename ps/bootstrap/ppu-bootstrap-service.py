@@ -47,6 +47,9 @@ from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import urlparse
 
 API_VERSION = "1"
+# D01-1: explicit interface contract versions a Manager checks on /v1/status
+# (release decoupling: compatibility is a contract version, never a git SHA).
+INTERFACE_CONTRACTS = {"bootstrap_api": int(API_VERSION), "job_fpga_resolution": 1}
 DEFAULT_PORT = 18081
 # Package target platform of the built-in Mock PPU (plasma_server.mock_ppu).
 MOCK_PLATFORM = "mock"
@@ -63,7 +66,7 @@ DEPLOYMENT_API_IN_FLIGHT_STATES = {"queued", "running"}
 DEPLOYMENT_API_TERMINAL_STATES = {"succeeded", "admitted", "failed", "recovery_required",
                                   "reconciled", "fpga_planned"}
 COORDINATOR_SAFE_RESTART_STATES = {
-    "runtime_active", "engineering_active", "package_active",
+    "runtime_active", "package_active",
     "bundle_installed", "asset_set_active", "rolled_back", "verify_failed",
     "fpga_loaded", "fpga_load_denied", "fpga_identity_failed",
 }
@@ -584,6 +587,8 @@ def append_chunk(
     received = meta.get("received_bytes")
     total = meta.get("size")
     if isinstance(offset, bool) or not isinstance(offset, int) or offset != received:
+        if _exact_last_chunk_replay(meta, offset, data_base64, sha256):
+            return {**meta, "replayed": True}  # same durable bytes; no write or progress lease
         raise BootstrapServiceError(f"chunk offset must equal current received_bytes={received}")
     if not isinstance(data_base64, str):
         raise BootstrapServiceError("data_base64 must be a string")
@@ -605,8 +610,31 @@ def append_chunk(
         stream.flush()
         os.fsync(stream.fileno())
     meta["received_bytes"] = received + len(data)
+    meta["last_chunk_offset"] = received
+    meta["last_chunk_sha256"] = actual
     _atomic_json(upload.meta, meta)
     return meta
+
+
+def _exact_last_chunk_replay(meta: Mapping[str, Any], offset: object, data_base64: object,
+                             sha256: object) -> bool:
+    """True only for a byte-identical resend of the last accepted chunk."""
+    last_sha256 = meta.get("last_chunk_sha256")
+    if (isinstance(offset, bool) or not isinstance(offset, int)
+            or offset != meta.get("last_chunk_offset")
+            or not isinstance(last_sha256, str) or not HEX64_RE.fullmatch(last_sha256)
+            or not isinstance(sha256, str) or not HEX64_RE.fullmatch(sha256.lower())
+            or not isinstance(data_base64, str)):
+        return False
+    try:
+        data = base64.b64decode(data_base64.encode("ascii"), validate=True)
+    except (UnicodeEncodeError, binascii.Error):
+        return False
+    if not data or len(data) > MAX_CHUNK_BYTES:
+        return False
+    actual = hashlib.sha256(data).hexdigest()
+    return (hmac.compare_digest(actual, sha256.lower()) and hmac.compare_digest(actual, last_sha256)
+            and meta.get("received_bytes") == offset + len(data))
 
 
 def commit_upload(paths: ServicePaths, upload_id: str) -> dict[str, Any]:
@@ -731,17 +759,14 @@ def run_deployment_subprocess(
         str(upload.sidecar),
         "--gateway-host",
         str(request["gateway_host"]),
-        "--ppu-id",
-        str(request["ppu_id"]),
-        "--facility-id",
-        str(request["facility_id"]),
-        "--display-name",
-        str(request["display_name"]),
         "--product-root",
         str(paths.product_root),
-        "--api-transaction-id",
-        api_transaction_id,
     ]
+    for field, flag in (("ppu_id", "--ppu-id"), ("facility_id", "--facility-id"),
+                        ("display_name", "--display-name")):
+        if field in request:
+            argv.extend([flag, str(request[field])])
+    argv.extend(["--api-transaction-id", api_transaction_id])
     completed = subprocess.run(
         argv,
         check=False,
@@ -785,11 +810,17 @@ def _deployment_request(body: Mapping[str, Any]) -> dict[str, str]:
     if not isinstance(upload_id, str) or not UPLOAD_ID_RE.fullmatch(upload_id):
         raise BootstrapServiceError("deployment upload_id is invalid")
     normalized: dict[str, str] = {"upload_id": upload_id}
-    for field in ("gateway_host", "ppu_id", "facility_id", "display_name"):
+    for field in ("gateway_host",):
         value = body.get(field)
         if not isinstance(value, str) or not value or "\n" in value or "\r" in value:
             raise BootstrapServiceError(f"deployment {field} must be a non-empty single-line string")
         normalized[field] = value
+    for field in ("ppu_id", "facility_id", "display_name"):
+        if field in body:
+            value = body[field]
+            if not isinstance(value, str) or not value or "\n" in value or "\r" in value:
+                raise BootstrapServiceError(f"first-install {field} must be a non-empty single-line string")
+            normalized[field] = value
     return normalized
 
 
@@ -1669,6 +1700,9 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                 return self.start_bundle_install(body)
             return self.admit_package(body)
         request = _deployment_request(body)
+        if ((self.bootstrap_paths.product_root / "install/last-install.json").is_file()
+                and {"ppu_id", "facility_id", "display_name"}.intersection(request)):
+            raise BootstrapServiceError("Update uses existing PPU identity; first-install fields are refused")
         upload_id = request["upload_id"]
         upload = _upload_paths(self.bootstrap_paths, upload_id)
         meta = _read_json(upload.meta)
@@ -2059,8 +2093,18 @@ class BootstrapHandler(BaseHTTPRequestHandler):
     def owner(self) -> BootstrapHTTPServer:
         return self.server  # type: ignore[return-value]
 
+    _request_started_ns: int | None = None
+
+    def parse_request(self) -> bool:
+        self._request_started_ns = time.monotonic_ns()
+        return super().parse_request()
+
     def log_message(self, fmt: str, *args: object) -> None:
-        sys.stderr.write("bootstrap-http " + (fmt % args) + "\n")
+        # OBS-T: handler duration on the existing access line (no new channel).
+        started = self._request_started_ns
+        duration = "" if started is None else (
+            f" duration_ms={(time.monotonic_ns() - started) / 1e6:.1f}")
+        sys.stderr.write("bootstrap-http " + (fmt % args) + duration + "\n")
 
     _auth_context: Any = None
     _auth_credential: str | None = None
@@ -2308,6 +2352,7 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                     controller_status["controller_state"] in {"NORMAL", "RECOVERY_ONLY"}
                     and self.owner.bootstrap_paths.kit_tool.is_file()
                 )
+                payload["capabilities"]["contracts"] = dict(INTERFACE_CONTRACTS)
                 factory_files_ready = all(
                     path.is_file() and not path.is_symlink() for path in (
                         self.owner.bootstrap_paths.bundle_install_policy,
@@ -2344,10 +2389,17 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                     payload["target"] = None
                 # DEP-B Platform Inventory: only on a MACed read, so a client
                 # never takes an anonymous answer for this device's inventory.
+                # POLL-1: while a platform transaction runs, the deployment
+                # record above is the progress view; Inventory is deferred.
+                deploying = ((payload["deployment"] or {}).get("state") in {"queued", "running"}
+                             or (self.owner.deployment_thread is not None
+                                 and self.owner.deployment_thread.is_alive()))
                 payload["inventory"] = (
-                    _platform_inventory(self.owner.bootstrap_paths, payload["target"],
-                                        payload["identity"].get("hardware_revision"))
-                    if self._auth_context is not None else None)
+                    None if self._auth_context is None
+                    else {"schema": "plasma.ppu.platform-inventory.v1", "state": "UNAVAILABLE",
+                          "detail": "DEFERRED_PLATFORM_TRANSACTION_IN_FLIGHT"} if deploying
+                    else _platform_inventory(self.owner.bootstrap_paths, payload["target"],
+                                             payload["identity"].get("hardware_revision")))
                 self._json(HTTPStatus.OK, payload)
             except BootstrapServiceError as exc:
                 self._json(

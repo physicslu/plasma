@@ -295,7 +295,6 @@
       "canonical_source": "tools/engineering/experiments/plasma_path3_session_resume_probe.py"
     },
     {"source": "scripts/plasma_ppu.py", "component": "tools.diagnostics"},
-    {"source": "scripts/plasma_program.py", "component": "tools.deployment"},
     {"source": "scripts/plasma_site2_active_readonly_path2.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_site2_admission_diagnose.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_site2_job_error_snapshot.py", "component": "tools.diagnostics"},
@@ -319,7 +318,6 @@
     {"source": "ps/bootstrap/ppu-bootstrap.py", "component": "ppu.ps.bootstrap"},
     {"source": "ps/bootstrap/ppu-bundle-install-policy.json", "component": "ppu.ps.bootstrap"},
     {"source": "scripts/ppu-bundle-v3-smoke.py", "component": "tests"},
-    {"source": "scripts/ppu-deploy", "component": "tools.deployment"},
     {"source": "ps/bootstrap/ppu-enroll.py", "component": "ppu.ps.bootstrap"},
     {"source": "tools/qualification/ppu-network-phase1-acceptance.py", "component": "tools.qualification"},
     {"source": "tools/qualification/ppu-network-phase2-acceptance.py", "component": "tools.qualification"},
@@ -332,9 +330,7 @@
     {"source": "scripts/ppu_bootstrap_request_auth.py", "component": "ppu.ps.bootstrap"},
     {"source": "scripts/ppu_bootstrap_transport.py", "component": "tools.deployment"},
     {"source": "ps/bootstrap/ppu_controller.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu_deploy.py", "component": "tools.deployment"},
     {"source": "scripts/ppu_deploy_api.py", "component": "tools.deployment"},
-    {"source": "scripts/ppu_deploy_target.py", "component": "tools.deployment"},
     {"source": "ps/bootstrap/ppu_fpga_qualification.py", "component": "ppu.ps.bootstrap"},
     {"source": "ps/bootstrap/ppu_local_enrollment.py", "component": "ppu.ps.bootstrap"},
     {"source": "ps/providers/ppu_opf_reference_openocd.py", "component": "ppu.ps.providers"},
@@ -2196,7 +2192,7 @@
         "ppu_provider_contract.py": "M2-DR-05: imported by name by scripts/opf_platform_bundle_v3_build.py.",
         "ppu_provider_options.py": "M2-DR-05: imported by name by scripts/opf_platform_bundle_v3_build.py.",
         "ppu_site_engine.py": "M2-DR-05: imported by name by the Path 2 tool scripts/plasma_site2_admission_diagnose.py (M2-DR-03).",
-        "ppu_unified_deployment.py": "M2-DR-05: imported by name by the Path 2 tool scripts/plasma_program.py (M2-DR-03) and the Bundle v3 builders."
+        "ppu_unified_deployment.py": "M2-DR-05: imported by name by the Bundle v3 builders."
       },
       "pl_platforms": {
         "decision": "M2-DR-01 (Owner-approved 2026-12-08): only platform-specific board, device, clock and pin configuration lives in a platform directory; RTL/IP, parameterized Vivado projects, simulation and verification stay shared.",
@@ -2210,7 +2206,7 @@
       },
       "retained_in_scripts": {
         "path2-dispatcher": "plasma_development_dispatch.py admits only (scripts|pl|software)/ operator scripts and imports plasma_vivado_host_build/plasma_program from scripts/; moving them changes Path 2 execution authority (Decision Register M2-DR-03).",
-        "engine-identity": "scripts/ci/inject-plasma-openocd5088-native.py path is hashed into Engine build_inputs_sha256, scripts/build-plasma-openocd.sh content (which calls scripts/openocd-runtime.py) is recipe_sha256, and the CPython cache key hashes scripts/build-z2-python-runtime.sh with scripts/z2-python-runtime.py; a move forces a rebuild and re-pin (M2-DR-04).",
+        "engine-identity": "scripts/ci/inject-plasma-openocd5088-native.py path is hashed into Engine build_inputs_sha256, scripts/build-plasma-openocd.sh content (which calls scripts/openocd-runtime.py) is recipe_sha256, and the CPython build identity is the scripts/build-z2-python-runtime.sh content pinned with the formal artifact in z2-ps-release.yml (scripts/z2-python-runtime.py is not a build input); a recipe move forces a rebuild and re-pin (M2-DR-04).",
         "engineering-module-format": "plasma_wordport_program.py, plasma_ab_burn_in.py, bluepill-wordport-session.py and the OPP diagnostic kit pin scripts/ paths inside their deployed manifest formats.",
         "immutable-work-order": "hil-a15-*, plasma_hil_a2_cpu_only.py and the Z2 login group are named by hil-a2-cpu-only-r1."
       }
@@ -2224,7 +2220,6 @@
     "scripts/control-station-installer-rollback-fixture.py": "Module docstring: disposable failure fixture, never product installer.",
     "scripts/control-station-runtime-smoke.py": "Module docstring: extracted-runtime smoke test.",
     "scripts/plasma_ppu.py": "Module docstring: read-only SWPC deployment doctor.",
-    "scripts/plasma_program.py": "Module docstring: engineering commissioning CLI; imports Bootstrap transport and deploy API.",
     "scripts/ppu-armv7-runtime-lab.py": "Module docstring: host/QEMU lab, no physical claim.",
     "scripts/ppu-bootstrap-preinstall-recovery.py": "Target-side operator recovery; not in reviewed Bootstrap or PS kit shipment. Preserve recovery and Root protections.",
     "scripts/ppu-bundle-v3-smoke.py": "Module docstring: example smoke artifact producer.",

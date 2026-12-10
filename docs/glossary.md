@@ -46,7 +46,7 @@ Canonical deployment hierarchy **Bundle → Packages → Files**: `plasma.ppu.bu
 Not to be confused with the **`ppu-bootstrap-factory-bundle`** CI artifact, which is the factory Bootstrap installer kit, not a `plasma.ppu.bundle.v3` archive.
 
 ### Factory / Factory Bootstrap
-The initial, locally installed PPU Bootstrap service (Installer Core, verifier and device policy) that later accepts Bundle uploads. See [PPU Bootstrap factory](deployment/ppu-bootstrap-factory-and-hil.md).
+The initial, locally installed PPU Bootstrap service (single-file Z2 installer, verifier and device policy) that later accepts Bundle uploads. See [PPU Bootstrap factory](deployment/ppu-bootstrap-factory-and-hil.md).
 
 ### B1/B2/B3
 This label has **three unrelated meanings**; documents using it carry a term note saying which one applies.

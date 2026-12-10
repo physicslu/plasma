@@ -1705,6 +1705,23 @@ class GenericWorkOrderContracts(unittest.TestCase):
         self.assertNotIn("GH_TOKEN:", codex_step)
         self.assertNotIn("GITHUB_TOKEN:", codex_step)
 
+    def test_path2_artifact_source_uses_only_canonical_ppu_update(self):
+        source = {"source_sha": "a" * 40, "run_id": 42064496761}
+        order = self._order(
+            "path2-cli", capability="operator-cli", scope="guarded-hardware",
+            script="scripts/plasmactl",
+            argv=["ppu", "update", "--ppu", "z2", "--source-sha", source["source_sha"]],
+            artifact_source=source)
+        order.pop("expected_stdout_sha256")
+        assert dev.request(self._event(order), self._context())["task_id"] == "path2-work-order"
+        for script, argv in (
+            ("scripts/plasma_program.py", order["argv"]),
+            ("scripts/plasmactl", ["ppu", "bundle", "--source-sha", source["source_sha"]]),
+            ("scripts/plasmactl", ["ppu", "update", "--source-sha", "b" * 40]),
+        ):
+            with self.subTest(script=script, argv=argv), self.assertRaises(dev.Denied):
+                dev.request(self._event({**order, "script": script, "argv": argv}), self._context())
+
     def test_explicit_quick_profile_requires_owner_bound_host_only(self):
         quick = self._order(
             "path3-codex", codex_profile=dev.QUICK_PROFILE,
@@ -2314,7 +2331,8 @@ class GenericWorkOrderContracts(unittest.TestCase):
             def stub(command, **kwargs):
                 observed["argv"] = command
                 return subprocess.CompletedProcess(command, 0, b"safe\\n", b"")
-            with patch.object(dev.shutil, "which", return_value=sys.executable):
+            with patch.object(dev.shutil, "which", return_value="/usr/bin/python3"), \
+                    patch.object(dev.sys, "executable", "/usr/bin/python3"):
                 result = dev.run_task(task, workspace=root, sandbox=True,
                                       executor=stub)
             self.assertEqual(result["status"], "PASS")

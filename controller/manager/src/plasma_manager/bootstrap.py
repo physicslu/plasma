@@ -28,6 +28,7 @@ from .owner_authorization import (
 # Profile-scoped contract: real z2-ps owns Bootstrap on :18081. SWPC z2-like
 # already uses :18081 for restricted diagnostics and is not a Bootstrap target.
 BOOTSTRAP_PORT = 18081
+REQUIRED_BOOTSTRAP_CONTRACTS = {"bootstrap_api": 1, "job_fpga_resolution": 1}
 # v2 (LOM-P2A-2): adds controller ``generation`` and ``controller_id``; v1 files
 # migrate in place to generation 1 (the PPU migrates its P2A-1 token likewise).
 BOOTSTRAP_CREDENTIAL_SCHEMA = 2
@@ -775,8 +776,28 @@ class ManagerBootstrapCoordinator:
             raise BootstrapManagerError("PPU Active Asset Set status is untrusted")
         return record
 
+    def deployment_record(self, alias: str) -> dict[str, Any] | None:
+        """Authenticated transaction observation, without Platform Inventory."""
+        _normalized, _record, client, device_id, token = self._enrolled(alias)
+        status, payload = client._json("GET", "/v1/deployment", credential=token,
+                                       device_id=device_id)
+        if status != 200 or payload.get("ok") is not True or "deployment" not in payload:
+            raise BootstrapManagerError("PPU deployment record is unavailable")
+        record = payload["deployment"]
+        if record is not None and not isinstance(record, dict):
+            raise BootstrapManagerError("PPU deployment record is invalid")
+        return {**record, "bootstrap_restart": payload.get("bootstrap_restart")} if record is not None else None
+
     def create_upload(self, alias: str, body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
-        _normalized, _record, client, _payload, device_id, token = self._authenticated(alias)
+        _normalized, _record, client, payload, device_id, token = self._authenticated(alias)
+        # B1 checks interface versions on the same authenticated status already
+        # required for create. Controller and PPU release SHAs are independent.
+        capabilities = payload.get("capabilities")
+        contracts = capabilities.get("contracts") if isinstance(capabilities, dict) else None
+        if not isinstance(contracts, dict) or any(
+                type(contracts.get(key)) is not int or contracts[key] != value
+                for key, value in REQUIRED_BOOTSTRAP_CONTRACTS.items()):
+            raise BootstrapManagerError("PPU_INTERFACE_CONTRACT_INCOMPATIBLE")
         return client.create_upload(token, device_id, body)
 
     def append_chunk(self, alias: str, upload_id: str, body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -920,7 +941,10 @@ class ManagerBootstrapCoordinator:
                 )
             return status, response
 
-        allowed = {"upload_id", "ppu_id", "facility_id", "display_name"}
+        allowed = {"upload_id"}
+        runtime = _payload.get("runtime")
+        if isinstance(runtime, dict) and runtime.get("state") == "runtime_absent":
+            allowed |= {"ppu_id", "facility_id", "display_name"}
         unexpected = set(body) - allowed
         if unexpected:
             raise BootstrapManagerError(f"unsupported Manager deployment fields: {', '.join(sorted(unexpected))}")

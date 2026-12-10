@@ -4,14 +4,13 @@ Entry page for how a PYNQ-Z2 PPU is provisioned and updated today. It links the 
 
 **Admission ≠ deployment completion ≠ Job READY.** B2 admission does not install. Standard B3 Install/Activate selects the verified Set; exceptional `stage_only` does not. Active identity is not proof of FPGA configuration or Site/Job readiness.
 
-## Two deployment routes
+## Deployment route
 
-There are exactly two PPU deployment routes. Everything else listed below is a prerequisite, an internal step, a payload format or a design record of one of them — not a separate route.
+The Manager Bootstrap route accepts the current Runtime Kit and Bundle v3 payloads. `plasmactl ppu update` and `plasmactl ppu bundle` use the same route as the Console. Everything else listed below is a prerequisite, an internal step, a payload format or a design record.
 
 | Route | Purpose | Entry | Transaction | Authoritative document |
 | --- | --- | --- | --- | --- |
 | **A. Product deployment** | Install / upgrade / roll back the PPU Runtime + OpenOCD and deliver Bundle v3 Asset Sets. | Console (EMode → PPU Sites → Runtime Deployment) → Console BFF → Plasma Manager → Bootstrap on `:18081`: upload (`POST /v1/uploads`, `…/chunks`, `…/commit`), then `POST /v1/deployments` | One Bootstrap Deployment Coordinator: one `deployment.lock`, one `deployment.json` journal | [Bootstrap factory and HIL](ppu-bootstrap-factory-and-hil.md#console-first-install--upgrade-path) |
-| **B. Engineering deployment** | Development-only installation of engineering modules (for example WordPort / OpenOCD Python integration, SWPC A/B Runner). Not a product install path and carries no product qualification. Never a fallback for a failed or unavailable Route A product deployment. | SWPC `scripts/ppu-deploy` over SSH | Its own SSH transaction (SHA pinning, mutual exclusion, verify, rollback) | [ppu-deploy](../development/ppu-deploy-engineering-modules.md) |
 
 ### What sits inside Route A
 
@@ -21,6 +20,8 @@ There are exactly two PPU deployment routes. Everything else listed below is a p
 | **`plasmactl install z2-ps`** | **Internal executor**: Bootstrap verifies the release kit and invokes the kit-local `plasmactl z2-ps`. Running it by hand is the manual clean-install / recovery form of the *same* transaction — it routes through the same `ppu-bootstrap-deployment.py` Coordinator and journal. | [Z2 PS release kit](z2-ps-installer.md), [Shared CLI / Console transaction model](ppu-bootstrap-factory-and-hil.md#shared-cli--console-transaction-model), [plasmactl profiles](plasmactl-deployment-profiles.md) |
 | **Bundle v3 assets (B1–B3)** | **Payload format**, not a route: Asset Sets (Python, native C, FPGA BIN/HWH + Manifest, Programming Profiles, firmware) go through the same Bootstrap API and Coordinator as the Runtime kit: **B1** upload via `POST /v1/uploads` + `/v1/uploads/<id>/chunks` + `/v1/uploads/<id>/commit`; **B2** Admission via `POST /v1/deployments`; **B3** `POST /v1/deployments` with `kind:bundle`, explicit `mode:activate|stage_only`, and boolean `fpga_load`. Standard success selects one Active Set under Runtime quiescence; FPGA-containing Bundle needs explicit `fpga_load:true` and separate authorization, with Root Identity PASS before publication. **Current evidence: Host-only only; Z2/FPGA HIL NOT_RUN for this contract.** | [Bundle v3 contract](../architecture/ppu-canonical-bundle-packages.md), [Generic Asset Set B3](ppu-bundle-v3-generic-assets-gate1.md), [Single Active Asset Set](ppu-single-active-asset-set-gate1.md), [FPGA Image Asset Handoff](ppu-fpga-asset-handoff-gate1.md) |
 | **Single deployment entry** | **Design record** of Route A: the decision for one installation endpoint and one Coordinator lock/journal. Reference only; it is realized by Route A. | [Single deployment entry](../architecture/ppu-unified-deployment-gate1.md) |
+
+Before B1, Manager requires an authenticated PPU status with exact `capabilities.contracts` versions `bootstrap_api: 1` and `job_fpga_resolution: 1`; a mismatched interface is refused before upload. Controller and PPU release SHAs remain independent.
 
 The Runtime release kit (`plasma-z2-ps-kit-*.tar.gz`) and Bundle v3 are currently two payload formats accepted by the same Route A Bootstrap API: both are uploaded via `/v1/uploads` and then submitted to `POST /v1/deployments`, which dispatches by request body (`ps/bootstrap/ppu-bootstrap-service.py` `start_deployment`). Unifying them into one format is a separate decision and is not part of this page.
 
@@ -32,7 +33,7 @@ The Runtime release kit (`plasma-z2-ps-kit-*.tar.gz`) and Bundle v3 are currentl
 4. **Runtime deployment (Route A).** Install/upgrade the PPU Runtime + OpenOCD from the Console (EMode → PPU Sites → Runtime Deployment). Rollback and reboot persistence are evidenced on the physical Z2 per the Bootstrap document.
 5. **Assets (Route A, Bundle v3).** Deliver Asset Sets: Bundle stage B1 upload/commit (`/v1/uploads`) → B2 admission (`POST /v1/deployments`) → B3 install/verify and standard Active publication (`POST /v1/deployments`, `mode:activate`, `fpga_load` explicit); use `stage_only` only for deliberate staging. Identity and Runtime/Job quiescence remain mandatory. Independent physical activation and guarded B4 recovery are separate gates (see [glossary](../glossary.md#b1b2b3)).
 6. **FPGA image.** Not a deployment step. An explicitly authorized B3 FPGA Bundle can load its Image through the existing protected Root Entry with the [six necessary checks](z2-minimal-six-check-admission.md). Programming-flow resolution by the PS FPGA Hardware Manager ([ADR-0004](../adr/0004-fpga-image-lifecycle-and-job-driven-loading.md)) reuses a compatible qualified Image or switches to one from the default FPGA Library before a Batch Reservation; host-only, physical switch NOT_RUN.
-7. **Engineering modules (Route B, optional, development).** Use `ppu-deploy` over SSH when an engineering module is needed. `ppu-deploy api-status` only reads Route A Bootstrap status; it does not install through Route A.
+7. **Engineering modules.** Package an eligible resource as Bundle v3 and use the Manager Bootstrap route under its normal admission and authorization. The retired SSH engineering installer is not an alternate deployment route.
 
 ## Ports
 
