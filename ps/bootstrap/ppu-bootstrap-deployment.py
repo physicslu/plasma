@@ -56,10 +56,6 @@ QUALIFICATION_HEALTH_FAILURE = "qualification-injected post-activation health-ch
 CONTROL_PLANE_IDENTITY = "control-plane.json"
 CONTROL_PLANE_IDENTITY_SCHEMA = "plasma.ppu.control-plane-identity.v1"
 CONTROL_PLANE_SNAPSHOT_SCHEMA = "plasma.ppu.control-plane-snapshot.v1"
-# Retired Bootstrap files a pre-#1433 Bootstrap still holds. Snapshotted (so a
-# rollback restores the old Bootstrap intact) and removed after a verified
-# control-plane install, so only the single-file installer remains.
-RETIRED_CONTROL_PLANE_FILES = ("ppu-z2-installer-core.py",)
 CONTROL_PLANE_SERVICES = ("plasma-package-control.service", "plasma-site-worker.service")
 ENGINE_SELECTION_NAME = "site-worker-engine.json"
 # ADR-0011 / U2: the Runtime deployment selects the Kit-pinned Unified OpenOCD
@@ -2182,8 +2178,7 @@ class DeploymentCoordinator:
             target = snapshots / transaction_id
             target.mkdir(mode=0o700)
             entries: list[dict[str, Any]] = []
-            for relative in sorted({*plane.files, CONTROL_PLANE_IDENTITY,
-                                    *RETIRED_CONTROL_PLANE_FILES}):
+            for relative in sorted({*plane.files, CONTROL_PLANE_IDENTITY}):
                 path = install_root / relative
                 if path.is_symlink():
                     raise DeploymentError(f"CONTROL_PLANE_DESTINATION_SYMLINK:{relative}")
@@ -2240,12 +2235,6 @@ class DeploymentCoordinator:
             raise DeploymentError(
                 f"CONTROL_PLANE_INSTALL_UNVERIFIED:{first} "
                 f"(install_root={install_root} mismatched={len(mismatches)}/{len(plane.files)}: {details})")
-        for relative in RETIRED_CONTROL_PLANE_FILES:
-            if relative in plane.files:
-                raise DeploymentError(f"CONTROL_PLANE_RETIRED_FILE_SHIPPED:{relative}")
-            path = install_root / relative
-            if path.is_symlink() or path.exists():
-                path.unlink()
         identity = {
             "schema": CONTROL_PLANE_IDENTITY_SCHEMA,
             "release_id": verified.release_id,
