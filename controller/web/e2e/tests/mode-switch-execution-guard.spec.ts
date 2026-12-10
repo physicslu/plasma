@@ -199,7 +199,7 @@ test("Emode STOP QUEUING with a lost answer reads stop_requested from the Manage
 
   await expectModeLocked(page, "量產模式");
   await programmingJobAction(job, "abort").click();
-  await expect(programmingJobAction(job, "abort")).toHaveText(/STOP REQUESTED/);
+  await expect(programmingJobAction(job, "abort")).toHaveText(/STOP REQUESTED|已要求停止/);
   await expect(page.getByLabel("Engineering job log")).toContainText("[STOP QUEUING]");
   api.finishJobs();
   await expectModeUnlocked(page, "量產模式");

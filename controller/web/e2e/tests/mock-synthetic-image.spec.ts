@@ -1,4 +1,4 @@
-import { confirmProgrammingStart } from "./programming-job-test-helpers";
+import { confirmProgrammingStart, expandProgrammingSettings } from "./programming-job-test-helpers";
 import { expect, test } from "@playwright/test";
 import { FIRMWARE, legacyRequests, mockFleet, mockManager, operationsRoute } from "./managed-programming-helpers";
 import {
@@ -52,6 +52,7 @@ test("Production on a Mock Site submits the operator Image in the Manager Batch,
   expect(legacyRequests(counters)).toEqual([]);
 
   await expect(programmingJobStatusValue(job)).toHaveText("SUCCESS", { timeout: 20_000 });
+  await expandProgrammingSettings(page);
   await expect(imageName).toHaveText("mock-site.bin");
   await expect(page.getByLabel("Production batch log")).toContainText("MOCK RESULT");
 });

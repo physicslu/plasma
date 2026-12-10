@@ -74,7 +74,7 @@ test("Production Programming Job follows a constrained content column at a wide 
 
 
 test("64-Site operation view increases visible Site density without changing the committed selection", async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 1680, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
   const counters = await mockManager(page, { ppus: mockFleet(1, Array(8).fill(8)) });
   await page.goto("/fleet");
@@ -104,7 +104,7 @@ test("64-Site operation view increases visible Site density without changing the
   const collapsed = await visibleCards();
   expect(collapsed).toBeGreaterThan(expanded);
   await testInfo.attach("64-site-viewport-counts", { body: JSON.stringify({ expanded, collapsed, total: 64 }), contentType: "application/json" });
-  await page.screenshot({ path: testInfo.outputPath("64-site-operation-view.png"), fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath("64-site-operation-view.png"), fullPage: false });
   await page.getByRole("button", { name: "繁中", exact: true }).click();
   await expect(page.getByRole("button", { name: "展開全部設定", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "展開全部設定", exact: true }).click();

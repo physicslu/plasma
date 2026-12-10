@@ -70,7 +70,7 @@ test("Pmod Facility packs different-width PPU cards without changing Site card d
   await installMockProvider(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/fleet");
-  await page.getByRole("button", { name: /全選|Select All/ }).click();
+  await page.getByRole("button", { name: /全選|Select all Sites on all PPUs/ }).click();
   await page.getByRole("button", { name: "SET PRODUCTION SITES" }).click();
 
   const cards = page.locator(".factoryPpuRow");
@@ -163,7 +163,7 @@ test("Emode v2 keeps workspace density while Programming Job follows the shared 
 
   const job = sharedProgrammingJob(page, "engineering");
   const imageField = programmingJobField(job, "image");
-  const browse = imageField.getByRole("button", { name: "Browse...", exact: true });
+  const browse = imageField.getByRole("button", { name: /^(Browse…|選擇檔案…)$/ });
   const imageText = imageField.locator("[data-image-source]");
   const browseStyle = await browse.evaluate(element => {
     const style = getComputedStyle(element);

@@ -1,4 +1,4 @@
-import { confirmProgrammingStart } from "./programming-job-test-helpers";
+import { confirmProgrammingStart, expandProgrammingSettings } from "./programming-job-test-helpers";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FIRMWARE, Z2, mockManager } from "./managed-programming-helpers";
 
@@ -152,6 +152,7 @@ test("EMode has the four chapters, 2-1 … 2-4, and no duplicated result UI", as
   await page.screenshot({ path: testInfo.outputPath("emode-1680-pass.png"), fullPage: true });
 
   await page.setViewportSize({ width: 820, height: 900 });
+  await expandProgrammingSettings(page);
   await expect(job.locator('[data-programming-job-field="policy"] > strong')).toBeVisible();
   await expectLabelMetrics(job);
   await expectNoHorizontalOverflow(page, job);

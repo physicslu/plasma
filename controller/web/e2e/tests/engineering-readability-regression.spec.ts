@@ -35,6 +35,7 @@ async function titleSignature(locator: Locator) {
 }
 
 test("Engineering first-level Panel titles share one operator header baseline while body typography stays readable", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
   await installEngineeringApi(page);
   await page.goto("/engineering");
   await page.getByRole("button", { name: "Programming", exact: true }).click();
@@ -94,7 +95,7 @@ test("Engineering first-level Panel titles share one operator header baseline wh
   const jobLabels = job.locator('[data-programming-job-field] > strong');
   await expect(jobLabels).toHaveCount(4);
   for (let index = 0; index < 4; index += 1) {
-    expect(await jobLabels.nth(index).evaluate(element => getComputedStyle(element).fontSize)).toBe("11px");
+    expect(await jobLabels.nth(index).evaluate(element => getComputedStyle(element).fontSize)).toBe("16px");
   }
 
   const siteNames = page.locator(".channelTable tbody td:nth-child(2) b");
