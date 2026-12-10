@@ -102,6 +102,8 @@ jobs:
       - name: Acquire H7-B2 official PDF bytes and cover revision receipts
         if: github.event_name == 'pull_request' && github.head_ref == 'agent/stm32h7-b2-smps-ldo-source-only-qualification'
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq poppler-utils
           python - <<'PY'
           import hashlib, json, pathlib, re, subprocess, tempfile
           import urllib.request
