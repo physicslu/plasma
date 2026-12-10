@@ -349,6 +349,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [historyDate, setHistoryDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [programmingJobCollapsed, setProgrammingJobCollapsed] = useState(false);
+  const [operationView, setOperationView] = useState(false);
 
   // Formal Control Station: Manager Registry / Fleet / Programming Routes and
   // Manager programming runs.
@@ -908,6 +909,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   const batchSubmitting = batchCommandState === "submitting";
   const batchAborting = batchCommandState === "aborting";
   const batchRunning = serverBatchRunning || batchSubmitting || batchAborting;
+  useEffect(() => { if (serverBatchRunning) setOperationView(true); }, [serverBatchRunning]);
 
   useEffect(() => {
     if (batchRunning) return;
@@ -1445,10 +1447,14 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
               meta={`${batchSnapshot ? "Current Batch" : "Batch Preview"} · ${statisticsMeta(statistics)}`}
             />
 
+            <button type="button" className="programmingOperationViewToggle" aria-pressed={operationView} onClick={() => {
+              if (operationView) { setSelectorCollapsed(false); setProgrammingJobCollapsed(false); }
+              setOperationView(current => !current);
+            }}>{t(operationView ? "programming.setupView" : "programming.operationView")}</button>
             <OperatorPanel
               number={1}
               title={text.systemSetup}
-              className={`productionSiteSelection ${selectorCollapsed ? "is-collapsed" : ""}`}
+              className={`productionSiteSelection ${selectorCollapsed ? "is-collapsed" : ""} ${operationView ? "programmingOperationSetupHidden" : ""}`}
               meta={`${text.productionSet}: ${productionSetCounts.sites} Sites / ${productionSetCounts.ppus} PPUs`}
               actions={(
                 <button
@@ -1537,8 +1543,8 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
             <ProgrammingJobPanel
               mode="production"
               title={text.programmingJob}
-              collapsed={programmingJobCollapsed}
-              onToggleCollapsed={() => setProgrammingJobCollapsed(current => !current)}
+              collapsed={operationView || programmingJobCollapsed}
+              onToggleCollapsed={() => { if (operationView) { setOperationView(false); setProgrammingJobCollapsed(false); } else setProgrammingJobCollapsed(current => !current); }}
               expandLabel={text.showSelection}
               collapseLabel={text.hideSelection}
               targetDevice={targetDevice}
@@ -1589,7 +1595,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
               operations={managedOperationOptions.map(operation => ({
                 key: operation,
                 code: PROGRAMMING_OPERATION_LABELS[operation].code,
-                label: PROGRAMMING_OPERATION_LABELS[operation].label,
+                label: t(`programming.${operation}`),
                 checked: managedOperations.includes(operation),
                 disabled: batchRunning,
                 onChange: () => setManagedOperations(current => current.includes(operation)
@@ -1604,7 +1610,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                 repeatAriaLabel: "Repeat Count",
                 onRepeatChange: setRepeatCount,
                 replaceIc: {
-                  label: "Replace IC each Cycle",
+                  label: t("programming.replaceIc"),
                   checked: replaceIc,
                   disabled: batchRunning,
                   ariaLabel: "Replace IC before next Cycle",
@@ -1632,6 +1638,20 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                   : `${text.start} · MARK THE REPLACED SITE(S)`
                 : text.start}
               startDisabled={waitingSites.length ? !continuingSites.length : !batchReadiness.ready || !policyValid}
+              startConfirmation={waitingSites.length ? null : {
+                identity: JSON.stringify({ targets: batchTargets.map(item => [item.target.ppu_id, item.siteIds]), icpn, operations: managedChosen, source: programmingSource, generated: mockGeneratedImage ? mockImageBytes : null, repeat: repeatValue, retry: retryValue, stop: thresholdValue, replaceIc, profile: selectedProfileOf(profileViews, profileSelection)?.reference, finalization, eraseRange: managedRoute ? [managedRoute.flash_base, managedRoute.flash_size] : null }),
+                file: managedNeedsFile ? managedFile : null,
+                rows: [
+                  [t("programming.targets"), `${batchCounts.ppus} PPU / ${batchCounts.sites} Sites · ${batchTargets.map(item => `${item.target.ppu_id}: ${item.siteIds.join(", ")}`).join("; ")}`],
+                  [text.targetIc, icpn ?? "—"],
+                  [t("programming.file"), !managedNeedsFile ? t("programming.noFile") : managedFile?.name ?? `${t("programming.generatedFile")} (${mockImageBytes / 1024} KiB)`],
+                  [text.operations, managedChosen?.join(" → ").toUpperCase() ?? "—"],
+                  [text.repeat, String(repeatValue ?? 1)], [text.retry, String(retryValue ?? 0)], [text.stopPolicy, thresholdValue == null ? text.never : String(thresholdValue)],
+                  [t("programming.replaceIc"), replaceIc ? "YES" : "NO"],
+                  [t("programming.profile"), selectedProfileOf(profileViews, profileSelection)?.view.display_name ?? "Default"],
+                  [t("programming.finalization"), finalization],
+                ],
+              }}
               onStart={executeBatch}
               statusLabel={text.batchStatus}
               statusValue={batchStatusLabel}
