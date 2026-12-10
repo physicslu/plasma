@@ -1496,7 +1496,11 @@ class ProgrammingBatchCoordinator:
         lanes = []
         # Batch-once immutable preparation (WO-2 F2 M2), shared by every lane
         # of this Batch run and by none other. It carries no PPU state.
-        preparation = BatchPreparation(mock=batch.get("ppu_class") == PPU_CLASS_MOCK)
+        mock = batch.get("ppu_class") == PPU_CLASS_MOCK
+        preparation = BatchPreparation(mock=mock)
+        # The Job requirement the loaded FPGA Image must satisfy (ADR-0004).
+        operations = (list(plan_body["operations"]) if "operations" in plan_body
+                      else [plan_body["operation"]])
         owner_id = batch["batch_id"]
         blocks: dict[str, tuple[str, str]] = {}
         self._reservation_blocks[owner_id] = blocks
@@ -1541,18 +1545,31 @@ class ProgrammingBatchCoordinator:
             def record_step(name: str, result: str, _steps=steps, **detail: Any) -> None:
                 _steps.append({"step": name, "result": result, "at": _now(), **detail})
 
+            fpga_load = False
             try:
-                observed[alias] = self.workflow.activate_batch_resource(
+                activated = self.workflow.activate_batch_resource(
                     alias, prepared, target["site_ids"][0], step=record_step,
                     platform_block=lambda alias=alias: self._platform_block(alias))
+                if not mock:
+                    # ADR-0004: the loaded FPGA Image must fit this Batch's
+                    # Sites and operations before any Reservation.
+                    fpga_load = self.workflow.resolve_batch_fpga(
+                        alias, target["site_ids"], operations, step=record_step,
+                        platform_block=lambda alias=alias: self._platform_block(alias))
+                # A switch re-admits every Site: the Reservation re-reads identity.
+                observed[alias] = None if fpga_load else activated
             except Exception as exc:
                 refuse(alias, exc)
             finally:
-                if steps:   # B1 was reached: keep its evidence whatever followed
+                # B1 or an FPGA decision other than a plain reuse was reached:
+                # keep its evidence whatever followed. A reuse alone changed
+                # nothing on the Platform and records no activation.
+                if steps and not (len(steps) == 1 and steps[0]["step"] == "FPGA_RESOLVE"
+                                  and steps[0]["result"] == "PASS"):
                     done = alias in observed
                     with self._lock:
                         batch.setdefault("resource_activation", {})[alias] = {
-                            "steps": steps, "fpga_load": False,
+                            "steps": steps, "fpga_load": fpga_load,
                             "result": "PASS" if done else "BLOCKED",
                             "reason": None if done else blocks.get(
                                 alias, (None, "SHARED_CONTROL_FAILURE"))[1]}

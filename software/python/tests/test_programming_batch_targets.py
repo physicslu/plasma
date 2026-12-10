@@ -76,6 +76,9 @@ class Coordinators:
     def assets(self, alias):
         return self.per_alias[alias].assets(alias)
 
+    def start_deployment(self, alias, body):
+        return self.per_alias[alias].start_deployment(alias, body)
+
     def __getattr__(self, name):
         return getattr(next(iter(self.per_alias.values())), name)
 
@@ -1245,7 +1248,7 @@ def test_a_batch_activates_missing_resources_once_before_its_reservation(tmp_pat
     activation = batch["resource_activation"]
     assert list(activation) == ["z2"]
     assert activation["z2"]["result"] == "PASS" and activation["z2"]["fpga_load"] is False
-    assert [s["step"] for s in activation["z2"]["steps"]] == ACTIVATION_STEPS
+    assert [s["step"] for s in activation["z2"]["steps"]] == ACTIVATION_STEPS + ["FPGA_RESOLVE"]
     # The Reservation is acquired only after B3 and every Job reuses the Resources.
     assert acquired_after_b3 == [True]
     assert events[:3] == ["reserve", "sync", "job"]
@@ -1448,3 +1451,117 @@ def test_eight_job_lanes_consume_one_periodic_ppu_producer(tmp_path):
             poller.stop(timeout_s=2)
     assert calls
     assert set(calls) == {"plasma-manager-fleet-poller"}
+
+
+# --- ADR-0004: Job-driven FPGA resolution before the Batch Reservation -----------
+
+SWITCH_SHA = "5" * 64
+
+
+def fpga_switch(coord, **extra):
+    coord.fpga_plan = {"decision": "switch", "code": "FPGA_SWITCH_REQUIRED",
+                       "asset_set_sha256": SWITCH_SHA, "image_id": "z2-swd-opp-v1"}
+    for key, value in extra.items():
+        setattr(coord, key, value)
+
+
+def test_a_compatible_loaded_image_is_reused_without_an_execute(tmp_path):
+    batches, workflow, gateways, coordinators = rig(tmp_path)
+    batch = batches.status_batch(batches.start_batch(
+        with_start(workflow, [one("z2", 2, 3)]))["batch"]["batch_id"])["batch"]
+    assert batch["outcome"] == "PASS", batch
+    [plan] = coordinators["z2"].fpga_calls
+    assert plan == {"kind": "fpga-resolve",
+                    "requirement": {"site_ids": [2, 3], "operations": FULL}}
+    assert "resource_activation" not in batch
+
+
+def test_a_read_batch_resolves_the_fpga_for_its_read_operation(tmp_path):
+    batches, workflow, gateways, coordinators = rig(tmp_path)
+    request = {"icpn": ICPN, "targets": [one("z2", 2)], "operation": "read",
+               "address": 0x08000010, "length": 64,
+               "start_id": workflow.issue_batch_start({"kind": "batch"})["start"]["start_id"]}
+    batch = batches.status_batch(batches.start_batch(request)["batch"]["batch_id"])["batch"]
+    assert batch["outcome"] == "PASS", batch
+    assert coordinators["z2"].fpga_calls[0]["requirement"] == {"site_ids": [2],
+                                                               "operations": ["read"]}
+
+
+def test_a_required_switch_runs_exactly_once_and_then_reserves(tmp_path):
+    batches, workflow, gateways, coordinators = rig(tmp_path)
+    coord = coordinators["z2"]
+    fpga_switch(coord)
+    batch = batches.status_batch(batches.start_batch(
+        with_start(workflow, [one("z2", 2)]))["batch"]["batch_id"])["batch"]
+    assert batch["outcome"] == "PASS", batch
+    plan, execute = coord.fpga_calls
+    assert "requirement" in plan
+    assert execute == {"kind": "fpga-resolve", "plan_transaction_id": "d" * 32,
+                       "asset_set_sha256": SWITCH_SHA}
+    activation = batch["resource_activation"]["z2"]
+    assert activation["fpga_load"] is True and activation["result"] == "PASS"
+    assert [(s["step"], s["result"]) for s in activation["steps"]] == [
+        ("FPGA_RESOLVE", "PLANNED"), ("FPGA_SWITCH_SUBMIT", "QUEUED"),
+        ("FPGA_RESOLVE", "PASS")]
+    assert gateways["z2"].reservation_calls[0] == "acquire"
+    assert len(gateways["z2"].posts) == 1
+
+
+def test_a_refused_fpga_resolution_blocks_only_its_ppu(tmp_path):
+    batches, workflow, gateways, coordinators = rig(tmp_path, aliases=("z2", "z2b"))
+    coord = coordinators["z2"]
+    coord.fpga_plan = {"decision": "refuse", "code": "FPGA_NO_QUALIFIED_IMAGE",
+                       "asset_set_sha256": None, "image_id": None}
+    batch = batches.status_batch(batches.start_batch(
+        with_start(workflow, [one("z2", 2), one("z2b", 2)]))["batch"]["batch_id"])["batch"]
+    assert units_of(batch) == [("z2", 2, "BLOCKED", "BLOCKED"), ("z2b", 2, "PASS", "FINISHED")]
+    assert batch["units"][0]["reason"] == "ADMISSION_FPGA_NO_QUALIFIED_IMAGE"
+    assert len(coord.fpga_calls) == 1   # plan only, no execute
+    assert gateways["z2"].reservation_calls == [] and gateways["z2"].posts == []
+    activation = batch["resource_activation"]["z2"]
+    assert activation["result"] == "BLOCKED" and activation["fpga_load"] is False
+    assert activation["reason"] == "FPGA_NO_QUALIFIED_IMAGE"
+
+
+@pytest.mark.parametrize("fault, reason, domain", [
+    ({"fpga_switch_raises": True}, "FPGA_SWITCH_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT",
+     "TARGET_TRANSACTION_UNKNOWN"),
+    ({"fpga_switch_final": "recovery_required"}, "FPGA_SWITCH_STATE_RECOVERY_REQUIRED",
+     "TARGET_TRANSACTION_UNKNOWN"),
+    ({"fpga_switch_final": "failed"}, "FPGA_SWITCH_FAILED", "TARGET_NOT_READY"),
+])
+def test_a_failed_or_unknown_fpga_switch_is_never_resubmitted(tmp_path, fault, reason, domain):
+    batches, workflow, gateways, coordinators = rig(tmp_path, aliases=("z2", "z2b"))
+    coord = coordinators["z2"]
+    fpga_switch(coord, **fault)
+    batch = batches.status_batch(batches.start_batch(
+        with_start(workflow, [one("z2", 2), one("z2b", 2)]))["batch"]["batch_id"])["batch"]
+    assert units_of(batch) == [("z2", 2, "BLOCKED", "BLOCKED"), ("z2b", 2, "PASS", "FINISHED")]
+    assert batch["units"][0]["reason"] == f"ADMISSION_{reason}"
+    assert batch["units"][0]["failure_domain"] == domain
+    executes = [call for call in coord.fpga_calls if "plan_transaction_id" in call]
+    assert len(executes) == 1
+    assert gateways["z2"].reservation_calls == [] and gateways["z2"].posts == []
+    assert batch["resource_activation"]["z2"]["reason"] == reason
+
+
+def test_an_fpga_switch_needs_a_released_ppu(tmp_path):
+    batches, workflow, gateways, coordinators = rig(tmp_path, busy=True)
+    fpga_switch(coordinators["z2"])
+    batch = batches.status_batch(batches.start_batch(
+        with_start(workflow, [one("z2", 2)]))["batch"]["batch_id"])["batch"]
+    assert units_of(batch) == [("z2", 2, "BLOCKED", "BLOCKED")]
+    assert batch["units"][0]["reason"] == "ADMISSION_PPU_BUSY"
+    assert len(coordinators["z2"].fpga_calls) == 1   # plan only, never an execute
+    assert gateways["z2"].posts == []
+
+
+def test_a_mock_batch_never_resolves_an_fpga(tmp_path):
+    from plasma_manager.bootstrap import PPU_CLASS_MOCK
+    batches, workflow, gateways, coordinators = rig(tmp_path)
+    workflow.ppu_class = lambda _alias: PPU_CLASS_MOCK
+    workflow.routes_for = lambda *, mock: workflow.routes()
+    batch = batches.status_batch(batches.start_batch(
+        with_start(workflow, [one("z2", 2)]))["batch"]["batch_id"])["batch"]
+    assert batch["ppu_class"] == PPU_CLASS_MOCK and batch["outcome"] == "PASS", batch
+    assert "fpga_calls" not in vars(coordinators["z2"])

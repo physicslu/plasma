@@ -45,7 +45,6 @@ from plasma_server.site_manager import SiteManager
 from plasma_server.package_actions import PackageActionRuntime
 from plasma_web.gateway import PlasmaWebHandler
 from plasma_web import gateway as gateway_module
-from plasma_web.device_catalog import DeviceCatalogIntegrityError
 
 from .test_ppu_bundle_v3_packages_contract import ROOT
 from .ppu_control_plane_fixture import staged_control_plane
@@ -737,14 +736,11 @@ def test_rest_flash_cycle_through_c3_passes_with_full_readback(in_process):
 def test_rest_opf_flash_does_not_require_unrelated_device_catalog(monkeypatch):
     """The actual Gateway -> Runtime -> C3 fake-OpenOCD path stays available
     when a slim PPU has no full Microchip/Production browsing Catalog."""
-    def catalog_not_installed():
-        raise DeviceCatalogIntegrityError("production Device Catalog unavailable")
-
     # PR-C1: the Gateway no longer holds any Catalog getter; the Selector
     # adapter is the only Catalog consumer and is optional.
     assert not hasattr(gateway_module, "get_default_device_catalog")
     from plasma_web import legacy_device_selector
-    monkeypatch.setattr(legacy_device_selector, "read_selector_view", lambda *_: catalog_not_installed())
+    monkeypatch.delenv(legacy_device_selector.SQLITE_SELECTOR_DB_ENV, raising=False)
 
     async def scenario():
         with short_tmp() as directory:

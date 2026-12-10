@@ -10,8 +10,8 @@ from pathlib import Path
 
 from device_catalog_bounded_discovery import BoundedDiscoveryError, load_batch_spec
 from device_catalog_bounded_planning import BoundedPlanningError
-from openocd_backend_evolution_v616 import rewind_v616_backend
 from st_product_page_acquisition import AcquisitionError
+from stm32f2_bounded_evidence import HISTORICAL_CANONICAL
 from stm32f2_bounded_discovery import (
     DEFAULT_REGISTRY,
     build_next_batch_plan,
@@ -20,7 +20,6 @@ from stm32f2_bounded_discovery import (
 )
 from stm32f2_phase4_3b_discovery import TARGET_CONFIG, resolve_mapping
 from stm32f2_phase4_3h_discovery import (
-    DEFAULT_CANONICAL,
     DEFAULT_CATALOG,
     DEFAULT_MANIFEST,
     deterministic_targets,
@@ -90,23 +89,7 @@ def _assert_next_batch_planning() -> None:
     phase = "4.3Z"
     acquisition_date = "2026-09-08"
 
-    historical_file = tempfile.NamedTemporaryFile(
-        prefix="stm32f2-phase43j-", suffix=".csv", delete=False
-    )
-    historical_file.close()
-    historical_path = Path(historical_file.name)
-    with DEFAULT_CANONICAL.open(newline="", encoding="utf-8") as handle:
-        reader = csv.DictReader(handle)
-        fields = reader.fieldnames
-        current_rows = list(reader)
-    assert fields is not None
-    historical_rows = rewind_v616_backend(current_rows, "STM32F2")
-    rows = [row for row in historical_rows if row["mapping_status"] != "no_mapping"]
-    assert len(rows) == 33
-    with historical_path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fields, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
+    historical_path = HISTORICAL_CANONICAL
 
     plan = build_next_batch_plan(
         phase=phase,
@@ -231,7 +214,7 @@ def _assert_next_batch_planning() -> None:
     with tempfile.TemporaryDirectory() as temporary_directory:
         root = Path(temporary_directory)
         registry_path = root / DEFAULT_REGISTRY.name
-        canonical_path = root / DEFAULT_CANONICAL.name
+        canonical_path = root / HISTORICAL_CANONICAL.name
         shutil.copyfile(DEFAULT_REGISTRY, registry_path)
         shutil.copyfile(historical_path, canonical_path)
 
@@ -267,12 +250,11 @@ def _assert_next_batch_planning() -> None:
         else:
             raise AssertionError("stale Production-bound plan must fail closed")
 
-    historical_path.unlink(missing_ok=True)
 
 
 def main() -> int:
     catalog = read_catalog(DEFAULT_CATALOG)
-    production_bases = read_production_bases(DEFAULT_CANONICAL)
+    production_bases = read_production_bases(HISTORICAL_CANONICAL)
     assert deterministic_targets(catalog, production_bases) == EXPECTED
     pilot_id, targets = read_manifest(DEFAULT_MANIFEST, catalog, production_bases)
     assert [(target.subfamily, target.base_device) for target in targets] == EXPECTED
@@ -314,7 +296,7 @@ def main() -> int:
         else:
             raise AssertionError("non-deterministic Phase 4.3H selection must fail closed")
 
-        with DEFAULT_CANONICAL.open(newline="", encoding="utf-8") as handle:
+        with HISTORICAL_CANONICAL.open(newline="", encoding="utf-8") as handle:
             reader = csv.DictReader(handle)
             fields = reader.fieldnames
             rows = list(reader)
@@ -345,7 +327,7 @@ def main() -> int:
         try:
             from stm32f2_bounded_discovery import read_production_bases as generic_read_production_bases
 
-            generic_read_production_bases(DEFAULT_CANONICAL, spec=spec)
+            generic_read_production_bases(HISTORICAL_CANONICAL, spec=spec)
         except AcquisitionError:
             pass
         else:

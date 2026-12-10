@@ -340,6 +340,15 @@ def _read_object(path: Path, label: str) -> dict[str, object]:
 
 def _verify_internal_hashes(root: Path) -> None:
     sums = root / "SHA256SUMS"
+    if root.is_symlink() or not root.is_dir():
+        raise Z2InstallerError("release root must be a regular directory")
+    if sums.is_symlink() or not sums.is_file():
+        raise Z2InstallerError("SHA256SUMS must be a regular file")
+    # The verified archive contains regular files and directories only. Do
+    # not accept installed symlinks or special nodes as inventory evidence.
+    for path in root.rglob("*"):
+        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+            raise Z2InstallerError(f"non-regular installed release member: {path.relative_to(root)}")
     try:
         lines = sums.read_text(encoding="utf-8").splitlines()
     except OSError as exc:
@@ -1009,17 +1018,53 @@ def _restore_directory(snapshot: DirectorySnapshot) -> None:
     os.chown(snapshot.path, snapshot.uid, snapshot.gid)
 
 
-def _copy_release(verified: VerifiedRelease, target: Path) -> None:
-    if target.exists():
+def _copy_release(verified: VerifiedRelease, target: Path, *, in_use: bool = False) -> dict[str, object]:
+    """Install, reuse or repair the immutable ``releases/<release-id>`` tree.
+
+    Same-release repair (DEP-B B06-04): an installed tree that fails its own
+    ``SHA256SUMS`` (corrupt, missing, extra or non-regular member) is rebuilt
+    from this transaction's verified input. The damaged tree is renamed aside
+    as evidence, never deleted or overwritten in place. ``in_use=True`` (the
+    Coordinator's pre-quiesce staging of the release the Runtime currently
+    runs) defers the swap to activation, after the Runtime quiesce. A tree
+    that verifies but carries a different identity or payload stays a refusal.
+    """
+    if target.exists() or target.is_symlink():
         if not target.is_dir() or target.is_symlink():
             raise Z2InstallerError(f"release target is not a regular directory: {target}")
-        existing = _read_object(target / "release.json", "installed release.json")
-        if existing.get("git_sha") != verified.git_sha:
-            raise Z2InstallerError(f"release directory collision at {target}")
-        _verify_internal_hashes(target)
-        _verify_runtime(target)
-        return
+        try:
+            _verify_internal_hashes(target)
+        except Z2InstallerError as exc:
+            damage = str(exc)
+        else:
+            existing = _verify_release_manifest(target)
+            if existing.get("git_sha") != verified.git_sha or existing.get("product_version") != verified.product_version:
+                raise Z2InstallerError(f"release directory collision at {target}")
+            # An installed tree that verifies against its own checksums can still
+            # be a different build of the same source/version. Reuse only the
+            # exact verified payload, never silently change release identity.
+            if _sha256(target / "SHA256SUMS") != _sha256(verified.root / "SHA256SUMS"):
+                raise Z2InstallerError(f"installed release checksum manifest differs from verified input: {target}")
+            _verify_runtime(target)
+            return {"action": "reused"}
+        if in_use:
+            return {"action": "repair_deferred", "damage": damage}
+        _stage_release(verified, target)
+        preserved = target.with_name(f"{target.name}.damaged-{time.time_ns()}")
+        os.replace(target, preserved)
+        try:
+            os.replace(target.with_name(target.name + ".staging"), target)
+        except OSError:
+            os.replace(preserved, target)
+            raise
+        return {"action": "repaired", "damage": damage, "preserved_damaged_tree": str(preserved)}
 
+    _stage_release(verified, target)
+    os.replace(target.with_name(target.name + ".staging"), target)
+    return {"action": "installed"}
+
+
+def _stage_release(verified: VerifiedRelease, target: Path) -> None:
     staging = target.with_name(target.name + ".staging")
     if staging.exists():
         if staging.is_symlink() or not staging.is_dir():
@@ -1031,7 +1076,6 @@ def _copy_release(verified: VerifiedRelease, target: Path) -> None:
             item.chmod(0o755)
         elif item.is_file():
             item.chmod((item.stat().st_mode & 0o555) | 0o400)
-    os.replace(staging, target)
 
 
 def _previous_current(current: Path) -> Path | None:
@@ -1195,7 +1239,7 @@ def _install_base_release(
     _prepare_config_directory(paths.config_root)
     paths.state_root.mkdir(parents=True, exist_ok=True)
     paths.log_root.mkdir(parents=True, exist_ok=True)
-    _copy_release(verified, release_target)
+    release_tree = _copy_release(verified, release_target)
     _chown_tree(paths.state_root, SERVICE_USER, SERVICE_GROUP)
     _chown_tree(paths.log_root, SERVICE_USER, SERVICE_GROUP)
 
@@ -1313,6 +1357,7 @@ def _install_base_release(
             "runtime_apply_supported": False,
         },
         "previous_release": str(previous) if previous is not None else None,
+        "release_tree": release_tree,
         "hardware_boundary": EXPECTED_HARDWARE_BOUNDARY,
         "not_claimed": [
             "Managed PS Loopback",

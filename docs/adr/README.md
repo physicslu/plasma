@@ -16,7 +16,7 @@
 | [ADR-0001](0001-pynq-system-python-plasma-runtime-separation.md) | Accepted | PYNQ System Python 與 Plasma PPU Python Runtime 分離；Plasma 不依賴或取代 PYNQ System Python。 |
 | [ADR-0002](0002-openocd-software-qualified-catalog-visibility.md) | Accepted | 統一 Catalog Level：L0 `DISCOVERED` → L1 `PROGRAMMING_CANDIDATE` → L2 `PROGRAMMABLE` → L3 `PLASMA_VERIFIED`；L0 internal-only，Customer IC Selector 顯示 L1–L3，Job Picker 僅 L2/L3。Catalog visibility、Job selection 與 execution entitlement 分離。 |
 | [ADR-0003](0003-runtime-fpga-driver-reconfiguration-boundary.md) | Superseded | Runtime FPGA Driver／UIO 選型候選與固定 Image 方向；Image 生命週期與 reload 立場已由 ADR-0004 取代，UIO／Driver 分析僅供參考。 |
-| [ADR-0004](0004-fpga-image-lifecycle-and-job-driven-loading.md) | Accepted | FPGA Image＋Manifest 配對、Keep Loaded、Golden 僅於明確選擇或故障時還原；Console 決定 FPGA Package 傳送，進入燒錄流程時由 PS FPGA Hardware Manager 在 PPU 層級比對並載入所需 bitstream（尚未實作）。 |
+| [ADR-0004](0004-fpga-image-lifecycle-and-job-driven-loading.md) | Accepted | FPGA Image＋Manifest 配對、Keep Loaded、Golden 僅於明確選擇或故障時還原；Console 決定 FPGA Package 傳送，進入燒錄流程時由 PS FPGA Hardware Manager 在 PPU 層級比對並載入所需 bitstream（DEP-B 已 Host-only 實作；實體切換 NOT_RUN）。 |
 
 | [ADR-0004](0004-project-isolated-fpga-build-path2-operator-cli.md) | **Accepted (Owner decision; PR #1189 pending merge)** | 新 FPGA Image／Board 對應獨立可重現 Vivado Project，正式 SWPC Build 採 Path 2 `operator-cli`；F1-B 專屬 Build Engine 進入分階段退役，尚未關閉。 |
 

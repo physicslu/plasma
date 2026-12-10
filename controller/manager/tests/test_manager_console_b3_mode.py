@@ -69,3 +69,86 @@ def test_console_b3_body_without_mode_is_still_rejected():
     with pytest.raises(BootstrapManagerError, match="mode and fpga_load"):
         coordinator(client).start_deployment("z2", body)
     assert client.sent == []
+
+
+# --- ADR-0004 Job FPGA resolution: plan pass-through, owner-authorized execute ---
+
+PLAN_TX = "d" * 32
+FPGA_SHA = "e" * 64
+
+
+class FakeFpgaClient:
+    def __init__(self, deployment=None) -> None:
+        self.sent: list[dict] = []
+        self.deployment = deployment
+
+    def start_deployment(self, token: str, device_id, body: dict):
+        self.sent.append(body)
+        if "requirement" in body:
+            return 200, {"ok": True, "deployment": {"state": "fpga_reused"}}
+        authorization = body["authorization"]
+        return 202, {"ok": True, "deployment": self.deployment or {
+            "kind": "fpga-resolve", "state": "queued", "plan_transaction_id": PLAN_TX,
+            "owner_authorization": {"status": "OWNER_AUTHORIZED",
+                                    "action": authorization["action"],
+                                    "subject_sha256": authorization["subject_sha256"]}}}
+
+
+def test_fpga_resolve_plan_passes_the_exact_requirement_without_authorization():
+    client = FakeFpgaClient()
+    requirement = {"site_ids": [1, 2], "operations": ["erase", "program", "verify"]}
+    status, _ = coordinator(client).start_deployment(
+        "z2", {"kind": "fpga-resolve", "requirement": requirement})
+    assert status == 200
+    assert client.sent == [{"kind": "fpga-resolve", "requirement": requirement}]
+
+
+@pytest.mark.parametrize("body", [
+    {"kind": "fpga-resolve"},
+    {"kind": "fpga-resolve", "requirement": {"site_ids": [1]}},
+    {"kind": "fpga-resolve", "requirement": {"site_ids": [1], "operations": ["program"]},
+     "image_id": "x"},
+    {"kind": "fpga-resolve", "plan_transaction_id": PLAN_TX},
+    {"kind": "fpga-resolve", "plan_transaction_id": "D" * 32, "asset_set_sha256": FPGA_SHA},
+    {"kind": "fpga-resolve", "plan_transaction_id": PLAN_TX, "asset_set_sha256": "e" * 63},
+    {"kind": "fpga-resolve", "plan_transaction_id": PLAN_TX, "asset_set_sha256": FPGA_SHA,
+     "authorization": {}},
+])
+def test_fpga_resolve_rejects_inexact_bodies_before_any_ppu_request(body):
+    client = FakeFpgaClient()
+    with pytest.raises(BootstrapManagerError):
+        coordinator(client).start_deployment("z2", body)
+    assert client.sent == []
+
+
+def test_fpga_resolve_execute_issues_the_existing_fpga_load_owner_action():
+    from plasma_manager.owner_authorization import ACTIVATE_FPGA_LOAD
+    client = FakeFpgaClient()
+    status, response = coordinator(client).start_deployment("z2", {
+        "kind": "fpga-resolve", "plan_transaction_id": PLAN_TX, "asset_set_sha256": FPGA_SHA})
+    assert status == 202 and response["deployment"]["state"] == "queued"
+    (sent,) = client.sent
+    assert set(sent) == {"kind", "plan_transaction_id", "authorization"}
+    authorization = sent["authorization"]
+    assert authorization["action"] == ACTIVATE_FPGA_LOAD
+    assert authorization["subject_sha256"] == FPGA_SHA
+    assert authorization["transaction_id"] == PLAN_TX
+    assert authorization["device_id"] == DEVICE
+
+
+@pytest.mark.parametrize("deployment", [
+    {"kind": "fpga-resolve", "state": "fpga_planned", "plan_transaction_id": PLAN_TX},
+    {"kind": "fpga-resolve", "state": "queued", "plan_transaction_id": "f" * 32,
+     "owner_authorization": {"status": "OWNER_AUTHORIZED",
+                             "action": "bundle.activate-fpga-load", "subject_sha256": FPGA_SHA}},
+    {"kind": "fpga-resolve", "state": "queued", "plan_transaction_id": PLAN_TX,
+     "owner_authorization": {"status": "OWNER_AUTHORIZED",
+                             "action": "bundle.activate", "subject_sha256": FPGA_SHA}},
+])
+def test_fpga_resolve_execute_requires_a_queued_owner_authorized_answer(deployment):
+    client = FakeFpgaClient(deployment)
+    with pytest.raises(BootstrapManagerError, match="not a queued transaction"):
+        coordinator(client).start_deployment("z2", {
+            "kind": "fpga-resolve", "plan_transaction_id": PLAN_TX,
+            "asset_set_sha256": FPGA_SHA})
+    assert len(client.sent) == 1
