@@ -313,21 +313,26 @@ IP addresses are routing attributes, not stable PPU identity. Browser storage mu
 
 Secrets must remain outside Git and follow a separate protected lifecycle. Platform-specific secret storage may differ, but the application must not invent separate security semantics for each OS.
 
-## 7. Product deployment CLI direction
+## 7. Product deployment CLI and state
 
-The operator-facing lifecycle should converge on one product deployment interface with role-aware platform backends:
+The canonical PPU Runtime deployment CLI is `plasmactl ppu update`. It calls
+the Manager API, which calls the PPU Bootstrap API and the existing Deployment
+Coordinator. Console, Path 2/3 acceptance, same-version Update and performance
+measurement use that same product route. `plasmactl ppu status` and `reconcile`
+observe the submitted transaction without blind resend. An API failure remains
+FAIL/BLOCKED; direct SSH or device-local CLI is never an automatic fallback.
 
-```text
-plasma-deploy audit <role>
-plasma-deploy install <artifact>
-plasma-deploy status
-plasma-deploy health
-plasma-deploy upgrade <artifact>
-plasma-deploy rollback
-plasma-deploy version
-```
+Device-local CLI uses the same Coordinator for explicitly authorized factory
+provisioning, engineering maintenance, clean installation, recovery and Local
+CLI qualification. Its result is not evidence of API deployment success.
 
-Only the read-only `audit` command exists in the common product-deploy foundation. The macOS pilot currently uses dedicated packaging/service scripts to validate the platform adapter; it does not redefine the final cross-platform CLI contract. Future mutation commands must be idempotent, version-aware, fail closed, and covered by tests before activation on a real Control Station or PPU.
+The PPU derives authoritative Runtime completion from its Coordinator journal,
+Bootstrap restart receipt, installed release and control-plane evidence, and
+running Bootstrap identity. A successful historical API record stays available
+for transaction reconciliation but cannot override a later verified local
+deployment. An unresolved API transaction, active lock or recovery condition
+still fences Programming Admission. No second deployment database or engine is
+introduced.
 
 The same operator-level lifecycle should hide platform mechanics. A normal operator should not need to know or directly invoke:
 
