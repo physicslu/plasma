@@ -9,6 +9,7 @@ import type { MockRuntimeSettings } from "../mock-runtime-api";
 import { useI18n } from "../i18n";
 import { BatchSummary } from "../operator-ui/batch-summary";
 import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
+import { ProgrammingBatchReceiptLookup } from "../operator-ui/programming-run-view";
 import {
   ProgrammingProfileSelector, selectedProfileOf, type ProfileSelection,
 } from "../engineering/programming-profile-editor";
@@ -1447,6 +1448,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
               meta={`${batchSnapshot ? "Current Batch" : "Batch Preview"} · ${statisticsMeta(statistics)}`}
             />
 
+            {batchSnapshot && !batchRunning && terminalServerBatchStates.has(batchSnapshot.state) && <ProgrammingBatchReceiptLookup key={batchSnapshot.batch_id} batchId={batchSnapshot.batch_id} />}
             <button type="button" className="programmingOperationViewToggle" aria-pressed={operationView} onClick={() => {
               if (operationView) { setSelectorCollapsed(false); setProgrammingJobCollapsed(false); }
               setOperationView(current => !current);
