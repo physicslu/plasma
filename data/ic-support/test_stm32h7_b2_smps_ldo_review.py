@@ -21,11 +21,11 @@ for x in p["candidates"]:
     y = expected[x["icpn"]]
     assert (x["series"], x["package"], x["xml_git_blob"], x["smps_pin_positions"]) == (y["series"], y["package"], y["xml_git_blob"], y["positions"])
     assert all(x["smps_pin_positions"][n] for n in ("VDDSMPS", "VLXSMPS", "VFBSMPS", "VSSSMPS", "VDDLDO", "VCAP"))
-    assert x["state"] == "L1_RETAINED_PENDING_REVIEW"
-assert p["promoted_l2"] == 0 and p["retained_candidates_l1"] == 34
+    assert x["state"] == "SUPPORTED_SOURCE_ONLY"
+assert p["promoted_l2"] == 34 and p["retained_candidates_l1"] == 0
 assert p["runtime_execution_authorized"] is False and p["physical_programming"] == "NOT_RUN"
 assert {d["id"] for d in p["documents"]} == {"DS13311", "DS13312", "DS13315", "AN5419", "RM0468", "ES0491"}
-print("H7_B2_SCREENING_PASS exact=34 existing_l2=17 new_l2=0")
+print("H7_B2_SCREENING_PASS exact=34 existing_l2=17 proposed_l2=34")
 
 # Seal actual hosted PDF receipts; preserve original #1662 document locks.
 receipt = p["document_receipt"]
@@ -84,3 +84,29 @@ for group, g in c["groups"].items():
         assert g["positions"] == {k: sorted(pin["position"] for pin in row["critical_pins"] if pin["name"] == k or pin["name"].startswith(k + "(")) for k in c["fields"]}
 assert covered == set(expected)
 print("H7_B2_FULL_PIN_CROSSCHECK_PASS exact=34 groups=17 fields=20")
+
+# Explicit bounded source-only disposition; not execution or hardware evidence.
+q = p["normal_operation_qualification"]
+prior = old["normal_operation_qualification_20261209"]
+assert q["status"] == "REVIEWED_SOURCE_ONLY_PARTIAL"
+assert q["provider"] == prior["provider"] and q["normal_path"] == prior["normal_path"]
+assert q["electrical"] == prior["electrical"] and q["operations"] == prior["operations"]
+assert q["blocked_operations"] == prior["blocked_operations"]
+assert q["prior_audit_blob"] == p["baseline"]["audit_git_blob"]
+assert q["existing_l2"] == 17 and q["promoted_l2"] == 34 and q["retained_l1"] == 154 and q["promoted_l3"] == 0
+assert q["physical_programming"] == "NOT_RUN" and q["runtime_execution_authorized"] is False
+assert q["reviewed_exact_keys"] == [["STMicroelectronics", e["icpn"]] for e in q["records"]]
+assert len(q["records"]) == 34 and {e["icpn"] for e in q["records"]} == set(expected)
+assert q["route_evidence"]["operations_executed"] == [] and not q["route_evidence"]["physical_programming_qualified"]
+assert q["datasheet_review"]["sector_erase_x64_max_s"] is None
+assert q["datasheet_review"]["word_program_max_us"] == 200
+geom = {x["id"]: x for x in old["early_ldo_cohort"]["profile_candidate"]["profiles"]}
+for e in q["records"]:
+    row = expected[e["icpn"]]
+    assert e["group"] == row["series"] + " " + row["package"]
+    assert e["icpn"] in c["groups"][e["group"]]["exact_icpns"]
+    assert e["pin_xml_blob"] == row["xml_git_blob"] and e["rev_ids"] == ["0x1000", "0x1001"]
+    assert geom[e["geometry_id"]]["flash_kib"] == e["flash_kib"] == (128 if e["series"] == "STM32H730" else 1024)
+    assert not e["runtime_execution_authorized"] and not e["physical_programming_qualified"]
+    assert e["state"] == "SUPPORTED_SOURCE_ONLY"
+print("H7_B2_SOURCE_ONLY_DISPOSITION_PASS proposed=34 retained_family_l1=154 prior_l2=17")

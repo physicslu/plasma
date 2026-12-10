@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 import threading
 from http.client import HTTPConnection
@@ -227,6 +228,64 @@ def test_platform_inventory_is_served_only_on_a_maced_status_read(ppu):
     assert by_id["runtime-release"]["installed"] is False
     assert all(item["qualification"] == "NOT_VERIFIED" for item in inventory["components"])
     assert inventory["hardware"]["sites"]["physically_installed"] == "UNKNOWN"
+
+
+def test_platform_inventory_is_deferred_while_a_platform_transaction_runs(ppu, monkeypatch):
+    """POLL-1: no full Inventory while the deployment thread is alive; the
+    existing UNAVAILABLE shape instead, and the full one once it ends."""
+    server, _paths = ppu
+    calls = []
+    real = service._platform_inventory
+    monkeypatch.setattr(service, "_platform_inventory",
+                        lambda *a, **k: calls.append(1) or real(*a, **k))
+    release = threading.Event()
+    server.deployment_thread = threading.Thread(target=release.wait, daemon=True)
+    server.deployment_thread.start()
+    try:
+        status, raw, _headers = _http(server.server_port, "GET", "/v1/status")
+        assert status == 200 and json.loads(raw)["inventory"] is None  # anonymous unchanged
+        status, raw, headers, _header, context = _signed(server.server_port, "GET", "/v1/status", None)
+        assert status == 200, raw
+        auth.verify_response(credential=TOKEN, context=context, status=status, body=raw,
+                             header=headers.get(auth.RESPONSE_HEADER))
+        payload = json.loads(raw)
+        assert payload["inventory"] == {"schema": "plasma.ppu.platform-inventory.v1",
+                                        "state": "UNAVAILABLE",
+                                        "detail": "DEFERRED_PLATFORM_TRANSACTION_IN_FLIGHT"}
+        assert "deployment" in payload and "security" in payload
+        assert calls == []
+    finally:
+        release.set()
+        server.deployment_thread.join(5)
+    status, raw, _headers, _header, _context = _signed(server.server_port, "GET", "/v1/status", None)
+    assert status == 200 and "components" in json.loads(raw)["inventory"]
+    assert calls == [1]
+
+
+def test_status_reports_explicit_interface_contract_versions(ppu):
+    """D01-1: contract versions a Manager can check; existing keys unchanged."""
+    server, _paths = ppu
+    for status, raw, *_rest in (_http(server.server_port, "GET", "/v1/status"),
+                                _signed(server.server_port, "GET", "/v1/status", None)):
+        assert status == 200, raw
+        capabilities = json.loads(raw)["capabilities"]
+        assert capabilities["contracts"] == {"bootstrap_api": 1, "job_fpga_resolution": 1}
+        assert all(type(v) is int for v in capabilities["contracts"].values())
+        assert {"runtime_deployment", "identity_update", "fpga_update",
+                "bundle_v3_b3_install"} <= set(capabilities)
+    assert service.INTERFACE_CONTRACTS["bootstrap_api"] == int(service.API_VERSION)
+
+
+def test_access_log_line_carries_handler_duration(ppu, capsys):
+    """OBS-T: the existing bootstrap-http line, plus duration_ms."""
+    server, _paths = ppu
+    capsys.readouterr()
+    status, _raw, _headers = _http(server.server_port, "GET", "/v1/health")
+    assert status == 200
+    lines = [line for line in capsys.readouterr().err.splitlines()
+             if line.startswith("bootstrap-http ") and "/v1/health" in line]
+    assert len(lines) == 1
+    assert re.search(r'"GET /v1/health HTTP/1\.[01]" 200 - duration_ms=\d+\.\d$', lines[0]), lines[0]
 
 
 def _recorded_runtime(product: Path) -> None:

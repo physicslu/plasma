@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status": "SCREENED_L1_PENDING_REVIEW",
+  "status": "REVIEWED_SOURCE_ONLY_PARTIAL",
   "scope": "H7-B2 exact SMPS package LDO-only source applicability",
   "baseline": {
     "commit": "38383f45a593c1e8bd676d557fac3fbae566b893",
@@ -99,7 +99,7 @@
       "min": 3,
       "max": 3.6
     },
-    "qualification": "LDO-only topology and POR reviewed; 20 critical pin fields matched exact PDF and XML; normal-operation profile and admission pending",
+    "qualification": "LDO-only topology and POR reviewed; 20 critical pin fields matched exact PDF and XML; bounded normal-operation source applicability only.",
     "por_review": {
       "document": "AN5419",
       "revision": 3,
@@ -165,7 +165,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725AGI3TR",
@@ -211,7 +211,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725AGI6",
@@ -257,7 +257,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725IGK3",
@@ -303,7 +303,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725IGK3TR",
@@ -349,7 +349,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725IGK6",
@@ -395,7 +395,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725IGT6",
@@ -441,7 +441,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725VGH3",
@@ -483,7 +483,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725VGH6",
@@ -525,7 +525,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725VGT3",
@@ -567,7 +567,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725VGT3TR",
@@ -609,7 +609,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725VGT6",
@@ -651,7 +651,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725VGT6TR",
@@ -693,7 +693,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725VGY6TR",
@@ -739,7 +739,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725ZGT3",
@@ -785,7 +785,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725ZGT3TR",
@@ -831,7 +831,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725ZGT6",
@@ -877,7 +877,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H725ZGT6TR",
@@ -923,7 +923,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H730ABI6Q",
@@ -969,7 +969,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H730IBK6Q",
@@ -1015,7 +1015,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H730IBK6QTR",
@@ -1061,7 +1061,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H730IBT6Q",
@@ -1107,7 +1107,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H735AGI6",
@@ -1153,7 +1153,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H735IGK3",
@@ -1199,7 +1199,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H735IGK6",
@@ -1245,7 +1245,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H735IGT3",
@@ -1291,7 +1291,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H735IGT6",
@@ -1337,7 +1337,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H735VGH3",
@@ -1379,7 +1379,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H735VGH6",
@@ -1421,7 +1421,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H735VGT6",
@@ -1463,7 +1463,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H735VGY6TR",
@@ -1509,7 +1509,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H735ZGT3",
@@ -1555,7 +1555,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H735ZGT3TR",
@@ -1601,7 +1601,7 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     },
     {
       "icpn": "STM32H735ZGT6",
@@ -1647,11 +1647,11 @@
         "RM0468",
         "ES0491"
       ],
-      "state": "L1_RETAINED_PENDING_REVIEW"
+      "state": "SUPPORTED_SOURCE_ONLY"
     }
   ],
-  "promoted_l2": 0,
-  "retained_candidates_l1": 34,
+  "promoted_l2": 34,
+  "retained_candidates_l1": 0,
   "physical_programming": "NOT_RUN",
   "runtime_execution_authorized": false,
   "document_receipt": {
@@ -10216,5 +10216,1104 @@
     },
     "matched_exact": 34,
     "scope": "Critical programming/power pins, not every alternate function; alias rows normalized from actual hosted PDF extraction."
+  },
+  "normal_operation_qualification": {
+    "status": "REVIEWED_SOURCE_ONLY_PARTIAL",
+    "policy": "Owner-approved universal L2 policy from PR #1705; normal operation applicability, reliability separated",
+    "prior_audit_blob": "c65544de2361e1be8d294947ab510d9477dafc1e",
+    "provider": {
+      "provider_id": "plasma-openocd",
+      "version": "0.12.0+dev",
+      "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+      "runtime_id": "0.12.0+dev-5088db4c9154-10104501d1712952",
+      "target_config": "tcl/target/stm32h7x.cfg",
+      "flash_driver": "stm32h7x"
+    },
+    "operations": [
+      "probe",
+      "erase",
+      "program",
+      "read",
+      "verify"
+    ],
+    "blocked_operations": [
+      "mass_erase",
+      "full_bank_mass_erase",
+      "readout_unlock",
+      "option_erase",
+      "option_write",
+      "security_mutation",
+      "otp_program",
+      "qspi_program",
+      "bank_mode_change",
+      "bank_swap",
+      "target_sram_loader",
+      "partial_flash_word_program"
+    ],
+    "electrical": {
+      "vdd_programming_v": {
+        "min": 3,
+        "max": 3.6
+      },
+      "swd_io_supply": "VDD",
+      "swd_probe_level_must_match_supply": true,
+      "external_vpp_required": false
+    },
+    "profile_id": "stm32h7-483-direct-x64-ldo-smps-unpowered-v1",
+    "additional_constraints": [
+      "SMPS-capable package only in AN5419 Rev3 Figure 4 LDO topology: all VDDSMPS, VFBSMPS and VSSSMPS tied to VSS, VLXSMPS floating, all VDDLDO pins tied to VDD; VCAP pins common with two 2.2 uF capacitors ESR below 100 mOhm; connect third VCAP if present without extra capacitor.",
+      "Require true POR with SMPS supply absent and LDO enabled; verify stable VOS3/ready state before target access; no arbitrary application supply configuration, no power-mode switching. PDR_ON high when exposed; otherwise internal supervisor always enabled.",
+      "Use the exact locked package power, analog/reference, USB, VBAT, reset, boot and SWD mapping. No external VCORE injection, SMPS operation, bypass, regulator switching, USB boot or peripheral programming. No claims of electrical fixture, installed runtime or physical qualification."
+    ],
+    "normal_path": {
+      "driver_blob": "c91ab51602e192016d69a1ceff018dc1db481738",
+      "device_class_lines": [
+        273,
+        289
+      ],
+      "erase_lines": [
+        583,
+        637
+      ],
+      "write_lines": [
+        778,
+        854
+      ],
+      "wait_lines": [
+        382,
+        416
+      ],
+      "probe_lines": [
+        916,
+        1001
+      ],
+      "generic_read_blank_check_lines": [
+        1322,
+        1326
+      ],
+      "facts": [
+        "Exact raw capacity valid and no override: 0x483 single-bank geometry, sectors 128 KiB, block 32 bytes.",
+        "Initial known idle and clean status are bounded normal conditions; erase sets SER/SNB then START and waits QW clear; subsequent operations follow successful completion.",
+        "Zero work area selects direct x64 full-word write before target code upload; DS x64 programming 1.8–3.6 V, 200 us max vs 5 ms poll timeout. No x64 sector erase maximum in reviewed table; not a measured timeout margin. Sector erase has 10 s driver timeout.",
+        "Normal path reports status/read/write errors and successful completion only on successful operation plus lock. Generic read and blank check registered; verify via standard read/CRC and independent byte comparison. No actual E/P/V performed."
+      ]
+    },
+    "route_evidence": {
+      "registry_blob": "d59cfa83884c63fd40fe61e90a1b4c8a04e03a4c",
+      "route": "stm32h7-classic",
+      "source": "stm32h7-classic-1662",
+      "report_scope": "config_only_noinit",
+      "operations_executed": [],
+      "physical_programming_qualified": false
+    },
+    "datasheet_review": {
+      "DS13311": {
+        "revision": 5,
+        "page": 155,
+        "table": 48
+      },
+      "DS13312": {
+        "revision": 4,
+        "page": 157,
+        "table": 48
+      },
+      "DS13315": {
+        "revision": 5,
+        "page": 146,
+        "table": 47
+      },
+      "source_status": "official indexed table text checked; screenshot requests failed; byte/cover locks independently observed in hosted CI",
+      "program_parallelism_bits": 64,
+      "voltage_v": {
+        "min": 1.8,
+        "max": 3.6
+      },
+      "word_data_bytes": 32,
+      "word_ecc_bits": 10,
+      "word_program_max_us": 200,
+      "sector_erase_bytes": 131072,
+      "sector_erase_x64_max_s": null
+    },
+    "errata_review": {
+      "document": "ES0491",
+      "revision": 9,
+      "table1_page": 1,
+      "table2_page": 1,
+      "summary_pages_rendered": [
+        2,
+        3,
+        4
+      ],
+      "page5_screenshot_unavailable": true,
+      "review_scope": "same device/revision scope as prior #1662; no new algorithm or peripheral use; preserve all prior exclusions. No assertion all errata absent."
+    },
+    "reliability_backlog": [
+      "Initial idle guard not enforced by driver; explicit precondition in bounded source profile.",
+      "LOCK attempt on timeout/status-read failure; no blind replay after unknown outcome.",
+      "SRAM async FIFO abort/timeout risks; excluded from this profile.",
+      "Current ABI5 does not forward zero work area or exact raw capacity guard; separate execution admission, not a blanket L2 veto."
+    ],
+    "reviewed_exact_keys": [
+      [
+        "STMicroelectronics",
+        "STM32H725AGI3"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725AGI3TR"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725AGI6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725IGK3"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725IGK3TR"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725IGK6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725IGT6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725VGH3"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725VGH6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725VGT3"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725VGT3TR"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725VGT6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725VGT6TR"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725VGY6TR"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725ZGT3"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725ZGT3TR"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725ZGT6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H725ZGT6TR"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H730ABI6Q"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H730IBK6Q"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H730IBK6QTR"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H730IBT6Q"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H735AGI6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H735IGK3"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H735IGK6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H735IGT3"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H735IGT6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H735VGH3"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H735VGH6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H735VGT6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H735VGY6TR"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H735ZGT3"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H735ZGT3TR"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H735ZGT6"
+      ]
+    ],
+    "records": [
+      {
+        "icpn": "STM32H725AGI3",
+        "series": "STM32H725",
+        "base_device": "STM32H725AG",
+        "package": "UFBGA169",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "144de4ff7cfc8e24cc3463daf47ba3472a3e5989",
+        "group": "STM32H725 UFBGA169",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725AGI3TR",
+        "series": "STM32H725",
+        "base_device": "STM32H725AG",
+        "package": "UFBGA169",
+        "option_suffix": "TR",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "144de4ff7cfc8e24cc3463daf47ba3472a3e5989",
+        "group": "STM32H725 UFBGA169",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725AGI6",
+        "series": "STM32H725",
+        "base_device": "STM32H725AG",
+        "package": "UFBGA169",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "144de4ff7cfc8e24cc3463daf47ba3472a3e5989",
+        "group": "STM32H725 UFBGA169",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725IGK3",
+        "series": "STM32H725",
+        "base_device": "STM32H725IG",
+        "package": "UFBGA176",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "4b8fc65a246d04bb5a2536d1571b38c0de24e30f",
+        "group": "STM32H725 UFBGA176",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725IGK3TR",
+        "series": "STM32H725",
+        "base_device": "STM32H725IG",
+        "package": "UFBGA176",
+        "option_suffix": "TR",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "4b8fc65a246d04bb5a2536d1571b38c0de24e30f",
+        "group": "STM32H725 UFBGA176",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725IGK6",
+        "series": "STM32H725",
+        "base_device": "STM32H725IG",
+        "package": "UFBGA176",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "4b8fc65a246d04bb5a2536d1571b38c0de24e30f",
+        "group": "STM32H725 UFBGA176",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725IGT6",
+        "series": "STM32H725",
+        "base_device": "STM32H725IG",
+        "package": "LQFP176",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "b8ee4e0bb811595b0c64c10440b5c8257994a58b",
+        "group": "STM32H725 LQFP176",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725VGH3",
+        "series": "STM32H725",
+        "base_device": "STM32H725VG",
+        "package": "TFBGA100",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "12cca7d8ab6358ed190c4200336a68171822922d",
+        "group": "STM32H725 TFBGA100",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725VGH6",
+        "series": "STM32H725",
+        "base_device": "STM32H725VG",
+        "package": "TFBGA100",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "12cca7d8ab6358ed190c4200336a68171822922d",
+        "group": "STM32H725 TFBGA100",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725VGT3",
+        "series": "STM32H725",
+        "base_device": "STM32H725VG",
+        "package": "LQFP100",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "109439aef3ed85f59974dbfb6c21f2c320cd9238",
+        "group": "STM32H725 LQFP100",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725VGT3TR",
+        "series": "STM32H725",
+        "base_device": "STM32H725VG",
+        "package": "LQFP100",
+        "option_suffix": "TR",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "109439aef3ed85f59974dbfb6c21f2c320cd9238",
+        "group": "STM32H725 LQFP100",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725VGT6",
+        "series": "STM32H725",
+        "base_device": "STM32H725VG",
+        "package": "LQFP100",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "109439aef3ed85f59974dbfb6c21f2c320cd9238",
+        "group": "STM32H725 LQFP100",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725VGT6TR",
+        "series": "STM32H725",
+        "base_device": "STM32H725VG",
+        "package": "LQFP100",
+        "option_suffix": "TR",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "109439aef3ed85f59974dbfb6c21f2c320cd9238",
+        "group": "STM32H725 LQFP100",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725VGY6TR",
+        "series": "STM32H725",
+        "base_device": "STM32H725VG",
+        "package": "WLCSP115",
+        "option_suffix": "TR",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "77e9632a6d7195f988e5226bb7b479e2e29480e7",
+        "group": "STM32H725 WLCSP115",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725ZGT3",
+        "series": "STM32H725",
+        "base_device": "STM32H725ZG",
+        "package": "LQFP144",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "1e4308fc723df0fb0bcd2d081d979d17b5d4d007",
+        "group": "STM32H725 LQFP144",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725ZGT3TR",
+        "series": "STM32H725",
+        "base_device": "STM32H725ZG",
+        "package": "LQFP144",
+        "option_suffix": "TR",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "1e4308fc723df0fb0bcd2d081d979d17b5d4d007",
+        "group": "STM32H725 LQFP144",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725ZGT6",
+        "series": "STM32H725",
+        "base_device": "STM32H725ZG",
+        "package": "LQFP144",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "1e4308fc723df0fb0bcd2d081d979d17b5d4d007",
+        "group": "STM32H725 LQFP144",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H725ZGT6TR",
+        "series": "STM32H725",
+        "base_device": "STM32H725ZG",
+        "package": "LQFP144",
+        "option_suffix": "TR",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "1e4308fc723df0fb0bcd2d081d979d17b5d4d007",
+        "group": "STM32H725 LQFP144",
+        "documents": [
+          "DS13311",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H730ABI6Q",
+        "series": "STM32H730",
+        "base_device": "STM32H730AB",
+        "package": "UFBGA169",
+        "option_suffix": "Q",
+        "flash_kib": 128,
+        "geometry_id": "h7-483-single-128k",
+        "pin_xml_blob": "4b2e838c3e1ff660e23c88dc955f3e58e19b0965",
+        "group": "STM32H730 UFBGA169",
+        "documents": [
+          "DS13315",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H730IBK6Q",
+        "series": "STM32H730",
+        "base_device": "STM32H730IB",
+        "package": "UFBGA176",
+        "option_suffix": "Q",
+        "flash_kib": 128,
+        "geometry_id": "h7-483-single-128k",
+        "pin_xml_blob": "e96e063ef986de95f59468e1fd722feffb4000ac",
+        "group": "STM32H730 UFBGA176",
+        "documents": [
+          "DS13315",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H730IBK6QTR",
+        "series": "STM32H730",
+        "base_device": "STM32H730IB",
+        "package": "UFBGA176",
+        "option_suffix": "QTR",
+        "flash_kib": 128,
+        "geometry_id": "h7-483-single-128k",
+        "pin_xml_blob": "e96e063ef986de95f59468e1fd722feffb4000ac",
+        "group": "STM32H730 UFBGA176",
+        "documents": [
+          "DS13315",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H730IBT6Q",
+        "series": "STM32H730",
+        "base_device": "STM32H730IB",
+        "package": "LQFP176",
+        "option_suffix": "Q",
+        "flash_kib": 128,
+        "geometry_id": "h7-483-single-128k",
+        "pin_xml_blob": "37af7b4e3363ffa8ed6287332c0efe3b9b74f836",
+        "group": "STM32H730 LQFP176",
+        "documents": [
+          "DS13315",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H735AGI6",
+        "series": "STM32H735",
+        "base_device": "STM32H735AG",
+        "package": "UFBGA169",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "3b180bcbcfad84b62ab28d73b889d6577a9139f4",
+        "group": "STM32H735 UFBGA169",
+        "documents": [
+          "DS13312",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H735IGK3",
+        "series": "STM32H735",
+        "base_device": "STM32H735IG",
+        "package": "UFBGA176",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "ec5e5992caa42c56b7b50ded23ef656e8d2e6882",
+        "group": "STM32H735 UFBGA176",
+        "documents": [
+          "DS13312",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H735IGK6",
+        "series": "STM32H735",
+        "base_device": "STM32H735IG",
+        "package": "UFBGA176",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "ec5e5992caa42c56b7b50ded23ef656e8d2e6882",
+        "group": "STM32H735 UFBGA176",
+        "documents": [
+          "DS13312",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H735IGT3",
+        "series": "STM32H735",
+        "base_device": "STM32H735IG",
+        "package": "LQFP176",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "736bc189f6285c36d865e27272b8563dc8d23e7b",
+        "group": "STM32H735 LQFP176",
+        "documents": [
+          "DS13312",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H735IGT6",
+        "series": "STM32H735",
+        "base_device": "STM32H735IG",
+        "package": "LQFP176",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "736bc189f6285c36d865e27272b8563dc8d23e7b",
+        "group": "STM32H735 LQFP176",
+        "documents": [
+          "DS13312",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H735VGH3",
+        "series": "STM32H735",
+        "base_device": "STM32H735VG",
+        "package": "TFBGA100",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "005cea2059d9886ce1e42cad77ed746331e87254",
+        "group": "STM32H735 TFBGA100",
+        "documents": [
+          "DS13312",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H735VGH6",
+        "series": "STM32H735",
+        "base_device": "STM32H735VG",
+        "package": "TFBGA100",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "005cea2059d9886ce1e42cad77ed746331e87254",
+        "group": "STM32H735 TFBGA100",
+        "documents": [
+          "DS13312",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H735VGT6",
+        "series": "STM32H735",
+        "base_device": "STM32H735VG",
+        "package": "LQFP100",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "c2c16c88b24b537e7a36c4ad96f615da682a6670",
+        "group": "STM32H735 LQFP100",
+        "documents": [
+          "DS13312",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H735VGY6TR",
+        "series": "STM32H735",
+        "base_device": "STM32H735VG",
+        "package": "WLCSP115",
+        "option_suffix": "TR",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "48395e825c4866c112f588f92ad7b3a9c741782d",
+        "group": "STM32H735 WLCSP115",
+        "documents": [
+          "DS13312",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H735ZGT3",
+        "series": "STM32H735",
+        "base_device": "STM32H735ZG",
+        "package": "LQFP144",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "a2e5b423f54183f21ef52d5a8310ce366fb705fd",
+        "group": "STM32H735 LQFP144",
+        "documents": [
+          "DS13312",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H735ZGT3TR",
+        "series": "STM32H735",
+        "base_device": "STM32H735ZG",
+        "package": "LQFP144",
+        "option_suffix": "TR",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "a2e5b423f54183f21ef52d5a8310ce366fb705fd",
+        "group": "STM32H735 LQFP144",
+        "documents": [
+          "DS13312",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32H735ZGT6",
+        "series": "STM32H735",
+        "base_device": "STM32H735ZG",
+        "package": "LQFP144",
+        "option_suffix": "",
+        "flash_kib": 1024,
+        "geometry_id": "h7-483-single-1024k",
+        "pin_xml_blob": "a2e5b423f54183f21ef52d5a8310ce366fb705fd",
+        "group": "STM32H735 LQFP144",
+        "documents": [
+          "DS13312",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "runtime_execution_authorized": false,
+        "physical_programming_qualified": false
+      }
+    ],
+    "promoted_l2": 34,
+    "existing_l2": 17,
+    "retained_l1": 154,
+    "promoted_l3": 0,
+    "physical_programming": "NOT_RUN",
+    "runtime_execution_authorized": false
   }
 }
