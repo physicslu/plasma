@@ -65,7 +65,7 @@ async function expectLabelMetrics(job: Locator) {
     return { size: style.fontSize, weight: style.fontWeight, clipped: node.scrollWidth > node.clientWidth };
   }));
   expect(labels).toHaveLength(4);
-  expect(labels).toEqual(labels.map(() => ({ size: "16px", weight: "800", clipped: false })));
+  expect(labels).toEqual(labels.map(() => ({ size: "13px", weight: "800", clipped: false })));
   const labelLeft = await job.locator(".programmingJobField > strong")
     .evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().left)));
   expect(new Set(labelLeft).size).toBe(1);

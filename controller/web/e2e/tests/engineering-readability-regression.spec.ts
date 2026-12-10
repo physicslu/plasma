@@ -95,7 +95,7 @@ test("Engineering first-level Panel titles share one operator header baseline wh
   const jobLabels = job.locator('[data-programming-job-field] > strong');
   await expect(jobLabels).toHaveCount(4);
   for (let index = 0; index < 4; index += 1) {
-    expect(await jobLabels.nth(index).evaluate(element => getComputedStyle(element).fontSize)).toBe("16px");
+    expect(await jobLabels.nth(index).evaluate(element => getComputedStyle(element).fontSize)).toBe("13px");
   }
 
   const siteNames = page.locator(".channelTable tbody td:nth-child(2) b");

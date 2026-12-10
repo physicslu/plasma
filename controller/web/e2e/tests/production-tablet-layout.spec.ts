@@ -42,6 +42,7 @@ async function expectConstrainedProgrammingJob(page: Page) {
 }
 
 async function openProduction(page: Page, viewport: { width: number; height: number }) {
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
   await page.setViewportSize(viewport);
   await installProductionCatalog(page);
   await page.goto("/fleet");

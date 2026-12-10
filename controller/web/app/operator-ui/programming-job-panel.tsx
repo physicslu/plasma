@@ -66,6 +66,8 @@ export type ProgrammingJobPolicy = {
   onStopChange: (value: string) => void;
   /** Shown under the controls, e.g. why a policy is unavailable. */
   note?: ReactNode;
+  /** Live operator instructions must remain visible, not inside policy help. */
+  waitingNote?: ReactNode;
 };
 
 /** Programming Image / Bundle selector; only the formal managed backend offers it. */
@@ -290,6 +292,7 @@ export function ProgrammingJobPanel({
                 <small className="programmingJobPolicyNote" data-programming-job-policy="note">{policy.note}</small>
               </details>
             </>}
+            {policy.waitingNote && <small className="programmingJobPolicyNote">{policy.waitingNote}</small>}
           </div>
         </div>
       )}
