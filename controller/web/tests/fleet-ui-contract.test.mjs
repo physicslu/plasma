@@ -131,7 +131,7 @@ test("Factory Console v2 separates Production Set from next Batch membership", a
 
   assert.doesNotMatch(source, /createServerBatch|getServerBatch|cancelServerBatch/);
   assert.doesNotMatch(source, /Cancel PPU/);
-  assert.match(source, /only whole-Batch ABORT is allowed/);
+  assert.match(catalog, /only whole-Batch ABORT is allowed/);
   assert.match(source, /batchSelectionLocked/);
 
   const abortFunction = source.slice(source.indexOf("async function abortBatch"), source.indexOf("function stateText"));

@@ -1,4 +1,4 @@
-import { confirmProgrammingStart } from "./programming-job-test-helpers";
+import { confirmProgrammingStart, expandProgrammingSettings } from "./programming-job-test-helpers";
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { legacyRequests, mockFleet, mockManager } from "./managed-programming-helpers";
@@ -23,6 +23,11 @@ async function openProgramming(page: Page) {
 }
 
 const sha256 = (buffer: Buffer) => createHash("sha256").update(buffer).digest("hex");
+
+test.beforeEach(async ({ page }) => {
+  // These workflow tests assert English UI copy; locale is explicit, not an implicit default.
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+});
 
 test("Engineering Programming topology comes from the Manager Registry and Fleet", async ({ page }) => {
   await mockManager(page, { ppus: mockFleet(8) });
@@ -90,6 +95,7 @@ test("the Programming Image is self-contained in every Manager Batch", async ({ 
   await page.getByLabel("Engineering Programming Image file").setInputFiles({ name: "A.bin", mimeType: "application/octet-stream", buffer: imageA });
   await runBatch(1);
   await runBatch(2);
+  await expandProgrammingSettings(page);
   await page.getByLabel("Engineering Programming Image file").setInputFiles({ name: "B.bin", mimeType: "application/octet-stream", buffer: imageB });
   await runBatch(3);
 

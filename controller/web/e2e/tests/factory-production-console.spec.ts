@@ -42,6 +42,11 @@ async function chooseImage(page: Page) {
   });
 }
 
+test.beforeEach(async ({ page }) => {
+  // These workflow tests assert English UI copy; locale is explicit, not an implicit default.
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+});
+
 test("Production Set stays visible while the operator changes next-Batch PPU/Site membership", async ({ page }) => {
   await installFactoryMock(page);
   await commitTwoSiteProductionSet(page);

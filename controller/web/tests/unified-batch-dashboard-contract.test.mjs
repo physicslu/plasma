@@ -76,7 +76,7 @@ test("Production running Batch exposes only whole-Batch ABORT", async () => {
   assert.match(pmod, /await stopProgrammingBatch\(activeBatchId\)/);
   assert.doesNotMatch(pmod, /cancelServerBatch/);
   assert.doesNotMatch(pmod, /Cancel PPU/);
-  const catalog = await fs.readFile(new URL("../app/i18n.tsx", import.meta.url), "utf8");
+  const catalog = fs.readFileSync(new URL("../app/i18n.tsx", import.meta.url), "utf8");
   assert.match(pmod, /text\.liveHint/);
   assert.match(catalog, /Membership is immutable after START/i);
   assert.match(catalog, /only whole-Batch ABORT/);

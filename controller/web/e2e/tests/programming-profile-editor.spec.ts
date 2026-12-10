@@ -20,6 +20,11 @@ async function openEMode(page: Page) {
   return { workspace, job };
 }
 
+test.beforeEach(async ({ page }) => {
+  // These workflow tests assert English UI copy; locale is explicit, not an implicit default.
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+});
+
 test("EMode: New -> edit -> Save -> the Batch names only the saved revision", async ({ page }) => {
   const counters = await mockManager(page);
   const { workspace, job } = await openEMode(page);
@@ -57,10 +62,10 @@ test("EMode: New -> edit -> Save -> the Batch names only the saved revision", as
 
   await workspace.getByLabel("Select SITE 2 for programming").check();
   await job.getByLabel("Engineering Programming Image file").setInputFiles(firmwareFile);
+  const savedId = (await select.inputValue()).slice("user:".length);
   await confirmProgrammingStart(job.getByRole("button", { name: /START PROGRAMMING/ }));
   await expect.poll(() => counters.batches.length).toBe(1);
   const body = counters.batches[0].body;
-  const savedId = (await select.inputValue()).slice("user:".length);
   expect(body.profile).toEqual({ profile_id: savedId, revision: 1,
     snapshot_sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
   // NO_RESET is the default and is never sent as an explicit request.

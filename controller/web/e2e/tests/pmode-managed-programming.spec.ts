@@ -1,4 +1,4 @@
-import { confirmProgrammingStart } from "./programming-job-test-helpers";
+import { confirmProgrammingStart, expandProgrammingSettings } from "./programming-job-test-helpers";
 import { expect, test, type Page } from "@playwright/test";
 import {
   BUNDLE, FIRMWARE, RESOURCE_SHA, Z2, legacyRequests, mockManager, sha,
@@ -53,6 +53,11 @@ async function finished(page: Page) {
   await expect(page.getByRole("status", { name: "BATCH STATUS" })).toHaveText(/SUCCESS|PARTIAL|ERROR|CANCELLED/, { timeout: 30_000 });
 }
 
+
+test.beforeEach(async ({ page }) => {
+  // These workflow tests assert English UI copy; locale is explicit, not an implicit default.
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+});
 
 test("PMode topology remains Manager Registry/Fleet and never calls the Mock programming endpoint", async ({ page }) => {
   const counters = await mockManager(page, { ppus: [Z2, LINE2,
@@ -797,4 +802,34 @@ test("Repeat ends: the final Site and Batch outcomes are logged once", async ({ 
   expect(await logLines(page, /\[SITE\] PPU z2 .* · PASS · Run/)).toHaveLength(2);
   expect(await logLines(page, /\[CYCLE [12]\/2\]/)).toHaveLength(4);
   expect(await errorLines(page)).toEqual([]);
+});
+
+
+test("PMode START cancellation and operation-view settings preserve equipment selection and summary", async ({ page }) => {
+  const counters = await mockManager(page, { ppus: [Z2, LINE2] });
+  const { job, start } = await prepare(page, [["z2", [2]], ["line2", [2]]]);
+  const before = writes(counters).length;
+  await start.click();
+  const dialog = page.getByRole("dialog", { name: "Confirm START Programming" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("app.bin");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(counters.issued).toHaveLength(0);
+  expect(counters.batches).toHaveLength(0);
+  expect(writes(counters)).toHaveLength(before);
+  const toggle = page.locator(".programmingOperationViewToggle");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(job.getByLabel("Repeat Count")).toBeHidden();
+  await expect(summary(page)).toBeVisible();
+  await expect(site(page, "z2", 2)).toBeVisible();
+  await expect(site(page, "line2", 2)).toBeVisible();
+  await expect(start).toBeEnabled();
+  await expandProgrammingSettings(page);
+  await expect(job.getByLabel("Repeat Count")).toHaveValue("1");
+  await confirmProgrammingStart(start);
+  await finished(page);
+  expect(counters.batches).toHaveLength(1);
+  await expect(summary(page)).toContainText("100.0%");
 });

@@ -65,7 +65,7 @@ async function expectLabelMetrics(job: Locator) {
     return { size: style.fontSize, weight: style.fontWeight, clipped: node.scrollWidth > node.clientWidth };
   }));
   expect(labels).toHaveLength(4);
-  expect(labels).toEqual(labels.map(() => ({ size: "11px", weight: "800", clipped: false })));
+  expect(labels).toEqual(labels.map(() => ({ size: "16px", weight: "800", clipped: false })));
   const labelLeft = await job.locator(".programmingJobField > strong")
     .evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().left)));
   expect(new Set(labelLeft).size).toBe(1);
@@ -92,6 +92,11 @@ async function openPmode(page: Page) {
   await page.evaluate(() => document.querySelectorAll("details").forEach(item => { item.open = true; }));
   return factory;
 }
+
+test.beforeEach(async ({ page }) => {
+  // These workflow tests assert English UI copy; locale is explicit, not an implicit default.
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+});
 
 test("EMode has the four chapters, 2-1 … 2-4, and no duplicated result UI", async ({ page }, testInfo) => {
   await mockManager(page);

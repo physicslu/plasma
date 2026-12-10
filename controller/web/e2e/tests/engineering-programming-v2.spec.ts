@@ -31,6 +31,11 @@ async function chooseTarget(page: Page) {
   await expect(target).toHaveValue("STM32F103C8T6");
 }
 
+test.beforeEach(async ({ page }) => {
+  // These workflow tests assert English UI copy; locale is explicit, not an implicit default.
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+});
+
 test("Engineering Programming renders the approved workflow and binds the Target IC to the Manager Batch", async ({ page }) => {
   const counters = await mockManager(page, { ppus: [PPU] });
   await page.setViewportSize({ width: 1536, height: 1000 });

@@ -84,6 +84,11 @@ async function runProgram(
   return { sent, batch, runs: await batchRuns(request, batch) };
 }
 
+test.beforeEach(async ({ page }) => {
+  // These workflow tests assert English UI copy; locale is explicit, not an implicit default.
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+});
+
 test("1 MiB Programming Image is sent once per Manager Batch; the Resource Set is activated once and reused, also after a Console reload", async ({ page, request }) => {
   const traffic = observeManagedTraffic(page);
   const uploads: string[] = [];

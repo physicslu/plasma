@@ -1,4 +1,4 @@
-import { confirmProgrammingStart } from "./programming-job-test-helpers";
+import { confirmProgrammingStart, expandProgrammingSettings } from "./programming-job-test-helpers";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -50,6 +50,11 @@ async function configure(page: Page, source: "image" | "bundle" = "image") {
 function writes(counters: Counters) {
   return counters.mutations.filter(entry => !entry.endsWith("/api/manager/ppu"));
 }
+
+test.beforeEach(async ({ page }) => {
+  // These workflow tests assert English UI copy; locale is explicit, not an implicit default.
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+});
 
 test("topology comes from Manager Registry / Fleet / Routes; Alias and PPU ID stay distinct", async ({ page }) => {
   const counters = await mockManager(page, { ppus: [Z2, { alias: "bench", ppuId: "bench-01", facilityId: "lab", enabledSites: [1] }] });
@@ -271,7 +276,7 @@ test("the file picker shows the real name, size and format, truncates long names
   const name = job.locator("[data-image-source]");
   const browse = job.locator(".programmingJobImageControl button");
   await expect(name).toContainText("Select programming image (.bin)");
-  await expect(browse).toHaveText("Browse...");
+  await expect(browse).toHaveText("Browse…");
   await expect(job.locator("[data-image-details]")).toHaveCount(0);
   const long = `${"very-long-customer-release-name-".repeat(8)}v1.2.3.bin`;
   await job.getByLabel("Engineering Programming Image file").setInputFiles({ ...firmwareFile, name: long });
@@ -279,7 +284,7 @@ test("the file picker shows the real name, size and format, truncates long names
   await expect(name).toHaveAttribute("title", long);
   await expect(name).toHaveAttribute("data-image-source", "user_image");
   await expect(job.locator("[data-image-details]")).toHaveText("4.0 KiB (4096 B) · Raw binary (.bin)");
-  await expect(browse).toHaveText("Change...");
+  await expect(browse).toHaveText("Change…");
   // The long name is clipped inside its box: the layout does not grow.
   const control = await job.locator(".programmingJobImageControl").boundingBox();
   const field = await job.locator('[data-programming-job-field="image"]').boundingBox();
@@ -912,6 +917,7 @@ test("READ and a Batch run lock each other out and READ keeps the E / P / V resu
   await expect(result).toHaveText("PASS");
   const summary = page.getByRole("region", { name: "Engineering Batch Summary" });
   await expect(summary).toContainText("100.0%");
+  await expandProgrammingSettings(page);
   await button.click();
   await expect(button).toHaveText("READING");
   await expect(start).toBeDisabled(); // and a READ locks Start
@@ -993,6 +999,7 @@ test("switching Firmware ↔ Bundle clears file, plan and run state and creates 
   await confirmProgrammingStart(start);
   await expect(jobLog(workspace)).toContainText("[RUN] PASS ·");
   const before = writes(counters).length;
+  await expandProgrammingSettings(page);
 
   await job.getByRole("radio", { name: "Bundle", exact: true }).click();
   await expect(job.getByRole("radio", { name: "Bundle", exact: true })).toHaveAttribute("aria-checked", "true");
@@ -1190,6 +1197,7 @@ test("switching the Programming Source cannot bypass an unresolved OUTCOME_UNKNO
   const { workspace, job, start } = await configure(page);
   await confirmProgrammingStart(start);
   await expect(workspace.getByTestId("managed-unresolved")).toBeVisible();
+  await expandProgrammingSettings(page);
   await job.getByRole("radio", { name: "Bundle", exact: true }).click();
   await job.getByLabel("Engineering Programming Bundle file").setInputFiles(bundleFile);
   await expect(workspace.getByTestId("managed-unresolved")).toBeVisible();
@@ -1706,4 +1714,21 @@ test("Manual Repeat: with two Sites waiting, START continues only the Site marke
   await expect(job.getByRole("button", { name: /MARK THE REPLACED SITE/ })).toBeDisabled();
   await page.waitForTimeout(1500);
   expect(continues).toHaveLength(1);
+});
+
+
+test("EMode START confirmation can be cancelled without a Manager write", async ({ page }) => {
+  const counters = await mockManager(page);
+  const { start } = await configure(page);
+  const before = writes(counters).length;
+  await start.click();
+  const dialog = page.getByRole("dialog", { name: "Confirm START Programming" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("STM32F103C8T6");
+  await expect(dialog).toContainText("app.bin");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(counters.issued).toHaveLength(0);
+  expect(counters.batches).toHaveLength(0);
+  expect(writes(counters)).toHaveLength(before);
 });

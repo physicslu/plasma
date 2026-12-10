@@ -82,6 +82,11 @@ async function openTwoPpuProductionSet(page: Page, operations: Operation[]) {
   return job;
 }
 
+test.beforeEach(async ({ page }) => {
+  // These workflow tests assert English UI copy; locale is explicit, not an implicit default.
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+});
+
 test("real Production Mock shares one Programming Image across two PPUs for Erase Program Verify in ONE Manager Batch", async ({ page, request }) => {
   const traffic = observeManagedTraffic(page);
   await enableControllerLiveUpdates(page);

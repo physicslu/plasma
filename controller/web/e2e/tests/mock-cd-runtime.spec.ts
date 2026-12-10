@@ -1,4 +1,4 @@
-import { confirmProgrammingStart } from "./programming-job-test-helpers";
+import { confirmProgrammingStart, expandProgrammingSettings } from "./programming-job-test-helpers";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
@@ -27,6 +27,11 @@ import {
 const imageAssetBytes = imagePattern(256, 17, 3);
 const imageFile = (name: string, buffer: Buffer = imageAssetBytes) =>
   ({ name, mimeType: "application/octet-stream", buffer });
+
+test.beforeEach(async ({ page }) => {
+  // These workflow tests assert English UI copy; locale is explicit, not an implicit default.
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+});
 
 test("Control Station root and retired /ppu route never expose the legacy Site Matrix", async ({ page }) => {
   await page.goto("/");
@@ -138,6 +143,7 @@ test("EMode owns real per-Site E/P/V/R and Read download through the Manager Man
   for (const [index, operation] of perSiteOperations.entries()) {
     await test.step(`${managed.ppuA}/SITE-${siteId}: ${operation} (#${index + 1})`, async () => {
       const before = traffic.batches.length;
+      await expandProgrammingSettings(page);
       await setEngineeringOperations(job, [operation]);
       await expect(start).toBeEnabled();
       await confirmProgrammingStart(start);
