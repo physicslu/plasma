@@ -127,3 +127,228 @@ def hil_programming(args: list[str]) -> int:
         raise OperationError(f"hil programming harness is missing: {script}")
     os.execvp("python3", ["python3", str(script), *args])
     return 1  # pragma: no cover - exec does not return
+
+
+# Remote operations use the same Manager routes as the Console. The local
+# profile backends above remain the factory/recovery installation boundary.
+UPDATE_JOURNAL_SCHEMA = "plasma.utility.ppu-update-journal.v1"
+
+
+def _ppu_route(alias: str) -> str:
+    from urllib.parse import quote
+    from .api import FleetError
+    if (not isinstance(alias, str) or not 1 <= len(alias) <= 128
+            or alias != alias.strip() or alias in (".", "..")
+            or "/" in alias or "\\" in alias
+            or any(ord(c) < 32 or ord(c) == 127 for c in alias)):
+        raise FleetError("invalid PPU alias")
+    return "/api/registry/" + quote(alias, safe="") + "/bootstrap"
+
+
+def ppu_status(url: str, alias: str, *, timeout: float = 30.0) -> dict:
+    from .api import FleetError, manager_call
+    body = manager_call(url, "GET", _ppu_route(alias), timeout=timeout)
+    if body.get("ppu_alias") != alias or not isinstance(body.get("bootstrap"), dict):
+        raise FleetError("Manager PPU status identity or contract mismatch")
+    return body
+
+
+def _update_observation(journal, body: dict) -> tuple[dict, int]:
+    """Correlate the exact upload/transaction; a newer result cannot stand in."""
+    from .programming import EXIT_IN_PROGRESS, EXIT_NOT_PASS, EXIT_PASS, EXIT_UNKNOWN
+    record = body["bootstrap"].get("deployment")
+    expected = journal.data.get("transaction_id")
+    if (isinstance(record, dict) and journal.data.get("upload_id") is not None
+            and record.get("upload_id") == journal.data["upload_id"]
+            and (expected is None or record.get("transaction_id") == expected)):
+        if (journal.data.get("stage") == "activation"
+                and record.get("transaction_id") == journal.data.get("admission_transaction_id")):
+            journal.save(submission="OUTCOME_UNKNOWN")
+            return dict(journal.data), EXIT_UNKNOWN
+        journal.save(transaction_id=record.get("transaction_id"), deployment=record)
+        state = record.get("state")
+        if state in ("succeeded", "admitted"):
+            # Manager retains effective state=running through Bootstrap restart
+            # and readiness. An active ownership fence is never terminal PASS.
+            if body.get("update") is not None:
+                return dict(journal.data), EXIT_IN_PROGRESS
+            journal.save(submission="SUCCEEDED" if state == "succeeded" else "ADMITTED")
+            return dict(journal.data), EXIT_PASS
+        if state in ("failed", "recovery_required"):
+            journal.save(submission=state.upper())
+            return dict(journal.data), EXIT_NOT_PASS
+        if state in ("queued", "running"):
+            journal.save(submission="ACCEPTED")
+            return dict(journal.data), EXIT_IN_PROGRESS
+    journal.save(submission="OUTCOME_UNKNOWN")
+    return dict(journal.data), EXIT_UNKNOWN
+
+
+def ppu_reconcile(journal_path: Path, *, timeout: float = 30.0,
+                  manager_url: str | None = None) -> tuple[dict, int]:
+    from .api import FleetError
+    from .programming import Journal
+    journal = Journal.load(journal_path, schema=UPDATE_JOURNAL_SCHEMA)
+    if (not isinstance(journal.data.get("manager_url"), str)
+            or not isinstance(journal.data.get("ppu_alias"), str)
+            or journal.data.get("kind") not in {"ppu-runtime", "bundle"}
+            or journal.data.get("stage") not in {"upload_create", "chunk", "commit", "deployment", "activation"}):
+        raise FleetError("Update journal identity or stage is invalid")
+    if manager_url is not None and manager_url != journal.data.get("manager_url"):
+        raise FleetError("reconciliation Manager differs from the submission journal")
+    body = ppu_status(journal.data["manager_url"], journal.data["ppu_alias"], timeout=timeout)
+    return _update_observation(journal, body)
+
+
+def ppu_submit(url: str, alias: str, artifact: Path | None, digest: str,
+               journal_path: Path, *, kind: str = "ppu-runtime", timeout: float = 30.0,
+               wait_timeout: float = 900.0, no_wait: bool = False,
+               source_sha: str | None = None, first_install: dict | None = None,
+               admit_only: bool = False, fpga_load: bool = False,
+               sleep=None, clock=None) -> tuple[dict, int]:
+    """Upload once, submit once, observe read-only; no second deployment path."""
+    import base64
+    import hashlib
+    import re
+    import stat
+    import time
+    from .api import FleetError, ManagerRefused, ManagerUnknown, manager_call, require_id
+    from .programming import (Journal, EXIT_IN_PROGRESS, EXIT_NOT_ACCEPTED,
+                              EXIT_NOT_PASS, EXIT_PASS, EXIT_UNKNOWN)
+    sleep, clock = sleep or time.sleep, clock or time.monotonic
+    route = _ppu_route(alias)
+    if not re.fullmatch(r"[0-9a-f]{64}", digest or "") or not 0 < timeout <= 60 \
+            or not 0 < wait_timeout <= 1800:
+        raise FleetError("bounded timeouts and an exact artifact SHA-256 are required")
+    if source_sha is not None and not re.fullmatch(r"[0-9a-f]{40}", source_sha):
+        raise FleetError("source SHA must be 40 lowercase hexadecimal characters")
+    if kind not in ("ppu-runtime", "bundle") or (kind != "bundle" and (admit_only or fpga_load)):
+        raise FleetError("invalid deployment kind or Bundle options")
+    if admit_only and fpga_load:
+        raise FleetError("admission cannot load an FPGA")
+    if artifact is None:
+        delivered = os.environ.get("PLASMA_Z2_KIT_ARTIFACT_PATH", "")
+        if (kind != "ppu-runtime" or not delivered or not os.path.isabs(delivered)
+                or source_sha is None or os.environ.get("PLASMA_Z2_KIT_SOURCE_SHA") != source_sha):
+            raise FleetError("trusted Runtime Kit delivery and exact source SHA are required")
+        artifact = Path(delivered)
+    if first_install and (kind != "ppu-runtime" or set(first_install) != {
+            "ppu_id", "facility_id", "display_name"} or not all(first_install.values())):
+        raise FleetError("first installation requires all three identity fields")
+    try:
+        info = artifact.lstat()
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 512 * 1024 * 1024:
+            raise FleetError("artifact must be a regular bounded non-empty file")
+        stream = artifact.open("rb")
+    except OSError as exc:
+        raise FleetError("artifact is unreadable") from exc
+    with stream:
+        actual = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            actual.update(chunk)
+        if actual.hexdigest() != digest:
+            raise FleetError("artifact SHA-256 mismatch")
+        stream.seek(0)
+        journal = Journal.create(journal_path, {
+            "schema": UPDATE_JOURNAL_SCHEMA, "manager_url": url, "ppu_alias": alias,
+            "kind": kind, "artifact": {"name": artifact.name, "size": info.st_size, "sha256": digest},
+            "source_sha": source_sha, "upload_id": None, "transaction_id": None,
+            "submission": "UPLOAD_CREATE_UNKNOWN", "stage": "upload_create", "next_offset": 0,
+            "started_monotonic": clock(), "deployment_post_count": 0})
+        try:
+            created = manager_call(url, "POST", route + "/uploads",
+                                   {"size": info.st_size, "sha256": digest}, timeout=timeout)
+            upload_id = require_id((created.get("upload") or {}).get("upload_id"), "upload_id")
+            journal.save(upload_id=upload_id, submission="UPLOADING")
+            transferred = hashlib.sha256()
+            offset = 0
+            while True:
+                chunk = stream.read(1024 * 1024)
+                if not chunk:
+                    break
+                transferred.update(chunk)
+                payload = {"offset": offset, "data_base64": base64.b64encode(chunk).decode("ascii"),
+                           "sha256": hashlib.sha256(chunk).hexdigest()}
+                journal.save(stage="chunk", pending_offset=offset, pending_sha256=payload["sha256"])
+                for attempt in range(3):
+                    try:
+                        response = manager_call(url, "POST", route + f"/uploads/{upload_id}/chunks",
+                                                payload, timeout=timeout)
+                        break
+                    except ManagerUnknown as exc:
+                        # The exact last chunk has explicit replay semantics.
+                        # Never extend this retry to create, commit or deployment.
+                        if attempt == 2 or not exc.retryable_chunk:
+                            raise
+                        sleep(2.5)
+                upload = response.get("upload")
+                if (not isinstance(upload, dict) or upload.get("upload_id") != upload_id
+                        or upload.get("received_bytes") != offset + len(chunk)):
+                    raise ManagerUnknown("chunk receipt identity/offset mismatch")
+                offset += len(chunk)
+                journal.save(next_offset=offset)
+            if transferred.hexdigest() != digest or offset != info.st_size:
+                raise ManagerUnknown("artifact changed during upload; commit was not submitted")
+            journal.save(stage="commit", submission="COMMIT_UNKNOWN")
+            committed = manager_call(url, "POST", route + f"/uploads/{upload_id}/commit",
+                                     {"action": "commit"}, timeout=timeout).get("upload")
+            if (not isinstance(committed, dict) or committed.get("upload_id") != upload_id
+                    or committed.get("state") != "committed" or committed.get("sha256") != digest):
+                raise ManagerUnknown("commit receipt identity mismatch")
+            payload = ({"upload_id": upload_id, **(first_install or {})} if kind == "ppu-runtime" else
+                       {"kind": "bundle", "upload_id": upload_id, "archive_sha256": digest})
+            journal.save(stage="deployment", submission="OUTCOME_UNKNOWN", deployment_post_count=1)
+            record = manager_call(url, "POST", route + "/deployments", payload,
+                                  timeout=timeout).get("deployment")
+            if not isinstance(record, dict) or record.get("upload_id") != upload_id:
+                raise ManagerUnknown("deployment receipt upload identity mismatch")
+            transaction_id = require_id(record.get("transaction_id"), "transaction_id")
+            if kind == "bundle":
+                result = record.get("result") or {}
+                plan = result.get("plan") or {}
+                owner = plan.get("owner_authorization") or {}
+                if (record.get("state") != "admitted" or result.get("stage") != "package_admission_only"
+                        or result.get("install_qualified") is not False or result.get("owner_authorized") is not True
+                        or plan.get("kind") != "bundle" or plan.get("execution_permitted") is not False
+                        or plan.get("archive_sha256") != digest or owner.get("status") != "OWNER_AUTHORIZED"
+                        or owner.get("action") != "bundle.admit" or owner.get("subject_sha256") != digest):
+                    raise ManagerUnknown("Bundle admission lacks exact owner authorization/non-execution receipt")
+                journal.save(admission_transaction_id=transaction_id, deployment=record)
+                if admit_only:
+                    journal.save(submission="ADMITTED", elapsed_s=clock()-journal.data["started_monotonic"])
+                    return dict(journal.data), EXIT_PASS
+                journal.save(stage="activation", deployment_post_count=2)
+                record = manager_call(url, "POST", route + "/deployments", {
+                    **payload, "admission_transaction_id": transaction_id,
+                    "mode": "activate", "fpga_load": fpga_load}, timeout=timeout).get("deployment")
+                if not isinstance(record, dict) or record.get("upload_id") != upload_id:
+                    raise ManagerUnknown("Bundle activation receipt upload identity mismatch")
+                transaction_id = require_id(record.get("transaction_id"), "transaction_id")
+            if record.get("state") not in ("queued", "running"):
+                raise ManagerUnknown("deployment was not accepted")
+            journal.save(transaction_id=transaction_id, submission="ACCEPTED", deployment=record)
+        except ManagerRefused as exc:
+            if journal.data.get("stage") != "upload_create":
+                journal.save(submission="OUTCOME_UNKNOWN", reason=str(exc))
+                return dict(journal.data), EXIT_UNKNOWN
+            journal.save(submission="REFUSED", reason=str(exc))
+            return dict(journal.data), EXIT_NOT_ACCEPTED
+        except (ManagerUnknown, FleetError, KeyError, TypeError, OSError) as exc:
+            journal.save(submission="OUTCOME_UNKNOWN", reason=type(exc).__name__)
+            return dict(journal.data), EXIT_UNKNOWN
+    if no_wait:
+        return dict(journal.data), EXIT_IN_PROGRESS
+    deadline = clock() + wait_timeout
+    while clock() < deadline:
+        try:
+            body = ppu_status(url, alias, timeout=timeout)
+            response, code = _update_observation(journal, body)
+            if code in (EXIT_PASS, EXIT_NOT_PASS):
+                journal.save(elapsed_s=clock()-journal.data["started_monotonic"])
+                return dict(journal.data), code
+        except FleetError:
+            pass  # Read-only observation may reconnect; it cannot resubmit.
+        sleep(2.5)
+    journal.save(submission="OUTCOME_UNKNOWN", reason="OBSERVATION_TIMEOUT",
+                 elapsed_s=clock()-journal.data["started_monotonic"])
+    return dict(journal.data), EXIT_UNKNOWN

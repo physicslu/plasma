@@ -53,7 +53,7 @@ def _load_client():
     return module
 
 
-# Execution-path-neutral credential/transport shared with plasma_program.py.
+# Execution-path-neutral credential/transport used by Path 2 Bootstrap preflights.
 _private_ipv4 = _transport.private_ipv4
 _existing_bootstrap_token_via_z2_ssh = _transport.existing_bootstrap_token_via_z2_ssh
 DirectSSHAuthenticatedBootstrap = _transport.DirectSSHAuthenticatedBootstrap

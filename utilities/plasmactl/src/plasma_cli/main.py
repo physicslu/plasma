@@ -236,6 +236,34 @@ def build_parser() -> argparse.ArgumentParser:
     _manager(stop)
     stop.add_argument("--batch-id", required=True)
 
+    ppu = subs.add_parser("ppu", help="remote Update/Bundle through the Console's Manager API")
+    actions = ppu.add_subparsers(dest="ppu_command", required=True, metavar="ACTION")
+    for name in ("update", "bundle"):
+        command = actions.add_parser(name, help="upload once and observe the exact deployment transaction")
+        _manager(command, 30.0)
+        command.add_argument("--ppu", required=True, help="registered Manager PPU alias")
+        command.add_argument("--kit" if name == "update" else "--bundle", type=Path,
+                             required=name == "bundle", help="exact full PS Kit archive" if name == "update"
+                             else "exact Bundle v3 archive")
+        command.add_argument("--sha256", required=True, help="explicit exact archive SHA-256")
+        command.add_argument("--journal", type=Path, required=True, help="new durable submission journal")
+        command.add_argument("--no-wait", action="store_true")
+        command.add_argument("--wait-timeout", type=float, default=900.0)
+        if name == "update":
+            command.add_argument("--source-sha", help="exact trusted producer source when using delivered Kit")
+            for field in ("ppu-id", "facility-id", "display-name"):
+                command.add_argument("--" + field, help="first install only; existing Update identity is authoritative")
+        else:
+            command.add_argument("--admit-only", action="store_true", help="B2 admission without activation")
+            command.add_argument("--fpga-load", action="store_true", help="explicit Bundle FPGA load request")
+    status = actions.add_parser("status", help="read-only Manager Bootstrap/Update status")
+    _manager(status, 30.0)
+    status.add_argument("--ppu", required=True)
+    reconcile = actions.add_parser("reconcile", help="read-only correlation of an unknown Update/Bundle outcome")
+    reconcile.add_argument("--journal", type=Path, required=True)
+    reconcile.add_argument("--manager-url", default=None, help="must match the submission journal when supplied")
+    reconcile.add_argument("--timeout", type=float, default=30.0)
+
     deploy = subs.add_parser("deploy", help="deploy PROFILE via its backend, or 'deploy status'")
     deploy.add_argument("target", nargs="?", default="integration", metavar="PROFILE|status")
     deploy.add_argument("args", nargs=argparse.REMAINDER)
@@ -322,6 +350,29 @@ def _program(args: argparse.Namespace) -> int:
     return code
 
 
+def _ppu(args: argparse.Namespace) -> int:
+    if args.ppu_command == "status":
+        _emit(operations.ppu_status(args.manager_url, args.ppu, timeout=args.timeout))
+        return EXIT_PASS
+    if args.ppu_command == "reconcile":
+        response, code = operations.ppu_reconcile(args.journal, timeout=args.timeout,
+                                                 manager_url=args.manager_url)
+    else:
+        update = args.ppu_command == "update"
+        identity = ({key: getattr(args, key) for key in ("ppu_id", "facility_id", "display_name")}
+                    if update else {})
+        identity = {key: value for key, value in identity.items() if value is not None}
+        response, code = operations.ppu_submit(
+            args.manager_url, args.ppu, args.kit if update else args.bundle, args.sha256,
+            args.journal, kind="ppu-runtime" if update else "bundle", timeout=args.timeout,
+            wait_timeout=args.wait_timeout, no_wait=args.no_wait,
+            source_sha=args.source_sha if update else None, first_install=identity,
+            admit_only=False if update else args.admit_only,
+            fpga_load=False if update else args.fpga_load)
+    _emit(response)
+    return code
+
+
 def _maintenance(args: argparse.Namespace) -> int:
     command = args.command
     if command in operations.INTEGRATION_ONLY or command == "restart-web":
@@ -372,6 +423,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return EXIT_PASS if complete else EXIT_NOT_PASS
         if args.command == "program":
             return _program(args)
+        if args.command == "ppu":
+            return _ppu(args)
         return _maintenance(args)
     except (FleetError, ValueError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)

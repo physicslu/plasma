@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Execution-path-neutral PPU Bootstrap credential acquisition and transport.
 
-Shared by the Bundle programming/commissioning CLI (``plasma_program.py``) and
+Shared by the Path 2 Bootstrap baseline and
 the Path 2 hardware baseline. Nothing here depends on Path 2, Path 3, a
 GitHub Runner or a Work Order: the caller's own OS rights, the enrolled
 owner-approved SSH route and the PPU's request authentication decide.
