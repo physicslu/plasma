@@ -157,7 +157,7 @@ export function ProgrammingJobPanel({
   abortDisabled: boolean;
   onAbort: () => void | Promise<void>;
 }) {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const imageInputRef = useRef<HTMLInputElement>(null);
   const modeLabel = mode === "production" ? "Production" : "Engineering";
   // Single source of the Programming Job numbering for both modes: the fields
@@ -227,6 +227,7 @@ export function ProgrammingJobPanel({
               </div>
               {image.details && <small className="programmingJobImageDetails" data-image-details>{image.details}</small>}
               <small className="programmingJobImageHint">{image.hint}</small>
+              <small className="programmingJobImageHint">{t("programming.fileSizeLimits")}</small>
             </div>
           </div>
 
