@@ -485,7 +485,7 @@ def self_test():
                 j["steps"][0]["conclusion"] = "success"
                 for obj, key, bad in ((run, "head_sha", "0"*40),
                                       (artifact, "expired", True),
-                                      (commit, "tree", "0"*40),
+                                      (commit, "tree", {"sha": "0"*40}),
                                       (j, "conclusion", "skipped")):
                     old_value = obj[key]
                     obj[key] = bad
