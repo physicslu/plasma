@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import {
@@ -81,12 +82,17 @@ async function openTwoPpuProductionSet(page: Page, operations: Operation[]) {
   return job;
 }
 
+test.beforeEach(async ({ page }) => {
+  // These workflow tests assert English UI copy; locale is explicit, not an implicit default.
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+});
+
 test("real Production Mock shares one Programming Image across two PPUs for Erase Program Verify in ONE Manager Batch", async ({ page, request }) => {
   const traffic = observeManagedTraffic(page);
   await enableControllerLiveUpdates(page);
   const job = await openTwoPpuProductionSet(page, ["erase", "program", "verify"]);
   await expect(page.locator('main[data-programming-backend="manager"]')).toHaveAttribute("data-manager-observation", "live", { timeout: 20_000 });
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect.poll(() => traffic.batches.length, { timeout: 15_000 }).toBe(1);
   const sent = traffic.batches[0];
@@ -132,7 +138,7 @@ test("real Production Mock shares one Programming Image across two PPUs for Eras
 test("real Production Mock submits one Manager Batch for two PPUs (Erase) and completes both", async ({ page, request }) => {
   const traffic = observeManagedTraffic(page);
   const job = await openTwoPpuProductionSet(page, ["erase"]);
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect.poll(() => traffic.batches.length, { timeout: 15_000 }).toBe(1);
   const sent = traffic.batches[0];
@@ -173,7 +179,7 @@ test("real Production Mock ABORT is whole-Batch STOP QUEUING: started Jobs compl
   // Same-IC Debug: every Cycle continues by itself, so queued work exists to stop.
   await job.getByLabel("Repeat Count").fill(String(repeat));
   await job.getByLabel("Replace IC before next Cycle").uncheck();
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect.poll(() => traffic.batches.length, { timeout: 15_000 }).toBe(1);
   const sent = traffic.batches[0];
@@ -210,8 +216,75 @@ test("real Production Mock ABORT is whole-Batch STOP QUEUING: started Jobs compl
     expect(cycles.settled).toBeGreaterThanOrEqual(ppus.length);
     expect(cycles.pass).toBe(cycles.settled);
     expect(cycles.fail).toBe(0);
-    for (const unit of batch.units) {
-      for (const attempt of unit.attempts) expect(attempt.outcome).toBe("PASS");
+    // Settled Cycle evidence belongs to the append-only Cycle Journal,
+    // not the bounded active Attempt List. Runs may be released/pruned.
+    // Check the complete journal, including blocked dispatch reservations,
+    // using its existing read-only cursor contract.
+    const records: Array<{
+      seq: number; type: string; batch_id: string; ppu_alias: string;
+      site_id: number; cycle_index: number; cycle_id: string;
+      outcome?: string; reason?: string;
+      attempts?: Array<{ outcome: string; reason: string; run_id: string | null;
+        job_id: string | null; state: string; job_key: { batch_id: string;
+          ppu_alias: string; site_id: number; cycle: number } }>;
+      receipt?: { run_id: string; job_id: string; outcome: string; safe_off: boolean };
+    }> = [];
+    let offset = 0;
+    let total = 0;
+    do {
+      const response = await request.get(`${BATCHES_PATH}/${sent.batchId}/cycles?offset=${offset}&limit=100`);
+      expect(response.ok(), await response.text()).toBeTruthy();
+      const history = await response.json();
+      expect(history.batch_id).toBe(sent.batchId);
+      expect(history.offset).toBe(offset);
+      total = history.total;
+      expect(history.next_offset).toBeGreaterThan(offset);
+      expect(history.next_offset).toBeLessThanOrEqual(total);
+      expect(history.records).toHaveLength(history.next_offset - offset);
+      records.push(...history.records);
+      offset = history.next_offset;
+    } while (offset < total);
+    expect(records.map(record => record.seq)).toEqual(records.map((_, index) => index));
+
+    const settled = records.filter(record => record.type === "cycle");
+    expect(settled).toHaveLength(cycles.pass);
+    expect(new Set(settled.map(record => record.cycle_id)).size).toBe(settled.length);
+    const runIds = new Set<string>();
+    const jobIds = new Set<string>();
+    for (const record of settled) {
+      expect(record.batch_id).toBe(sent.batchId);
+      expect(ppus).toContain(record.ppu_alias);
+      expect(record.site_id).toBe(1);
+      expect(record.outcome).toBe("PASS");
+      expect(record.attempts).toHaveLength(1);
+      const attempt = record.attempts![0];
+      expect(attempt).toMatchObject({ outcome: "PASS", state: "finished",
+        job_key: { batch_id: sent.batchId, ppu_alias: record.ppu_alias,
+          site_id: record.site_id, cycle: record.cycle_index } });
+      expect(attempt.run_id).toBeTruthy();
+      expect(attempt.job_id).toBeTruthy();
+      expect(record.receipt).toMatchObject({ run_id: attempt.run_id,
+        job_id: attempt.job_id, outcome: "PASS", safe_off: true });
+      runIds.add(attempt.run_id!);
+      jobIds.add(attempt.job_id!);
+    }
+    expect(runIds.size).toBe(cycles.pass);
+    expect(jobIds.size).toBe(cycles.pass);
+    expect(new Set(settled.map(record => record.ppu_alias))).toEqual(new Set(ppus));
+    // STOP can block a durable dispatch reservation before any Run/Job exists.
+    // Such a record is neither a failed nor a settled Cycle.
+    for (const attempt of [
+      ...records.filter(record => record.type === "blocked_dispatch").flatMap(record => record.attempts ?? []),
+      ...batch.units.flatMap(unit => unit.attempts),
+    ]) {
+      if (attempt.outcome === "BLOCKED") {
+        expect(attempt).toMatchObject({ reason: "STOP_REQUESTED_NOTHING_SUBMITTED",
+          run_id: null, job_id: null, state: "finished" });
+      } else {
+        expect(attempt.outcome).toBe("PASS");
+        expect(attempt.run_id).toBeTruthy();
+        expect(runIds.has(attempt.run_id!)).toBe(true);
+      }
     }
     // Queued Cycles were never submitted, and nothing is submitted after the stop.
     expect(cycles.remaining).toBeGreaterThan(0);

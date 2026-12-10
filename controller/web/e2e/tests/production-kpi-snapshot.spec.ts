@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { expect, test, type Page } from "@playwright/test";
 import { FIRMWARE, mockFleet, mockManager } from "./managed-programming-helpers";
 import { programmingJobAction } from "./programming-job-test-helpers";
@@ -73,7 +74,7 @@ test("Production KPI cards update from authoritative Manager Batch Cycles while 
     name: "app.bin", mimeType: "application/octet-stream", buffer: FIRMWARE,
   });
   await page.getByLabel("Repeat Count").fill("100");
-  await programmingJobAction(programmingJob(page), "start").click();
+  await confirmProgrammingStart(programmingJobAction(programmingJob(page), "start"));
 
   // Cycle 1 settled PASS; the Site Lane is still open.
   stage.settled = 1;

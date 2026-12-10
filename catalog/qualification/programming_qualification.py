@@ -379,6 +379,8 @@ class _NxpLpc111xQualificationProvider:
 _H7_AUDIT = "data/ic-support/research/stm32h7-single-bank-source-audit-v1.json"
 _H7_AUDIT_BLOB = "c65544de2361e1be8d294947ab510d9477dafc1e"
 _H7_CATALOG = "data/device-catalog/research/stm32h7-classic-commercial-icpn.csv"
+_H7_B2 = "data/ic-support/research/stm32h7-b2-smps-ldo-review-v1.json"
+_H7_B2_BLOB = "849a163a2db9d6293985bbd8eb3899ae37e02b5e"
 
 
 class _Stm32H7QualificationProvider:
@@ -447,6 +449,69 @@ class _Stm32H7QualificationProvider:
                      "STM32H7 exact source applicability: " + icpn)
             self._entries[(_L4_VENDOR, icpn)] = g
         _require(len(self._entries) == 17, "STM32H7 reviewed count")
+        # B2 shares the exact bounded Flash path, but adds an SMPS-capable
+        # LDO-only electrical profile. The original 17 payloads stay unchanged.
+        packet = json.loads(locked(_H7_B2, _H7_B2_BLOB))
+        b2 = packet["normal_operation_qualification"]
+        topology = audit["native_single_bank_package_electrical_review"]["rows"]
+        listed = set(audit["native_single_bank_electrical_review"]["errata"]["listed_exact_icpns"])
+        expected = {x["icpn"]: x for x in topology if x["positions"]["VDDSMPS"]
+                    and x["positions"]["VDDLDO"] and x["icpn"] in listed}
+        pin_review = packet["full_pin_crosscheck"]
+        candidates = {x["icpn"]: x for x in packet["candidates"]}
+        documents = {d["id"] for d in packet["documents"]
+                     if d["status"] == "BYTE_AND_COVER_REVISION_OBSERVED"
+                     and re.fullmatch(r"[0-9a-f]{64}", d["observed_sha256"])}
+        _require(packet["baseline"]["audit_git_blob"] == b2["prior_audit_blob"] == _H7_AUDIT_BLOB
+                 and packet["status"] == b2["status"] == "REVIEWED_SOURCE_ONLY_PARTIAL"
+                 and b2["provider"] == q["provider"] and b2["operations"] == q["operations"]
+                 and b2["electrical"] == q["electrical"] and b2["normal_path"] == q["normal_path"]
+                 and b2["blocked_operations"] == q["blocked_operations"]
+                 and len(expected) == len(candidates) == len(b2["records"]) == 34
+                 and set(expected) == set(candidates) == {x["icpn"] for x in b2["records"]}
+                 and b2["reviewed_exact_keys"] == [[_L4_VENDOR, x["icpn"]] for x in b2["records"]]
+                 and len(pin_review["fields"]) == 20 and len(pin_review["groups"]) == 17
+                 and pin_review["matched_exact"] == 34
+                 and packet["topology"]["mode"] == "internal_ldo_smps_unpowered"
+                 and b2["existing_l2"] == 17 and b2["promoted_l2"] == 34 and b2["retained_l1"] == 154
+                 and b2["promoted_l3"] == 0 and b2["physical_programming"] == "NOT_RUN"
+                 and not b2["runtime_execution_authorized"]
+                 and documents == {"DS13311", "DS13312", "DS13315", "AN5419", "RM0468", "ES0491"},
+                 "STM32H7 B2 exact source boundary")
+        self._b2_keys = set()
+        self._b2 = b2
+        for e in b2["records"]:
+            icpn = e["icpn"]
+            key = (_L4_VENDOR, icpn)
+            row, inv = catalog.resolve(*key), inventory[icpn]
+            pin, candidate = expected[icpn], candidates[icpn]
+            group = pin_review["groups"][e["group"]]
+            g = geometries[e["geometry_id"]]
+            suffixes = ("Q", "QTR") if e["series"] == "STM32H730" else ("", "TR")
+            _require(key not in self._entries and row is not None and row.production_admitted
+                     and row.identity_state == IDENTIFIED and row.mapping_status == "mapped"
+                     and row.target_config == inv["openocd_target_config"] == q["provider"]["target_config"]
+                     and row.subfamily == inv["series"] == e["series"] == pin["series"]
+                     and row.base_device == inv["base_device"] == e["base_device"]
+                     and row.package == inv["package"] and int(row.pin_count or 0) == int(inv["pin_count"])
+                     and row.package + str(row.pin_count) == e["package"] == pin["package"] == candidate["package"]
+                     and e["group"] == pin["series"] + " " + pin["package"] and icpn in group["exact_icpns"]
+                     and group["positions"] == {k: sorted(p["position"] for p in pin["critical_pins"]
+                         if p["name"] == k or p["name"].startswith(k + "(")) for k in pin_review["fields"]}
+                     and row.flash_size == inv["flash_size"] == f'{e["flash_kib"]} KiB'
+                     and (row.option_suffix or "") == inv["option_suffix"] == e["option_suffix"] in suffixes
+                     and e["pin_xml_blob"] == pin["xml_git_blob"] == candidate["xml_git_blob"]
+                     and e["documents"] == candidate["document_ids"] and set(e["documents"]) <= documents
+                     and e["rev_ids"] == ["0x1000", "0x1001"] and e["state"] == "SUPPORTED_SOURCE_ONLY"
+                     and g["flash_kib"] == e["flash_kib"] == (128 if e["series"] == "STM32H730" else 1024)
+                     and g["base"] == 0x08000000 and g["end_exclusive"] == g["base"] + g["flash_kib"] * 1024
+                     and g["sector_bytes"] == 131072 and g["program_word_bytes"] == 32
+                     and g["sector_count"] == g["flash_kib"] // 128
+                     and not e["physical_programming_qualified"] and not e["runtime_execution_authorized"],
+                     "STM32H7 B2 exact source applicability: " + icpn)
+            self._entries[key] = g
+            self._b2_keys.add(key)
+        _require(len(self._entries) == 51 and len(self._b2_keys) == 34, "STM32H7 B2 reviewed count")
 
     @property
     def reviewed_exact_keys(self):
@@ -460,11 +525,12 @@ class _Stm32H7QualificationProvider:
         if g is None:
             return {"software_state": "UNKNOWN", "reviewed": False}
         q = self._q
+        b2 = (manufacturer, exact_icpn) in self._b2_keys
         return {"schema_version": "1.0.0", "registry_id": "plasma-openocd-stm32h7-483-5088-v1",
                 "software_state": "SUPPORTED", "reviewed": True, "provider": dict(q["provider"]),
                 "operations": {op: {"state": "SUPPORTED", "scope": "host_only_source_review"}
                                for op in q["operations"]},
-                "programming": {"programming_profile_id": "stm32h7-483-direct-x64-v1",
+                "programming": {"programming_profile_id": self._b2["profile_id"] if b2 else "stm32h7-483-direct-x64-v1",
                     "memory_geometry_profile_id": g["id"], "debug_transport": ["SWD"],
                     "electrical": deepcopy(q["electrical"]),
                     "flash_geometry": {"main_flash_start": "0x08000000",
@@ -479,7 +545,7 @@ class _Stm32H7QualificationProvider:
                              "protection_bit": s["index"]}
                             for s in g["sector_ranges"]]}]},
                     "blocked_operations": list(q["blocked_operations"]),
-                    "backend_constraints": list(q["constraints"])},
+                    "backend_constraints": list(q["constraints"]) + (list(self._b2["additional_constraints"]) if b2 else [])},
                 "installed_runtime_attested": False, "hardware_runtime_ready": False,
                 "physical_programming_qualified": False}
 
@@ -910,7 +976,7 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
     if source_files_available(root, (_LPC_PACKET, _LPC_L1, _LPC_RECEIPT, _L4_ENGINE, _L4_ARTIFACTS)):
         assert root is not None
         providers.append(_NxpLpc111xQualificationProvider(catalog, root))
-    if source_files_available(root, (_H7_AUDIT, _H7_CATALOG, _L4_ENGINE, _L4_ARTIFACTS)):
+    if source_files_available(root, (_H7_AUDIT, _H7_B2, _H7_CATALOG, _L4_ENGINE, _L4_ARTIFACTS)):
         assert root is not None
         providers.append(_Stm32H7QualificationProvider(catalog, root))
     if source_files_available(root, (_K10DX_PACKET, _K10DX_PRIOR, _L4_ENGINE, _L4_ARTIFACTS)):

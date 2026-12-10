@@ -1,3 +1,4 @@
+import { confirmProgrammingStart, expandProgrammingSettings } from "./programming-job-test-helpers";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FIRMWARE, Z2, mockManager } from "./managed-programming-helpers";
 
@@ -64,7 +65,7 @@ async function expectLabelMetrics(job: Locator) {
     return { size: style.fontSize, weight: style.fontWeight, clipped: node.scrollWidth > node.clientWidth };
   }));
   expect(labels).toHaveLength(4);
-  expect(labels).toEqual(labels.map(() => ({ size: "11px", weight: "800", clipped: false })));
+  expect(labels).toEqual(labels.map(() => ({ size: "16px", weight: "800", clipped: false })));
   const labelLeft = await job.locator(".programmingJobField > strong")
     .evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().left)));
   expect(new Set(labelLeft).size).toBe(1);
@@ -91,6 +92,11 @@ async function openPmode(page: Page) {
   await page.evaluate(() => document.querySelectorAll("details").forEach(item => { item.open = true; }));
   return factory;
 }
+
+test.beforeEach(async ({ page }) => {
+  // These workflow tests assert English UI copy; locale is explicit, not an implicit default.
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+});
 
 test("EMode has the four chapters, 2-1 … 2-4, and no duplicated result UI", async ({ page }, testInfo) => {
   await mockManager(page);
@@ -127,7 +133,7 @@ test("EMode has the four chapters, 2-1 … 2-4, and no duplicated result UI", as
   await expect(job.getByRole("status", { name: "BATCH STATUS" })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("emode-1680-ready.png"), fullPage: true });
 
-  await job.getByRole("button", { name: /START PROGRAMMING/ }).click();
+  await confirmProgrammingStart(job.getByRole("button", { name: /START PROGRAMMING/ }));
   const log = workspace.getByLabel("Engineering job log");
   await expect(log).toContainText("[RUN] PASS ·", { timeout: 20_000 });
 
@@ -146,6 +152,7 @@ test("EMode has the four chapters, 2-1 … 2-4, and no duplicated result UI", as
   await page.screenshot({ path: testInfo.outputPath("emode-1680-pass.png"), fullPage: true });
 
   await page.setViewportSize({ width: 820, height: 900 });
+  await expandProgrammingSettings(page);
   await expect(job.locator('[data-programming-job-field="policy"] > strong')).toBeVisible();
   await expectLabelMetrics(job);
   await expectNoHorizontalOverflow(page, job);
@@ -198,7 +205,7 @@ for (const width of [1680, 820]) {
     await expect(page.locator("[data-receipt-site]")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath(`pmode-${width}-ready.png`), fullPage: true });
 
-    await job.getByRole("button", { name: /START PROGRAMMING/ }).click();
+    await confirmProgrammingStart(job.getByRole("button", { name: /START PROGRAMMING/ }));
     await expect(page.getByRole("status", { name: "BATCH STATUS" })).toHaveText(/SUCCESS|PARTIAL|ERROR/, { timeout: 30_000 });
     await expect(page.getByText("RECEIPTS & DIAGNOSTICS")).toHaveCount(0);
     await expect(page.locator("[data-receipt-site]")).toHaveCount(0);

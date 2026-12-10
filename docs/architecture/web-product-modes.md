@@ -48,11 +48,11 @@ All enabled Sites on a selected PPU are selected by default when the Production 
 
 ### 2.1 Multi-PPU execution semantics
 
-For the current Mock Production prototype, all selected Site sequences are launched concurrently across all selected PPUs. A Site executes its selected operations sequentially in canonical order:
+PMode submits one Manager-owned Batch covering the committed target PPUs and Sites. The Manager schedules independent Site lanes subject to admission, configured concurrency and the selected policy. A Site executes its selected programming operations sequentially in canonical order:
 
 ```text
 across PPUs / Sites: concurrent
-within one Site:      E -> P -> V -> R in selected canonical order
+within one Site:      E -> P -> V in selected canonical order
 ```
 
 For example:
@@ -69,11 +69,9 @@ Production Set
     └── ...
 ```
 
-The PPU branches do not wait for each other. One PPU failure or cancellation must not serialize, stop, or implicitly cancel independent PPUs.
+Independent PPU/Site lanes share the Manager-owned Batch policy. Retry, Stop threshold and Manual Repeat are owned by the Manager. PMode ABORT stops pending submissions; it does not cancel an already admitted PPU Job. A refused or unknown attempt is not silently resubmitted or counted as a definite programming FAIL.
 
-Per-PPU cancellation affects that PPU only. Batch cancellation affects all currently active Jobs in the Production Set. Cancellation before a Job is submitted remains cancellation rather than a programming failure.
-
-The current implementation is a **Mock-only execution prototype**. It reuses the Python-owned Mock PPU Provider so selected targets still execute through real in-process `PlasmaServer`, `SiteManager` / `SiteWorker`, Plasma Protocol v3.3 / `PLASMA33`, and `MockInterface`. It is not a browser animation and it is not evidence of real PPU, Socket, or IC behavior.
+The same Manager Batch path serves physical PPUs and the isolated Mock PPU flow. Mock results are not evidence of real PPU, Socket, or IC behavior.
 
 ### 2.2 Status-light semantics
 
@@ -101,6 +99,8 @@ Production operators must be able to see a completed PASS or FAIL after active e
 The PPU STATUS contract exposes browser-safe Job summaries containing operational fields such as job ID, operation, state, stage, progress and timestamps; Programming Asset bytes, metadata, output files and raw result payloads are not part of the fleet observation contract.
 
 Production presentation derives actual result/operation semantics from Job truth rather than guessing from strings.
+
+PUI-01 preserves the existing Site presentation, result latches and Batch statistics. No independent Clear Result control is added: the current display is replaced by the next admitted Batch, and existing setup/source changes may reset the local preview according to their existing behavior. Neither clearing a preview nor opening a read-only receipt removes Manager history or resolves OUTCOME_UNKNOWN. An independent display-only clear must not alter the retained Site verdict or cumulative statistics.
 
 The current Production Mock prototype also maintains browser execution state while it drives the selected virtual PPUs. This prototype state is not a durable factory production ledger. Server restart durability, audit retention and production traceability remain separate requirements.
 
@@ -212,35 +212,20 @@ Because factory logs are operational evidence, the dedicated log-transport/persi
 
 ## 7. Current security and deployment boundary
 
-### 7.1 Manager remains optional and read-only
+### 7.1 Manager-owned Batch writes and observation
 
-Plasma Manager remains outside the PPU-local execution path. Its current contract is discovery-by-explicit-registry plus read-only observation.
-
-```text
-Local execution:
-Browser / local PPU Console
-    -> Plasma Gateway
-    -> Plasma Server
-    -> Site
-
-Production observation:
-Production Mode / management UI
-    -> Management BFF
-    -> read-only Manager
-    -> Plasma Gateways
-```
-
-The Production Mock prototype is a separate simulation path:
+Plasma Manager is outside the PPU-local execution path but owns the canonical Batch admission, scheduling, retry, reconciliation and receipt Journal. PMode submits programming Batches through the same-origin Web BFF to the Manager. Mutation requires maintenance capability; observation and receipt lookup use the existing read-only routes.
 
 ```text
-Production Mock UI
+Controller Side:
+PMode / EMode
+    -> Web BFF (maintenance capability for mutations)
+    -> Plasma Manager (Batch / Journal / Registry / Fleet)
     -> Plasma Gateway
-    -> Python Mock PPU Provider
-    -> selected virtual PlasmaServers
-    -> MockInterface
+    -> Plasma Server / Site Worker
 ```
 
-This path exists only to prove Facility/PPU selection, cross-PPU concurrency, Site sequencing, status aggregation, and cancellation semantics. It does not grant Manager write authority and it does not authorize remote write access to real PPUs.
+The standalone PMode Mock entry uses the same Manager Batch contract with isolated Mock targets. Its results are explicitly simulated, not hardware qualification. No browser bypass or independent scheduler is authorized.
 
 ### 7.2 Initial factory-network assumption
 

@@ -133,6 +133,24 @@ def test_current_production_metrics() -> None:
                and row["programming_profile"]["state"] == "unresolved"
                and row["native_ppu"]["runtime_ready"] is False for row in pic)
     assert metrics["native_ppu_runtime_ready_exact_icpns"] == 0
+    # Preserve the retired Phase 4.2AJ/AK lifecycle exclusion contract in
+    # the current inventory test; the 13 identities include the earlier seven.
+    lifecycle_only_icpns = {
+        "STM32F429BET6",
+        "STM32F429BGT6",
+        "STM32F429BIT6",
+        "STM32F429BIT7",
+        "STM32F439BGT6",
+        "STM32F439BIT6",
+        "STM32F439BIT7",
+        "STM32F469BET6",
+        "STM32F469BGT6",
+        "STM32F469BIT6",
+        "STM32F469BIT7",
+        "STM32F479BGT6",
+        "STM32F479BIT6",
+    }
+    assert lifecycle_only_icpns.isdisjoint(row["icpn"] for row in inventory["exact_icpns"])
     assert metrics["manufacturer_enrichment_m1_or_higher_exact_icpns"] == 1622
     assert metrics["manufacturer_enrichment_m4_or_higher_exact_icpns"] == 1
     assert metrics["manufacturer_enrichment_m5_exact_icpns"] == 0
