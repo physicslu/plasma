@@ -54,7 +54,7 @@ export type ProgrammingJobPolicy = {
   retryLabel: string;
   retryValue: string;
   retryDisabled: boolean;
-  /** Upper bound of the Retry input (default 20). */
+  /** Upper bound of the Retry input (default 5). */
   retryMax?: number;
   retryAriaLabel: string;
   onRetryChange: (value: string) => void;
