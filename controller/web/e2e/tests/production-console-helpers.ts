@@ -66,7 +66,7 @@ export async function installTestDeviceCatalog(page: Page) {
 export async function chooseTestTarget(page: Page, mode: "production" | "engineering" = "production") {
   const target = mode === "production"
     ? page.getByLabel("Target IC")
-    : sharedProgrammingJob(page, "engineering").getByPlaceholder("Search ICPN / IC identifier...");
+    : sharedProgrammingJob(page, "engineering").getByLabel("Target IC", { exact: true });
   await target.fill(testTargetIc);
   await page.getByRole("option", { name: new RegExp(testTargetIc) }).click();
   await expect(target).toHaveValue(testTargetIc);

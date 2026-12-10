@@ -138,3 +138,19 @@ export async function expectProgrammingJobDesktopActionGeometry(panel: Locator) 
   expect(start!.x + start!.width).toBeLessThan(status!.x);
   expect(status!.x + status!.width).toBeLessThan(abort!.x);
 }
+
+/** New Batch submission requires a deliberate, separate confirmation. */
+export async function confirmProgrammingStart(start: Locator, double = false) {
+  await start.click();
+  const confirm = start.page().getByTestId("confirm-programming-start");
+  await expect(confirm).toBeVisible();
+  if (double) await confirm.evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
+  else await confirm.click();
+  await expect(confirm).toBeHidden();
+}
+
+/** Settings stay collapsed after a Batch; explicitly reopen before editing. */
+export async function expandProgrammingSettings(page: Page) {
+  const toggle = page.locator('.programmingOperationViewToggle[aria-pressed="true"]');
+  if (await toggle.isVisible()) await toggle.click();
+}
