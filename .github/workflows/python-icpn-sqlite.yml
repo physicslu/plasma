@@ -127,6 +127,8 @@ jobs:
           cache-dependency-path: software/python/pyproject.toml
       - name: Install Python tests
         run: python -m pip install -e "./software/python[dev]"
+      - name: One-time CIDA-C exact projection parity against accepted main (benchmark only)
+        run: python catalog/tools/catalog-family-delta.py parity --base 88b56faad2a9be7a0af46cb7d356d0c123b9ad11
       - name: Validate reusable SHA-pinned Engine evidence
         run: python catalog/tools/validate-engine-qualification-evidence.py
       - name: Verify merged PR validation evidence and promote exact Catalog payload
