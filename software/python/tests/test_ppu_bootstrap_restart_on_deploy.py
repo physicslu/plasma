@@ -224,6 +224,11 @@ def test_maced_status_reports_local_success_and_preserves_api_history(ppu, tmp_p
     assert payload["runtime_deployment"]["state"] == "succeeded"
     assert payload["deployment"]["source"] == "local"
     assert payload["api_deployment"] == historical
+    status, raw, *_ = _signed(server.server_port, "GET", "/v1/deployment", None)
+    assert status == 200, raw
+    detail = json.loads(raw)
+    assert detail["deployment"] == historical
+    assert detail["runtime_deployment"]["source"] == "local"
 
 
 @pytest.mark.parametrize("previous,current", [

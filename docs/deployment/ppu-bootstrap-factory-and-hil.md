@@ -227,7 +227,18 @@ share the durable Coordinator journal and current installer; neither may
 silently fall back to the other after failure. A local result is not API
 acceptance evidence. The Bootstrap status reports the latest verified Runtime
 completion independently of the entry point and retains the original API
-transaction record for reconciliation.
+transaction record for reconciliation. `GET /v1/status` exposes
+`runtime_deployment` as derived completion and `api_deployment` as historical
+API evidence; its `deployment` display follows a later verified local Runtime
+transaction. `GET /v1/deployment` retains `deployment` as the exact API
+transaction for Update reconciliation and adds `runtime_deployment` for
+read-only current-state observation. Manager Programming Admission consumes
+the MACed current-state observation and still checks independent Job and Site
+requirements.
+After verified completion, `bootstrap.installed_software_release_id` and
+`bootstrap.running_software_release_id` equal the active Runtime release;
+`bootstrap.api_version` remains the installed software's interface contract
+version and need not change for every Runtime release.
 
 The current P3 installer remains authoritative for immutable release staging, canonical `/etc/plasma/ppu.yaml` preservation, bounded runtime activation, readiness verification and rollback.
 

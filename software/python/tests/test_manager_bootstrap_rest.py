@@ -746,6 +746,28 @@ class UpdateLeaseTests(unittest.TestCase):
         owner = self.gate.update_owner("ppu")
         self.assertEqual((owner.next_offset, owner.progress), (10, 0))
 
+    def test_terminal_api_lease_releases_after_verified_newer_local_runtime(self):
+        self.gate.change_update("ppu", phase="DEPLOYING", submitted=1.0,
+                                transaction_id="b" * 32)
+        record = {"state": "succeeded", "upload_id": "a" * 32,
+                  "transaction_id": "b" * 32,
+                  "result": {"result": "PASS", "kit_release_id": "V1",
+                             "install_evidence": {"result": "PASS", "release_id": "V1"},
+                             "coordinator_receipt": {"api_transaction_id": "b" * 32,
+                                                     "coordinator_transaction_id": "c" * 32}},
+                  "bootstrap_restart": {"state": "restarted", "api_transaction_id": None,
+                                        "coordinator_transaction_id": "d" * 32,
+                                        "release_id": "V2"},
+                  "runtime_deployment": {"schema": "plasma.ppu.runtime-deployment-state.v1",
+                                         "state": "running", "source": "local",
+                                         "api_transaction_id": None,
+                                         "coordinator_transaction_id": "d" * 32}}
+        self.gate.observe_update("ppu", record)
+        self.assertEqual(self.gate.update_owner("ppu").phase, "OUTCOME_UNKNOWN")
+        record["runtime_deployment"]["state"] = "succeeded"
+        self.gate.observe_update("ppu", record)
+        self.assertIsNone(self.gate.update_owner("ppu"))
+
     def test_all_conflicting_operations_block_and_other_ppu_remains_independent(self):
         self.assertFalse(self.gate.try_begin_managed_write("ppu"))
         self.assertFalse(self.gate.try_begin_platform_launch("ppu"))

@@ -2557,9 +2557,18 @@ class BootstrapHandler(BaseHTTPRequestHandler):
             return
         if path == "/v1/deployment":
             try:
+                base_paths = self.owner.base_module.BootstrapPaths(
+                    self.owner.bootstrap_paths.product_root,
+                    self.owner.bootstrap_paths.state_root,
+                    self.owner.bootstrap_paths.machine_id_path,
+                )
+                api_deployment = _deployment_api_record(self.owner.bootstrap_paths)
                 self._json(
                     HTTPStatus.OK,
-                    {"ok": True, "deployment": _deployment_api_record(self.owner.bootstrap_paths),
+                    {"ok": True, "deployment": api_deployment,
+                     "runtime_deployment": _runtime_deployment_state(
+                         self.owner.bootstrap_paths,
+                         vars(self.owner.base_module.inspect_runtime(base_paths)), api_deployment),
                      "bootstrap_restart": _restart_receipt(self.owner.bootstrap_paths)},
                 )
             except BootstrapServiceError as exc:

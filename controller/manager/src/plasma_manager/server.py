@@ -238,6 +238,28 @@ class PPUOperationGate:
             owner.transaction_id = tx
             state, result = record.get("state"), record.get("result")
             if state == "succeeded":
+                current = record.get("runtime_deployment")
+                old_receipt = result.get("coordinator_receipt") if isinstance(result, dict) else None
+                # A later verified local maintenance transaction supersedes
+                # this terminal API result as the active release. Release only
+                # the process-local lease; retain the historical API record.
+                if (isinstance(current, dict)
+                        and current.get("schema") == "plasma.ppu.runtime-deployment-state.v1"
+                        and current.get("state") == "succeeded" and current.get("source") == "local"
+                        and current.get("api_transaction_id") is None
+                        and isinstance(current.get("coordinator_transaction_id"), str)
+                        and isinstance(old_receipt, dict)
+                        and old_receipt.get("api_transaction_id") == tx
+                        and isinstance(old_receipt.get("coordinator_transaction_id"), str)
+                        and bool(old_receipt["coordinator_transaction_id"])
+                        and old_receipt.get("coordinator_transaction_id") != current["coordinator_transaction_id"]
+                        and result.get("result") == "PASS"
+                        and isinstance(result.get("kit_release_id"), str)
+                        and isinstance(result.get("install_evidence"), dict)
+                        and result["install_evidence"].get("result") == "PASS"
+                        and result["install_evidence"].get("release_id") == result["kit_release_id"]):
+                    self._updates.pop(alias)
+                    return
                 completion = runtime_update_completion(record)
                 if completion == "COMPLETED":
                     self._updates.pop(alias)
