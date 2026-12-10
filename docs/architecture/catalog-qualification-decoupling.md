@@ -78,3 +78,251 @@ No Gate 2 merge or execution authorization is implied.
 ## CIDA-B — Research–Product physical decoupling
 
 Research and Qualification sources moved from the Product distribution to `catalog/`; see [research-product-decoupling.md](research-product-decoupling.md).
+
+
+## CIDA-C — Catalog delta verification, efficiency and cleanup (2026-12-09)
+
+Owner assigned Catalog CI and cleanup to ChatGPT Direct; deployment remains a
+separate workstream. Start from merged CIDA-A/B and HCD-01, keep one Draft PR,
+no merge without Gate 2. Do not modify active qualification PRs, Deployment,
+Engine, Runtime, CBO, qualification policy, canonical data or execution
+authorization. Existing First, conservative shared/unknown fallback.
+
+| ID | Bounded work / acceptance |
+|---|---|
+| C01 | Establish actual runner and test durations from accepted CI; identify redundant work and affected paths. |
+| C02 | Extend the existing family/delta ownership only for proven independent inputs; preserve shared Registry, Publisher, global integrity, projection and admission regression. Exercise known/unknown/mixed/deleted paths using Git fixtures. |
+| C03 | Eliminate redundant artifact publication and repetitive HTTP validation; preserve all exact identity/qualification assertions and exhaustive family projection, plus representative exact-search, rejection and pagination checks. |
+| C04 | Compare actual cold/warm and representative delta CI timings to baseline; record executed tests, selected scope, cache/provenance, elapsed time and failures. Do not claim savings from workflow count. |
+| C05 | Remove only proven unreachable/one-time implementation and obsolete CI entrypoints; retain historical receipts and source-pinned evidence; inventory data scripts by actual references before moving or deleting. |
+| C06 | Verify affected active PR compatibility, exact-HEAD CI, rulesets, review threads, latest main and mergeability. Gate 2 READY only on observed acceptance. |
+
+Baseline: merged HCD/CIDA-B exact HEAD 2535d83c0dfe, ICPN SQLite run
+48285230147 / job 148238151510: 143 passed, 2,070 subtests, 855.40 s;
+Research/Qualification: 332 passed, 2,625 subtests, 616.93 s.
+Two Product tests account for 344.91 s (full exact projection/pagination)
+and 232.88 s (SAML1X exact REST loops). Keep exhaustive exact projection;
+SAML1X covers all 122 rows via paginated live HTTP and retains exact-query
+boundary samples, negative controls and all-row qualification checks.
+Reuse the existing verified component payload in Product tests instead of
+publishing an independent duplicate fixture. Test success still precedes all
+artifact uploads/promotion evidence. The one-time CIDA-B migration comparison
+is complete and removed from live CI; historical parity evidence is retained
+in PR #1716, while current snapshot integrity, source-key invalidation and
+regression remain live. No timing improvement claimed before hosted CI.
+
+
+### CIDA-C first hosted checkpoint and Selector delta
+
+Exact first-round HEAD dff6ab498c88: all three workflows PASS, including
+ICPN SQLite run 48305599756 / job 148309101401. Product: 143 tests,
+2,195 subtests, 693.87 s; Research: 332 tests, 2,625 subtests, 690.17 s.
+SAML1X HTTP test 232.88 -> 13.75 s; complete Product suite 855.40 -> 693.87 s.
+The remaining full projection/pagination test took 378.82 s; the two suites
+together took 1,384.04 s vs 1,472.33 s baseline (different hosted runners,
+not controlled benchmarks). No skipped exact-row qualification assertions.
+
+The Selector Cache experiment was reverted at aa4e73694027 after the
+owner directed database optimization into a separate follow-up project.
+No Product Runtime or SQLite schema delta remains in #1720. The known
+full projection/pagination bottleneck is recorded, not fixed here.
+
+### Owner-approved final acceptance (2026-12-09)
+
+CIDA-C is the bounded completion of #1478, #1672, #1709, #1716 and
+#1711, not another CI architecture redesign. Reuse the existing
+family planner, pytest suite ownership and artifact authority. No new
+workflow/framework by default. Database query architecture and RAM
+optimization are a separate later project (CDO-01).
+
+| ID | Final acceptance requirement | Evidence required |
+|---|---|---|
+| AC01 | Known single-family changes execute only necessary Family tests and applicable global checks | Actual Git-based routing fixtures and hosted selected-test logs |
+| AC02 | Shared, unknown, ambiguous or unresolved dependencies fail safe to full relevant validation | Mixed, unknown, missing-base, deleted/renamed and manual/full controls |
+| AC03 | Existing ICPN qualification outcomes unchanged | Exact identity/projection parity against unchanged accepted inputs; no qualification-data edits |
+| AC04 | L0/L1/L2/L3 semantics, visibility, admission and execution authority unchanged | Existing positive/negative level and admission contracts |
+| AC05 | No redundant Product Catalog publication | Verified artifact reused by Product tests; digest/provenance checks and upload only after applicable test acceptance |
+| AC06 | Remove proven redundant executions and fixture initialization without dropping unique assertions | Before/after test ownership, negative controls, full regression |
+| AC07 | Cleanup proven unreachable/obsolete implementation only | Reference/dependency audit; preserve pinned evidence and historical Git provenance |
+| AC08 | Measure actual representative delta and full CI before/after | Selected test IDs/counts, cache state, runner durations, failures, cold/warm context; do not infer wall time from workflow counts |
+| AC09 | Final synchronized exact HEAD CI and Gate 2 preflight | Latest main, rulesets, review threads, mergeability, affected active PR compatibility and full applicable regression; owner alone approves merge |
+
+Proposed timing targets (not measured results or guaranteed SLAs): L0
+data-only 1–2 min, single-family L1 2–3 min, L2 3–5 min, shared
+Registry 10–15 min, full Catalog regression 15–20 min. Compare with
+23m04s first-round combined pytest time; report test durations separately
+from workflow wall time, queue and cache overhead. If shared dependencies
+or retained checks prevent a target, report the measured shortfall and
+why rather than weakening validation. No new approval gate.
+
+
+### CIDA-C implementation checkpoint — Research fixture and test ownership
+
+- Reuse the existing verified Product test artifact for 15 read-only NXP
+  cohort test classes; each receives its own validated SQLite file copy.
+  Publication transaction tests retain independent publishing.
+- Research test selection reuses the existing Family planner. The first
+  bounded subset covers in-place, manifest-bound CSV changes with unchanged
+  family inventory and reviewed NXP cohort test owners. Shared, unknown,
+  new/deleted/renamed source, unresolved base and manual cases run all tests.
+  Overlapping public-query tokens retain the corresponding cohort tests.
+  Synthetic Git fixtures exercise isolated and overlapping query ownership,
+  mixed shared input, missing base and deleted sources. This is not yet a
+  general selector for evidence/Registry/L1/L2 admission changes.
+- Product parity retains exact full-record and qualification equality, all
+  ordered matching identities at 100-row pages and representative small-page
+  boundaries (first/next, unaligned, middle, final, empty). For the 893-row
+  PIC32MX example, requests fall from 299 to at most 17; actual runtime
+  measurements are pending.
+- Remove duplicate standalone Research unit-test executions and the obsolete
+  one-time CD migration branch replay from the promotion-report workflow.
+  Preserve its cross-manufacturer report and compilation checks. Canonical
+  promotion source paths and ADR/workflow edits route the ICPN test owner.
+  Add a trigger-ownership regression; the original parity tool remains
+  available for AC03 evidence.
+- Repository Contracts failure on b503ac3f5859 was the old literal direct
+  pytest invocation requirement. Replace it with checks for the real planner
+  invocation, pytest execution, full fallback and Git-fixture regression.
+  Corrected exact-HEAD CI is not yet observed.
+- Main 29f0c97041f8 advanced 46 commits from the original base, including
+  H7 staging activation and H7 single-bank evidence trigger. Both overlapping
+  paths must retain these additive changes on synchronization. No upstream
+  integration or final gate acceptance is claimed at this checkpoint.
+
+AC01/02/05/06/07: partial implementation; AC03/04/08/09: final validation
+pending. Repository-wide historical script reference cleanup is not yet
+complete. Product Runtime, database query architecture, schema, evidence,
+qualification policy and deployment remain outside this PR.
+
+### CIDA-C cleanup disposition (second batch)
+
+Retire the historical v6.21/v6.31 transaction validators and their dependent
+historical test together. Their frozen pre/postimage, rewind and negative
+controls remain replayable at parent Git revision `7bdd6b936301`; current
+production integrity and Engine checks stay live. Move the complete 13-ICPN
+Phase 4.2AJ/AK lifecycle exclusion assertion into the current IC Support
+inventory test, whose manifest-derived counts and existing profile/runtime
+checks replace the two duplicate standalone inventory checks. Preserve
+all Evidence, CSV/JSON and archived workflows, plus the historical CI
+deny-list. Retain the STM32F2 policy modules (Admission imports), historical
+F2 golden replay, Phase 4.3A prioritization negative controls and three
+STM32F4 lifecycle evidence/replay tests: their unique Research assertions
+have not been proven redundant. These retained historical tests remain
+outside the live transaction-validation CI boundary.
+
+### CIDA-C Product test ownership (C02 checkpoint)
+
+For a verified NXP-only change, 27 inspected STM32 Product modules with
+exact/negative identity and metadata checks may be omitted, only if the
+unchanged-family full projection is equal, raw and visible Catalog counts
+cannot decrease, and both raw and projected affected search fields cannot
+match STM32 probes. The two Phase 4.3 REST count checks and the mixed/global
+Product API, SQLite integrity and full projection/pagination suites remain.
+Resolve the plan once in the existing Catalog job; both pytest steps use
+that exact-checkout-bound plan. A missing or invalid proof falls back to
+full relevant suites. No Product schema, Runtime, test assertion or data
+change. Hosted full/scoped evidence and broader dependency coverage pending.
+
+
+### CIDA-C owner-approved simplified historical transaction disposition
+
+The ten completed STM32 cohort publication replays (VFQFPN36, F102, F0,
+F101 low/medium and high/XL, F100, Connectivity, G0, F4 and F2) are retired
+from live tests. Their source-pinned evidence and exact historical test
+implementations remain in Git at `1f9d1faee64ba9a621a58826a270521c6e5e846a`; no qualification data or
+evidence is modified. The existing shared Publisher suite keeps approval
+binding, reader atomicity, evidence tampering, exact applicability,
+customer data and recovery tests. One current representative L2 batch
+regression retains batch validation, duplicate rejection, source/profile/
+identity/geometry negative cases, idempotency, unaffected qualification
+equality, relative level deltas, customer profiles and rollback. Exact held
+STM32 negative probes remain a lightweight Registry assertion. No special
+historical routing or new framework. Other historical scenarios with
+unreviewed unique assertions remain unchanged pending their own disposition.
+
+For new MCU work, separate Family-specific exact Qualification and
+admission assertions from shared Publisher transaction tests; do not
+introduce a frozen full-Catalog count or a new permanent historical
+publication replay for each admission. Global contracts always run as
+applicable. Explicit reviewed ownership, unchanged-family projection and
+cross-vendor query checks authorize exclusions; shared/unknown/unresolved
+paths retain full fallback. The previously reviewed STM32 Product group
+can be a candidate for any unrelated manufacturer (not only NXP), subject
+to the same existing proof. Other Research groups remain conservative
+until their dependencies are verified. New vendor registration and
+actual hosted scope/timing and AC01–AC09 acceptance are not yet proven.
+
+### Normative lifecycle — one-time transaction acceptance
+
+Owner decision: all current and future MCU manufacturers follow one-time
+transaction acceptance and continuous contract verification. A completed,
+accepted publication batch does not create a permanent CI replay obligation.
+Retain the original Evidence, exact input identity and Git provenance. Keep
+current generic Publisher, integrity, recovery, authority and unique negative
+contracts executable, with affected exact Qualification validation. A concrete
+defect or invalidated evidence is handled in a separate, targeted corrective
+PR that requalifies or replays only the affected transaction as necessary;
+this is not permission to bypass current validation, change historical evidence
+or merge without the existing Gate 2. Do not introduce historical replay
+routing, a new framework, or permanent per-batch tests for this lifecycle.
+
+
+### CIDA-C bounded multi-manufacturer routing and benchmark
+
+The reviewed manufacturer-owned Research modules use one ownership table,
+rather than a NXP-only exclusion branch. Microchip aggregate checks remain
+selected for any Microchip delta. Foreign STM32 taxonomy collisions, projected
+count decreases, unverified inputs and shared registry changes retain
+applicable tests. Real Git fixtures cover ST, Microchip, NXP, hypothetical
+existing-source future manufacturer and mixed-vendor scope. New family
+inventory, shared guard changes and new/unreviewed inputs remain full.
+Historical Microchip source acquisition replay is reserved for changed
+historical inputs/verifiers or manual invocation; current canonical L1
+validation remains unconditional. This does not relax the Microchip
+admission guard or modify any qualification data. Reuse the verified
+Engineering baseline for the independent fresh Product export test; still
+exercise real export, revision binding, full projection and negative checks.
+
+One-time H7 B2 workload benchmark #1729: 7/7 PASS, SQLite wall 960s vs
+#1727 1263s; Product 234.60s vs 266.44s, Research 664.30s vs 935.49s.
+Full fallback due to new/shared inputs. Runner variance applies; not proof
+of scoped delta timing. Both original qualification and evidence unchanged.
+
+
+### CIDA-C hosted acceptance checkpoint — 2026-12-10
+
+Implementation `7481de30d44c947259367297cefe3429cd853b82`: 10/10
+workflows PASS, SQLite run 48492419708, wall 644s; 157 Product tests
+158.85s and 323 Research tests 434.30s. Hosted real Git multi-vendor
+fixture PASS. Isolated #1730 initial head `177e948a7245f5b349a56fbc69fd028e2c2e72d0`:
+6/6 workflows PASS, SQLite run 48492659285, wall 732s; verified scoped
+NXP S12XE plan, 6671 unaffected exact projections identical, 23 Research
+and 27 Product modules excluded. Product 104 tests 164.27s, Research
+244 tests 509.78s; 132 fewer tests overall (-27.5%), but this observed
+scoped run was slower than the separate full run. Both exercised actual
+cold-to-warm snapshot byte equality and wrong-producer rejection; no
+claim of warm hosted cache-hit speed or guaranteed timing improvement.
+The same 34 H7 L1-to-L2 workload benchmark #1729 measured 960s versus
+1263s in #1727 (-24.0%), with full fallback. Proposed single-Family
+time targets remain unachieved; separate runners vary materially.
+No new admission or production qualification is asserted by #1730.
+
+Keep the two remaining representative historical source-applicability
+contracts (XL package/route pin and low-density absent-profile checks)
+but derive their before/after level-count assertions from the current
+Registry and exact cohort delta, not frozen global L0/L2/L3 totals.
+All original negative and publication assertions remain. This prevents
+unrelated future qualification from requiring mechanical edits to these
+tests. No new framework, production source, Runtime or schema changes.
+
+Main synchronization verified at `88b56faad2a9be7a0af46cb7d356d0c123b9ad11`.
+Active PR review: #1719/#1718/#1717/#1715/#1714/#1713 overlap historical
+count edits in SQLite tests (and #1719/#1718 K10 test updates); #1695
+adds STM32U0 staging, retain H7 plus U0 upon its own integration; #983
+modifies retired historical validators and current coverage/web checks,
+must migrate its unique assertions rather than resurrect old validators.
+No other PR edited or merged. These drafts need their own reconciliation
+when resumed; do not blindly apply stale count or retired-script patches.
+Main ruleset requires PR and resolved threads, owner Gate 2 remains binding.
+Full exact projection parity against current main is separately triggered
+on benchmark-only #1730; final exact HEAD CI and preflight pending.

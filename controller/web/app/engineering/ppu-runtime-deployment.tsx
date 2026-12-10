@@ -122,12 +122,16 @@ export default function PpuRuntimeDeployment({
       setError(null);
       void refresh();
     }, 0);
-    const timer = window.setInterval(() => { void refresh(true); }, 3000);
     return () => {
       window.clearTimeout(initial);
-      window.clearInterval(timer);
     };
   }, [refresh]);
+
+  useEffect(() => {
+    if (busy === "deploy" || busy === "bundle") return;
+    const timer = window.setInterval(() => { void refresh(true); }, 3000);
+    return () => window.clearInterval(timer);
+  }, [refresh, busy]);
 
   const bootstrap = status?.bootstrap ?? null;
   const pairing = status?.pairing ?? null;
@@ -158,9 +162,7 @@ export default function PpuRuntimeDeployment({
     && bootstrap?.capabilities.runtime_deployment
     && kit
     && !pendingSubmission
-    && ppuId.trim()
-    && facilityId.trim()
-    && displayName.trim()
+    && (!firstInstall || (ppuId.trim() && facilityId.trim() && displayName.trim()))
     && !hasActiveExecution
     && !recoveryRequired
     && busy === null
@@ -307,9 +309,8 @@ export default function PpuRuntimeDeployment({
       try {
         receipt = await startManagerPpuBootstrapDeployment(alias, {
           upload_id: created.upload.upload_id,
-          ppu_id: ppuId.trim(),
-          facility_id: facilityId.trim(),
-          display_name: displayName.trim(),
+          ...(firstInstall ? { ppu_id: ppuId.trim(), facility_id: facilityId.trim(),
+            display_name: displayName.trim() } : {}),
         });
       } catch (reason) {
         // The PPU may have accepted it: reconcile from its record, never resend.
@@ -636,7 +637,7 @@ export default function PpuRuntimeDeployment({
             <span>SHA-256 Sidecar</span>
             <input type="file" disabled={busy !== null} onChange={event => setSidecar(event.target.files?.[0] ?? null)} />
           </label>
-          <label className="operatorField">
+          {firstInstall && <><label className="operatorField">
             <span>PPU ID</span>
             <input value={ppuId} disabled={busy !== null} onChange={event => setPpuId(event.target.value)} />
           </label>
@@ -647,7 +648,7 @@ export default function PpuRuntimeDeployment({
           <label className="operatorField ppuPlatformDisplayNameField">
             <span>Display Name</span>
             <input value={displayName} disabled={busy !== null} onChange={event => setDisplayName(event.target.value)} />
-          </label>
+          </label></>}
           </div>
         </section>
       <div className="ppuPlatformActionGrid">

@@ -1,3 +1,4 @@
+import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { expect, test, type Page } from "@playwright/test";
 import { FIRMWARE, Z2, legacyRequests, mockManager } from "./managed-programming-helpers";
 import {
@@ -29,6 +30,11 @@ async function chooseTarget(page: Page) {
   await page.getByRole("option", { name: /STM32F103C8T6/ }).click();
   await expect(target).toHaveValue("STM32F103C8T6");
 }
+
+test.beforeEach(async ({ page }) => {
+  // These workflow tests assert English UI copy; locale is explicit, not an implicit default.
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+});
 
 test("Engineering Programming renders the approved workflow and binds the Target IC to the Manager Batch", async ({ page }) => {
   const counters = await mockManager(page, { ppus: [PPU] });
@@ -98,7 +104,7 @@ test("Engineering Programming renders the approved workflow and binds the Target
   await page.getByLabel("Select SITE 1 for programming").check();
   await programmingJobOperation(job, "program").uncheck();
   await programmingJobOperation(job, "verify").uncheck();
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
   await expect.poll(() => counters.batches.length).toBe(1);
   expect(counters.batches[0].body).toMatchObject({
     icpn: "STM32F103C8T6",
@@ -154,7 +160,7 @@ test("unselected Sites stay visible and START PROGRAMMING snapshots only checked
   await programmingJobPolicy(job, "repeat").fill("1");
   await expect(summary.locator('[data-kpi="total-cycles"] b')).toHaveText("1");
   await expect(programmingJobAction(job, "start")).toBeEnabled();
-  await programmingJobAction(job, "start").click();
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
 
   await expect.poll(() => counters.batches.length).toBe(1);
   expect(counters.batches[0].body).toMatchObject({

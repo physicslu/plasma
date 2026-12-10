@@ -4,6 +4,7 @@ import {
   expectProgrammingJobDesktopActionGeometry,
   programmingJob as sharedProgrammingJob,
   programmingJobField,
+  programmingJobAction,
   programmingJobFieldOrder,
   programmingJobOperation,
   programmingJobPolicy,
@@ -70,7 +71,7 @@ test("Pmod Facility packs different-width PPU cards without changing Site card d
   await installMockProvider(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/fleet");
-  await page.getByRole("button", { name: /全選|Select All/ }).click();
+  await page.getByRole("button", { name: /全選|Select all Sites on all PPUs/ }).click();
   await page.getByRole("button", { name: "SET PRODUCTION SITES" }).click();
 
   const cards = page.locator(".factoryPpuRow");
@@ -163,7 +164,7 @@ test("Emode v2 keeps workspace density while Programming Job follows the shared 
 
   const job = sharedProgrammingJob(page, "engineering");
   const imageField = programmingJobField(job, "image");
-  const browse = imageField.getByRole("button", { name: "Browse...", exact: true });
+  const browse = imageField.getByRole("button", { name: /^(Browse…|選擇檔案…)$/ });
   const imageText = imageField.locator("[data-image-source]");
   const browseStyle = await browse.evaluate(element => {
     const style = getComputedStyle(element);
@@ -223,10 +224,41 @@ test("Emode v2 keeps workspace density while Programming Job follows the shared 
   expect(header!.height).toBeLessThanOrEqual(90);
   expect(kpis!.height).toBeLessThanOrEqual(180);
   expect(jobBox!.height).toBeGreaterThan(250);
-  // +1 compact row: the Programming Profile Selector below the selected Target
-  // IC (Programming Profile v2 Phase 3, owner Gate 1); the budget was 400.
-  expect(jobBox!.height).toBeLessThan(430);
+  // PUI-01 distinguishes setup from operation: expanded controls now use
+  // 48px touch targets, 16px text, a 60px action bar, and explicit file-size
+  // guidance. The old 430px compact budget applied to the 32/40px controls.
+  // Bound expanded setup to 640px and enforce the compact operating budget
+  // separately, rather than shrinking Site cards or the new touch targets.
+  expect(jobBox!.height).toBeLessThanOrEqual(640);
+  expect(browseBox!.height).toBeGreaterThanOrEqual(48);
+  await expect(programmingJobAction(job, "start")).toHaveCSS("min-height", "60px");
+  await expect(programmingJobAction(job, "abort")).toHaveCSS("min-height", "60px");
+  await expect(programmingJobField(job, "target").locator("strong").first()).toHaveCSS("font-size", "16px");
+  expect(await job.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   expect(setup!.y + setup!.height).toBeLessThanOrEqual(jobBox!.y);
   expect(jobBox!.y + jobBox!.height).toBeLessThanOrEqual(liveStatus!.y);
   await expect(page.locator(".recentEvents")).toHaveCount(0);
+
+  const targetBefore = await job.getByLabel("Target IC", { exact: true }).inputValue();
+  const repeatBefore = await programmingJobPolicy(job, "repeat").inputValue();
+  const operationToggle = page.locator('.programmingOperationViewToggle[aria-pressed]');
+  await operationToggle.click();
+  await expect(operationToggle).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".targetingCard")).toBeHidden();
+  await expect(job.locator("[data-programming-job-fields]")).toHaveCount(0);
+  await expect(programmingJobAction(job, "start")).toBeVisible();
+  await expect(programmingJobAction(job, "abort")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Engineering Batch Summary" })).toBeVisible();
+  await expect(page.locator(".liveSiteStatus")).toBeVisible();
+  // The header (30px), action bar (60px + padding) and borders fit within
+  // 140px. Retain the original monitoring-density goal, not the old setup cap.
+  const compact = await job.boundingBox();
+  const compactLive = await page.locator(".liveSiteStatus").boundingBox();
+  expect(compact!.height).toBeLessThanOrEqual(140);
+  expect(compactLive!.y).toBeLessThan(liveStatus!.y - 300);
+  await operationToggle.click();
+  await expect(operationToggle).toHaveAttribute("aria-pressed", "false");
+  await expect(job.getByLabel("Target IC", { exact: true })).toHaveValue(targetBefore);
+  await expect(programmingJobPolicy(job, "repeat")).toHaveValue(repeatBefore);
+  await expect(programmingJobOperation(job, "verify")).toBeChecked();
 });

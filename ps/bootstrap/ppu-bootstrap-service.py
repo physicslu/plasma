@@ -66,7 +66,7 @@ DEPLOYMENT_API_IN_FLIGHT_STATES = {"queued", "running"}
 DEPLOYMENT_API_TERMINAL_STATES = {"succeeded", "admitted", "failed", "recovery_required",
                                   "reconciled", "fpga_planned"}
 COORDINATOR_SAFE_RESTART_STATES = {
-    "runtime_active", "engineering_active", "package_active",
+    "runtime_active", "package_active",
     "bundle_installed", "asset_set_active", "rolled_back", "verify_failed",
     "fpga_loaded", "fpga_load_denied", "fpga_identity_failed",
 }
@@ -588,7 +588,7 @@ def append_chunk(
     total = meta.get("size")
     if isinstance(offset, bool) or not isinstance(offset, int) or offset != received:
         if _exact_last_chunk_replay(meta, offset, data_base64, sha256):
-            return meta  # lost response: same bytes already durable, nothing written
+            return {**meta, "replayed": True}  # same durable bytes; no write or progress lease
         raise BootstrapServiceError(f"chunk offset must equal current received_bytes={received}")
     if not isinstance(data_base64, str):
         raise BootstrapServiceError("data_base64 must be a string")
@@ -759,17 +759,14 @@ def run_deployment_subprocess(
         str(upload.sidecar),
         "--gateway-host",
         str(request["gateway_host"]),
-        "--ppu-id",
-        str(request["ppu_id"]),
-        "--facility-id",
-        str(request["facility_id"]),
-        "--display-name",
-        str(request["display_name"]),
         "--product-root",
         str(paths.product_root),
-        "--api-transaction-id",
-        api_transaction_id,
     ]
+    for field, flag in (("ppu_id", "--ppu-id"), ("facility_id", "--facility-id"),
+                        ("display_name", "--display-name")):
+        if field in request:
+            argv.extend([flag, str(request[field])])
+    argv.extend(["--api-transaction-id", api_transaction_id])
     completed = subprocess.run(
         argv,
         check=False,
@@ -813,11 +810,17 @@ def _deployment_request(body: Mapping[str, Any]) -> dict[str, str]:
     if not isinstance(upload_id, str) or not UPLOAD_ID_RE.fullmatch(upload_id):
         raise BootstrapServiceError("deployment upload_id is invalid")
     normalized: dict[str, str] = {"upload_id": upload_id}
-    for field in ("gateway_host", "ppu_id", "facility_id", "display_name"):
+    for field in ("gateway_host",):
         value = body.get(field)
         if not isinstance(value, str) or not value or "\n" in value or "\r" in value:
             raise BootstrapServiceError(f"deployment {field} must be a non-empty single-line string")
         normalized[field] = value
+    for field in ("ppu_id", "facility_id", "display_name"):
+        if field in body:
+            value = body[field]
+            if not isinstance(value, str) or not value or "\n" in value or "\r" in value:
+                raise BootstrapServiceError(f"first-install {field} must be a non-empty single-line string")
+            normalized[field] = value
     return normalized
 
 
@@ -1697,6 +1700,9 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                 return self.start_bundle_install(body)
             return self.admit_package(body)
         request = _deployment_request(body)
+        if ((self.bootstrap_paths.product_root / "install/last-install.json").is_file()
+                and {"ppu_id", "facility_id", "display_name"}.intersection(request)):
+            raise BootstrapServiceError("Update uses existing PPU identity; first-install fields are refused")
         upload_id = request["upload_id"]
         upload = _upload_paths(self.bootstrap_paths, upload_id)
         meta = _read_json(upload.meta)

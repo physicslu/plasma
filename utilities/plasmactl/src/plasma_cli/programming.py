@@ -133,7 +133,7 @@ class Journal:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         except FileExistsError:
             raise FleetError("journal already exists: this submission was already made; "
-                             "use 'plasmactl program reconcile --journal' (never resend)") from None
+                             "use the original command's read-only reconcile (never resend)") from None
         except OSError as exc:
             raise FleetError(f"journal cannot be created: {exc.strerror}") from None
         os.close(fd)
@@ -142,12 +142,12 @@ class Journal:
         return journal
 
     @classmethod
-    def load(cls, path: Path) -> "Journal":
+    def load(cls, path: Path, *, schema: str = JOURNAL_SCHEMA) -> "Journal":
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise FleetError("journal is unreadable") from exc
-        if not isinstance(data, dict) or data.get("schema") != JOURNAL_SCHEMA:
+        if not isinstance(data, dict) or data.get("schema") != schema:
             raise FleetError("journal schema mismatch")
         return cls(path, data)
 

@@ -7,7 +7,7 @@ import hmac
 import os
 import re
 import socketserver
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, replace
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -117,23 +117,144 @@ _MANAGED_POST_PATTERNS = tuple(
 )
 
 
-class PPUOperationGate:
-    """Serialize Platform launch admission against managed PPU writes.
+# Derived from M1: two 45 s request attempts + 30 s margin; 512 MiB
+# at 2.69 s/chunk fits 1800 s. Observation timeout never releases ownership.
+UPDATE_UPLOAD_IDLE_S = 120.0
+UPDATE_UPLOAD_MAX_S = 1800.0
+UPDATE_DEPLOY_OBSERVE_S = 900.0
 
-    Registration is not used as the maintenance lock. This process-local gate
-    closes the race between the final trusted-idle check and Bootstrap accepting
-    a deployment. The device's durable Bootstrap deployment state remains the
-    authority for the longer queued/running interval and survives Manager restart.
+
+@dataclass
+class UpdateLease:
+    size: int
+    sha256: str
+    started: float
+    progress: float
+    phase: str = "CREATING"
+    upload_id: str | None = None
+    next_offset: int = 0
+    last_offset: int | None = None
+    last_sha256: str | None = None
+    transaction_id: str | None = None
+    submitted: float | None = None
+
+
+def runtime_update_completion(record: dict) -> str:
+    """The complete Update includes Bootstrap's correlated restart/readiness."""
+    tx, result, restart = record.get("transaction_id"), record.get("result"), record.get("bootstrap_restart")
+    receipt = result.get("coordinator_receipt") if isinstance(result, dict) else None
+    if (not isinstance(result, dict) or result.get("result") != "PASS"
+            or not isinstance(restart, dict) or not isinstance(receipt, dict)
+            or restart.get("api_transaction_id") != tx
+            or restart.get("coordinator_transaction_id") != receipt.get("coordinator_transaction_id")
+            or restart.get("release_id") != result.get("kit_release_id")):
+        return "OUTCOME_UNKNOWN"
+    if restart.get("state") in {"not_required", "restarted"}:
+        return "COMPLETED"
+    return "DEPLOYING" if restart.get("state") == "scheduled" else "RECOVERY_REQUIRED"
+
+
+class PPUOperationGate:
+    """One gate for managed writes, launches and complete Update ownership.
+
+    Upload ownership is process-local. After Manager restart the PPU's durable
+    deployment record still fences activation; ownerless chunks are refused.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, clock=time.monotonic) -> None:
         self._lock = RLock()
+        self._clock = clock
         self._managed_writes: dict[str, int] = {}
         self._platform_launching: set[str] = set()
+        self._updates: dict[str, UpdateLease] = {}
+
+    def update_owner(self, alias: str) -> UpdateLease | None:
+        with self._lock:
+            owner = self._updates.get(alias)
+            if owner is None:
+                return None
+            now = self._clock()
+            if alias not in self._platform_launching:
+                if owner.phase in {"CREATING", "UPLOADING", "COMMITTING", "COMMITTED"}:
+                    if now - owner.progress >= UPDATE_UPLOAD_IDLE_S or now - owner.started >= UPDATE_UPLOAD_MAX_S:
+                        owner.phase = "ABORTING"
+                elif owner.phase == "DEPLOYING" and owner.submitted is not None:
+                    if now - owner.submitted >= UPDATE_DEPLOY_OBSERVE_S:
+                        owner.phase = "OUTCOME_UNKNOWN"
+            return replace(owner)
+
+    def try_begin_update(self, alias: str, size: int, sha256: str) -> bool:
+        with self._lock:
+            if (alias in self._updates or alias in self._platform_launching
+                    or self._managed_writes.get(alias, 0)):
+                return False
+            now = self._clock()
+            self._updates[alias] = UpdateLease(size, sha256, now, now)
+            self._platform_launching.add(alias)
+            return True
+
+    def change_update(self, alias: str, **changes) -> None:
+        with self._lock:
+            owner = self._updates[alias]
+            for key, value in changes.items():
+                setattr(owner, key, value)
+
+    def update_progress(self, alias: str, *, offset: int, size: int, sha256: str, replayed: bool = False) -> None:
+        with self._lock:
+            owner = self._updates[alias]
+            # Only a MACed receipt for the exact next range extends progress.
+            if offset == owner.next_offset:
+                owner.next_offset += size
+                owner.last_offset, owner.last_sha256 = offset, sha256
+                if not replayed:
+                    owner.progress = self._clock()
+
+    def release_update(self, alias: str) -> None:
+        with self._lock:
+            self._updates.pop(alias, None)
+
+    def observe_update(self, alias: str, record: dict | None) -> None:
+        """Consume only a paired-device MACed deployment record."""
+        with self._lock:
+            owner = self._updates.get(alias)
+            if owner is None or alias in self._platform_launching:
+                return
+            if owner.submitted is None:
+                # Never release an expired upload while the device is unknown
+                # or has an unresolved mutation, even if we never submitted one.
+                if owner.phase in {"ABORTING", "OUTCOME_UNKNOWN"}:
+                    if record is None or record.get("state") in {"succeeded", "failed", "admitted", "reconciled"}:
+                        self._updates.pop(alias)
+                return
+            if (not isinstance(record, dict) or record.get("upload_id") != owner.upload_id
+                    or (owner.transaction_id is not None
+                        and record.get("transaction_id") != owner.transaction_id)):
+                owner.phase = "OUTCOME_UNKNOWN"
+                return
+            tx = record.get("transaction_id")
+            if not isinstance(tx, str) or not re.fullmatch(r"[0-9a-f]{32}", tx):
+                owner.phase = "OUTCOME_UNKNOWN"
+                return
+            owner.transaction_id = tx
+            state, result = record.get("state"), record.get("result")
+            if state == "succeeded":
+                completion = runtime_update_completion(record)
+                if completion == "COMPLETED":
+                    self._updates.pop(alias)
+                else:
+                    owner.phase = completion
+            elif state in {"failed", "reconciled"}:
+                # Bootstrap reports failed only after unchanged preinstall or
+                # an exact verify_failed/rolled_back Coordinator receipt.
+                self._updates.pop(alias)
+            elif state == "recovery_required":
+                owner.phase = "RECOVERY_REQUIRED"
+            elif state not in {"queued", "running"}:
+                owner.phase = "OUTCOME_UNKNOWN"
 
     def try_begin_managed_write(self, alias: str) -> bool:
         with self._lock:
-            if alias in self._platform_launching:
+            if alias in self._platform_launching or alias in self._updates:
                 return False
             self._managed_writes[alias] = self._managed_writes.get(alias, 0) + 1
             return True
@@ -146,8 +267,15 @@ class PPUOperationGate:
             else:
                 self._managed_writes[alias] = count - 1
 
-    def try_begin_platform_launch(self, alias: str) -> bool:
+    def try_begin_platform_launch(self, alias: str, *, owner_upload_id: str | None = None,
+                                  recovery: bool = False) -> bool:
         with self._lock:
+            owner = self._updates.get(alias)
+            if owner is not None:
+                matching = owner_upload_id is not None and owner.upload_id == owner_upload_id
+                recovering = recovery and owner.phase in {"RECOVERY_REQUIRED", "OUTCOME_UNKNOWN"}
+                if not (matching or recovering):
+                    return False
             if alias in self._platform_launching or self._managed_writes.get(alias, 0) > 0:
                 return False
             self._platform_launching.add(alias)
@@ -159,8 +287,7 @@ class PPUOperationGate:
 
     def platform_launching(self, alias: str) -> bool:
         with self._lock:
-            return alias in self._platform_launching
-
+            return alias in self._platform_launching or alias in self._updates
 
 class PlasmaManagerHTTPServer(ThreadingHTTPServer):
     """Threaded Manager HTTP server whose bind path never depends on DNS."""
@@ -217,6 +344,9 @@ class ManagerRequest:
 
     def _operation_gate(self) -> PPUOperationGate:
         return type(self).operation_gate
+
+    def _refresh_platform_owner(self, alias: str) -> None:
+        """Bootstrap-enabled Manager observes expired/terminal Update owners."""
 
     def _platform_write_block(self, alias: str) -> tuple[str, str] | None:
         """Subclass hook for durable Platform-deployment admission state."""
@@ -418,6 +548,7 @@ class ManagerRequest:
         )
 
     def _handle_registry_lifecycle(self, alias: str) -> None:
+        self._refresh_platform_owner(alias)
         gate = self._operation_gate()
         if not gate.try_begin_managed_write(alias):
             self._json(
@@ -486,6 +617,7 @@ class ManagerRequest:
         self._json(HTTPStatus.OK, {"ok": True, "entry": record.as_dict(), "registry": self._registry_snapshot()})
 
     def _handle_registry_remove(self, alias: str) -> None:
+        self._refresh_platform_owner(alias)
         gate = self._operation_gate()
         if not gate.try_begin_managed_write(alias):
             self._json(
@@ -547,6 +679,7 @@ class ManagerRequest:
         if self.registry_store is None or self._registry_lifecycle(alias) != REGISTRY_LIFECYCLE_COMMISSIONED:
             self._handle_network_commissioning_post_unlocked(alias)
             return
+        self._refresh_platform_owner(alias)
         gate = self._operation_gate()
         if not gate.try_begin_managed_write(alias):
             self._json(
@@ -920,6 +1053,7 @@ class ManagerRequest:
             self._relay_managed_ppu_request_unlocked(alias, target_path, query)
             return
 
+        self._refresh_platform_owner(alias)
         gate = self._operation_gate()
         if not gate.try_begin_managed_write(alias):
             self._json(

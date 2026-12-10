@@ -260,10 +260,19 @@ export function appendManagerPpuBootstrapChunk(
   dataBase64: string,
   sha256: string,
 ): Promise<UploadPayload> {
-  return jsonRequest<UploadPayload>(`${root(alias)}/uploads/${encodeURIComponent(uploadId)}/chunks`, {
-    method: "POST",
-    body: JSON.stringify({ offset, data_base64: dataBase64, sha256 }),
-  });
+  const request = async (): Promise<UploadPayload> => {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await jsonRequest<UploadPayload>(`${root(alias)}/uploads/${encodeURIComponent(uploadId)}/chunks`, {
+          method: "POST", body: JSON.stringify({ offset, data_base64: dataBase64, sha256 }),
+        });
+      } catch (error) {
+        if (attempt >= 2 || (error instanceof BootstrapApiError && ![502, 503, 504].includes(error.status))) throw error;
+        await new Promise(resolve => setTimeout(resolve, 2500));
+      }
+    }
+  };
+  return request();
 }
 
 export function commitManagerPpuBootstrapUpload(alias: string, uploadId: string): Promise<UploadPayload> {
@@ -357,7 +366,7 @@ export function installManagerPpuBundle(
 
 export function startManagerPpuBootstrapDeployment(
   alias: string,
-  input: { upload_id: string; ppu_id: string; facility_id: string; display_name: string },
+  input: { upload_id: string; ppu_id?: string; facility_id?: string; display_name?: string },
 ): Promise<DeploymentPayload> {
   return jsonRequest<DeploymentPayload>(`${root(alias)}/deployments`, {
     method: "POST",

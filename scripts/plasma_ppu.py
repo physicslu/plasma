@@ -25,8 +25,7 @@ MAX_JSON = 256 * 1024
 _HOST_RE = re.compile(r"(?=.{1,253}$)[A-Za-z0-9][A-Za-z0-9.-]*\Z")
 _USER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*\Z")
 _REPO_FILES = (
-    "AGENTS.md", "scripts/ppu-deploy", "scripts/ppu_deploy.py",
-    "scripts/ppu_deploy_target.py", "scripts/ppu_deploy_api.py",
+    "AGENTS.md", "scripts/ppu_deploy_api.py",
     "scripts/plasmactl", "utilities/plasmactl/backends/plasmactl-z2-ps", "ps/utilities/install/ppu_runtime_local_readiness.py",
     "ps/bootstrap/ppu-bootstrap-service.py", "ps/bootstrap/ppu-bootstrap-deployment.py",
     "scripts/opf_platform_bundle_v3_build.py",
@@ -250,10 +249,9 @@ def doctor(args: argparse.Namespace) -> dict:
 def plan(args: argparse.Namespace) -> dict:
     route = args.route
     if route == "engineering":
-        steps = ["python3 scripts/ppu-deploy plan <wordport|openocd-integration|abtest>",
-                 "Compare SWPC engineering release and Z2 state; confirm idle/ownership and exact source SHA",
-                 "Operator-authorized existing script: python3 scripts/ppu-deploy deploy <module>",
-                 "Operator-authorized verification: python3 scripts/ppu-deploy verify"]
+        steps = ["Verify the exact Bundle v3 archive and registered PPU alias",
+                 "Use plasmactl ppu bundle through the Manager with a new journal",
+                 "Observe the transaction with plasmactl ppu reconcile; never resubmit an unknown outcome"]
     else:
         steps = ["Verify same accepted-main Factory Bootstrap and Z2 PS kit artifact SHA sidecars",
                  "Use Console EMode -> PPU Sites -> Runtime Deployment -> Manager -> Bootstrap :18081",

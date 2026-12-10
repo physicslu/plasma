@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import { batchReadinessGuidanceFromLabel } from "../batch-readiness";
 import type { DeviceSearchResult } from "../device-catalog-api";
@@ -54,7 +54,7 @@ export type ProgrammingJobPolicy = {
   retryLabel: string;
   retryValue: string;
   retryDisabled: boolean;
-  /** Upper bound of the Retry input (default 20). */
+  /** Managed PMode and EMode pass the canonical upper bound of 5. */
   retryMax?: number;
   retryAriaLabel: string;
   onRetryChange: (value: string) => void;
@@ -115,6 +115,7 @@ export function ProgrammingJobPanel({
   startLabel,
   startDisabled,
   onStart,
+  startConfirmation,
   statusLabel,
   statusValue,
   statusClassName = "",
@@ -150,6 +151,8 @@ export function ProgrammingJobPanel({
   startLabel: string;
   startDisabled: boolean;
   onStart: () => void | Promise<void>;
+  /** Null for Continue: only a new Batch requires confirmation. */
+  startConfirmation: { identity: string; file: File | null; rows: readonly [string, string][] } | null;
   statusLabel: string;
   statusValue: ReactNode;
   statusClassName?: string;
@@ -157,8 +160,25 @@ export function ProgrammingJobPanel({
   abortDisabled: boolean;
   onAbort: () => void | Promise<void>;
 }) {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [confirmation, setConfirmation] = useState<typeof startConfirmation>(null);
+  const confirmationCurrent = Boolean(confirmation && startConfirmation && !startDisabled
+    && confirmation.identity === startConfirmation.identity && confirmation.file === startConfirmation.file);
+  function requestStart() {
+    if (startDisabled) return;
+    if (!startConfirmation) { void onStart(); return; }
+    if (dialogRef.current?.open) return;
+    setConfirmation(startConfirmation);
+    dialogRef.current?.showModal();
+  }
+  function confirmStart() {
+    if (!dialogRef.current?.open || !confirmationCurrent) return;
+    dialogRef.current.close();
+    setConfirmation(null);
+    void onStart();
+  }
   const modeLabel = mode === "production" ? "Production" : "Engineering";
   // Single source of the Programming Job numbering for both modes: the fields
   // are sub-items of section 2, so they are 2-1 … 2-4 in EMode and PMode alike.
@@ -227,6 +247,7 @@ export function ProgrammingJobPanel({
               </div>
               {image.details && <small className="programmingJobImageDetails" data-image-details>{image.details}</small>}
               <small className="programmingJobImageHint">{image.hint}</small>
+              <small className="programmingJobImageHint">{t("programming.fileSizeLimits")}</small>
             </div>
           </div>
 
@@ -274,7 +295,7 @@ export function ProgrammingJobPanel({
           data-programming-job-action="start"
           disabled={startDisabled}
           title={disabledStartTitle}
-          onClick={() => void onStart()}
+          onClick={requestStart}
         >
           ▶ {startLabel}
         </button>
@@ -285,6 +306,15 @@ export function ProgrammingJobPanel({
         </div>
         <button type="button" className="programmingJobAbort" data-programming-job-action="abort" disabled={abortDisabled} onClick={() => void onAbort()}>■ {abortLabel}</button>
       </div>
+      <dialog ref={dialogRef} className="programmingStartConfirmation" aria-label={t("programming.confirmTitle")} onClose={() => setConfirmation(null)}>
+        <h2>{t("programming.confirmTitle")}</h2>
+        <dl>{confirmation?.rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        {confirmation && !confirmationCurrent && <p role="status">{t("programming.changed")}</p>}
+        <div className="programmingConfirmationActions">
+          <button type="button" onClick={() => dialogRef.current?.close()}>{t("programming.cancel")}</button>
+          <button type="button" data-testid="confirm-programming-start" disabled={!confirmationCurrent} onClick={confirmStart}>{t("programming.confirmStart")}</button>
+        </div>
+      </dialog>
     </OperatorPanel>
   );
 }

@@ -1,5 +1,10 @@
 # Unified CLI Integration and Path 2 Load-Benchmark Retirement — Gate 1
 
+# Historical Gate 1 record
+
+The `plasma_program.py` retention decision on this page was superseded by DSA-01 PR-D. Current Runtime Kit and Bundle operations use `plasmactl ppu update` and `plasmactl ppu bundle` through Manager Bootstrap. The command examples and retention table below are historical evidence, not current operator instructions.
+
+
 **Status: Current Gate 1 record (2026-11-18).** Base: main
 `7565ff0b11b897d5bd0c4809e3a9e01ca3689708`. Scope: host-only code, tests,
 docs and CI. No merge, deployment, SWPC service restart, Z2/FPGA/SWD/DUT

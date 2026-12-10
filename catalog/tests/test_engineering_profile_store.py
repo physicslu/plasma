@@ -73,10 +73,8 @@ def test_v3_database_migrates_additively_on_the_first_profile_write(tmp_path):
     assert after.qualifications == active.qualifications
 
 
-def test_official_publish_and_rollback_never_touch_profiles(tmp_path):
-    from test_catalog_sqlite_repository import _publisher_fixture
-
-    repo, initial, record, l1, _ = _publisher_fixture(tmp_path)
+def test_official_publish_and_rollback_never_touch_profiles(publisher_fixture):
+    repo, initial, record, l1, _ = publisher_fixture
     levels = {k: q.get("catalog_level") for k, q in repo.read_active().qualifications.items()}
     created = _save(repo, edited(route(), clock=4_000_000))
 
