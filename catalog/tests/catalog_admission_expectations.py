@@ -29,3 +29,25 @@ def nxp_lpc111x_l2_keys():
     held = {'LPC1110FD20,529', 'LPC1110FD20Y', 'LPC1112FHI33/102,5'}
     return {r['icpn'] for r in packet['rows'] if r['icpn'] not in held
             and not any(i.startswith('0x000') for i in r['part_ids'])}
+
+
+def copy_verified_selector_fixture(target):
+    """Read-only admission tests share the Product fixture, never its mutable DB.
+
+    The existing Product test helper validates the revision and publishes only
+    once per process (or consumes the exact-input CI component). Each test
+    class still receives its own fresh SQLite file. Publication transaction
+    tests continue to call the Engineering Publisher independently.
+    """
+    from pathlib import Path
+    from shutil import copyfile
+    from software.python.tests.product_catalog_fixture import product_catalog_artifact
+    from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
+
+    target = Path(target)
+    artifact, revision = product_catalog_artifact()
+    if target.exists():
+        raise FileExistsError(target)
+    copyfile(artifact, target)
+    CatalogSqliteShadowRepository(target).read_product_snapshot(expected_revision=revision)
+    return revision

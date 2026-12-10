@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from catalog.catalog_engineering_repository import publish_product_catalog
+from catalog_admission_expectations import copy_verified_selector_fixture
 from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, default_catalog_manifest_path, get_default_device_catalog
 from plasma_web.legacy_device_selector import _device_search_payload
 from catalog.qualification.nxp_mpc5604b_route_evidence import PROVIDER_ID, admitted_nxp_mpc5604b_programming_routes
@@ -25,7 +25,7 @@ class MPC5604BL1AdmissionTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         cls.addClassCleanup(temporary.cleanup)
         db = Path(temporary.name) / "selector.sqlite3"
-        publish_product_catalog(manifest, db, actor="catalog-test")
+        copy_verified_selector_fixture(db)
         env = patch.dict(os.environ, {"PLASMA_CATALOG_SQLITE_DB": str(db)})
         env.start()
         cls.addClassCleanup(env.stop)

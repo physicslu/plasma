@@ -42,8 +42,10 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          # Only explicitly owned, test-only changes may omit the source replay.
-          # Registry, route evidence, workflow and unknown changes remain full.
+          # Historical acquisition/admission proof is not a current Registry
+          # regression. Replay only if its original source inputs or verifier
+          # changed, or when explicitly requested by workflow_dispatch.
+          # The canonical L1 admission tests below always execute.
           required=true
           if [[ "$EVENT_NAME" == pull_request && "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             if changed="$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")"; then
@@ -51,8 +53,8 @@ jobs:
                 required=false
                 while IFS= read -r path; do
                   case "$path" in
-                    catalog/tests/test_route_evidence_admission.py|catalog/tests/test_microchip_pic32mx_893_l1_admission.py|catalog/tests/test_microchip_saml1x_route_evidence.py) ;;
-                    *) required=true; break ;;
+                    data/device-catalog/research/microchip_l1_admission_queue_v1.py|data/device-catalog/research/microchip_pic32mx_devid_route_review_v1.py|data/device-catalog/research/microchip_pic32mx_l1_canonical_dryrun_v1.py|data/device-catalog/research/microchip_pic32mx_893_production_source_gate_v1.py|data/device-catalog/research/microchip-pic32mx-893-commercial-l1-v1.csv|data/device-catalog/research/microchip-pic32mx-85-devid-route-v1.json|data/device-catalog/research/microchip-openocd-first-source-lock-v1.json|.github/workflows/device-catalog-microchip-l1-admission-v1.yml) required=true; break ;;
+                    *) ;;
                   esac
                 done <<< "$changed"
               fi
