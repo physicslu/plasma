@@ -36,7 +36,7 @@ import {
   ManagedProgrammingBlocked, ManagedStartOutcomeUnknown,
   PROGRAMMING_OPERATION_LABELS, attemptVerdict, batchSiteVerdict, routeDeclaring, routeSequenceOperations,
   loadUnitRun, managedCycleHistory, runManagedBatch, runOfUnit, unitCycleLabel,
-  siteLabel, sourceFileReadiness,
+  siteLabel, sourceFileReadiness, localizedSourceFileReason,
   type ManagedTopology, type ProgrammingSource, type RoutesState,
 } from "../programming/managed-programming";
 import { getProgrammingBatch, getStartReconciliation, normalizeOperations,
@@ -1068,7 +1068,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     }
     const sourceBlock = managedNeedsFile && !mockGeneratedImage ? sourceFileReadiness(programmingSource, managedFile) : null;
     if (sourceBlock) return blocked(sourceBlock.label === "FILE INVALID" ? "image-invalid" : "image-required",
-      sourceBlock.label, sourceBlock.reason);
+      sourceBlock.label, localizedSourceFileReason(sourceBlock, t));
     // Ready for the restricted sequential mode only; never a generic production READY.
     return { code: "batch-ready", label: MANAGED_PRODUCTION_MODE.readyLabel, ready: true, reason: "" };
   })();
@@ -1449,7 +1449,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
               items={kpis}
               ariaLabel="Production Batch Summary"
               title="BATCH SUMMARY"
-              meta={`${batchSnapshot ? "Current Batch" : "Batch Preview"} · ${statisticsMeta(statistics)}`}
+              meta={`${batchSnapshot ? "Current Batch" : "Batch Preview"} · ${statisticsMeta(statistics)} · ${statistics.sites} ${t("programming.lanes")}`}
             />
 
             {batchSnapshot && !batchRunning && terminalServerBatchStates.has(batchSnapshot.state) && <ProgrammingBatchReceiptLookup key={batchSnapshot.batch_id} batchId={batchSnapshot.batch_id} />}
@@ -1572,16 +1572,14 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                   onProfiles={setProfileViews}
                 />
               )}
-              imageLabel="Programming Source"
+              imageLabel={t("programming.source")}
               source={{ value: programmingSource, disabled: batchRunning, onChange: changeProgrammingSource }}
               image={{
                 name: managedFile?.name
-                  ?? (mockGeneratedImage ? `Generated · mock-default.bin · ${mockImageBytes / 1024} KiB` : programmingSource === "bundle" ? "Select canonical Bundle v3 (.zip)…" : "Select programming image (.bin)…"),
+                  ?? (mockGeneratedImage ? `Generated · mock-default.bin · ${mockImageBytes / 1024} KiB` : programmingSource === "bundle" ? t("programming.chooseBundle") : t("programming.chooseImage")),
                 title: managedFile?.name,
                 source: managedFile ? `user_${programmingSource}` : mockGeneratedImage ? "mock_generated" : "none",
-                hint: mockGeneratedImage ? "Mock-only default image; optionally browse for a custom BIN." : programmingSource === "bundle"
-                  ? "Your own canonical Bundle v3. The Manager verifies it against the qualified Programming Route."
-                  : "Binary Programming Image (.bin). The Manager builds the canonical Bundle v3.",
+                hint: mockGeneratedImage ? t("programming.mockImageHint") : t(programmingSource === "bundle" ? "programming.bundleHint" : "programming.imageHint"),
                 browseLabel: text.browse,
                 browseDisabled: batchRunning,
                 inputDisabled: batchRunning,
@@ -1626,7 +1624,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                 retryValue: siteRetryLimit,
                 retryMax: 5,
                 retryDisabled: batchRunning,
-                note: `Manager-owned Batch · Repeat 1–10000 Cycles per Site (a FAIL settles one Cycle; Retries never add one) · Retry 0–5 only for definite eligible FAIL (never OUTCOME UNKNOWN) · ABORT stops pending submissions but never cancels an accepted Job.${batchSnapshot?.awaiting_continue?.length ? ` · WAITING: ${batchSnapshot.awaiting_continue.map(site => `${site.ppu_id} Site ${site.site_id} — ${site.detail}`).join(" | ")} — replace the IC, tick that Site as replaced${(batchSnapshot?.sites.length ?? 0) > 1 ? "" : " (one-Site Session: not needed)"} and press START. Unmarked Sites keep waiting.` : ""}`,
+                note: `${t("programming.policyNote")}${batchSnapshot?.awaiting_continue?.length ? ` · WAITING: ${batchSnapshot.awaiting_continue.map(site => `${site.ppu_id} Site ${site.site_id} — ${site.detail}`).join(" | ")} — replace the IC, tick that Site as replaced${(batchSnapshot?.sites.length ?? 0) > 1 ? "" : " (one-Site Session: not needed)"} and press START. Unmarked Sites keep waiting.` : ""}`,
                 retryAriaLabel: "Site Retry Limit",
                 onRetryChange: setSiteRetryLimit,
                 stopLabel: text.stopPolicy,
