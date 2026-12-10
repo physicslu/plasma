@@ -15,3 +15,5 @@ Gate 1 scope: first ranked NXP family by source-reviewed exact quantity, one Cat
 NXP on main before this change: exclusive L0/L1/L2/L3 101/140/0/0. The PR adds 286 new identities and projects 101/426/0/0; no existing S12XE rows were promoted. All 286 are selector-visible `PROGRAMMING_CANDIDATE`, with `job_selectable=false` and no execution authorization. The source-locked cohort must reject membership, mapping or identity changes.
 
 The existing Catalog CI covers the SQLite selector projection and negative binding checks. Global catalog digest bindings in the active STM32F2/F4/G0 packets are refreshed for the additive Catalog manifest only; their family evidence and Engine records remain unchanged. Historical ST evidence receipts are not rewritten.
+
+<!-- Isolated CTD-01 S12XE evidence-local validation; no qualification change. -->

@@ -388,3 +388,107 @@ jobs:
             ${{ runner.temp }}/catalog-component-sealed/promotion.json
           if-no-files-found: error
           retention-days: 30
+
+      - name: CTD isolated same-job scoped regression (never merge)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
+        shell: bash
+        run: |
+          set -euo pipefail
+          original="$(git rev-parse HEAD)"
+          delta=1b14f356591dfd7b5bba32f82f7778977019745f
+          # Full Product/Research steps above have passed on this checkout.
+          # The detached postimage must differ ONLY by this instrumentation.
+          test "$(git diff --name-only "$original" "$delta")" = ".github/workflows/python-icpn-sqlite.yml"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          trap 'git checkout --detach "$original"' EXIT
+          # Keep the exact editable package path and installed environment.
+          git checkout --detach "$delta"
+          python - <<'PY'
+          import importlib.util, json, os, subprocess, sys
+          from pathlib import Path
+
+          def load(name, path):
+              spec = importlib.util.spec_from_file_location(name, path)
+              module = importlib.util.module_from_spec(spec)
+              sys.modules[name] = module
+              spec.loader.exec_module(module)
+              return module
+
+          proof = load("ctd_receipt_diagnostic", "tools/ci/merged-validation-evidence.py")
+          planner = load("ctd_delta_diagnostic", "catalog/tools/catalog-family-delta.py")
+          repo = "physicslu/plasma"
+          base = "89c8079de720f57ab8a7736b2c4e8348c8e9cc24"
+          head = "1b14f356591dfd7b5bba32f82f7778977019745f"
+          prior_main = "a7b149dd73f7555bbb62715cd7fbbbb2344bbee5"
+          tested = "c7d137f13b785f35f41674209ef36be0470a340b"
+          tree = "e2d2a25024a0f2cf856752e078017a5e0ae802e9"
+          workflow = ".github/workflows/python-icpn-sqlite.yml"
+
+          def api(endpoint, binary=False):
+              raw = proof.gh(endpoint)
+              return raw if binary else json.loads(raw)
+
+          pr = api(f"repos/{repo}/pulls/1733")
+          assert pr["number"] == 1733 and not pr["merged"]
+          assert pr["head"]["repo"]["full_name"] == repo and pr["base"]["ref"] == "main"
+          assert pr["head"]["ref"] == "agent/ctd-01-test-responsibility-decoupling-20261210"
+          run = api(f"repos/{repo}/actions/runs/48536258951")
+          artifacts = api(f"repos/{repo}/actions/runs/48536258951/artifacts?per_page=100")
+          artifact, = [a for a in artifacts["artifacts"] if a["id"] == 16402795786]
+          historical = proof.verify_zip(
+              api(f"repos/{repo}/actions/artifacts/16402795786/zip", binary=True), artifact)
+          current = proof.runner_identity(workflow)
+          differences = {k: [historical["runner"].get(k), current.get(k)]
+                         for k in sorted(set(historical["runner"]) | set(current))
+                         if historical["runner"].get(k) != current.get(k)}
+          print("CTD_HISTORICAL_ENVIRONMENT_DELTA", json.dumps(differences), flush=True)
+          try:
+              verified, = proof.verify_run(
+                  api, repo=repo, path=workflow, jobs=["icpn-sqlite"], pr=pr,
+                  base=prior_main, head=base, tree=tree,
+                  blob="7a4226938b288ff52060dbba6a508563ee965186",
+                  run=run, require_catalog_full=True)
+          except ValueError as exc:
+              assert str(exc) in ("validation runner identity mismatch", "validation environment mismatch") and differences, str(exc)
+              print("CTD_HISTORICAL_ENVIRONMENT_REUSE_REJECTED", str(exc), flush=True)
+          else:
+              assert verified["artifact_id"] == 16402795786 and not differences
+              print("CTD_HISTORICAL_RECEIPT_VERIFIED_NON_AUTHORIZING", json.dumps(verified), flush=True)
+          try:
+              proof.lookup(api, repo=repo, path=workflow, jobs=["icpn-sqlite"],
+                           checkout=tested, tree=tree, parents=[prior_main, base],
+                           before=prior_main, require_catalog_full=True)
+          except ValueError as exc:
+              assert "merged" in str(exc), str(exc)
+              print("CTD_UNMERGED_BASELINE_REJECTED", str(exc), flush=True)
+          else:
+              raise AssertionError("unmerged receipt must never authorize production reuse")
+          import plasma_web.device_catalog as module
+          assert Path(module.__file__).resolve().is_relative_to(Path.cwd().resolve())
+          assert subprocess.check_output(["git", "diff", "--name-only", base, head], text=True).splitlines() == [
+              "data/device-catalog/research/NXP_S12XE_286_L1_ADMISSION_V1.md"]
+          proposed = planner.verified_research_plan(base, head)
+          assert proposed["mode"] == "scoped" and proposed["affected"] == [["NXP", "S12XE"]], proposed
+          assert planner.accepted_baseline(base) is None
+          blocked = planner.executable_pytest_plan(proposed)
+          assert blocked["ignore"] == blocked["product_ignore"] == []
+          assert planner.reviewed_test_exclusions(proposed)
+          assert proposed["ignore"] and proposed["product_ignore"]
+          assert "catalog/tests/test_catalog_sqlite_repository.py" not in proposed["ignore"]
+          assert "catalog/tests/test_nxp_s12xe_l1_admission.py" not in proposed["ignore"]
+          # Deliberately run the proposed scope as a non-authorizing experiment
+          # after the full regression of the same postimage has passed.
+          # Never label this a merged baseline or emit a production receipt.
+          print("CTD_SAME_JOB_DIAGNOSTIC_SCOPE", json.dumps(proposed, sort_keys=True), flush=True)
+          for suite, args, excluded in (
+              ("Product", ["software/python/tests", "--plasma-ci-suite=icpn-sqlite"], proposed["product_ignore"]),
+              ("Research", ["catalog/tests"], proposed["ignore"]),
+          ):
+              print("CTD_REHEARSAL_SUITE", suite, flush=True)
+              subprocess.run([sys.executable, "-m", "pytest", "-q", *args,
+                              *("--ignore=" + path for path in excluded)], check=True)
+          assert proof.runner_identity(workflow) == current
+          print("CTD_SAME_JOB_SCOPED_REGRESSION_PASS_NON_AUTHORIZING", flush=True)
+          PY
