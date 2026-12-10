@@ -786,7 +786,8 @@ class ManagerBootstrapCoordinator:
         record = payload["deployment"]
         if record is not None and not isinstance(record, dict):
             raise BootstrapManagerError("PPU deployment record is invalid")
-        return {**record, "bootstrap_restart": payload.get("bootstrap_restart")} if record is not None else None
+        return {**record, "bootstrap_restart": payload.get("bootstrap_restart"),
+                "runtime_deployment": payload.get("runtime_deployment")} if record is not None else None
 
     def create_upload(self, alias: str, body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
         _normalized, _record, client, payload, device_id, token = self._authenticated(alias)
