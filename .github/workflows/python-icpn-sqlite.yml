@@ -399,6 +399,11 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/ctd-local-scope" 1b14f356591dfd7b5bba32f82f7778977019745f
           trap 'git worktree remove --force "$RUNNER_TEMP/ctd-local-scope"' EXIT
           cd "$RUNNER_TEMP/ctd-local-scope"
+          # Rebind the existing disposable hosted environment to the detached
+          # checkout without resolving or changing the accepted dependencies.
+          python -m pip install --no-deps --no-build-isolation -e ./software/python
+          python -m pip check
+          python -c 'from pathlib import Path; import plasma_web.device_catalog as m; p=Path(m.__file__).resolve(); assert p.is_relative_to(Path.cwd().resolve()), p; print("CTD_REHEARSAL_IMPORT_ROOT_PASS", p)'
           python - <<'PY'
           import importlib.util, json, subprocess, sys
           from pathlib import Path
