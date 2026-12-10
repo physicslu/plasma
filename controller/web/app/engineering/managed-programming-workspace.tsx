@@ -275,6 +275,7 @@ export default function ManagedProgrammingWorkspace() {
   const [clock, setClock] = useState(() => Date.now());
   const [setupCollapsed, setSetupCollapsed] = useState(false);
   const [jobCollapsed, setJobCollapsed] = useState(false);
+  const [operationView, setOperationView] = useState(false);
 
   const startLock = useRef(false);
   const continueLock = useRef(false);
@@ -419,6 +420,8 @@ export default function ManagedProgrammingWorkspace() {
   const reading = readPhase !== "idle";
   // One Site, one Job: a Batch run and a READ Job lock each other out.
   const active = phase !== "idle" || reading;
+  const programmingRunning = phase === "running";
+  useEffect(() => { if (programmingRunning) setOperationView(true); }, [programmingRunning]);
   // The global mode-switch guard: an EMode Batch or READ holds the same
   // execution lease as a PMode Batch until its Manager answer is terminal.
   useEffect(() => (active ? beginBatchExecutionActivity() : undefined), [active]);
@@ -1140,8 +1143,12 @@ export default function ManagedProgrammingWorkspace() {
           meta={`${runContext ? "Current Run" : "Run Preview"} · ${statisticsMeta(statistics)}`}
         />
 
-        <div className="productionProgrammingWorkflow">
-          <section className={`productionProgrammingCard targetingCard ${setupCollapsed ? "is-collapsed" : ""}`}>
+        <button type="button" className="programmingOperationViewToggle" aria-pressed={operationView} onClick={() => {
+          if (operationView) { setSetupCollapsed(false); setJobCollapsed(false); }
+          setOperationView(current => !current);
+        }}>{t(operationView ? "programming.setupView" : "programming.operationView")}</button>
+        <div className={`productionProgrammingWorkflow ${operationView ? "programmingOperationWorkflow" : ""}`}>
+          <section className={`productionProgrammingCard targetingCard ${setupCollapsed ? "is-collapsed" : ""} ${operationView ? "programmingOperationSetupHidden" : ""}`}>
             <OperatorPanelHeader
               number={1}
               title="SYSTEM SETUP & TARGETING"
@@ -1183,6 +1190,7 @@ export default function ManagedProgrammingWorkspace() {
                   ))}
                 </select>
               </label>
+              <button type="button" className="programmingOperationViewToggle" disabled={active || !ppu || !ppu.sites.some(site => capabilities.get(site.site_id)?.programmable)} onClick={() => updateSiteSelection((ppu?.sites ?? []).filter(site => siteIds.includes(site.site_id) || capabilities.get(site.site_id)?.programmable).map(site => site.site_id))}>{t("programming.selectAllSites")}</button>
               <div className="topologyFoot" aria-label="Selected Engineering PPU">
                 <b>{facility?.displayName ?? "No Facility"} / {ppu?.displayName ?? "No PPU"}</b>
                 {' · '}Manager Alias: {ppu?.alias ?? "—"}{' · '}PPU ID: {ppu?.ppuId ?? "—"}{' · '}{ppu?.siteCount ?? 0} Sites
@@ -1197,8 +1205,8 @@ export default function ManagedProgrammingWorkspace() {
             <ProgrammingJobPanel
               mode="engineering"
               title={t("pmode.programmingJob")}
-              collapsed={jobCollapsed}
-              onToggleCollapsed={() => setJobCollapsed(current => !current)}
+              collapsed={operationView || jobCollapsed}
+              onToggleCollapsed={() => { if (operationView) { setOperationView(false); setJobCollapsed(false); } else setJobCollapsed(current => !current); }}
               expandLabel={locale === "zh-TW" ? "展開" : "Show"}
               collapseLabel={locale === "zh-TW" ? "收合" : "Hide"}
               targetDevice={targetDevice}
@@ -1295,6 +1303,21 @@ export default function ManagedProgrammingWorkspace() {
                   : "START · MARK THE REPLACED SITE(S)"
                 : t("pmode.start")}
               startDisabled={waiting.length ? !continuing.length : !readiness.ready || repeatValue == null}
+              startConfirmation={waiting.length ? null : {
+                identity: JSON.stringify({ alias: ppu?.alias, siteIds, icpn, operations, source, repeat: repeatValue, retry: retryLimit, stop: stopPolicy, replaceIc, profile: selectedProfile?.reference, finalization, eraseRange: jobRoute ? [jobRoute.flash_base, jobRoute.flash_size] : null }),
+                file: needsImage ? file : null,
+                rows: [
+                  [t("programming.targets"), `${ppu?.alias ?? "—"} · ${siteIds.length} Sites: ${siteIds.join(", ")}`],
+                  [t("pmode.targetIc"), icpn ?? "—"],
+                  [t("programming.file"), needsImage ? file?.name ?? "—" : t("programming.noFile")],
+                  [t("pmode.operations"), operations?.join(" → ").toUpperCase() ?? "—"],
+                  [t("pmode.repeat"), String(repeatValue ?? 1)], [t("pmode.retry"), String(retryLimit)],
+                  [t("pmode.stopPolicy"), stopPolicy.kind === "never" ? t("pmode.never") : String(stopPolicy.threshold)],
+                  [t("programming.replaceIc"), replaceIc ? "YES" : "NO"],
+                  [t("programming.profile"), selectedProfile?.view.display_name ?? "Default"],
+                  [t("programming.finalization"), finalization],
+                ],
+              }}
               onStart={start}
               statusLabel={t("pmode.batchStatus")}
               statusValue={phaseLabel}
