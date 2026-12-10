@@ -11,10 +11,10 @@ on:
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
       - "data/ic-support/profiles/programming/stm32f1-xl-density-flash-v0.json"
       - "data/ic-support/profiles/memory-geometry/stm32f103*"
-      - "software/python/plasma_web/openocd_software_qualification.py"
-      - "software/python/plasma_web/programming_qualification.py"
-      - "software/python/tests/test_openocd_software_qualification_v1.py"
-      - "software/python/tests/test_programming_qualification.py"
+      - "catalog/qualification/openocd_software_qualification.py"
+      - "catalog/qualification/programming_qualification.py"
+      - "catalog/tests/test_openocd_software_qualification_v1.py"
+      - "catalog/tests/test_programming_qualification.py"
       - "data/device-catalog/production/icpn-v1-manifest.json"
       - "data/device-catalog/research/stm32f1-commercial-icpn.csv"
       - "data/device-catalog/research/stm32f1-commercial-icpn-v2.csv"
@@ -54,10 +54,10 @@ on:
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
       - "data/ic-support/profiles/programming/stm32f1-xl-density-flash-v0.json"
       - "data/ic-support/profiles/memory-geometry/stm32f103*"
-      - "software/python/plasma_web/openocd_software_qualification.py"
-      - "software/python/plasma_web/programming_qualification.py"
-      - "software/python/tests/test_openocd_software_qualification_v1.py"
-      - "software/python/tests/test_programming_qualification.py"
+      - "catalog/qualification/openocd_software_qualification.py"
+      - "catalog/qualification/programming_qualification.py"
+      - "catalog/tests/test_openocd_software_qualification_v1.py"
+      - "catalog/tests/test_programming_qualification.py"
       - "data/device-catalog/production/icpn-v1-manifest.json"
       - "data/device-catalog/research/stm32f1-commercial-icpn.csv"
       - "data/device-catalog/research/stm32f1-commercial-icpn-v2.csv"
@@ -112,13 +112,13 @@ jobs:
         run: git diff --check HEAD^1 HEAD
       - name: Validate ADR-0002 Phase 2 software qualification registry
         env:
-          PYTHONPATH: software/python:controller/storage/src:software/mock/src
+          PYTHONPATH: .:software/python:controller/storage/src:software/mock/src
         run: |
           python -m py_compile \
-            software/python/plasma_web/openocd_software_qualification.py \
-            software/python/plasma_web/programming_qualification.py
-          python software/python/tests/test_openocd_software_qualification_v1.py
-          python software/python/tests/test_programming_qualification.py
+            catalog/qualification/openocd_software_qualification.py \
+            catalog/qualification/programming_qualification.py
+          python catalog/tests/test_openocd_software_qualification_v1.py
+          python catalog/tests/test_programming_qualification.py
       - name: Validate reusable SHA-pinned Engine evidence
         run: python catalog/tools/validate-engine-qualification-evidence.py
       - name: Report reviewed software support
@@ -127,10 +127,10 @@ jobs:
         run: |
           python - <<'PY'
           import json
-          from plasma_web.openocd_software_qualification import (
+          from catalog.qualification.openocd_software_qualification import (
               get_default_openocd_software_qualification_registry,
           )
-          from plasma_web.programming_qualification import (
+          from catalog.qualification.programming_qualification import (
               get_default_programming_qualification_registry,
           )
           provider = get_default_openocd_software_qualification_registry()

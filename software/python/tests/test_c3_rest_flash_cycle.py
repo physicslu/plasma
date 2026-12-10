@@ -35,7 +35,7 @@ from plasma_client.client import PlasmaClient
 from plasma_core.config import PlasmaConfig, ServerConfig, SiteConfig
 from plasma_core.enums import Operation
 from plasma_core.errors import PlasmaError
-from plasma_core.ic_support import get_default_ic_support_resolver
+from plasma_web.device_catalog import get_default_device_catalog
 from plasma_core.models import JOB_ID_PATTERN, JobRequest, new_job_id
 from plasma_interfaces.openocd import OpenOCDInterface
 from plasma_interfaces.site_worker_c3 import SiteWorkerRefused, run_job_operations
@@ -45,7 +45,6 @@ from plasma_server.site_manager import SiteManager
 from plasma_server.package_actions import PackageActionRuntime
 from plasma_web.gateway import PlasmaWebHandler
 from plasma_web import gateway as gateway_module
-from plasma_web.device_catalog import DeviceCatalogIntegrityError
 
 from .test_ppu_bundle_v3_packages_contract import ROOT
 from .ppu_control_plane_fixture import staged_control_plane
@@ -737,14 +736,11 @@ def test_rest_flash_cycle_through_c3_passes_with_full_readback(in_process):
 def test_rest_opf_flash_does_not_require_unrelated_device_catalog(monkeypatch):
     """The actual Gateway -> Runtime -> C3 fake-OpenOCD path stays available
     when a slim PPU has no full Microchip/Production browsing Catalog."""
-    def catalog_not_installed():
-        raise DeviceCatalogIntegrityError("production Device Catalog unavailable")
-
     # PR-C1: the Gateway no longer holds any Catalog getter; the Selector
     # adapter is the only Catalog consumer and is optional.
     assert not hasattr(gateway_module, "get_default_device_catalog")
     from plasma_web import legacy_device_selector
-    monkeypatch.setattr(legacy_device_selector, "read_selector_view", lambda *_: catalog_not_installed())
+    monkeypatch.delenv(legacy_device_selector.SQLITE_SELECTOR_DB_ENV, raising=False)
 
     async def scenario():
         with short_tmp() as directory:
@@ -938,7 +934,7 @@ def test_rest_job_without_any_target_is_refused_before_execution():
 def test_rest_bundle_flash_without_registered_icpn():
     """The selected, verified Bundle supplies the profile, not repository IC Support."""
     unknown = "VENDOR-NEW-PART-A"
-    assert get_default_ic_support_resolver().resolve_exact(unknown) is None
+    assert get_default_device_catalog().search_with_total(unknown, limit=1, offset=0)[1] == 0
 
     async def scenario():
         with short_tmp() as directory:

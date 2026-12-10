@@ -292,7 +292,7 @@ The full package and qualification contract is documented at `docs/deployment/z2
 Plasma-owned CPython ARMv7 runtime
 canonical ppu/linux/armv7l release
 plasmactl launcher + Unified CLI (utilities/plasmactl/src) + z2-ps backend
-Z2 PPU installer wrapper + sibling installer core
+single-file Z2 PPU installer (ppu-z2-installer.py) + deployment Coordinator
 hash/evidence metadata
 ```
 

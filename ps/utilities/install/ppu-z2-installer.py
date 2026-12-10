@@ -135,130 +135,10 @@ def _sha256(path: Path) -> str:
 
 
 
-# A single PS Installer must *verify* the pre-existing engineering module
-# format before it can ever be allowed into the canonical deployment journal.
-# This does NOT authorize installation: no install_engineering_package exists.
-ENGINEERING_MODULES = frozenset({"wordport", "openocd-integration", "abtest"})
-_ENGINEERING_Z2 = frozenset({
-    "scripts/plasma_wordport_program.py",
-    "scripts/bluepill-wordport-session.py",
-    "software/python/plasma_interfaces/native_bluepill_word_port.py",
-    "software/python/plasma_interfaces/wordport_stage_monitor.py",
-    "software/python/plasma_interfaces/bluepill_remote_bitbang.py",
-})
-_ENGINEERING_SWPC = frozenset({
-    "scripts/plasma_wordport_program.py",
-    "scripts/plasma_ab_burn_in.py",
-})
-_ENGINEERING_HEX40 = re.compile(r"[0-9a-f]{40}\Z")
-_ENGINEERING_HEX64 = re.compile(r"[0-9a-f]{64}\Z")
-_ENGINEERING_MANIFEST_FIELDS = frozenset({
-    "schema", "module", "source_commit", "z2_files", "swpc_files",
-    "target_helper_sha256", "bundle_sha256",
-})
 
 
-@dataclass(frozen=True)
-class VerifiedEngineeringBundle:
-    """Integrity-checked, NOT publisher-authenticated, NOT install-approved."""
-
-    module: str
-    source_commit: str
-    archive_sha256: str
-    file_names: tuple[str, ...]
-    install_qualified: bool = False
 
 
-def _unique_engineering_json_pairs(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise Z2InstallerError("ENGINEERING_MANIFEST_DUPLICATE_JSON_KEY")
-        result[key] = value
-    return result
-
-
-def verify_engineering_package(
-    release_artifact: Path,
-    *,
-    module: str,
-    source_commit: str,
-    expected_sha256: str,
-) -> VerifiedEngineeringBundle:
-    """Host-compatible preflight for the current reviewed ppu-deploy ZIP format.
-
-    This is deliberately not an installation capability. Never run or import
-    Python supplied inside a bundle under Root. SHA verifies byte integrity,
-    not an approved Git provenance or publisher identity. An actual installer
-    must separately pin publisher/source, OS owner and staging at dispatch.
-    """
-    if (type(module) is not str or module not in ENGINEERING_MODULES
-        or type(source_commit) is not str or not _ENGINEERING_HEX40.fullmatch(source_commit)
-        or type(expected_sha256) is not str or not _ENGINEERING_HEX64.fullmatch(expected_sha256)):
-        raise Z2InstallerError("ENGINEERING_MANIFEST_IDENTITY_DENIED")
-    if (not isinstance(release_artifact, Path)
-        or release_artifact.is_symlink()
-        or not release_artifact.is_file()
-        or release_artifact.stat().st_size > 2_000_000):
-        raise Z2InstallerError("ENGINEERING_PACKAGE_UNTRUSTED")
-    if _sha256(release_artifact) != expected_sha256:
-        raise Z2InstallerError("ENGINEERING_PACKAGE_SHA256_MISMATCH")
-    try:
-        with zipfile.ZipFile(release_artifact) as archive:
-            infos = archive.infolist()
-            names = [info.filename for info in infos]
-            if (len(names) != len(set(names))
-                or set(names) != _ENGINEERING_Z2 | {"manifest.json"}
-                or len(infos) > len(_ENGINEERING_Z2) + 1
-                or sum(info.file_size for info in infos) > 2_000_000
-                or any(
-                    info.is_dir() or info.file_size > 500_000
-                    or info.flag_bits & 0x1
-                    or (stat.S_IFMT(info.external_attr >> 16) not in (0, stat.S_IFREG))
-                    for info in infos
-                )):
-                raise Z2InstallerError("ENGINEERING_PACKAGE_FILE_SET_DENIED")
-            manifest = json.loads(
-                archive.read("manifest.json"), object_pairs_hook=_unique_engineering_json_pairs
-            )
-            if not isinstance(manifest, dict) or set(manifest) != _ENGINEERING_MANIFEST_FIELDS:
-                raise Z2InstallerError("ENGINEERING_MANIFEST_FIELDS_DENIED")
-            if (manifest["schema"] != "plasma.ppu.deploy.v1"
-                or manifest["module"] != module
-                or manifest["source_commit"] != source_commit
-                or manifest["bundle_sha256"] != hashlib.sha256(
-                    json.dumps({
-                        key: value for key, value in manifest.items() if key != "bundle_sha256"
-                    }, sort_keys=True).encode()
-                ).hexdigest()
-                or not isinstance(manifest["target_helper_sha256"], str)
-                or not _ENGINEERING_HEX64.fullmatch(manifest["target_helper_sha256"])
-                or not isinstance(manifest["z2_files"], dict)
-                or set(manifest["z2_files"]) != _ENGINEERING_Z2
-                or not isinstance(manifest["swpc_files"], dict)
-                or set(manifest["swpc_files"]) != (
-                    _ENGINEERING_SWPC if module == "abtest"
-                    else {"scripts/plasma_wordport_program.py"}
-                )):
-                raise Z2InstallerError("ENGINEERING_MANIFEST_CONTENT_DENIED")
-            for relative, digest in manifest["z2_files"].items():
-                if (not isinstance(digest, str)
-                    or not _ENGINEERING_HEX64.fullmatch(digest)
-                    or hashlib.sha256(archive.read(relative)).hexdigest() != digest):
-                    raise Z2InstallerError("ENGINEERING_PACKAGE_CONTENT_SHA256_MISMATCH")
-            for digest in manifest["swpc_files"].values():
-                if not isinstance(digest, str) or not _ENGINEERING_HEX64.fullmatch(digest):
-                    raise Z2InstallerError("ENGINEERING_SWPC_DIGEST_DENIED")
-    except (OSError, zipfile.BadZipFile, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
-        if isinstance(exc, Z2InstallerError):
-            raise
-        raise Z2InstallerError("ENGINEERING_PACKAGE_PARSE_DENIED") from exc
-    return VerifiedEngineeringBundle(
-        module=module,
-        source_commit=source_commit,
-        archive_sha256=expected_sha256,
-        file_names=tuple(sorted(_ENGINEERING_Z2)),
-    )
 
 
 def _verify_sidecar(artifact: Path, sidecar: Path | None = None) -> str:
@@ -340,6 +220,15 @@ def _read_object(path: Path, label: str) -> dict[str, object]:
 
 def _verify_internal_hashes(root: Path) -> None:
     sums = root / "SHA256SUMS"
+    if root.is_symlink() or not root.is_dir():
+        raise Z2InstallerError("release root must be a regular directory")
+    if sums.is_symlink() or not sums.is_file():
+        raise Z2InstallerError("SHA256SUMS must be a regular file")
+    # The verified archive contains regular files and directories only. Do
+    # not accept installed symlinks or special nodes as inventory evidence.
+    for path in root.rglob("*"):
+        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+            raise Z2InstallerError(f"non-regular installed release member: {path.relative_to(root)}")
     try:
         lines = sums.read_text(encoding="utf-8").splitlines()
     except OSError as exc:
@@ -581,7 +470,7 @@ def _default_python_probe(path: Path) -> Mapping[str, object]:
     )
     try:
         completed = subprocess.run(
-            [str(path), "-c", code],
+            [str(path), "-I", "-B", "-c", code],
             check=False,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -1009,17 +898,86 @@ def _restore_directory(snapshot: DirectorySnapshot) -> None:
     os.chown(snapshot.path, snapshot.uid, snapshot.gid)
 
 
-def _copy_release(verified: VerifiedRelease, target: Path) -> None:
-    if target.exists():
+def _service_invocations(units: Sequence[str]) -> dict[str, str]:
+    """A running-version witness; absent or inactive units require activation."""
+    result = {}
+    try:
+        for unit in units:
+            reply = subprocess.run(["systemctl", "show", unit, "--property=ActiveState,InvocationID"],
+                                   capture_output=True, text=True, timeout=5, check=True)
+            fields = dict(line.split("=", 1) for line in reply.stdout.splitlines() if "=" in line)
+            identity = fields.get("InvocationID", "")
+            if fields.get("ActiveState") != "active" or not re.fullmatch(r"[0-9a-f]{32}", identity):
+                continue
+            result[unit] = identity
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    return result
+
+
+def _release_fingerprint(root: Path) -> tuple:
+    return tuple((str(path.relative_to(root)), info.st_dev, info.st_ino, info.st_mode,
+                  info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+                 for path in [root, *sorted(root.rglob("*"))]
+                 for info in [path.lstat()])
+
+
+def _copy_release(verified: VerifiedRelease, target: Path, *, in_use: bool = False,
+                  proofs: dict | None = None) -> dict[str, object]:
+    """Install, reuse or repair the immutable ``releases/<release-id>`` tree.
+
+    Same-release repair (DEP-B B06-04): an installed tree that fails its own
+    ``SHA256SUMS`` (corrupt, missing, extra or non-regular member) is rebuilt
+    from this transaction's verified input. The damaged tree is renamed aside
+    as evidence, never deleted or overwritten in place. ``in_use=True`` (the
+    Coordinator's pre-quiesce staging of the release the Runtime currently
+    runs) defers the swap to activation, after the Runtime quiesce. A tree
+    that verifies but carries a different identity or payload stays a refusal.
+    """
+    if target.exists() or target.is_symlink():
         if not target.is_dir() or target.is_symlink():
             raise Z2InstallerError(f"release target is not a regular directory: {target}")
-        existing = _read_object(target / "release.json", "installed release.json")
-        if existing.get("git_sha") != verified.git_sha:
-            raise Z2InstallerError(f"release directory collision at {target}")
-        _verify_internal_hashes(target)
-        _verify_runtime(target)
-        return
+        binding = (verified.archive_sha256, _sha256(verified.root / "SHA256SUMS"))
+        fingerprint = _release_fingerprint(target)
+        key = (str(target), binding)
+        try:
+            if proofs is None or proofs.get(key) != fingerprint:
+                _verify_internal_hashes(target)
+                if _release_fingerprint(target) != fingerprint:
+                    raise Z2InstallerError("release tree changed during verification")
+                if proofs is not None:
+                    proofs[key] = fingerprint
+        except Z2InstallerError as exc:
+            damage = str(exc)
+        else:
+            existing = _verify_release_manifest(target)
+            if existing.get("git_sha") != verified.git_sha or existing.get("product_version") != verified.product_version:
+                raise Z2InstallerError(f"release directory collision at {target}")
+            # An installed tree that verifies against its own checksums can still
+            # be a different build of the same source/version. Reuse only the
+            # exact verified payload, never silently change release identity.
+            if _sha256(target / "SHA256SUMS") != _sha256(verified.root / "SHA256SUMS"):
+                raise Z2InstallerError(f"installed release checksum manifest differs from verified input: {target}")
+            _verify_runtime(target)
+            return {"action": "reused"}
+        if in_use:
+            return {"action": "repair_deferred", "damage": damage}
+        _stage_release(verified, target)
+        preserved = target.with_name(f"{target.name}.damaged-{time.time_ns()}")
+        os.replace(target, preserved)
+        try:
+            os.replace(target.with_name(target.name + ".staging"), target)
+        except OSError:
+            os.replace(preserved, target)
+            raise
+        return {"action": "repaired", "damage": damage, "preserved_damaged_tree": str(preserved)}
 
+    _stage_release(verified, target)
+    os.replace(target.with_name(target.name + ".staging"), target)
+    return {"action": "installed"}
+
+
+def _stage_release(verified: VerifiedRelease, target: Path) -> None:
     staging = target.with_name(target.name + ".staging")
     if staging.exists():
         if staging.is_symlink() or not staging.is_dir():
@@ -1031,7 +989,6 @@ def _copy_release(verified: VerifiedRelease, target: Path) -> None:
             item.chmod(0o755)
         elif item.is_file():
             item.chmod((item.stat().st_mode & 0o555) | 0o400)
-    os.replace(staging, target)
 
 
 def _previous_current(current: Path) -> Path | None:
@@ -1166,6 +1123,9 @@ def _install_base_release(
     on_rollback: Callable[[], None] | None = None,
     unit_renderer: Callable[..., dict[str, str]] | None = None,
     config_writer: Callable[[Path, str, int], None] | None = None,
+    activation_inputs: Mapping[str, object] | None = None,
+    release_proofs: dict | None = None,
+    helper_snapshot: FileSnapshot | None = None,
 ) -> dict[str, object]:
     """``on_rollback`` (Full-Copy) restores the previous control plane and its
     Worker before the previous Runtime is restarted; its failure is a rollback
@@ -1184,6 +1144,9 @@ def _install_base_release(
         for path in (config_path, server_unit, gateway_unit, *(item[0] for item in stage_c))
     )
 
+    if helper_snapshot is not None:
+        snapshots += (helper_snapshot,)
+
     ensure_service_account()
     _prepare_stage_c_runtime(paths)
     _repair_admission_socket_dac(
@@ -1195,51 +1158,93 @@ def _install_base_release(
     _prepare_config_directory(paths.config_root)
     paths.state_root.mkdir(parents=True, exist_ok=True)
     paths.log_root.mkdir(parents=True, exist_ok=True)
-    _copy_release(verified, release_target)
+    release_tree = _copy_release(verified, release_target, proofs=release_proofs)
     _chown_tree(paths.state_root, SERVICE_USER, SERVICE_GROUP)
     _chown_tree(paths.log_root, SERVICE_USER, SERVICE_GROUP)
 
-    config = render_ppu_config(
-        ppu_id=ppu_id,
-        facility_id=facility_id,
-        display_name=display_name,
-        state_root=paths.state_root,
-        log_root=paths.log_root,
-        site_count=site_count,
-    )
+    if config_path.is_file():
+        config = config_path.read_text(encoding="utf-8")
+    else:
+        if not all(isinstance(value, str) and value for value in (ppu_id, facility_id, display_name)):
+            raise Z2InstallerError("first install requires explicit PPU identity inputs")
+        config = render_ppu_config(
+            ppu_id=ppu_id,
+            facility_id=facility_id,
+            display_name=display_name,
+            state_root=paths.state_root,
+            log_root=paths.log_root,
+            site_count=site_count,
+        )
     units = (unit_renderer or _render_base_systemd_units)(
         paths=paths,
         python_runtime=python_runtime,
         gateway_host=gateway_host,
     )
 
-    (config_writer or _write_text_atomic)(config_path, config, 0o640)
-    os.chown(
-        config_path,
-        pwd.getpwnam(SERVICE_USER).pw_uid,
-        grp.getgrnam(SERVICE_GROUP).gr_gid,
-    )
-    _write_text_atomic(server_unit, units["plasma-server.service"])
-    _write_text_atomic(gateway_unit, units["plasma-web.service"])
     try:
+        (config_writer or _write_text_atomic)(config_path, config, 0o640)
+        os.chown(
+            config_path,
+            pwd.getpwnam(SERVICE_USER).pw_uid,
+            grp.getgrnam(SERVICE_GROUP).gr_gid,
+        )
+        _write_text_atomic(server_unit, units["plasma-server.service"])
+        _write_text_atomic(gateway_unit, units["plasma-web.service"])
+        if helper_snapshot is not None:
+            _write_text_atomic(helper_snapshot.path, units[RUNTIME_ACTIVATION_SERVICE])
         for path, text, mode in stage_c:
             _write_text_atomic(path, text, mode)
             os.chown(path, 0, grp.getgrnam(SERVICE_GROUP).gr_gid if path.suffix == ".json" else 0)
         _atomic_symlink(paths.current, release_target)
-        systemctl("daemon-reload")
-        # Existing Stage C services require a new interpreter/control plane.
-        # New ones start via the canonical server drop-in's Wants/After.
+        managed = (*STAGE_C_SERVICES, "plasma-server.service", "plasma-web.service",
+                   RUNTIME_ACTIVATION_SERVICE)
+        try:
+            last = _read_object(paths.install_root / "last-install.json", "last activation")
+        except Z2InstallerError:
+            last = {}
+        invocations = _service_invocations(managed)
+        def proven(unit):
+            return (last.get("result") == "PASS" and last.get("release_id") == verified.release_id
+                    and invocations.get(unit)
+                    and invocations[unit] == (last.get("service_invocations") or {}).get(unit))
+        changed_paths = {item.path for item in snapshots if _snapshot_file(item.path) != item}
+        units_changed = bool(changed_paths)
+        inputs = activation_inputs or {}
+        changed = (previous != release_target or release_tree["action"] != "reused"
+                   or inputs.get("python_action") != "reused"
+                   or inputs.get("control_plane_changed") is not False)
+        own_units = {paths.systemd_root / unit for unit in managed}
+        shared_stage_change = bool(changed_paths - own_units - {config_path})
+        restart_server = (changed or shared_stage_change
+                          or bool(changed_paths & {config_path, server_unit})
+                          or not proven("plasma-server.service"))
+        restart_gateway = (restart_server or gateway_unit in changed_paths
+                           or (helper_snapshot is not None and helper_snapshot.path in changed_paths)
+                           or not proven("plasma-web.service") or not proven(RUNTIME_ACTIVATION_SERVICE))
+        if previous is not None and not restart_gateway:
+            try:
+                health_check(gateway_host)
+            except Exception:
+                restart_server = restart_gateway = True
+        restarted = []
+        if units_changed:
+            systemctl("daemon-reload")
         existing = {item.path.name for item in snapshots if item.existed}
         for service in STAGE_C_SERVICES:
-            if service in existing:
+            if service in existing and (changed or shared_stage_change or not proven(service)
+                                        or paths.systemd_root / service in changed_paths
+                                        or (service == "plasma-site-worker.service"
+                                            and inputs.get("engine_changed") is not False)):
                 systemctl("restart", service)
-        systemctl("enable", "--now", "plasma-server.service")
-        systemctl("enable", "--now", "plasma-web.service")
-        if previous is not None:
-            # enable --now does not restart an already running service; an
-            # upgrade must actually run the new release before health_check.
-            systemctl("restart", "plasma-server.service")
-            systemctl("restart", "plasma-web.service")
+                restarted.append(service)
+        if previous is None or restart_gateway:
+            systemctl("enable", "--now", "plasma-server.service")
+            systemctl("enable", "--now", "plasma-web.service")
+        if previous is not None and restart_gateway:
+            # A single systemd transaction coalesces Requires=/PartOf= propagation.
+            runtime_units = (["plasma-server.service"] if restart_server else []) + ["plasma-web.service"]
+            systemctl("restart", *runtime_units)
+            restarted.extend((*runtime_units, RUNTIME_ACTIVATION_SERVICE))
         readiness = dict(health_check(gateway_host))
         for service in STAGE_C_SERVICES:
             systemctl("is-active", "--quiet", service)
@@ -1313,6 +1318,16 @@ def _install_base_release(
             "runtime_apply_supported": False,
         },
         "previous_release": str(previous) if previous is not None else None,
+        "release_tree": release_tree,
+        "activation": {
+            "restarted": restarted,
+            "started": [u for u in managed if u not in restarted
+                        and (u not in existing or previous is None)],
+            "reused": [u for u in managed if u not in restarted
+                       and u in existing and previous is not None],
+            "daemon_reload": units_changed,
+        },
+        "service_invocations": _service_invocations(managed),
         "hardware_boundary": EXPECTED_HARDWARE_BOUNDARY,
         "not_claimed": [
             "Managed PS Loopback",
@@ -1676,11 +1691,16 @@ def install_release(
     health_check=_health_ready,
     ensure_service_account=_ensure_service_account,
     on_rollback=None,
+    activation_inputs=None,
+    release_proofs=None,
 ) -> dict[str, object]:
     # Reject invalid fresh-install topology before any files or units are touched.
     if type(site_count) is not int or not 1 <= site_count <= MAX_SUPPORTED_SITES:
         raise Z2InstallerError("site_count must be an integer between 1 and 8")
     config_path = paths.config_root / "ppu.yaml"
+    if not config_path.is_file() and not all(
+            isinstance(value, str) and value for value in (ppu_id, facility_id, display_name)):
+        raise Z2InstallerError("first install requires explicit PPU identity inputs")
     helper_unit = paths.systemd_root / RUNTIME_ACTIVATION_SERVICE
     helper_snapshot = _snapshot_file(helper_unit)
     existing_config = _snapshot_file(config_path)
@@ -1692,7 +1712,6 @@ def install_release(
     )
 
     helper_unit.parent.mkdir(parents=True, exist_ok=True)
-    _write_text_atomic(helper_unit, units[RUNTIME_ACTIVATION_SERVICE])
 
     original_writer = _write_text_atomic
 
@@ -1701,6 +1720,8 @@ def install_release(
     def preserving_writer(path: Path, content: str, mode: int = 0o644) -> None:
         nonlocal migrated_sites
         if path == config_path and existing_config.existed:
+            if _snapshot_file(path) != existing_config:
+                raise Z2InstallerError("PPU configuration changed during deployment")
             migrated = migrate_empty_sites(existing_config.content or b"")
             if migrated is None:
                 path.chmod(0o640)
@@ -1726,6 +1747,9 @@ def install_release(
             on_rollback=on_rollback,
             unit_renderer=render_systemd_units,
             config_writer=preserving_writer,
+            activation_inputs=activation_inputs,
+            release_proofs=release_proofs,
+            helper_snapshot=helper_snapshot,
         )
     except Exception as activation_exc:
         helper_rollback_errors: list[str] = []

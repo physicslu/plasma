@@ -18,6 +18,34 @@ export type BootstrapDeploymentRecord = {
   result: Record<string, unknown> | null;
 };
 
+// DEP-B Platform Inventory, served only on a MAC-authenticated status read.
+// Installed, Integrity, Running, Active and Qualified are separate claims.
+export type PlatformInventoryComponent = {
+  id: string;
+  version: string | null;
+  installed: boolean;
+  integrity: "VERIFIED" | "FAILED" | "NOT_VERIFIED" | "NOT_APPLICABLE" | string;
+  running: boolean | string;
+  active: boolean;
+  qualification: "NOT_VERIFIED" | string;
+  loaded?: boolean | "UNKNOWN";
+  detail: unknown;
+};
+
+export type PlatformInventory = {
+  schema: "plasma.ppu.platform-inventory.v1";
+  state?: "UNAVAILABLE";
+  detail?: string;
+  hardware?: {
+    declared: { target: { platform: string; board: string; fpga_part: string } | null; hardware_revision: string | null };
+    observed: { cpu_architecture: string; cpu_count: number | null; memory_bytes: number | null;
+      storage: { path: string; total_bytes: number; free_bytes: number } | null };
+    sites: { design_capacity: number; physically_installed: string; interface_capability: string };
+  };
+  components?: PlatformInventoryComponent[];
+  compatibility?: { check: string; result: "PASS" | "FAIL" | "UNKNOWN"; detail: unknown }[];
+};
+
 export type ManagerBootstrapStatus = {
   ok: true;
   ppu_alias: string;
@@ -26,6 +54,10 @@ export type ManagerBootstrapStatus = {
     paired: boolean;
     device_id: string | null;
     device_match: boolean;
+    device_authenticated: boolean;
+    /** Why the credential is (not) proven; UNAVAILABLE is a status read failure, never a rejection. */
+    authentication?: "NOT_PAIRED" | "PROVEN" | "REJECTED" | "UNAVAILABLE";
+    authentication_detail?: string;
     credential_persistence: string;
     updated_at: string | null;
     controller_generation?: number | null;
@@ -46,6 +78,9 @@ export type ManagerBootstrapStatus = {
       hardware_revision: string | null;
     };
     runtime: BootstrapRuntimeStatus;
+    // The PPU's private root-provisioned declaration, not Linux uname or an
+    // uploaded package's target. Only a MAC-proven status authenticates it.
+    target: { platform: string; board: string; fpga_part: string } | null;
     fpga: {
       pl_version: string | null;
       pl_compatibility: string;
@@ -62,6 +97,7 @@ export type ManagerBootstrapStatus = {
       publisher_authenticity?: string;
     };
     deployment: BootstrapDeploymentRecord | null;
+    inventory?: PlatformInventory | null;
   };
 };
 
@@ -224,10 +260,19 @@ export function appendManagerPpuBootstrapChunk(
   dataBase64: string,
   sha256: string,
 ): Promise<UploadPayload> {
-  return jsonRequest<UploadPayload>(`${root(alias)}/uploads/${encodeURIComponent(uploadId)}/chunks`, {
-    method: "POST",
-    body: JSON.stringify({ offset, data_base64: dataBase64, sha256 }),
-  });
+  const request = async (): Promise<UploadPayload> => {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await jsonRequest<UploadPayload>(`${root(alias)}/uploads/${encodeURIComponent(uploadId)}/chunks`, {
+          method: "POST", body: JSON.stringify({ offset, data_base64: dataBase64, sha256 }),
+        });
+      } catch (error) {
+        if (attempt >= 2 || (error instanceof BootstrapApiError && ![502, 503, 504].includes(error.status))) throw error;
+        await new Promise(resolve => setTimeout(resolve, 2500));
+      }
+    }
+  };
+  return request();
 }
 
 export function commitManagerPpuBootstrapUpload(alias: string, uploadId: string): Promise<UploadPayload> {
@@ -321,7 +366,7 @@ export function installManagerPpuBundle(
 
 export function startManagerPpuBootstrapDeployment(
   alias: string,
-  input: { upload_id: string; ppu_id: string; facility_id: string; display_name: string },
+  input: { upload_id: string; ppu_id?: string; facility_id?: string; display_name?: string },
 ): Promise<DeploymentPayload> {
   return jsonRequest<DeploymentPayload>(`${root(alias)}/deployments`, {
     method: "POST",

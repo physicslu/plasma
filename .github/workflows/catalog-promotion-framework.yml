@@ -5,47 +5,47 @@ on:
     branches:
       - main
     paths:
-      - "software/python/plasma_web/catalog_promotion_framework.py"
-      - "software/python/plasma_web/programming_qualification.py"
-      - "software/python/plasma_web/nxp_kl25_qualification.py"
-      - "software/python/plasma_web/backend_candidate_registry.py"
-      - "software/python/plasma_web/openocd_software_qualification.py"
+      - "catalog/qualification/catalog_promotion_framework.py"
+      - "catalog/qualification/programming_qualification.py"
+      - "catalog/qualification/nxp_kl25_qualification.py"
+      - "catalog/qualification/backend_candidate_registry.py"
+      - "catalog/qualification/openocd_software_qualification.py"
       - "software/python/plasma_web/device_catalog.py"
-      - "software/python/tests/test_catalog_promotion_framework.py"
-      - "software/python/tests/test_nxp_kl25_current_provider_candidate_v1.py"
-      - "software/python/tests/test_nxp_kl25_source_review_v2.py"
-      - "software/python/tests/test_nxp_*_l1_admission*.py"
-      - "software/python/tests/catalog_admission_expectations.py"
-      - "software/python/plasma_web/nxp_*_route_evidence.py"
+      - "catalog/tests/test_catalog_promotion_framework.py"
+      - "catalog/tests/test_nxp_kl25_current_provider_candidate_v1.py"
+      - "catalog/tests/test_nxp_kl25_source_review_v2.py"
+      - "catalog/tests/test_nxp_*_l1_admission*.py"
+      - "catalog/tests/catalog_admission_expectations.py"
+      - "catalog/qualification/nxp_*_route_evidence.py"
       - "data/device-catalog/production/**"
       - "data/device-catalog/research/**"
       - "release/plasma-openocd-engine.json"
       - "release/openocd-qualification/**"
       - "docs/adr/0002-openocd-software-qualified-catalog-visibility.md"
       - "catalog/tools/catalog-family-delta.py"
-      - "software/python/plasma_web/stm32*_qualification.py"
+      - "catalog/qualification/stm32*_qualification.py"
       - ".github/workflows/catalog-promotion-framework.yml"
   pull_request:
     paths:
-      - "software/python/plasma_web/catalog_promotion_framework.py"
-      - "software/python/plasma_web/programming_qualification.py"
-      - "software/python/plasma_web/nxp_kl25_qualification.py"
-      - "software/python/plasma_web/backend_candidate_registry.py"
-      - "software/python/plasma_web/openocd_software_qualification.py"
+      - "catalog/qualification/catalog_promotion_framework.py"
+      - "catalog/qualification/programming_qualification.py"
+      - "catalog/qualification/nxp_kl25_qualification.py"
+      - "catalog/qualification/backend_candidate_registry.py"
+      - "catalog/qualification/openocd_software_qualification.py"
       - "software/python/plasma_web/device_catalog.py"
-      - "software/python/tests/test_catalog_promotion_framework.py"
-      - "software/python/tests/test_nxp_kl25_current_provider_candidate_v1.py"
-      - "software/python/tests/test_nxp_kl25_source_review_v2.py"
-      - "software/python/tests/test_nxp_*_l1_admission*.py"
-      - "software/python/tests/catalog_admission_expectations.py"
-      - "software/python/plasma_web/nxp_*_route_evidence.py"
+      - "catalog/tests/test_catalog_promotion_framework.py"
+      - "catalog/tests/test_nxp_kl25_current_provider_candidate_v1.py"
+      - "catalog/tests/test_nxp_kl25_source_review_v2.py"
+      - "catalog/tests/test_nxp_*_l1_admission*.py"
+      - "catalog/tests/catalog_admission_expectations.py"
+      - "catalog/qualification/nxp_*_route_evidence.py"
       - "data/device-catalog/production/**"
       - "data/device-catalog/research/**"
       - "release/plasma-openocd-engine.json"
       - "release/openocd-qualification/**"
       - "docs/adr/0002-openocd-software-qualified-catalog-visibility.md"
       - "catalog/tools/catalog-family-delta.py"
-      - "software/python/plasma_web/stm32*_qualification.py"
+      - "catalog/qualification/stm32*_qualification.py"
       - ".github/workflows/catalog-promotion-framework.yml"
 
 concurrency:
@@ -70,30 +70,19 @@ jobs:
         run: git diff --check HEAD^1 HEAD
       - name: Validate cross-manufacturer promotion framework
         env:
-          PYTHONPATH: software/python:controller/storage/src:software/mock/src
+          PYTHONPATH: .:software/python:controller/storage/src:software/mock/src
         run: |
           python -m py_compile \
-            software/python/plasma_web/catalog_promotion_framework.py \
-            software/python/plasma_web/programming_qualification.py \
-            software/python/plasma_web/nxp_kl25_qualification.py
-          python software/python/tests/test_catalog_promotion_framework.py
-          python software/python/tests/test_nxp_kl25_current_provider_candidate_v1.py
-          python software/python/tests/test_nxp_kl25_source_review_v2.py
-          for test_file in software/python/tests/test_nxp_*_l1_admission*.py; do
-            python "$test_file" || exit 1
-          done
-      - name: Verify exact Catalog decoupling migration parity
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'agent/catalog-qualification-decoupling'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          python catalog/tools/catalog-family-delta.py self-test
-          python catalog/tools/catalog-family-delta.py parity --base "$BASE_SHA"
+            catalog/qualification/catalog_promotion_framework.py \
+            catalog/qualification/programming_qualification.py \
+            catalog/qualification/nxp_kl25_qualification.py
+          # Research unit tests are owned by python-icpn-sqlite.yml. Its push/PR
+          # path filters cover these inputs; this job owns the emitted report.
       - name: Emit deterministic coverage and blocker report
         env:
           PYTHONPATH: software/python:controller/storage/src:software/mock/src
         run: |
-          python -m plasma_web.catalog_promotion_framework > catalog-promotion-report.json
+          python -m catalog.qualification.catalog_promotion_framework > catalog-promotion-report.json
           cat catalog-promotion-report.json
           python - <<'PY'
           import json

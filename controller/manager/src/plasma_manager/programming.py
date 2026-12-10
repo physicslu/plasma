@@ -920,26 +920,32 @@ class BundleProgrammingWorkflow:
                              dispatch_sites: int = 1) -> None:
         """One identity read (or the one ``activate_batch_resource`` just made),
         then atomic PPU reservation on that identity."""
-        active, ppu_id, report = observed or self._batch_resource_identity(alias, site)
-        expected = {"ppu_id": ppu_id, "asset_set_sha256": active.get("asset_set_sha256"),
-                    "generation": report.get("generation"),
-                    "resource_set_sha256": resource_sha}
-        if (active.get("state") != "ACTIVE" or report.get("state") != "VERIFIED"
-                or report.get("asset_set_sha256") != expected["asset_set_sha256"]
-                or report.get("resource_set_sha256") != resource_sha):
-            raise ProgrammingError(409, "resource_reservation_requires_active_set",
-                                   "Batch Resource identity is not Active and verified")
-        reservation = self._reservation_write(alias, {"action": "acquire", "owner_id": owner_id,
-                                                  "expected": expected})
-        if (reservation.get("state") != "ACTIVE" or
-                any(reservation.get(key) != value for key, value in expected.items()) or
-                reservation.get("owner_id") != owner_id or
-                type(reservation.get("token")) is not str or
-                type(reservation.get("epoch")) is not str):
-            raise ProgrammingError(503, "resource_reservation_untrusted", "PPU reservation identity invalid")
-        self._batch_resources[(owner_id, alias)] = {
-            "assets": active, "reservation": reservation,
-            "dispatch_sites": dispatch_sites}
+        if not self.gate.try_begin_managed_write(alias):
+            raise ProgrammingError(409, "ppu_platform_update_owned", "a PPU Update owns this device")
+        try:
+            with self._lock:
+                active, ppu_id, report = observed or self._batch_resource_identity(alias, site)
+                expected = {"ppu_id": ppu_id, "asset_set_sha256": active.get("asset_set_sha256"),
+                            "generation": report.get("generation"),
+                            "resource_set_sha256": resource_sha}
+                if (active.get("state") != "ACTIVE" or report.get("state") != "VERIFIED"
+                        or report.get("asset_set_sha256") != expected["asset_set_sha256"]
+                        or report.get("resource_set_sha256") != resource_sha):
+                    raise ProgrammingError(409, "resource_reservation_requires_active_set",
+                                           "Batch Resource identity is not Active and verified")
+                reservation = self._reservation_write(alias, {"action": "acquire", "owner_id": owner_id,
+                                                          "expected": expected})
+                if (reservation.get("state") != "ACTIVE" or
+                        any(reservation.get(key) != value for key, value in expected.items()) or
+                        reservation.get("owner_id") != owner_id or
+                        type(reservation.get("token")) is not str or
+                        type(reservation.get("epoch")) is not str):
+                    raise ProgrammingError(503, "resource_reservation_untrusted", "PPU reservation identity invalid")
+                self._batch_resources[(owner_id, alias)] = {
+                    "assets": active, "reservation": reservation,
+                    "dispatch_sites": dispatch_sites}
+        finally:
+            self.gate.end_managed_write(alias)
 
     def renew_batch_resource(self, alias: str, owner_id: str) -> None:
         session = self._batch_session(alias, owner_id)
@@ -1998,29 +2004,111 @@ class BundleProgrammingWorkflow:
             step("B3_SUBMIT", "QUEUED", transaction_id=b3_tx)
         finally:
             self.gate.end_platform_launch(alias)
+        self._await_deployment(alias, b3_tx, "B3")
+        step("B3_ACTIVATE", "PASS", transaction_id=b3_tx)
+
+    def _await_deployment(self, alias: str, transaction_id: str, prefix: str) -> dict[str, Any]:
+        """Poll one submitted Bootstrap transaction to a proven terminal state.
+
+        Only ``succeeded`` with PASS evidence returns; ``failed`` is definitive;
+        anything else (unreadable, another transaction, unknown state, deadline)
+        is ``_OutcomeUnknown`` and is never resubmitted.
+        """
         deadline = self.monotonic() + self.deployment_deadline_s
         while True:
             try:
                 deployment = ((self._timed_bootstrap_read(alias, self.coordinator.status, "status").get("bootstrap") or {})
                               .get("deployment") or {})
             except Exception as exc:
-                raise _OutcomeUnknown("B3_STATE_UNKNOWN_DO_NOT_RESUBMIT") from exc
-            if deployment.get("transaction_id") != b3_tx:
-                raise _OutcomeUnknown("B3_TRANSACTION_IDENTITY_UNKNOWN")
+                raise _OutcomeUnknown(f"{prefix}_STATE_UNKNOWN_DO_NOT_RESUBMIT") from exc
+            if deployment.get("transaction_id") != transaction_id:
+                raise _OutcomeUnknown(f"{prefix}_TRANSACTION_IDENTITY_UNKNOWN")
             state = deployment.get("state")
             if state == "succeeded":
                 result = deployment.get("result")
                 if not isinstance(result, dict) or result.get("result") != "PASS":
-                    raise _OutcomeUnknown("B3_SUCCESS_EVIDENCE_MISSING")
-                step("B3_ACTIVATE", "PASS", transaction_id=b3_tx)
-                return
+                    raise _OutcomeUnknown(f"{prefix}_SUCCESS_EVIDENCE_MISSING")
+                return deployment
             if state in ("failed",):
-                raise _StepFailure("B3_FAILED")
+                raise _StepFailure(f"{prefix}_FAILED")
             if state not in ("queued", "running"):
-                raise _OutcomeUnknown(f"B3_STATE_{str(state).upper()}")
+                raise _OutcomeUnknown(f"{prefix}_STATE_{str(state).upper()}")
             if self.monotonic() >= deadline:
-                raise _OutcomeUnknown("B3_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT")
+                raise _OutcomeUnknown(f"{prefix}_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT")
             self.sleep(self.poll_interval_s)
+
+    def resolve_batch_fpga(self, alias: str, site_ids: list[int], operations: list[str], *,
+                           step: Callable[..., None],
+                           platform_block: Callable[[], tuple[str, str] | None]
+                           = lambda: None) -> bool:
+        """ADR-0004: make the loaded FPGA Image fit this Batch BEFORE its Reservation.
+
+        Plan (read-only on the PPU): ``reuse`` returns False untouched;
+        ``refuse`` blocks this PPU with the Coordinator's code; ``switch``
+        submits the one owner-authorized execute and polls it like B3, then
+        returns True. After submission a failure is ``_OutcomeUnknown`` and is
+        never resubmitted. Nothing here touches a DUT.
+        """
+        status, planned = self.coordinator.start_deployment(alias, {
+            "kind": "fpga-resolve",
+            "requirement": {"site_ids": list(site_ids), "operations": list(operations)}})
+        record = planned.get("deployment") if isinstance(planned, dict) else None
+        result = record.get("result") if isinstance(record, dict) else None
+        plan = result.get("plan") if isinstance(result, dict) else None
+        if status != 200:
+            raise _StepFailure("FPGA_RESOLVE_PLAN_REJECTED", outcome="BLOCKED")
+        if (not isinstance(plan, dict)
+                or result.get("stage") != "fpga_resolution_plan"
+                or plan.get("decision") not in {"reuse", "switch", "refuse"}
+                or type(plan.get("code")) is not str):
+            raise _StepFailure("FPGA_RESOLVE_PLAN_INVALID", outcome="BLOCKED")
+        if plan["decision"] == "reuse":
+            step("FPGA_RESOLVE", "PASS", decision="reuse", image_id=plan.get("image_id"))
+            return False
+        if plan["decision"] == "refuse":
+            step("FPGA_RESOLVE", "BLOCKED", decision="refuse", code=plan["code"])
+            raise _StepFailure(plan["code"], outcome="BLOCKED")
+        plan_tx, digest = record.get("transaction_id"), plan.get("asset_set_sha256")
+        if record.get("state") != "fpga_planned" or type(plan_tx) is not str \
+                or type(digest) is not str:
+            raise _StepFailure("FPGA_RESOLVE_PLAN_INVALID", outcome="BLOCKED")
+        step("FPGA_RESOLVE", "PLANNED", decision="switch", image_id=plan.get("image_id"),
+             asset_set_sha256=digest, transaction_id=plan_tx)
+        # The same gates as a B3 activation, asked only because the PL changes.
+        if self._active_run(alias) is not None:
+            raise _StepFailure("RUN_IN_PROGRESS", outcome="BLOCKED")
+        blocked = platform_block() or self.target_block(alias, site_ids[0])
+        if blocked is not None:
+            raise _StepFailure(blocked[1], outcome="BLOCKED", failure_domain=blocked[0])
+        if not self.gate.try_begin_platform_launch(alias):
+            raise _StepFailure("PPU_CONTROL_PLANE_BUSY", outcome="BLOCKED")
+        try:
+            try:
+                # After this point a failure is never definitive: the switch may run.
+                try:
+                    status, queued = self.coordinator.start_deployment(alias, {
+                        "kind": "fpga-resolve", "plan_transaction_id": plan_tx,
+                        "asset_set_sha256": digest})
+                except Exception as exc:
+                    raise _OutcomeUnknown(
+                        "FPGA_SWITCH_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT") from exc
+                switch = queued.get("deployment") if isinstance(queued, dict) else None
+                if status not in (200, 202) or not isinstance(switch, dict) \
+                        or type(switch.get("transaction_id")) is not str:
+                    raise _OutcomeUnknown("FPGA_SWITCH_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT")
+                switch_tx = switch["transaction_id"]
+                step("FPGA_SWITCH_SUBMIT", "QUEUED", transaction_id=switch_tx)
+            finally:
+                self.gate.end_platform_launch(alias)
+            self._await_deployment(alias, switch_tx, "FPGA_SWITCH")
+        except _OutcomeUnknown as exc:
+            # The Bootstrap refuses another plan while this transaction is
+            # running or unreconciled, so the next Batch cannot resubmit it.
+            raise _StepFailure(exc.reason, outcome="OUTCOME_UNKNOWN",
+                               failure_domain=TARGET_TRANSACTION_UNKNOWN) from exc
+        step("FPGA_RESOLVE", "PASS", decision="switch", image_id=plan.get("image_id"),
+             transaction_id=switch_tx)
+        return True
 
     def _submit_once(self, run: _Run, plan: _Plan, client: Any) -> str:
         # Job Image source (OFE-1B): the user's Operation + exact Binding; the

@@ -48,7 +48,7 @@ The registry currently contains:
 The runtime resolver is:
 
 ```text
-software/python/plasma_core/manufacturer_device_basic.py
+catalog/research/manufacturer_device_basic.py
 ```
 
 Resolution is fail-closed. An exact binding must exist and every constrained Production

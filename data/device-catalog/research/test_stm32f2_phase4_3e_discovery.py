@@ -8,9 +8,9 @@ import tempfile
 from pathlib import Path
 
 from st_product_page_acquisition import AcquisitionError
+from stm32f2_bounded_evidence import HISTORICAL_CANONICAL
 from stm32f2_phase4_3b_discovery import TARGET_CONFIG, resolve_mapping
 from stm32f2_phase4_3e_discovery import (
-    DEFAULT_CANONICAL,
     DEFAULT_CATALOG,
     DEFAULT_MANIFEST,
     deterministic_targets,
@@ -64,7 +64,7 @@ def _evidence_builder(**kwargs: object) -> dict[str, object]:
 
 def main() -> int:
     catalog = read_catalog(DEFAULT_CATALOG)
-    production_bases = read_production_bases(DEFAULT_CANONICAL)
+    production_bases = read_production_bases(HISTORICAL_CANONICAL)
     assert deterministic_targets(catalog, production_bases) == EXPECTED
     pilot_id, targets = read_manifest(DEFAULT_MANIFEST, catalog, production_bases)
     assert [(target.subfamily, target.base_device) for target in targets] == EXPECTED
@@ -100,7 +100,7 @@ def main() -> int:
         else:
             raise AssertionError("non-deterministic Phase 4.3E selection must fail closed")
 
-        with DEFAULT_CANONICAL.open(newline="", encoding="utf-8") as handle:
+        with HISTORICAL_CANONICAL.open(newline="", encoding="utf-8") as handle:
             reader = csv.DictReader(handle)
             fields = reader.fieldnames
             rows = list(reader)

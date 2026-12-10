@@ -1,6 +1,6 @@
 # PPU Bootstrap Factory Provisioning and Z2 HIL
 
-> **Start here:** [PPU deployment start page](ppu-deployment-start-here.md) defines the two PPU deployment routes; this document covers Route A (product deployment) and its Factory Bootstrap prerequisite.
+> **Start here:** [PPU deployment start page](ppu-deployment-start-here.md) defines the current PPU deployment route; this document covers Route A (product deployment) and its Factory Bootstrap prerequisite.
 
 Status: physical PYNQ-Z2 PS first install, Runtime verification, reboot persistence, normal upgrade, controlled activation-failure rollback and reboot-after-rollback are evidenced. FPGA/PL, Site electrical behavior, target power, real IC programming and physical multi-Site concurrency remain separate qualification domains.
 
@@ -83,6 +83,30 @@ curl -fsS http://<Z2_LAN_IP>:18081/v1/status
 ```
 
 Expected state: `bootstrap.state=bootstrap_ready`, `runtime.state=runtime_absent`, `capabilities.fpga_update=false`.
+
+## Factory Image and First Boot (DEP-B)
+
+A cloneable factory image is produced from the **same** factory Bootstrap bundle, factory Root provisioner and verified PS Kit; there is no second installer. On a PYNQ Embedded Linux root filesystem staged on the build host (as root):
+
+```bash
+python3 ps/bootstrap/ppu-bootstrap-installer.py --source-root "$PWD/scripts" \
+  --image-root <staging-rootfs> --factory-board pynq-z2 --host 192.168.2.99 \
+  --kit plasma-z2-ps-kit-<release-id>.tar.gz --kit-sidecar plasma-z2-ps-kit-<release-id>.tar.gz.sha256
+python3 ps/bootstrap/ppu-bootstrap-installer.py --verify-image <staging-rootfs>
+```
+
+The build verifies the Kit with the existing kit verifier, writes the Bootstrap file set, the factory Root/target profile and the units, stages the Kit under `/opt/plasma/factory/`, empties `/etc/machine-id` and enables only the oneshot `plasma-factory-first-boot.service`. Identical inputs give an identical content manifest (fixed umask, no bytecode, no clock). It **refuses** (never deletes) any other device's state: Bootstrap/controller/enrollment state, a Runtime, Site seals, Root journal contents, SSH host keys, a populated D-Bus machine ID or an SD enrollment ticket. `--host` is the factory default address; network commissioning changes it later.
+
+On a device's first boot the oneshot requires the machine ID that systemd generated for **this** device, regenerates SSH host keys, enables `plasma-bootstrap.service` and the enrollment unit, and installs the Runtime from the staged Kit through the existing kit/Coordinator path with `ppu_id = device_id`, without a Controller. It records `/var/lib/plasma-bootstrap/factory-first-boot.json` once and is never retried automatically; a failed install is resolved through Update, which honours the Coordinator journal. No credential exists until Local Owner Mode enrollment. Host-only evidence covers image content and a first-boot model only; booting a real image is **NOT_RUN**.
+
+The Kit given to `--kit` is taken from the SWPC Release Archive (`<swpc-archive-root>/releases/<release-id>/pynq-z2/runtime/<sha256>/`, written only by `scripts/product-release.py archive` in `z2-ps-release.yml`) together with its archived sidecar; the immutable set manifest under `manifests/` names the digest. A host-only test builds a sealed image from a temp archive the same way; it does not read or write the canonical root.
+
+## Register and Update (Console, DEP-B)
+
+The Platform page has two primary operations; enrollment tickets, PS Loop Test, Bundle v3 admission and first-install identity inputs are under **Advanced Engineering Diagnostics**.
+
+- **Register** = physical-presence enrollment (button) → MAC-authenticated status and Platform Inventory (Runtime installed, integrity verified, services running; no failed compatibility check) → the existing Manager lifecycle gate (`commissioned`), which re-validates live readiness. Each blocked step names its reason; a ready PPU is never reinstalled. Registration does not claim physical Site/IC qualification.
+- **Update** = one `plasma-z2-ps-kit-*.tar.gz`. The browser digest binds every chunk and the commit; a producer `.sha256` sidecar is optional and still checked when supplied (SHA-256 is integrity, not publisher authenticity). The Coordinator reuses identical components, repairs a damaged same-release tree and changes only differing ones (`component_plan` in the result). Accepted is not Successful: the PPU deployment record is authoritative. If the submit response is lost the Console shows **UNKNOWN** and blocks resubmission until that record shows the upload accepted or, after it settles idle, not accepted.
 
 ## Single-Z2 R&D refresh (current development route)
 
@@ -190,6 +214,8 @@ Platform maintenance gates are fail-closed and independent from programming Regi
 - programming Registration lifecycle is preserved by Platform deployment and controls Site/programming admission only.
 
 The Console mirrors these gates for operator feedback; Manager/Bootstrap remain authoritative.
+
+**Platform Inventory (DEP-B).** A MAC-authenticated `GET /v1/status` carries `inventory` (`plasma.ppu.platform-inventory.v1`; `null` on an anonymous read). It is a read-only projection by the same Deployment Coordinator, not a second registry: `hardware.declared` (root-provisioned target, hardware revision) is kept apart from `hardware.observed` (CPU architecture, memory, storage); Site design capacity (8) is never reported as installed Sites (`physically_installed: UNKNOWN`). Each component (`runtime-release`, `bootstrap-control-plane`, `plasma-python`, `openocd-engine`, `active-asset-set`, `fpga-image`, the PPU services) reports `installed`, `integrity` (control-plane manifest, engine selection verifier and Active Set verifier are re-proved from bytes; the `runtime-release` and `plasma-python` trees are **never walked or re-hashed by a status read**: they report the last full `SHA256SUMS` proof a deployment transaction recorded in `install/last-install.json` / `install/python-runtime.json`, labelled `verification.basis: last_full_verification_by_deployment_transaction`, `live_rehash: NOT_RUN`, with its time and tree action; `plasma-python` also separates `trees.active`, `trees.staging` and `trees.repair: pending` of a deferred repair; Update is the full re-proof and repair), `running` (systemd), `active` and `qualification` (always `NOT_VERIFIED` here). `fpga-image` separates installed in the Active Set from `loaded` (Root journal identity and BIN SHA-256). `compatibility` lists exact checks (Bundle target vs device profile, FPGA Image board/part, Site Worker protocol, Adapter driver ABI vs selected engine, Runtime `linux-armv7l` vs observed machine) without equating the Runtime architecture identity with the `linux-armv7` admission target. A successful Runtime transaction also returns `component_plan` (`install`/`reuse`/`repair`/`update` per component).
 
 ## Shared CLI / Console transaction model
 

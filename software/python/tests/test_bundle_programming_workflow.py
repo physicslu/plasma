@@ -87,7 +87,35 @@ class FakeCoordinator:
         digest = hashlib.sha256(bytes(self.uploaded)).hexdigest()
         return 200, {"upload": {"upload_id": upload_id, "state": "committed", "sha256": digest}}
 
+    #: ADR-0004 plan answer (default: the loaded Image already fits the Job).
+    fpga_plan = {"decision": "reuse", "code": "FPGA_LOADED_COMPATIBLE",
+                 "asset_set_sha256": None, "image_id": "z2-swd-opp-v1"}
+    fpga_switch_final = "succeeded"
+    fpga_switch_raises = False
+
     def start_deployment(self, alias, body):
+        if body.get("kind") == "fpga-resolve":
+            calls = self.__dict__.setdefault("fpga_calls", [])
+            calls.append(body)
+            if "requirement" in body:
+                assert set(body) == {"kind", "requirement"}
+                plan = {**self.fpga_plan, "requirement": body["requirement"]}
+                state = {"reuse": "fpga_reused", "switch": "fpga_planned",
+                         "refuse": "fpga_refused"}[plan["decision"]]
+                return 200, {"ok": True, "deployment": {
+                    "transaction_id": "d" * 32, "kind": "fpga-resolve", "state": state,
+                    "result": {"stage": "fpga_resolution_plan", "plan": plan}}}
+            assert set(body) == {"kind", "plan_transaction_id", "asset_set_sha256"}
+            assert body["plan_transaction_id"] == "d" * 32
+            assert body["asset_set_sha256"] == self.fpga_plan["asset_set_sha256"]
+            if self.fpga_switch_raises:
+                raise TimeoutError("FPGA switch response lost")
+            tx = "f" * 32
+            self.deployment = {"transaction_id": tx, "kind": "fpga-resolve",
+                               "state": self.fpga_switch_final,
+                               "result": ({"result": "PASS"}
+                                          if self.fpga_switch_final == "succeeded" else None)}
+            return 202, {"ok": True, "deployment": {"transaction_id": tx, "state": "queued"}}
         if "mode" not in body:
             self.calls.append("B2")
             assert set(body) == {"kind", "upload_id", "archive_sha256"}

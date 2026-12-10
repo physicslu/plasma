@@ -315,9 +315,9 @@ def verifications(monkeypatch):
     calls = []
     original = assets.verify_staged
 
-    def counted(product_root, sha):
+    def counted(product_root, sha, *, _proofs=None):
         calls.append(sha)
-        return original(product_root, sha)
+        return original(product_root, sha, _proofs=_proofs)
 
     monkeypatch.setattr(assets, "verify_staged", counted)
     return calls

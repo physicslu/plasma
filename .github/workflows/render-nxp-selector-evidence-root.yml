@@ -2,8 +2,8 @@ name: Render NXP installed-package Selector data root regression
 on:
   pull_request:
     paths:
-      - 'software/python/plasma_web/nxp_manufacturer_device_evidence.py'
-      - 'software/python/tests/test_nxp_render_evidence_root_v1.py'
+      - 'catalog/qualification/nxp_manufacturer_device_evidence.py'
+      - 'catalog/tests/test_nxp_render_evidence_root_v1.py'
       - 'scripts/render-start.sh'
       - 'demo/tools/render-start.sh'
       - '.github/workflows/render-nxp-selector-evidence-root.yml'
@@ -27,6 +27,10 @@ jobs:
       - name: Check Render startup script syntax
         run: bash -n scripts/render-start.sh && bash -n demo/tools/render-start.sh
       - name: Simulate relocated installed Python and assert NXP selector
-        run: python -m unittest discover -s software/python/tests -p 'test_nxp_render_evidence_root_v1.py' -v
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s catalog/tests -p 'test_nxp_render_evidence_root_v1.py' -v
       - name: Preserve existing NXP source SHA/admission behavior
-        run: python -m unittest discover -s software/python/tests -p 'test_nxp_manufacturer_device_evidence_v6.py' -v
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s catalog/tests -p 'test_nxp_manufacturer_device_evidence_v6.py' -v

@@ -24,30 +24,8 @@ def _load(name: str, filename: str):
     return module
 
 
-contract = _load("ppu_unified_deployment_gate1", "ppu_unified_deployment.py")
 bootstrap = _load("ppu_bootstrap_single_entry_gate1", "ppu-bootstrap-service.py")
 coordinator = _load("ppu_bootstrap_single_coordinator_gate1", "ppu-bootstrap-deployment.py")
-client = _load("ppu_deploy_single_entry_gate1", "ppu_deploy.py")
-
-
-@pytest.mark.parametrize("module", ("wordport", "openocd-integration", "abtest"))
-def test_swpc_modules_plan_same_bootstrap_api_without_running_z2(module: str) -> None:
-    assert module in client.MODULES
-    manifest, archive, swpc = client.build_bundle(module, "a" * 40)
-    assert manifest["module"] == module
-    assert manifest["source_commit"] == "a" * 40
-    assert manifest["z2_files"] and swpc
-    plan = client.unified_api_plan(module, "a" * 40, archive)
-    assert plan["api_path"] == "/v1/deployments"
-    assert plan["kind"] == "engineering-module"
-    assert plan["module"] == module
-    assert plan["artifact_sha256"] == hashlib.sha256(archive).hexdigest()
-    assert plan["integration_state"] == "blocked-not-qualified"
-    assert plan["no_deployment"] is True
-    assert plan["shared_lock"] == str(coordinator.DeploymentPaths().lock)
-    assert plan["shared_journal"] == str(coordinator.DeploymentPaths().journal)
-
-
 def test_console_ps_runtime_uses_existing_bootstrap_request_unchanged() -> None:
     request = {
         "upload_id": "a" * 32, "gateway_host": "127.0.0.1",
@@ -55,12 +33,6 @@ def test_console_ps_runtime_uses_existing_bootstrap_request_unchanged() -> None:
     }
     assert bootstrap._deployment_request(request) == request
     assert bootstrap._deployment_request({"kind": "ppu-runtime", **request}) == request
-    plan = contract.plan_unified_deployment(
-        contract.DeploymentKind.PPU_RUNTIME,
-        source_commit="a" * 40, artifact_sha256="f" * 64,
-    )
-    assert plan.api_path == "/v1/deployments"
-    assert plan.state is contract.IntegrationState.EXISTING_RUNTIME
 
 
 @pytest.mark.parametrize("kind,reason", [
@@ -104,44 +76,16 @@ def test_runtime_request_rejects_caller_selected_executable_and_provenance() -> 
             })
 
 
-@pytest.mark.parametrize("kind,module", [
-    (contract.DeploymentKind.ENGINEERING_MODULE, None),
-    (contract.DeploymentKind.ENGINEERING_MODULE, "../unsafe"),
-    (contract.DeploymentKind.PPU_RUNTIME, "wordport"),
-    (contract.DeploymentKind.FPGA_IMAGE, "unreviewed"),
-])
-def test_single_entry_plan_rejects_unreviewed_module_kinds(kind, module) -> None:
-    with pytest.raises(contract.UnifiedDeploymentError):
-        contract.plan_unified_deployment(
-            kind, module=module, source_commit="a" * 40, artifact_sha256="f" * 64,
-        )
 
 
-def test_generic_module_name_is_not_hardcoded_to_first_three_examples() -> None:
-    plan = contract.plan_unified_deployment(
-        contract.DeploymentKind.ENGINEERING_MODULE, module="future-native-bridge",
-        source_commit="a" * 40, artifact_sha256="b" * 64,
-    )
-    assert plan.module == "future-native-bridge"
-    assert plan.state is contract.IntegrationState.BLOCKED_NOT_QUALIFIED
 
 
-@pytest.mark.parametrize("commit,digest", [
-    ("z"*40, "a"*64), ("a"*39, "a"*64),
-    ("a"*40, "g"*64), ("a"*40, "a"*63),
-])
-def test_single_entry_source_and_digest_are_exact(commit: str, digest: str) -> None:
-    with pytest.raises(contract.UnifiedDeploymentError):
-        contract.plan_unified_deployment(
-            contract.DeploymentKind.ENGINEERING_MODULE,
-            module="wordport", source_commit=commit, artifact_sha256=digest,
-        )
 
 
 def test_shared_transaction_artifacts_and_recovery_contract_preserved() -> None:
     paths = coordinator.DeploymentPaths()
-    assert contract.DEPLOYMENT_LOCK == str(paths.lock)
-    assert contract.DEPLOYMENT_JOURNAL == str(paths.journal)
+    assert str(paths.lock).endswith("deployment.lock")
+    assert str(paths.journal).endswith("deployment.json")
     assert bootstrap.COORDINATOR_SAFE_RESTART_STATES == coordinator.SAFE_RESTART_STATES
     assert "recovery_required" not in coordinator.SAFE_RESTART_STATES
     assert "runtime_active" in coordinator.SAFE_RESTART_STATES
@@ -152,14 +96,9 @@ def test_shared_transaction_artifacts_and_recovery_contract_preserved() -> None:
     assert '"rolled_back"' in source and '"recovery_required"' in source
 
 
-def test_existing_engineering_and_factory_paths_are_retained_for_migration() -> None:
-    # Do not delete current engineering deploy or the independent factory
-    # recovery mechanism before true Z2 integration/qualifying acceptance.
-    legacy = (ROOT / "scripts" / "ppu_deploy_target.py").read_text()
+def test_factory_recovery_path_remains_independent() -> None:
     factory = (ROOT / "ps/bootstrap/ppu-bootstrap-installer.py").read_text()
     root = (ROOT / "ps" / "root" / "z2" / "plasma-path2-root-entry").read_text()
-    assert "Z2_ROOT_REQUIRED" in legacy and "HARDWARE_OWNER_BUSY_OR_UNKNOWN" in legacy
-    assert "wordport" in legacy and "abtest" in legacy
     assert "plasma-bootstrap.service" in factory
     assert "download|test|restore" in root
 
@@ -399,7 +338,7 @@ def test_bootstrap_runner_passes_internal_api_id_to_verified_kit(tmp_path: Path,
     request = {"api_transaction_id": "f" * 32, "gateway_host": "127.0.0.1",
                "ppu_id": "ppu-01", "facility_id": "lab", "display_name": "PPU"}
     assert bootstrap.run_deployment_subprocess(paths, "a" * 32, request)["result"] == "PASS"
-    assert commands[0][-2:] == ["--api-transaction-id", "f" * 32]
+    assert commands[0][commands[0].index("--api-transaction-id") + 1] == "f" * 32
     with pytest.raises(bootstrap.BootstrapServiceError, match="internal Bootstrap API transaction"):
         bootstrap.run_deployment_subprocess(paths, "a" * 32, {**request, "api_transaction_id": None})
     assert len(commands) == 1
@@ -434,12 +373,12 @@ def test_api_worker_requires_recovery_on_unreconciled_result(tmp_path: Path, fai
         })
 
 
-# --- #1433 transition: verified pre-install refusal and old-Bootstrap kit compat ---
+# --- verified pre-install refusal and installed-Bootstrap (#1722) kit compat ---
 
 kit_tool = _load("ppu_bootstrap_kit_preinstall_gate1", "ppu-bootstrap-kit.py")
 recovery = _load("ppu_bootstrap_preinstall_recovery_gate1", "tools/diagnostics/target/ppu-bootstrap-preinstall-recovery.py")
-LEGACY_CORE_COMMIT = "783102b9e5521bbced4be4fb1f3f494bdcab299c"
-LEGACY_CORE_SHA256 = "8613b3a14c0854f08c9dc69f4cd68b098deb75f2eda36f159356bddf8a18e515"
+# The Bootstrap presumed installed on the Z2 before the DSA-01 transition (#1722).
+INSTALLED_BOOTSTRAP_COMMIT = "bf7f6c57ff6e6c47820698b78483b864d4446b1f"
 
 
 def _product_current(paths, target="releases/0.2.1-old"):
@@ -483,6 +422,42 @@ def test_api_worker_keeps_any_other_engine_failure_recovery_required(tmp_path: P
     assert record["state"] == "recovery_required"
 
 
+@pytest.mark.parametrize("journal_state,code,bound,expected", [
+    ("verify_failed", "release_staging_refused", True, "failed"),
+    ("rolled_back", "activation_failed_rolled_back", True, "failed"),
+    ("verify_failed", "runtime_quiesce_denied", False, "recovery_required"),
+    ("recovery_required", "deployment_failed", True, "recovery_required"),
+    ("activating", None, True, "recovery_required"),
+])
+def test_api_worker_takes_terminal_failure_only_from_the_bound_coordinator_journal(
+        tmp_path: Path, journal_state, code, bound, expected):
+    """DEP-B B07-03: a refused or rolled-back Runtime update is a terminal
+    failure, not an unknown outcome, only when the Coordinator journal written
+    under its flock names THIS API transaction in a consistent terminal state."""
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", product_root=tmp_path / "opt")
+    _coordinator_record(paths, "runtime_active")
+    _product_current(paths)
+
+    def runner(paths, upload_id, request):
+        journal = _active_runtime_journal(
+            paths, state=journal_state,
+            api_id=request["api_transaction_id"] if bound else "e" * 32)
+        data = json.loads(journal.read_text(encoding="utf-8"))
+        data["error_code"] = code
+        journal.write_text(json.dumps(data), encoding="utf-8")
+        raise bootstrap.BootstrapServiceError("deployment engine failed with exit 1")
+
+    server = _host_only_server(paths, runner)
+    _, record = _submit_host_only_runtime(server, paths)
+    assert record["state"] == expected
+    if expected == "failed":
+        assert record["error_code"] == code
+        assert record["result"]["coordinator_receipt"]["coordinator_state"] == journal_state
+        assert record["result"]["coordinator_receipt"]["coordinator_transaction_id"] == "new-coord-tx"
+    else:
+        assert (record["error_code"], record["result"]) == ("coordinator_result_unreconciled", None)
+
+
 @pytest.mark.parametrize("returncode,expected", [
     (3, "DeploymentNotExecuted"), (2, "BootstrapServiceError"), (1, "BootstrapServiceError")])
 def test_runner_maps_only_kit_exit_3_to_not_executed(tmp_path: Path, monkeypatch, returncode, expected):
@@ -520,87 +495,92 @@ def test_kit_tool_exit_3_only_when_verification_refused(tmp_path: Path, monkeypa
     assert kit_tool.main(args) == 2  # tooling may have run: never "not executed"
 
 
-def _legacy(path: str) -> bytes | None:
+def _installed_bootstrap_source(path: str) -> bytes | None:
     import subprocess as sp
-    out = sp.run(["git", "-C", str(ROOT), "show", f"{LEGACY_CORE_COMMIT}:{path}"],
+    out = sp.run(["git", "-C", str(ROOT), "show", f"{INSTALLED_BOOTSTRAP_COMMIT}:{path}"],
                  capture_output=True, timeout=30)
     return out.stdout if out.returncode == 0 else None
 
 
-def test_kit_ships_pinned_legacy_core_that_new_tooling_never_loads():
-    workflow = (ROOT / ".github/workflows/z2-ps-release.yml").read_text(encoding="utf-8")
-    assert f"LEGACY_INSTALLER_CORE_COMMIT: {LEGACY_CORE_COMMIT}" in workflow
-    assert f"LEGACY_INSTALLER_CORE_SHA256: {LEGACY_CORE_SHA256}" in workflow
-    assert '"$root/scripts/ppu-z2-installer-core.py"' in workflow and "sha256sum -c -" in workflow
-    # The kit's own tooling (what the old Bootstrap executes) never references it.
-    for name in ("plasmactl", "plasmactl-z2-ps", "ppu-z2-installer.py", "ppu_package_units.py",
-                 "z2-python-runtime.py", "openocd-runtime.py", "ppu_runtime_local_readiness.py"):
-        source_path = (ROOT / "utilities/plasmactl/backends" / name) if name == "plasmactl-z2-ps" else (control_plane_or_script(name))
-        assert "installer-core" not in source_path.read_text(encoding="utf-8"), name
-    # The coordinator only names it to snapshot-then-retire it.
-    deployment_source = (ROOT / "ps/bootstrap/ppu-bootstrap-deployment.py").read_text(encoding="utf-8")
-    assert deployment_source.count("ppu-z2-installer-core.py") == 1
-    legacy = _legacy("scripts/ppu-z2-installer-core.py")
-    if legacy is not None:  # full-history checkouts: the pin is the real file
-        assert hashlib.sha256(legacy).hexdigest() == LEGACY_CORE_SHA256
+KIT_SCRIPTS = ("plasmactl", "plasmactl-z2-ps", "ppu-bootstrap-deployment.py", "ppu-z2-installer.py",
+               "ppu_package_units.py", "z2-python-runtime.py", "openocd-runtime.py",
+               "ppu_runtime_local_readiness.py")
 
 
-def test_old_bootstrap_kit_verifier_accepts_a_kit_with_the_legacy_core(tmp_path: Path):
-    """Run the INSTALLED (783102b9e) verify_kit against the current kit layout."""
+def _build_kit(base: Path, *, omit: str | None = None) -> tuple[Path, Path]:
+    """The kit layout z2-ps-release.yml assembles (synthetic artifacts)."""
     import tarfile
-    old_source, legacy = _legacy("scripts/ppu-bootstrap-kit.py"), _legacy("scripts/ppu-z2-installer-core.py")
-    if old_source is None or legacy is None:
-        pytest.skip("783102b9e objects unavailable in this checkout")
-    module_path = tmp_path / "old_ppu_bootstrap_kit.py"
+    name = "plasma-z2-ps-kit-0.2.1-aaaaaaaaaaaa"
+    root = base / name
+    (root / "scripts").mkdir(parents=True)
+    (root / "artifacts").mkdir()
+    for script in KIT_SCRIPTS:
+        if script == omit:
+            continue
+        source_path = (ROOT / "utilities/plasmactl/backends" / script) if script == "plasmactl-z2-ps" else (control_plane_or_script(script))
+        (root / "scripts" / script).write_bytes(source_path.read_bytes())
+    cli = root / "utilities/plasmactl/src/plasma_cli"
+    cli.mkdir(parents=True)
+    for source in (ROOT / "utilities/plasmactl/src/plasma_cli").glob("*.py"):
+        (cli / source.name).write_bytes(source.read_bytes())
+    for artifact in ("plasma-ppu-0.2.1-aaaaaaaaaaaa-linux-armv7l.tar.gz",
+                     "plasma-python-3.12.13-linux-armv7l.tar.gz",
+                     "plasma-openocd-0.12.0-aaaaaaaaaaaa-linux-armv7l.tar.gz"):
+        (root / "artifacts" / artifact).write_bytes(artifact.encode())
+        (root / "artifacts" / (artifact + ".sha256")).write_text(
+            f"{hashlib.sha256(artifact.encode()).hexdigest()}  {artifact}\n")
+    sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(root).as_posix()}"
+            for p in sorted(root.rglob("*")) if p.is_file()]
+    (root / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+    kit = base / f"{name}.tar.gz"
+    with tarfile.open(kit, "w:gz") as tar:
+        tar.add(root, arcname=name)
+    sidecar = base / f"{name}.tar.gz.sha256"
+    sidecar.write_text(f"{hashlib.sha256(kit.read_bytes()).hexdigest()}  {kit.name}\n")
+    return kit, sidecar
+
+
+def _tree_state(root: Path) -> dict[str, bytes | str]:
+    return {p.relative_to(root).as_posix(): (p.read_bytes() if p.is_file() else "dir")
+            for p in sorted(root.rglob("*"))}
+
+
+def test_installed_bootstrap_kit_tool_accepts_current_kit_and_refuses_missing_tooling_cleanly(
+        tmp_path: Path, capsys):
+    """Run the INSTALLED (#1722) kit tool against the current kit layout.
+
+    D07: the Kit no longer carries the retired pre-#1433 installer core and the
+    #1722 verifier never required it. TR-1 semantics: a kit missing required
+    tooling (the shape a later Kit rename produces) is refused before any
+    product mutation, exit 3 (recorded by the service as kit_preinstall_refused).
+    """
+    old_source = _installed_bootstrap_source("ps/bootstrap/ppu-bootstrap-kit.py")
+    if old_source is None:
+        pytest.skip("#1722 objects unavailable in this checkout")
+    module_path = tmp_path / "installed_ppu_bootstrap_kit.py"
     module_path.write_bytes(old_source)
-    spec = importlib.util.spec_from_file_location("old_ppu_bootstrap_kit_783102b9e", module_path)
+    spec = importlib.util.spec_from_file_location("installed_ppu_bootstrap_kit_1722", module_path)
     old = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = old
-    spec.loader.exec_module(old)
-
-    def build(with_core: bool) -> tuple[Path, Path]:
-        name = "plasma-z2-ps-kit-0.2.1-aaaaaaaaaaaa"
-        root = tmp_path / ("with" if with_core else "without") / name
-        (root / "scripts").mkdir(parents=True)
-        (root / "artifacts").mkdir()
-        for script in ("plasmactl", "plasmactl-z2-ps", "ppu-bootstrap-deployment.py",
-                       "ppu-z2-installer.py", "ppu_package_units.py", "z2-python-runtime.py",
-                       "openocd-runtime.py", "ppu_runtime_local_readiness.py"):
-            source_path = (ROOT / "utilities/plasmactl/backends" / script) if script == "plasmactl-z2-ps" else (control_plane_or_script(script))
-            (root / "scripts" / script).write_bytes(source_path.read_bytes())
-        cli = root / "utilities/plasmactl/src/plasma_cli"
-        cli.mkdir(parents=True)
-        for source in (ROOT / "utilities/plasmactl/src/plasma_cli").glob("*.py"):
-            (cli / source.name).write_bytes(source.read_bytes())
-        if with_core:
-            (root / "scripts/ppu-z2-installer-core.py").write_bytes(legacy)
-        for artifact in ("plasma-ppu-0.2.1-aaaaaaaaaaaa-linux-armv7l.tar.gz",
-                         "plasma-python-3.12.13-linux-armv7l.tar.gz",
-                         "plasma-openocd-0.12.0-aaaaaaaaaaaa-linux-armv7l.tar.gz"):
-            (root / "artifacts" / artifact).write_bytes(artifact.encode())
-            (root / "artifacts" / (artifact + ".sha256")).write_text(
-                f"{hashlib.sha256(artifact.encode()).hexdigest()}  {artifact}\n")
-        sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(root).as_posix()}"
-                for p in sorted(root.rglob("*")) if p.is_file()]
-        (root / "SHA256SUMS").write_text("\n".join(sums) + "\n")
-        kit = root.parent / f"{name}.tar.gz"
-        with tarfile.open(kit, "w:gz") as tar:
-            tar.add(root, arcname=name)
-        sidecar = root.parent / f"{name}.tar.gz.sha256"
-        sidecar.write_text(f"{hashlib.sha256(kit.read_bytes()).hexdigest()}  {kit.name}\n")
-        return kit, sidecar
-
-    kit, sidecar = build(with_core=False)
-    with pytest.raises(old.BootstrapKitError, match="missing required deployment tooling"):
-        old.verify_kit(kit, sidecar=sidecar, extract_to=tmp_path / "x1")
-    kit, sidecar = build(with_core=True)
     try:
-        verified = old.verify_kit(kit, sidecar=sidecar, extract_to=tmp_path / "x2")
-    except old.BootstrapKitError as exc:
-        # Synthetic artifacts may fail a later artifact check, never the tooling check.
-        assert "missing required deployment tooling" not in str(exc)
-    else:
+        spec.loader.exec_module(old)
+        kit, sidecar = _build_kit(tmp_path / "current")
+        verified = old.verify_kit(kit, sidecar=sidecar, extract_to=tmp_path / "x1")
         assert verified.plasmactl.name == "plasmactl"
+        assert sorted(p.name for p in (verified.root / "scripts").iterdir()) == sorted(KIT_SCRIPTS)
+
+        product = tmp_path / "opt"
+        (product / "install").mkdir(parents=True)
+        (product / "install/last-install.json").write_text('{"result":"PASS"}')
+        before = _tree_state(product)
+        kit, sidecar = _build_kit(tmp_path / "renamed", omit="z2-python-runtime.py")
+        code = old.main(["deploy", str(kit), "--sidecar", str(sidecar), "--gateway-host", "127.0.0.1",
+                         "--ppu-id", "z2", "--facility-id", "lab", "--product-root", str(product)])
+        assert code == old.EXIT_PREINSTALL_REFUSED == 3
+        assert "missing required deployment tooling" in capsys.readouterr().err
+        assert _tree_state(product) == before
+    finally:
+        sys.modules.pop(spec.name, None)
 
 
 def test_kit_launcher_routes_bootstrap_install_argv_unchanged_to_z2_backend(tmp_path: Path):

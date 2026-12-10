@@ -482,9 +482,11 @@ def _install_paths(tmp_path: Path):
 
 
 def _run_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, paths,
-                 site_count: int = installer.MAX_SUPPORTED_SITES) -> list[tuple[str, ...]]:
-    artifact = _fake_release(tmp_path)
-    verified = installer.verify_release(artifact, extract_to=tmp_path / "verified")
+                 site_count: int = installer.MAX_SUPPORTED_SITES, **kwargs) -> list[tuple[str, ...]]:
+    artifact = tmp_path / "plasma-ppu-0.1.0-linux-armv7l.tar.gz"
+    if not artifact.exists():
+        artifact = _fake_release(tmp_path)
+    verified = installer.verify_release(artifact, extract_to=tmp_path / f"verified-{len(list(tmp_path.glob('verified*')))}")
     monkeypatch.setattr(installer, "_chown_tree", lambda *args: None)
     monkeypatch.setattr(installer.os, "chown", lambda *args: None)
     monkeypatch.setattr(installer.pwd, "getpwnam", lambda name: types.SimpleNamespace(pw_uid=1001, pw_gid=1001))
@@ -504,6 +506,7 @@ def _run_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, paths,
         systemctl=lambda *args: calls.append(args),
         health_check=lambda host: {"gateway": "alive", "execution": "ready"},
         ensure_service_account=lambda: None,
+        **kwargs,
     )
     return calls
 
@@ -526,7 +529,7 @@ def test_upgrade_restarts_running_services_and_migrates_legacy_empty_sites(
     calls = _run_install(tmp_path, monkeypatch, paths)
 
     enable = calls.index(("enable", "--now", "plasma-web.service"))
-    assert calls[enable + 1:enable + 3] == [("restart", "plasma-server.service"), ("restart", "plasma-web.service")]
+    assert calls[enable + 1] == ("restart", "plasma-server.service", "plasma-web.service")
     migrated = (paths.config_root / "ppu.yaml").read_text(encoding="utf-8")
     assert "sites: []" not in migrated
     assert 'id: "kept-id"' in migrated  # identity preserved, not re-rendered
@@ -725,3 +728,181 @@ def test_install_resource_readiness_distinguishes_missing_resolver_from_no_activ
     else:
         with pytest.raises(installer.Z2InstallerError, match="INSTALL_RESOURCE_RESOLVER_NOT_WIRED"):
             installer._resource_readiness("192.168.2.99", opener)
+
+
+def test_reuse_requires_exact_verified_payload_not_only_source_sha(tmp_path: Path) -> None:
+    first = installer.verify_release(_fake_release(tmp_path / "first"),
+                                     extract_to=tmp_path / "first-x")
+    target = tmp_path / "installed" / first.release_id
+    target.parent.mkdir()
+    installer._copy_release(first, target)
+    sums = target / "SHA256SUMS"
+    original = sums.read_bytes()
+    original_inode = sums.stat().st_ino
+    installer._copy_release(first, target)
+    assert sums.read_bytes() == original
+    assert sums.stat().st_ino == original_inode
+
+    # Same version/SHA, self-consistent but different payload. Neither the
+    # installed release nor its checksums may be rewritten by reuse.
+    second = installer.verify_release(_fake_release(tmp_path / "second", legacy_catalog_data=True),
+                                      extract_to=tmp_path / "second-x")
+    assert second.release_id == first.release_id
+    with pytest.raises(installer.Z2InstallerError, match="checksum manifest differs"):
+        installer._copy_release(second, target)
+    assert sums.read_bytes() == original
+    assert sums.stat().st_ino == original_inode
+    assert not (target / "runtime" / "data").exists()
+
+
+def _installed(tmp_path: Path):
+    verified = installer.verify_release(_fake_release(tmp_path / "source"),
+                                        extract_to=tmp_path / "source-x")
+    target = tmp_path / "installed" / verified.release_id
+    target.parent.mkdir()
+    assert installer._copy_release(verified, target) == {"action": "installed"}
+    assert installer._copy_release(verified, target) == {"action": "reused"}
+    return verified, target
+
+
+def _damage(target: Path, kind: str, tmp_path: Path) -> None:
+    app = target / "runtime" / "ppu" / "ppu.pyz"
+    if kind == "corrupt":
+        app.chmod(0o644)
+        app.write_bytes(b"corrupt installed payload")
+    elif kind == "missing":
+        app.unlink()
+    elif kind == "extra":
+        (target / "runtime" / "planted.py").write_text("x", encoding="utf-8")
+    elif kind == "symlink":
+        external = tmp_path / "same-bytes.pyz"
+        external.write_bytes(app.read_bytes())
+        app.unlink()
+        app.symlink_to(external)
+    elif kind == "sums":
+        (target / "SHA256SUMS").chmod(0o644)
+        (target / "SHA256SUMS").write_text("garbage\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("kind", ["corrupt", "missing", "extra", "symlink", "sums"])
+def test_same_release_repair_rebuilds_damaged_tree_and_preserves_evidence(tmp_path: Path, kind) -> None:
+    """DEP-B B06-04: Update repairs a damaged same-ID release from the verified
+    input; the damaged tree is kept aside as evidence, never overwritten."""
+    verified, target = _installed(tmp_path)
+    _damage(target, kind, tmp_path)
+    result = installer._copy_release(verified, target)
+    assert result["action"] == "repaired"
+    preserved = Path(result["preserved_damaged_tree"])
+    assert preserved.parent == target.parent and preserved.name.startswith(target.name + ".damaged-")
+    assert preserved.is_dir() and not target.with_name(target.name + ".staging").exists()
+    installer._verify_internal_hashes(target)
+    assert (target / "SHA256SUMS").read_bytes() == (verified.root / "SHA256SUMS").read_bytes()
+    assert installer._copy_release(verified, target) == {"action": "reused"}
+
+
+def test_same_release_repair_of_the_running_release_is_deferred_until_activation(tmp_path: Path) -> None:
+    verified, target = _installed(tmp_path)
+    _damage(target, "corrupt", tmp_path)
+    before = sorted(p.name for p in target.parent.iterdir())
+    result = installer._copy_release(verified, target, in_use=True)
+    assert result["action"] == "repair_deferred" and "internal SHA-256 mismatch" in result["damage"]
+    assert sorted(p.name for p in target.parent.iterdir()) == before
+    assert (target / "runtime" / "ppu" / "ppu.pyz").read_bytes() == b"corrupt installed payload"
+
+
+def test_repair_never_replaces_a_non_directory_release_target(tmp_path: Path) -> None:
+    verified, target = _installed(tmp_path)
+    moved = tmp_path / "elsewhere"
+    target.rename(moved)
+    target.symlink_to(moved, target_is_directory=True)
+    with pytest.raises(installer.Z2InstallerError, match="not a regular directory"):
+        installer._copy_release(verified, target)
+    assert target.is_symlink()
+
+
+def test_release_proof_reuse_is_bound_to_input_and_live_file_state(tmp_path, monkeypatch):
+    verified = installer.verify_release(_fake_release(tmp_path), extract_to=tmp_path / "verified")
+    target = tmp_path / "installed"
+    installer._copy_release(verified, target)
+    real = installer._verify_internal_hashes
+    calls = []
+    def verify(path):
+        calls.append(path)
+        return real(path)
+    monkeypatch.setattr(installer, "_verify_internal_hashes", verify)
+    proofs = {}
+    assert installer._copy_release(verified, target, proofs=proofs)["action"] == "reused"
+    assert installer._copy_release(verified, target, proofs=proofs)["action"] == "reused"
+    assert calls == [target]
+    payload = target / "runtime/ppu/ppu.pyz"
+    payload.chmod(0o644)
+    payload.write_bytes(b"corrupted")
+    assert installer._copy_release(verified, target, proofs=proofs, in_use=True)["action"] == "repair_deferred"
+    assert calls == [target, target]
+    # A new transaction cannot inherit the old proof.
+    assert installer._copy_release(verified, target, proofs={}, in_use=True)["action"] == "repair_deferred"
+    assert calls == [target, target, target]
+
+
+@pytest.mark.parametrize("change", [None, "engine", "control_plane", "invocation", "python", "unit", "unhealthy", "worker_unit"])
+def test_same_release_selectively_restarts_only_dependent_services(tmp_path, monkeypatch, change):
+    paths = _install_paths(tmp_path)
+    ids = {u: "a" * 32 for u in (*installer.STAGE_C_SERVICES, "plasma-server.service",
+           "plasma-web.service", installer.RUNTIME_ACTIVATION_SERVICE)}
+    monkeypatch.setattr(installer, "_service_invocations", lambda units: dict(ids))
+    _run_install(tmp_path, monkeypatch, paths)
+    if change == "invocation":
+        ids["plasma-site-worker.service"] = "b" * 32
+    elif change == "unhealthy":
+        ids.pop("plasma-web.service")
+    elif change in {"unit", "worker_unit"}:
+        unit = paths.systemd_root / ("plasma-web.service" if change == "unit" else "plasma-site-worker.service")
+        unit.write_text(unit.read_text() + "# changed locally\n")
+    calls = _run_install(tmp_path, monkeypatch, paths, activation_inputs={
+        "control_plane_changed": change == "control_plane", "engine_changed": change == "engine",
+        "python_action": "installed" if change == "python" else "reused"})
+    restarts = [call[1:] for call in calls if call[0] == "restart"]
+    if change is None:
+        assert restarts == []
+        assert not any(call[0] in {"enable", "daemon-reload"} for call in calls)
+    elif change in {"engine", "invocation", "worker_unit"}:
+        assert restarts == [("plasma-site-worker.service",)]
+    elif change in {"unhealthy", "unit"}:
+        assert restarts == [("plasma-web.service",)]
+    else:
+        assert restarts == [(u,) for u in installer.STAGE_C_SERVICES] + [
+            ("plasma-server.service", "plasma-web.service")]
+    evidence = json.loads((paths.install_root / "last-install.json").read_text())
+    assert set(evidence["activation"]["restarted"]) == {u for call in restarts for u in call} | (
+        {installer.RUNTIME_ACTIVATION_SERVICE} if change in {"control_plane", "python", "unit", "unhealthy"} else set())
+
+
+def test_config_write_failure_is_rolled_back_with_units_and_previous_release(tmp_path, monkeypatch):
+    paths = _install_paths(tmp_path)
+    _run_install(tmp_path, monkeypatch, paths)
+    config = paths.config_root / "ppu.yaml"
+    originals = {p: p.read_bytes() for p in [config, *paths.systemd_root.glob("*.service")]}
+    real = installer._write_text_atomic
+    def failing(path, content, mode=0o644):
+        if path == config:
+            real(path, "partially written\n", mode)
+            raise OSError("synthetic config writer failure")
+        real(path, content, mode)
+    monkeypatch.setattr(installer, "_write_text_atomic", failing)
+    # Force a config write through the existing empty-Sites writer.
+    config.write_text(config.read_text().replace(installer.render_default_sites(), "sites: []\n"))
+    originals[config] = config.read_bytes()
+    with pytest.raises(installer.Z2InstallerError, match="previous configuration/release was restored"):
+        _run_install(tmp_path, monkeypatch, paths)
+    assert all(p.read_bytes() == contents for p, contents in originals.items())
+
+
+def test_fresh_activation_reports_started_services_instead_of_reuse(tmp_path, monkeypatch):
+    paths = _install_paths(tmp_path)
+    _run_install(tmp_path, monkeypatch, paths)
+    evidence = json.loads((paths.install_root / "last-install.json").read_text())
+    assert evidence["activation"]["reused"] == []
+    assert evidence["activation"]["restarted"] == []
+    assert set(evidence["activation"]["started"]) == {
+        *installer.STAGE_C_SERVICES, "plasma-server.service", "plasma-web.service",
+        installer.RUNTIME_ACTIVATION_SERVICE}

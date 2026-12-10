@@ -262,9 +262,9 @@ def install_verified_kit(
     kit: VerifiedKit,
     *,
     gateway_host: str,
-    ppu_id: str,
-    facility_id: str,
-    display_name: str,
+    ppu_id: str | None = None,
+    facility_id: str | None = None,
+    display_name: str | None = None,
     product_root: Path = Path("/opt/plasma"),
     runner=subprocess.run,
     api_transaction_id: str | None = None,
@@ -287,26 +287,21 @@ def install_verified_kit(
         str(kit.ppu_sidecar),
         "--gateway-host",
         gateway_host,
-        "--ppu-id",
-        ppu_id,
-        "--facility-id",
-        facility_id,
-        "--display-name",
-        display_name,
         "--openocd-artifact",
         str(kit.openocd_artifact),
         "--openocd-sidecar",
         str(kit.openocd_sidecar),
+        # Install and Update alike: the verified Python artifact is reused when
+        # the installed tree matches it, and repairs it when damaged (B06-04).
+        "--python-artifact",
+        str(kit.python_artifact),
+        "--python-sidecar",
+        str(kit.python_sidecar),
     ]
     if command == "install":
-        argv.extend(
-            [
-                "--python-artifact",
-                str(kit.python_artifact),
-                "--python-sidecar",
-                str(kit.python_sidecar),
-            ]
-        )
+        if not all(isinstance(value, str) and value for value in (ppu_id, facility_id, display_name)):
+            raise BootstrapKitError("first install requires explicit PPU identity inputs")
+        argv.extend(["--ppu-id", ppu_id, "--facility-id", facility_id, "--display-name", display_name])
     if api_transaction_id is not None:
         argv.extend(["--api-transaction-id", api_transaction_id])
     environment = os.environ.copy()
@@ -356,9 +351,9 @@ def deploy_kit(
     *,
     sidecar: Path,
     gateway_host: str,
-    ppu_id: str,
-    facility_id: str,
-    display_name: str,
+    ppu_id: str | None = None,
+    facility_id: str | None = None,
+    display_name: str | None = None,
     product_root: Path = Path("/opt/plasma"),
     api_transaction_id: str | None = None,
 ) -> dict[str, object]:
@@ -389,9 +384,9 @@ def _parser() -> argparse.ArgumentParser:
     deploy.add_argument("kit", type=Path)
     deploy.add_argument("--sidecar", type=Path, required=True)
     deploy.add_argument("--gateway-host", required=True)
-    deploy.add_argument("--ppu-id", required=True)
-    deploy.add_argument("--facility-id", required=True)
-    deploy.add_argument("--display-name", default="Plasma PPU")
+    deploy.add_argument("--ppu-id")
+    deploy.add_argument("--facility-id")
+    deploy.add_argument("--display-name")
     deploy.add_argument("--product-root", type=Path, default=Path("/opt/plasma"))
     deploy.add_argument("--api-transaction-id", help="Bootstrap API correlation ID; not deployment authority")
     return parser

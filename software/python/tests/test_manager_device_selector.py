@@ -21,10 +21,8 @@ from pathlib import Path
 import pytest
 
 from plasma_manager import server as manager_server
+from product_catalog_fixture import product_catalog_inputs, seed_product_catalog
 from plasma_web import gateway_base, legacy_device_selector
-from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
-from plasma_web.device_catalog import default_catalog_manifest_path, DeviceCatalogIntegrityError
-from plasma_web.programming_qualification import get_default_programming_qualification_registry
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -40,10 +38,7 @@ def _get(port: int, path: str) -> tuple[int, dict]:
 @pytest.fixture(scope="module")
 def qualified_sqlite_db(tmp_path_factory):
     db = tmp_path_factory.mktemp("manager-selector") / "catalog.sqlite3"
-    CatalogSqliteShadowRepository(db).import_verified_manifest(
-        default_catalog_manifest_path(),
-        qualification_registry=get_default_programming_qualification_registry(),
-    )
+    seed_product_catalog(db)
     return db
 
 
@@ -89,14 +84,13 @@ def test_manager_selector_unavailable_is_503_not_empty(manager_port, monkeypatch
     assert manager_server.warm_device_selector() is False
 
 
-def test_manager_catalog_data_failure_is_503(manager_port, monkeypatch):
-    def unavailable(_repo):
-        raise DeviceCatalogIntegrityError("SQLite Catalog data absent")
-
-    monkeypatch.setattr(CatalogSqliteShadowRepository, "read_active", unavailable)
+def test_manager_catalog_data_failure_is_503(manager_port, monkeypatch, tmp_path):
+    missing = tmp_path / "missing-catalog.sqlite3"
+    monkeypatch.setenv(legacy_device_selector.SQLITE_SELECTOR_DB_ENV, str(missing))
     status, body = _get(manager_port, "/api/devices/search?q=STM32")
     assert status == 503 and "results" not in body
     assert body["error"]["error_type"] == "DEVICE_SELECTOR_UNAVAILABLE"
+    assert not missing.exists()  # A read must not initialize an empty Catalog.
 
 
 def test_manager_no_longer_relays_device_search_to_a_ppu():
@@ -140,7 +134,7 @@ def test_packaged_manager_serves_selector_from_its_own_catalog(tmp_path: Path):
     packager = _load_packager()
     output = tmp_path / "runtime"
     try:
-        packager.build_legacy_fixture(repo_root=ROOT, standalone_console=_standalone(tmp_path), output_dir=output)
+        packager.build_legacy_fixture(**product_catalog_inputs(), repo_root=ROOT, standalone_console=_standalone(tmp_path), output_dir=output)
     except packager.RuntimePackagingError as exc:
         # Only the fake Console fixture being rejected may skip. Match the
         # message prefix, never a substring: a Selector trace failure echoes
