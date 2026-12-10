@@ -1,0 +1,1068 @@
+{
+  "schema": "plasma.nxp.lpc11ux.l2-source-only-v1",
+  "status": "REVIEWED_SOURCE_ONLY",
+  "provider_source_lock_id": "plasma-openocd-nxp-lpc11ux-5088-v1",
+  "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "source_l1": "data/device-catalog/research/nxp-lpc11uxx-22-l1-source-review-v1.json",
+  "target_cfg": "tcl/target/lpc11xx.cfg",
+  "helper": "tcl/target/lpc1xxx.cfg",
+  "transport": "SWD",
+  "flash_driver": "lpc2000",
+  "scope": {
+    "erase_bytes": 4096,
+    "program_bytes": 256,
+    "work_area_bytes": 1024,
+    "program_peak_bytes": 692,
+    "probe_bytes": 260,
+    "rom_reserved_tail_bytes": 32,
+    "clock_khz": 12000,
+    "program_temperature_max_c": 85
+  },
+  "source_operations": {
+    "probe": "Exact manufacturer IAP CMD54 and fixed Part ID table; SW-DP is not silicon identity",
+    "erase": "IAP CMD50 prepare and CMD52 sector erase, ordinary Flash",
+    "program": "IAP CMD50 and CMD51 on erased aligned full chunks; pinned staging limit 512 and 256 alignment",
+    "read": "Ordinary programmed P-Flash mapped to user Flash; excludes raw intrinsically erased ECC state",
+    "verify": "Compare normalized intended programmed bytes; use IAP CMD53 for blank check"
+  },
+  "excluded": [
+    "mass_erase",
+    "readout_unlock",
+    "security_mutation",
+    "option_write",
+    "otp_program",
+    "external_flash_program",
+    "partial_256_byte_write",
+    "eeprom_program",
+    "usb_rom_isp",
+    "boot_rom_program"
+  ],
+  "electrical": {
+    "vdd_programming_v": {
+      "min": 3.0,
+      "max": 3.6
+    },
+    "external_vpp_required": false,
+    "swd_io_supply": "VDD",
+    "swd_probe_level_must_match_supply": true
+  },
+  "constraints": [
+    "Exact IAP device ID and documented silicon revision required; no ID/geometry override.",
+    "Reset-halted normal debug session, IRC 12 MHz at reviewed revision, no active IRQ/application or other work area use; map ordinary user Flash at 0.",
+    "Unprotected normal Flash and validated vector checksum; do not change protection, security or USB ROM; do not write the separate boot ROM.",
+    "Erase before programming; staged 256 or 512 bytes at a valid 256-byte alignment; never reprogram an ECC group without erase.",
+    "Verify normalized intended programmed bytes; blank check is IAP CMD53, not raw erase read.",
+    "SWD and supply pins follow exact package pinout, 3.0–3.6 V bounded use (nominal 3.3 V), normal source Flash timing up to 85 C.",
+    "Source-only, no installed runtime attestation, no physical operation or execution authorization."
+  ],
+  "noinit_scope": "Same pinned lpc11xx route/parser evidence as #1705; runtime/device operations are not inferred.",
+  "hardware_programming_qualified": false,
+  "execution_authorized": false,
+  "source_artifacts": {
+    "UM10462": {
+      "url": "https://www.keil.com/dd/docs/datashts/nxp/lpc11uxx/um10462.pdf",
+      "revision": "4.1",
+      "sha256": "6ce647dd135029a8c6f6be05320d74469c46566feb6d6e960298e98d2e40a11f"
+    },
+    "NXP-programmer-spec": {
+      "url": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/38999/1/PS_LPC1_2_4000_v230_preliminary_140324_red.pdf#page=137",
+      "section": "Table 37",
+      "sha256": "1bd8cee4ca8c27fd5e7f2242e52e02139f1e8624d2c5f57e903d7a482b8f88e0"
+    },
+    "lpc2000": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c",
+      "sha256": "c93bf5eb0d2278341388b4210e2c06f4baa58a3c7c6553f47b73dfd66665411d"
+    },
+    "LPC11U1X": {
+      "url": "https://www.nxp.com/docs/en/data-sheet/LPC11U1X.pdf",
+      "sha256": "2c07a7890096ca49324a9a0b1e0fc513d7461dbabac1c1f945e8e3d0381e11d3"
+    },
+    "ES_LPC11U1X": {
+      "url": "https://www.nxp.com/docs/en/errata/ES_LPC11U1X.pdf",
+      "sha256": "3c9aff850e72a6f45ee6ef91db4005af507ffb953ea2e09a73d7df7e03d5ea73"
+    },
+    "LPC11U2X": {
+      "url": "https://www.nxp.com/docs/en/data-sheet/LPC11U2X.pdf",
+      "sha256": "199be422868cce305e6e3a0dc6b4d60cef12f68c2617665eb10d61311e191e51"
+    },
+    "ES_LPC11U2X": {
+      "url": "https://www.nxp.com/docs/en/errata/ES_LPC11U2X.pdf",
+      "sha256": "727ca7224d340421c16b044f1fe0188092591732617df7b257b11a60ead0dc0c"
+    },
+    "LPC11U3X": {
+      "url": "https://www.nxp.com/docs/en/data-sheet/LPC11U3X.pdf",
+      "sha256": "8e033ba434e2cb3e08d3d06d9fdd51cd4b7b02af1c44484d977e3fbe62843853"
+    },
+    "ES_LPC11U3X": {
+      "url": "https://www.nxp.com/docs/en/errata/ES_LPC11U3X.pdf",
+      "sha256": "f7def25cf0f9347d4a4e1be00076020bad6a9c6abc770a0d854080dfbe7d3aee"
+    }
+  },
+  "rows": [
+    {
+      "icpn": "LPC11U12FBD48/201,",
+      "nxp_12nc": "935295094151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC11U12FBD48/201",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x095C802B",
+        "0x295C802B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U12FBD48_201_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ],
+      "family": "LPC11UXX",
+      "subfamily": "LPC11U1x",
+      "official_pinout": {
+        "RESET": 3,
+        "SWCLK": 29,
+        "SWDIO": 39,
+        "VDD": [
+          8,
+          44
+        ],
+        "VSS": [
+          5,
+          41
+        ]
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U1X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U1X.pdf",
+      "revision_scope": [
+        "B"
+      ],
+      "revision_limit": "Rev B only for the default IRC clock; IRC.1 excludes Rev A from this profile.",
+      "primary_sram_kib": 4,
+      "not_admitted_revisions": [
+        "A"
+      ],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U12FHN33/201,",
+      "nxp_12nc": "935295092551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 33,
+      "base_device": "LPC11U12FHN33/201",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x095C802B",
+        "0x295C802B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U12FHN33_201_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ],
+      "family": "LPC11UXX",
+      "subfamily": "LPC11U1x",
+      "official_pinout": {
+        "RESET": 2,
+        "SWCLK": 19,
+        "SWDIO": 25,
+        "VDD": [
+          6,
+          29
+        ],
+        "VSS": [
+          33
+        ],
+        "VSS_is_exposed_pad": true
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U1X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U1X.pdf",
+      "revision_scope": [
+        "B"
+      ],
+      "revision_limit": "Rev B only for the default IRC clock; IRC.1 excludes Rev A from this profile.",
+      "primary_sram_kib": 4,
+      "not_admitted_revisions": [
+        "A"
+      ],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U12FHN33/201K",
+      "nxp_12nc": "935295092557",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 33,
+      "base_device": "LPC11U12FHN33/201",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x095C802B",
+        "0x295C802B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U12FHN33_201K.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ],
+      "family": "LPC11UXX",
+      "subfamily": "LPC11U1x",
+      "official_pinout": {
+        "RESET": 2,
+        "SWCLK": 19,
+        "SWDIO": 25,
+        "VDD": [
+          6,
+          29
+        ],
+        "VSS": [
+          33
+        ],
+        "VSS_is_exposed_pad": true
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U1X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U1X.pdf",
+      "revision_scope": [
+        "B"
+      ],
+      "revision_limit": "Rev B only for the default IRC clock; IRC.1 excludes Rev A from this profile.",
+      "primary_sram_kib": 4,
+      "not_admitted_revisions": [
+        "A"
+      ],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U13FBD48/201,",
+      "nxp_12nc": "935295275151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC11U13FBD48/201",
+      "flash_kib": 24,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x097A802B",
+        "0x297A802B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U13FBD48_201_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1312"
+      ],
+      "family": "LPC11UXX",
+      "subfamily": "LPC11U1x",
+      "official_pinout": {
+        "RESET": 3,
+        "SWCLK": 29,
+        "SWDIO": 39,
+        "VDD": [
+          8,
+          44
+        ],
+        "VSS": [
+          5,
+          41
+        ]
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U1X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U1X.pdf",
+      "revision_scope": [
+        "B"
+      ],
+      "revision_limit": "Rev B only for the default IRC clock; IRC.1 excludes Rev A from this profile.",
+      "primary_sram_kib": 4,
+      "not_admitted_revisions": [
+        "A"
+      ],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U23FBD48/301,",
+      "nxp_12nc": "935297065151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC11U23FBD48/301",
+      "flash_kib": 24,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2972402B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U23FBD48_301_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1312"
+      ],
+      "family": "LPC11U2X",
+      "subfamily": "LPC11U2x",
+      "official_pinout": {
+        "RESET": 3,
+        "SWCLK": 29,
+        "SWDIO": 39,
+        "VDD": [
+          8,
+          44
+        ],
+        "VSS": [
+          5,
+          41
+        ]
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U2X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U2X.pdf",
+      "revision_scope": [
+        "B"
+      ],
+      "revision_limit": "Rev B, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 6,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U24FBD48/301,",
+      "nxp_12nc": "935297062151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC11U24FBD48/301",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2988402B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U24FBD48_301_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ],
+      "family": "LPC11U2X",
+      "subfamily": "LPC11U2x",
+      "official_pinout": {
+        "RESET": 3,
+        "SWCLK": 29,
+        "SWDIO": 39,
+        "VDD": [
+          8,
+          44
+        ],
+        "VSS": [
+          5,
+          41
+        ]
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U2X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U2X.pdf",
+      "revision_scope": [
+        "B"
+      ],
+      "revision_limit": "Rev B, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 6,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U24FBD48/401,",
+      "nxp_12nc": "935297064151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC11U24FBD48/401",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2980002B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U24FBD48_401_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ],
+      "family": "LPC11U2X",
+      "subfamily": "LPC11U2x",
+      "official_pinout": {
+        "RESET": 3,
+        "SWCLK": 29,
+        "SWDIO": 39,
+        "VDD": [
+          8,
+          44
+        ],
+        "VSS": [
+          5,
+          41
+        ]
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U2X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U2X.pdf",
+      "revision_scope": [
+        "B"
+      ],
+      "revision_limit": "Rev B, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 8,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U24FBD64/401,",
+      "nxp_12nc": "935297067551",
+      "lifecycle": "Active",
+      "package": "LQFP64",
+      "pin_count": 64,
+      "base_device": "LPC11U24FBD64/401",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2980002B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U24FBD64_401_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ],
+      "family": "LPC11U2X",
+      "subfamily": "LPC11U2x",
+      "official_pinout": {
+        "RESET": 4,
+        "SWCLK": 38,
+        "SWDIO": 52,
+        "VDD": [
+          10,
+          33,
+          48,
+          58
+        ],
+        "VSS": [
+          7,
+          54
+        ]
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U2X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U2X.pdf",
+      "revision_scope": [
+        "B"
+      ],
+      "revision_limit": "Rev B, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 8,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U24FHI33/301,",
+      "nxp_12nc": "935297186551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 33,
+      "base_device": "LPC11U24FHI33/301",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2988402B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U24FHI33_301_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ],
+      "family": "LPC11U2X",
+      "subfamily": "LPC11U2x",
+      "official_pinout": {
+        "RESET": 2,
+        "SWCLK": 19,
+        "SWDIO": 25,
+        "VDD": [
+          6,
+          29
+        ],
+        "VSS": [
+          33
+        ],
+        "VSS_is_exposed_pad": true
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U2X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U2X.pdf",
+      "revision_scope": [
+        "B"
+      ],
+      "revision_limit": "Rev B, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 6,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U24FHN33/401,",
+      "nxp_12nc": "935297061551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 33,
+      "base_device": "LPC11U24FHN33/401",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2980002B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U24FHN33_401_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ],
+      "family": "LPC11U2X",
+      "subfamily": "LPC11U2x",
+      "official_pinout": {
+        "RESET": 2,
+        "SWCLK": 19,
+        "SWDIO": 25,
+        "VDD": [
+          6,
+          29
+        ],
+        "VSS": [
+          33
+        ],
+        "VSS_is_exposed_pad": true
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U2X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U2X.pdf",
+      "revision_scope": [
+        "B"
+      ],
+      "revision_limit": "Rev B, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 8,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U34FBD48/311,",
+      "nxp_12nc": "935296513151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC11U34FBD48/311",
+      "flash_kib": 40,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0003D440"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U34FBD48_311_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1361"
+      ],
+      "family": "LPC11UXX",
+      "subfamily": "LPC11U3x",
+      "official_pinout": {
+        "RESET": 3,
+        "SWCLK": 29,
+        "SWDIO": 39,
+        "VDD": [
+          8,
+          44
+        ],
+        "VSS": [
+          5,
+          41
+        ]
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U3X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U3X.pdf",
+      "revision_scope": [
+        "A"
+      ],
+      "revision_limit": "Rev A, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 8,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U34FBD48/421,",
+      "nxp_12nc": "935296536151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC11U34FBD48/421",
+      "flash_kib": 48,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0001CC40"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U34FBD48_421_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1366"
+      ],
+      "family": "LPC11UXX",
+      "subfamily": "LPC11U3x",
+      "official_pinout": {
+        "RESET": 3,
+        "SWCLK": 29,
+        "SWDIO": 39,
+        "VDD": [
+          8,
+          44
+        ],
+        "VSS": [
+          5,
+          41
+        ]
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U3X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U3X.pdf",
+      "revision_scope": [
+        "A"
+      ],
+      "revision_limit": "Rev A, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 8,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U34FHN33/311,",
+      "nxp_12nc": "935296516551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 33,
+      "base_device": "LPC11U34FHN33/311",
+      "flash_kib": 40,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0003D440"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U34FHN33_311_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1361"
+      ],
+      "family": "LPC11UXX",
+      "subfamily": "LPC11U3x",
+      "official_pinout": {
+        "RESET": 2,
+        "SWCLK": 19,
+        "SWDIO": 25,
+        "VDD": [
+          6,
+          29
+        ],
+        "VSS": [
+          33
+        ],
+        "VSS_is_exposed_pad": true
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U3X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U3X.pdf",
+      "revision_scope": [
+        "A"
+      ],
+      "revision_limit": "Rev A, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 8,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U34FHN33/421,",
+      "nxp_12nc": "935296517551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 33,
+      "base_device": "LPC11U34FHN33/421",
+      "flash_kib": 48,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0001CC40"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U34FHN33_421_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1366"
+      ],
+      "family": "LPC11UXX",
+      "subfamily": "LPC11U3x",
+      "official_pinout": {
+        "RESET": 2,
+        "SWCLK": 19,
+        "SWDIO": 25,
+        "VDD": [
+          6,
+          29
+        ],
+        "VSS": [
+          33
+        ],
+        "VSS_is_exposed_pad": true
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U3X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U3X.pdf",
+      "revision_scope": [
+        "A"
+      ],
+      "revision_limit": "Rev A, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 8,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U35FBD48/401,",
+      "nxp_12nc": "935296512151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC11U35FBD48/401",
+      "flash_kib": 64,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0001BC40"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U35FBD48_401_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1379"
+      ],
+      "family": "LPC11UXX",
+      "subfamily": "LPC11U3x",
+      "official_pinout": {
+        "RESET": 3,
+        "SWCLK": 29,
+        "SWDIO": 39,
+        "VDD": [
+          8,
+          44
+        ],
+        "VSS": [
+          5,
+          41
+        ]
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U3X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U3X.pdf",
+      "revision_scope": [
+        "A"
+      ],
+      "revision_limit": "Rev A, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 8,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U35FBD64/401,",
+      "nxp_12nc": "935296508151",
+      "lifecycle": "Active",
+      "package": "LQFP64",
+      "pin_count": 64,
+      "base_device": "LPC11U35FBD64/401",
+      "flash_kib": 64,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0001BC40",
+        "0x0000BC40"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U35FBD64_401_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1379"
+      ],
+      "family": "LPC11UXX",
+      "subfamily": "LPC11U3x",
+      "official_pinout": {
+        "RESET": 4,
+        "SWCLK": 38,
+        "SWDIO": 52,
+        "VDD": [
+          10,
+          33,
+          48,
+          58
+        ],
+        "VSS": [
+          7,
+          54
+        ]
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U3X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U3X.pdf",
+      "revision_scope": [
+        "A"
+      ],
+      "revision_limit": "Rev A, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 8,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": "Programming Specification preliminary v2.30 Table 37 lists an extra same-geometry ID for the LQFP64 /401 variant; do not apply to all U35 packages.",
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U35FET48/501,",
+      "nxp_12nc": "935296518151",
+      "lifecycle": "Active",
+      "package": "TFBGA48",
+      "pin_count": 48,
+      "base_device": "LPC11U35FET48/501",
+      "flash_kib": 64,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0000BC40"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U35FET48_501_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1379"
+      ],
+      "family": "LPC11UXX",
+      "subfamily": "LPC11U3x",
+      "official_pinout": {
+        "RESET": "C1",
+        "SWCLK": "E7",
+        "SWDIO": "B6",
+        "VDD": [
+          "B4",
+          "E2"
+        ],
+        "VSS": [
+          "B5",
+          "D2"
+        ]
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U3X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U3X.pdf",
+      "revision_scope": [
+        "A"
+      ],
+      "revision_limit": "Rev A, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 8,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U35FHI33/501,",
+      "nxp_12nc": "935297259551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 33,
+      "base_device": "LPC11U35FHI33/501",
+      "flash_kib": 64,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0000BC40"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U35FHI33_501_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1379"
+      ],
+      "family": "LPC11UXX",
+      "subfamily": "LPC11U3x",
+      "official_pinout": {
+        "RESET": 2,
+        "SWCLK": 19,
+        "SWDIO": 25,
+        "VDD": [
+          6,
+          29
+        ],
+        "VSS": [
+          33
+        ],
+        "VSS_is_exposed_pad": true
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U3X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U3X.pdf",
+      "revision_scope": [
+        "A"
+      ],
+      "revision_limit": "Rev A, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 8,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U35FHI33/501Y",
+      "nxp_12nc": "935297259518",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 33,
+      "base_device": "LPC11U35FHI33/501",
+      "flash_kib": 64,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0000BC40"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U35FHI33_501Y.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1379"
+      ],
+      "family": "LPC11UXX",
+      "subfamily": "LPC11U3x",
+      "official_pinout": {
+        "RESET": 2,
+        "SWCLK": 19,
+        "SWDIO": 25,
+        "VDD": [
+          6,
+          29
+        ],
+        "VSS": [
+          33
+        ],
+        "VSS_is_exposed_pad": true
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U3X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U3X.pdf",
+      "revision_scope": [
+        "A"
+      ],
+      "revision_limit": "Rev A, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 8,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U35FHN33/401,",
+      "nxp_12nc": "935297261551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 33,
+      "base_device": "LPC11U35FHN33/401",
+      "flash_kib": 64,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0001BC40"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U35FHN33_401_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1379"
+      ],
+      "family": "LPC11UXX",
+      "subfamily": "LPC11U3x",
+      "official_pinout": {
+        "RESET": 2,
+        "SWCLK": 19,
+        "SWDIO": 25,
+        "VDD": [
+          6,
+          29
+        ],
+        "VSS": [
+          33
+        ],
+        "VSS_is_exposed_pad": true
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U3X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U3X.pdf",
+      "revision_scope": [
+        "A"
+      ],
+      "revision_limit": "Rev A, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 8,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U36FBD48/401,",
+      "nxp_12nc": "935296511151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC11U36FBD48/401",
+      "flash_kib": 96,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00019C40"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U36FBD48_401_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1396"
+      ],
+      "family": "LPC11UXX",
+      "subfamily": "LPC11U3x",
+      "official_pinout": {
+        "RESET": 3,
+        "SWCLK": 29,
+        "SWDIO": 39,
+        "VDD": [
+          8,
+          44
+        ],
+        "VSS": [
+          5,
+          41
+        ]
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U3X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U3X.pdf",
+      "revision_scope": [
+        "A"
+      ],
+      "revision_limit": "Rev A, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 8,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC11U36FBD64/401,",
+      "nxp_12nc": "935296507151",
+      "lifecycle": "Active",
+      "package": "LQFP64",
+      "pin_count": 64,
+      "base_device": "LPC11U36FBD64/401",
+      "flash_kib": 96,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00019C40"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC11U36FBD64_401_cm_.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1396"
+      ],
+      "family": "LPC11UXX",
+      "subfamily": "LPC11U3x",
+      "official_pinout": {
+        "RESET": 4,
+        "SWCLK": 38,
+        "SWDIO": 52,
+        "VDD": [
+          10,
+          33,
+          48,
+          58
+        ],
+        "VSS": [
+          7,
+          54
+        ]
+      },
+      "datasheet": "https://www.nxp.com/docs/en/data-sheet/LPC11U3X.pdf",
+      "errata": "https://www.nxp.com/docs/en/errata/ES_LPC11U3X.pdf",
+      "revision_scope": [
+        "A"
+      ],
+      "revision_limit": "Rev A, USB boot and USB ROM handlers not in use.",
+      "primary_sram_kib": 8,
+      "not_admitted_revisions": [],
+      "package_specific_part_id_note": null,
+      "actual_hardware_evidence": false,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    }
+  ]
+}

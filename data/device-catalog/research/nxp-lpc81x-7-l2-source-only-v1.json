@@ -1,0 +1,287 @@
+{
+  "schema_version": "1.0.0",
+  "status": "REVIEWED_SOURCE_ONLY",
+  "registry_id": "plasma-openocd-nxp-lpc81x-5088-v1",
+  "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "target_config": "tcl/target/lpc8xx.cfg",
+  "helper": "tcl/target/lpc1xxx.cfg",
+  "driver": "src/flash/nor/lpc2000.c",
+  "transport": "SWD",
+  "repo_locks": {
+    "data/device-catalog/research/nxp-lpc81x-8-commercial-l1-v1.csv": "37f4f86ddfd2d0c04555af8629977316e9d1572c",
+    "data/device-catalog/research/nxp-8-lpc81x-phase1-official-material-v1.csv": "2d94cdc9506b336dc580a178d3309dea6c1d8c63",
+    "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+    "release/plasma-openocd-engine-artifacts.json": "502f10b292d04d996e104da66d08a2514e68fdb7"
+  },
+  "scope": {
+    "start": 1024,
+    "erase_unit_bytes": 1024,
+    "program_transfer_bytes": 256,
+    "device_min_write_alignment": 64,
+    "work_area_bytes": 1024,
+    "peak_ram_bytes": 516,
+    "reserved_ram_tail_bytes": 32,
+    "clock_khz": 12000,
+    "vdd_v": [
+      3.0,
+      3.6
+    ],
+    "temperature_c": [
+      0,
+      85
+    ]
+  },
+  "operations": {
+    "probe": "Exact LPC811/812 Part ID via ROM IAP 54 after default grounded reset; DPIDR identifies debug port only.",
+    "erase": "Ordinary sectors through IAP 50 then 52 at supported IRC clock.",
+    "program": "Ordinary pre-erased 256 B transfers by IAP 50 then 51; no padding or cumulative writes.",
+    "read": "Read known valid Flash bytes over SWD, not vector alias or blank ECC.",
+    "verify": "Compare independent SWD readback with original full 256 B programmed region."
+  },
+  "constraints": [
+    "Halted, nonprotected after actual reset, clock nominal 12 MHz IRC and FLASHCFG FLASHTIM=2 clocks before any IAP. Never assume attach-only/downloaded firmware preserves that state (FLASHCFG.1).",
+    "NXP VDD.1: power-on wait 2 ms at or below 200 mV before the ramp. Stable 3.0–3.6 V, matched debug IO at actual VDD, 0–85 C, no external crystal dependency.",
+    "Exclude sector 0 [0,0x400), vector checksum and CRP word 0x2FC. Use ordinary previously erased Flash and whole aligned 256 B transfers; no writes outside exact scope.",
+    "Independent readback only for valid programmed bytes; no return-only check, blank ECC claim, security mutation or equipment authorization."
+  ],
+  "excluded": [
+    "sector zero, CRP and boot vectors",
+    "protected targets",
+    "flash clock configuration not verified",
+    "unidentified package/revision",
+    "external clock",
+    "USB/USART ISP",
+    "LPC810",
+    "LPC812 XSON16 Part ID ambiguity"
+  ],
+  "execution_authorized": false,
+  "physical_programming_qualified": false,
+  "installed_runtime_attested": false,
+  "hold_reason": "NXP UM10601 Rev.1.6 duplicates 0x8122 for XSON16 and TSSOP20; fixed driver enumerates 0x8123 too without identifying the corresponding package. Do not infer XSON ID.",
+  "source_artifacts": {
+    "datasheet": {
+      "url": "https://www.nxp.com/docs/en/data-sheet/LPC81XM.pdf",
+      "sha256": "cda11cbd37342b79f9c03f01db8ac8f79e42839a1c7e2d77c169b5619d3618b1",
+      "locator": "Rev.4.7, Tables 1–4, 9, 13"
+    },
+    "manual": {
+      "url": "https://www.zlgmcu.com/data/upload/file/Utilitymcu/LPC81XM-yhsc.pdf",
+      "sha256": "20615aa735770a0fdbb1b4438bcbc7fac5438e0df21a20f3d3ef2e71e6cebbb2",
+      "locator": "NXP Rev.1.6 archived, Table 50, Ch.22, Tables 250, 258–263"
+    },
+    "errata": {
+      "url": "https://www.nxp.com/docs/en/errata/ES_LPC81XM.pdf",
+      "sha256": "0ab55cbb013229a8b84a31da4d4997e66d275016ac58c08f76e70584a72b03ef",
+      "locator": "Rev.3.2 Tables 1/2 §§3.3,3.6,3.7"
+    },
+    "tcl/target/lpc8xx.cfg": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/lpc8xx.cfg",
+      "sha256": "8deb5a341658c18e9afb9bb47e395066f34dfca2ed2d8c1b2cce7f55b8ddc77c",
+      "git_blob": "4c54a2a6670d6186297306112deee8d25e2627e4"
+    },
+    "tcl/target/lpc1xxx.cfg": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/lpc1xxx.cfg",
+      "sha256": "61e439cdfd5aa2b77de41c450ba77d90218587501462fea7848cd2b785ac4c3c",
+      "git_blob": "59b63936ba2b0b814998572f218193ae6a7eb5eb"
+    },
+    "src/flash/nor/lpc2000.c": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c",
+      "sha256": "c93bf5eb0d2278341388b4210e2c06f4baa58a3c7c6553f47b73dfd66665411d",
+      "git_blob": "1b338ee2e62a616f4daefb11ce0576e5b4d1c42a"
+    }
+  },
+  "rows": [
+    {
+      "icpn": "LPC811M001JDH16FP",
+      "nxp_12nc": "935302397129",
+      "base_device": "LPC811M001JDH16",
+      "package": "TSSOP16",
+      "pin_count": 16,
+      "flash_kib": 8,
+      "target_id": "0x00008110",
+      "rom_revisions": [
+        "1A/13.1",
+        "2A/13.2",
+        "4C/13.4"
+      ],
+      "pinout": {
+        "reset": 3,
+        "swdio": 6,
+        "swclk": 5,
+        "vdd": 12,
+        "vss": 13
+      },
+      "manufacturer_url": "https://www.nxp.com/products/LPC81X_LPC83X?tab=Package_Quality_Tab",
+      "sram_kib": 2,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC811M001JDH16J",
+      "nxp_12nc": "935302397118",
+      "base_device": "LPC811M001JDH16",
+      "package": "TSSOP16",
+      "pin_count": 16,
+      "flash_kib": 8,
+      "target_id": "0x00008110",
+      "rom_revisions": [
+        "1A/13.1",
+        "2A/13.2",
+        "4C/13.4"
+      ],
+      "pinout": {
+        "reset": 3,
+        "swdio": 6,
+        "swclk": 5,
+        "vdd": 12,
+        "vss": 13
+      },
+      "manufacturer_url": "https://www.nxp.com/products/LPC81X_LPC83X?tab=Package_Quality_Tab",
+      "sram_kib": 2,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC812M101JD20J",
+      "nxp_12nc": "935302399118",
+      "base_device": "LPC812M101JD20",
+      "package": "SO20",
+      "pin_count": 20,
+      "flash_kib": 16,
+      "target_id": "0x00008121",
+      "rom_revisions": [
+        "1A/13.1",
+        "2A/13.2",
+        "4C/13.4"
+      ],
+      "pinout": {
+        "reset": 4,
+        "swdio": 7,
+        "swclk": 6,
+        "vdd": 15,
+        "vss": 16
+      },
+      "manufacturer_url": "https://www.nxp.com/products/LPC81X_LPC83X?tab=Package_Quality_Tab",
+      "sram_kib": 4,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC812M101JDH16FP",
+      "nxp_12nc": "935302398129",
+      "base_device": "LPC812M101JDH16",
+      "package": "TSSOP16",
+      "pin_count": 16,
+      "flash_kib": 16,
+      "target_id": "0x00008120",
+      "rom_revisions": [
+        "1A/13.1",
+        "2A/13.2",
+        "4C/13.4"
+      ],
+      "pinout": {
+        "reset": 3,
+        "swdio": 6,
+        "swclk": 5,
+        "vdd": 12,
+        "vss": 13
+      },
+      "manufacturer_url": "https://www.nxp.com/products/LPC81X_LPC83X?tab=Package_Quality_Tab",
+      "sram_kib": 4,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC812M101JDH16J",
+      "nxp_12nc": "935302398118",
+      "base_device": "LPC812M101JDH16",
+      "package": "TSSOP16",
+      "pin_count": 16,
+      "flash_kib": 16,
+      "target_id": "0x00008120",
+      "rom_revisions": [
+        "1A/13.1",
+        "2A/13.2",
+        "4C/13.4"
+      ],
+      "pinout": {
+        "reset": 3,
+        "swdio": 6,
+        "swclk": 5,
+        "vdd": 12,
+        "vss": 13
+      },
+      "manufacturer_url": "https://www.nxp.com/products/LPC81X_LPC83X?tab=Package_Quality_Tab",
+      "sram_kib": 4,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC812M101JDH20FP",
+      "nxp_12nc": "935302401129",
+      "base_device": "LPC812M101JDH20",
+      "package": "TSSOP20",
+      "pin_count": 20,
+      "flash_kib": 16,
+      "target_id": "0x00008122",
+      "rom_revisions": [
+        "1A/13.1",
+        "2A/13.2",
+        "4C/13.4"
+      ],
+      "pinout": {
+        "reset": 4,
+        "swdio": 7,
+        "swclk": 6,
+        "vdd": 15,
+        "vss": 16
+      },
+      "manufacturer_url": "https://www.nxp.com/products/LPC81X_LPC83X?tab=Package_Quality_Tab",
+      "sram_kib": 4,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC812M101JDH20J",
+      "nxp_12nc": "935302401118",
+      "base_device": "LPC812M101JDH20",
+      "package": "TSSOP20",
+      "pin_count": 20,
+      "flash_kib": 16,
+      "target_id": "0x00008122",
+      "rom_revisions": [
+        "1A/13.1",
+        "2A/13.2",
+        "4C/13.4"
+      ],
+      "pinout": {
+        "reset": 4,
+        "swdio": 7,
+        "swclk": 6,
+        "vdd": 15,
+        "vss": 16
+      },
+      "manufacturer_url": "https://www.nxp.com/products/LPC81X_LPC83X?tab=Package_Quality_Tab",
+      "sram_kib": 4,
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC812M101JTB16X",
+      "nxp_12nc": "935301584115",
+      "base_device": "LPC812M101JTB16",
+      "package": "XSON16",
+      "pin_count": 16,
+      "flash_kib": 16,
+      "target_id": "0x00008122",
+      "rom_revisions": [
+        "1A/13.1",
+        "2A/13.2",
+        "4C/13.4"
+      ],
+      "pinout": {
+        "reset": 3,
+        "swdio": 6,
+        "swclk": 5,
+        "vdd": 12,
+        "vss": 13
+      },
+      "manufacturer_url": "https://www.nxp.com/products/LPC81X_LPC83X?tab=Package_Quality_Tab",
+      "sram_kib": 4,
+      "disposition": "HOLD_L1_ID_CONFLICT"
+    }
+  ]
+}

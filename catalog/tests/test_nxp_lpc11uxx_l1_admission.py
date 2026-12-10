@@ -1,4 +1,4 @@
-"""Exact source-backed Catalog L1 only; not an OpenOCD execution test."""
+"""Exact source-backed LPC11Ux admission; not an OpenOCD execution test."""
 import csv
 import hashlib
 import json
@@ -15,7 +15,7 @@ PIN = "5088db4c9154ca833c6d558381074b33672e127a"
 
 
 class TestNxpLpc11uxxL1Admission(unittest.TestCase):
-    def test_exact_identity_route_and_l1_only(self):
+    def test_exact_identity_route_and_bounded_source_only_l2(self):
         packet = json.loads((RESEARCH / "nxp-lpc11uxx-22-l1-source-review-v1.json").read_bytes())
         self.assertEqual(packet["source_commit"], PIN)
         self.assertEqual(packet["target_cfg"], "tcl/target/lpc11xx.cfg")
@@ -51,12 +51,41 @@ class TestNxpLpc11uxxL1Admission(unittest.TestCase):
                 self.assertEqual(route[0]["source_commit"], PIN)
                 self.assertFalse(route[0]["executable"])
                 q = registry.describe("NXP", key)
-                self.assertEqual(q["catalog_level"], 1)
+                self.assertEqual(q["catalog_level"], 2)
                 self.assertTrue(q["selector_visible"])
-                self.assertFalse(q["job_selectable"])
-                self.assertFalse(q["execution_authorized"])
+                self.assertTrue(q["job_selectable"])
+                self.assertFalse(q["execution_authorized"] or q["physical_programming_qualified"])
+                self.assertFalse(q["installed_runtime_attested"] or q["verified_configurations"])
+                self.assertEqual(q["registry_id"], "plasma-openocd-nxp-lpc11ux-5088-v1")
+                g = q["programming"]["flash_geometry"]
+                self.assertEqual((g["erase_unit_bytes"], g["program_unit_bytes"]), (4096, 256))
+                self.assertEqual(g["main_flash_size_bytes"], e["flash_kib"] * 1024)
+                ss = g["variants"][0]["sectors"]
+                self.assertEqual(len(ss), e["flash_kib"] // 4)
+                self.assertEqual(int(ss[-1]["address"],16) + 4096, e["flash_kib"] * 1024)
+                self.assertEqual(set(q["operations"]), {"probe", "erase", "program", "read", "verify"})
+                if key.startswith(("LPC11U12", "LPC11U13")):
+                    self.assertIn("Rev B only", str(q["programming"]["backend_constraints"]))
         for unknown in ("LPC11UXX", "LPC11U24FBD48/301,UNVERIFIED"):
             self.assertEqual(registry.describe("NXP", unknown)["identity_state"], "NOT_IDENTIFIED")
+
+    def test_source_lock_and_exclusions_are_exact(self):
+        from unittest.mock import patch
+        from catalog.qualification import programming_qualification as mod
+        from plasma_web.device_catalog import DeviceCatalogIntegrityError
+        packet = json.loads((RESEARCH / "nxp-lpc11ux-22-l2-source-only-v1.json").read_bytes())
+        rows = packet["rows"]
+        self.assertEqual(sum(e["not_admitted_revisions"] == ["A"] for e in rows), 4)
+        self.assertEqual(sum(e["flash_kib"] == 96 for e in rows), 2)
+        u35, = [e for e in rows if e["icpn"] == "LPC11U35FBD64/401,"]
+        self.assertEqual(set(u35["part_ids"]), {"0x0001BC40", "0x0000BC40"})
+        self.assertFalse(packet["execution_authorized"] or packet["hardware_programming_qualified"])
+        reg = get_default_programming_qualification_registry()
+        self.assertIsNone(mod._NxpLpc11uxSourceOnlyProvider(get_default_device_catalog(), ROOT).lookup("NXP", "LPC11U24FHI33/301Y"))
+        self.assertEqual(reg.describe("NXP", "LPC11U24FHI33/301Y")["registry_id"], "plasma-openocd-nxp-lpc11u24-legacy-5088-v1")
+        with patch.object(mod, "_LPC_U_PACKET_BLOB", "0" * 40):
+            with self.assertRaisesRegex(DeviceCatalogIntegrityError, "LPC11Ux source lock drift"):
+                mod._NxpLpc11uxSourceOnlyProvider(get_default_device_catalog(), ROOT)
 
     def test_manifest_hashes_the_published_exact_source(self):
         manifest = json.loads((RESEARCH.parent / "production/icpn-v1-manifest.json").read_bytes())

@@ -1,0 +1,881 @@
+{
+  "status": "REVIEWED_SOURCE_ONLY",
+  "schema": "plasma.nxp.kinetis-k10-m50-dx.source-only.v1",
+  "registry_id": "plasma-openocd-nxp-k10-m50-dx-5088-v1",
+  "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "target_cfg": "tcl/target/kx.cfg",
+  "helper": "tcl/target/swj-dp.tcl",
+  "driver": "src/flash/nor/kinetis.c",
+  "transport": "SWD",
+  "revision_marking": "4N86B",
+  "numeric_revid": "not asserted; documented marked silicon mask identifies the revision",
+  "pcn": {
+    "url": "https://www.mouser.com/PCN/Freescale_16028.pdf",
+    "oem": "Freescale",
+    "scope": "affected exact commercial codes pp.1–2; named top marking replaces 3N86B without changing ordering codes, p.4",
+    "raw_archived": false
+  },
+  "scope": {
+    "start": 2048,
+    "flash_banks": 1,
+    "erase_unit_bytes": 1024,
+    "program_unit_bytes": 4,
+    "program_section_limit": 1024,
+    "flexram_available": 2048,
+    "flexram_ordinary_ready_required": true,
+    "flash_clock_max_hz": 25000000,
+    "vdd_v": [
+      3.0,
+      3.6
+    ],
+    "temperature_c": [
+      0,
+      85
+    ]
+  },
+  "excluded": [
+    "sector 0 vectors and sector 1 Flash Configuration Field",
+    "mass erase and unlock",
+    "protection mutations",
+    "FlexNVM/Data Flash/EEPROM",
+    "partition and FlexRAM mode changes",
+    "USB/EzPort",
+    "unverified silicon masks"
+  ],
+  "constraints": [
+    "This source qualification covers only top-marked 4N86B under PCN16028; no numeric SIM_SDID REVID claim.",
+    "Probe requires K10 M50 family/PINID and exact PFSIZE/NVMSIZE/PFLSH. SW-DP ID alone is not silicon identity.",
+    "Use SWD in normal reset-halted RUN with stable Flash clock within 25 MHz; device unsecured, ordinary sectors unprotected, EzPort deselected.",
+    "VDD and VDDA matched 3.0–3.6 V and all supply/ground pins per exact package; no external VPP; ambient 0–85 C.",
+    "Already-ordinary FlexRAM (RAMRDY=1, no EEPROM partition/mode changes); do not use fallback as evidence for these exact DXs.",
+    "Erase before program. Aligned complete 4-byte units in one sector, 1024-byte maximum section staging in the lower half of the 2 KiB FlexRAM.",
+    "Always independently reread and compare all intended programming bytes. Do not cite success from the section-write return status alone.",
+    "Source-only applicability; does not grant runtime admission, hardware attestation or physical programming authority."
+  ],
+  "operations": {
+    "probe": "SWD check plus SIM_SDID family/PINID and SIM_FCFG1/2 ordinary Flash mapping; exact marking from applicable PCN",
+    "erase": "Kinetis FTFL ordinary sector erase 0x09, reference manual chapter 28; bound [0x800, end)",
+    "program": "FTFL 0x0B Program Section in already-ready FlexRAM, aligned 4 B units up to one 1024 B sector, RM chapter 28",
+    "read": "pinned default flash memory read via SWD, ordinary P-Flash bytes",
+    "verify": "independent programmed-byte read/compare, not inferring from PROGRAM status"
+  },
+  "engine_reliability_backlog": "kinetis_write_inner discards the section helper status; independently verified normal operation remains qualified here. The 17 DN parts are not admitted because the no-FlexRAM case cannot be proven to take longword fallback.",
+  "sources": {
+    "kx.cfg": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/kx.cfg",
+      "sha256": "cf7dc42f0a311511614c4bf0cafd1d058217ce162cad23c56254b7291a916ac1"
+    },
+    "swj-dp.tcl": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/swj-dp.tcl",
+      "sha256": "aad132008735bbafea3d18a304632c638f0fb99bfc19530c9f577eda2b10410a"
+    },
+    "kinetis.c": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c",
+      "sha256": "85a0cbb0be0b83992885b1fc8c5d1d6cb610dcc334e40349a30271d12f4e7a3b"
+    },
+    "4N86B": {
+      "url": "https://www.nxp.com/docs/en/errata/KINETIS_50MHZ_4N86B.pdf",
+      "sha256": "b6b7df8adbe1a877bfac6332bd5d308651d146d10ef7034ae8006a39362ee693"
+    },
+    "PCN16028_qual": {
+      "url": "https://www.nxp.com/docs/pcn_attachments/16028_16028_Kinetis_4N86B_Qual_Report.pdf",
+      "sha256": "62f99f0415672989eee22d861430d3df2adedfd44e0073e5591eaedca3950ac5"
+    }
+  },
+  "repo_locks": {
+    "data/device-catalog/research/nxp-k10-64-commercial-l1-v1.csv": "a0078051007e750ca646b3e8acf5ece13747bb6f",
+    "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+    "release/plasma-openocd-engine-artifacts.json": "502f10b292d04d996e104da66d08a2514e68fdb7"
+  },
+  "execution_authorized": false,
+  "installed_runtime_attested": false,
+  "physical_programming_qualified": false,
+  "rows": [
+    {
+      "exact_icpn": "MK10DX128VFM5",
+      "12nc": "935314722557",
+      "ordering_base": "K10DX128M5",
+      "canonical_package": "HVQFN32",
+      "manufacturer_pin_count": 32,
+      "pinout": {
+        "swdclk": 12,
+        "swdio": 15,
+        "reset_b": 19,
+        "vdd": [
+          1
+        ],
+        "vss": [
+          2
+        ],
+        "vdda": 7,
+        "vssa": 8,
+        "ezp_cs_b": 16
+      },
+      "pflash_kib": 128,
+      "pflash_sector_bytes": 1024,
+      "expected_pflash_blocks": 1,
+      "nvm_kib": 32,
+      "fcfg1_pfsize": 7,
+      "fcfg1_nvmsize": 3,
+      "sim_sdid_famid": 0,
+      "sim_sdid_pinid": 2,
+      "reel_suffix": "",
+      "mask_pcn": "4N86B PCN16028",
+      "part_source": "https://www.nxp.com/products/K10_50?tab=Package_Quality_Tab",
+      "datasheet": {
+        "url": "https://www.nxp.com/docs/en/data-sheet/K10P32M50SF0.pdf",
+        "sha256": "d6d66b6075c58aa6a023e6a24aecd4108e54d31144c2e9f7decb1e13daebea1a"
+      },
+      "refmanual": {
+        "doc": "K10P32M50SF0RM",
+        "body_archived": true,
+        "body_url": "https://www.ic-components.com/files/69/MK10DN64VFM5.pdf",
+        "body_sha256": "c0b13e219d97e8c375e592898f11e56562531989b15bd8f9c4da6ea9da331d3c"
+      },
+      "route": "pinned kx.cfg → swj-dp.tcl → SWD → kinetis → FTFL",
+      "scope_revision_marking": "4N86B",
+      "revision_id_evidence": "Exact manufacturer 4N86B marking from PCN16028; SIM_SDID REVID read-only implementation field, no numeric mapping asserted.",
+      "ordinary_window": [
+        2048,
+        131072
+      ],
+      "fcfg2_pflsh": 0
+    },
+    {
+      "exact_icpn": "MK10DX128VFT5",
+      "12nc": "935317619557",
+      "ordering_base": "K10DX128M5",
+      "canonical_package": "HVQFN48",
+      "manufacturer_pin_count": 48,
+      "pinout": {
+        "swdclk": 17,
+        "swdio": 20,
+        "reset_b": 26,
+        "vdd": [
+          1,
+          22
+        ],
+        "vss": [
+          2,
+          23
+        ],
+        "vdda": 9,
+        "vssa": 12,
+        "ezp_cs_b": 21
+      },
+      "pflash_kib": 128,
+      "pflash_sector_bytes": 1024,
+      "expected_pflash_blocks": 1,
+      "nvm_kib": 32,
+      "fcfg1_pfsize": 7,
+      "fcfg1_nvmsize": 3,
+      "sim_sdid_famid": 0,
+      "sim_sdid_pinid": 4,
+      "reel_suffix": "",
+      "mask_pcn": "4N86B PCN16028",
+      "part_source": "https://www.nxp.com/products/K10_50?tab=Package_Quality_Tab",
+      "datasheet": {
+        "url": "https://www.nxp.com/docs/en/data-sheet/K10P48M50SF0.pdf",
+        "sha256": "31d56e303fbb329ac5a2e197203afd5ab133939fab380df844facb2bea1e6832"
+      },
+      "refmanual": {
+        "doc": "K10P48M50SF0RM",
+        "body_archived": true,
+        "body_url": "https://media.digikey.com/pdf/Data%20Sheets/NXP%20PDFs/K10_SUB-Family_%20RefMan.pdf",
+        "body_sha256": "3a4ff4adc28fc3d470c138dbbe4bad1d52dfb90efab5b7b1f455bfe1d4930ee3"
+      },
+      "route": "pinned kx.cfg → swj-dp.tcl → SWD → kinetis → FTFL",
+      "scope_revision_marking": "4N86B",
+      "revision_id_evidence": "Exact manufacturer 4N86B marking from PCN16028; SIM_SDID REVID read-only implementation field, no numeric mapping asserted.",
+      "ordinary_window": [
+        2048,
+        131072
+      ],
+      "fcfg2_pflsh": 0
+    },
+    {
+      "exact_icpn": "MK10DX128VLF5",
+      "12nc": "935323268557",
+      "ordering_base": "K10DX128M5",
+      "canonical_package": "LQFP48",
+      "manufacturer_pin_count": 48,
+      "pinout": {
+        "swdclk": 17,
+        "swdio": 20,
+        "reset_b": 26,
+        "vdd": [
+          1,
+          22
+        ],
+        "vss": [
+          2,
+          23
+        ],
+        "vdda": 9,
+        "vssa": 12,
+        "ezp_cs_b": 21
+      },
+      "pflash_kib": 128,
+      "pflash_sector_bytes": 1024,
+      "expected_pflash_blocks": 1,
+      "nvm_kib": 32,
+      "fcfg1_pfsize": 7,
+      "fcfg1_nvmsize": 3,
+      "sim_sdid_famid": 0,
+      "sim_sdid_pinid": 4,
+      "reel_suffix": "",
+      "mask_pcn": "4N86B PCN16028",
+      "part_source": "https://www.nxp.com/products/K10_50?tab=Package_Quality_Tab",
+      "datasheet": {
+        "url": "https://www.nxp.com/docs/en/data-sheet/K10P48M50SF0.pdf",
+        "sha256": "31d56e303fbb329ac5a2e197203afd5ab133939fab380df844facb2bea1e6832"
+      },
+      "refmanual": {
+        "doc": "K10P48M50SF0RM",
+        "body_archived": true,
+        "body_url": "https://media.digikey.com/pdf/Data%20Sheets/NXP%20PDFs/K10_SUB-Family_%20RefMan.pdf",
+        "body_sha256": "3a4ff4adc28fc3d470c138dbbe4bad1d52dfb90efab5b7b1f455bfe1d4930ee3"
+      },
+      "route": "pinned kx.cfg → swj-dp.tcl → SWD → kinetis → FTFL",
+      "scope_revision_marking": "4N86B",
+      "revision_id_evidence": "Exact manufacturer 4N86B marking from PCN16028; SIM_SDID REVID read-only implementation field, no numeric mapping asserted.",
+      "ordinary_window": [
+        2048,
+        131072
+      ],
+      "fcfg2_pflsh": 0
+    },
+    {
+      "exact_icpn": "MK10DX128VLH5",
+      "12nc": "935319796557",
+      "ordering_base": "K10DX128M5",
+      "canonical_package": "LQFP64",
+      "manufacturer_pin_count": 64,
+      "pinout": {
+        "swdclk": 22,
+        "swdio": 25,
+        "reset_b": 34,
+        "vdd": [
+          3,
+          30,
+          48
+        ],
+        "vss": [
+          4,
+          31,
+          47
+        ],
+        "vdda": 13,
+        "vssa": 16,
+        "ezp_cs_b": 26
+      },
+      "pflash_kib": 128,
+      "pflash_sector_bytes": 1024,
+      "expected_pflash_blocks": 1,
+      "nvm_kib": 32,
+      "fcfg1_pfsize": 7,
+      "fcfg1_nvmsize": 3,
+      "sim_sdid_famid": 0,
+      "sim_sdid_pinid": 5,
+      "reel_suffix": "",
+      "mask_pcn": "4N86B PCN16028",
+      "part_source": "https://www.nxp.com/products/K10_50?tab=Package_Quality_Tab",
+      "datasheet": {
+        "url": "https://www.nxp.com/docs/en/data-sheet/K10P64M50SF0.pdf",
+        "sha256": "e842505b0fdf738f1e7dc4532c45e83db60ebb84e875f39cdaa097143fd18626"
+      },
+      "refmanual": {
+        "doc": "K10P64M50SF0RM",
+        "body_archived": true,
+        "body_url": "https://datasheet.octopart.com/MK10DN64VLH5-NXP-Semiconductors-datasheet-163658496.pdf",
+        "body_sha256": "bbd17fa1eae58f3b847ae91002c3975080ec912b02a0254c522780544378f0a8"
+      },
+      "route": "pinned kx.cfg → swj-dp.tcl → SWD → kinetis → FTFL",
+      "scope_revision_marking": "4N86B",
+      "revision_id_evidence": "Exact manufacturer 4N86B marking from PCN16028; SIM_SDID REVID read-only implementation field, no numeric mapping asserted.",
+      "ordinary_window": [
+        2048,
+        131072
+      ],
+      "fcfg2_pflsh": 0
+    },
+    {
+      "exact_icpn": "MK10DX128VMP5",
+      "12nc": "935325657557",
+      "ordering_base": "K10DX128M5",
+      "canonical_package": "LFBGA64",
+      "manufacturer_pin_count": 64,
+      "pinout": {
+        "swdclk": "D3",
+        "swdio": "D5",
+        "reset_b": "F8",
+        "vdd": [
+          "C5",
+          "G7",
+          "E4"
+        ],
+        "vss": [
+          "C4",
+          "H7",
+          "E3"
+        ],
+        "vdda": "F4",
+        "vssa": "F3",
+        "ezp_cs_b": "G5"
+      },
+      "pflash_kib": 128,
+      "pflash_sector_bytes": 1024,
+      "expected_pflash_blocks": 1,
+      "nvm_kib": 32,
+      "fcfg1_pfsize": 7,
+      "fcfg1_nvmsize": 3,
+      "sim_sdid_famid": 0,
+      "sim_sdid_pinid": 5,
+      "reel_suffix": "",
+      "mask_pcn": "4N86B PCN16028",
+      "part_source": "https://www.nxp.com/products/K10_50?tab=Package_Quality_Tab",
+      "datasheet": {
+        "url": "https://www.nxp.com/docs/en/data-sheet/K10P64M50SF0.pdf",
+        "sha256": "e842505b0fdf738f1e7dc4532c45e83db60ebb84e875f39cdaa097143fd18626"
+      },
+      "refmanual": {
+        "doc": "K10P64M50SF0RM",
+        "body_archived": true,
+        "body_url": "https://datasheet.octopart.com/MK10DN64VLH5-NXP-Semiconductors-datasheet-163658496.pdf",
+        "body_sha256": "bbd17fa1eae58f3b847ae91002c3975080ec912b02a0254c522780544378f0a8"
+      },
+      "route": "pinned kx.cfg → swj-dp.tcl → SWD → kinetis → FTFL",
+      "scope_revision_marking": "4N86B",
+      "revision_id_evidence": "Exact manufacturer 4N86B marking from PCN16028; SIM_SDID REVID read-only implementation field, no numeric mapping asserted.",
+      "ordinary_window": [
+        2048,
+        131072
+      ],
+      "fcfg2_pflsh": 0
+    },
+    {
+      "exact_icpn": "MK10DX32VFM5",
+      "12nc": "935324534557",
+      "ordering_base": "K10DX32M5",
+      "canonical_package": "HVQFN32",
+      "manufacturer_pin_count": 32,
+      "pinout": {
+        "swdclk": 12,
+        "swdio": 15,
+        "reset_b": 19,
+        "vdd": [
+          1
+        ],
+        "vss": [
+          2
+        ],
+        "vdda": 7,
+        "vssa": 8,
+        "ezp_cs_b": 16
+      },
+      "pflash_kib": 32,
+      "pflash_sector_bytes": 1024,
+      "expected_pflash_blocks": 1,
+      "nvm_kib": 32,
+      "fcfg1_pfsize": 3,
+      "fcfg1_nvmsize": 3,
+      "sim_sdid_famid": 0,
+      "sim_sdid_pinid": 2,
+      "reel_suffix": "",
+      "mask_pcn": "4N86B PCN16028",
+      "part_source": "https://www.nxp.com/products/K10_50?tab=Package_Quality_Tab",
+      "datasheet": {
+        "url": "https://www.nxp.com/docs/en/data-sheet/K10P32M50SF0.pdf",
+        "sha256": "d6d66b6075c58aa6a023e6a24aecd4108e54d31144c2e9f7decb1e13daebea1a"
+      },
+      "refmanual": {
+        "doc": "K10P32M50SF0RM",
+        "body_archived": true,
+        "body_url": "https://www.ic-components.com/files/69/MK10DN64VFM5.pdf",
+        "body_sha256": "c0b13e219d97e8c375e592898f11e56562531989b15bd8f9c4da6ea9da331d3c"
+      },
+      "route": "pinned kx.cfg → swj-dp.tcl → SWD → kinetis → FTFL",
+      "scope_revision_marking": "4N86B",
+      "revision_id_evidence": "Exact manufacturer 4N86B marking from PCN16028; SIM_SDID REVID read-only implementation field, no numeric mapping asserted.",
+      "ordinary_window": [
+        2048,
+        32768
+      ],
+      "fcfg2_pflsh": 0
+    },
+    {
+      "exact_icpn": "MK10DX32VFT5",
+      "12nc": "935325663557",
+      "ordering_base": "K10DX32M5",
+      "canonical_package": "HVQFN48",
+      "manufacturer_pin_count": 48,
+      "pinout": {
+        "swdclk": 17,
+        "swdio": 20,
+        "reset_b": 26,
+        "vdd": [
+          1,
+          22
+        ],
+        "vss": [
+          2,
+          23
+        ],
+        "vdda": 9,
+        "vssa": 12,
+        "ezp_cs_b": 21
+      },
+      "pflash_kib": 32,
+      "pflash_sector_bytes": 1024,
+      "expected_pflash_blocks": 1,
+      "nvm_kib": 32,
+      "fcfg1_pfsize": 3,
+      "fcfg1_nvmsize": 3,
+      "sim_sdid_famid": 0,
+      "sim_sdid_pinid": 4,
+      "reel_suffix": "",
+      "mask_pcn": "4N86B PCN16028",
+      "part_source": "https://www.nxp.com/products/K10_50?tab=Package_Quality_Tab",
+      "datasheet": {
+        "url": "https://www.nxp.com/docs/en/data-sheet/K10P48M50SF0.pdf",
+        "sha256": "31d56e303fbb329ac5a2e197203afd5ab133939fab380df844facb2bea1e6832"
+      },
+      "refmanual": {
+        "doc": "K10P48M50SF0RM",
+        "body_archived": true,
+        "body_url": "https://media.digikey.com/pdf/Data%20Sheets/NXP%20PDFs/K10_SUB-Family_%20RefMan.pdf",
+        "body_sha256": "3a4ff4adc28fc3d470c138dbbe4bad1d52dfb90efab5b7b1f455bfe1d4930ee3"
+      },
+      "route": "pinned kx.cfg → swj-dp.tcl → SWD → kinetis → FTFL",
+      "scope_revision_marking": "4N86B",
+      "revision_id_evidence": "Exact manufacturer 4N86B marking from PCN16028; SIM_SDID REVID read-only implementation field, no numeric mapping asserted.",
+      "ordinary_window": [
+        2048,
+        32768
+      ],
+      "fcfg2_pflsh": 0
+    },
+    {
+      "exact_icpn": "MK10DX32VLF5",
+      "12nc": "935319911557",
+      "ordering_base": "K10DX32M5",
+      "canonical_package": "LQFP48",
+      "manufacturer_pin_count": 48,
+      "pinout": {
+        "swdclk": 17,
+        "swdio": 20,
+        "reset_b": 26,
+        "vdd": [
+          1,
+          22
+        ],
+        "vss": [
+          2,
+          23
+        ],
+        "vdda": 9,
+        "vssa": 12,
+        "ezp_cs_b": 21
+      },
+      "pflash_kib": 32,
+      "pflash_sector_bytes": 1024,
+      "expected_pflash_blocks": 1,
+      "nvm_kib": 32,
+      "fcfg1_pfsize": 3,
+      "fcfg1_nvmsize": 3,
+      "sim_sdid_famid": 0,
+      "sim_sdid_pinid": 4,
+      "reel_suffix": "",
+      "mask_pcn": "4N86B PCN16028",
+      "part_source": "https://www.nxp.com/products/K10_50?tab=Package_Quality_Tab",
+      "datasheet": {
+        "url": "https://www.nxp.com/docs/en/data-sheet/K10P48M50SF0.pdf",
+        "sha256": "31d56e303fbb329ac5a2e197203afd5ab133939fab380df844facb2bea1e6832"
+      },
+      "refmanual": {
+        "doc": "K10P48M50SF0RM",
+        "body_archived": true,
+        "body_url": "https://media.digikey.com/pdf/Data%20Sheets/NXP%20PDFs/K10_SUB-Family_%20RefMan.pdf",
+        "body_sha256": "3a4ff4adc28fc3d470c138dbbe4bad1d52dfb90efab5b7b1f455bfe1d4930ee3"
+      },
+      "route": "pinned kx.cfg → swj-dp.tcl → SWD → kinetis → FTFL",
+      "scope_revision_marking": "4N86B",
+      "revision_id_evidence": "Exact manufacturer 4N86B marking from PCN16028; SIM_SDID REVID read-only implementation field, no numeric mapping asserted.",
+      "ordinary_window": [
+        2048,
+        32768
+      ],
+      "fcfg2_pflsh": 0
+    },
+    {
+      "exact_icpn": "MK10DX32VLH5",
+      "12nc": "935317634557",
+      "ordering_base": "K10DX32M5",
+      "canonical_package": "LQFP64",
+      "manufacturer_pin_count": 64,
+      "pinout": {
+        "swdclk": 22,
+        "swdio": 25,
+        "reset_b": 34,
+        "vdd": [
+          3,
+          30,
+          48
+        ],
+        "vss": [
+          4,
+          31,
+          47
+        ],
+        "vdda": 13,
+        "vssa": 16,
+        "ezp_cs_b": 26
+      },
+      "pflash_kib": 32,
+      "pflash_sector_bytes": 1024,
+      "expected_pflash_blocks": 1,
+      "nvm_kib": 32,
+      "fcfg1_pfsize": 3,
+      "fcfg1_nvmsize": 3,
+      "sim_sdid_famid": 0,
+      "sim_sdid_pinid": 5,
+      "reel_suffix": "",
+      "mask_pcn": "4N86B PCN16028",
+      "part_source": "https://www.nxp.com/products/K10_50?tab=Package_Quality_Tab",
+      "datasheet": {
+        "url": "https://www.nxp.com/docs/en/data-sheet/K10P64M50SF0.pdf",
+        "sha256": "e842505b0fdf738f1e7dc4532c45e83db60ebb84e875f39cdaa097143fd18626"
+      },
+      "refmanual": {
+        "doc": "K10P64M50SF0RM",
+        "body_archived": true,
+        "body_url": "https://datasheet.octopart.com/MK10DN64VLH5-NXP-Semiconductors-datasheet-163658496.pdf",
+        "body_sha256": "bbd17fa1eae58f3b847ae91002c3975080ec912b02a0254c522780544378f0a8"
+      },
+      "route": "pinned kx.cfg → swj-dp.tcl → SWD → kinetis → FTFL",
+      "scope_revision_marking": "4N86B",
+      "revision_id_evidence": "Exact manufacturer 4N86B marking from PCN16028; SIM_SDID REVID read-only implementation field, no numeric mapping asserted.",
+      "ordinary_window": [
+        2048,
+        32768
+      ],
+      "fcfg2_pflsh": 0
+    },
+    {
+      "exact_icpn": "MK10DX32VMP5",
+      "12nc": "935314734557",
+      "ordering_base": "K10DX32M5",
+      "canonical_package": "LFBGA64",
+      "manufacturer_pin_count": 64,
+      "pinout": {
+        "swdclk": "D3",
+        "swdio": "D5",
+        "reset_b": "F8",
+        "vdd": [
+          "C5",
+          "G7",
+          "E4"
+        ],
+        "vss": [
+          "C4",
+          "H7",
+          "E3"
+        ],
+        "vdda": "F4",
+        "vssa": "F3",
+        "ezp_cs_b": "G5"
+      },
+      "pflash_kib": 32,
+      "pflash_sector_bytes": 1024,
+      "expected_pflash_blocks": 1,
+      "nvm_kib": 32,
+      "fcfg1_pfsize": 3,
+      "fcfg1_nvmsize": 3,
+      "sim_sdid_famid": 0,
+      "sim_sdid_pinid": 5,
+      "reel_suffix": "",
+      "mask_pcn": "4N86B PCN16028",
+      "part_source": "https://www.nxp.com/products/K10_50?tab=Package_Quality_Tab",
+      "datasheet": {
+        "url": "https://www.nxp.com/docs/en/data-sheet/K10P64M50SF0.pdf",
+        "sha256": "e842505b0fdf738f1e7dc4532c45e83db60ebb84e875f39cdaa097143fd18626"
+      },
+      "refmanual": {
+        "doc": "K10P64M50SF0RM",
+        "body_archived": true,
+        "body_url": "https://datasheet.octopart.com/MK10DN64VLH5-NXP-Semiconductors-datasheet-163658496.pdf",
+        "body_sha256": "bbd17fa1eae58f3b847ae91002c3975080ec912b02a0254c522780544378f0a8"
+      },
+      "route": "pinned kx.cfg → swj-dp.tcl → SWD → kinetis → FTFL",
+      "scope_revision_marking": "4N86B",
+      "revision_id_evidence": "Exact manufacturer 4N86B marking from PCN16028; SIM_SDID REVID read-only implementation field, no numeric mapping asserted.",
+      "ordinary_window": [
+        2048,
+        32768
+      ],
+      "fcfg2_pflsh": 0
+    },
+    {
+      "exact_icpn": "MK10DX64VFM5",
+      "12nc": "935325661557",
+      "ordering_base": "K10DX64M5",
+      "canonical_package": "HVQFN32",
+      "manufacturer_pin_count": 32,
+      "pinout": {
+        "swdclk": 12,
+        "swdio": 15,
+        "reset_b": 19,
+        "vdd": [
+          1
+        ],
+        "vss": [
+          2
+        ],
+        "vdda": 7,
+        "vssa": 8,
+        "ezp_cs_b": 16
+      },
+      "pflash_kib": 64,
+      "pflash_sector_bytes": 1024,
+      "expected_pflash_blocks": 1,
+      "nvm_kib": 32,
+      "fcfg1_pfsize": 5,
+      "fcfg1_nvmsize": 3,
+      "sim_sdid_famid": 0,
+      "sim_sdid_pinid": 2,
+      "reel_suffix": "",
+      "mask_pcn": "4N86B PCN16028",
+      "part_source": "https://www.nxp.com/products/K10_50?tab=Package_Quality_Tab",
+      "datasheet": {
+        "url": "https://www.nxp.com/docs/en/data-sheet/K10P32M50SF0.pdf",
+        "sha256": "d6d66b6075c58aa6a023e6a24aecd4108e54d31144c2e9f7decb1e13daebea1a"
+      },
+      "refmanual": {
+        "doc": "K10P32M50SF0RM",
+        "body_archived": true,
+        "body_url": "https://www.ic-components.com/files/69/MK10DN64VFM5.pdf",
+        "body_sha256": "c0b13e219d97e8c375e592898f11e56562531989b15bd8f9c4da6ea9da331d3c"
+      },
+      "route": "pinned kx.cfg → swj-dp.tcl → SWD → kinetis → FTFL",
+      "scope_revision_marking": "4N86B",
+      "revision_id_evidence": "Exact manufacturer 4N86B marking from PCN16028; SIM_SDID REVID read-only implementation field, no numeric mapping asserted.",
+      "ordinary_window": [
+        2048,
+        65536
+      ],
+      "fcfg2_pflsh": 0
+    },
+    {
+      "exact_icpn": "MK10DX64VFT5",
+      "12nc": "935311039557",
+      "ordering_base": "K10DX64M5",
+      "canonical_package": "HVQFN48",
+      "manufacturer_pin_count": 48,
+      "pinout": {
+        "swdclk": 17,
+        "swdio": 20,
+        "reset_b": 26,
+        "vdd": [
+          1,
+          22
+        ],
+        "vss": [
+          2,
+          23
+        ],
+        "vdda": 9,
+        "vssa": 12,
+        "ezp_cs_b": 21
+      },
+      "pflash_kib": 64,
+      "pflash_sector_bytes": 1024,
+      "expected_pflash_blocks": 1,
+      "nvm_kib": 32,
+      "fcfg1_pfsize": 5,
+      "fcfg1_nvmsize": 3,
+      "sim_sdid_famid": 0,
+      "sim_sdid_pinid": 4,
+      "reel_suffix": "",
+      "mask_pcn": "4N86B PCN16028",
+      "part_source": "https://www.nxp.com/products/K10_50?tab=Package_Quality_Tab",
+      "datasheet": {
+        "url": "https://www.nxp.com/docs/en/data-sheet/K10P48M50SF0.pdf",
+        "sha256": "31d56e303fbb329ac5a2e197203afd5ab133939fab380df844facb2bea1e6832"
+      },
+      "refmanual": {
+        "doc": "K10P48M50SF0RM",
+        "body_archived": true,
+        "body_url": "https://media.digikey.com/pdf/Data%20Sheets/NXP%20PDFs/K10_SUB-Family_%20RefMan.pdf",
+        "body_sha256": "3a4ff4adc28fc3d470c138dbbe4bad1d52dfb90efab5b7b1f455bfe1d4930ee3"
+      },
+      "route": "pinned kx.cfg → swj-dp.tcl → SWD → kinetis → FTFL",
+      "scope_revision_marking": "4N86B",
+      "revision_id_evidence": "Exact manufacturer 4N86B marking from PCN16028; SIM_SDID REVID read-only implementation field, no numeric mapping asserted.",
+      "ordinary_window": [
+        2048,
+        65536
+      ],
+      "fcfg2_pflsh": 0
+    },
+    {
+      "exact_icpn": "MK10DX64VLF5",
+      "12nc": "935325671557",
+      "ordering_base": "K10DX64M5",
+      "canonical_package": "LQFP48",
+      "manufacturer_pin_count": 48,
+      "pinout": {
+        "swdclk": 17,
+        "swdio": 20,
+        "reset_b": 26,
+        "vdd": [
+          1,
+          22
+        ],
+        "vss": [
+          2,
+          23
+        ],
+        "vdda": 9,
+        "vssa": 12,
+        "ezp_cs_b": 21
+      },
+      "pflash_kib": 64,
+      "pflash_sector_bytes": 1024,
+      "expected_pflash_blocks": 1,
+      "nvm_kib": 32,
+      "fcfg1_pfsize": 5,
+      "fcfg1_nvmsize": 3,
+      "sim_sdid_famid": 0,
+      "sim_sdid_pinid": 4,
+      "reel_suffix": "",
+      "mask_pcn": "4N86B PCN16028",
+      "part_source": "https://www.nxp.com/products/K10_50?tab=Package_Quality_Tab",
+      "datasheet": {
+        "url": "https://www.nxp.com/docs/en/data-sheet/K10P48M50SF0.pdf",
+        "sha256": "31d56e303fbb329ac5a2e197203afd5ab133939fab380df844facb2bea1e6832"
+      },
+      "refmanual": {
+        "doc": "K10P48M50SF0RM",
+        "body_archived": true,
+        "body_url": "https://media.digikey.com/pdf/Data%20Sheets/NXP%20PDFs/K10_SUB-Family_%20RefMan.pdf",
+        "body_sha256": "3a4ff4adc28fc3d470c138dbbe4bad1d52dfb90efab5b7b1f455bfe1d4930ee3"
+      },
+      "route": "pinned kx.cfg → swj-dp.tcl → SWD → kinetis → FTFL",
+      "scope_revision_marking": "4N86B",
+      "revision_id_evidence": "Exact manufacturer 4N86B marking from PCN16028; SIM_SDID REVID read-only implementation field, no numeric mapping asserted.",
+      "ordinary_window": [
+        2048,
+        65536
+      ],
+      "fcfg2_pflsh": 0
+    },
+    {
+      "exact_icpn": "MK10DX64VLH5",
+      "12nc": "935324527557",
+      "ordering_base": "K10DX64M5",
+      "canonical_package": "LQFP64",
+      "manufacturer_pin_count": 64,
+      "pinout": {
+        "swdclk": 22,
+        "swdio": 25,
+        "reset_b": 34,
+        "vdd": [
+          3,
+          30,
+          48
+        ],
+        "vss": [
+          4,
+          31,
+          47
+        ],
+        "vdda": 13,
+        "vssa": 16,
+        "ezp_cs_b": 26
+      },
+      "pflash_kib": 64,
+      "pflash_sector_bytes": 1024,
+      "expected_pflash_blocks": 1,
+      "nvm_kib": 32,
+      "fcfg1_pfsize": 5,
+      "fcfg1_nvmsize": 3,
+      "sim_sdid_famid": 0,
+      "sim_sdid_pinid": 5,
+      "reel_suffix": "",
+      "mask_pcn": "4N86B PCN16028",
+      "part_source": "https://www.nxp.com/products/K10_50?tab=Package_Quality_Tab",
+      "datasheet": {
+        "url": "https://www.nxp.com/docs/en/data-sheet/K10P64M50SF0.pdf",
+        "sha256": "e842505b0fdf738f1e7dc4532c45e83db60ebb84e875f39cdaa097143fd18626"
+      },
+      "refmanual": {
+        "doc": "K10P64M50SF0RM",
+        "body_archived": true,
+        "body_url": "https://datasheet.octopart.com/MK10DN64VLH5-NXP-Semiconductors-datasheet-163658496.pdf",
+        "body_sha256": "bbd17fa1eae58f3b847ae91002c3975080ec912b02a0254c522780544378f0a8"
+      },
+      "route": "pinned kx.cfg → swj-dp.tcl → SWD → kinetis → FTFL",
+      "scope_revision_marking": "4N86B",
+      "revision_id_evidence": "Exact manufacturer 4N86B marking from PCN16028; SIM_SDID REVID read-only implementation field, no numeric mapping asserted.",
+      "ordinary_window": [
+        2048,
+        65536
+      ],
+      "fcfg2_pflsh": 0
+    },
+    {
+      "exact_icpn": "MK10DX64VMP5",
+      "12nc": "935317635557",
+      "ordering_base": "K10DX64M5",
+      "canonical_package": "LFBGA64",
+      "manufacturer_pin_count": 64,
+      "pinout": {
+        "swdclk": "D3",
+        "swdio": "D5",
+        "reset_b": "F8",
+        "vdd": [
+          "C5",
+          "G7",
+          "E4"
+        ],
+        "vss": [
+          "C4",
+          "H7",
+          "E3"
+        ],
+        "vdda": "F4",
+        "vssa": "F3",
+        "ezp_cs_b": "G5"
+      },
+      "pflash_kib": 64,
+      "pflash_sector_bytes": 1024,
+      "expected_pflash_blocks": 1,
+      "nvm_kib": 32,
+      "fcfg1_pfsize": 5,
+      "fcfg1_nvmsize": 3,
+      "sim_sdid_famid": 0,
+      "sim_sdid_pinid": 5,
+      "reel_suffix": "",
+      "mask_pcn": "4N86B PCN16028",
+      "part_source": "https://www.nxp.com/products/K10_50?tab=Package_Quality_Tab",
+      "datasheet": {
+        "url": "https://www.nxp.com/docs/en/data-sheet/K10P64M50SF0.pdf",
+        "sha256": "e842505b0fdf738f1e7dc4532c45e83db60ebb84e875f39cdaa097143fd18626"
+      },
+      "refmanual": {
+        "doc": "K10P64M50SF0RM",
+        "body_archived": true,
+        "body_url": "https://datasheet.octopart.com/MK10DN64VLH5-NXP-Semiconductors-datasheet-163658496.pdf",
+        "body_sha256": "bbd17fa1eae58f3b847ae91002c3975080ec912b02a0254c522780544378f0a8"
+      },
+      "route": "pinned kx.cfg → swj-dp.tcl → SWD → kinetis → FTFL",
+      "scope_revision_marking": "4N86B",
+      "revision_id_evidence": "Exact manufacturer 4N86B marking from PCN16028; SIM_SDID REVID read-only implementation field, no numeric mapping asserted.",
+      "ordinary_window": [
+        2048,
+        65536
+      ],
+      "fcfg2_pflsh": 0
+    }
+  ]
+}

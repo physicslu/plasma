@@ -43,8 +43,8 @@ class Kl25CurrentSourceReviewV2Tests(unittest.TestCase):
         self.assertTrue(all(v["state"] == "UNKNOWN" for v in raw["operations"].values()))
         level = get_default_programming_qualification_registry().describe(
             "NXP", "MKL25Z128VLK4")
-        self.assertEqual(level["catalog_level"], 1)
-        self.assertFalse(level["job_selectable"])
+        self.assertEqual(level["catalog_level"], 2)  # separate, later source-only review
+        self.assertTrue(level["job_selectable"])
         self.assertFalse(level["execution_authorized"])
         self.assertFalse(level["installed_runtime_attested"])
 
