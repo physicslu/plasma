@@ -5,6 +5,7 @@ import { chooseTestTarget, expandProductionTree } from "./production-console-hel
 // U10: Manager-managed only. Three Facilities × four PPUs (2/4/6/8 Sites)
 // from the Mock Manager Registry / Fleet; the device catalog is this spec's own.
 async function installDashboardMock(page: Page) {
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
   await mockManager(page, { ppus: mockFleet() });
 
   await page.route("**/api/manager/devices/search**", async route => {
@@ -158,7 +159,7 @@ test("Engineering Programming remains the status-first single-PPU workspace", as
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/engineering");
   await page.getByRole("button", { name: "Programming", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Single PPU Programming" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "SINGLE PPU PROGRAMMING" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Engineering Batch Summary" })).toBeVisible();
   await expect(page.locator(".engineeringProgrammingV2 .targetingCard")).toBeVisible();
   await expect(page.getByRole("region", { name: "Engineering Programming Job" })).toBeVisible();

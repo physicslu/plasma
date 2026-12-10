@@ -458,6 +458,7 @@ test("Manual Repeat: with two Sites waiting, START continues only the tile marke
   };
   const view = () => ({
     schema: "plasma.manager.programming-batch.v2", batch_id: "9".repeat(32), start_id: started.start_id,
+    ppu_class: "physical",
     targets: started.targets, icpn: started.icpn, operations: started.operations, source: "image",
     policy: { repeat: 3, replace_ic_before_next_cycle: true, retry_limit: 0, stop_policy: { kind: "never" } },
     state: "running", execution_status: "RUNNING", outcome: null, reason: null, failure_domain: null,
@@ -577,6 +578,7 @@ async function repeatManager(page: Page, options: { repeat?: number; replaceIc?:
     const settled = lanes.reduce((total, lane) => total + lane.cycle.settled, 0);
     return {
       schema: "plasma.manager.programming-batch.v2", batch_id: batchId, start_id: started.start_id,
+      ppu_class: "physical",
       targets: started.targets, icpn: started.icpn, operations: started.operations, source: "image",
       policy: { repeat, replace_ic_before_next_cycle: options.replaceIc ?? true, retry_limit: 3, stop_policy: { kind: "never" } },
       state: outcome ? "finished" : "running", execution_status: outcome ? "COMPLETED" : "RUNNING", outcome, reason: null,
