@@ -52,7 +52,7 @@ import {
   runVerdict,
   siteCapability,
   siteLabel,
-  sourceFileReadiness,
+  sourceFileReadiness, localizedSourceFileReason,
   type LockedInput,
   type ManagedAvailability,
   type ManagedBatchRequest,
@@ -524,7 +524,7 @@ export default function ManagedProgrammingWorkspace() {
     }
     if (!needsImage) return { ready: true, label: "BATCH READY", reason: "" };
     const sourceBlock = sourceFileReadiness(source, file);
-    if (sourceBlock) return notReady(sourceBlock.label, sourceBlock.reason);
+    if (sourceBlock) return notReady(sourceBlock.label, localizedSourceFileReason(sourceBlock, t));
     return { ready: true, label: "BATCH READY", reason: "" };
   })();
 
@@ -1094,14 +1094,14 @@ export default function ManagedProgrammingWorkspace() {
   const elapsed = runContext ? (runContext.finishedAt ?? clock) - runContext.startedAt : null;
   const sourceLabel = source === "bundle" ? "Bundle" : "Image";
   const imageName = file?.name
-    ?? (source === "bundle" ? "Select canonical Bundle v3 (.zip)..." : "Select programming image (.bin)...");
+    ?? (source === "bundle" ? t("programming.chooseBundle") : t("programming.chooseImage"));
   const imageHint = locked
     ? `Locked ${locked.source} · ${locked.size} B · SHA256 ${locked.sha256}`
     : operations && !needsImage
-      ? "Erase only: no Programming Image is used; the Flash range of the Programming Profile is erased and proven blank."
+      ? t("programming.eraseHint")
     : source === "bundle"
-      ? "Your own canonical Bundle v3. The Manager verifies it against the qualified Programming Route."
-      : "Binary Programming Image (.bin). The Manager builds the canonical Bundle v3.";
+      ? t("programming.bundleHint")
+      : t("programming.imageHint");
   const repeatParsed = /^\d+$/.test(repeatCount.trim()) ? Number(repeatCount.trim()) : NaN;
   const repeatValue = Number.isSafeInteger(repeatParsed) && repeatParsed >= 1 && repeatParsed <= MAX_REPEAT
     ? repeatParsed : null;
@@ -1145,7 +1145,7 @@ export default function ManagedProgrammingWorkspace() {
           items={kpis}
           ariaLabel="Engineering Batch Summary"
           title="BATCH SUMMARY"
-          meta={`${runContext ? "Current Run" : "Run Preview"} · ${statisticsMeta(statistics)}`}
+          meta={`${runContext ? "Current Run" : "Run Preview"} · ${statisticsMeta(statistics)} · ${statistics.sites} ${t("programming.lanes")}`}
         />
 
         {batch && !active && batch.outcome != null && <ProgrammingBatchReceiptLookup key={batch.batch_id} batchId={batch.batch_id} />}
@@ -1196,7 +1196,7 @@ export default function ManagedProgrammingWorkspace() {
                   ))}
                 </select>
               </label>
-              <button type="button" className="programmingOperationViewToggle" disabled={active || !ppu || !ppu.sites.some(site => capabilities.get(site.site_id)?.programmable)} onClick={() => updateSiteSelection((ppu?.sites ?? []).filter(site => siteIds.includes(site.site_id) || capabilities.get(site.site_id)?.programmable).map(site => site.site_id))}>{t("programming.selectAllSites")}</button>
+              <button type="button" className="programmingOperationViewToggle" title={t("programming.selectEligibleHint")} disabled={active || !ppu || !ppu.sites.some(site => capabilities.get(site.site_id)?.programmable)} onClick={() => updateSiteSelection((ppu?.sites ?? []).filter(site => siteIds.includes(site.site_id) || capabilities.get(site.site_id)?.programmable).map(site => site.site_id))}>{t("programming.selectAllSites")}</button>
               <div className="topologyFoot" aria-label="Selected Engineering PPU">
                 <b>{facility?.displayName ?? "No Facility"} / {ppu?.displayName ?? "No PPU"}</b>
                 {' · '}Manager Alias: {ppu?.alias ?? "—"}{' · '}PPU ID: {ppu?.ppuId ?? "—"}{' · '}{ppu?.siteCount ?? 0} Sites
