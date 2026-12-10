@@ -73,15 +73,19 @@ jobs:
         id: evidence
         continue-on-error: true
         timeout-minutes: 3
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.action == 'synchronize')
         env:
           GH_TOKEN: ${{ github.token }}
           WEB_SCOPE: ${{ steps.route.outputs.web }}
         run: |
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            args+=(--previous-pr)
+          fi
           if [ "$WEB_SCOPE" = true ]; then
-            python3 tools/ci/merged-validation-evidence.py check test e2e
+            python3 tools/ci/merged-validation-evidence.py check "${args[@]}" test e2e
           else
-            python3 tools/ci/merged-validation-evidence.py check integration-source
+            python3 tools/ci/merged-validation-evidence.py check "${args[@]}" integration-source
           fi
   integration-source:
     needs: scope

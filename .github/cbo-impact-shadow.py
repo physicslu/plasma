@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only CBO-1E shadow classification; never emits a skip/control output."""
+"""CBO impact reporting and bounded active evidence reuse for reviewed jobs."""
 import argparse
 import csv
 import hashlib
@@ -327,6 +327,30 @@ def trigger_eligibility(row,event,branch,action,paths):
         return "MATCH"
     except (ValueError,KeyError,TypeError,IndexError):
         return "UNKNOWN"
+
+def active_reuse(previous, current, workflow, jobs):
+    """Compare actual tested trees, not the PR merge-base diff.
+
+    Active rollout is intentionally limited to explicitly reviewed job/path
+    combinations. The broader shadow graph is not yet a skip authority.
+    """
+    graph = object_json((ROOT / GRAPH).read_bytes())
+    policy = graph.get("active_reuse", {})
+    eligible = policy.get("jobs", {}).get(workflow, [])
+    if graph.get("mode") != "active" or not jobs or not set(jobs) <= set(eligible):
+        return False
+    if not all(re.fullmatch(r"[0-9a-f]{40}", ref or "") for ref in (previous, current)):
+        return False
+    raw = git("diff", "--raw", "-z", "--no-renames", previous, current).split(b"\0")
+    if raw[-1] != b"" or (len(raw) - 1) % 2:
+        return False
+    for i in range(0, len(raw) - 1, 2):
+        meta, path = raw[i].decode().split(), raw[i + 1].decode()
+        if (len(meta) != 5 or meta[-1] != "M" or meta[0][1:] != "100644"
+                or meta[1] != "100644" or path not in policy.get("unchanged_product_paths", [])):
+            return False
+    return True
+
 
 def route_comparison(result,inventory,branch,action):
     paths=[p["path"] for p in result["paths"]]

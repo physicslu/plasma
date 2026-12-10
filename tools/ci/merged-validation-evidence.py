@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reuse completed PR validation only for the identical, actual merged tree.
+"""Reuse completed PR validation for exact merges and reviewed same-PR tree deltas.
 
 Read-only GitHub API; no PR code execution, cache publication or release authority.
 An absent, ambiguous or invalid receipt means run the existing validation.
@@ -16,6 +16,7 @@ import os
 import re
 import subprocess
 import zipfile
+from urllib.parse import urlencode
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -189,7 +190,7 @@ def verify_zip(content, artifact):
 
 
 def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run,
-               component_only=False, require_catalog_full=False):
+               component_only=False, require_catalog_full=False, previous_pr=False):
     require(run.get("event") == "pull_request" and run.get("status") == "completed"
             and run.get("conclusion") == "success" and run.get("run_attempt") == 1
             and run.get("head_sha") == head and run.get("head_branch") == pr["head"]["ref"]
@@ -228,6 +229,13 @@ def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run,
                 type(artifact.get("size_in_bytes")) is int and
                 0 < artifact["size_in_bytes"] <= MAX_BYTES, "invalid evidence artifact")
         receipt = verify_zip(api(f"repos/{repo}/actions/artifacts/{aid}/zip", binary=True), artifact)
+        if previous_pr:
+            # The sealed receipt names the historical checkout; verify its
+            # tree and both parents against GitHub below, not today's PR base.
+            require(isinstance(receipt, dict), "invalid historical receipt")
+            base, tree = receipt.get("base"), receipt.get("tree")
+            require(all(isinstance(v, str) and SHA.fullmatch(v) for v in (base, tree)),
+                    "invalid historical tree identity")
         expected = {"schema": SCHEMA, "repository": repo, "pr": pr["number"],
                     "head": head, "base": base, "tree": tree, "workflow": path,
                     "workflow_blob": blob, "job": name, "run": run_id, "attempt": 1}
@@ -313,6 +321,65 @@ def check(jobs, *, component_only=False):
         return value if binary else json.loads(value)
     return lookup(api, repo=repo, path=path, jobs=jobs, checkout=checkout, tree=tree,
                   parents=parents, before=event["before"], component_only=component_only)
+
+
+def previous_pr_evidence(api, *, repo, path, jobs, pr, current, current_run):
+    """Reuse original successful jobs only; never mint a new PASS receipt."""
+    require(path in (".github/workflows/mock-cd.yml", ".github/workflows/web-tests.yml")
+            and jobs and set(jobs) <= WORKFLOWS[path], "ineligible active jobs")
+    require(pr["base"]["ref"] == "main" and pr["base"]["repo"]["full_name"] == repo
+            and pr["head"]["repo"]["full_name"] == repo, "not a same-repository main PR")
+    spec = importlib.util.spec_from_file_location(
+        "cbo_active", ROOT / ".github/cbo-impact-shadow.py")
+    cbo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cbo)
+    filename = path.rsplit("/", 1)[-1]
+    query = urlencode({"event": "pull_request", "branch": pr["head"]["ref"],
+                       "status": "success", "per_page": 30})
+    listing = api(f"repos/{repo}/actions/workflows/{filename}/runs?{query}")
+    for run in listing["workflow_runs"][:30]:
+        try:
+            if run["id"] == current_run or not any(
+                    p.get("number") == pr["number"] for p in run.get("pull_requests", [])):
+                continue
+            head = run["head_sha"]
+            require(isinstance(head, str) and SHA.fullmatch(head), "invalid prior head")
+            evidence = verify_run(api, repo=repo, path=path, jobs=jobs, pr=pr,
+                                  base=None, head=head, tree=None,
+                                  blob=git("rev-parse", "HEAD:" + path), run=run,
+                                  previous_pr=True)
+            previous = evidence[0]["checkout"]
+            require(all(e["checkout"] == previous and e["tree"] == evidence[0]["tree"]
+                        for e in evidence), "historical jobs tested different trees")
+            try:
+                git("cat-file", "-e", previous + "^{commit}")
+            except subprocess.CalledProcessError:
+                git("fetch", "--no-tags", "origin", previous)
+            require(git("rev-parse", previous + "^{tree}") == evidence[0]["tree"],
+                    "local historical tree mismatch")
+            if cbo.active_reuse(previous, current, path, jobs):
+                return evidence
+        except (ValueError, KeyError, TypeError, OSError, AttributeError,
+                subprocess.SubprocessError, zipfile.BadZipFile):
+            continue
+    raise ValueError("no verified unchanged same-PR test evidence")
+
+
+def check_previous_pr(jobs):
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    require(os.environ["GITHUB_EVENT_NAME"] == "pull_request"
+            and event["action"] == "synchronize", "not a PR synchronize event")
+    pr = event["pull_request"]
+    checkout, _, parents = identity()
+    require(checkout == os.environ["GITHUB_SHA"]
+            and parents == [pr["base"]["sha"], pr["head"]["sha"]],
+            "not the current PR test checkout")
+    repo, path = os.environ["GITHUB_REPOSITORY"], workflow_path()
+    def api(endpoint, binary=False):
+        raw = gh(endpoint)
+        return raw if binary else json.loads(raw)
+    return previous_pr_evidence(api, repo=repo, path=path, jobs=jobs, pr=pr,
+                                current=checkout, current_run=int(os.environ["GITHUB_RUN_ID"]))
 
 
 def self_test():
@@ -464,6 +531,29 @@ def self_test():
                 with self.assertRaises(ValueError):
                     lookup(api, **args, require_catalog_full=True)
 
+        def test_active_reuse_tree_delta(self):
+            spec = importlib.util.spec_from_file_location(
+                "cbo_active_test", ROOT / ".github/cbo-impact-shadow.py")
+            cbo = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cbo)
+            base, head = "a" * 40, "b" * 40
+            mock = ".github/workflows/mock-cd.yml"
+            web = ".github/workflows/web-tests.yml"
+            def change(path, status="M"):
+                return (":100644 100644 aaaaaaa bbbbbbb " + status + "\\0" + path + "\\0").encode()
+            for raw, expected in ((b"\\0", True), (change("AGENTS.md"), True),
+                                  (change("controller/web/app/page.tsx"), False),
+                                  (change("tools/ci/merged-validation-evidence.py"), False),
+                                  (change("AGENTS.md", "A"), False),
+                                  (change("docs/deployment/z2-ps-installer.md"), False)):
+                with patch.object(cbo, "git", return_value=raw):
+                    self.assertEqual(cbo.active_reuse(base, head, mock, ["full-stack-smoke"]), expected)
+                    self.assertEqual(cbo.active_reuse(base, head, web, ["test", "e2e"]), expected)
+                    self.assertFalse(cbo.active_reuse(base, head, mock, ["unreviewed"]))
+                    self.assertFalse(cbo.active_reuse(base, head, CATALOG_WORKFLOW, ["icpn-sqlite"]))
+            with patch.object(cbo, "git", return_value=b"malformed"):
+                self.assertFalse(cbo.active_reuse(base, head, mock, ["full-stack-smoke"]))
+
         def test_catalog_coverage_requires_digest_bound_full_plan(self):
             import tempfile
             with tempfile.TemporaryDirectory() as directory:
@@ -564,6 +654,7 @@ def main():
     rec.add_argument("output", type=Path)
     chk = sub.add_parser("check")
     chk.add_argument("jobs", nargs="+")
+    chk.add_argument("--previous-pr", action="store_true")
     args = parser.parse_args()
     if args.command == "self-test":
         return self_test()
@@ -577,14 +668,15 @@ def main():
             print(f"Validation evidence unavailable: {exc}")
         return 0
     try:
-        evidence = check(args.jobs)
+        evidence = check_previous_pr(args.jobs) if args.previous_pr else check(args.jobs)
     except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
         print(f"Validation reuse MISS: {exc}")
         evidence = []
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         out.write("reuse=" + ("true" if evidence else "false") + "\n")
     if evidence:
-        summary = "Validated merged PR evidence (original provenance retained):\n" + json.dumps(evidence, indent=2)
+        kind = "same-PR CBO Active REUSE" if args.previous_pr else "merged PR evidence"
+        summary = f"Validated {kind} (original provenance retained):\n" + json.dumps(evidence, indent=2)
         print(summary)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
             out.write(summary + "\n")

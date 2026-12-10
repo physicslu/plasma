@@ -67,7 +67,7 @@ permissions:
 
 jobs:
   reuse-validation:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.action == 'synchronize')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -79,13 +79,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
-          persist-credentials: false
+          fetch-depth: 0
+          # Read-only checkout credentials allow fetching the prior tested merge tree.
       - name: Verify merged PR validation evidence
         id: evidence
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/ci/merged-validation-evidence.py check full-stack-smoke
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            python3 tools/ci/merged-validation-evidence.py check --previous-pr full-stack-smoke
+          else
+            python3 tools/ci/merged-validation-evidence.py check full-stack-smoke
+          fi
 
   full-stack-smoke:
     needs: reuse-validation
