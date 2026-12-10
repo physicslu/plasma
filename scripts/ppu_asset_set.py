@@ -92,7 +92,13 @@ def _root(product_root: Path) -> tuple[Path, Path, Path]:
     return root, staged, active
 
 
-def verify_staged(product_root: Path, asset_set_sha256: str) -> dict[str, Any]:
+def _inventory_fingerprint(root: Path) -> tuple:
+    return tuple((str(path.relative_to(root)), info.st_dev, info.st_ino, info.st_mode,
+                  info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+                 for path in [root, *sorted(root.rglob("*"))] for info in [path.lstat()])
+
+
+def verify_staged(product_root: Path, asset_set_sha256: str, *, _proofs: dict | None = None) -> dict[str, Any]:
     """Independently verify an immutable B3 Set before use or activation.
 
     This validates exact stored files, not the Console's identity claim.
@@ -104,6 +110,12 @@ def verify_staged(product_root: Path, asset_set_sha256: str) -> dict[str, Any]:
     target = staged / asset_set_sha256
     if target.is_symlink() or not target.is_dir():
         raise AssetSetError("ASSET_SET_NOT_STAGED")
+    # Inventory passes a fresh per-request dictionary. Cache only a successful
+    # full proof with unchanged filesystem identity; no programming caller uses it.
+    key = (str(product_root), asset_set_sha256)
+    fingerprint = _inventory_fingerprint(target) if _proofs is not None else None
+    if _proofs is not None and key in _proofs and _proofs[key][0] == fingerprint:
+        return dict(_proofs[key][1])
     receipt = _json_file(target / "b3-install.json")
     manifest = _json_file(target / "manifest.json")
     if (receipt.get("schema") != "plasma.ppu.b3-install.v1"
@@ -161,7 +173,7 @@ def verify_staged(product_root: Path, asset_set_sha256: str) -> dict[str, Any]:
             raise AssetSetError("ASSET_SET_SPECIAL_FILE_DENIED")
     if observed != expected:
         raise AssetSetError("ASSET_SET_FILE_SET_MISMATCH")
-    return {
+    result = {
         "asset_set_sha256": asset_set_sha256,
         "bundle_name": receipt["bundle_name"],
         "bundle_version": receipt["bundle_version"],
@@ -170,14 +182,19 @@ def verify_staged(product_root: Path, asset_set_sha256: str) -> dict[str, Any]:
         "file_count": receipt["files_verified"],
         "state": "VERIFIED",
     }
+    if _proofs is not None:
+        if _inventory_fingerprint(target) != fingerprint:
+            raise AssetSetError("ASSET_SET_CHANGED_DURING_VERIFICATION")
+        _proofs[key] = (fingerprint, dict(result))
+    return result
 
 
-def read_active(product_root: Path) -> dict[str, Any]:
+def read_active(product_root: Path, *, _proofs: dict | None = None) -> dict[str, Any]:
     """Report verified Active identity. Never equate ACTIVE with FPGA READY."""
-    return _verified_active(product_root)[0]
+    return _verified_active(product_root, _proofs=_proofs)[0]
 
 
-def _verified_active(product_root: Path) -> tuple[dict[str, Any], str | None]:
+def _verified_active(product_root: Path, *, _proofs: dict | None = None) -> tuple[dict[str, Any], str | None]:
     """``read_active`` plus the manifest SHA256 its full verification proved.
 
     The digest is the content identity this very call verified (manifest
@@ -197,7 +214,7 @@ def _verified_active(product_root: Path) -> tuple[dict[str, Any], str | None]:
             or type(record.get("asset_set_sha256")) is not str
             or not HEX64.fullmatch(record["asset_set_sha256"])):
         raise AssetSetError("ASSET_SET_ACTIVE_RECORD_INVALID")
-    verified = verify_staged(product_root, record["asset_set_sha256"])
+    verified = verify_staged(product_root, record["asset_set_sha256"], _proofs=_proofs)
     return {
         "schema": SCHEMA, "state": "ACTIVE",
         "asset_set_sha256": verified["asset_set_sha256"],
@@ -430,9 +447,9 @@ def held_runtime_asset_lease(
         yield record["result"]
 
 
-def bundle_has_fpga_image(product_root: Path, asset_set_sha256: str) -> bool:
+def bundle_has_fpga_image(product_root: Path, asset_set_sha256: str, *, _proofs: dict | None = None) -> bool:
     """True when the verified staged Set carries an ``fpga-image`` Package."""
-    verify_staged(product_root, asset_set_sha256)
+    verify_staged(product_root, asset_set_sha256, _proofs=_proofs)
     _, staged, _ = _root(product_root)
     manifest = _json_file(staged / asset_set_sha256 / "manifest.json")
     return any(type(p) is dict and p.get("kind") == "fpga-image"
@@ -440,7 +457,7 @@ def bundle_has_fpga_image(product_root: Path, asset_set_sha256: str) -> bool:
 
 
 def resolve_staged_fpga_handoff(
-    product_root: Path, asset_set_sha256: str,
+    product_root: Path, asset_set_sha256: str, *, _proofs: dict | None = None,
 ) -> dict[str, Any]:
     """Resolve the FPGA handoff of a just-installed immutable B3 Set.
 
@@ -451,7 +468,7 @@ def resolve_staged_fpga_handoff(
     Root re-derives and re-verifies everything independently from the Set
     SHA-256 alone. Never pass Bundle-defined absolute paths to Root.
     """
-    stage = verify_staged(product_root, asset_set_sha256)
+    stage = verify_staged(product_root, asset_set_sha256, _proofs=_proofs)
     _, staged, _ = _root(product_root)
     target = staged / stage["asset_set_sha256"]
     manifest = _json_file(target / "manifest.json")
@@ -640,3 +657,152 @@ def activate_verified(
         "generation": now["generation"], "already_active": False,
         "fpga": "NOT_RUN", "ready": False,
     }
+
+
+# --- DEP-B B04: Default FPGA Image Library and Job-driven resolution -------
+#
+# The Library is the set of verified immutable staged Sets on this PPU that
+# carry exactly one ``fpga-image`` Package (Root ``bundle-load`` loads such a
+# Set by SHA alone). The catalog below pins the owner-approved default images
+# (PR #1703, owner comment 7540382667) by exact Bundle/BIN/Manifest digests and
+# records each one's ACTUAL validation level. Installed is not qualified:
+# only ``programming`` grants Job-driven use, and only for the listed Sites
+# and operations. Golden ``base.bin`` stays under the protected Root.
+FPGA_LIBRARY_SCHEMA = "plasma.ppu.fpga-library.v1"
+FPGA_LIBRARY = (
+    {
+        "image_id": "z2-swd-opp-v1-cd216fca3509",
+        "asset_set_sha256": "071985a37632809ae675425074b8c3ad72e255f9d2380c66b2f64695612618c4",
+        "bin_sha256": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0",
+        "manifest_sha256": "060abac302d77ae4b3355a7c17dce559c7672e5eb3762f0cfa67b70472e5b818",
+        "source_commit": "cd216fca35090b365b6f42bf39fa69a2729fb0d0", "build_run": 46276576435,
+        "sites": 2,
+        # docs/evidence/unified-openocd-u2-2026-11-30: two Sites x five, E/P/V 10/10 PASS.
+        "programming": {"protocol": "swd", "sites": [1, 2],
+                        "operations": ["erase", "program", "verify"]},
+        "verified": ["fpga_load", "identity", "swd_epv_sites_1_2"],
+        "not_verified": ["read", "electrical_protection"],
+    },
+    {
+        "image_id": "plasma-multi-v3-pynq-z2-4s-m15-b7b35543600d",
+        "asset_set_sha256": "a87e40a02c5261730f45ef6192906382453c65d5cdddfcfa3f28d37c35618e53",
+        "bin_sha256": "50b21b81bda102bd29ddb6af9da05e0b482fa88acbd51ce6047f46ecc160aef6",
+        "manifest_sha256": "daccf44af9862f25f9b75d6ca7e175d295455db3c3d488246eda9367baafd140",
+        "source_commit": "b7b35543600dd4359f140942326fe067c7a09860", "build_run": 46898668743,
+        "sites": 4,
+        # #1611/#1615: load, identity, Common/Pin Router ABI 2.0, Site 2 DPIDR only.
+        "programming": None,
+        "verified": ["fpga_load", "identity", "common_register", "pin_router_abi_2_0",
+                     "site2_swd_dpidr"],
+        "not_verified": ["epv", "site3_site4_swd", "electrical_protection"],
+    },
+)
+SWD_SITE_RESOURCE = "swd-v5-site{}"
+JOB_OPERATIONS = frozenset({"erase", "program", "verify", "read"})
+
+
+def _catalog_entry(handoff_image: Mapping[str, Any], asset_set_sha256: str) -> dict[str, Any] | None:
+    for entry in FPGA_LIBRARY:
+        if (entry["asset_set_sha256"] == asset_set_sha256
+                and entry["image_id"] == handoff_image["image_id"]
+                and entry["bin_sha256"] == handoff_image["bin_sha256"]
+                and entry["manifest_sha256"] == handoff_image["manifest_sha256"]):
+            return entry
+    return None
+
+
+def fpga_library(product_root: Path, *, _proofs: dict | None = None) -> list[dict[str, Any]]:
+    """Every verified staged Set with one FPGA Image, re-hashed on each read."""
+    _assets, staged, _active = _root(product_root)
+    entries: list[dict[str, Any]] = []
+    if not staged.is_dir():
+        return entries
+    for candidate in sorted(staged.iterdir()):
+        if not HEX64.fullmatch(candidate.name) or candidate.is_symlink() or not candidate.is_dir():
+            continue
+        try:
+            if not bundle_has_fpga_image(product_root, candidate.name, _proofs=_proofs):
+                continue
+            image = resolve_staged_fpga_handoff(product_root, candidate.name, _proofs=_proofs)["fpga_image"]
+            paired = _json_file(candidate / image["manifest_relative_path"], max_bytes=8192)
+        except AssetSetError:
+            continue  # damaged or foreign: never a resolution candidate
+        resources = paired.get("mmio_resources")
+        entries.append({
+            "asset_set_sha256": candidate.name, "image_id": image["image_id"],
+            "bin_sha256": image["bin_sha256"], "manifest_sha256": image["manifest_sha256"],
+            "board_id": image["board_id"], "fpga_part": image["fpga_part"],
+            "abi_version": image["abi_version_claim"],
+            "mmio_resources": sorted(resources) if isinstance(resources, list) else [],
+            "catalog": _catalog_entry(image, candidate.name),
+        })
+    return entries
+
+
+def resolve_job_fpga(
+    *, library: list[Mapping[str, Any]], loaded: Mapping[str, Any] | None, boot_id: str | None,
+    requirement: Mapping[str, Any], target: Mapping[str, Any] | None,
+    engine_abi: int | None, active_image: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """ADR-0004 PPU-level decision before any Site work: reuse | switch | refuse.
+
+    Pure: no I/O and no hardware action. ``loaded`` is the Root journal,
+    ``active_image`` the exact Image a Bundle-bound Active Set requires (no
+    substitution then). Without one, the Job's capability is the SWD ABI-v5
+    resource of every requested Site. A switch target must be an exact,
+    compatible and QUALIFIED Library entry; one candidate only.
+    """
+    def refuse(code: str) -> dict[str, Any]:
+        return {"decision": "refuse", "code": code, "asset_set_sha256": None, "image_id": None}
+
+    sites, operations = requirement.get("site_ids"), requirement.get("operations")
+    if (type(sites) is not list or not sites or len(set(sites)) != len(sites)
+            or any(type(s) is not int or isinstance(s, bool) or not 1 <= s <= 64 for s in sites)
+            or type(operations) is not list or not operations
+            or any(op not in JOB_OPERATIONS for op in operations)):
+        return refuse("FPGA_REQUIREMENT_INVALID")
+    if (not isinstance(loaded, Mapping) or loaded.get("status") != "IMAGE"
+            or not boot_id or loaded.get("boot_id") != boot_id
+            or type(loaded.get("image_id")) is not str
+            or type(loaded.get("firmware_sha256")) is not str):
+        return refuse("FPGA_STATE_UNKNOWN")  # never switch from an unproven PL
+    if not isinstance(target, Mapping) or type(engine_abi) is not int:
+        return refuse("FPGA_PLATFORM_UNKNOWN")
+    needed = {SWD_SITE_RESOURCE.format(site) for site in sites}
+
+    def compatible(entry: Mapping[str, Any]) -> bool:
+        return ((entry["board_id"], entry["fpga_part"]) == (target.get("board"), target.get("fpga_part"))
+                and type(entry["abi_version"]) is int and entry["abi_version"] >> 16 == engine_abi
+                and needed <= set(entry["mmio_resources"]))
+
+    def qualified(entry: Mapping[str, Any]) -> bool:
+        grant = (entry.get("catalog") or {}).get("programming")
+        return (isinstance(grant, Mapping) and set(sites) <= set(grant["sites"])
+                and set(operations) <= set(grant["operations"]))
+
+    def same(entry: Mapping[str, Any]) -> bool:
+        return (entry["image_id"] == loaded["image_id"]
+                and entry["bin_sha256"] == loaded["firmware_sha256"])
+
+    if active_image is not None:
+        pool = [e for e in library if e["image_id"] == active_image.get("image_id")
+                and e["bin_sha256"] == active_image.get("bin_sha256")]
+    else:
+        pool = list(library)
+    usable = [e for e in pool if compatible(e) and qualified(e)]
+    current = next((e for e in usable if same(e)), None)
+    if current is not None:
+        return {"decision": "reuse", "code": "FPGA_ACTIVE_IMAGE_COMPATIBLE",
+                "asset_set_sha256": current["asset_set_sha256"], "image_id": current["image_id"]}
+    if not pool:
+        return refuse("FPGA_IMAGE_NOT_IN_LIBRARY")
+    if not any(compatible(e) for e in pool):
+        return refuse("FPGA_IMAGE_INCOMPATIBLE")
+    if not usable:
+        return refuse("FPGA_IMAGE_NOT_QUALIFIED")
+    images = {(e["image_id"], e["bin_sha256"]) for e in usable}
+    if len(images) != 1:
+        return refuse("FPGA_RESOLUTION_AMBIGUOUS")
+    chosen = sorted(usable, key=lambda e: e["asset_set_sha256"])[0]
+    return {"decision": "switch", "code": "FPGA_SWITCH_REQUIRED",
+            "asset_set_sha256": chosen["asset_set_sha256"], "image_id": chosen["image_id"]}

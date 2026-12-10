@@ -12,10 +12,12 @@
     "controller": "controller/packaging/tools/control-station-runtime.py"
   },
   "catalog_python_boundary": {
-    "component": "catalog.tools",
-    "source_root": "software/python",
-    "authority": "controller/utilities/install/control-station-wheelhouse.py:ENGINEERING_ONLY_MODULES",
-    "ppu_authority": "scripts/ppu-runtime.py:CATALOG_ONLY_MODULES"
+    "component": "catalog.qualification",
+    "research_root": "catalog",
+    "research_components": ["catalog.engineering", "catalog.research", "catalog.qualification", "catalog.tests", "catalog.tools"],
+    "authority": "controller/utilities/install/control-station-wheelhouse.py:RESEARCH_PACKAGE",
+    "ppu_authority": "scripts/ppu-runtime.py:CATALOG_ONLY_MODULES",
+    "product_storage_component": "controller.storage"
   },
   "components": {
     "ppu.ps.bootstrap": {
@@ -125,6 +127,36 @@
       "owner": "catalog",
       "destination": "catalog/tools",
       "shipment_policy": "not-product"
+    },
+    "catalog.engineering": {
+      "classification": "catalog-engineering-publisher",
+      "owner": "catalog",
+      "destination": "catalog",
+      "shipment_policy": "not-product"
+    },
+    "catalog.research": {
+      "classification": "catalog-research",
+      "owner": "catalog",
+      "destination": "catalog/research",
+      "shipment_policy": "not-product"
+    },
+    "catalog.qualification": {
+      "classification": "catalog-qualification",
+      "owner": "catalog",
+      "destination": "catalog/qualification",
+      "shipment_policy": "not-product"
+    },
+    "catalog.tests": {
+      "classification": "catalog-test",
+      "owner": "catalog",
+      "destination": "catalog/tests",
+      "shipment_policy": "not-product"
+    },
+    "controller.storage": {
+      "classification": "product-catalog-storage",
+      "owner": "controller",
+      "destination": "controller/storage/src",
+      "shipment_policy": "product-capable"
     },
     "demo.tools": {
       "classification": "demo-tool",
@@ -2178,7 +2210,7 @@
       },
       "retained_in_scripts": {
         "path2-dispatcher": "plasma_development_dispatch.py admits only (scripts|pl|software)/ operator scripts and imports plasma_vivado_host_build/plasma_program from scripts/; moving them changes Path 2 execution authority (Decision Register M2-DR-03).",
-        "engine-identity": "scripts/ci/inject-plasma-openocd5088-native.py path is hashed into Engine build_inputs_sha256, scripts/build-plasma-openocd.sh content (which calls scripts/openocd-runtime.py) is recipe_sha256, and the CPython cache key hashes scripts/build-z2-python-runtime.sh with scripts/z2-python-runtime.py; a move forces a rebuild and re-pin (M2-DR-04).",
+        "engine-identity": "scripts/ci/inject-plasma-openocd5088-native.py path is hashed into Engine build_inputs_sha256, scripts/build-plasma-openocd.sh content (which calls scripts/openocd-runtime.py) is recipe_sha256, and the CPython build identity is the scripts/build-z2-python-runtime.sh content pinned with the formal artifact in z2-ps-release.yml (scripts/z2-python-runtime.py is not a build input); a recipe move forces a rebuild and re-pin (M2-DR-04).",
         "engineering-module-format": "plasma_wordport_program.py, plasma_ab_burn_in.py, bluepill-wordport-session.py and the OPP diagnostic kit pin scripts/ paths inside their deployed manifest formats.",
         "immutable-work-order": "hil-a15-*, plasma_hil_a2_cpu_only.py and the Z2 login group are named by hil-a2-cpu-only-r1."
       }

@@ -45,8 +45,10 @@ FORBIDDEN_RUNTIME_BASENAMES = {
 }
 
 
-# Engineering publication is build-side only. The runtime consumes a verified
+# Engineering publication is build-side only and runs the Research Catalog
+# (catalog/, importable from RESEARCH_SOURCE_ROOT). The runtime consumes a verified
 # Product SQLite seed plus the independent executable Programming Routes.
+RESEARCH_SOURCE_ROOT = "."
 DEVICE_SELECTOR_MODULE = "plasma_web.legacy_device_selector"
 MANAGER_CATALOG_DIR = "catalog"
 CATALOG_MANIFEST_RELATIVE = "data/device-catalog/production/icpn-v1-manifest.json"
@@ -54,21 +56,16 @@ PRODUCT_CATALOG_FILE = "product.sqlite3"
 PRODUCT_CATALOG_REVISION_FILE = "product-revision.json"
 ROUTES_RELATIVE = "data/opf/programming-routes"
 _PUBLISH_CATALOG = r"""
-import json, os, sys, tempfile
+import json, os, sys
 from pathlib import Path
 root, python_roots, target = sys.argv[1:]
 sys.path[:0] = json.loads(python_roots)
 os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"] = str(Path(root) / "data/device-catalog/production/icpn-v1-manifest.json")
 os.environ["PLASMA_IC_SUPPORT_ROOT"] = str(Path(root) / "data/ic-support")
 os.environ["PLASMA_RUNTIME_EVIDENCE_ROOT"] = root
-os.environ.pop("PLASMA_CATALOG_PRODUCT_ONLY", None)
-from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
-from plasma_web.programming_qualification import get_default_programming_qualification_registry
-with tempfile.TemporaryDirectory(prefix="plasma-engineering-catalog-") as temporary:
-    engineering = CatalogSqliteShadowRepository(Path(temporary) / "engineering.sqlite3")
-    source = engineering.import_verified_manifest(Path(os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"]),
-                                                   qualification_registry=get_default_programming_qualification_registry())
-    revision = engineering.export_product_snapshot(Path(target), expected_source_revision=source, actor="engineering-publisher")
+from catalog.catalog_engineering_repository import publish_product_catalog
+revision = publish_product_catalog(Path(os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"]), Path(target),
+                                   actor="engineering-publisher")
 print(json.dumps({"revision_sha256": revision}))
 """
 _SELECTOR_TRACE = r"""
@@ -78,7 +75,6 @@ root, python_roots, artifact, revision = sys.argv[1:]
 sys.path[:0] = json.loads(python_roots)
 for name in ("PLASMA_DEVICE_CATALOG_MANIFEST", "PLASMA_IC_SUPPORT_ROOT", "PLASMA_RUNTIME_EVIDENCE_ROOT"):
     os.environ.pop(name, None)
-os.environ["PLASMA_CATALOG_PRODUCT_ONLY"] = "1"
 from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
 database = Path(root) / "product.sqlite3"
 CatalogSqliteShadowRepository(database).seed_product_snapshot(Path(artifact), expected_revision=revision, actor="release-packager")
@@ -248,9 +244,11 @@ def _export_committed_trees(repo_root: Path, destination: Path, trees: Sequence[
             bundle.extractall(destination)
 
 
-def _python_source_roots(repo_root: Path) -> str:
+def _python_source_roots(repo_root: Path, *, research: bool = False) -> str:
     tool = _wheelhouse_tool()
-    return json.dumps(tool.package_source_roots(tool.package_sources(repo_root / "software/python")))
+    roots = tool.package_source_roots(tool.package_sources(repo_root / "software/python"))
+    # Only the Engineering Publisher sees the Research root; Product traces do not.
+    return json.dumps(([str((repo_root / RESEARCH_SOURCE_ROOT).resolve())] if research else []) + roots)
 
 
 def publish_catalog(repo_root: Path, target: Path) -> str:
@@ -264,7 +262,7 @@ def publish_catalog(repo_root: Path, target: Path) -> str:
         try:
             completed = subprocess.run(
                 [sys.executable, "-I", "-B", "-c", _PUBLISH_CATALOG,
-                 str(canonical), _python_source_roots(repo_root), str(target)],
+                 str(canonical), _python_source_roots(repo_root, research=True), str(target)],
                 cwd=canonical, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 text=True, timeout=900, check=True,
             )
@@ -272,14 +270,6 @@ def publish_catalog(repo_root: Path, target: Path) -> str:
         except (OSError, subprocess.SubprocessError, ValueError, IndexError, KeyError) as exc:
             detail = getattr(exc, "stderr", "") or ""
             raise RuntimePackagingError(f"Catalog publication failed: {detail[-1500:]}") from exc
-
-
-@functools.lru_cache(maxsize=4)
-def _initial_catalog_artifact(repo_root: Path) -> tuple[Path, str]:
-    directory = Path(tempfile.mkdtemp(prefix="plasma-approved-catalog-"))
-    atexit.register(shutil.rmtree, directory, True)
-    artifact = directory / PRODUCT_CATALOG_FILE
-    return artifact, publish_catalog(repo_root, artifact)
 
 
 @functools.lru_cache(maxsize=4)
@@ -312,7 +302,6 @@ def _manager_entrypoint(*, legacy_fixture: bool = False) -> str:
         "import sys\n"
         "from pathlib import Path\n"
         f"_catalog = Path(sys.argv[0]).resolve().parent / {MANAGER_CATALOG_DIR!r}\n"
-        "os.environ['PLASMA_CATALOG_PRODUCT_ONLY'] = '1'\n"
         f"os.environ.setdefault('PLASMA_PROGRAMMING_ROUTES_ROOT', str(_catalog / {ROUTES_RELATIVE!r}))\n"
         "if len(sys.argv) == 3 and sys.argv[1] == '--seed-catalog':\n"
         "    from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository\n"
@@ -558,8 +547,7 @@ def _validate_wheel_runtime(runtime_dir: Path, manifest: Mapping[str, object],
 
 
 def build_runtime(*, repo_root: Path, standalone_console: Path, output_dir: Path,
-                  wheelhouse: Path, catalog_artifact: Path | None = None,
-                  catalog_revision: str | None = None) -> Path:
+                  wheelhouse: Path, catalog_artifact: Path, catalog_revision: str) -> Path:
     """Build the sole new product format. Qualification is external CI evidence."""
     if wheelhouse is None:
         raise RuntimePackagingError("new Control Station release requires a wheelhouse")
@@ -569,7 +557,7 @@ def build_runtime(*, repo_root: Path, standalone_console: Path, output_dir: Path
 
 
 def build_legacy_fixture(*, repo_root: Path, standalone_console: Path, output_dir: Path,
-                         catalog_artifact: Path | None = None, catalog_revision: str | None = None) -> Path:
+                         catalog_artifact: Path, catalog_revision: str) -> Path:
     """Test-only historical zipapp fixture; never reachable from Publisher CLI."""
     return _build_runtime(repo_root=repo_root, standalone_console=standalone_console,
                           output_dir=output_dir, catalog_artifact=catalog_artifact,
@@ -577,7 +565,7 @@ def build_legacy_fixture(*, repo_root: Path, standalone_console: Path, output_di
 
 
 def _build_runtime(*, repo_root: Path, standalone_console: Path, output_dir: Path,
-                   catalog_artifact: Path | None, catalog_revision: str | None,
+                   catalog_artifact: Path, catalog_revision: str,
                    wheelhouse: Path | None) -> Path:
     repo_root = repo_root.resolve()
     standalone_console = standalone_console.resolve()
@@ -588,12 +576,11 @@ def _build_runtime(*, repo_root: Path, standalone_console: Path, output_dir: Pat
     _validate_standalone_console(standalone_console)
     node_requirement, python_requirement = _runtime_versions(repo_root)
 
-    if (catalog_artifact is None) != (catalog_revision is None):
-        raise RuntimePackagingError("Catalog artifact and trusted revision must be supplied together")
-    if catalog_artifact is None:
-        catalog_artifact, catalog_revision = _initial_catalog_artifact(repo_root)
-    else:
-        catalog_artifact = catalog_artifact.resolve()
+    # The Product build consumes an independent, already verified Catalog
+    # artifact. Producing one is the separate Engineering Publisher step.
+    if catalog_artifact is None or not catalog_revision:
+        raise RuntimePackagingError("Product build requires --catalog-artifact and --catalog-revision")
+    catalog_artifact = catalog_artifact.resolve()
     output_dir.mkdir(parents=True)
     try:
         shutil.copytree(standalone_console, output_dir / "console")
@@ -744,8 +731,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     build_parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     build_parser.add_argument("--wheelhouse", type=Path, required=True,
                               help="verified platform-specific Controller wheelhouse")
-    build_parser.add_argument("--catalog-artifact", type=Path)
-    build_parser.add_argument("--catalog-revision")
+    build_parser.add_argument("--catalog-artifact", type=Path, required=True,
+                              help="verified Product Catalog artifact from publish-catalog or the trusted cache")
+    build_parser.add_argument("--catalog-revision", required=True)
     publish_parser = subparsers.add_parser("publish-catalog")
     publish_parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     publish_parser.add_argument("--output", type=Path, required=True)

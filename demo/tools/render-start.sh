@@ -58,7 +58,6 @@ if [[ ! -f "${catalog_dir}/product.sqlite3" || ! -f "${catalog_dir}/product-revi
 fi
 # Build-time source qualification is independent of runtime.
 unset PLASMA_DEVICE_CATALOG_MANIFEST PLASMA_IC_SUPPORT_ROOT PLASMA_RUNTIME_EVIDENCE_ROOT
-export PLASMA_CATALOG_PRODUCT_ONLY=1
 export PLASMA_PROGRAMMING_ROUTES_ROOT="${repo_root}/data/opf/programming-routes"
 mock_host_last="${mock_host##*.}"
 if (( mock_host_last > 247 )); then
@@ -120,7 +119,7 @@ import os
 import sys
 from pathlib import Path
 from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
-from plasma_web.catalog_sqlite_selector import read_selector_view
+from plasma_web.catalog_sqlite_selector import resolve_catalog_icpn
 
 artifact_root = Path(sys.argv[1])
 revision = json.loads((artifact_root / "product-revision.json").read_text(encoding="utf-8"))["revision_sha256"]
@@ -130,9 +129,8 @@ db = Path(os.environ["PLASMA_CATALOG_SQLITE_DB"])
 if not db.exists():
     CatalogSqliteShadowRepository(db).seed_product_snapshot(
         artifact, expected_revision=revision, actor="render-build-publisher")
-catalog, qualifications, _ = read_selector_view(str(db))
-record = catalog.resolve("NXP", "MCXA185VLH")
-if record is None or qualifications[("nxp", "mcxa185vlh")]["catalog_level"] != 0:
+match = resolve_catalog_icpn(str(db), "NXP", "MCXA185VLH")
+if match is None or match[2]["catalog_level"] != 0:
     raise SystemExit("[render-start] internal Level 0 identity missing")
 PY
 

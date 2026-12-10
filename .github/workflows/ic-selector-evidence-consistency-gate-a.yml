@@ -4,9 +4,9 @@ on:
   pull_request:
     paths:
       - '.github/workflows/ic-selector-evidence-consistency-gate-a.yml'
-      - 'software/python/plasma_web/microchip_upstream_openocd_evidence.py'
+      - 'catalog/qualification/microchip_upstream_openocd_evidence.py'
       - 'software/python/plasma_web/gateway.py'
-      - 'software/python/tests/test_ic_selector_evidence_consistency_gate_a.py'
+      - 'catalog/tests/test_ic_selector_evidence_consistency_gate_a.py'
       - 'controller/web/app/device-catalog-api.ts'
       - 'controller/web/app/devices/ic-selector.tsx'
       - 'controller/web/tests/ic-selector-openocd-three-state-contract.test.mjs'
@@ -29,10 +29,10 @@ jobs:
         run: python3 -m pip install -e software/python
       - name: Verify frozen Catalog exact ICPNs and source-only Microchip projections
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: .:software/python
         run: |
           set -euo pipefail
-          python3 -m unittest discover -s software/python/tests -p 'test_ic_selector_evidence_consistency_gate_a.py' -v
+          python3 -m unittest discover -s catalog/tests -p 'test_ic_selector_evidence_consistency_gate_a.py' -v
           python3 -m unittest discover -s software/python/tests -p 'test_device_catalog_web_gateway.py' -v
       - uses: actions/setup-node@v4
         with:

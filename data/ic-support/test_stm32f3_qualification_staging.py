@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
-    "stm32f3_qualification", ROOT / "software/python/plasma_web/stm32f3_qualification.py")
+    "stm32f3_qualification", ROOT / "catalog/qualification/stm32f3_qualification.py")
 q = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(q)
 

@@ -54,63 +54,18 @@ PPU_SHARED_PACKAGES = (
     "plasma_server.mock_fleet_role",
     "plasma_server.mock_resources",
 )
-# OPF S5 / PR-C1: IC Catalog, IC Support and L0-L2 qualification are offline
-# governance owned outside the PPU (Device Selector belongs to Manager). The PPU
-# runtime ships no Catalog data and none of these Catalog-only modules; the
-# Server, Gateway and activation helper never import them.
+# OPF S5 / PR-C1: the IC Catalog is Controller-side Product Data (the Device
+# Selector belongs to Manager). The PPU runtime ships no Catalog data and none
+# of these Controller-only Product Catalog modules; the Server, Gateway and
+# activation helper never import them. IC research and qualification are not
+# Product Software at all: they live in catalog/ and are in no Product package.
 CATALOG_ONLY_MODULES = (
-    "plasma_web/catalog_engineering_display.py",
-    "plasma_web/catalog_engineering_repository.py",
     "plasma_web/catalog_product_projection/__init__.py",
-    "plasma_web/family_ready.py",
-    "plasma_web/physical_compatibility.py",
-    "plasma_core/ic_support.py",
-    "plasma_core/manufacturer_device_basic.py",
     "plasma_web/legacy_device_selector.py",
     "plasma_web/catalog_sqlite_repository/__init__.py",
     "plasma_web/catalog_sqlite_selector/__init__.py",
     "plasma_web/device_catalog.py",
-    "plasma_web/programming_qualification.py",
-    "plasma_web/openocd_software_qualification.py",
-    "plasma_web/openocd_provider_registry.py",
-    "plasma_web/backend_candidate_registry.py",
-    "plasma_web/backend_provenance.py",
-    "plasma_web/backend_source_reference.py",
     "plasma_web/runtime_evidence_root.py",
-    "plasma_web/route_evidence_admission.py",
-    "plasma_web/catalog_promotion_framework.py",
-    "plasma_web/nxp_kl25_qualification.py",
-    "plasma_web/nxp_manufacturer_device_evidence.py",
-    "plasma_web/nxp_mcxa_route_evidence.py",
-    "plasma_web/nxp_s12xe_route_evidence.py",
-    "plasma_web/nxp_s12g_route_evidence.py",
-    "plasma_web/nxp_mpc5604b_route_evidence.py",
-    "plasma_web/nxp_s12p_route_evidence.py",
-    "plasma_web/nxp_s12xs_route_evidence.py",
-    "plasma_web/nxp_k10_route_evidence.py",
-    "plasma_web/nxp_mpc5602b_route_evidence.py",
-    "plasma_web/nxp_mpc5603b_route_evidence.py",
-    "plasma_web/nxp_mpc5746c_route_evidence.py",
-    "plasma_web/nxp_mpc5748g_route_evidence.py",
-    "plasma_web/nxp_mpc5607b_route_evidence.py",
-    "plasma_web/nxp_mpc5605bk_route_evidence.py",
-    "plasma_web/nxp_mpc5606bk_route_evidence.py",
-    "plasma_web/nxp_mpc5602d_route_evidence.py",
-    "plasma_web/nxp_mpc5604c_route_evidence.py",
-    "plasma_web/microchip_phase1_admission_guard.py",
-    "plasma_web/microchip_pic32mx_route_evidence.py",
-    "plasma_web/microchip_saml1x_route_evidence.py",
-    "plasma_web/microchip_upstream_openocd_evidence.py",
-    "plasma_web/c5_host_loader_guard.py",
-    "plasma_web/h5_host_readback_guard.py",
-    "plasma_web/stm32f0_qualification.py",
-    "plasma_web/stm32f103_low_density_candidate.py",
-    "plasma_web/stm32f2_qualification.py",
-    "plasma_web/stm32f3_qualification.py",
-    "plasma_web/stm32f4_qualification.py",
-    "plasma_web/stm32f7_qualification.py",
-    "plasma_web/stm32g0_qualification.py",
-    "plasma_web/stm32g4_qualification.py",
 )
 
 
