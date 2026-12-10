@@ -57,7 +57,7 @@ def _probe_python(path: Path) -> dict[str, object]:
     )
     try:
         completed = subprocess.run(
-            [str(path), "-c", code],
+            [str(path), "-I", "-B", "-c", code],
             check=False,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

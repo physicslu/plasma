@@ -590,7 +590,7 @@ def _default_python_probe(path: Path) -> Mapping[str, object]:
     )
     try:
         completed = subprocess.run(
-            [str(path), "-c", code],
+            [str(path), "-I", "-B", "-c", code],
             check=False,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -1344,8 +1344,9 @@ def _install_base_release(
                                             and inputs.get("engine_changed") is not False)):
                 systemctl("restart", service)
                 restarted.append(service)
-        systemctl("enable", "--now", "plasma-server.service")
-        systemctl("enable", "--now", "plasma-web.service")
+        if previous is None or restart_runtime:
+            systemctl("enable", "--now", "plasma-server.service")
+            systemctl("enable", "--now", "plasma-web.service")
         if previous is not None and restart_runtime:
             # One systemd transaction coalesces Requires=/PartOf= dependencies.
             systemctl("restart", "plasma-server.service", "plasma-web.service")
