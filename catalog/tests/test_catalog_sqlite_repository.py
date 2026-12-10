@@ -32,7 +32,6 @@ from catalog.qualification.openocd_software_qualification import (
 def _current_source_lock_id() -> str:
     """Route references name the current (Unified) provider source lock."""
     return get_default_openocd_software_qualification_registry().source_lock_id
-from plasma_web.catalog_sqlite_selector import read_selector_view
 from plasma_web import legacy_device_selector as selector
 from catalog import catalog_engineering_display as engineering_display
 
@@ -1859,27 +1858,20 @@ def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, mon
     # Publisher resolves from source evidence) with the real Product Selector
     # consumer of the exported artifact, not the projection against itself.
     source = repo.read_active()
-    product_view = read_selector_view(str(target), True)
     from urllib.parse import urlencode
-    def collect(path, view):
-        with monkeypatch.context() as patcher:
-            patcher.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(path))
-            patcher.setattr(selector, "read_selector_view", lambda _path, include_active_revision: view if include_active_revision else view[:3])
-            items = {}
-            for vendor in sorted({r.vendor for r in view[0].records}):
-                offset = 0
-                while True:
-                    status, payload = selector.search_response(urlencode(
-                        {"q": vendor, "limit": 100, "offset": offset}))
-                    assert status == 200, payload
-                    for item in payload["results"]:
-                        key = (item["vendor"], item["icpn"])
-                        items[key] = item
-                    offset += 100
-                    if offset >= payload["total_count"]:
-                        break
-            return items
-    product_items = collect(target, product_view)
+    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(target))
+    product_items = {}
+    for vendor in sorted({r.vendor for r in source.catalog.records}):
+        offset = 0
+        while True:
+            status, payload = selector.search_response(urlencode(
+                {"q": vendor, "limit": 100, "offset": offset}))
+            assert status == 200, payload
+            for item in payload["results"]:
+                product_items[(item["vendor"], item["icpn"])] = item
+            offset += 100
+            if offset >= payload["total_count"]:
+                break
     source_items = {}
     for record in source.catalog.records:
         q = source.qualifications[(record.vendor.casefold(), record.identifier.casefold())]
@@ -1887,7 +1879,8 @@ def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, mon
             source_items[(record.vendor, record.icpn or record.identifier)] = (
                 q, engineering_display.prepare_product_display(record, q))
     assert source_items.keys() == product_items.keys()
-    assert len(product_items) == sum(product_view[2][str(level)] for level in (1, 2, 3))
+    level_counts = selector.warm()
+    assert len(product_items) == sum(level_counts[str(level)] for level in (1, 2, 3))
     def retained_fields(actual, expected):
         if isinstance(actual, dict):
             assert isinstance(expected, dict)
@@ -1973,6 +1966,9 @@ def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, mon
         conn.execute("UPDATE catalog_records SET qualification_json='{}' WHERE ordinal=0")
     with pytest.raises(DeviceCatalogIntegrityError, match="digest/row count mismatch"):
         artifact.read_product_snapshot(expected_revision=revision)
+    status, payload = selector.search_response("q=STM32F103C8T6&limit=1")
+    assert status == 503 and "results" not in payload
+    assert payload["error"]["error_type"] == "DEVICE_SELECTOR_UNAVAILABLE"
 
 
 def test_product_export_rejects_noncanonical_unpublished_qualification(tmp_path: Path) -> None:
