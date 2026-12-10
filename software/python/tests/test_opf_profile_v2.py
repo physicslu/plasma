@@ -459,13 +459,18 @@ def electrical_ref():
 
 
 def resolved_evidence():
-    """What a caller resolves from the existing IC Support baseline."""
-    from plasma_core.ic_support import ResolvedManufacturerProfile
+    """The approved electrical reference a caller supplies from the locked baseline.
+
+    The Product consumes the frozen baseline data by digest; resolving it from
+    manufacturer research is the Catalog side's responsibility.
+    """
+    import hashlib
     lock = json.loads(BASELINE_LOCK.read_text())
-    baseline = ResolvedManufacturerProfile.from_files(REPO / lock["baseline_path"],
-                                                      BASELINE_LOCK)
-    return {"manufacturer_baseline_id": baseline.baseline_id,
-            "sha256": baseline.canonical_file_sha256, "icpn": baseline.icpn}
+    raw = (REPO / lock["baseline_path"]).read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == lock["canonical_file_sha256"]
+    baseline = json.loads(raw)
+    return {"manufacturer_baseline_id": baseline["baseline_id"],
+            "sha256": lock["canonical_file_sha256"], "icpn": baseline["target"]["icpn"]}
 
 
 def test_electrical_evidence_reuses_existing_ic_support_baseline():

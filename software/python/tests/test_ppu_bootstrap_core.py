@@ -119,6 +119,44 @@ def test_chunked_upload_commits_only_after_full_sha256_match(tmp_path: Path):
     assert artifact.stat().st_mode & 0o777 == 0o400
 
 
+def test_exact_replay_of_last_chunk_is_idempotent_and_anything_else_is_refused(tmp_path: Path):
+    """OWN-5: a resend after a lost response returns the same receipt, no write."""
+    paths = service.ServicePaths(product_root=tmp_path / "product", state_root=tmp_path / "state")
+    first, second = b"plasma-", b"z2-kit"
+    payload = first + second
+    upload_id = service.create_upload(
+        paths, size=len(payload), sha256=hashlib.sha256(payload).hexdigest())["upload_id"]
+    partial = paths.uploads_root / f"{upload_id}.part"
+    meta_path = paths.uploads_root / f"{upload_id}.json"
+
+    def chunk(offset: int, data: bytes) -> dict:
+        return service.append_chunk(paths, upload_id, offset=offset,
+                                    data_base64=base64.b64encode(data).decode("ascii"),
+                                    sha256=hashlib.sha256(data).hexdigest())
+
+    accepted = chunk(0, first)
+    assert (accepted["received_bytes"], accepted["last_chunk_offset"]) == (len(first), 0)
+    assert accepted["last_chunk_sha256"] == hashlib.sha256(first).hexdigest()
+    before = (partial.read_bytes(), meta_path.read_bytes(), partial.stat().st_mtime_ns)
+    assert chunk(0, first) == accepted  # exact replay
+    assert (partial.read_bytes(), meta_path.read_bytes(), partial.stat().st_mtime_ns) == before
+    for offset, data in ((0, b"PLASMA-"), (0, first[:-1]), (1, first[1:]), (len(first) + 1, second)):
+        with pytest.raises(service.BootstrapServiceError, match="chunk offset must equal"):
+            chunk(offset, data)
+    with pytest.raises(service.BootstrapServiceError, match="chunk offset must equal"):
+        service.append_chunk(paths, upload_id, offset=0, data_base64=base64.b64encode(first).decode(),
+                             sha256=hashlib.sha256(b"other").hexdigest())
+    assert (partial.read_bytes(), meta_path.read_bytes()) == before[:2]
+    assert chunk(len(first), second)["received_bytes"] == len(payload)  # next offset still works
+    assert chunk(len(first), second)["received_bytes"] == len(payload)  # and replays
+    with pytest.raises(service.BootstrapServiceError, match="chunk offset must equal"):
+        chunk(0, first)  # only the LAST accepted chunk is replayable
+    assert service.commit_upload(paths, upload_id)["state"] == "committed"
+    assert Path(service._upload_paths(paths, upload_id).committed).read_bytes() == payload
+    with pytest.raises(service.BootstrapServiceError, match="not accepting chunks"):
+        chunk(len(first), second)  # never after commit
+
+
 def test_interrupted_bootstrap_api_transaction_fails_closed(tmp_path: Path):
     paths = service.ServicePaths(state_root=tmp_path / "state")
     paths.state_root.mkdir(parents=True)
@@ -343,3 +381,292 @@ def test_factory_admission_without_device_owned_target_is_denied(tmp_path: Path)
         assert not paths.product_root.exists()
     finally:
         server.server_close()
+
+
+# --------------------------------------------- DEP-B B03 Factory Image / First Boot
+
+
+def _factory_kit(base: Path) -> tuple[Path, Path]:
+    import tarfile
+    name = "plasma-z2-ps-kit-0.2.1-aaaaaaaaaaaa"
+    base.mkdir(parents=True, exist_ok=True)
+    root = base / "kit-src" / name
+    (root / "scripts").mkdir(parents=True)
+    (root / "artifacts").mkdir()
+    for script in ("plasmactl", "plasmactl-z2-ps", "ppu-bootstrap-deployment.py", "ppu-z2-installer.py",
+                   "z2-python-runtime.py", "openocd-runtime.py", "ppu_runtime_local_readiness.py"):
+        (root / "scripts" / script).write_text(f"# {script}\n")
+    cli = root / "utilities/plasmactl/src/plasma_cli"
+    cli.mkdir(parents=True)
+    (cli / "main.py").write_text("# cli\n")
+    for artifact in ("plasma-ppu-0.2.1-aaaaaaaaaaaa-linux-armv7l.tar.gz",
+                     "plasma-python-3.12.13-linux-armv7l.tar.gz",
+                     "plasma-openocd-0.12.0-aaaaaaaaaaaa-linux-armv7l.tar.gz"):
+        (root / "artifacts" / artifact).write_bytes(artifact.encode())
+        (root / "artifacts" / (artifact + ".sha256")).write_text(
+            f"{hashlib.sha256(artifact.encode()).hexdigest()}  {artifact}\n")
+    sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(root).as_posix()}"
+            for p in sorted(root.rglob("*")) if p.is_file()]
+    (root / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+    kit = base / f"{name}.tar.gz"
+    import gzip
+    # Fixed gzip header time: identical inputs give identical Kit bytes.
+    with gzip.GzipFile(kit, "wb", mtime=0) as packed, \
+            tarfile.open(fileobj=packed, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for path in [root, *sorted(root.rglob("*"))]:
+            info = tar.gettarinfo(str(path), arcname=str(Path(name) / path.relative_to(root)))
+            info.mtime = 0
+            info.uid = info.gid = 0
+            info.uname = info.gname = ""
+            if path.is_file():
+                with path.open("rb") as stream:
+                    tar.addfile(info, stream)
+            else:
+                tar.addfile(info)
+    sidecar = base / f"{kit.name}.sha256"
+    sidecar.write_text(f"{hashlib.sha256(kit.read_bytes()).hexdigest()}  {kit.name}\n")
+    return kit, sidecar
+
+
+@pytest.fixture(autouse=False)
+def host_root_chain(monkeypatch):
+    """Host-only: the privileged verifier requires a root-owned chain up to /.
+    Same narrowing as the existing privileged-source tests."""
+    original = installer._load_base
+
+    def load(path):
+        module = original(path)
+        if path.name == "ppu-privileged-source-install.py":
+            real = module._verifier
+
+            def verifier(root):
+                checked = real(root)
+                checked._parent_chain = lambda path, uid: checked._trusted(path, uid=uid, directory=True)
+                return checked
+            module._verifier = verifier
+        return module
+    monkeypatch.setattr(installer, "_load_base", load)
+
+
+def _build_image(tmp_path: Path, name: str = "image"):
+    image = tmp_path / name
+    (image / "etc").mkdir(parents=True)
+    (image / "etc/machine-id").write_text("0123456789abcdef0123456789abcdef\n")  # golden device's
+    kit, sidecar = _factory_kit(tmp_path / f"{name}-inputs")
+    result = installer.build_factory_image(
+        image_root=image, source_root=staged_control_plane(), kit=kit, kit_sidecar=sidecar,
+        host="192.168.2.99", _test_uid=__import__("os").getuid())
+    return image, result
+
+
+def test_factory_image_is_reproducible_sealed_and_carries_no_device_state(tmp_path: Path, host_root_chain):
+    image, result = _build_image(tmp_path)
+    assert (result["result"], result["evidence"], result["boot_acceptance"]) == (
+        "PASS", "IMAGE_CONTENT_VERIFIED", "NOT_RUN")
+    # The image never inherits a machine identity: systemd makes one on first boot.
+    assert (image / "etc/machine-id").read_bytes() == b""
+    for forbidden in ("var/lib/plasma-bootstrap", "opt/plasma/current", "opt/plasma/releases",
+                      "etc/plasma/ppu.yaml", "boot/plasma-enroll.json"):
+        assert not (image / forbidden).exists()
+    assert not list(image.rglob("controller*.json")) and not list(image.rglob("*token*"))
+    target = json.loads((image / "etc/plasma/ppu-package-target.json").read_text())
+    assert target == {"board": "pynq-z2", "fpga_part": "xc7z020clg400-1", "platform": "linux-armv7"}
+    assert (image / "opt/plasma/privileged/fpga-root").is_dir()
+    assert not any((image / "var/lib/plasma-privileged").iterdir())
+    wants = image / "etc/systemd/system/multi-user.target.wants"
+    assert [p.name for p in wants.iterdir()] == ["plasma-factory-first-boot.service"]
+    unit = (image / "etc/systemd/system/plasma-factory-first-boot.service").read_text()
+    assert "Type=oneshot" in unit and "--first-boot" in unit
+    assert "ConditionPathExists=!/var/lib/plasma-bootstrap/factory-first-boot.json" in unit
+    assert str(tmp_path) not in "".join(p.read_text() for p in (image / "etc/systemd/system").glob("*.service"))
+    record = json.loads((image / "opt/plasma/factory/factory-image.json").read_text())
+    assert record["kit_release_id"] == "0.2.1-aaaaaaaaaaaa" and record["credentials"].startswith("none")
+    # Same inputs -> byte-identical image content.
+    _again, second = _build_image(tmp_path, "image-2")
+    assert second["content"] == result["content"]
+    assert installer.verify_factory_image(image)["result"] == "PASS"
+
+
+@pytest.mark.parametrize("state", ["var/lib/plasma-bootstrap/controller/controller.json",
+                                   "opt/plasma/current", "etc/ssh/ssh_host_ed25519_key",
+                                   "boot/plasma-enroll.json", "var/lib/plasma-privileged/fpga-deployment-state.json"])
+def test_factory_image_refuses_another_devices_state_without_deleting_it(tmp_path: Path, host_root_chain, state: str):
+    image = tmp_path / "image"
+    path = image / state
+    path.parent.mkdir(parents=True)
+    path.write_text("owned by another device\n")
+    kit, sidecar = _factory_kit(tmp_path)
+    with pytest.raises(installer.BootstrapInstallError, match="FACTORY_IMAGE_DEVICE_STATE_PRESENT"):
+        installer.build_factory_image(image_root=image, source_root=staged_control_plane(), kit=kit,
+                                      kit_sidecar=sidecar, host="192.168.2.99",
+                                      _test_uid=__import__("os").getuid())
+    assert path.read_text() == "owned by another device\n"
+    assert not (image / "opt/plasma/bootstrap").exists()
+
+
+def test_factory_image_refuses_an_unverified_kit(tmp_path: Path, host_root_chain):
+    image = tmp_path / "image"
+    image.mkdir()
+    kit, sidecar = _factory_kit(tmp_path)
+    sidecar.write_text(f"{'0' * 64}  {kit.name}\n")
+    with pytest.raises(installer.BootstrapInstallError, match="FACTORY_IMAGE_KIT_UNVERIFIED"):
+        installer.build_factory_image(image_root=image, source_root=staged_control_plane(), kit=kit,
+                                      kit_sidecar=sidecar, host="192.168.2.99",
+                                      _test_uid=__import__("os").getuid())
+    assert not any(image.iterdir())
+
+
+def test_factory_image_is_built_from_the_kit_retrieved_from_a_release_archive(tmp_path: Path, host_root_chain):
+    """DEP-B B08 host-only: SWPC Release Archive -> retrieval -> sealed image.
+    A temp archive root stands in for /storage/projects/plasma/deploy/."""
+    spec = importlib.util.spec_from_file_location("product_release_depb", ROOT / "scripts/product-release.py")
+    release = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = release
+    spec.loader.exec_module(release)
+    kit, _sidecar = _factory_kit(tmp_path / "ci")
+    archive_root = tmp_path / "swpc-archive"
+    archive_root.mkdir()
+    receipt = release.archive_artifacts(
+        root=archive_root, category="releases", release_id="0.2.1-aaaaaaaaaaaa", target="pynq-z2",
+        members=[("runtime", kit, "sidecar")], source_commit="a" * 40)
+    # Same layout as z2-ps-release.yml swpc-release-archive. Retrieval uses
+    # only the immutable set manifest and the archived sidecar.
+    manifest = json.loads(Path(receipt["manifest"]).read_text())
+    member = manifest["artifacts"][0]
+    archived = archive_root / "releases/0.2.1-aaaaaaaaaaaa/pynq-z2" / member["path"]
+    assert hashlib.sha256(archived.read_bytes()).hexdigest() == member["sha256"]
+    image = tmp_path / "image"
+    (image / "etc").mkdir(parents=True)
+    (image / "etc/machine-id").write_text("0123456789abcdef0123456789abcdef\n")
+    result = installer.build_factory_image(
+        image_root=image, source_root=staged_control_plane(), kit=archived,
+        kit_sidecar=Path(f"{archived}.sha256"), host="192.168.2.99", _test_uid=__import__("os").getuid())
+    assert (result["result"], result["boot_acceptance"]) == ("PASS", "NOT_RUN")
+    staged = json.loads((image / "opt/plasma/factory/factory-image.json").read_text())
+    assert staged["kit_sha256"] == member["sha256"]
+    assert installer.verify_factory_image(image)["result"] == "PASS"
+
+
+SWPC_RELEASES = Path("/storage/projects/plasma/deploy/releases")
+APPROVED_FPGA = {"z2-swd-opp-v1-cd216fca3509": ("1.0.0-cd216fca3509",
+                 "071985a37632809ae675425074b8c3ad72e255f9d2380c66b2f64695612618c4"),
+                 "plasma-multi-v3-pynq-z2-4s-m15-b7b35543600d": ("1.0.0-b7b35543600d",
+                 "a87e40a02c5261730f45ef6192906382453c65d5cdddfcfa3f28d37c35618e53")}
+
+
+def _image_with_library(tmp_path: Path, name: str, bundles):
+    image = tmp_path / name
+    (image / "etc").mkdir(parents=True)
+    (image / "etc/machine-id").write_text("0123456789abcdef0123456789abcdef\n")
+    kit, sidecar = _factory_kit(tmp_path / f"{name}-inputs")
+    return image, installer.build_factory_image(
+        image_root=image, source_root=staged_control_plane(), kit=kit, kit_sidecar=sidecar,
+        host="192.168.2.99", fpga_bundles=tuple(bundles), _test_uid=__import__("os").getuid())
+
+
+@pytest.mark.skipif(not SWPC_RELEASES.is_dir(), reason="SWPC Release Archive is not on this host")
+def test_factory_image_carries_the_approved_default_fpga_library_from_the_archive(tmp_path: Path, host_root_chain):
+    bundles = [next((SWPC_RELEASES / release / "pynq-z2/fpga" / sha).glob("*.zip"))
+               for release, sha in APPROVED_FPGA.values()]
+    image, result = _image_with_library(tmp_path, "image", bundles)
+    library = {e["image_id"]: e for e in result["factory"]["fpga_library"]}
+    assert {i: e["asset_set_sha256"] for i, e in library.items()} == {
+        i: sha for i, (_r, sha) in APPROVED_FPGA.items()}
+    assert library["z2-swd-opp-v1-cd216fca3509"]["programming"]["sites"] == [1, 2]
+    assert library["plasma-multi-v3-pynq-z2-4s-m15-b7b35543600d"]["programming"] is None
+    for _release, sha in APPROVED_FPGA.values():
+        assert (image / "opt/plasma/assets/staged" / sha / "b3-install.json").is_file()
+    # Installed only: no Active Set, no load, no device state.
+    assert not (image / "opt/plasma/assets/active.json").exists()
+    assert installer.verify_factory_image(image)["result"] == "PASS"
+    _again, second = _image_with_library(tmp_path, "image-2", bundles)
+    assert second["content"] == result["content"]
+    # A tampered Library file breaks the seal.
+    staged = image / "opt/plasma/assets/staged" / APPROVED_FPGA["z2-swd-opp-v1-cd216fca3509"][1]
+    target = next(staged.rglob("*.bin"))
+    target.chmod(0o644)
+    target.write_bytes(b"tampered")
+    with pytest.raises(installer.BootstrapInstallError, match="FACTORY_IMAGE_FPGA_LIBRARY_CHANGED"):
+        installer.verify_factory_image(image)
+
+
+def test_factory_image_refuses_an_fpga_bundle_that_is_not_an_approved_default(tmp_path: Path, host_root_chain):
+    unapproved = tmp_path / "unapproved.zip"
+    with zipfile.ZipFile(unapproved, "w") as archive:
+        archive.writestr("manifest.json", "{}")
+    with pytest.raises(installer.BootstrapInstallError, match="FACTORY_IMAGE_FPGA_IMAGE_NOT_APPROVED"):
+        _image_with_library(tmp_path, "image", [unapproved])
+
+
+def test_factory_image_seal_refuses_an_active_set_or_unlisted_staged_set(tmp_path: Path, host_root_chain):
+    image, _result = _build_image(tmp_path)
+    staged = image / "opt/plasma/assets/staged" / ("f" * 64)
+    staged.mkdir(parents=True)
+    with pytest.raises(installer.BootstrapInstallError, match="opt/plasma/assets"):
+        installer.verify_factory_image(image)
+    staged.rmdir()
+    (image / "opt/plasma/assets/active.json").write_text("{}")
+    with pytest.raises(installer.BootstrapInstallError, match="opt/plasma/assets"):
+        installer.verify_factory_image(image)
+
+
+def _first_boot_device(tmp_path: Path, machine_id: str):
+    """Model of a booted clone: image content mapped onto a device root."""
+    image, _result = _build_image(tmp_path)
+    (image / "etc/machine-id").chmod(0o644)
+    (image / "etc/machine-id").write_text(machine_id)
+    paths = installer.InstallPaths(image / "opt/plasma/bootstrap", image / "var/lib/plasma-bootstrap",
+                                   image / "etc/systemd/system/plasma-bootstrap.service")
+    return image, paths
+
+
+def _run_first_boot(image, paths, calls, *, fail=None):
+    def runner(argv, **_kwargs):
+        calls.append(list(argv))
+        code = 1 if fail and fail in " ".join(argv) else 0
+        return subprocess.CompletedProcess(argv, code, "")
+    return installer.first_boot(machine_id_path=image / "etc/machine-id", paths=paths,
+                                factory_dir=image / "opt/plasma/factory", product_root=image / "opt/plasma",
+                                python_executable="/usr/bin/python3", runner=runner)
+
+
+def test_first_boot_derives_this_devices_identity_and_installs_without_a_controller(tmp_path: Path, host_root_chain):
+    image, paths = _first_boot_device(tmp_path, "11111111111111111111111111111111\n")
+    calls: list[list[str]] = []
+    outcome = _run_first_boot(image, paths, calls)
+    assert outcome["result"] == "PASS" and outcome["controller_required"] is False
+    assert outcome["credentials_provisioned"] is False
+    assert outcome["device_id"] == bootstrap._machine_device_id(image / "etc/machine-id")
+    assert calls[0] == ["ssh-keygen", "-A"]
+    assert ["systemctl", "enable", "--now", "plasma-bootstrap.service"] in calls
+    deploy = calls[-1]
+    assert deploy[2] == "deploy" and deploy[deploy.index("--gateway-host") + 1] == "192.168.2.99"
+    assert deploy[deploy.index("--ppu-id") + 1] == outcome["device_id"]
+    assert paths.state_root.stat().st_mode & 0o777 == 0o700
+    # Once recorded, first boot never runs again (no blind re-install).
+    again: list[list[str]] = []
+    assert _run_first_boot(image, paths, again) == outcome and again == []
+
+
+def test_two_clones_get_independent_identities(tmp_path: Path, host_root_chain):
+    ids = []
+    for index, machine in enumerate(("2" * 32, "3" * 32)):
+        image, paths = _first_boot_device(tmp_path / f"clone-{index}", machine + "\n")
+        ids.append(_run_first_boot(image, paths, [])["device_id"])
+    assert ids[0] != ids[1]
+
+
+def test_first_boot_refuses_an_uninitialized_identity(tmp_path: Path, host_root_chain):
+    image, paths = _first_boot_device(tmp_path, "")
+    calls: list[list[str]] = []
+    with pytest.raises(installer.BootstrapInstallError, match="FIRST_BOOT_IDENTITY_NOT_INITIALIZED"):
+        _run_first_boot(image, paths, calls)
+    assert calls == [] and not (paths.state_root / "factory-first-boot.json").exists()
+
+
+def test_failed_first_boot_install_is_recorded_once_not_retried(tmp_path: Path, host_root_chain):
+    image, paths = _first_boot_device(tmp_path, "4" * 32 + "\n")
+    outcome = _run_first_boot(image, paths, [], fail="deploy")
+    assert outcome["result"] == "FAIL" and outcome["steps"]["runtime_install"] == 1
+    later: list[list[str]] = []
+    assert _run_first_boot(image, paths, later)["result"] == "FAIL" and later == []

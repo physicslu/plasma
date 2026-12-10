@@ -46,12 +46,25 @@ jobs:
         run: >-
           python controller/utilities/install/control-station-wheelhouse.py build
           --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
+      - name: Publish Product Catalog artifact (explicit Engineering Publisher step)
+        shell: bash
+        run: |
+          set -euo pipefail
+          catalog="$RUNNER_TEMP/product-catalog"
+          mkdir "$catalog"
+          python controller/packaging/tools/control-station-runtime.py publish-catalog \
+            --output "$catalog/product.sqlite3" > "$catalog/product-revision.json"
+          revision="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision_sha256"])' "$catalog/product-revision.json")"
+          echo "PRODUCT_CATALOG_ARTIFACT=$catalog/product.sqlite3" >> "$GITHUB_ENV"
+          echo "PRODUCT_CATALOG_REVISION=$revision" >> "$GITHUB_ENV"
       - name: Build Control Station runtime
         run: >-
           python controller/packaging/tools/control-station-runtime.py build
           --standalone-console controller/web/dist/standalone
           --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
           --output-dir "${{ runner.temp }}/plasma-control-station-runtime"
+          --catalog-artifact "${{ env.PRODUCT_CATALOG_ARTIFACT }}"
+          --catalog-revision "${{ env.PRODUCT_CATALOG_REVISION }}"
       - name: Verify packaged runtime with OS-denied Internet and local loopback
         run: |
           set -euo pipefail
@@ -72,7 +85,8 @@ jobs:
           /usr/bin/sandbox-exec -f "$profile" "$(command -v python)" \
             tools/qualification/control-station-runtime-acceptance.py \
             --work-dir "$RUNNER_TEMP/controller-offline-macos" \
-            --wheelhouse "$RUNNER_TEMP/controller-wheelhouse"
+            --wheelhouse "$RUNNER_TEMP/controller-wheelhouse" \
+            --catalog-artifact "$PRODUCT_CATALOG_ARTIFACT" --catalog-revision "$PRODUCT_CATALOG_REVISION"
           echo 'macOS sandboxed offline install and packaged Controller loopback: PASS'
       - name: Run installer packaging regression tests
         run: >-

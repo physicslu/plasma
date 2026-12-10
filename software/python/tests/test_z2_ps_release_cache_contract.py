@@ -16,16 +16,78 @@ def recipe_text() -> str:
     return BUILD_RECIPE.read_text(encoding="utf-8")
 
 
-def test_cache_key_is_architecture_source_and_recipe_bound() -> None:
+def python_job() -> str:
+    return workflow_text().split("\n  z2-python-runtime:\n", 1)[1].split("\n  plasma-openocd-engine:\n", 1)[0]
+
+
+def env_pin(name: str) -> str:
     text = workflow_text()
-    assert 'Z2_PYTHON_CACHE_SCHEMA: "v1"' in text
-    assert "armv7-ubuntu22.04" in text
-    assert "env.Z2_PYTHON_VERSION" in text
-    assert "env.Z2_PYTHON_SOURCE_SHA256" in text
-    assert "hashFiles('scripts/build-z2-python-runtime.sh', 'scripts/z2-python-runtime.py')" in text
-    assert "hashFiles('.github/workflows/z2-ps-release.yml'" not in text
-    python_job = text.split("\n  z2-python-runtime:\n", 1)[1].split("\n  plasma-openocd-engine:\n", 1)[0]
-    assert "restore-keys:" not in python_job
+    return text.split(f"\n  {name}: \"", 1)[1].split("\"", 1)[0]
+
+
+def step(name: str) -> str:
+    job = python_job()
+    return job.split(f"      - name: {name}\n", 1)[1].split("\n      - ", 1)[0]
+
+
+def test_formal_artifact_is_pinned_by_bytes_and_build_identity() -> None:
+    """Build Once, Deploy Many (DSA-01 Q-02B-D): the Z2-installed artifact."""
+    import hashlib
+    import re
+
+    assert env_pin("Z2_PYTHON_ARTIFACT_SHA256") == (
+        "62672f618dd1add38a9d6b5fb062bd126f22ac45383989a6c63706af2db5e991")
+    assert env_pin("Z2_PYTHON_TREE_SHA256SUMS") == (
+        "34bd3fe0e5f0705a01c3d25a91147145d68c6d62465f4e6f104f72b3f45e67d0")
+    assert re.fullmatch(r"[1-9][0-9]+", env_pin("Z2_PYTHON_PRODUCER_RUN"))
+    assert re.fullmatch(r"[0-9a-f]{40}", env_pin("Z2_PYTHON_PRODUCER_SHA"))
+    assert env_pin("Z2_PYTHON_RELEASE_TAG").endswith(env_pin("Z2_PYTHON_ARTIFACT_SHA256")[:12])
+    # A recipe edit without a re-pin fails here before CI compiles anything.
+    assert env_pin("Z2_PYTHON_BUILD_RECIPE_SHA256") == hashlib.sha256(BUILD_RECIPE.read_bytes()).hexdigest()
+
+
+def test_only_build_inputs_select_a_compile() -> None:
+    text = workflow_text()
+    job = python_job()
+    pin = step("Check the pinned build identity")
+    assert "sha256sum scripts/build-z2-python-runtime.sh" in pin
+    # Installer/package code is never a build input (#1703 recompiled for an installer-only edit).
+    assert "z2-python-runtime.py" not in pin
+    assert "hashFiles(" not in job
+    assert "Z2_PYTHON_CACHE_SCHEMA" not in text
+    assert "restore-keys:" not in job
+    assert step("Build CPython against Ubuntu 22.04 ARMv7 userspace").startswith(
+        "        if: steps.pin.outputs.pin_matches != 'true'\n")
+
+
+def test_pinned_artifact_is_content_addressed_and_never_recompiled() -> None:
+    key = "key: z2-python-artifact-v1-armv7l-${{ env.Z2_PYTHON_ARTIFACT_SHA256 }}"
+    assert key in step("Restore the pinned ARMv7 Python artifact")
+    assert key in step("Save the pinned ARMv7 Python artifact")
+    fetch = step("Restore the pinned artifact by immutable producer or release")
+    assert "steps.z2-python-cache.outputs.cache-hit != 'true'" in fetch
+    assert '"push main $Z2_PYTHON_PRODUCER_SHA completed success"' in fetch
+    assert 'gh run download "$Z2_PYTHON_PRODUCER_RUN"' in fetch
+    assert 'gh release download "$Z2_PYTHON_RELEASE_TAG"' in fetch
+    assert 'sha256sum --check --strict' in fetch
+    assert "Z2_PYTHON_PINNED_ARTIFACT_UNAVAILABLE" in fetch and "exit 1" in fetch
+    for forbidden in ("build-z2-python-runtime.sh", "gh release create", "gh release upload"):
+        assert forbidden not in fetch
+
+
+def test_pin_assertion_and_unpinned_compile_refusal() -> None:
+    verify = step("Verify Python artifact without executing ARM code on x86 host")
+    assert '"$archive" == "$Z2_PYTHON_ARTIFACT_SHA256"' in verify
+    assert '"$tree" == "$Z2_PYTHON_TREE_SHA256SUMS"' in verify
+    assert "Z2_PYTHON_PIN_MISMATCH" in verify
+    save = step("Save the pinned ARMv7 Python artifact")
+    assert "steps.pin.outputs.pin_matches == 'true'" in save
+    refuse = step("Refuse an unpinned compile as a release input")
+    assert refuse.startswith("        if: steps.pin.outputs.pin_matches != 'true'\n")
+    assert "Z2_PYTHON_PIN_UPDATE_REQUIRED" in refuse and "exit 1" in refuse
+    job = python_job()
+    assert job.index("Upload qualified Plasma Python runtime candidate") < job.index(
+        "Refuse an unpinned compile as a release input")
 
 
 def test_build_recipe_is_an_explicit_cache_dependency() -> None:
@@ -53,17 +115,22 @@ def test_pull_requests_restore_but_cannot_publish_executable_cache() -> None:
     assert "push:\n    branches:\n      - main" in text
 
 
-def test_cache_hit_skips_only_build_not_verification() -> None:
+def test_restore_skips_only_build_not_verification() -> None:
     text = workflow_text()
-    restore = text.index("Restore verified ARMv7 Python build cache")
-    build = text.index("Build CPython against Ubuntu 22.04 ARMv7 userspace")
-    verify = text.index("Verify Python artifact without executing ARM code on x86 host")
-    fresh_install = text.index("Install Python artifact on fresh Ubuntu 22.04 ARMv7 userspace")
-    save = text.index("Save verified ARMv7 Python build cache")
-    upload = text.index("Upload qualified Plasma Python runtime candidate")
-
-    assert restore < build < verify < fresh_install < save < upload
-    assert "if: steps.z2-python-cache.outputs.cache-hit != 'true'" in text
+    order = [text.index(name) for name in (
+        "Check the pinned build identity",
+        "Restore the pinned ARMv7 Python artifact",
+        "Restore the pinned artifact by immutable producer or release",
+        "Build CPython against Ubuntu 22.04 ARMv7 userspace",
+        "Verify Python artifact without executing ARM code on x86 host",
+        "Install Python artifact on fresh Ubuntu 22.04 ARMv7 userspace",
+        "Save the pinned ARMv7 Python artifact",
+        "Upload qualified Plasma Python runtime candidate",
+    )]
+    assert order == sorted(order)
+    for name in ("Verify Python artifact without executing ARM code on x86 host",
+                 "Install Python artifact on fresh Ubuntu 22.04 ARMv7 userspace"):
+        assert "        if:" not in step(name).split("\n", 2)[1]
     assert 'test -f "$artifact"' in text
     assert 'test -f "$artifact.sha256"' in text
     assert 'python scripts/z2-python-runtime.py verify "$artifact" --sidecar "$artifact.sha256"' in text

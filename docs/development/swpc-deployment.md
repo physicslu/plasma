@@ -48,11 +48,11 @@ The installer creates or uses the Python environment, installs dependencies, run
 | `plasma-server.service` | 9900 | **Plasma PPU Programming Server** — Protocol v3.3 / `PLASMA33` TCP Server |
 | `plasma-web.service` | 18080 | **Plasma Gateway** — Plasma Gateway API / Web REST API Contract v3; optional Engineering Mock Provider host |
 | `plasma-vite.service` | 5173 | Plasma PPU Console development/demo Web runtime |
-| `plasma-manager.service` | 18180 | **Plasma Manager** — optional fleet control plane |
+| `plasma-manager.service` | 18180 | **Plasma Manager** — fleet control plane; optional for standalone PPU execution, required for a Control Station (U10, schema v7) |
 
 `plasma-web.service` is the existing compatibility-sensitive unit name; its product-facing role is **Plasma Gateway**.
 
-The first three services are the PPU/integration baseline. `plasma-manager.service` is opt-in and is not required for standalone PPU execution. The Engineering Mock Provider is also opt-in but hosted inside `plasma-web.service`; it is not a separate systemd service.
+The first three services are the PPU/integration baseline. `plasma-manager.service` is opt-in and is not required for standalone PPU execution. For a Control Station it is required (U10, schema v7); see §5 and §7. The Engineering Mock Provider is also opt-in but hosted inside `plasma-web.service`; it is not a separate systemd service.
 
 The Plasma Server canonical wire protocol is v3.3 (`PLASMA33`, one-based `site_id = 1..N`). Current development runtime does not maintain retired pre-v3.3 Programmer/Channel compatibility adapters.
 
@@ -110,10 +110,10 @@ The persistent deployment file is:
 $HOME/.config/plasma/plasmactl.env
 ```
 
-The current schema is v6. Generic example:
+The current schema is v7. Generic example:
 
 ```bash
-PLASMA_CONFIG_VERSION=6
+PLASMA_CONFIG_VERSION=7
 PLASMA_REPO=/path/to/plasma
 PLASMA_BRANCH=main
 PLASMA_NPM=/path/to/npm
@@ -133,7 +133,7 @@ PLASMA_ENGINEERING_MOCK_ROOT=/absolute/operator/local/state/engineering-mock
 
 `PLASMA_GATEWAY_HOST` and `PLASMA_GATEWAY_PORT` are retained deployment identifiers for the Plasma Gateway listener. They do not denote the Linux Default Gateway.
 
-`PLASMA_PUBLIC_API_URL` is compatibility state and is empty in schema v6; current Browser routing is same-origin rather than Browser-owned remote Plasma Gateway Endpoint configuration.
+`PLASMA_PUBLIC_API_URL` is compatibility state and is empty in schema v6 and v7; current Browser routing is same-origin rather than Browser-owned remote Plasma Gateway Endpoint configuration.
 
 The Control Station is Manager-managed only (U10): schema v7 migrates `PLASMA_MANAGER_ENABLED` to `1` and refuses `0`; units are not written until `PLASMA_MANAGER_PPU_ALIAS` is set. `PLASMA_MANAGER_PPU_ALIAS` must explicitly select an alias already present in `PLASMA_MANAGER_CONFIG`; deployment does not infer the first registry entry. `PLASMA_ENGINEERING_MOCK_ENABLED=0` is also the default; simulation must be explicit.
 
@@ -150,6 +150,7 @@ Policy:
 - current schema completeness checks append only missing assignments and preserve existing operator values;
 - schema v5 added `PLASMA_MANAGER_PPU_ALIAS` and never guessed a target alias;
 - schema v6 retires Browser-owned direct Plasma Gateway Endpoints and clears `PLASMA_PUBLIC_API_URL` so same-origin routing becomes authoritative;
+- schema v7 retires the standalone Console (U10) and forces `PLASMA_MANAGER_ENABLED=1`; `0` is refused;
 - reconciliation is idempotent;
 - a configuration schema newer than the running `plasmactl` supports is rejected rather than mutated;
 - generated systemd units are derived state and regenerated from validated configuration;

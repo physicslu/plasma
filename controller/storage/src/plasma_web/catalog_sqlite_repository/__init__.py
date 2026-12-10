@@ -14,17 +14,13 @@ from contextlib import closing
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, TYPE_CHECKING
+from typing import Any
 
 from ..device_catalog import (
     DeviceCatalog,
     DeviceCatalogIntegrityError,
     DeviceCatalogRecord,
-    default_catalog_manifest_path,
 )
-
-if TYPE_CHECKING:
-    from ..programming_qualification import ProgrammingQualificationRegistry
 
 
 SCHEMA_VERSION = 3
@@ -73,15 +69,6 @@ class CatalogShadowSnapshot:
         return self.catalog.size
 
 
-def _engineering_repository():
-    """Resolve the existing source-only implementation on engineering paths."""
-    if os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1":
-        raise DeviceCatalogIntegrityError("engineering Catalog operation unavailable in product runtime")
-    try:
-        from .. import catalog_engineering_repository
-    except ImportError as exc:
-        raise DeviceCatalogIntegrityError("engineering Catalog operation unavailable in product runtime") from exc
-    return catalog_engineering_repository
 
 
 class CatalogSqliteShadowRepository:
@@ -92,11 +79,18 @@ class CatalogSqliteShadowRepository:
     *not* switched on; later work can replace this read path after parity.
     """
 
+    # Product storage reads and writes only the Product v5 schema. The
+    # engineering (v1-v4) schema, its Evidence and official publication are
+    # owned by the Research repository (catalog/), which extends this class.
+    ENGINEERING_SCHEMA = False
+
     def __init__(self, database_path: Path) -> None:
         self.path = Path(database_path)
 
-    @staticmethod
-    def _init_schema(conn: sqlite3.Connection) -> None:
+    @classmethod
+    def _init_schema(cls, conn: sqlite3.Connection) -> None:
+        if not cls.ENGINEERING_SCHEMA:
+            raise DeviceCatalogIntegrityError("unsupported product Catalog schema; clean replacement required")
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         if version not in (0, *READABLE_SCHEMA_VERSIONS):
             raise DeviceCatalogIntegrityError("unsupported SQLite Catalog schema")
@@ -104,7 +98,7 @@ class CatalogSqliteShadowRepository:
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table'"
         ).fetchone()[0]:
             raise DeviceCatalogIntegrityError("refusing to adopt unknown SQLite schema")
-        CatalogSqliteShadowRepository._init_catalog_tables(conn, engineering=True)
+        cls._init_catalog_tables(conn, engineering=True)
         if version < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
@@ -126,8 +120,6 @@ class CatalogSqliteShadowRepository:
         if conn.execute("PRAGMA user_version").fetchone()[0] == PRODUCT_SCHEMA_VERSION:
             cls._require_product_schema(conn)
             return
-        if os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1":
-            raise DeviceCatalogIntegrityError("unsupported product Catalog schema; clean replacement required")
         cls._init_schema(conn)
 
     def is_product_database(self) -> bool:
@@ -137,20 +129,12 @@ class CatalogSqliteShadowRepository:
             if version == PRODUCT_SCHEMA_VERSION:
                 self._require_product_schema(conn)
                 return True
-            if version not in READABLE_SCHEMA_VERSIONS or os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1":
+            if version not in READABLE_SCHEMA_VERSIONS or not self.ENGINEERING_SCHEMA:
                 raise DeviceCatalogIntegrityError("unsupported product Catalog schema; clean replacement required")
             return False
 
-    def _require_engineering_database(self) -> None:
-        with closing(self._ro()) as conn:
-            version = conn.execute("PRAGMA user_version").fetchone()[0]
-            if version == PRODUCT_SCHEMA_VERSION:
-                raise DeviceCatalogIntegrityError("engineering Catalog operation requires engineering database")
-            if version not in READABLE_SCHEMA_VERSIONS:
-                raise DeviceCatalogIntegrityError("unsupported SQLite Catalog schema")
-
-    @staticmethod
-    def _init_catalog_tables(conn: sqlite3.Connection, *, engineering: bool) -> None:
+    @classmethod
+    def _init_catalog_tables(cls, conn: sqlite3.Connection, *, engineering: bool) -> None:
         conn.executescript("""
             PRAGMA foreign_keys = ON;
             CREATE TABLE IF NOT EXISTS catalog_revisions (
@@ -192,9 +176,12 @@ class CatalogSqliteShadowRepository:
                 PRIMARY KEY(namespace, vendor_key, icpn_key)
             );
         """)
-        if not engineering:
-            return
-        _engineering_repository().init_engineering_tables(conn)
+        if engineering:
+            cls._init_engineering_tables(conn)
+
+    @staticmethod
+    def _init_engineering_tables(conn: sqlite3.Connection) -> None:
+        raise DeviceCatalogIntegrityError("engineering Catalog operation unavailable in product runtime")
 
     @staticmethod
     def _metadata(catalog: DeviceCatalog) -> dict[str, Any]:
@@ -205,21 +192,6 @@ class CatalogSqliteShadowRepository:
             "source_count": catalog.source_count,
             "source_revision_sha256": catalog.revision_sha256,
         }
-
-    @staticmethod
-    def _prepared_rows(
-        catalog: DeviceCatalog,
-        qualification_registry: ProgrammingQualificationRegistry | None,
-    ) -> list[tuple[str, str, str, str | None]]:
-        return _engineering_repository()._prepared_rows(catalog, qualification_registry)
-
-    @classmethod
-    def prepare_product_rows(
-        cls,
-        catalog: DeviceCatalog,
-        qualification_registry: ProgrammingQualificationRegistry,
-    ) -> list[tuple[str, str, str, str]]:
-        return _engineering_repository().prepare_product_rows(cls, catalog, qualification_registry)
 
     @staticmethod
     def _fingerprint(
@@ -312,22 +284,6 @@ class CatalogSqliteShadowRepository:
         )
         return CatalogShadowSnapshot(revision, catalog, qualifications)
 
-    def import_verified_manifest(
-        self,
-        manifest_path: Path,
-        *,
-        qualification_registry: ProgrammingQualificationRegistry | None = None,
-    ) -> str:
-        if os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1":
-            raise DeviceCatalogIntegrityError("engineering Catalog import forbidden in product runtime")
-        if self.path.exists():
-            self._require_engineering_database()
-        return _engineering_repository().import_verified_manifest(self, manifest_path, qualification_registry=qualification_registry)
-
-    def export_product_snapshot(self, target: Path, *, expected_source_revision: str, actor: str) -> str:
-        self._require_engineering_database()
-        return _engineering_repository().export_product_snapshot(self, target, expected_source_revision=expected_source_revision, actor=actor)
-
     @classmethod
     def _write_product_artifact(cls, target: Path, metadata: dict[str, Any],
                                 rows: list[tuple[str, str, str, str]], *, actor: str, action: str) -> str:
@@ -401,7 +357,7 @@ class CatalogSqliteShadowRepository:
                 version = conn.execute("PRAGMA user_version").fetchone()[0]
                 if version == PRODUCT_SCHEMA_VERSION:
                     self._require_product_schema(conn)
-                elif version not in READABLE_SCHEMA_VERSIONS or os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1":
+                elif version not in READABLE_SCHEMA_VERSIONS or not self.ENGINEERING_SCHEMA:
                     raise DeviceCatalogIntegrityError("unsupported SQLite Catalog schema; clean replacement required")
                 row = conn.execute(
                     "SELECT revision_sha256 FROM active_catalog_revision WHERE singleton = 1"
@@ -450,67 +406,111 @@ class CatalogSqliteShadowRepository:
                          ("PRODUCT_INSTALL", actor, active[0], expected_revision, "trusted product revision"))
         return expected_revision
 
-    def _evidence_file(self, digest: str) -> Path:
-        return _engineering_repository()._evidence_file(self, digest)
-
-    def _read_evidence(self, evidence_id: str) -> tuple[tuple[str, str, str, str], bytes]:
-        return _engineering_repository()._read_evidence(self, evidence_id)
-
-    def _store_evidence(self, authority: str, reference: str, revision: str, content: bytes,
-                        *, actor: str = "publisher") -> str:
-        return _engineering_repository()._store_evidence(self, authority, reference, revision, content, actor=actor)
-
-    def acquire_exact_evidence(self, record: DeviceCatalogRecord, *, kind: str,
-                               source_revision: str, actor: str = "publisher") -> str:
-        self._require_engineering_database()
-        return _engineering_repository().acquire_exact_evidence(self, record, kind=kind, source_revision=source_revision, actor=actor)
-
-    @staticmethod
-    def _validate_exact_content(record: DeviceCatalogRecord, kind: str, content: bytes,
-                                source_revision: str) -> None:
-        return _engineering_repository()._validate_exact_content(record, kind, content, source_revision)
-
     @staticmethod
     def _validate_publication(record: DeviceCatalogRecord, q: dict[str, Any]) -> None:
-        return _engineering_repository()._validate_publication(record, q)
-
-    def _validate_l2_applicability(self, record: DeviceCatalogRecord, q: dict[str, Any],
-                                   reviewed: dict[str, Any]) -> None:
-        return _engineering_repository()._validate_l2_applicability(self, record, q, reviewed)
-
-    def _validate_locked_l2(self, record: DeviceCatalogRecord, q: dict[str, Any],
-                            reviewed: dict[str, Any]) -> None:
-        return _engineering_repository()._validate_locked_l2(self, record, q, reviewed)
-
-    @staticmethod
-    def _fetch_official_exact_source(url: str) -> bytes:
-        return _engineering_repository()._fetch_official_exact_source(url)
-
-    def _validate_data_only_l2(self, record: DeviceCatalogRecord, q: dict[str, Any],
-                               reviewed: dict[str, Any]) -> None:
-        return _engineering_repository()._validate_data_only_l2(self, record, q, reviewed)
-
-    def _validate_l2_source(self, record: DeviceCatalogRecord, q: dict[str, Any]) -> dict[str, Any]:
-        return _engineering_repository()._validate_l2_source(self, record, q)
+        """Validate source authority and the published, non-executable level projection."""
+        if (not record.production_admitted or record.identifier_kind != "manufacturer_part_number"
+                or not record.vendor or not record.identifier or not record.source_authority
+                or not record.source_reference or not record.source_type):
+            raise DeviceCatalogIntegrityError("exact ICPN or source authority missing")
+        level = q.get("catalog_level")
+        states = ("DISCOVERED", "PROGRAMMING_CANDIDATE", "PROGRAMMABLE", "PLASMA_VERIFIED")
+        if (type(level) is not int or level not in range(4)
+                or q.get("catalog_level_state") != states[level]
+                or q.get("identity_state") != "IDENTIFIED"
+                or q.get("execution_authorized") is not False
+                or q.get("job_selectable") is not (level >= 2)
+                or q.get("selector_visible") is not (level >= 1)
+                or q.get("installed_runtime_attested") is not False
+                or q.get("hardware_runtime_ready") is not False):
+            raise DeviceCatalogIntegrityError("unsafe Catalog qualification projection")
+        if level >= 1 and not (record.target_config or q.get("route_evidence")):
+            raise DeviceCatalogIntegrityError("L1 requires a source-backed programming route")
+        if level == 1 and not record.target_config and q.get("route_evidence") != record.source_reference:
+            raise DeviceCatalogIntegrityError("L1 route evidence must match the admitted source")
+        if level < 2:
+            if (q.get("state") == "SUPPORTED" or q.get("provider") or q.get("programming")
+                    or q.get("ppu_ready") or q.get("socket_ready") or q.get("verified_configurations")):
+                raise DeviceCatalogIntegrityError("unqualified L1/L0 support claim")
+            return
+        provider, program = q.get("provider"), q.get("programming")
+        evidence = q.get("publication_evidence")
+        if (q.get("state") != "SUPPORTED" or not q.get("reviewed")
+                or not isinstance(provider, dict) or not isinstance(program, dict)
+                or not isinstance(evidence, dict)
+                or evidence.get("exact_icpn") != record.identifier
+                or evidence.get("manufacturer") != record.vendor
+                or evidence.get("source_authority") != record.source_authority
+                or evidence.get("source_reference") != record.source_reference
+                or not isinstance(evidence.get("source_sha256"), str)
+                or len(evidence["source_sha256"]) != 64
+                or any(ch not in "0123456789abcdef" for ch in evidence["source_sha256"])
+                or provider.get("provider_id") != evidence.get("provider_id")
+                or provider.get("version") != evidence.get("provider_version")
+                or not provider.get("source_commit")
+                or provider.get("target_config") != record.target_config
+                or not provider.get("flash_driver")
+                or program.get("programming_profile_id") != evidence.get("profile_id")):
+            raise DeviceCatalogIntegrityError("L2 lacks exact pinned Provider/Profile evidence")
+        operations = q.get("operations")
+        if not isinstance(operations, dict) or any(
+            not isinstance(operations.get(op), dict) or operations[op].get("state") != "SUPPORTED"
+            for op in ("erase", "program", "read", "verify")
+        ):
+            raise DeviceCatalogIntegrityError("L2 operation scope incomplete")
+        geometry = program.get("flash_geometry")
+        if not isinstance(geometry, dict) or not program.get("memory_geometry_profile_id"):
+            raise DeviceCatalogIntegrityError("L2 geometry/Profile missing")
+        try:
+            size = geometry["main_flash_size_bytes"]
+            write = geometry["program_unit_bytes"]
+            start = int(geometry["main_flash_start"], 0)
+            valid = all(type(n) is int and n > 0 for n in (size, write)) and start >= 0
+            if geometry.get("erase_unit") == "sector":
+                variants = geometry["variants"]
+                valid = valid and isinstance(variants, list) and bool(variants)
+                valid = valid and len({v["bank_mode"] for v in variants}) == len(variants)
+                for variant in variants:
+                    sectors = variant["sectors"]
+                    address = start
+                    valid = valid and variant["bank_mode"] in ("single", "dual")
+                    valid = valid and isinstance(sectors, list) and bool(sectors)
+                    for index, sector in enumerate(sectors):
+                        unit = sector["size_bytes"]
+                        encoding = sector["hardware_sector_encoding"]
+                        bank = sector["bank"]
+                        valid = valid and type(unit) is int and unit > 0 and unit % write == 0
+                        valid = valid and int(sector["address"], 0) == address
+                        valid = valid and sector["logical_index"] == index
+                        valid = valid and type(bank) is int and bank in (1, 2)
+                        valid = valid and (bank == 1 if variant["bank_mode"] == "single" else True)
+                        valid = valid and type(encoding) is int and encoding >= 0
+                        valid = valid and sector["flash_cr_snb_bits"] == encoding << 3
+                        valid = valid and type(sector["protection_bit"]) is int
+                        address += unit
+                    valid = valid and address == start + size
+            elif geometry.get("erase_unit") == "page" and "variants" in geometry:
+                from plasma_web.catalog_product_projection import project_page_bank_variants
+                valid = valid and project_page_bank_variants(geometry) == geometry["variants"]
+            else:
+                pages = geometry["page_count"]
+                erase = geometry["erase_unit_bytes"]
+                valid = valid and all(type(n) is int and n > 0 for n in (pages, erase))
+                valid = valid and size == pages * erase and erase % write == 0
+        except (KeyError, TypeError, ValueError, IndexError, DeviceCatalogIntegrityError):
+            valid = False
+        if not valid:
+            raise DeviceCatalogIntegrityError("invalid L2 flash geometry")
+        if level == 3 and not (q.get("ppu_ready") or q.get("socket_ready")):
+            raise DeviceCatalogIntegrityError("L3 physical evidence missing")
+        if level == 2 and (q.get("ppu_ready") or q.get("socket_ready")
+                           or q.get("verified_configurations") or q.get("family_ready")
+                           or q.get("physical_programming_qualified")
+                           or q.get("ppu_readiness_source")):
+            raise DeviceCatalogIntegrityError("L2 cannot claim physical qualification")
 
     def _verify_snapshot_evidence(self, snapshot: CatalogShadowSnapshot, *, strict: bool = False) -> None:
-        return _engineering_repository()._verify_snapshot_evidence(self, snapshot, strict=strict)
-
-    @staticmethod
-    def _stage_fingerprint(parent_revision: str, actor: str, changes: list[dict[str, Any]]) -> str:
-        return _engineering_repository()._stage_fingerprint(parent_revision, actor, changes)
-
-    def stage_revision(self, changes: list[dict[str, Any]], *, actor: str) -> str:
-        self._require_engineering_database()
-        return _engineering_repository().stage_revision(self, changes, actor=actor)
-
-    def validate_changes(self, changes: list[dict[str, Any]]) -> list[dict[str, str]]:
-        self._require_engineering_database()
-        return _engineering_repository().validate_changes(self, changes)
-
-    def publish_staged(self, stage_id: str, *, actor: str) -> str:
-        self._require_engineering_database()
-        return _engineering_repository().publish_staged(self, stage_id, actor=actor)
+        raise DeviceCatalogIntegrityError("engineering Catalog evidence unavailable in product runtime")
 
     def rollback(self, revision: str, *, actor: str) -> None:
         if not actor.strip():
@@ -796,12 +796,12 @@ class CatalogSqliteShadowRepository:
     # Every save is a new immutable revision; delete only marks the Profile,
     # so a Batch, Receipt or Recovery can always read the snapshot it ran.
 
-    @staticmethod
-    def _init_profile_schema(conn: sqlite3.Connection) -> None:
-        CatalogSqliteShadowRepository._init_local_schema(conn)
+    @classmethod
+    def _init_profile_schema(cls, conn: sqlite3.Connection) -> None:
+        cls._init_local_schema(conn)
         if conn.execute("PRAGMA user_version").fetchone()[0] == PRODUCT_SCHEMA_VERSION:
             return
-        CatalogSqliteShadowRepository._init_profile_tables(conn)
+        cls._init_profile_tables(conn)
         if conn.execute("PRAGMA user_version").fetchone()[0] < PROFILE_SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version = {PROFILE_SCHEMA_VERSION}")
 
@@ -1085,7 +1085,7 @@ class CatalogSqliteShadowRepository:
                                 "SELECT 1 FROM sqlite_master WHERE type='table'").fetchone():
                             raise DeviceCatalogIntegrityError("refusing to replace unknown SQLite schema")
                 product = (source_version == PRODUCT_SCHEMA_VERSION or target_version == PRODUCT_SCHEMA_VERSION
-                           or os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1")
+                           or not self.ENGINEERING_SCHEMA)
                 if product:
                     if source_version != PRODUCT_SCHEMA_VERSION or target_version not in (0, PRODUCT_SCHEMA_VERSION):
                         raise DeviceCatalogIntegrityError("product restore requires current-format backup")
@@ -1108,10 +1108,6 @@ class CatalogSqliteShadowRepository:
             audit = conn.execute("SELECT action,actor,predecessor,revision_sha256,detail,created_at FROM catalog_audit_events ORDER BY event_id DESC LIMIT 100").fetchall()
         return {"active_revision": active[0] if active else None, "revisions": [{"revision": r, "count": n} for r, n in revisions], "audit": [dict(zip(("action", "actor", "predecessor", "revision", "detail", "created_at"), row)) for row in audit]}
 
-    def evidence_history(self) -> list[dict[str, str]]:
-        self._require_engineering_database()
-        return _engineering_repository().evidence_history(self)
-
     def diff_revision(self, revision: str) -> list[dict[str, Any]]:
         with sqlite3.connect(self.path) as conn:
             self._init_local_schema(conn)
@@ -1123,37 +1119,29 @@ class CatalogSqliteShadowRepository:
         after = {_identity(r): {"record": asdict(r), "qualification": target.qualifications.get(_identity(r))} for r in target.catalog.records}
         return [{"vendor": k[0], "identifier": k[1], "status": "ADDED" if k not in before else "REMOVED" if k not in after else "MODIFIED", "before": before.get(k), "after": after.get(k)} for k in sorted(before.keys() | after.keys()) if before.get(k) != after.get(k)]
 
-    def verify_parity(
-        self, manifest_path: Path, *, qualification_registry: ProgrammingQualificationRegistry | None = None
-    ) -> CatalogShadowSnapshot:
-        return _engineering_repository().verify_parity(self, manifest_path, qualification_registry=qualification_registry)
-
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Manager-owned SQLite Catalog import and data-only publisher")
+    parser = argparse.ArgumentParser(description="Product Catalog storage: install, backup and local Profiles")
     parser.add_argument("--db", type=Path, required=True)
-    parser.add_argument("--manifest", type=Path, default=default_catalog_manifest_path())
-    parser.add_argument("--with-qualification", action="store_true")
-    action = parser.add_mutually_exclusive_group()
-    action.add_argument("--stage-file", type=Path, help="JSON list of exact record/qualification changes")
-    action.add_argument("--publish-stage", help="validated stage digest")
+    action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--rollback", help="previous published revision digest")
-    action.add_argument("--acquire-evidence", type=Path,
-                        help="JSON official source request: manufacturer, exact_icpn, kind, source_revision")
     action.add_argument("--local-file", type=Path, help="JSON local Profile with namespace/manufacturer/icpn/profile")
-    action.add_argument("--export-product", type=Path, help="export an approved engineering revision to a fresh product artifact")
     action.add_argument("--install-product", type=Path, help="install a trusted product artifact into an existing v5 Catalog")
     action.add_argument("--seed-product", type=Path, help="first install a trusted product artifact; never overwrite")
     parser.add_argument("--expected-product-revision", help="trusted revision for product installation")
     parser.add_argument("--expected-parent", help="expected active product revision")
-    parser.add_argument("--expected-source-revision", help="trusted engineering revision required for product export")
     parser.add_argument("--expected-backup-sha256", help="trusted complete backup digest required for product restore")
     action.add_argument("--backup", type=Path,
                         help="consistent snapshot of the whole database (incl. Programming Profiles)")
     action.add_argument("--restore", type=Path, help="verified backup to restore over --db")
     parser.add_argument("--actor", help="authorized publisher identity (required for writes)")
     args = parser.parse_args()
-    repository = CatalogSqliteShadowRepository(args.db)
+    return run_storage_command(parser, args, CatalogSqliteShadowRepository(args.db))
+
+
+def run_storage_command(parser: argparse.ArgumentParser, args: argparse.Namespace,
+                        repository: CatalogSqliteShadowRepository) -> int:
+    """Shared Product storage commands; the Research CLI reuses them."""
     if args.seed_product:
         if not args.actor or not args.expected_product_revision:
             parser.error("--actor and --expected-product-revision are required")
@@ -1166,12 +1154,6 @@ def main() -> int:
         revision = repository.install_product_revision(args.install_product, expected_revision=args.expected_product_revision, expected_parent=args.expected_parent, actor=args.actor)
         print(_encoded({"result": "PRODUCT_INSTALLED", "revision_sha256": revision}))
         return 0
-    if args.export_product:
-        if not args.actor or not args.expected_source_revision:
-            parser.error("--actor and --expected-source-revision are required for product export")
-        revision = repository.export_product_snapshot(args.export_product, expected_source_revision=args.expected_source_revision, actor=args.actor)
-        print(_encoded({"result": "PRODUCT_EXPORTED", "revision_sha256": revision, "runtime_cutover": False}))
-        return 0
     if args.backup:
         digest = repository.backup_to(args.backup)
         print(_encoded({"result": "BACKUP_VERIFIED", "backup": str(args.backup), "backup_sha256": digest}))
@@ -1182,46 +1164,15 @@ def main() -> int:
         repository.restore_from(args.restore, actor=args.actor, expected_backup_sha256=args.expected_backup_sha256)
         print(_encoded({"result": "RESTORED", "db": str(args.db)}))
         return 0
-    if args.stage_file or args.publish_stage or args.rollback or args.local_file or args.acquire_evidence:
-        if not args.actor:
-            parser.error("--actor is required for publication and local writes")
-        if args.acquire_evidence:
-            request = json.loads(args.acquire_evidence.read_text(encoding="utf-8"))
-            record = repository.read_active().catalog.resolve(request["manufacturer"], request["exact_icpn"])
-            if record is None:
-                raise DeviceCatalogIntegrityError("official Exact ICPN not in active Catalog")
-            evidence_id = repository.acquire_exact_evidence(
-                record, kind=request["kind"], source_revision=request["source_revision"], actor=args.actor
-            )
-            result = {"result": "EVIDENCE_VERIFIED", "evidence_id": evidence_id}
-        elif args.stage_file:
-            stage_id = repository.stage_revision(json.loads(args.stage_file.read_text(encoding="utf-8")), actor=args.actor)
-            result = {"result": "STAGED", "stage_id": stage_id, "active_revision": repository.read_active().revision_sha256}
-        elif args.publish_stage:
-            revision = repository.publish_staged(args.publish_stage, actor=args.actor)
-            result = {"result": "PUBLISHED", "revision_sha256": revision}
-        elif args.rollback:
-            repository.rollback(args.rollback, actor=args.actor)
-            result = {"result": "ROLLED_BACK", "revision_sha256": args.rollback}
-        else:
-            local = json.loads(args.local_file.read_text(encoding="utf-8"))
-            repository.put_local_profile(local["namespace"], local["manufacturer"],
-                                         local["exact_icpn"], local["profile"], actor=args.actor)
-            result = {"result": "LOCAL_PROFILE_STORED", "namespace": local["namespace"]}
-        print(_encoded(result))
-        return 0
-    qualifications = None
-    if args.with_qualification:
-        from ..programming_qualification import get_default_programming_qualification_registry
-        qualifications = get_default_programming_qualification_registry()
-    revision = repository.import_verified_manifest(args.manifest, qualification_registry=qualifications)
-    snapshot = repository.verify_parity(args.manifest, qualification_registry=qualifications)
-    print(_encoded({
-        "result": "SHADOW_PARITY_PASS",
-        "revision_sha256": revision,
-        "exact_icpn_count": snapshot.size,
-        "qualification_count": len(snapshot.qualifications),
-        "runtime_cutover": False,
-        "physical_validation": "NOT_RUN",
-    }))
+    if not args.actor:
+        parser.error("--actor is required for publication and local writes")
+    if args.rollback:
+        repository.rollback(args.rollback, actor=args.actor)
+        result = {"result": "ROLLED_BACK", "revision_sha256": args.rollback}
+    else:
+        local = json.loads(args.local_file.read_text(encoding="utf-8"))
+        repository.put_local_profile(local["namespace"], local["manufacturer"],
+                                     local["exact_icpn"], local["profile"], actor=args.actor)
+        result = {"result": "LOCAL_PROFILE_STORED", "namespace": local["namespace"]}
+    print(_encoded(result))
     return 0

@@ -96,7 +96,7 @@ $HOME/.config/plasma/plasmactl.env
 The current deployment schema version is:
 
 ```bash
-PLASMA_CONFIG_VERSION=6
+PLASMA_CONFIG_VERSION=7
 ```
 
 Generic example:
@@ -121,9 +121,9 @@ PLASMA_ENGINEERING_MOCK_ROOT=/path/to/runtime-state/engineering-mock
 
 `PLASMA_GATEWAY_HOST` and `PLASMA_GATEWAY_PORT` are existing deployment identifiers for the Plasma Gateway listener. They are retained for configuration compatibility.
 
-`PLASMA_PUBLIC_API_URL` is retained only as a compatibility field in schema v6 and is empty by default. It is no longer the Browser's topology owner. New deployments use same-origin Browser routing.
+`PLASMA_PUBLIC_API_URL` is retained only as a compatibility field in schema v6 and v7 and is empty by default. It is no longer the Browser's topology owner. New deployments use same-origin Browser routing.
 
-`PLASMA_MANAGER_PPU_ALIAS` is the explicit PPU selected for the Manager BFF command path. It may remain empty when Manager is disabled. When Manager is enabled, it must identify an alias already present in `PLASMA_MANAGER_CONFIG`; deployment must not infer the first registry entry.
+`PLASMA_MANAGER_PPU_ALIAS` is the explicit PPU selected for the Manager BFF command path. Since schema v7 (U10) the Manager is required, so this alias is required for a Control Station; it must identify an alias already present in `PLASMA_MANAGER_CONFIG`; deployment must not infer the first registry entry.
 
 `PLASMA_MANAGER_API_URL`, `PLASMA_CONTROL_STATION_MODE`, and `PLASMA_FLEET_UI_ENABLED` are generated runtime environment, not independent persistent operator inputs. For Manager-enabled integration-host deployment, `plasmactl` derives the local Manager URL and emits managed-mode environment into `plasma-vite.service`.
 
@@ -255,6 +255,8 @@ reconcile derived runtime state
 Schema v5 added `PLASMA_MANAGER_PPU_ALIAS`. Migration preserved an existing explicit value; otherwise it added an empty value. It did not infer a command target from Manager registry ordering.
 
 Schema v6 retires Browser-owned direct Plasma Gateway Endpoints. Migration deliberately clears `PLASMA_PUBLIC_API_URL`, including prior custom values, because those values represented an ownership model that no longer exists. The local Plasma Gateway and Engineering Mock Provider are not removed; they remain reachable through same-origin integration-host routing.
+
+Schema v7 retires the standalone Console (U10). Migration forces `PLASMA_MANAGER_ENABLED=1` and refuses `0`: the Manager is required, and a Control Station must route through the same-origin Console/BFF and the Manager to the selected PPU's Plasma Gateway. The authoritative implementation is `utilities/plasmactl/backends/plasmactl-integration` (`current_config_version=7`); this document must not state any other current schema version.
 
 Browser storage has a parallel migration boundary. Browser API-base storage schema v3 clears previously stored absolute API endpoints; routing always resolves to the Manager-owned managed transport (U10).
 
@@ -403,14 +405,14 @@ A future structured read-only effective-configuration/status endpoint may reduce
 
 | Key / concept | Domain | Owner | Source of Truth | Notes |
 |---|---|---|---|---|
-| `PLASMA_CONFIG_VERSION` | Facility/deployment | Deployment | `plasmactl.env` | Current schema v6 |
+| `PLASMA_CONFIG_VERSION` | Facility/deployment | Deployment | `plasmactl.env` | Current schema v7 |
 | `PLASMA_REPO` | Facility/deployment | Deployment | `plasmactl.env` | Host-specific repository location |
 | `PLASMA_BRANCH` | Facility/deployment | Deployment | `plasmactl.env` | Normal deployment branch is `main` |
 | `PLASMA_GATEWAY_HOST` | Facility/deployment | Deployment | `plasmactl.env` | Plasma Gateway bind input; key retained for compatibility |
 | `PLASMA_GATEWAY_PORT` | Facility/deployment | Deployment | `plasmactl.env` | Plasma Gateway deployment port; current default 18080 |
 | `PLASMA_VITE_HOST` | Facility/deployment | Deployment | `plasmactl.env` | Integration-host Web binding |
 | `PLASMA_VITE_PORT` | Facility/deployment | Deployment | `plasmactl.env` | Current default 5173 |
-| `PLASMA_PUBLIC_API_URL` | Compatibility | Deployment migration | `plasmactl.env` | Empty in schema v6; direct Browser endpoint ownership retired |
+| `PLASMA_PUBLIC_API_URL` | Compatibility | Deployment migration | `plasmactl.env` | Empty in schema v6 and v7; direct Browser endpoint ownership retired |
 | `PLASMA_MANAGER_ENABLED` | Facility/deployment | Deployment | `plasmactl.env` | Required; only `1` is accepted (schema v7, U10) |
 | `PLASMA_MANAGER_CONFIG` | Fleet control plane | Deployment | Operator-local YAML path | Required only when Manager is enabled |
 | `PLASMA_MANAGER_PPU_ALIAS` | Fleet command target | Deployment | `plasmactl.env` or packaged selection file | Required for configured Manager command routing |

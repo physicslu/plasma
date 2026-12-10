@@ -632,12 +632,23 @@ def profile_fixture_routes(work: Path) -> Path:
 
 
 def profile_catalog(work: Path) -> Path:
-    """Isolated Manager SQLite Catalog database (never a live one)."""
-    from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
-    from plasma_web.device_catalog import default_catalog_manifest_path
+    """Isolated Manager Product Catalog seeded from the verified Catalog artifact.
 
+    PLASMA_PRODUCT_CATALOG_DIR names an existing Product Catalog component payload
+    (product.sqlite3 + product-revision.json), restored from the trusted
+    Component Artifact Cache or produced by an explicit Publisher step. The
+    Mock CD never runs IC Research and never touches a live database.
+    """
+    from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
+
+    configured = os.environ.get("PLASMA_PRODUCT_CATALOG_DIR", "").strip()
+    if not configured:
+        raise RuntimeError("PLASMA_PRODUCT_CATALOG_DIR must name a verified Product Catalog artifact")
+    artifact_root = Path(configured)
+    revision = json.loads((artifact_root / "product-revision.json").read_text(encoding="utf-8"))["revision_sha256"]
     database = work / "catalog.sqlite3"
-    CatalogSqliteShadowRepository(database).import_verified_manifest(default_catalog_manifest_path())
+    CatalogSqliteShadowRepository(database).seed_product_snapshot(
+        artifact_root / "product.sqlite3", expected_revision=revision, actor="mock-cd")
     return database
 
 

@@ -184,7 +184,7 @@ PPU and Z2 gates own risks such as:
 
 Within the PPU release gate, **packaging/runtime qualification and heavy network qualification are separate risk surfaces**. A change can legitimately alter the packaged PPU payload without changing network commissioning semantics. The PPU release workflow therefore keeps package construction and ARMv7 runtime acceptance active for real packaged-runtime changes, while Network Phase 1/2, Virtual PPU Network Lab and Static IPv4 fault/repeatability gates are additionally routed by `tools/ci/ppu-network-trigger.py`.
 
-The routing contract is deliberately fail-closed for foundational PPU/network code and fail-open only for reviewed non-network surfaces. For example, `software/python/plasma_web/openocd_software_qualification.py` and `release/openocd-qualification/**` can change the packaged OpenOCD qualification projection and therefore still require the normal PPU package/runtime gate, but they do **not** by themselves justify Static IPv4 or privilege-parity acceptance.
+The routing contract is deliberately fail-closed for foundational PPU/network code and fail-open only for reviewed non-network surfaces. For example, `catalog/qualification/openocd_software_qualification.py` and `release/openocd-qualification/**` can change the packaged OpenOCD qualification projection and therefore still require the normal PPU package/runtime gate, but they do **not** by themselves justify Static IPv4 or privilege-parity acceptance.
 
 A Device Catalog row addition does not alter those artifacts by itself and therefore does not trigger those release gates.
 
@@ -215,13 +215,22 @@ A catalog ICPN can therefore be valid and selectable while a capability is `unsu
 
 CI must preserve that separation. Missing backend support is not a reason to hide a valid commercial ICPN from the catalog.
 
-## 8. Transitional code-level coupling
+## 8. Research–Product separation (CIDA-B)
 
-There is a legacy pilot bridge in current software where `software/python/plasma_core/ic_support.py` can read `data/ic-support/`, and `SiteManager` can instantiate that resolver for non-mock sites.
+The former pilot bridge (a Product-side `ic_support` resolver) is removed.
+Research and Qualification code lives only under `catalog/` and is a Catalog CI
+input; Product code never imports it and Product artifacts never contain it.
 
-This is a **code-level coupling to be separated deliberately**; it does not change the authority of `data/ic-support/` from research into software runtime ownership.
+| Change domain | Validation |
+|---|---|
+| `catalog/research/`, `catalog/qualification/`, `catalog/*.py`, `catalog/tests/` | Python ICPN SQLite (Catalog CI); never PS Full Suite, Mock CD or Mock Browser |
+| Product Catalog data the Publisher reads (traced) | Catalog CI (`catalog/tests/test_publisher_input_routing.py`) |
+| Shared Product contracts (Data Model, Projection, SQLite reader) | Catalog CI and the Product consumers |
+| Controller / Manager / PS Runtime | Runtime CI only |
 
-Do not solve this by broad CI fan-out. A follow-up architecture change should give runtime capability data an explicit promoted/runtime-owned source or remove the pilot resolver from the production execution path. Until then, changes in the research workstream must not be described as software support qualification.
+Product CI and the Mock stacks consume the verified Product Catalog artifact
+(trusted-main Component Artifact Cache, or the explicit Engineering Publisher
+on a cache miss). See `research-product-decoupling.md`.
 
 ## 9. Trigger ownership rules
 

@@ -23,7 +23,7 @@ Tests: `software/python/tests/test_opf_profile_v2.py`.
 | Job kind, E/P/V list, READ, range, Site | Job Binding `plasma.opf.job-image-binding.v1` (`bundle_v3.job_image_binding`). The Plan takes the Binding document itself and hashes it with `bundle_v3.canonical_json`, so `job.job_binding_sha256` equals `bundle_v3.verify_job_binding`. |
 | Legal E/P/V list | `bundle_v3.normalize_operations` (`[erase, verify]`, mis-ordered, repeated, `read`, `flash_cycle` refused). |
 | Resource / Package identity | Bundle v3 and `plasma.opf.programming-resource-set.v2`; the Plan only carries `asset_set_sha256`. |
-| Electrical Programming Evidence | IC Support manufacturer baseline (`data/ic-support/manufacturer-baseline/*`, `plasma_core.ic_support.ResolvedManufacturerProfile`). The Profile stores only `{manufacturer_baseline_id, sha256}`; no voltage values are copied. |
+| Electrical Programming Evidence | IC Support manufacturer baseline (`data/ic-support/manufacturer-baseline/*`, `catalog.research.ic_support.ResolvedManufacturerProfile`). The Profile stores only `{manufacturer_baseline_id, sha256}`; no voltage values are copied. |
 | Basic provider capability | `plasma.ppu.provider-capabilities.v2` stays. The additive `plasma.opf.provider-execution-capabilities.v1` only describes procedures, segmentation and finalization. |
 | Managed Lifecycle | Unchanged. Manager Batch → PPU Job → Site Worker remains the only execution path (U10). |
 

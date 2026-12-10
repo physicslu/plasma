@@ -142,7 +142,7 @@ Framework report 必須至少輸出：
 - Catalog revision identity；
 - `execution_authorized_by_framework=false`，明示 report/Level 永遠不是 execution grant。
 
-Current implementation: `software/python/plasma_web/catalog_promotion_framework.py`。其角色是 **observer / validator**，不是第二套 promotion engine。
+Current implementation: `catalog/qualification/catalog_promotion_framework.py`。其角色是 **observer / validator**，不是第二套 promotion engine。
 
 ## Catalog Level implementation — IC Detail 與 Exact ICPN 驗收漏斗（已採納規範）
 
