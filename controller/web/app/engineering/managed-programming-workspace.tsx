@@ -422,7 +422,11 @@ export default function ManagedProgrammingWorkspace() {
   // One Site, one Job: a Batch run and a READ Job lock each other out.
   const active = phase !== "idle" || reading;
   const programmingRunning = phase === "running";
-  useEffect(() => { if (programmingRunning) setOperationView(true); }, [programmingRunning]);
+  useEffect(() => {
+    if (!programmingRunning) return;
+    const timer = window.setTimeout(() => setOperationView(true), 0);
+    return () => window.clearTimeout(timer);
+  }, [programmingRunning]);
   // The global mode-switch guard: an EMode Batch or READ holds the same
   // execution lease as a PMode Batch until its Manager answer is terminal.
   useEffect(() => (active ? beginBatchExecutionActivity() : undefined), [active]);
