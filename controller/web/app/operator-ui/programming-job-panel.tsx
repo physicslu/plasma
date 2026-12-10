@@ -283,7 +283,13 @@ export function ProgrammingJobPanel({
                 </select>
               </label>
             </div>
-            {policy.note && <small className="programmingJobPolicyNote" data-programming-job-policy="note">{policy.note}</small>}
+            {policy.note && <>
+              <small>{t("programming.policyBrief")}</small>
+              <details className="programmingJobPolicyDetails">
+                <summary>{t("programming.policyDetails")}</summary>
+                <small className="programmingJobPolicyNote" data-programming-job-policy="note">{policy.note}</small>
+              </details>
+            </>}
           </div>
         </div>
       )}

@@ -33,7 +33,7 @@
  */
 .programmingJobField {
   min-width: 0;
-  padding: 9px 10px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--line, #d4dee8);
   display: grid;
   grid-template-columns: minmax(0, 180px) minmax(0, 1fr);
@@ -216,7 +216,7 @@
 
 .programmingJobActionBar {
   margin: 0;
-  padding: 10px;
+  padding: 6px 10px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr) minmax(0, 1fr);
   align-items: stretch;
@@ -225,7 +225,7 @@
 }
 
 .programmingJobPanel.is-collapsed .programmingJobActionBar {
-  padding-top: 10px;
+  padding-top: 6px;
 }
 
 .programmingJobStart,
@@ -423,7 +423,10 @@
 .programmingStartConfirmation dt { font-weight: 600; }
 .programmingStartConfirmation dd { margin: 0; overflow-wrap: anywhere; }
 .programmingConfirmationActions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
-.programmingConfirmationActions button, .programmingOperationViewToggle { min-height: 48px; min-width: 48px; padding: 8px 16px; border: 1px solid var(--line, #475467); border-radius: 6px; font-size: 16px; font-weight: 600; background: var(--panel, #fff); color: var(--text, #1a2332); }
+.programmingConfirmationActions button, .programmingOperationViewToggle { border: 1px solid var(--line, #475467); border-radius: 6px; font-weight: 600; background: var(--panel, #fff); color: var(--text, #1a2332); }
+.programmingConfirmationActions button { min-height: 48px; min-width: 48px; padding: 8px 16px; font-size: 16px; }
+.programmingOperationViewToggle { min-height: 28px; padding: 4px 9px; font-size: 12px; white-space: nowrap; }
+.programmingOperationViewToggle:disabled { opacity: .45; cursor: not-allowed; }
 .programmingConfirmationActions button:last-child { min-height: 60px; background: #2563eb; color: #fff; font-size: 18px; }
 .programmingConfirmationActions button:disabled { opacity: .5; }
 .programmingOperationViewToggle { justify-self: end; }
@@ -431,27 +434,27 @@
 .programmingOperationSetupHidden { display: none !important; }
 .productionProgrammingWorkflow.programmingOperationWorkflow { grid-template-columns: minmax(0, 1fr); }
 
-/* Apply the operator touch targets only inside the Programming Job body.
- * Panel headers and all Site / statistics presentation retain their owners. */
+/* Desktop operator density is scoped to the Programming Job body.
+ * Confirmation retains its touch targets; Site and statistics keep their owners. */
 .programmingJobPanel > .operatorPanelBody {
-  --operator-field-label-font-size: 16px;
-  --operator-helper-font-size: 14px;
-  --operator-control-min-height: 48px;
-  --operator-control-font-size: 16px;
-  --operator-checkbox-size: 20px;
-  --operator-action-min-height: 60px;
-  --operator-action-font-size: 18px;
-  --operator-status-label-font-size: 14px;
-  --operator-status-value-font-size: 18px;
+  --operator-field-label-font-size: 13px;
+  --operator-helper-font-size: 12px;
+  --operator-control-min-height: 34px;
+  --operator-control-font-size: 13px;
+  --operator-checkbox-size: 16px;
+  --operator-action-min-height: 44px;
+  --operator-action-font-size: 14px;
+  --operator-status-label-font-size: 12px;
+  --operator-status-value-font-size: 14px;
 }
 .programmingJobPanel .programmingJobField > strong,
 .programmingJobPanel .programmingJobImageContent > small { line-height: 1.5; }
 .programmingJobPanel .programmingJobImageControl > button,
-.programmingJobPanel .programmingSourceSelector > button { min-height: 48px; min-width: 48px; }
+.programmingJobPanel .programmingSourceSelector > button { min-height: calc(var(--operator-control-min-height) - 2px); min-width: 36px; }
 .programmingJobPanel .programmingJobStart { border-color: #2563eb; background: #2563eb; }
 .programmingJobPanel .programmingJobAbort { border-color: #d92d20; background: #d92d20; }
 
-/* Larger operator typography must not expand the grid's intrinsic width.
+/* Operator typography must not expand the grid's intrinsic width.
  * Preserve desktop geometry; let the existing controls wrap in narrow views. */
 .programmingJobStatus { grid-template-columns: minmax(0, 1fr); }
 .programmingJobStatus > *, .programmingJobStart, .programmingJobAbort,
@@ -474,3 +477,11 @@
   .programmingJobPolicyControls select { min-width: 0; }
   .programmingJobOperationChecks { flex-wrap: wrap; }
 }
+
+.programmingJobPolicyControls input[type="number"] { width: 64px; }
+.programmingJobPolicyControls { gap: 6px 16px; }
+.programmingJobPolicyDetails { grid-column: 2; min-width: 0; font-size: var(--operator-helper-font-size); color: var(--text-soft); }
+.programmingJobPolicyDetails summary { cursor: pointer; width: fit-content; }
+.programmingJobPolicyDetails .programmingJobPolicyNote { margin: 4px 0 0; }
+@media (max-width: 760px) { .programmingJobPolicyDetails { grid-column: 1; } }
+@container engineering-programming (max-width: 480px) { .programmingJobPolicyDetails { grid-column: 1; } }

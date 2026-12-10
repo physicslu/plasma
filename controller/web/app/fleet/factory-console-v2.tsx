@@ -1448,15 +1448,16 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
             <BatchSummary
               items={kpis}
               ariaLabel="Production Batch Summary"
-              title="BATCH SUMMARY"
+              title={t("programming.batchSummary")}
               meta={`${batchSnapshot ? "Current Batch" : "Batch Preview"} · ${statisticsMeta(statistics)} · ${statistics.sites} ${t("programming.lanes")}`}
+              actions={<>
+                {batchSnapshot && !batchRunning && terminalServerBatchStates.has(batchSnapshot.state) && <ProgrammingBatchReceiptLookup key={batchSnapshot.batch_id} batchId={batchSnapshot.batch_id} />}
+                <button type="button" className="programmingOperationViewToggle" aria-pressed={operationView} onClick={() => {
+                  if (operationView) { setSelectorCollapsed(false); setProgrammingJobCollapsed(false); }
+                  setOperationView(current => !current);
+                }}>{t(operationView ? "programming.setupView" : "programming.operationView")}</button>
+              </>}
             />
-
-            {batchSnapshot && !batchRunning && terminalServerBatchStates.has(batchSnapshot.state) && <ProgrammingBatchReceiptLookup key={batchSnapshot.batch_id} batchId={batchSnapshot.batch_id} />}
-            <button type="button" className="programmingOperationViewToggle" aria-pressed={operationView} onClick={() => {
-              if (operationView) { setSelectorCollapsed(false); setProgrammingJobCollapsed(false); }
-              setOperationView(current => !current);
-            }}>{t(operationView ? "programming.setupView" : "programming.operationView")}</button>
             <OperatorPanel
               number={1}
               title={text.systemSetup}
