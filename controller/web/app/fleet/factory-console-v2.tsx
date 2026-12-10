@@ -112,96 +112,7 @@ const MANAGED_BATCH_STORAGE_KEY = "plasma-managed-production-batch-v1";
 const MANAGED_START_STORAGE_KEY = "plasma-managed-production-start-v1";
 const operationCodes: Record<Operation, string> = { erase: "E", program: "P", verify: "V", read: "R" };
 
-const copy = {
-  "zh-TW": {
-    title: "PMODE · FACTORY CONSOLE",
-    provider: "Programming Provider",
-    loading: "正在載入 Programming Provider…",
-    offline: "Programming 功能目前不可用。PPU 與 Gateway 連線狀態獨立判定。",
-    gatewayUnreachable: "Plasma Web REST Gateway 無法連線。",
-    systemSetup: "SYSTEM SETUP & TARGETING",
-    productionSelection: "PRODUCTION SITE SELECTION",
-    productionSelectionHint: "Tree 定義 Production Set；進入量產後仍可在 Live Site Status 決定下一個 Batch 的 PPU / Site membership。",
-    showSelection: "展開",
-    hideSelection: "收起",
-    selectAll: "全選",
-    clearAll: "全部取消",
-    applySet: "SET PRODUCTION SITES",
-    productionSet: "Production Set",
-    noProductionSet: "尚未建立 Production Set。",
-    programmingJob: "PROGRAMMING JOB",
-    targetIc: "Target IC",
-    browse: "Browse…",
-    operations: "Operations",
-    batchPolicy: "Batch Policy",
-    repeat: "Repeat",
-    retry: "Retry",
-    stopPolicy: "Stop Policy",
-    never: "Never",
-    start: "START PROGRAMMING",
-    abort: "ABORT",
-    batchStatus: "BATCH STATUS",
-    liveStatus: "LIVE SITE STATUS",
-    liveHint: "Checkbox 決定下一個 Batch；START 後 membership 鎖定，執行中只允許整批 ABORT。",
-    factoryLog: "FACTORY LOG",
-    clearLog: "清除 Log",
-    ready: "READY",
-    running: "RUNNING",
-    success: "PASS",
-    faulted: "FAIL",
-    error: "ERROR",
-    stopped: "STOPPED",
-    cancelled: "CANCELLED",
-    disabled: "DISABLED",
-    partial: "PARTIAL",
-    loadFailed: "PPU 狀態載入失敗",
-    batchSelectionLocked: "Batch 執行中，PPU / Site membership 已鎖定；只能使用整批 ABORT。",
-  },
-  "en-US": {
-    title: "PMODE · FACTORY CONSOLE",
-    provider: "Programming Provider",
-    loading: "Loading Programming Provider…",
-    offline: "Programming is currently unavailable. PPU and Gateway connectivity are reported independently.",
-    gatewayUnreachable: "Plasma Web REST Gateway is unreachable.",
-    systemSetup: "SYSTEM SETUP & TARGETING",
-    productionSelection: "PRODUCTION SITE SELECTION",
-    productionSelectionHint: "The tree defines the Production Set. Live Site Status independently defines the next Batch PPU / Site membership.",
-    showSelection: "Show",
-    hideSelection: "Hide",
-    selectAll: "Select All",
-    clearAll: "Clear All",
-    applySet: "SET PRODUCTION SITES",
-    productionSet: "Production Set",
-    noProductionSet: "No Production Set has been committed.",
-    programmingJob: "PROGRAMMING JOB",
-    targetIc: "Target IC",
-    browse: "Browse…",
-    operations: "Operations",
-    batchPolicy: "Batch Policy",
-    repeat: "Repeat",
-    retry: "Retry",
-    stopPolicy: "Stop Policy",
-    never: "Never",
-    start: "START PROGRAMMING",
-    abort: "ABORT",
-    batchStatus: "BATCH STATUS",
-    liveStatus: "LIVE SITE STATUS",
-    liveHint: "Checkboxes define the next Batch. Membership is immutable after START; only whole-Batch ABORT is allowed while running.",
-    factoryLog: "FACTORY LOG",
-    clearLog: "Clear Log",
-    ready: "READY",
-    running: "RUNNING",
-    success: "PASS",
-    faulted: "FAIL",
-    error: "ERROR",
-    stopped: "STOPPED",
-    cancelled: "CANCELLED",
-    disabled: "DISABLED",
-    partial: "PARTIAL",
-    loadFailed: "PPU status load failed",
-    batchSelectionLocked: "Batch membership is locked while running; only whole-Batch ABORT is available.",
-  },
-} as const;
+const copyKeys = ["title","provider","loading","offline","gatewayUnreachable","systemSetup","productionSelection","productionSelectionHint","showSelection","hideSelection","selectAll","clearAll","applySet","productionSet","noProductionSet","programmingJob","targetIc","browse","operations","batchPolicy","repeat","retry","stopPolicy","never","start","abort","batchStatus","liveStatus","liveHint","factoryLog","clearLog","ready","running","success","faulted","error","stopped","cancelled","disabled","partial","loadFailed","batchSelectionLocked"] as const;
 
 function nowTime(): string {
   return new Date().toLocaleTimeString("en-GB", { hour12: false });
@@ -390,7 +301,7 @@ function ppuState(sites: SiteRuntime[]): SiteRunState | "partial" {
 
 
 export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null }: { mockOnly?: boolean; mockSettings?: MockRuntimeSettings | null }) {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   useEffect(() => {
     if (!mockOnly) return;
     void fetch("/api/manager/ppu", { cache: "no-store" }).then(async response => {
@@ -400,7 +311,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     }).catch(() => { /* REST reconciliation remains authoritative. */ });
   }, [mockOnly]);
   const liveUpdates = useSyncExternalStore(subscribeManagerEventsStatus, getManagerEventsStatus, () => "polling" as const);
-  const text = copy[locale];
+  const text = Object.fromEntries(copyKeys.map(key => [key, t(`pmode.${key}`)])) as Record<typeof copyKeys[number], string>;
   const {
     hydrated: workspaceHydrated,
     pmodDraftSelection, setPmodDraftSelection,
@@ -1141,7 +1052,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     const blocker = managedBatchBlocker(managedTopology, managedRoutes.routes, icpn,
       batchTargets.map(active => ({ alias: active.target.ppu_id, siteIds: active.siteIds })));
     if (blocker) return blocked("programming-unavailable", blocker.label, blocker.reason);
-    if (!policyValid) return blocked("programming-unavailable", "POLICY INVALID", "Managed Repeat is 1; Retry must be 0–5; Stop threshold must be within the Target Set.");
+    if (!policyValid) return blocked("programming-unavailable", "POLICY INVALID", t("programming.policyInvalid"));
     if (!managedChosen || !managedRoute) return blocked("no-op", "OPERATIONS INVALID",
       "Select a valid ordered E / P / V list (Erase + Verify without Program is unsupported) with one qualified Route.");
     if (mockOnly && !mockSettings) return blocked("programming-unavailable", "MOCK SETTINGS UNAVAILABLE", "Wait for the managed Mock settings to load.");
@@ -1553,7 +1464,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
               <p className="selectionHint"><b>{text.productionSelection}</b> — {text.productionSelectionHint}</p>
               <div className="productionTreeToolbar">
                 <div>
-                  <button type="button" onClick={selectEverything} disabled={batchRunning}>{text.selectAll}</button>
+                  <button type="button" onClick={selectEverything} disabled={batchRunning}>{t("programming.selectAllPpus")}</button>
                   <button type="button" onClick={clearEverything} disabled={batchRunning || !draftCounts.sites}>{text.clearAll}</button>
                   <button type="button" className="commitProductionSet" onClick={() => void applyProductionSet()} disabled={batchRunning || !draftCounts.sites}>{text.applySet}</button>
                 </div>
