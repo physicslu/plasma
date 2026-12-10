@@ -369,6 +369,8 @@ def verify_artifact(
     return {
         "result": "PASS",
         "archive_sha256": archive_sha256,
+        # The device identity of this artifact (install evidence / B06-04).
+        "tree_sha256sums": hashlib.sha256(_tree_sums(root)).hexdigest(),
         "manifest": manifest,
         "root": str(root),
         "python_path": str(python_path),
