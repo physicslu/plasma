@@ -102,7 +102,6 @@ test("Start is double-click safe and the manual Prepare step is gone from EMode"
   assert.doesNotMatch(emode, /Prepare Programming|Confirm programming|confirmedPlanId/);
   assert.match(emode, /: t\("pmode\.start"\)\}/);
   assert.match(emode, /startConfirmation=\{waiting\.length \? null : \{/);
-  assert.match(factory, /startConfirmation=\{waitingSites\.length \? null : \{/);
 });
 
 test("EMode Operations are E / P / V checkboxes sent as one operations list; Read is a separate Job", () => {
@@ -294,6 +293,7 @@ test("PMode discovers Manager Registry/Fleet and requires live Site interface ad
 });
 
 test("PR-D PMode submits ONE canonical Manager Target Set instead of a Browser job queue", () => {
+  assert.match(factory, /startConfirmation=\{waitingSites\.length \? null : \{/);
   assert.match(factory, /await runManagedBatch\(request, \{/);
   assert.match(factory, /const targets = batchTargets\.map\(active => \(\{/);
   assert.match(factory, /ppu_alias: active\.target\.ppu_id, site_ids: \[\.\.\.active\.siteIds\]/);
