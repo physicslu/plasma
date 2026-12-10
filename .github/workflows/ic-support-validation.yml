@@ -99,37 +99,6 @@ jobs:
       - name: Replay STM32H7 B2 exact candidate screening
         if: contains(fromJSON(steps.catalog-delta.outputs.staging), 'STM32H7')
         run: python data/ic-support/test_stm32h7_b2_smps_ldo_review.py
-      - name: Extract locked H7-B2 manufacturer pin table rows
-        if: github.event_name == 'pull_request' && github.head_ref == 'agent/stm32h7-b2-smps-ldo-source-only-qualification'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq poppler-utils
-          python - <<'PY'
-          import hashlib, json, pathlib, re, subprocess, tempfile, urllib.request
-          p = json.loads(pathlib.Path("data/ic-support/research/stm32h7-b2-smps-ldo-review-v1.json").read_text())
-          # Obtain only exact pinned datasheet pages. Preserve row text and page
-          # number for independent column/alias inspection; this is not admission.
-          pages = {"DS13311": (63, 94), "DS13312": (64, 95), "DS13315": (55, 90)}
-          pattern = re.compile(r"(?:PA13|PA14|SWDIO|SWCLK|JTMS|JTCK|PDR_ON|BOOT0|NRST|VDDSMPS|VLXSMPS|VFBSMPS|VSSSMPS|VDDLDO|VCAP|VDD33USB|VDD50USB|VDDA|VSSA|VREF|VBAT|VDD|VSS)")
-          for d in p["documents"]:
-              if d["id"] not in pages:
-                  continue
-              with tempfile.TemporaryDirectory() as tmp:
-                  req = urllib.request.Request(d["url"], headers={"User-Agent":"Mozilla/5.0"})
-                  with urllib.request.urlopen(req, timeout=60) as response:
-                      raw = response.read()
-                      assert response.geturl() == d["final_url"]
-                  assert hashlib.sha256(raw).hexdigest() == d["observed_sha256"]
-                  pdf = pathlib.Path(tmp) / "source.pdf"
-                  pdf.write_bytes(raw)
-                  start, end = pages[d["id"]]
-                  output = subprocess.check_output(["pdftotext","-layout","-f",str(start),"-l",str(end),str(pdf),"-"],text=True)
-                  for page_no, page in enumerate(output.split("\f"), start):
-                      for line in page.splitlines():
-                          if pattern.search(line):
-                              print("H7_B2_PIN_ROW", json.dumps({"id":d["id"],"page":page_no,"row":line.rstrip()}),flush=True)
-          PY
-
       - name: Validate reusable ARMv7 Engine and route evidence
         env:
           GH_TOKEN: ${{ github.token }}

@@ -63,3 +63,24 @@ for group, g in c["groups"].items():
         assert g["positions"] == {k: sorted(row["positions"][k]) for k in c["fields"]}
 assert covered == set(expected)
 print("H7_B2_POWER_PIN_CROSSCHECK_PASS exact=34 groups=17 fields=9")
+
+# Full critical programming/power mapping from actual locked manufacturer rows.
+c = p["full_pin_crosscheck"]
+assert c["receipt"] == {"head": "1e36a5c6ae7a73f8139248ea4a5eb95bd4861c01", "run_id": 48473366826, "job_id": 148902856925}
+assert c["matched_exact"] == 34 and len(c["groups"]) == 17 and len(c["fields"]) == 20
+covered = set()
+for group, g in c["groups"].items():
+    n = c["document_column_counts"][g["document"]]
+    i = g["column_zero_based"]
+    assert 0 <= i < n
+    for k in c["fields"]:
+        observed = sorted({r["cells"][i] for r in c["source_rows"] if r["document"] == g["document"] and r["cells"][n] == k and r["cells"][i] != "-"})
+        assert observed == g["positions"][k]
+    for icpn in g["exact_icpns"]:
+        assert icpn not in covered
+        covered.add(icpn)
+        row = expected[icpn]
+        assert group == row["series"] + " " + row["package"]
+        assert g["positions"] == {k: sorted(pin["position"] for pin in row["critical_pins"] if pin["name"] == k or pin["name"].startswith(k + "(")) for k in c["fields"]}
+assert covered == set(expected)
+print("H7_B2_FULL_PIN_CROSSCHECK_PASS exact=34 groups=17 fields=20")
