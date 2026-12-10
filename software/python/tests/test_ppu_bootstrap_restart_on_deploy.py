@@ -325,6 +325,18 @@ def test_active_local_coordinator_lock_blocks_completion(tmp_path):
             fcntl.flock(stream, fcntl.LOCK_UN)
 
 
+def test_mock_runtime_without_physical_deployment_keeps_commissioning_available(tmp_path):
+    paths = service.ServicePaths(product_root=tmp_path / "opt", state_root=tmp_path / "state",
+                                 package_target_file=tmp_path / "ppu-package-target.json")
+    runtime = {"state": "runtime_active", "release_id": "mock-runtime"}
+    assert service._runtime_deployment_state(paths, runtime, None)["state"] == "outcome_unknown"
+    _write_json(paths.package_target_file, {"platform": "mock", "board": "mock",
+                                            "fpga_part": "mock"})
+    assert service._runtime_deployment_state(paths, runtime, None) is None
+    assert service._runtime_deployment_state(
+        paths, runtime, {"state": "running", "transaction_id": "a" * 32})["state"] == "running"
+
+
 # 1 -------------------------------------------------------------------------------
 def test_unchanged_running_code_is_not_restarted(tmp_path):
     paths = _device(tmp_path)

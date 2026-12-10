@@ -308,6 +308,16 @@ def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
         return {"schema": "plasma.ppu.runtime-deployment-state.v1",
                 "state": api_record["state"], "source": "api",
                 "api_transaction_id": api_record["transaction_id"]}
+    journal = _read_coordinator_journal(paths)
+    if journal is None and api_record is None:
+        # The built-in Mock PPU starts an Engineering runtime directly; it has
+        # no physical Runtime deployment transaction to certify. Keep its
+        # existing commissioning path while requiring the trusted Mock target.
+        try:
+            if _trusted_package_target(paths).get("platform") == MOCK_PLATFORM:
+                return None
+        except (BootstrapServiceError, OSError, ValueError):
+            pass
     if runtime.get("state") != "runtime_absent":
         try:
             fd = os.open(paths.coordinator_lock, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
@@ -329,7 +339,6 @@ def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
             fcntl.flock(fd, fcntl.LOCK_UN)
         finally:
             os.close(fd)
-    journal = _read_coordinator_journal(paths)
     if journal is not None and journal.get("kind") not in {
             "ppu-runtime", "bundle", "fpga-resolve", "asset-set", "host-only-package"}:
         return {"schema": "plasma.ppu.runtime-deployment-state.v1",
