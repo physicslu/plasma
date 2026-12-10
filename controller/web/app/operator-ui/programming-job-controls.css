@@ -427,3 +427,6 @@
 .programmingConfirmationActions button:last-child { min-height: 60px; background: #2563eb; color: #fff; font-size: 18px; }
 .programmingConfirmationActions button:disabled { opacity: .5; }
 .programmingOperationViewToggle { justify-self: end; }
+
+.programmingOperationSetupHidden { display: none !important; }
+.productionProgrammingWorkflow.programmingOperationWorkflow { grid-template-columns: minmax(0, 1fr); }
