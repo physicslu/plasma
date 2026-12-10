@@ -59,7 +59,7 @@ export function sourceFileReadiness(source: ProgrammingSource, file: File | null
     : { label: "IMAGE REQUIRED", reason: "Select a Programming Image (.bin)." };
   const limit = source === "bundle" ? 1024 * 1024 + 256 * 1024 : 1024 * 1024;
   return file.size <= 0 || file.size > limit
-    ? { label: "FILE INVALID", reason: `The selected file must be 1 to ${limit} bytes.` }
+    ? { label: "FILE INVALID", reason: file.size <= 0 ? "The selected file is empty." : `File too large: maximum ${limit / (1024 * 1024)} MiB (selected ${(file.size / (1024 * 1024)).toFixed(2)} MiB).` }
     : null;
 }
 
