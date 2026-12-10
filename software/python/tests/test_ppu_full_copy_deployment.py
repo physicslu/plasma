@@ -778,8 +778,8 @@ def test_fpga_image_inventory_separates_installed_loaded_and_qualified(tmp_path,
     image = {"package_id": "fpga", "package_version": "1", "image_id": "img-a", "bin_sha256": "b" * 64,
              "hwh_sha256": "c" * 64, "manifest_sha256": "d" * 64, "board_id": image_target[0],
              "fpga_part": image_target[1], "abi_version_claim": 5}
-    helper = SimpleNamespace(bundle_has_fpga_image=lambda product, sha: True,
-                             resolve_staged_fpga_handoff=lambda product, sha: {"fpga_image": image})
+    helper = SimpleNamespace(bundle_has_fpga_image=lambda product, sha, **kwargs: True,
+                             resolve_staged_fpga_handoff=lambda product, sha, **kwargs: {"fpga_image": image})
     state = tmp_path / "fpga-deployment-state.json"
     if journal is not None:
         state.write_text(json.dumps({**journal, "boot_id": "boot"}))
@@ -1014,7 +1014,7 @@ def test_platform_inventory_lists_the_fpga_library_with_its_own_qualification(tm
     helper = coordinator._asset_helper()
     swd, uni = (entry for entry in helper.FPGA_LIBRARY)
 
-    def library(_product):
+    def library(_product, **kwargs):
         return [{"asset_set_sha256": e["asset_set_sha256"], "image_id": e["image_id"],
                  "bin_sha256": e["bin_sha256"], "board_id": "pynq-z2", "fpga_part": "xc7z020clg400-1",
                  "mmio_resources": ["swd-v5-site1"], "catalog": e} for e in (swd, uni)]
@@ -1024,7 +1024,7 @@ def test_platform_inventory_lists_the_fpga_library_with_its_own_qualification(tm
     state.write_text(json.dumps({"status": "IMAGE", "image_id": uni["image_id"],
                                  "firmware_sha256": uni["bin_sha256"], "boot_id": "b"}))
     monkeypatch.setattr(deployment, "FPGA_ROOT_STATE", state)
-    monkeypatch.setattr(deployment._fpga_inventory, "__kwdefaults__", {"root_state": state})
+    monkeypatch.setattr(deployment._fpga_inventory, "__kwdefaults__", {"root_state": state, "_proofs": None})
     inventory = _inventory(coordinator)
     by_id = {item["id"]: item for item in inventory["components"]}
     s, u = by_id["fpga-library:" + swd["image_id"]], by_id["fpga-library:" + uni["image_id"]]
@@ -1035,3 +1035,28 @@ def test_platform_inventory_lists_the_fpga_library_with_its_own_qualification(tm
     assert (u["active"], u["qualification"], u["detail"]["approved_default"]) == (True, "NOT_VERIFIED", True)
     checks = {item["check"]: item["result"] for item in inventory["compatibility"]}
     assert checks["fpga_library_target:" + swd["image_id"]] == "PASS"
+
+
+@pytest.mark.parametrize("invalidate", [None, "nonce", "artifact", "tree", "root", "changed"])
+def test_python_full_proof_is_scoped_to_one_transaction_and_unchanged_input(tmp_path, monkeypatch, invalidate):
+    monkeypatch.setenv("PLASMA_DEPLOYMENT_PROOF_ID", "a" * 64)
+    request, paths, target, install = _python_device(tmp_path, monkeypatch)
+    install()  # a full reuse proof, as performed by the same backend invocation
+    evidence = paths.product_root / "install/python-runtime.json"
+    data = json.loads(evidence.read_text())
+    if invalidate == "nonce":
+        monkeypatch.setenv("PLASMA_DEPLOYMENT_PROOF_ID", "b" * 64)
+    elif invalidate in {"artifact", "tree", "root"}:
+        key = {"artifact": "artifact_sha256", "tree": "tree_sha256sums", "root": "product_root"}[invalidate]
+        data["tree_proof"][key] = "c" * 64
+        evidence.write_text(json.dumps(data))
+    elif invalidate == "changed":
+        (target / "lib/python3.12/os.py").write_text("# corrupt after proof\n")
+    deployment._TREE_PROOFS.clear()
+    calls = []
+    def verify(path):
+        calls.append(path)
+        z2_installer._verify_internal_hashes(path)
+    state = deployment._python_tree_state(paths.product_root, verify)
+    assert len(calls) == (0 if invalidate is None else 1)
+    assert state["integrity"] == ("FAILED" if invalidate == "changed" else "VERIFIED")
