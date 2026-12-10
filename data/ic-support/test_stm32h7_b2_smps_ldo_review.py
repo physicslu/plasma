@@ -26,3 +26,18 @@ assert p["promoted_l2"] == 0 and p["retained_candidates_l1"] == 34
 assert p["runtime_execution_authorized"] is False and p["physical_programming"] == "NOT_RUN"
 assert {d["id"] for d in p["documents"]} == {"DS13311", "DS13312", "DS13315", "AN5419", "RM0468", "ES0491"}
 print("H7_B2_SCREENING_PASS exact=34 existing_l2=17 new_l2=0")
+
+# Seal actual hosted PDF receipts; preserve original #1662 document locks.
+receipt = p["document_receipt"]
+assert receipt == {"head": "ebcc873b1597d47508973b423672751648a72807", "run_id": 48467051909, "job_id": 148881624510}
+prior = {d["document"]: d for d in old["early_ldo_cohort"]["verified_document_lock"]["receipts"]}
+for d in p["documents"]:
+    assert d["status"] == "BYTE_AND_COVER_REVISION_OBSERVED"
+    assert len(bytes.fromhex(d["observed_sha256"])) == 32 and d["byte_length"] > 0
+    assert d["url"] == d["final_url"] and d["url"].startswith("https://www.st.com/")
+    if d["id"] in prior:
+        assert d["observed_sha256"] == d["prior_sha256"] == prior[d["id"]]["sha256"]
+        assert d["revision"] == prior[d["id"]]["expected_revision"]
+    else:
+        assert d["id"] in ("DS13311", "DS13312") and d["prior_sha256"] is None
+print("H7_B2_DOCUMENT_LOCK_PASS 6/6; 4 prior hashes match")

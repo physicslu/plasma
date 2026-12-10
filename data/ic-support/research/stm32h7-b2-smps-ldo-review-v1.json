@@ -23,48 +23,60 @@
       "revision": 5,
       "url": "https://www.st.com/resource/en/datasheet/stm32h725re.pdf",
       "prior_sha256": null,
-      "observed_sha256": null,
-      "status": "BYTE_REVISION_PENDING_HOSTED_ACQUISITION"
+      "observed_sha256": "3953cf9673eb106a050d0b516a65e4ce5468b9bd4aa324906f06111491a3aa14",
+      "status": "BYTE_AND_COVER_REVISION_OBSERVED",
+      "byte_length": 3725182,
+      "final_url": "https://www.st.com/resource/en/datasheet/stm32h725re.pdf"
     },
     {
       "id": "DS13312",
       "revision": 4,
       "url": "https://www.st.com/resource/en/datasheet/stm32h735ig.pdf",
       "prior_sha256": null,
-      "observed_sha256": null,
-      "status": "BYTE_REVISION_PENDING_HOSTED_ACQUISITION"
+      "observed_sha256": "48fc619b23cdb3e0e5b8b7fa33f3fe3410ec9c78f5127d0cc37ac36d45dfaf67",
+      "status": "BYTE_AND_COVER_REVISION_OBSERVED",
+      "byte_length": 3736397,
+      "final_url": "https://www.st.com/resource/en/datasheet/stm32h735ig.pdf"
     },
     {
       "id": "DS13315",
       "revision": 5,
       "url": "https://www.st.com/resource/en/datasheet/stm32h730ib.pdf",
       "prior_sha256": "e451215ff7a012070a18ee6212928d0a24eb91f4fb2bed6d678157fdbc5616c0",
-      "observed_sha256": null,
-      "status": "BYTE_REVISION_PENDING_HOSTED_ACQUISITION"
+      "observed_sha256": "e451215ff7a012070a18ee6212928d0a24eb91f4fb2bed6d678157fdbc5616c0",
+      "status": "BYTE_AND_COVER_REVISION_OBSERVED",
+      "byte_length": 3581931,
+      "final_url": "https://www.st.com/resource/en/datasheet/stm32h730ib.pdf"
     },
     {
       "id": "AN5419",
       "revision": 3,
       "url": "https://www.st.com/resource/en/application_note/dm00663674.pdf",
       "prior_sha256": "94ab1c7d0ca0fae31f6227badfe48bc99c94d87516252bc7ebd5f38bc775ac30",
-      "observed_sha256": null,
-      "status": "BYTE_REVISION_PENDING_HOSTED_ACQUISITION"
+      "observed_sha256": "94ab1c7d0ca0fae31f6227badfe48bc99c94d87516252bc7ebd5f38bc775ac30",
+      "status": "BYTE_AND_COVER_REVISION_OBSERVED",
+      "byte_length": 1493268,
+      "final_url": "https://www.st.com/resource/en/application_note/dm00663674.pdf"
     },
     {
       "id": "RM0468",
       "revision": 3,
       "url": "https://www.st.com/resource/en/reference_manual/dm00603761.pdf",
       "prior_sha256": "e93804cc95acbe39134b1e7cbca5a663d2d2a9607c62b1d140a922e5d180dcf9",
-      "observed_sha256": null,
-      "status": "BYTE_REVISION_PENDING_HOSTED_ACQUISITION"
+      "observed_sha256": "e93804cc95acbe39134b1e7cbca5a663d2d2a9607c62b1d140a922e5d180dcf9",
+      "status": "BYTE_AND_COVER_REVISION_OBSERVED",
+      "byte_length": 66309457,
+      "final_url": "https://www.st.com/resource/en/reference_manual/dm00603761.pdf"
     },
     {
       "id": "ES0491",
       "revision": 9,
       "url": "https://www.st.com/resource/en/errata_sheet/es0491-stm32h72xx73xx-device-errata-stmicroelectronics.pdf",
       "prior_sha256": "7e66d68be3c7f6a98acf9dd88272e7dd477bed6fe9e6c7e5d50e29b92d8b51e3",
-      "observed_sha256": null,
-      "status": "BYTE_REVISION_PENDING_HOSTED_ACQUISITION"
+      "observed_sha256": "7e66d68be3c7f6a98acf9dd88272e7dd477bed6fe9e6c7e5d50e29b92d8b51e3",
+      "status": "BYTE_AND_COVER_REVISION_OBSERVED",
+      "byte_length": 2041138,
+      "final_url": "https://www.st.com/resource/en/errata_sheet/es0491-stm32h72xx73xx-device-errata-stmicroelectronics.pdf"
     }
   ],
   "topology": {
@@ -87,7 +99,26 @@
       "min": 3,
       "max": 3.6
     },
-    "qualification": "exact package pin table cross-check and POR applicability pending"
+    "qualification": "LDO topology and POR text reviewed; exact pin table and full bounded applicability pending",
+    "por_review": {
+      "document": "AN5419",
+      "revision": 3,
+      "sections": [
+        "2.1.6",
+        "2.1.7"
+      ],
+      "pages": [
+        15,
+        17
+      ],
+      "source_status": "INDEXED_TEXT_REVIEWED_SCREENSHOT_UNAVAILABLE",
+      "requirements": [
+        "True power-on reset is required; other reset sources do not restore a previously disabled LDO.",
+        "LDO starts enabled at POR; SMPS starts enabled only if its supply is present.",
+        "VDDLDO is tied to VDD; VDDSMPS is grounded, so the SMPS remains unpowered.",
+        "Use documented VOS3 startup; do not assume application firmware has left supply control in the required state."
+      ]
+    }
   },
   "candidates": [
     {
@@ -1622,5 +1653,10 @@
   "promoted_l2": 0,
   "retained_candidates_l1": 34,
   "physical_programming": "NOT_RUN",
-  "runtime_execution_authorized": false
+  "runtime_execution_authorized": false,
+  "document_receipt": {
+    "head": "ebcc873b1597d47508973b423672751648a72807",
+    "run_id": 48467051909,
+    "job_id": 148881624510
+  }
 }
