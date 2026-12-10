@@ -75,6 +75,8 @@ Path 2 and Path 3 may share the existing SWPC Runner/account where approved scop
 
 ## 4. Execution, evidence and failure
 
+Apply the [shared execution permission and evidence contract (SEPC-01)](plasma-development-common.md#execution-permissions-and-evidence) to each SWPC Work Order. Use existing authorized writable evidence collection and the exact admitted argv/identity. A preferred evidence path denial may be resolved before mutation by an approved equivalent destination; this does not extend the fixed CLI route, owner bridge or sandbox. Report sanitized functional evidence and reconcile any uncertain transaction before further execution.
+
 Execute real SWPC acceptance **before Gate 2** if the task requires it. Record actual Runner/Run/Job, source SHA, commands, exit status, expected/observed result, hashes and relevant recovery. Use PASS/FAIL/NOT_RUN only for observed conditions. A GitHub-hosted mock is not SWPC/Z2/DUT evidence. Reuse valid existing results, fix only demonstrated gaps and rerun affected tests. An unavailable dispatcher, denied privilege or unsafe device state is an explicit blocker, never PASS. Never deploy or touch hardware beyond the Owner-approved Gate 1 scope.
 
 ## 5. Shared clauses retained by reference

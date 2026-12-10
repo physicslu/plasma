@@ -152,6 +152,8 @@ Use the existing owner-controlled local credential source described in the [Embe
 
 ## 5. Autonomous fix/test loop
 
+Apply the [shared execution permission and evidence contract (SEPC-01)](plasma-development-common.md#execution-permissions-and-evidence). Prepare a fresh writable destination covered by the existing evidence collector before deployment or hardware mutation. Resolve ordinary evidence-path denials using existing authorized staging/archive access rather than ending an otherwise executable task. Do not broaden owner delegation or sandbox authority. Preserve a sanitized engineering report with actual command outcome and failure reason in the existing collector; keep private raw evidence local. A normal Codex exit does not establish the requested outcome. If a mandatory guard denies or an outcome is uncertain, retain the original evidence and follow the shared stop/reconciliation rules.
+
 Execute **Build → Run → Observe → Fix → Retest** until acceptance PASS or an actionable real blocker, without requesting redundant user `continue`. Reuse prior valid evidence and avoid full review for unchanged HEAD. A physical test requires authentic current-state evidence; a mock or CI PASS cannot substitute for SWPC/Z2/DUT acceptance. After a proven safe FPGA Download, Keep Loaded is the normal default; functional FAIL alone does not trigger Golden Restore. Stop further DUT activity, reap tools and preserve safe ownership on failure; invoke recovery on documented need.
 
 ## 6. PR, CI and evidence

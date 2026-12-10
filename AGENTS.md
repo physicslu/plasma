@@ -76,6 +76,8 @@ Ordinary Path 3 uses process-scoped Git trust for the canonical SWPC owner check
 
 Select the smallest capable Path. Choosing a Path never grants additional authority beyond the approved Gate 1 scope, actual Linux privileges, Root Guard and safety checks.
 
+**Execution permissions and evidence (normative).** For SWPC work, apply the [shared execution permission and evidence contract](docs/development/plasma-development-common.md#execution-permissions-and-evidence). Prepare the authorized evidence destination before mutation; resolve ordinary path-access failures through existing writable destinations or explicitly authorized role-specific delegation, not blanket stops or permission changes. Keep public policy separate from private host configuration and sanitize public Work Orders, logs and artifacts. A failed execution guard or unknown transaction outcome remains binding.
+
 ## Core engineering policies
 
 **Delta Verification / reuse accepted evidence (normative; ChatGPT Direct, Path 2, Path 3)**
