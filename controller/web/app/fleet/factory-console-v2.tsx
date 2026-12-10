@@ -360,6 +360,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   const visibleTopology = useCallback((topology: ManagedTopology): ManagedTopology =>
     factoryTopologyForClass(topology, requiredPpuClass), [requiredPpuClass]);
   const [managedRoutes, setManagedRoutes] = useState<RoutesState | null>(null);
+  const managedRoutesAlias = useRef<string | null>(null);
   const [programmingSource, setProgrammingSource] = useJobSetting<ProgrammingSource>(`${jobMode}.source`, "image");
   const [managedFile, setManagedFile] = useJobSetting<File | null>(`${jobMode}.file`, null);
   const [managedOperations, setManagedOperations] = useJobSetting<SequenceOperation[]>(`${jobMode}.operations`, ["erase", "program", "verify"]);
@@ -794,6 +795,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
           : { routes: [], error: null };
         if (stopped) return;
         setManagedTopology(restoredTopology);
+        managedRoutesAlias.current = restoredTopology.ppus[0]?.alias ?? null;
         setManagedRoutes(routes);
         const nextCatalog: EngineeringTargetCatalog = managedFactoryCatalog(restoredTopology);
         setGatewayHealth("online");
@@ -921,6 +923,13 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
       if (!controller.signal.aborted) {
         setManagedTopology(next);
         setCatalog(managedFactoryCatalog(next));
+        const alias = next.ppus[0]?.alias ?? null;
+        if (managedRoutesAlias.current !== alias) {
+          managedRoutesAlias.current = alias;
+          setManagedRoutes(null);
+          const routes = alias ? await loadProgrammingRoutes(alias) : { routes: [], error: null };
+          if (!controller.signal.aborted && managedRoutesAlias.current === alias) setManagedRoutes(routes);
+        }
       }
     }, controller.signal);
     return () => controller.abort();

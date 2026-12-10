@@ -248,8 +248,10 @@ export function ProgrammingJobPanel({
                 />
               </div>
               {image.details && <small className="programmingJobImageDetails" data-image-details>{image.details}</small>}
-              <small className="programmingJobImageHint">{image.hint}</small>
-              <small className="programmingJobImageHint">{t("programming.fileSizeLimits")}</small>
+              <div className="programmingJobImageGuidance">
+                <small className="programmingJobImageHint">{image.hint}</small>
+                <small className="programmingJobImageHint">{t("programming.fileSizeLimits")}</small>
+              </div>
             </div>
           </div>
 
@@ -285,13 +287,13 @@ export function ProgrammingJobPanel({
                 </select>
               </label>
             </div>
-            {policy.note && <>
+            {policy.note && <div className="programmingJobPolicyGuidance">
               <small>{t("programming.policyBrief")}</small>
               <details className="programmingJobPolicyDetails">
                 <summary>{t("programming.policyDetails")}</summary>
                 <small className="programmingJobPolicyNote" data-programming-job-policy="note">{policy.note}</small>
               </details>
-            </>}
+            </div>}
             {policy.waitingNote && <small className="programmingJobPolicyNote">{policy.waitingNote}</small>}
           </div>
         </div>
