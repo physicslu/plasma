@@ -401,7 +401,7 @@ jobs:
           cd "$RUNNER_TEMP/ctd-local-scope"
           # Rebind the existing disposable hosted environment to the detached
           # checkout without resolving or changing the accepted dependencies.
-          python -m pip install --no-deps --no-build-isolation -e ./software/python
+          python -m pip install --no-deps -e ./software/python
           python -m pip check
           python -c 'from pathlib import Path; import plasma_web.device_catalog as m; p=Path(m.__file__).resolve(); assert p.is_relative_to(Path.cwd().resolve()), p; print("CTD_REHEARSAL_IMPORT_ROOT_PASS", p)'
           python - <<'PY'
