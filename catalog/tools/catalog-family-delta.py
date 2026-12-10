@@ -51,6 +51,8 @@ FAMILY_EVIDENCE = {
         "data/ic-support/research/stm32h7-single-bank-source-audit-v1.json",
         "data/ic-support/test_stm32h7_classic_qualification_staging.py",
         "data/ic-support/test_stm32h7_single_bank_source_audit.py",
+        "data/ic-support/research/stm32h7-b2-smps-ldo-review-v1.json",
+        "data/ic-support/test_stm32h7_b2_smps_ldo_review.py",
     ),
 }
 
