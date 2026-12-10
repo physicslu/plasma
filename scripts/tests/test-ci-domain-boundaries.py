@@ -820,13 +820,18 @@ def main() -> int:
     # absorb product packaging or ICPN/SQLite qualification.
     require(python_tests, "--plasma-ci-suite=general", owner="Python CI suite routing")
     icpn_tests = read("python-icpn-sqlite.yml")
-    require(icpn_tests, "--plasma-ci-suite=icpn-sqlite", owner="ICPN SQLite suite")
+    require(icpn_tests, 'python catalog/tools/catalog-family-delta.py prepare-pytest --base "$base" --head "$head"',
+            owner="ICPN shared verified pytest plan")
+    require(icpn_tests, 'python catalog/tools/catalog-family-delta.py product-pytest --base "$base" --head "$head"',
+            owner="ICPN SQLite suite")
     for token in ('"data/device-catalog/**"', '"controller/storage/src/**"', '"catalog/qualification/**"',
                   '"catalog/research/**"', '"catalog/tests/**"', '"catalog/tools/catalog-family-delta.py"',
                   "python catalog/tools/catalog-family-delta.py self-test",
                   'python catalog/tools/catalog-family-delta.py research-pytest --base "$base" --head "$head"'):
         require(icpn_tests, token, owner="ICPN SQLite path-filtered ownership")
     family_delta = (ROOT / "catalog/tools/catalog-family-delta.py").read_text(encoding="utf-8")
+    require(family_delta, '"--plasma-ci-suite=icpn-sqlite"', owner="ICPN SQLite suite execution")
+    require(family_delta, "CIDA_PRODUCT_SCOPE_PROOF_SELF_TEST_PASS", owner="ICPN Product scope proof")
     require(family_delta, 'sys.executable, "-m", "pytest", "-q", "catalog/tests"',
             owner="ICPN Research pytest execution")
     require(family_delta, '"mode": "all", "reason": str(exc), "ignore": []',

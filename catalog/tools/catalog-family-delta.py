@@ -180,6 +180,41 @@ NXP_ONLY_FOREIGN_RESEARCH = (
 )
 
 
+# Inspected Product modules: STM32-specific exact/negative search and
+# record metadata assertions. Phase43d/g and mixed/global API tests remain
+# active. Some older phase modules also assert a minimum global count;
+# actual before/after visible and raw counts must not decrease.
+NXP_ONLY_ST_PRODUCT = (
+    "test_device_catalog_stm32c5.py",
+    "test_device_catalog_stm32f2.py",
+    "test_device_catalog_stm32f3.py",
+    "test_device_catalog_stm32f7.py",
+    "test_device_catalog_stm32h5.py",
+    "test_device_catalog_stm32n6.py",
+    "test_device_catalog_stm32wb0.py",
+    "test_device_catalog_stm32wl3.py",
+    "test_device_catalog_phase42aa.py",
+    "test_device_catalog_phase42ac.py",
+    "test_device_catalog_phase42ae.py",
+    "test_device_catalog_phase42ag.py",
+    "test_device_catalog_phase42ai.py",
+    "test_device_catalog_phase42aj.py",
+    "test_device_catalog_phase42ak.py",
+    "test_device_catalog_phase42i.py",
+    "test_device_catalog_phase42k.py",
+    "test_device_catalog_phase42l.py",
+    "test_device_catalog_phase42m.py",
+    "test_device_catalog_phase42n.py",
+    "test_device_catalog_phase42p.py",
+    "test_device_catalog_phase42q.py",
+    "test_device_catalog_phase42t.py",
+    "test_device_catalog_phase42u.py",
+    "test_device_catalog_phase42v.py",
+    "test_device_catalog_phase42x.py",
+    "test_device_catalog_phase42z.py",
+)
+
+
 def import_signature(source):
     return sorted(ast.dump(node, include_attributes=False)
                   for node in ast.walk(ast.parse(source))
@@ -301,8 +336,17 @@ def research_pytest_plan(base, head, root=ROOT):
                 if not (root / test).is_file():
                     raise ValueError("reviewed foreign test missing: " + test)
                 foreign.append(test)
+        product = []
+        # Search is cross-manufacturer; a foreign row can match an ST probe
+        # through its identity or taxonomy. Retain all ST tests in that case.
+        if foreign and not any("stm32" in row for row in changed_rows):
+            for name in NXP_ONLY_ST_PRODUCT:
+                path = "software/python/tests/" + name
+                if not (root / path).is_file():
+                    raise ValueError("reviewed Product test missing: " + path)
+                product.append(path)
         return {"mode": "scoped", "affected": [list(key) for key in sorted(affected)],
-                "ignore": ignored, "foreign_ignore": foreign}
+                "ignore": ignored, "foreign_ignore": foreign, "product_candidates": product}
     except (ValueError, KeyError, TypeError, AttributeError, OSError, csv.Error, SyntaxError,
             subprocess.CalledProcessError) as exc:
         return {"mode": "all", "reason": str(exc), "ignore": []}
@@ -408,6 +452,10 @@ def self_test():
             (root / "catalog/tests" / name).write_text("# reviewed exact fixture\n")
         for name in NXP_ONLY_FOREIGN_RESEARCH:
             (root / "catalog/tests" / name).write_text("# reviewed foreign fixture\n")
+        for name in NXP_ONLY_ST_PRODUCT:
+            test = root / "software/python/tests" / name
+            test.parent.mkdir(parents=True, exist_ok=True)
+            test.write_text("# reviewed Product fixture\n")
         route = root / "catalog/qualification/nxp_s12xe_route_evidence.py"
         route.parent.mkdir(parents=True, exist_ok=True)
         route.write_text("import hashlib\nCOUNT = 1\n")
@@ -457,6 +505,17 @@ def self_test():
         local = research_pytest_plan(research_base, local_head, root)
         assert local["mode"] == "scoped" and local["affected"] == [list(nxp)], local
         assert len(local["ignore"]) == 18 and len(local["foreign_ignore"]) == 5
+        assert len(local["product_candidates"]) == len(NXP_ONLY_ST_PRODUCT)
+        # A cross-vendor query collision keeps Product STM32 probes.
+        csv_path.write_text(csv_path.read_text() + "NXP,S12XE,STM32F103C8T6,S12XE,BASE3,QFP\n")
+        bind_descriptor()
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "cross-vendor ST search collision", cwd=root)
+        collision_head = git("rev-parse", "HEAD", cwd=root).strip()
+        collision = research_pytest_plan(research_base, collision_head, root)
+        assert collision["mode"] == "scoped" and not collision["product_candidates"], collision
+        git("reset", "--hard", local_head, cwd=root)
+        bind_descriptor()
         python_only = research_pytest_plan(research_head, local_head, root)
         assert python_only["mode"] == "scoped", python_only
         route.write_text("import hashlib\nimport os\nCOUNT = 2\n")
@@ -524,6 +583,8 @@ def self_test():
             "isolated_ignored": len(research["ignore"]),
             "family_python_evidence_ignored": len(local["ignore"]),
             "foreign_ignored": len(local["foreign_ignore"]),
+            "product_candidates": len(local["product_candidates"]),
+            "product_query_collision_candidates": 0,
             "changed_imports_ignored": 0,
             "overlap_ignored": len(overlap["ignore"]),
             "negative_identity_overlap_ignored": len(negative["ignore"]),
@@ -539,6 +600,27 @@ def self_test():
             "total_staging": len(FAMILIES), "nxp_only": len(nxp_plan["staging"]),
             "stm32f3_only": len(st_plan["staging"]), "shared": len(shared_plan["staging"]),
         }, sort_keys=True))
+    # Product exclusion proof is conservative on global count floors and
+    # actual projected taxonomy, not just raw source fields.
+    def projected(vendor, family, icpn, level):
+        return [vendor, icpn, {"family": family, "catalog": {"revision_sha256": "revision"},
+                              "identifier": icpn, "vendor": vendor},
+                {"catalog_level": level}]
+    st_row = projected("STMicroelectronics", "STM32F4", "STM32F429BIT6", 1)
+    nxp_row = projected("NXP", "S12XE", "EXACT1", 1)
+    def packet(rows):
+        return json.dumps({"rows": rows})
+    owners = {("NXP", "S12XE")}
+    old = packet([st_row, nxp_row])
+    added = packet([st_row, nxp_row, projected("NXP", "S12XE", "EXACT2", 1)])
+    assert product_scope_proven(old, added, owners)
+    assert not product_scope_proven(old, packet([st_row]), owners)
+    assert not product_scope_proven(old, packet([st_row, projected("NXP", "S12XE", "EXACT1", 0)]), owners)
+    assert not product_scope_proven(old, packet([st_row, nxp_row, projected("NXP", "S12XE", "STM32F429BIT6", 1)]), owners)
+    assert unaffected_projection(old, owners) == unaffected_projection(added, owners)
+    mutated = projected("STMicroelectronics", "STM32F4", "STM32F429BIT6", 2)
+    assert unaffected_projection(old, owners) != unaffected_projection(packet([mutated, nxp_row]), owners)
+    print("CIDA_PRODUCT_SCOPE_PROOF_SELF_TEST_PASS")
     print("CATALOG_FAMILY_DELTA_SELF_TEST_PASS")
 
 
@@ -607,6 +689,24 @@ def unaffected_projection(raw, affected):
     return result
 
 
+def product_scope_proven(before, after, affected):
+    old, new = (json.loads(raw)["rows"] for raw in (before, after))
+    def visible(rows):
+        return sum(qualification["catalog_level"] in (1, 2, 3)
+                   for _, _, _, qualification in rows)
+    if len(new) < len(old) or visible(new) < visible(old):
+        return False
+    for vendor, icpn, record, _ in old + new:
+        if (vendor, record["family"]) not in affected:
+            continue
+        searchable = " ".join(str(record.get(field) or "") for field in
+                              ("vendor", "family", "subfamily", "plasma_series",
+                               "identifier", "base_device", "package"))
+        if "stm32" in (icpn + " " + searchable).casefold():
+            return False
+    return True
+
+
 def verified_research_plan(base, head):
     result = research_pytest_plan(base, head)
     if result["mode"] != "scoped":
@@ -621,14 +721,17 @@ def verified_research_plan(base, head):
             subprocess.run(["git", "worktree", "add", "--detach", str(tree), base],
                            cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
             try:
-                before = unaffected_projection(projection(tree), affected)
-                after = unaffected_projection(projection(ROOT), affected)
+                before_raw, after_raw = projection(tree), projection(ROOT)
+                before = unaffected_projection(before_raw, affected)
+                after = unaffected_projection(after_raw, affected)
                 if before != after:
                     raise ValueError("unaffected Catalog identity/qualification projection drift")
             finally:
                 subprocess.run(["git", "worktree", "remove", "--force", str(tree)],
                                cwd=ROOT, check=True)
         result["ignore"] += result.pop("foreign_ignore")
+        candidates = result.pop("product_candidates")
+        result["product_ignore"] = candidates if product_scope_proven(before_raw, after_raw, affected) else []
         result["unaffected_exact_count"] = len(after)
         print("CIDA_UNAFFECTED_PROJECTION_PASS", len(after), file=sys.stderr)
         return result
@@ -638,19 +741,51 @@ def verified_research_plan(base, head):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("plan", "self-test", "parity", "research-pytest"))
+    parser.add_argument("mode", choices=("plan", "self-test", "parity", "prepare-pytest", "product-pytest", "research-pytest"))
     parser.add_argument("--base", default="")
     parser.add_argument("--head", default="")
+    parser.add_argument("--plan-file", type=Path)
     args = parser.parse_args()
     if args.mode == "self-test":
         self_test()
     elif args.mode == "parity":
         parity(args.base)
-    elif args.mode == "research-pytest":
+    elif args.mode == "prepare-pytest":
+        if args.plan_file is None:
+            parser.error("--plan-file required")
         result = verified_research_plan(args.base, args.head)
-        print("CATALOG_RESEARCH_PYTEST_PLAN " + json.dumps(result, sort_keys=True), file=sys.stderr)
-        subprocess.run([sys.executable, "-m", "pytest", "-q", "catalog/tests", "--durations=30",
-                        *("--ignore=" + path for path in result["ignore"])], cwd=ROOT, check=True)
+        result.update(base=args.base, head=args.head, checkout=git("rev-parse", "HEAD").strip())
+        args.plan_file.write_text(json.dumps(result, sort_keys=True), encoding="utf-8")
+        print("CATALOG_VERIFIED_PYTEST_PLAN " + json.dumps(result, sort_keys=True), file=sys.stderr)
+    elif args.mode in ("product-pytest", "research-pytest"):
+        if args.plan_file is None:
+            result = verified_research_plan(args.base, args.head)
+        else:
+            # Only accept the same job's prepared plan for its exact checkout.
+            # A missing, stale or malformed plan must never skip tests.
+            try:
+                result = json.loads(args.plan_file.read_text(encoding="utf-8"))
+                if (result["base"] != args.base or result["head"] != args.head
+                        or result["checkout"] != git("rev-parse", "HEAD").strip()):
+                    raise ValueError("prepared pytest plan binding mismatch")
+                if result["mode"] not in ("scoped", "all"):
+                    raise ValueError("unknown prepared pytest plan mode")
+                if result["mode"] == "all" and (result["ignore"] or result.get("product_ignore")):
+                    raise ValueError("full fallback must not exclude tests")
+                if result["mode"] == "scoped" and not result.get("unaffected_exact_count"):
+                    raise ValueError("prepared scope lacks exact projection evidence")
+            except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as exc:
+                result = {"mode": "all", "reason": str(exc), "ignore": []}
+        if args.mode == "product-pytest":
+            print("CATALOG_PRODUCT_PYTEST_PLAN " + json.dumps(result, sort_keys=True), file=sys.stderr)
+            subprocess.run([sys.executable, "-m", "pytest", "-q", "software/python/tests",
+                            "--plasma-ci-suite=icpn-sqlite", "--durations=30",
+                            *("--ignore=" + path for path in result.get("product_ignore", []))],
+                           cwd=ROOT, check=True)
+        else:
+            print("CATALOG_RESEARCH_PYTEST_PLAN " + json.dumps(result, sort_keys=True), file=sys.stderr)
+            subprocess.run([sys.executable, "-m", "pytest", "-q", "catalog/tests", "--durations=30",
+                            *("--ignore=" + path for path in result["ignore"])], cwd=ROOT, check=True)
     else:
         result = plan(args.base, args.head)
         print(json.dumps(result, sort_keys=True), file=sys.stderr)

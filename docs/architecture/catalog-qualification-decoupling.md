@@ -209,3 +209,16 @@ F2 golden replay, Phase 4.3A prioritization negative controls and three
 STM32F4 lifecycle evidence/replay tests: their unique Research assertions
 have not been proven redundant. These retained historical tests remain
 outside the live transaction-validation CI boundary.
+
+### CIDA-C Product test ownership (C02 checkpoint)
+
+For a verified NXP-only change, 27 inspected STM32 Product modules with
+exact/negative identity and metadata checks may be omitted, only if the
+unchanged-family full projection is equal, raw and visible Catalog counts
+cannot decrease, and both raw and projected affected search fields cannot
+match STM32 probes. The two Phase 4.3 REST count checks and the mixed/global
+Product API, SQLite integrity and full projection/pagination suites remain.
+Resolve the plan once in the existing Catalog job; both pytest steps use
+that exact-checkout-bound plan. A missing or invalid proof falls back to
+full relevant suites. No Product schema, Runtime, test assertion or data
+change. Hosted full/scoped evidence and broader dependency coverage pending.
