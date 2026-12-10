@@ -725,3 +725,93 @@ def test_install_resource_readiness_distinguishes_missing_resolver_from_no_activ
     else:
         with pytest.raises(installer.Z2InstallerError, match="INSTALL_RESOURCE_RESOLVER_NOT_WIRED"):
             installer._resource_readiness("192.168.2.99", opener)
+
+
+def test_reuse_requires_exact_verified_payload_not_only_source_sha(tmp_path: Path) -> None:
+    first = installer.verify_release(_fake_release(tmp_path / "first"),
+                                     extract_to=tmp_path / "first-x")
+    target = tmp_path / "installed" / first.release_id
+    target.parent.mkdir()
+    installer._copy_release(first, target)
+    sums = target / "SHA256SUMS"
+    original = sums.read_bytes()
+    original_inode = sums.stat().st_ino
+    installer._copy_release(first, target)
+    assert sums.read_bytes() == original
+    assert sums.stat().st_ino == original_inode
+
+    # Same version/SHA, self-consistent but different payload. Neither the
+    # installed release nor its checksums may be rewritten by reuse.
+    second = installer.verify_release(_fake_release(tmp_path / "second", legacy_catalog_data=True),
+                                      extract_to=tmp_path / "second-x")
+    assert second.release_id == first.release_id
+    with pytest.raises(installer.Z2InstallerError, match="checksum manifest differs"):
+        installer._copy_release(second, target)
+    assert sums.read_bytes() == original
+    assert sums.stat().st_ino == original_inode
+    assert not (target / "runtime" / "data").exists()
+
+
+def _installed(tmp_path: Path):
+    verified = installer.verify_release(_fake_release(tmp_path / "source"),
+                                        extract_to=tmp_path / "source-x")
+    target = tmp_path / "installed" / verified.release_id
+    target.parent.mkdir()
+    assert installer._copy_release(verified, target) == {"action": "installed"}
+    assert installer._copy_release(verified, target) == {"action": "reused"}
+    return verified, target
+
+
+def _damage(target: Path, kind: str, tmp_path: Path) -> None:
+    app = target / "runtime" / "ppu" / "ppu.pyz"
+    if kind == "corrupt":
+        app.chmod(0o644)
+        app.write_bytes(b"corrupt installed payload")
+    elif kind == "missing":
+        app.unlink()
+    elif kind == "extra":
+        (target / "runtime" / "planted.py").write_text("x", encoding="utf-8")
+    elif kind == "symlink":
+        external = tmp_path / "same-bytes.pyz"
+        external.write_bytes(app.read_bytes())
+        app.unlink()
+        app.symlink_to(external)
+    elif kind == "sums":
+        (target / "SHA256SUMS").chmod(0o644)
+        (target / "SHA256SUMS").write_text("garbage\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("kind", ["corrupt", "missing", "extra", "symlink", "sums"])
+def test_same_release_repair_rebuilds_damaged_tree_and_preserves_evidence(tmp_path: Path, kind) -> None:
+    """DEP-B B06-04: Update repairs a damaged same-ID release from the verified
+    input; the damaged tree is kept aside as evidence, never overwritten."""
+    verified, target = _installed(tmp_path)
+    _damage(target, kind, tmp_path)
+    result = installer._copy_release(verified, target)
+    assert result["action"] == "repaired"
+    preserved = Path(result["preserved_damaged_tree"])
+    assert preserved.parent == target.parent and preserved.name.startswith(target.name + ".damaged-")
+    assert preserved.is_dir() and not target.with_name(target.name + ".staging").exists()
+    installer._verify_internal_hashes(target)
+    assert (target / "SHA256SUMS").read_bytes() == (verified.root / "SHA256SUMS").read_bytes()
+    assert installer._copy_release(verified, target) == {"action": "reused"}
+
+
+def test_same_release_repair_of_the_running_release_is_deferred_until_activation(tmp_path: Path) -> None:
+    verified, target = _installed(tmp_path)
+    _damage(target, "corrupt", tmp_path)
+    before = sorted(p.name for p in target.parent.iterdir())
+    result = installer._copy_release(verified, target, in_use=True)
+    assert result["action"] == "repair_deferred" and "internal SHA-256 mismatch" in result["damage"]
+    assert sorted(p.name for p in target.parent.iterdir()) == before
+    assert (target / "runtime" / "ppu" / "ppu.pyz").read_bytes() == b"corrupt installed payload"
+
+
+def test_repair_never_replaces_a_non_directory_release_target(tmp_path: Path) -> None:
+    verified, target = _installed(tmp_path)
+    moved = tmp_path / "elsewhere"
+    target.rename(moved)
+    target.symlink_to(moved, target_is_directory=True)
+    with pytest.raises(installer.Z2InstallerError, match="not a regular directory"):
+        installer._copy_release(verified, target)
+    assert target.is_symlink()

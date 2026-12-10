@@ -433,8 +433,10 @@ def validate_component_build_boundaries() -> None:
                          "data/ic-support/test_stm32h7_single_bank_source_audit.py",
                          "data/device-catalog/production/icpn-v1-manifest.json"):
                 assert not routes(paths_for(read(workflow), event), path), (workflow, event, path)
-        for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml", "python-icpn-sqlite.yml"):
-            assert routes(paths_for(read(workflow), event), "software/python/plasma_web/programming_qualification.py"), (workflow, event)
+        # CIDA-B: Research and Qualification are Catalog CI inputs only.
+        assert routes(paths_for(read("python-icpn-sqlite.yml"), event), "catalog/qualification/programming_qualification.py"), event
+        for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml"):
+            assert not routes(paths_for(read(workflow), event), "catalog/qualification/programming_qualification.py"), (workflow, event)
         manager_example = "controller/manager/config/manager.example.yaml"
         assert routes(paths_for(read("python-tests.yml"), event), manager_example)
         for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml", "repository-contracts.yml", "python-icpn-sqlite.yml"):
@@ -535,6 +537,108 @@ def validate_component_build_boundaries() -> None:
     require(read("repository-contracts.yml"), "Record complete CBO workflow routing inventory", owner="CI inventory")
 
 
+def validate_research_product_isolation() -> None:
+    """CIDA-B: Research is not Product; Product never depends on Research."""
+    import importlib.util
+
+    def load(name: str, path: str):
+        spec = importlib.util.spec_from_file_location(name, ROOT / path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+        return module
+
+    def paths_for(workflow: str, event: str) -> list[str]:
+        section = read(workflow).split(f"\n  {event}:", 1)[1]
+        result, in_paths = [], False
+        for line in section.splitlines():
+            if line and not line.startswith("    "):
+                break
+            if line == "    paths:":
+                in_paths = True
+                continue
+            if line.startswith("    ") and not line.startswith("      "):
+                in_paths = False
+            if in_paths and line.strip().startswith('- "'):
+                result.append(line.strip().split('"', 2)[1])
+        return result
+
+    def routes(workflow: str, event: str, path: str) -> bool:
+        text = read(workflow)
+        if f"\n  {event}:" not in text:
+            return False  # this event never runs the workflow
+        patterns = paths_for(workflow, event)
+        if not patterns:
+            return True   # unfiltered event: every path runs it
+        selected = False
+        for pattern in patterns:
+            if fnmatchcase(path, pattern.lstrip("!")):
+                selected = not pattern.startswith("!")
+        return selected
+
+    wheelhouse = load("cida_wheelhouse", "controller/utilities/install/control-station-wheelhouse.py")
+    cache = load("cida_component_cache", "tools/ci/component-artifact-cache.py")
+    research_package = wheelhouse.RESEARCH_PACKAGE
+    assert research_package == "catalog" and (ROOT / research_package / "qualification").is_dir()
+    assert not (ROOT / research_package / "__init__.py").exists(), "Research root is a namespace, not a Product package"
+    sources = wheelhouse.package_sources(ROOT / "software/python")
+    assert not [p for p in sources if p.split(".", 1)[0] == research_package], "Research mapped into Product"
+    # Product never imports Research (no lazy import, no fallback).
+    research_stems = {path.stem for path in (ROOT / research_package).rglob("*.py")
+                      if "tests" not in path.relative_to(ROOT / research_package).parts}
+    research_modules: set[str] = set()
+    for path in (ROOT / research_package).rglob("*.py"):
+        parts = path.relative_to(ROOT).with_suffix("").parts
+        research_modules |= {".".join(parts[:n]) for n in range(2, len(parts) + 1)}
+    product_files = set()
+    for directory in {*sources.values()}:
+        product_files |= {p for p in Path(directory).rglob("*.py") if "__pycache__" not in p.parts}
+    product_files |= {ROOT / "demo/tools/mock-cd.py", ROOT / "demo/tools/mock-cd-browser-stack.py"}
+    for path in sorted(product_files):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            names = ([a.name for a in node.names] if isinstance(node, ast.Import)
+                     else [node.module or ""] if isinstance(node, ast.ImportFrom) and not node.level else [])
+            for name in names:
+                assert name.split(".", 1)[0] != research_package, f"Product imports Research: {path}: {name}"
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                assert node.value.split(":", 1)[0] not in research_modules, f"Product names Research: {path}: {node.value}"
+        if path.parent.name != "tests":
+            assert path.stem not in research_stems or path.stem == "__init__", f"Research module resurrected in Product: {path}"
+    # The Publisher's real import closure is Catalog CI's input, never Product CI's.
+    closure = cache.catalog_import_closure(ROOT)
+    research = [p for p in closure if p.startswith(research_package + "/")]
+    shared = [p for p in closure if not p.startswith(research_package + "/")]
+    assert research and shared
+    product_workflows = ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml", "z2-ps-release.yml",
+                         "ppu-release.yml", "ppu-bootstrap.yml", "web-tests.yml")
+    scenarios = {
+        "research-crawler": "catalog/research/cida_fixture_crawler.py",
+        "nxp-qualification": "catalog/qualification/nxp_cida_fixture_route_evidence.py",
+        "st-qualification": "catalog/qualification/stm32cida_qualification.py",
+        "microchip-qualification": "catalog/qualification/microchip_cida_fixture_route_evidence.py",
+        "research-test": "catalog/tests/test_cida_fixture.py",
+        "catalog-result": "data/device-catalog/production/icpn-v1-manifest.json",
+    }
+    for event in ("pull_request", "push"):
+        for path in (*closure, *scenarios.values()):
+            assert routes("python-icpn-sqlite.yml", event, path), (event, path)
+        for path in (*research, *scenarios.values()):
+            for workflow in product_workflows:
+                assert not routes(workflow, event, path), (workflow, event, path)
+        # Shared Product contracts (Data Model, Projection, SQLite reader) still
+        # run the Product consumers as well as Catalog CI.
+        for path in ("controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py",
+                     "controller/storage/src/plasma_web/catalog_product_projection/__init__.py",
+                     "software/python/plasma_web/device_catalog.py"):
+            assert routes("python-icpn-sqlite.yml", event, path), (event, path)
+            for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml"):
+                assert routes(workflow, event, path), (workflow, event, path)
+        # Runtime-only change: Runtime CI, not Catalog CI.
+        runtime = "controller/manager/src/plasma_manager/asgi.py"
+        assert routes("python-tests.yml", event, runtime) and not routes("python-icpn-sqlite.yml", event, runtime)
+
+
 def validate_component_job_scope() -> None:
     """Execute the actual Workflow shell routers on synthetic Git commits."""
     def shell(workflow: str, step: str) -> str:
@@ -586,6 +690,13 @@ def validate_component_job_scope() -> None:
             ("controller/web/app/devices/ic-selector.tsx", False, True),
             ("controller/bff/tests/managed-bff-behavior.test.mjs", False, True),
             ("controller/integration/tests/fixtures/manager-read-output-server.py", False, True),
+            # CIDA-B: Research never re-keys or re-runs the Controller wheelhouse.
+            ("catalog/research/cida_fixture_crawler.py", False, False),
+            ("catalog/qualification/nxp_cida_fixture_route_evidence.py", False, False),
+            ("catalog/qualification/stm32cida_qualification.py", False, False),
+            ("catalog/qualification/microchip_cida_fixture_route_evidence.py", False, False),
+            ("catalog/catalog_engineering_repository.py", False, False),
+            ("catalog/tests/test_cida_fixture.py", False, False),
         )
         wheel = shell("python-tests.yml", "Scope Controller wheelhouse acceptance")
         web = shell("web-tests.yml", "Scope Web build versus integration-source contract")
@@ -606,15 +717,15 @@ def validate_component_job_scope() -> None:
                 assert actual == f"{key}={str(expected).lower()}", (path, actual)
         microchip = shell("device-catalog-microchip-l1-admission-v1.yml", "Scope Microchip original-source replay")
         microchip_tests = (
-            "software/python/tests/test_route_evidence_admission.py",
-            "software/python/tests/test_microchip_pic32mx_893_l1_admission.py",
-            "software/python/tests/test_microchip_saml1x_route_evidence.py",
+            "catalog/tests/test_route_evidence_admission.py",
+            "catalog/tests/test_microchip_pic32mx_893_l1_admission.py",
+            "catalog/tests/test_microchip_saml1x_route_evidence.py",
         )
         for changed_paths, expected in (
             *(( (path,), False) for path in microchip_tests),
             (microchip_tests, False),
             ((), True),
-            (("software/python/plasma_web/programming_qualification.py",), True),
+            (("catalog/qualification/programming_qualification.py",), True),
             (("data/device-catalog/research/microchip_l1_admission_queue_v1.py",), True),
             (("unknown-input",), True),
             ((microchip_tests[0], "unknown-input"), True),
@@ -651,6 +762,7 @@ def main() -> int:
     validate_p1_path_filter_contracts()
     validate_component_build_boundaries()
     validate_component_job_scope()
+    validate_research_product_isolation()
 
 
     python_tests = read("python-tests.yml")
@@ -709,7 +821,8 @@ def main() -> int:
     require(python_tests, "--plasma-ci-suite=general", owner="Python CI suite routing")
     icpn_tests = read("python-icpn-sqlite.yml")
     require(icpn_tests, "--plasma-ci-suite=icpn-sqlite", owner="ICPN SQLite suite")
-    for token in ('"data/device-catalog/**"', '"software/python/plasma_web/catalog_sqlite*.py"'):
+    for token in ('"data/device-catalog/**"', '"controller/storage/src/**"', '"catalog/qualification/**"',
+                  '"catalog/research/**"', '"catalog/tests/**"', "python -m pytest -q catalog/tests"):
         require(icpn_tests, token, owner="ICPN SQLite path-filtered ownership")
     forbid(icpn_tests, '"software/python/**"', owner="ICPN SQLite no blanket PS trigger")
     require_count(
@@ -769,7 +882,7 @@ def main() -> int:
     )
     require(
         ppu_network_trigger,
-        '"software/python/plasma_web/openocd_software_qualification.py"',
+        '"catalog/qualification/openocd_software_qualification.py"',
         owner="SW/PPU PPU network routing self-test",
     )
     require(
@@ -824,15 +937,15 @@ def main() -> int:
         '"data/device-catalog/research/stm32f2-commercial-icpn.csv"',
         '"data/device-catalog/research/stm32f3-commercial-icpn.csv"',
         '"data/device-catalog/research/stm32f4-commercial-icpn.csv"',
-        '"software/python/plasma_core/ic_support.py"',
+        '"catalog/research/ic_support.py"',
         '"software/python/plasma_interfaces/openocd.py"',
         '"software/python/plasma_interfaces/openocd_plan.py"',
         '"software/python/plasma_interfaces/openocd_executor.py"',
         '"software/python/plasma_server/execution_router.py"',
         '"software/python/plasma_server/site_manager.py"',
         "python -m pip install -e software/python",
-        "python -m plasma_core.ic_support --summary",
-        "software/python/tests/test_ic_support_resolver.py",
+        "python -m catalog.research.ic_support --summary",
+        "catalog/tests/test_ic_support_resolver.py",
         "software/python/tests/test_openocd_plan.py",
         "software/python/tests/test_openocd_executor.py",
         "software/python/tests/test_execution_router.py",
@@ -851,8 +964,8 @@ def main() -> int:
     for token in (
         '"release/plasma-openocd-engine.json"',
         '"release/openocd-qualification/**"',
-        '"software/python/plasma_web/openocd_software_qualification.py"',
-        '"software/python/tests/test_openocd_software_qualification_v1.py"',
+        '"catalog/qualification/openocd_software_qualification.py"',
+        '"catalog/tests/test_openocd_software_qualification_v1.py"',
         '"data/device-catalog/research/stm32f1-commercial-icpn.csv"',
         '"data/device-catalog/research/stm32f1-commercial-icpn-v2.csv"',
         '"data/device-catalog/research/stm32f1-ordering-authority-v2.4.json"',

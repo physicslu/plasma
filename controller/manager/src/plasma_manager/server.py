@@ -736,7 +736,8 @@ class ManagerRequest:
 
     def _handle_catalog_management(self, path: str, raw_query: str = "") -> None:
         from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
-        from plasma_web.device_catalog import DeviceCatalogIntegrityError, DeviceCatalogRecord
+        from plasma_web.device_catalog import DeviceCatalogIntegrityError
+        from plasma_web.catalog_sqlite_selector import resolve_catalog_icpn, search_official_management
         from urllib.parse import parse_qs
 
         configured = os.environ.get("PLASMA_CATALOG_SQLITE_DB", "")
@@ -753,34 +754,30 @@ class ManagerRequest:
         repo = CatalogSqliteShadowRepository(Path(configured))
         action = path.removeprefix(CATALOG_MANAGEMENT_ROUTE).strip("/")
         try:
-            product = repo.is_product_database()
-            # Console/local-profile credentials must never grant official
-            # publication, engineering source acquisition or revision activation.
-            if product and write and action in ("stage", "validate-official", "evidence", "publish", "rollback"):
+            repo.is_product_database()
+            # Official publication, source Evidence and revision activation are
+            # Research Publisher operations; the Product Manager never performs them.
+            if write and action in ("stage", "validate-official", "evidence", "publish", "rollback"):
                 self._json(403, {"ok": False, "error": {"message": "official Catalog changes require the trusted engineering Publisher"}})
                 return
             body = self._read_json_object() if write else {}
             actor = "control-station-publisher"
             if self.command == "GET" and action == "":
                 result = {"local": repo.local_records(), "linked_profiles": repo.linked_customer_profiles(),
-                          "history": repo.history(), "engineering_publication_available": not product}
-                if not product:
-                    result["evidence"] = repo.evidence_history()
+                          "history": repo.history(), "engineering_publication_available": False}
             elif self.command == "GET" and action == "official":
                 params = parse_qs(raw_query)
                 vendor, icpn = params.get("vendor", [""])[0], params.get("icpn", [""])[0]
-                snapshot = repo.read_active()
-                record = snapshot.catalog.resolve(vendor, icpn)
-                if record is None:
+                match = resolve_catalog_icpn(configured, vendor, icpn)
+                if match is None:
                     raise DeviceCatalogIntegrityError("official exact ICPN not found")
-                result = {"record": asdict(record), "qualification": snapshot.qualifications[(vendor.casefold(), icpn.casefold())], "revision": snapshot.revision_sha256}
+                revision, record, qualification = match
+                result = {"record": asdict(record), "qualification": qualification, "revision": revision}
             elif self.command == "GET" and action == "search":
                 query = parse_qs(raw_query).get("q", [""])[0].strip().casefold()
                 if len(query) < 2 or len(query) > 128:
                     raise DeviceCatalogIntegrityError("search requires 2-128 characters")
-                snapshot = repo.read_active()
-                matches = [record for record in snapshot.catalog.records if query in (record.vendor + " " + record.identifier + " " + record.family).casefold()]
-                result = {"revision": snapshot.revision_sha256, "total_count": len(matches), "official": [{"vendor": record.vendor, "identifier": record.identifier, "family": record.family, "source": record.source_authority, "level": snapshot.qualifications.get((record.vendor.casefold(), record.identifier.casefold()), {}).get("catalog_level")} for record in matches[:100]]}
+                result = search_official_management(configured, query)
             elif self.command == "GET" and action == "export":
                 snapshot = repo.read_active()
                 result = {"local": repo.local_records(), "official": [{"record": asdict(record), "qualification": snapshot.qualifications.get((record.vendor.casefold(), record.identifier.casefold()))} for record in snapshot.catalog.records]}
@@ -792,15 +789,6 @@ class ManagerRequest:
                 if not isinstance(entries, list):
                     raise DeviceCatalogIntegrityError("entries must be an array")
                 result = {"changes": repo.save_local_records(entries, actor=actor, dry_run=action == "validate")}
-            elif self.command == "POST" and action == "stage":
-                result = {"stage_id": repo.stage_revision(body.get("changes"), actor=actor)}
-            elif self.command == "POST" and action == "validate-official":
-                result = {"changes": repo.validate_changes(body.get("changes"))}
-            elif self.command == "POST" and action == "evidence":
-                data = dict(body.get("record", {}))
-                data["cpu_architectures"] = tuple(data["cpu_architectures"])
-                record = DeviceCatalogRecord(**data)
-                result = {"evidence_id": repo.acquire_exact_evidence(record, kind=body.get("kind", ""), source_revision=body.get("source_revision", ""), actor=actor)}
             elif self.command == "POST" and action == "link-local-official":
                 result = {"link": repo.link_local_to_official(
                     body.get("vendor", ""), body.get("icpn", ""),
@@ -811,11 +799,6 @@ class ManagerRequest:
             elif self.command == "POST" and action == "delete-local":
                 repo.delete_local_record(body.get("vendor", ""), body.get("icpn", ""), actor=actor)
                 result = {"deleted": True}
-            elif self.command == "POST" and action == "publish":
-                result = {"revision": repo.publish_staged(body.get("stage_id", ""), actor=actor)}
-            elif self.command == "POST" and action == "rollback":
-                repo.rollback(body.get("revision", ""), actor=actor)
-                result = {"revision": repo.read_active().revision_sha256}
             else:
                 self._json(404, {"ok": False, "error": {"message": "unknown Catalog management action"}})
                 return

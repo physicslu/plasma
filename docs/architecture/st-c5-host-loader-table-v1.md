@@ -20,7 +20,7 @@ The 139 matches are **not** runtime candidates to execute: loader files are not 
 python -m pip install -e software/python
 python catalog/tools/device-catalog-production-invariants.py
 python -m unittest discover -s software/python/tests -p 'test_c5_host_loader_guard_v1.py' -v
-tclsh software/python/tests/fixtures/c5_stldr_array_lookup_v1.tcl
+tclsh catalog/tests/fixtures/c5_stldr_array_lookup_v1.tcl
 ```
 
 The dedicated workflow installs Tcl and checks negative cases. No dynamic manufacturer download or loader binary is included. Existing PPU and Production backend routing remain unchanged.

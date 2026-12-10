@@ -44,7 +44,7 @@ test("Microchip detailed information uses dynamic exact state and family-specifi
 });
 
 test("upstream evidence projection cannot mutate qualification, mapping or runtime", async () => {
-  const code = await read("../../../software/python/plasma_web/microchip_upstream_openocd_evidence.py");
+  const code = await read("../../../catalog/qualification/microchip_upstream_openocd_evidence.py");
   // PR-C1: the Selector projection lives in the optional legacy adapter, not gateway.py.
   const gateway = await read("../../../software/python/plasma_web/legacy_device_selector.py");
   assert.match(code, /PIC32MX_BASE_DEVID\.get\(row\.base_device\)/);
@@ -53,9 +53,12 @@ test("upstream evidence projection cannot mutate qualification, mapping or runti
   assert.match(code, /"production_binding_authorized": False/);
   assert.match(code, /"executable": False/);
   assert.match(code, /"physical_programming_qualified": False/);
-  const engineering = await read("../../../software/python/plasma_web/catalog_engineering_display.py");
+  const engineering = await read("../../../catalog/catalog_engineering_display.py");
   assert.match(engineering, /upstream = microchip_upstream_openocd_evidence\(record\)/);
-  assert.match(gateway, /if published_only:[\s\S]*?else:\s+from \. import catalog_engineering_display/);
+  // CIDA-B: the Product selector never resolves Research evidence; rows without the
+  // approved display projection fail closed instead of importing the Publisher.
+  assert.match(gateway, /if not published_only:\s+raise DeviceCatalogIntegrityError\("Product Catalog row lacks its approved display projection"\)/);
+  assert.doesNotMatch(gateway, /catalog_engineering_display|from catalog\b|import catalog\b/);
   assert.match(gateway, /published_only = product_display is not None or bool\(qualification\.get\("data_only_publication"\)\)/);
   assert.match(gateway, /if product_display is not None:\s+item\.update\(product_display\)/);
   assert.doesNotMatch(code, /subprocess|os\.system|flash_write|job_selectable\s*=(?!=)|row\.mapping_status\s*=(?!=)/);

@@ -67,7 +67,7 @@ The production counts above are derived from the production Device Catalog and e
 
 ## 3. Resolver contract
 
-`software/python/plasma_core/ic_support.py` loads checked-in IC Support profile and binding sets and resolves exact ICPNs case-insensitively.
+`catalog/research/ic_support.py` loads checked-in IC Support profile and binding sets and resolves exact ICPNs case-insensitively.
 
 The resolver fails closed on malformed or contradictory checked-in support data, including duplicate identities, missing required fields, dangling or wrong-kind profile references, and malformed Revision Overrides.
 

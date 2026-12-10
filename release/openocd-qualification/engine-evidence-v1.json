@@ -126,6 +126,13 @@
         "artifact_id": 16242332465,
         "artifact_name": "unified-openocd-software-qualification-armv7l-2e9f398c09dd8ee0b4bc636d6a437e1fe870f712",
         "artifact_digest": "sha256:0cfb198712dbee44958e45c0ce546539338fc1f05a1d3f61336d25bc4001a746"
+      },
+      "stm32h7-classic-1662": {
+        "run_id": 47648501715,
+        "head": "ceb97e6f5f35ca0a9766ada62bc81cdd20423532",
+        "artifact_id": 15987018325,
+        "artifact_name": "unified-openocd-software-qualification-armv7l-13f750559024bef12d0bf8175cc38df41d8a465b",
+        "artifact_digest": "sha256:6fd5760458f39c0380dced3186f36b6e5f14ff2a08756abf96b6272174214781"
       }
     },
     "routes": {
@@ -469,6 +476,41 @@
           "negative_dummy_transport": "PASS",
           "configured_work_area_bytes": 1024,
           "iap_operation_qualified": false,
+          "operations_executed": [],
+          "physical_programming_qualified": false
+        }
+      },
+      "stm32h7-classic": {
+        "source": "stm32h7-classic-1662",
+        "inputs": {
+          "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+          "release/plasma-openocd-engine-artifacts.json": "502f10b292d04d996e104da66d08a2514e68fdb7",
+          "scripts/openocd-runtime.py": "794b531e188a52326550016e13bbbe6717813545",
+          "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
+          "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
+          "data/ic-support/test_stm32h7_classic_qualification_staging.py": "3cac4e46b064b4058cd787108e55b8161539af75"
+        },
+        "report": {
+          "result": "PASS",
+          "scope": "config_only_noinit",
+          "engine_id": "0.12.0+dev-5088db4c9154-a6f5c8d07442abea",
+          "routes": [
+            {
+              "dual_bank": 0,
+              "dual_core": 0,
+              "declared_banks": 1
+            },
+            {
+              "dual_bank": 1,
+              "dual_core": 0,
+              "declared_banks": 2
+            },
+            {
+              "dual_bank": 1,
+              "dual_core": 1,
+              "declared_banks": 4
+            }
+          ],
           "operations_executed": [],
           "physical_programming_qualified": false
         }

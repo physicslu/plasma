@@ -1,6 +1,6 @@
 # ADR-0004 — FPGA Image Lifecycle and Programming-Flow Loading
 
-> **Status: Accepted** (owner decision 2026-11-02). Programming-flow FPGA loading is a **decided direction and NOT YET IMPLEMENTED**; see *Migration gap*.
+> **Status: Accepted** (owner decision 2026-11-02). Programming-flow FPGA resolution is **implemented host-only** (DEP-B, PR #1703); physical load through it is NOT_RUN. See *Implementation*.
 >
 > **Supersedes:** [ADR-0003](0003-runtime-fpga-driver-reconfiguration-boundary.md) where it treats runtime bitstream reload / A/B images as deferred or excluded by design.
 >
@@ -35,7 +35,13 @@ ADR-0003 (Proposed, 2026-10-17 amendment) made one fixed Universal FPGA image th
 - [ppu-job-driven-package-resolution.md](../architecture/ppu-job-driven-package-resolution.md) is aligned with this ADR: an FPGA image mismatch is resolved by the PS FPGA Hardware Manager when the programming flow starts, not by a separate Console-authorized operation.
 - Asset Set activation and FPGA configuration remain distinct steps; activating a Set does not by itself reload the FPGA.
 
-## Migration gap (not implemented)
+## Implementation (DEP-B, host-only)
 
-- Implemented today, host-only: Bundle v3 admission and install of Asset Sets, and read-only FPGA handoff resolution reporting `VERIFIED_NOT_LOADED` (see the handoff document).
-- Not implemented: the programming-flow compare-and-load step, the FPGA Hardware Manager service integration with the Programming Runtime, and a qualified physical load via Bundle-delivered `fpga-image` Packages. Until they exist, FPGA images are loaded through the existing protected Root Entry procedures.
+- **Default FPGA Image Library.** The Library is the set of verified, immutable staged Sets on the PPU that carry exactly one `fpga-image` Package. `scripts/ppu_asset_set.py` `FPGA_LIBRARY` pins the owner-approved PYNQ-Z2 defaults by exact Bundle/BIN/Manifest SHA-256, with their actual validation level: `z2-swd-opp-v1-cd216fca3509` is granted programming use for SWD Sites 1–2 E/P/V; `plasma-multi-v3-pynq-z2-4s-m15-b7b35543600d` is installable but **not** qualified for programming (E/P/V NOT_RUN). Golden `base.bin` stays under the protected Root. The factory image stages them (`--fpga-bundle`, stage_only); Platform Inventory shows installed / loaded / qualified separately.
+- **Resolution** (`resolve_job_fpga`, `DeploymentCoordinator.plan_job_fpga`): before any Site work, the PPU compares the Root-journal Image (same boot) with the Job's requirement — the Active Set's bound Image if it has one (no substitution), otherwise the SWD ABI-v5 resource of every requested Site — and decides **reuse** (compatible and qualified), **switch** (exactly one compatible, qualified Library Image) or **refuse** (`FPGA_STATE_UNKNOWN`, `FPGA_IMAGE_INCOMPATIBLE`, `FPGA_IMAGE_NOT_QUALIFIED`, `FPGA_RESOLUTION_AMBIGUOUS`, …).
+- **Switch** (`switch_job_fpga`): re-planned under the single deployment lock, then the existing Runtime quiesce lease (refused while any Site or Reservation is busy) → protected Root `bundle-load` (SAFE_OFF, ownership, hash, identity) path; the Programming Set stays Active and Sites are re-admitted by their own Root admission. The Manager triggers it per PPU after Resource activation and before the Batch Reservation, with a `bundle.activate-fpga-load` owner authorization bound to the plan transaction and the Library Set SHA.
+
+## Remaining gap
+
+- Already existed: Bundle v3 admission and install of Asset Sets, and read-only FPGA handoff resolution reporting `VERIFIED_NOT_LOADED` (see the handoff document).
+- Not run: a physical Job-driven switch on a Z2, and Universal v3 E/P/V qualification (UV3-HIL-01). Explicit owner B3 "Install and Load FPGA" remains an engineering path, not the Job-driven mechanism.

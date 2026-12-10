@@ -202,6 +202,12 @@ def direct(path, ownership, bound):
             labels.add("CATALOG_ADMISSION")
         if name.startswith(("runtime_","site_","controller_admission","gateway","configured_mock","shared_image")):
             labels.add("RUNTIME")
+    if path.startswith("catalog/") and not path.startswith("catalog/tools/"):
+        # CIDA-B Research / Qualification / Engineering Publisher root: a
+        # Catalog admission input, never Controller API or Runtime.
+        labels.add("CATALOG_ADMISSION")
+        if path.startswith("catalog/research/"):
+            labels.add("PROGRAMMING_PROFILE")
     if path.startswith("software/python/plasma_core/"):
         labels.add("SHARED")
         if path.endswith(("/ic_support.py","/manufacturer_device_basic.py")):
