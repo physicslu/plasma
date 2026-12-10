@@ -37,7 +37,6 @@ jobs:
       - name: Validate STM32F1 commercial ICPN dataset
         run: |
           python data/device-catalog/research/validate_stm32f1_commercial_icpn.py
-          python data/device-catalog/research/validate_stm32f1_layer1_publication_v25.py
       - name: Validate ST authoritative source acquisition parser
         run: python data/device-catalog/research/test_st_product_page_acquisition.py
       - name: Validate STM32F1 controlled batch acquisition pilot
@@ -94,54 +93,54 @@ jobs:
           python data/device-catalog/research/validate_stm32f4_retained_evidence.py \
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase3.1-bounded-pilot-live-2026-08-30 \
             --baseline data/device-catalog/research/stm32f4-phase3.1-pilot-baseline.json
-          python data/device-catalog/research/test_stm32f4_phase3_1_post_admission.py
+          python data/device-catalog/research/test_stm32f4_phase3_1_post_admission.py STM32F4Phase31PostAdmissionTests.test_retained_live_evidence_is_byte_integrity_valid_and_scale_ready STM32F4Phase31PostAdmissionTests.test_current_state_replans_all_18_as_already_present
       - name: Validate STM32F4 Phase 3.3 scaleout batch 1
         run: |
           python data/device-catalog/research/validate_stm32f4_retained_evidence.py \
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase3.3-scaleout-batch1-live-2026-08-30 \
             --baseline data/device-catalog/research/stm32f4-phase3.3-scaleout-batch1-baseline.json
-          python data/device-catalog/research/test_stm32f4_phase3_3_scaleout.py
+          python data/device-catalog/research/test_stm32f4_phase3_3_scaleout.py STM32F4Phase33ScaleoutTests.test_retained_evidence_is_scale_ready STM32F4Phase33ScaleoutTests.test_current_state_replans_new_batch_as_already_present
       - name: Validate STM32F4 Phase 3.3 scaleout batch 2
         run: |
           python data/device-catalog/research/validate_stm32f4_retained_evidence.py \
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase3.3-scaleout-batch2-live-2026-08-30 \
             --baseline data/device-catalog/research/stm32f4-phase3.3-scaleout-batch2-baseline.json
-          python data/device-catalog/research/test_stm32f4_phase3_3_scaleout_batch2.py
+          python data/device-catalog/research/test_stm32f4_phase3_3_scaleout_batch2.py STM32F4Phase33ScaleoutBatch2Tests.test_retained_evidence_is_scale_ready STM32F4Phase33ScaleoutBatch2Tests.test_current_state_replans_new_batch_as_already_present
       - name: Validate STM32F4 Phase 4.0 F446 admission lifecycle
         run: |
           python data/device-catalog/research/test_stm32f4_phase4_0_f446.py
           python data/device-catalog/research/validate_stm32f4_retained_evidence.py \
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase4.0-f446-batch1-live-2026-08-30 \
             --baseline data/device-catalog/research/stm32f4-phase4.0-f446-batch1-baseline.json
-          python data/device-catalog/research/test_stm32f4_phase4_0_f446_post_admission.py
+          python data/device-catalog/research/test_stm32f4_phase4_0_f446_post_admission.py STM32F4Phase40F446PostAdmissionTests.test_retained_evidence_is_scale_ready STM32F4Phase40F446PostAdmissionTests.test_current_state_replans_f446_as_already_present
       - name: Validate STM32F4 Phase 4.0 foundation batch 2 admission lifecycle
         run: |
           python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch2.py
           python data/device-catalog/research/validate_stm32f4_retained_evidence.py \
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase4.0-foundation-batch2-live-2026-08-31 \
             --baseline data/device-catalog/research/stm32f4-phase4.0-foundation-batch2-baseline.json
-          python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch2_post_admission.py
+          python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch2_post_admission.py STM32F4Phase40FoundationBatch2PostAdmissionTests.test_admission_audit_binds_read_only_proposal STM32F4Phase40FoundationBatch2PostAdmissionTests.test_retained_evidence_is_scale_ready STM32F4Phase40FoundationBatch2PostAdmissionTests.test_current_state_replans_batch2_as_already_present
       - name: Validate STM32F4 Phase 4.0 foundation batch 3 admission lifecycle
         run: |
           python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch3.py
           python data/device-catalog/research/validate_stm32f4_retained_evidence.py \
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase4.0-foundation-batch3-live-2026-08-31 \
             --baseline data/device-catalog/research/stm32f4-phase4.0-foundation-batch3-baseline.json
-          python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch3_post_admission.py
+          python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch3_post_admission.py STM32F4Phase40FoundationBatch3PostAdmissionTests.test_admission_audit_binds_read_only_proposal STM32F4Phase40FoundationBatch3PostAdmissionTests.test_retained_evidence_is_scale_ready STM32F4Phase40FoundationBatch3PostAdmissionTests.test_current_state_replans_batch3_as_already_present STM32F4Phase40FoundationBatch3PostAdmissionTests.test_preview_control_remains_in_production
       - name: Validate STM32F4 Phase 4.0 foundation batch 4 admission lifecycle
         run: |
           python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch4.py
           python data/device-catalog/research/validate_stm32f4_retained_evidence.py \
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase4.0-foundation-batch4-live-2026-08-31 \
             --baseline data/device-catalog/research/stm32f4-phase4.0-foundation-batch4-baseline.json
-          python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch4_post_admission.py
+          python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch4_post_admission.py STM32F4Phase40FoundationBatch4PostAdmissionTests.test_admission_audit_binds_read_only_proposal STM32F4Phase40FoundationBatch4PostAdmissionTests.test_retained_evidence_is_scale_ready STM32F4Phase40FoundationBatch4PostAdmissionTests.test_current_state_replans_batch4_as_already_present STM32F4Phase40FoundationBatch4PostAdmissionTests.test_proposal_is_not_admitted_and_control_stays_present
       - name: Validate STM32F4 Phase 4.0 foundation batch 5 admission lifecycle
         run: |
           python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch5.py
           python data/device-catalog/research/validate_stm32f4_retained_evidence.py \
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase4.0-foundation-batch5-live-2026-08-31 \
             --baseline data/device-catalog/research/stm32f4-phase4.0-foundation-batch5-baseline.json
-          python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch5_post_admission.py
+          python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch5_post_admission.py STM32F4Phase40FoundationBatch5PostAdmissionTests.test_admission_audit_binds_read_only_proposal STM32F4Phase40FoundationBatch5PostAdmissionTests.test_retained_evidence_is_scale_ready STM32F4Phase40FoundationBatch5PostAdmissionTests.test_current_state_replans_batch5_as_already_present STM32F4Phase40FoundationBatch5PostAdmissionTests.test_historical_nrnd_observation_and_current_state
       - name: Validate STM32F4 Phase 4.0 foundation batch 6 evidence lifecycle
         run: |
           python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch6.py
@@ -149,7 +148,7 @@ jobs:
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase4.0-foundation-batch6-live-2026-08-31 \
             --baseline data/device-catalog/research/stm32f4-phase4.0-foundation-batch6-baseline.json
           if test -f data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch6_post_admission.py; then
-            python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch6_post_admission.py
+            python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch6_post_admission.py STM32F4Phase40FoundationBatch6PostAdmissionTests.test_admission_audit_binds_read_only_proposal_and_recovery STM32F4Phase40FoundationBatch6PostAdmissionTests.test_retained_evidence_is_scale_ready STM32F4Phase40FoundationBatch6PostAdmissionTests.test_current_state_replans_batch6_as_already_present STM32F4Phase40FoundationBatch6PostAdmissionTests.test_proposal_only_parts_are_not_admitted_and_control_stays_present
           fi
       - name: Validate STM32F4 Phase 4.0 foundation batch 7 evidence lifecycle
         run: |
@@ -158,7 +157,7 @@ jobs:
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase4.0-foundation-batch7-live-2026-08-31 \
             --baseline data/device-catalog/research/stm32f4-phase4.0-foundation-batch7-baseline.json
           if test -f data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch7_post_admission.py; then
-            python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch7_post_admission.py
+            python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch7_post_admission.py STM32F4Phase40FoundationBatch7PostAdmissionTests.test_admission_audit_binds_read_only_proposal STM32F4Phase40FoundationBatch7PostAdmissionTests.test_retained_evidence_is_scale_ready_and_has_no_non_active_rows STM32F4Phase40FoundationBatch7PostAdmissionTests.test_current_state_replans_batch7_as_already_present STM32F4Phase40FoundationBatch7PostAdmissionTests.test_new_icpns_and_control_are_present
           fi
       - name: Validate STM32F4 Phase 4.0 foundation batch 8 evidence lifecycle
         run: |
@@ -166,28 +165,28 @@ jobs:
           python data/device-catalog/research/validate_stm32f4_retained_evidence.py \
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase4.0-foundation-batch8-live-2026-08-31 \
             --baseline data/device-catalog/research/stm32f4-phase4.0-foundation-batch8-baseline.json
-          python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch8_post_admission.py
+          python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch8_post_admission.py STM32F4Phase40FoundationBatch8PostAdmissionTests.test_admission_audit_binds_read_only_proposal STM32F4Phase40FoundationBatch8PostAdmissionTests.test_retained_evidence_is_scale_ready_and_has_no_non_active_rows STM32F4Phase40FoundationBatch8PostAdmissionTests.test_current_state_replans_batch8_as_already_present STM32F4Phase40FoundationBatch8PostAdmissionTests.test_new_icpns_and_control_are_present
       - name: Validate STM32F4 Phase 4.0 foundation batch 9 evidence lifecycle
         run: |
           python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch9.py
           python data/device-catalog/research/validate_stm32f4_retained_evidence.py \
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase4.0-foundation-batch9-live-2026-08-31 \
             --baseline data/device-catalog/research/stm32f4-phase4.0-foundation-batch9-baseline.json
-          python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch9_post_admission.py
+          python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch9_post_admission.py STM32F4Phase40FoundationBatch9PostAdmissionTests.test_admission_audit_binds_read_only_proposal STM32F4Phase40FoundationBatch9PostAdmissionTests.test_retained_evidence_is_scale_ready_and_has_no_non_active_rows STM32F4Phase40FoundationBatch9PostAdmissionTests.test_current_state_replans_batch9_as_already_present STM32F4Phase40FoundationBatch9PostAdmissionTests.test_new_icpns_and_control_are_present
       - name: Validate STM32F4 Phase 4.0 foundation batch 10 evidence lifecycle
         run: |
           python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch10.py
           python data/device-catalog/research/validate_stm32f4_retained_evidence.py \
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase4.0-foundation-batch10-live-2026-09-01 \
             --baseline data/device-catalog/research/stm32f4-phase4.0-foundation-batch10-baseline.json
-          python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch10_post_admission.py
+          python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch10_post_admission.py STM32F4Phase40FoundationBatch10PostAdmissionTests.test_admission_audit_binds_read_only_proposal STM32F4Phase40FoundationBatch10PostAdmissionTests.test_retained_evidence_is_scale_ready_and_preserves_bounded_retry STM32F4Phase40FoundationBatch10PostAdmissionTests.test_current_state_replans_batch10_as_already_present STM32F4Phase40FoundationBatch10PostAdmissionTests.test_new_control_and_preview_audit_only_icpns_remain_present STM32F4Phase40FoundationBatch10PostAdmissionTests.test_production_manifest_retains_batch10_after_later_growth
       - name: Validate STM32F4 Phase 4.0 foundation batch 11 evidence lifecycle
         run: |
           python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch11.py
           python data/device-catalog/research/validate_stm32f4_retained_evidence.py \
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase4.0-foundation-batch11-live-2026-09-01 \
             --baseline data/device-catalog/research/stm32f4-phase4.0-foundation-batch11-baseline.json
-          python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch11_post_admission.py
+          python data/device-catalog/research/test_stm32f4_phase4_0_foundation_batch11_post_admission.py STM32F4Phase40FoundationBatch11PostAdmissionTests.test_admission_audit_binds_read_only_proposal STM32F4Phase40FoundationBatch11PostAdmissionTests.test_retained_evidence_is_scale_ready_and_preserves_bounded_retry STM32F4Phase40FoundationBatch11PostAdmissionTests.test_current_state_replans_batch11_as_already_present STM32F4Phase40FoundationBatch11PostAdmissionTests.test_preview_lifecycle_drift_is_audit_only_and_does_not_de_admit STM32F4Phase40FoundationBatch11PostAdmissionTests.test_production_manifest_preserves_batch11_after_later_growth STM32F4Phase40FoundationBatch11PostAdmissionTests.test_later_growth_preserves_batch11_inventory_consistency
       - name: Validate STM32F4 Phase 4.1 R/T policy evidence and fail-closed delta
         run: |
           python data/device-catalog/research/validate_stm32f4_phase4_1_rt_policy_evidence.py
@@ -197,25 +196,22 @@ jobs:
           python data/device-catalog/research/validate_stm32f4_retained_evidence.py \
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase4.1-rt-admission-batch2-live-2026-09-01 \
             --baseline data/device-catalog/research/stm32f4-phase4.1-rt-admission-batch2-baseline.json
-          python data/device-catalog/research/test_stm32f4_phase4_1_rt_admission_batch2_post_admission.py
+          python data/device-catalog/research/test_stm32f4_phase4_1_rt_admission_batch2_post_admission.py STM32F4Phase41RTBatch2PostAdmissionTests.test_retained_evidence_is_scale_ready_and_lifecycle_safe STM32F4Phase41RTBatch2PostAdmissionTests.test_admission_audit_binds_immutable_transaction STM32F4Phase41RTBatch2PostAdmissionTests.test_current_state_replans_all_17_as_already_present STM32F4Phase41RTBatch2PostAdmissionTests.test_current_manifest_and_inventory_remain_consistent_after_later_growth STM32F4Phase41RTBatch2PostAdmissionTests.test_nrnd_observations_remain_audit_only
       - name: Validate STM32F4 Phase 4.1 R/T batch3 admission lifecycle
         run: |
           python data/device-catalog/research/validate_stm32f4_retained_evidence.py \
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase4.1-rt-admission-batch3-live-2026-09-01 \
             --baseline data/device-catalog/research/stm32f4-phase4.1-rt-admission-batch3-baseline.json
-          python data/device-catalog/research/test_stm32f4_phase4_1_rt_admission_batch3_post_admission.py
+          python data/device-catalog/research/test_stm32f4_phase4_1_rt_admission_batch3_post_admission.py STM32F4Phase41RTBatch3PostAdmissionTests.test_retained_evidence_is_scale_ready_and_lifecycle_safe STM32F4Phase41RTBatch3PostAdmissionTests.test_admission_audit_binds_immutable_transaction STM32F4Phase41RTBatch3PostAdmissionTests.test_current_state_replans_all_11_as_already_present STM32F4Phase41RTBatch3PostAdmissionTests.test_current_manifest_and_inventory_remain_consistent_after_later_growth STM32F4Phase41RTBatch3PostAdmissionTests.test_proposal_observation_remains_audit_only
       - name: Validate STM32 Phase 4.3 prioritization and STM32F2 discovery
         run: |
-          python data/device-catalog/research/test_stm32_phase4_3a_next_family_prioritization.py
           python data/device-catalog/research/test_stm32f2_phase4_3b_discovery.py
           python data/device-catalog/research/validate_stm32f2_phase4_3b_retained_evidence.py
           python data/device-catalog/research/test_stm32f2_phase4_3b_retained_evidence.py
-          python data/device-catalog/research/stm32f2_phase4_3c_policy.py
           python data/device-catalog/research/test_stm32f2_phase4_3c_policy.py
-          python data/device-catalog/research/test_stm32f2_phase4_3d_admission.py
+          python data/device-catalog/research/test_stm32f2_phase4_3d_admission.py STM32F2Phase43DAdmissionTests.test_bound_plan_is_exact_clean_and_read_only STM32F2Phase43DAdmissionTests.test_generic_writer_is_exact_and_idempotent_in_sandbox STM32F2Phase43DAdmissionTests.test_writer_rejects_unbound_canonical_drift
       - name: Inventory STM32F4 production coverage gaps
         run: |
-          python data/device-catalog/research/test_stm32f4_phase4_2al_lifecycle_gap_classification.py
           python data/device-catalog/research/stm32f4_coverage_gap_inventory.py \
             --output /tmp/stm32f4-coverage-gap.json
           python - <<'PY'

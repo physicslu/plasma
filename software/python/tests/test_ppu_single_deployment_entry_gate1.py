@@ -483,6 +483,42 @@ def test_api_worker_keeps_any_other_engine_failure_recovery_required(tmp_path: P
     assert record["state"] == "recovery_required"
 
 
+@pytest.mark.parametrize("journal_state,code,bound,expected", [
+    ("verify_failed", "release_staging_refused", True, "failed"),
+    ("rolled_back", "activation_failed_rolled_back", True, "failed"),
+    ("verify_failed", "runtime_quiesce_denied", False, "recovery_required"),
+    ("recovery_required", "deployment_failed", True, "recovery_required"),
+    ("activating", None, True, "recovery_required"),
+])
+def test_api_worker_takes_terminal_failure_only_from_the_bound_coordinator_journal(
+        tmp_path: Path, journal_state, code, bound, expected):
+    """DEP-B B07-03: a refused or rolled-back Runtime update is a terminal
+    failure, not an unknown outcome, only when the Coordinator journal written
+    under its flock names THIS API transaction in a consistent terminal state."""
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", product_root=tmp_path / "opt")
+    _coordinator_record(paths, "runtime_active")
+    _product_current(paths)
+
+    def runner(paths, upload_id, request):
+        journal = _active_runtime_journal(
+            paths, state=journal_state,
+            api_id=request["api_transaction_id"] if bound else "e" * 32)
+        data = json.loads(journal.read_text(encoding="utf-8"))
+        data["error_code"] = code
+        journal.write_text(json.dumps(data), encoding="utf-8")
+        raise bootstrap.BootstrapServiceError("deployment engine failed with exit 1")
+
+    server = _host_only_server(paths, runner)
+    _, record = _submit_host_only_runtime(server, paths)
+    assert record["state"] == expected
+    if expected == "failed":
+        assert record["error_code"] == code
+        assert record["result"]["coordinator_receipt"]["coordinator_state"] == journal_state
+        assert record["result"]["coordinator_receipt"]["coordinator_transaction_id"] == "new-coord-tx"
+    else:
+        assert (record["error_code"], record["result"]) == ("coordinator_result_unreconciled", None)
+
+
 @pytest.mark.parametrize("returncode,expected", [
     (3, "DeploymentNotExecuted"), (2, "BootstrapServiceError"), (1, "BootstrapServiceError")])
 def test_runner_maps_only_kit_exit_3_to_not_executed(tmp_path: Path, monkeypatch, returncode, expected):
