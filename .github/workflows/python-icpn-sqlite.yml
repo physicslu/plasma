@@ -20,7 +20,6 @@ on:
       - "data/ic-support/research/*-qualification-candidates-v*.json"
       - "data/ic-support/research/*-review-lock-v*.json"
       - "data/ic-support/research/stm32h7-single-bank-source-audit-v1.json"
-      - "data/ic-support/research/stm32h7-b2-smps-ldo-review-v1.json"
       - "docs/architecture/stm32f103-high-xl-l2-data-only-gap-audit-20261127.md"
       - "docs/adr/0002-openocd-software-qualified-catalog-visibility.md"
       - "docs/evidence/unified-openocd-u2-2026-11-30/l3/**"
@@ -69,7 +68,6 @@ on:
       - "data/ic-support/research/*-qualification-candidates-v*.json"
       - "data/ic-support/research/*-review-lock-v*.json"
       - "data/ic-support/research/stm32h7-single-bank-source-audit-v1.json"
-      - "data/ic-support/research/stm32h7-b2-smps-ldo-review-v1.json"
       - "docs/architecture/stm32f103-high-xl-l2-data-only-gap-audit-20261127.md"
       - "docs/adr/0002-openocd-software-qualified-catalog-visibility.md"
       - "docs/evidence/unified-openocd-u2-2026-11-30/l3/**"
@@ -155,9 +153,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mode="$(python tools/ci/component-artifact-cache.py restore --component icpn-catalog \
-            --payload "$RUNNER_TEMP/catalog-component" --receipt "$RUNNER_TEMP/catalog-component-receipt.json")"
-          [[ "$mode" == HIT || "$mode" == MISS ]]
+          # One-time isolated CTD-01 benchmark: measure cold Catalog publication.
+          [[ "$GITHUB_EVENT_NAME" == pull_request ]]
+          [[ "${{ github.event.pull_request.base.ref }}" == agent/ctd-01-h7-benchmark-base-20261210 ]]
+          mode=MISS
+          echo "CTD_BENCHMARK_FORCED_COLD_MISS"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "Catalog component cache: $mode" >> "$GITHUB_STEP_SUMMARY"
 
@@ -388,3 +388,9 @@ jobs:
             ${{ runner.temp }}/catalog-component-sealed/promotion.json
           if-no-files-found: error
           retention-days: 30
+
+      - name: Verify CTD exact projection parity (separate benchmark measurement)
+        shell: bash
+        run: |
+          set -euo pipefail
+          time python catalog/tools/catalog-family-delta.py parity --base a7b149dd73f7555bbb62715cd7fbbbb2344bbee5
