@@ -198,7 +198,7 @@ for (const width of [1680, 820]) {
       const style = getComputedStyle(node);
       return { padding: style.padding, columnGap: style.columnGap, rowGap: style.rowGap };
     }));
-    expect(fields).toEqual(fields.map(() => ({ padding: "9px 10px", columnGap: "10px", rowGap: "4px" })));
+    expect(fields).toEqual(fields.map(() => ({ padding: "6px 10px", columnGap: "10px", rowGap: "4px" })));
 
     // No RECEIPTS & DIAGNOSTICS panel, before or after a batch.
     await expect(page.getByText("RECEIPTS & DIAGNOSTICS")).toHaveCount(0);
