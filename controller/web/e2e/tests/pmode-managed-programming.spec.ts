@@ -1,5 +1,6 @@
 import { confirmProgrammingStart, expandProgrammingSettings } from "./programming-job-test-helpers";
 import { expect, test, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
 import {
   BUNDLE, FIRMWARE, RESOURCE_SHA, Z2, legacyRequests, mockManager, sha,
   type Counters, type MockPpu, type RunScript,
@@ -882,7 +883,7 @@ test("completed PMode receipts survive archived Attempts and pruned Run details 
   const archive = dialog.getByTestId("archived-receipt");
   await expect(archive).toContainText("Detailed Run no longer retained");
   await expect(archive).toContainText("job-line2-site2-");
-  await expect(archive.getByTestId("archived-readback")).toHaveText(sha(FIRMWARE));
+  await expect(archive.getByTestId("archived-readback")).toHaveText(createHash("sha256").update(FIRMWARE).digest("hex"));
   await expect(dialog.getByTestId("run-outcome")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(writes(counters)).toHaveLength(before);
