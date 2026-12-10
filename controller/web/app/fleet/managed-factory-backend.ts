@@ -12,6 +12,15 @@ import { unitCycleTally } from "../programming/batch-statistics";
 import type { ProgrammingCapabilityCatalog } from "../programming-capabilities";
 import type { BatchSiteSnapshot, ServerBatchSiteState, ServerBatchSnapshot, ServerBatchState } from "../batch-snapshot";
 
+/** Mode scope is enrollment-proven; neither aliases nor Site interfaces identify a PPU class. */
+export function factoryTopologyForClass(topology: ManagedTopology, ppuClass: "physical" | "mock"): ManagedTopology {
+  const ppus = topology.ppus.filter(ppu => ppu.ppuClass === ppuClass);
+  const aliases = new Set(ppus.map(ppu => ppu.alias));
+  return { ...topology, ppus, facilities: topology.facilities.map(facility => ({
+    ...facility, ppus: facility.ppus.filter(ppu => aliases.has(ppu.alias)),
+  })).filter(facility => facility.ppus.length > 0) };
+}
+
 /** Factory catalog keyed by Manager Alias; the device PPU ID is shown, never routed on. */
 export function managedFactoryCatalog(topology: ManagedTopology): ProgrammingCapabilityCatalog {
   const catalog: EngineeringTargetCatalog = {
