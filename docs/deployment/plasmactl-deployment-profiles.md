@@ -1,6 +1,6 @@
 # `plasmactl` Deployment Profiles
 
-> **Start here:** [PPU deployment start page](ppu-deployment-start-here.md) defines the two PPU deployment routes; `plasmactl install z2-ps` is the internal executor / manual recovery form of Route A (product deployment).
+> **Start here:** [PPU deployment start page](ppu-deployment-start-here.md) defines the normal Manager API route (`plasmactl ppu update`) and the explicit device-local factory/maintenance/recovery form (`plasmactl install|deploy z2-ps`). Both invoke the existing Coordinator; local CLI is not an API fallback or normal acceptance route.
 
 ## Status
 

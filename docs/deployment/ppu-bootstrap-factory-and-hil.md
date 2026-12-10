@@ -219,15 +219,31 @@ The Console mirrors these gates for operator feedback; Manager/Bootstrap remain 
 
 ## Shared CLI / Console transaction model
 
-`plasmactl z2-ps` also routes activation through `ppu-bootstrap-deployment.py`. CLI and Console therefore share the same durable deployment journal and current P3 installer semantics rather than maintaining two activation implementations.
+Normal deployment and acceptance use the Manager API (`plasmactl ppu update`
+or Console) through Bootstrap API and `ppu-bootstrap-deployment.py`.
+`plasmactl z2-ps` is the explicit device-local factory, engineering
+maintenance, clean-install, recovery or Local CLI qualification entry. Both
+share the durable Coordinator journal and current installer; neither may
+silently fall back to the other after failure. A local result is not API
+acceptance evidence. The Bootstrap status reports the latest verified Runtime
+completion independently of the entry point and retains the original API
+transaction record for reconciliation.
 
 The current P3 installer remains authoritative for immutable release staging, canonical `/etc/plasma/ppu.yaml` preservation, bounded runtime activation, readiness verification and rollback.
+
+Historical DSA-01 observations were 242 seconds for API upload and 376
+seconds for Coordinator execution. A device-local CLI duration is not an
+end-to-end API measurement. A separately authorized physical API-first run
+must record upload, API admission, Coordinator, service activation, Bootstrap
+restart, completion observation and total elapsed time independently. This
+source change runs no physical benchmark.
 
 ## Required real Z2 HIL before appliance qualification
 
 CI can prove software contracts, Python compatibility, artifact integrity, Browser/BFF/Manager routing, fail-closed state machines and factory bundle composition. CI cannot prove real PYNQ systemd behavior, ARMv7 runtime execution, Ethernet behavior, reboot persistence or physical rollback.
 
-Before claiming **Z2 appliance deployment qualified**, run and retain evidence for:
+For future **API-first Z2 appliance deployment qualification**, run and retain
+evidence through the Manager API for:
 
 1. Factory baseline: Bootstrap active while Runtime is absent.
 2. Console first install through `Browser -> BFF -> Manager -> Bootstrap`.

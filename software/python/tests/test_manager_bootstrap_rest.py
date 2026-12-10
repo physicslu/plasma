@@ -57,27 +57,35 @@ class FakeBootstrapCoordinator:
         self.calls: list[tuple[str, str, object]] = []
         self.paired = False
         self.runtime_state = "runtime_active"
+        self.runtime_release_id = "release-1"
         self.deployment_state: str | None = None
         self.upload_digest = None
         self.restart_state = "not_required"
         self.record_available = True
+        self.runtime_deployment_state = None
+        self.display_deployment = None
 
     def status(self, alias: str):
         self.calls.append(("status", alias, None))
         return {
             "ok": True,
             "ppu_alias": alias,
-            "pairing": {"paired": self.paired, "device_match": True},
+            "pairing": {"paired": self.paired, "device_match": True,
+                        "device_authenticated": self.paired},
             "bootstrap": {
-                "bootstrap": {"state": "bootstrap_ready"},
+                "bootstrap": {"state": "bootstrap_ready",
+                              "installed_software_release_id": self.runtime_release_id,
+                              "running_software_release_id": self.runtime_release_id},
                 "identity": {"device_id": "ppu-device-0123456789abcdef"},
-                "runtime": {"state": self.runtime_state},
+                "runtime": {"state": self.runtime_state, "release_id": self.runtime_release_id},
+                "runtime_deployment": self.runtime_deployment_state,
                 "bootstrap_restart": {"state": self.restart_state,
                     "api_transaction_id": "b" * 32, "release_id": "release-1",
                     "coordinator_transaction_id": "c" * 32},
                 "capabilities": {"runtime_deployment": True, "fpga_update": False},
                 "deployment": (
-                    self.deployment_record(alias)
+                    self.display_deployment if self.display_deployment is not None
+                    else self.deployment_record(alias)
                     if self.deployment_state is not None
                     else None
                 ),
@@ -625,8 +633,66 @@ class ManagerBootstrapRestTests(unittest.TestCase):
         self.assertEqual(probe._platform_mutation_block("z2", programming=True)[0],
                          "ppu_platform_maintenance_active")
 
+    def test_verified_local_completion_admits_after_manager_restart_only_with_maced_identity(self):
+        self.coordinator.deployment_state = "succeeded"  # historical API result
+        self.coordinator.runtime_release_id = "release-2"
+        self.coordinator.runtime_deployment_state = {
+            "schema": "plasma.ppu.runtime-deployment-state.v1", "state": "succeeded",
+            "source": "local", "coordinator_transaction_id": "d" * 32,
+            "release_id": "release-2", "artifact_sha256": "e" * 64}
+        probe = object.__new__(BootstrapPlasmaManagerHandler)
+        self.coordinator.paired = True
+        self.assertIsNone(probe._platform_mutation_block("z2", programming=True))
+        BootstrapPlasmaManagerHandler.operation_gate = PPUOperationGate()  # Manager restart
+        self.assertIsNone(probe._platform_mutation_block("z2", programming=True))
+        self.coordinator.paired = False
+        self.assertEqual(probe._platform_mutation_block("z2", programming=True)[0],
+                         "ppu_platform_maintenance_active")
+
+    def test_manager_status_reports_latest_local_runtime_and_bootstrap_identity(self):
+        self.coordinator.paired = True
+        self.coordinator.runtime_release_id = "release-2"
+        self.coordinator.deployment_state = "succeeded"
+        self.coordinator.runtime_deployment_state = {
+            "schema": "plasma.ppu.runtime-deployment-state.v1", "state": "succeeded",
+            "source": "local", "coordinator_transaction_id": "d" * 32,
+            "release_id": "release-2", "artifact_sha256": "e" * 64}
+        self.coordinator.display_deployment = self.coordinator.runtime_deployment_state
+        status, body = self.request("GET", "/api/registry/z2/bootstrap")
+        self.assertEqual(status, 200)
+        observed = body["bootstrap"]
+        self.assertEqual(observed["deployment"]["source"], "local")
+        self.assertEqual(observed["runtime"]["release_id"], "release-2")
+        self.assertEqual(observed["bootstrap"]["installed_software_release_id"], "release-2")
+        self.assertEqual(observed["bootstrap"]["running_software_release_id"], "release-2")
+
 
 class RuntimeCompletionClassificationTests(unittest.TestCase):
+    def test_latest_local_completion_overrides_historical_api_success_for_admission(self):
+        historical = {"state": "succeeded", "kind": "ppu-runtime",
+                      "transaction_id": "a" * 32, "result": {"result": "PASS"}}
+        bootstrap = {"deployment": historical,
+                     "bootstrap": {"installed_software_release_id": "V2",
+                                   "running_software_release_id": "V2"},
+                     "runtime": {"state": "runtime_active", "release_id": "V2"},
+                     "runtime_deployment": {
+                         "schema": "plasma.ppu.runtime-deployment-state.v1",
+                         "state": "succeeded", "source": "local",
+                         "coordinator_transaction_id": "b" * 32,
+                         "release_id": "V2", "artifact_sha256": "d" * 64}}
+        check = BootstrapPlasmaManagerHandler._runtime_completion_block
+        self.assertIsNone(check(bootstrap))
+        bootstrap["runtime"]["release_id"] = "V1"
+        self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
+        bootstrap["runtime"]["release_id"] = "V2"
+        bootstrap["bootstrap"]["running_software_release_id"] = "V1"
+        self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
+        bootstrap["bootstrap"]["running_software_release_id"] = "V2"
+        for state in ("running", "outcome_unknown", "recovery_required"):
+            with self.subTest(state=state):
+                bootstrap["runtime_deployment"]["state"] = state
+                self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
+
     def test_correlated_bundle_success_needs_no_bootstrap_restart(self):
         for mode, fpga_load, stage, state in (
                 ("stage_only", False, "bundle_staged_only", "bundle_installed"),

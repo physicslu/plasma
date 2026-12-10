@@ -1,6 +1,6 @@
 # PPU Deployment — Start Here
 
-Entry page for how a PYNQ-Z2 PPU is provisioned and updated today. It links the authoritative documents and adds no rules. When this page disagrees with a linked document or the code, the linked document/code wins.
+Entry page for how a PYNQ-Z2 PPU is provisioned and updated today. It summarizes the D09–D13 API-first route in [AGENTS.md](../../AGENTS.md) and links its detailed contracts. Executable admission and recovery guards remain authoritative.
 
 **Admission ≠ deployment completion ≠ Job READY.** B2 admission does not install. Standard B3 Install/Activate selects the verified Set; exceptional `stage_only` does not. Active identity is not proof of FPGA configuration or Site/Job readiness.
 
@@ -10,7 +10,7 @@ The Manager Bootstrap route accepts the current Runtime Kit and Bundle v3 payloa
 
 | Route | Purpose | Entry | Transaction | Authoritative document |
 | --- | --- | --- | --- | --- |
-| **A. Product deployment** | Install / upgrade / roll back the PPU Runtime + OpenOCD and deliver Bundle v3 Asset Sets. | Console (EMode → PPU Sites → Runtime Deployment) → Console BFF → Plasma Manager → Bootstrap on `:18081`: upload (`POST /v1/uploads`, `…/chunks`, `…/commit`), then `POST /v1/deployments` | One Bootstrap Deployment Coordinator: one `deployment.lock`, one `deployment.json` journal | [Bootstrap factory and HIL](ppu-bootstrap-factory-and-hil.md#console-first-install--upgrade-path) |
+| **A. Product deployment** | Install / upgrade / roll back the PPU Runtime + OpenOCD and deliver Bundle v3 Asset Sets. | Console or `plasmactl ppu update` / `bundle` → Plasma Manager API → Bootstrap on `:18081`: upload (`POST /v1/uploads`, `…/chunks`, `…/commit`), then `POST /v1/deployments` | One Bootstrap Deployment Coordinator: one `deployment.lock`, one `deployment.json` journal | [Bootstrap factory and HIL](ppu-bootstrap-factory-and-hil.md#console-first-install--upgrade-path) |
 
 ### What sits inside Route A
 

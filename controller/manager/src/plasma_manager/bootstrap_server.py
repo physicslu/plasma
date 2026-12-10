@@ -229,6 +229,27 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
     def _runtime_completion_block(bootstrap):
         if not isinstance(bootstrap, dict):
             return None
+        runtime_state = bootstrap.get("runtime_deployment")
+        if isinstance(runtime_state, dict):
+            if runtime_state.get("schema") != "plasma.ppu.runtime-deployment-state.v1":
+                return "ppu_platform_maintenance_active", "PPU Runtime deployment state is untrusted"
+            if runtime_state.get("state") != "succeeded":
+                return "ppu_platform_maintenance_active", "PPU Runtime deployment is not verified complete"
+            runtime = bootstrap.get("runtime")
+            bootstrap_software = bootstrap.get("bootstrap")
+            if (not isinstance(runtime, dict) or runtime.get("state") != "runtime_active"
+                    or runtime.get("release_id") != runtime_state.get("release_id")
+                    or not isinstance(bootstrap_software, dict)
+                    or bootstrap_software.get("installed_software_release_id") != runtime_state.get("release_id")
+                    or bootstrap_software.get("running_software_release_id") != runtime_state.get("release_id")
+                    or runtime_state.get("source") not in {"api", "local"}
+                    or not isinstance(runtime_state.get("coordinator_transaction_id"), str)):
+                return "ppu_platform_maintenance_active", "PPU Runtime identity contradicts deployment evidence"
+            record = bootstrap.get("deployment")
+            # Bundle v3 has its own correlated B3 receipt below. A Runtime
+            # completion does not certify a later Bundle activation.
+            if not isinstance(record, dict) or record.get("mode") not in {"stage_only", "activate"}:
+                return None
         record = bootstrap.get("deployment")
         if not isinstance(record, dict) or record.get("state") != "succeeded":
             return None
@@ -392,6 +413,11 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                     "active PPU Jobs must finish or be cancelled before Platform maintenance")
         platform = self._bootstrap().status(alias)
         bootstrap = platform.get("bootstrap")
+        if (isinstance(bootstrap, dict) and isinstance(bootstrap.get("runtime_deployment"), dict)
+                and bootstrap["runtime_deployment"].get("state") == "succeeded"
+                and not (isinstance(platform.get("pairing"), dict)
+                         and platform["pairing"].get("device_authenticated") is True)):
+            return "ppu_platform_maintenance_active", "PPU Runtime deployment completion is not authenticated"
         completion = self._runtime_completion_block(bootstrap)
         if completion is not None:
             return completion
@@ -548,7 +574,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             payload = self._bootstrap().status(alias)
             platform = payload.get("bootstrap")
             pending = self._runtime_completion_block(platform)
-            if pending is not None:
+            if pending is not None and isinstance(platform.get("deployment"), dict):
                 record = platform["deployment"]
                 platform["deployment"] = {**record, "runtime_deployment_state": "succeeded", "state": "running"}
             if owner is not None:

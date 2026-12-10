@@ -7,6 +7,7 @@ real. Nothing here touches Z2, FPGA or a DUT.
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import importlib.util
 import json
 import sys
@@ -18,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from .test_ppu_bootstrap_deployment import deployment
+from .test_ppu_bootstrap_upload_retention import service
 from .test_ppu_bootstrap_request_auth import UPLOAD, _http, _signed, ppu  # noqa: F401
 from .test_ppu_bootstrap_upload_retention import service
 
@@ -144,6 +146,178 @@ def _old_running_code(paths, pid=100):
                                             paths.bootstrap_install_root, pid=pid)
     payload["resident"]["ppu-bootstrap-service.py"] = "0" * 64
     _write_json(paths.running_code, payload)
+
+
+def _completion_fixture(tmp_path, *, source="local", tx="b" * 32,
+                        release_id="0.2.1-abcdefabcdef", api_record=None,
+                        paths=None):
+    """A real file-backed Coordinator/installed/Bootstrap completion snapshot."""
+    paths = paths or service.ServicePaths(product_root=tmp_path / "opt", state_root=tmp_path / "state")
+    product = paths.product_root
+    release = product / "releases" / release_id
+    bootstrap = product / "bootstrap"
+    bootstrap.mkdir(parents=True, exist_ok=True)
+    release.mkdir(parents=True, exist_ok=True)
+    _write_json(release / "release.json", {"role": "ppu", "target": "linux-armv7l",
+                                          "product_version": release_id.rsplit("-", 1)[0],
+                                          "git_sha": "abcdefabcdef" + "0" * 28})
+    current = product / "current"
+    if current.is_symlink():
+        current.unlink()
+    current.symlink_to(release)
+    artifact = "d" * 64
+    for name in deployment.BOOTSTRAP_RESIDENT_FILES:
+        (bootstrap / name).write_text(f"{name} installed\n")
+    files = {"ppu-bootstrap-service.py": hashlib.sha256(
+        (bootstrap / "ppu-bootstrap-service.py").read_bytes()).hexdigest()}
+    manifest_path = release / "runtime/control-plane/control-plane-manifest.json"
+    _write_json(manifest_path, {"files": files})
+    manifest_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+    _write_json(bootstrap / "control-plane.json", {
+        "schema": "plasma.ppu.control-plane-identity.v1", "transaction_id": tx,
+        "release_id": release_id, "release_archive_sha256": artifact,
+        "release_git_sha": "abcdefabcdef" + "0" * 28,
+        "control_plane_manifest_sha256": manifest_sha})
+    _write_json(product / "install/last-install.json", {
+        "result": "PASS", "release_id": release_id, "release_root": str(release),
+        "archive_sha256": artifact})
+    api_tx = ("a" * 32 if tx == "b" * 32 else "c" * 32) if source == "api" else None
+    _write_json(paths.coordinator_journal, {
+        "schema_version": 1, "sequence": 1, "kind": "ppu-runtime",
+        "state": "runtime_active", "transaction_id": tx,
+        "release_id": release_id, "artifact_sha256": artifact,
+        "api_transaction_id": api_tx})
+    paths.coordinator_lock.touch(mode=0o600)
+    paths.coordinator_lock.chmod(0o600)
+    receipt = {"state": "not_required", "mode": "http" if api_tx else "local",
+               "coordinator_transaction_id": tx, "api_transaction_id": api_tx,
+               "release_id": release_id, "control_plane_manifest_sha256": manifest_sha}
+    _write_json(paths.restart_receipt, receipt)
+    _write_json(paths.state_root / "bootstrap-running-code.json", {
+        "pid": os.getpid(), "resident": deployment.resident_code_identity(bootstrap)})
+    if api_record is None and source == "api":
+        api_record = {"schema_version": 1, "state": "succeeded",
+                      "transaction_id": api_tx, "upload_id": "e" * 32,
+                      "result": {"result": "PASS", "kit_release_id": release_id,
+                                 "install_evidence": {"archive_sha256": artifact},
+                                 "coordinator_receipt": {"api_transaction_id": api_tx,
+                                                         "coordinator_transaction_id": tx}}}
+    if api_record is not None:
+        _write_json(paths.deployment_record, api_record)
+    elif paths.deployment_record.is_file():
+        api_record = json.loads(paths.deployment_record.read_text())
+    return paths, {"state": "runtime_active", "release_id": release_id,
+                   "git_sha": "abcdefabcdef" + "0" * 28}, api_record
+
+
+def test_maced_status_reports_local_success_and_preserves_api_history(ppu, tmp_path):
+    server, paths = ppu
+    historical = {"schema_version": 1, "state": "succeeded", "transaction_id": "c" * 32,
+                  "upload_id": "e" * 32, "result": {"result": "PASS"}}
+    _completion_fixture(tmp_path, paths=paths, api_record=historical)
+    status, raw, *_ = _signed(server.server_port, "GET", "/v1/status", None)
+    assert status == 200, raw
+    payload = json.loads(raw)
+    assert payload["runtime"]["release_id"] == "0.2.1-abcdefabcdef"
+    assert payload["bootstrap"]["installed_software_release_id"] == payload["runtime"]["release_id"]
+    assert payload["bootstrap"]["running_software_release_id"] == payload["runtime"]["release_id"]
+    assert payload["runtime_deployment"]["state"] == "succeeded"
+    assert payload["deployment"]["source"] == "local"
+    assert payload["api_deployment"] == historical
+
+
+@pytest.mark.parametrize("previous,current", [
+    ("api", "api"), ("api", "local"), ("local", "api"), ("local", "local")])
+def test_latest_verified_runtime_deployment_supersedes_only_terminal_history(tmp_path, previous, current):
+    paths, old_runtime, old_record = _completion_fixture(
+        tmp_path, source=previous, tx="d" * 32,
+        release_id="0.2.0-abcdefabcdef")
+    assert service._runtime_deployment_state(paths, old_runtime, old_record)["state"] == "succeeded"
+    paths, runtime, record = _completion_fixture(
+        tmp_path, paths=paths, source=current, tx="b" * 32,
+        api_record=old_record if current == "local" else None)
+    state = service._runtime_deployment_state(paths, runtime, record)
+    assert state["state"] == "succeeded" and state["source"] == current
+    assert state["coordinator_transaction_id"] == "b" * 32
+    if previous == "api" and current == "local":
+        assert record["transaction_id"] == "c" * 32  # historical bytes retained
+    elif current == "api":
+        assert record["transaction_id"] == "a" * 32
+    else:
+        assert record is None
+
+
+@pytest.mark.parametrize("source", ["api", "local"])
+def test_same_version_update_uses_new_transaction_without_restarting_unchanged_code(tmp_path, source):
+    paths, runtime, record = _completion_fixture(tmp_path, source=source, tx="d" * 32)
+    assert service._runtime_deployment_state(paths, runtime, record)["state"] == "succeeded"
+    paths, runtime, record = _completion_fixture(
+        tmp_path, paths=paths, source=source, tx="b" * 32,
+        api_record=record if source == "local" else None)
+    state = service._runtime_deployment_state(paths, runtime, record)
+    assert state["state"] == "succeeded"
+    assert state["coordinator_transaction_id"] == "b" * 32
+    assert state["bootstrap_restart"]["state"] == "not_required"
+
+
+@pytest.mark.parametrize("damage", [
+    "api_unresolved", "journal_tx", "journal_artifact", "install_artifact",
+    "manifest", "receipt_tx", "receipt_release", "receipt_scheduled",
+    "receipt_failed", "running_code", "running_digest", "runtime_release",
+    "bootstrap_git_sha", "control_identity_tx", "missing_install", "missing_journal",
+    "interrupted_journal"])
+def test_runtime_completion_refuses_unverified_or_unresolved_evidence(tmp_path, damage):
+    historical = {"schema_version": 1, "state": "succeeded", "transaction_id": "c" * 32,
+                  "upload_id": "e" * 32, "result": {"result": "PASS"}}
+    paths, runtime, record = _completion_fixture(tmp_path, api_record=historical)
+    targets = {
+        "journal_tx": (paths.coordinator_journal, "transaction_id", "z" * 32),
+        "journal_artifact": (paths.coordinator_journal, "artifact_sha256", "0" * 64),
+        "install_artifact": (paths.product_root / "install/last-install.json", "archive_sha256", "0" * 64),
+        "receipt_tx": (paths.restart_receipt, "coordinator_transaction_id", "z" * 32),
+        "receipt_release": (paths.restart_receipt, "release_id", "other"),
+        "receipt_scheduled": (paths.restart_receipt, "state", "scheduled"),
+        "receipt_failed": (paths.restart_receipt, "state", "failed"),
+        "running_code": (paths.state_root / "bootstrap-running-code.json", "pid", -1),
+        "bootstrap_git_sha": (paths.product_root / "bootstrap/control-plane.json",
+                              "release_git_sha", "0" * 40),
+        "control_identity_tx": (paths.product_root / "bootstrap/control-plane.json",
+                                "transaction_id", "z" * 32),
+        "interrupted_journal": (paths.coordinator_journal, "state", "staging"),
+    }
+    if damage in targets:
+        path, key, value = targets[damage]
+        payload = json.loads(path.read_text())
+        payload[key] = value
+        _write_json(path, payload)
+    elif damage == "api_unresolved":
+        record["state"] = "running"
+    elif damage == "manifest":
+        (paths.product_root / "releases" / runtime["release_id"] /
+         "runtime/control-plane/control-plane-manifest.json").write_text("{}")
+    elif damage == "runtime_release":
+        runtime["release_id"] = "other"
+    elif damage == "missing_install":
+        (paths.product_root / "install/last-install.json").unlink()
+    elif damage == "missing_journal":
+        paths.coordinator_journal.unlink()
+    elif damage == "running_digest":
+        running = paths.state_root / "bootstrap-running-code.json"
+        payload = json.loads(running.read_text())
+        payload["resident"]["ppu-bootstrap-service.py"] = "0" * 64
+        _write_json(running, payload)
+    state = service._runtime_deployment_state(paths, runtime, record)
+    assert state["state"] != "succeeded"
+
+
+def test_active_local_coordinator_lock_blocks_completion(tmp_path):
+    paths, runtime, record = _completion_fixture(tmp_path)
+    with paths.coordinator_lock.open("rb") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            assert service._runtime_deployment_state(paths, runtime, record)["state"] == "running"
+        finally:
+            fcntl.flock(stream, fcntl.LOCK_UN)
 
 
 # 1 -------------------------------------------------------------------------------
