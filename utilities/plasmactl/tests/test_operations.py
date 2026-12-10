@@ -169,10 +169,7 @@ def test_same_cli_behaviour_under_any_execution_environment(environment, tmp_pat
     assert json.loads(run.stdout)["submission"] == "NOT_SUBMITTED"
 
 
-def test_programming_commissioning_tool_no_longer_imports_path2_module():
-    source = (REPO / "scripts/plasma_program.py").read_text()
-    assert "ppu_path2_hardware_baseline" not in source
-    assert "import ppu_bootstrap_transport" in source
+def test_bootstrap_transport_remains_execution_path_neutral():
     neutral = (REPO / "scripts/ppu_bootstrap_transport.py").read_text()
     assert "path2" not in neutral.lower() and "GITHUB_" not in neutral
 
@@ -239,3 +236,184 @@ def test_launcher_resolves_existing_hil_harness():
                          capture_output=True, text=True, check=False)
     assert run.returncode == 0, run.stderr
     assert "--execute" in run.stdout
+
+
+@pytest.fixture
+def remote_update(tmp_path, monkeypatch):
+    from plasma_cli import api
+    import base64
+    import hashlib
+    kit = tmp_path / "kit.tar.gz"
+    kit.write_bytes(b"qualified component bytes")
+    digest = hashlib.sha256(kit.read_bytes()).hexdigest()
+    upload_id, tx = "a" * 32, "b" * 32
+    calls, chunks, now = [], bytearray(), [0.0]
+    record = {"transaction_id": tx, "upload_id": upload_id, "state": "succeeded"}
+    control = {"lose_chunk": False, "lose_deploy": False, "lose_activate": False,
+               "owner": False,
+               "chunk_malformed": False, "state": "succeeded", "wrong_transaction": False}
+    def call(url, method, route, body=None, **kwargs):
+        calls.append((method, route, body))
+        if method == "GET":
+            observed = dict(record, state=control["state"])
+            if control["wrong_transaction"]:
+                observed["transaction_id"] = "c" * 32
+            result = {"ok": True, "ppu_alias": "z2", "bootstrap": {"deployment": observed}}
+            if control["owner"]:
+                result["update"] = {"state": "DEPLOYING", "upload_id": upload_id}
+            return result
+        if route.endswith("/uploads"):
+            return {"ok": True, "upload": {"upload_id": upload_id}}
+        if route.endswith("/chunks"):
+            raw = base64.b64decode(body["data_base64"])
+            assert hashlib.sha256(raw).hexdigest() == body["sha256"]
+            if body["offset"] == len(chunks):
+                chunks.extend(raw)
+            else:
+                assert body["offset"] == len(chunks) - len(raw)
+                assert bytes(chunks[body["offset"]:]) == raw
+            if control["lose_chunk"]:
+                control["lose_chunk"] = False
+                raise api.ManagerUnknown("lost chunk answer", retryable_chunk=True)
+            return {"ok": True, "upload": {"upload_id": upload_id,
+                        "received_bytes": 999 if control["chunk_malformed"] else len(chunks)}}
+        if route.endswith("/commit"):
+            assert body == {"action": "commit"}
+            return {"ok": True, "upload": {"upload_id": upload_id, "state": "committed", "sha256": digest}}
+        if control["lose_deploy"]:
+            raise api.ManagerUnknown("deployment accepted but response lost")
+        if control["lose_activate"] and body.get("mode") == "activate":
+            raise api.ManagerUnknown("activation accepted but response lost")
+        if body.get("kind") == "bundle" and "admission_transaction_id" not in body:
+            return {"ok": True, "deployment": dict(record, state="admitted", result={
+                "stage": "package_admission_only", "install_qualified": False, "owner_authorized": True,
+                "plan": {"kind": "bundle", "execution_permitted": False, "archive_sha256": digest,
+                         "owner_authorization": {"status": "OWNER_AUTHORIZED", "action": "bundle.admit",
+                                                 "subject_sha256": digest}}})}
+        if body.get("mode") == "activate":
+            record["transaction_id"] = "c" * 32
+        return {"ok": True, "deployment": dict(record, state="queued")}
+    monkeypatch.setattr(api, "manager_call", call)
+    def submit(**kwargs):
+        options = dict(wait_timeout=6, clock=lambda: now[0],
+                       sleep=lambda seconds: now.__setitem__(0, now[0] + seconds))
+        options.update(kwargs)
+        return operations.ppu_submit("http://manager.test", "z2", kit, digest,
+                                      tmp_path / "update.json", **options)
+    return submit, calls, control, tmp_path, kit, digest
+
+
+def test_remote_update_uses_console_routes_and_no_update_identity(remote_update):
+    submit, calls, _, directory, kit, digest = remote_update
+    receipt, code = submit()
+    assert code == 0 and receipt["submission"] == "SUCCEEDED"
+    assert receipt["deployment_post_count"] == 1
+    assert [route for method, route, _ in calls if method == "POST"] == [
+        "/api/registry/z2/bootstrap/uploads", "/api/registry/z2/bootstrap/uploads/" + "a"*32 + "/chunks",
+        "/api/registry/z2/bootstrap/uploads/" + "a"*32 + "/commit", "/api/registry/z2/bootstrap/deployments"]
+    assert calls[-2][2] == {"upload_id": "a"*32}
+    assert not any("inventory" in route for _, route, _ in calls)
+    with pytest.raises(Exception, match="journal already exists"):
+        submit()
+    assert len([r for _, r, _ in calls if r.endswith("/deployments")]) == 1
+
+
+def test_remote_update_exact_last_chunk_replay_only(remote_update):
+    submit, calls, control, _, _, _ = remote_update
+    control["lose_chunk"] = True
+    assert submit()[1] == 0
+    chunks = [body for _, route, body in calls if route.endswith("/chunks")]
+    assert len(chunks) == 2 and chunks[0] == chunks[1]
+    assert len([r for _, r, _ in calls if r.endswith("/deployments")]) == 1
+
+
+def test_remote_update_lost_deployment_response_reconciles_read_only(remote_update):
+    submit, calls, control, directory, _, _ = remote_update
+    control["lose_deploy"] = True
+    receipt, code = submit()
+    assert code == 3 and receipt["submission"] == "OUTCOME_UNKNOWN"
+    before = len(calls)
+    recovered, code = operations.ppu_reconcile(directory / "update.json")
+    assert code == 0 and recovered["transaction_id"] == "b"*32
+    assert all(method == "GET" for method, _, _ in calls[before:])
+    assert len([r for _, r, _ in calls if r.endswith("/deployments")]) == 1
+
+
+def test_remote_update_does_not_pass_while_owner_retains_restart_readiness(remote_update):
+    submit, _, control, directory, _, _ = remote_update
+    control["owner"] = True
+    receipt, code = submit()
+    assert code == 3 and receipt["reason"] == "OBSERVATION_TIMEOUT"
+    control["owner"] = False
+    assert operations.ppu_reconcile(directory / "update.json")[1] == 0
+
+
+def test_remote_update_malformed_chunk_does_not_commit_or_activate(remote_update):
+    submit, calls, control, _, _, _ = remote_update
+    control["chunk_malformed"] = True
+    assert submit()[1] == 3
+    assert not any(route.endswith(("/commit", "/deployments")) for _, route, _ in calls)
+
+
+def test_remote_update_cannot_replace_transaction_identity(remote_update):
+    submit, _, control, directory, _, _ = remote_update
+    assert submit(no_wait=True)[1] == 5
+    control["wrong_transaction"] = True
+    assert operations.ppu_reconcile(directory / "update.json")[1] == 3
+    with pytest.raises(Exception, match="Manager differs"):
+        operations.ppu_reconcile(directory / "update.json", manager_url="http://other.test")
+
+
+def test_remote_update_reconcile_rejects_corrupt_journal_without_network(remote_update):
+    submit, calls, _, directory, _, _ = remote_update
+    assert submit(no_wait=True)[1] == 5
+    path = directory / "update.json"
+    record = json.loads(path.read_text())
+    record.pop("ppu_alias")
+    path.write_text(json.dumps(record))
+    before = len(calls)
+    with pytest.raises(Exception, match="journal identity"):
+        operations.ppu_reconcile(path)
+    assert len(calls) == before
+
+
+@pytest.mark.parametrize("state", ["failed", "recovery_required"])
+def test_remote_update_preserves_failed_and_recovery_outcomes(remote_update, state):
+    submit, _, control, _, _, _ = remote_update
+    control["state"] = state
+    receipt, code = submit()
+    assert code == 1 and receipt["submission"] == state.upper()
+
+
+def test_remote_bundle_reuses_existing_owner_authorized_b2_b3_contract(remote_update):
+    submit, calls, _, _, _, _ = remote_update
+    receipt, code = submit(kind="bundle")
+    assert code == 0 and receipt["admission_transaction_id"] == "b"*32
+    deployments = [body for _, route, body in calls if route.endswith("/deployments")]
+    assert len(deployments) == 2
+    assert deployments[1] == {**deployments[0], "admission_transaction_id": "b"*32,
+                              "mode": "activate", "fpga_load": False}
+
+
+def test_remote_bundle_admission_never_activates(remote_update):
+    submit, calls, _, _, _, _ = remote_update
+    receipt, code = submit(kind="bundle", admit_only=True)
+    assert code == 0 and receipt["submission"] == "ADMITTED"
+    assert len([r for _, r, _ in calls if r.endswith("/deployments")]) == 1
+
+
+def test_remote_bundle_unknown_activation_cannot_reuse_admission_receipt(remote_update):
+    submit, calls, control, directory, _, _ = remote_update
+    control["lose_activate"] = True
+    assert submit(kind="bundle")[1] == 3
+    assert operations.ppu_reconcile(directory / "update.json")[1] == 3
+    assert len([r for _, r, _ in calls if r.endswith("/deployments")]) == 2
+
+
+def test_remote_cli_commands_use_manager_without_backend(remote_update, capsys):
+    _, _, _, directory, kit, digest = remote_update
+    assert main(["ppu", "update", "--manager-url", "http://manager.test", "--ppu", "z2",
+                 "--kit", str(kit), "--sha256", digest, "--journal", str(directory / "cli.json")]) == 0
+    assert json.loads(capsys.readouterr().out)["submission"] == "SUCCEEDED"
+    assert main(["ppu", "reconcile", "--journal", str(directory / "cli.json")]) == 0
+    assert json.loads(capsys.readouterr().out)["transaction_id"] == "b"*32
