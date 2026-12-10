@@ -626,6 +626,36 @@ class ManagerBootstrapRestTests(unittest.TestCase):
                          "ppu_platform_maintenance_active")
 
 
+class RuntimeCompletionClassificationTests(unittest.TestCase):
+    def test_correlated_bundle_success_needs_no_bootstrap_restart(self):
+        for mode, fpga_load, stage, state in (
+                ("stage_only", False, "bundle_staged_only", "bundle_installed"),
+                ("activate", False, "bundle_install_and_activate", "asset_set_active"),
+                ("activate", True, "bundle_install_and_fpga_load", "fpga_loaded")):
+            with self.subTest(mode=mode, fpga_load=fpga_load):
+                record = {
+                    "state": "succeeded", "transaction_id": "a" * 32,
+                    "mode": mode, "fpga_load": fpga_load,
+                    "result": {"result": "PASS", "mode": mode, "stage": stage,
+                               "coordinator_receipt": {"api_transaction_id": "a" * 32,
+                                   "coordinator_transaction_id": "b" * 32,
+                                   "coordinator_state": state}},
+                }
+                bootstrap = {"deployment": record, "bootstrap_restart": None}
+                check = BootstrapPlasmaManagerHandler._runtime_completion_block
+                self.assertIsNone(check(bootstrap))
+                # A mismatched or incomplete receipt is not proven Bundle success.
+                receipt = record["result"]["coordinator_receipt"]
+                receipt["api_transaction_id"] = "c" * 32
+                self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
+                receipt["api_transaction_id"] = "a" * 32
+                receipt["coordinator_state"] = "runtime_active"
+                self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
+                receipt["coordinator_state"] = state
+                record["kind"] = "ppu-runtime"
+                self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
+
+
 class UpdateLeaseTests(unittest.TestCase):
     def setUp(self):
         self.tick = [0.0]

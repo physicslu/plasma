@@ -230,8 +230,30 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         if not isinstance(bootstrap, dict):
             return None
         record = bootstrap.get("deployment")
-        if (not isinstance(record, dict) or record.get("state") != "succeeded"
-                or record.get("kind", "ppu-runtime") != "ppu-runtime"):
+        if not isinstance(record, dict) or record.get("state") != "succeeded":
+            return None
+        if record.get("kind") == "fpga-resolve":
+            return None
+        # The canonical B3 API record has no kind field. Its exact mode and
+        # correlated Coordinator receipt distinguish it from Runtime Update;
+        # a successful Bundle does not schedule a Bootstrap restart.
+        result = record.get("result")
+        receipt = result.get("coordinator_receipt") if isinstance(result, dict) else None
+        mode, fpga_load = record.get("mode"), record.get("fpga_load")
+        expected = {
+            ("stage_only", False): ("bundle_staged_only", "bundle_installed"),
+            ("activate", False): ("bundle_install_and_activate", "asset_set_active"),
+            ("activate", True): ("bundle_install_and_fpga_load", "fpga_loaded"),
+        }.get((mode, fpga_load)) if isinstance(mode, str) and type(fpga_load) is bool else None
+        tx = record.get("transaction_id")
+        if (record.get("kind") is None and expected is not None
+                and isinstance(result, dict) and result.get("result") == "PASS"
+                and result.get("mode") == mode and result.get("stage") == expected[0]
+                and isinstance(receipt, dict) and receipt.get("coordinator_state") == expected[1]
+                and isinstance(tx, str) and UPLOAD_ID_RE.fullmatch(tx)
+                and receipt.get("api_transaction_id") == tx
+                and isinstance(receipt.get("coordinator_transaction_id"), str)
+                and receipt["coordinator_transaction_id"]):
             return None
         completion = base_server.runtime_update_completion({**record,
             "bootstrap_restart": bootstrap.get("bootstrap_restart")})
