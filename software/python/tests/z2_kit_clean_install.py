@@ -45,8 +45,30 @@ def main():
         policy = Path("/usr/sbin/policy-rc.d")
         policy.write_text("#!/bin/sh\nexit 101\n")
         policy.chmod(0o755)
+        # Exercise the real chronyd/chronyc protocol without NTP sources or
+        # clock adjustment. Only systemd activation is simulated.
+        chrony_config = root / "chrony-ci.conf"
+        chrony_config.write_text(
+            "port 0\ncmdport 323\nbindcmdaddress 127.0.0.1\n"
+            "pidfile /run/chrony/chronyd.pid\n"
+        )
         systemctl = root / "systemctl"
-        systemctl.write_text("#!/bin/sh\nprintf 'CI systemctl fixture: %s\\n' \"$*\" >&2\nexit 0\n")
+        systemctl.write_text(
+            "#!/bin/sh\n"
+            "printf 'CI systemctl fixture: %s\\n' \"$*\" >&2\n"
+            "case \"$*\" in\n"
+            "  'is-active --quiet chrony.service')\n"
+            "    chronyc -h 127.0.0.1 -n tracking >/dev/null 2>&1; exit $? ;;\n"
+            "  'enable --now chrony.service')\n"
+            "    install -d -m 0750 -o _chrony -g _chrony /run/chrony || exit 1\n"
+            f"    chronyd -x -f '{chrony_config}' || exit 1\n"
+            "    for attempt in 1 2 3 4 5; do\n"
+            "      chronyc -h 127.0.0.1 -n tracking >/dev/null 2>&1 && exit 0\n"
+            "      sleep 1\n"
+            "    done; exit 1 ;;\n"
+            "esac\n"
+            "exit 0\n"
+        )
         systemctl.chmod(0o755)
         # The existing backend already allows selecting its Coordinator script.
         # The wrapper delegates every production argument to the actual kit
