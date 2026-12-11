@@ -940,7 +940,7 @@ five redundant source assertions were removed; Mock CD selects three
 General suite selects none of those twelve tests. The Catalog workflow runs
 the retained STM32F2 writer safety nodes and all four STM32F4 helper safety
 nodes on ST or unknown/shared deltas. Hosted AM03 Catalog validation passed
-on HEAD `17a91f9223879b9a71c0842759177e0d96a5bb1d` (run 48748103072).
+on measured HEAD `17a91f9223879b9a71c0842759177e0d96a5bb1d` (run 48748103072).
 The local Git-delta sample proves trigger selection only. Full hosted positive
 and negative execution for every scenario, deletion/rename, and genuine new
 unknown dependency remains NOT_VERIFIED; this is a final acceptance gap.
@@ -983,7 +983,7 @@ summed queue seconds, and had a longest workflow wall time of 1,026 seconds;
 Mock CD failed (run 48709774971). These are the observed baseline for the
 new AM03 exact-HEAD run, not a controlled efficiency benchmark.
 
-The new AM03 HEAD `17a91f9223879b9a71c0842759177e0d96a5bb1d` ran 15
+The measured AM03 HEAD `17a91f9223879b9a71c0842759177e0d96a5bb1d` ran 15
 workflows and 37 of 42 jobs, consumed 3,555 runner seconds and 75 summed
 queue seconds, and had a longest workflow wall time of 933 seconds. All 15
 workflows passed, including Web E2E run 48748103022. The observed runner sum
@@ -993,8 +993,38 @@ deletion is a maintenance reduction, not a measured runner-time saving. Queue
 and wall changes are observed only; Git tree, job selection and scheduling
 differ between runs. No strict causal CI saving is VERIFIED.
 
+An AM04 push of HEAD `3b6271dde47c019117489db18cba3a5d9370bcec`
+exposed duplicate Web validation: branch-push run 48750751761 and PR run
+48750762165 tested the same PR HEAD. AM03 therefore changed the existing Web
+workflow's automatic push branch filter from all branches to `main`, while
+retaining its PR trigger and adding a repository guard. AM03 HEAD
+`988aec2ee6e8aac98d6e0e5712e2d60b647e9e14` has one PR Web run and no
+branch-push Web run. This removes one unnecessary Web workflow invocation for
+a branch push that also updates an open PR. The observed duplicate push run
+executed `scope` for 10 s and `test` for 42 s (52 runner seconds); its E2E and
+integration-source jobs were skipped. This is an observed redundant cost at
+that HEAD, not a controlled before/after saving for the final stack.
+
+At AM03's final trigger-corrected HEAD
+`988aec2ee6e8aac98d6e0e5712e2d60b647e9e14`, all 15 PR workflow runs
+passed. They executed 37 of 42 jobs, consumed 3,717 runner seconds and 182
+summed queue seconds, with a longest workflow wall time of 910 seconds. The
+single Web run 48751619633 was a PR event; no branch-push Web run was emitted
+for that HEAD. These totals are observed under a different Git tree and
+runner schedule from the preceding AM03 run.
+
+The original AM04 HEAD `11796211ff59e447708a7fc7583ea3c9c1c6449b`
+ran 14 workflows and 35 of 40 jobs, consumed 3,074 runner seconds and 4,859
+summed queue seconds, with longest workflow wall time 1,145 seconds; Mock CD
+failed (run 48709786205). The intermediate AM04 HEAD
+`3b6271dde47c019117489db18cba3a5d9370bcec` ran 16 workflows and 39 of
+46 jobs, consumed 3,800 runner seconds and 72 summed queue seconds, and had a
+longest wall time of 959 seconds. All 16 passed, but one was the duplicate
+branch-push Web run. The final AM04 HEAD will inherit the AM03 trigger fix;
+its own exact-HEAD counts must be reported separately after hosted completion.
+
 Stage-specific file deltas are AM01 11 files (+209/-22), AM02 seven files
-(+47/-13), and AM03 68 files (+185/-8012). AM03 modifies 12 files and deletes
+(+47/-13), and AM03 69 files (+187/-8013). AM03 modifies 13 files and deletes
 56 (55 test modules plus one workflow); it adds no files. The original 57
 candidate modules totalled 7,709 LOC; the two retained safety modules total
 156 LOC, leaving 7,553 LOC retired. These counts exclude inherited predecessor
