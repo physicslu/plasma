@@ -9,6 +9,6 @@ export default function Page() {
   const [settings, setSettings] = useState<MockRuntimeSettings | null>(null);
   return <>
     <FactoryConsoleV2 mockOnly mockSettings={settings} />
-    <MockRuntimeSettingsPanel mockFleet onAppliedSettings={setSettings} />
+    <MockRuntimeSettingsPanel onAppliedSettings={setSettings} />
   </>;
 }

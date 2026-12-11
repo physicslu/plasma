@@ -6,7 +6,6 @@ import { useWorkspaceSession } from "../workspace-session";
 import GatewaySettingsPanel from "./gateway-settings";
 import LoopbackTest from "./loopback-test";
 import OpenOcdControlPlaneTest from "./openocd-control-plane-test";
-import MockRuntimeSettingsPanel from "./mock-runtime-settings";
 import PpuOverviewPage from "./ppu-overview-page";
 import PpuRegistrationPage from "./ppu-registration-page";
 import PpuRuntimeDeploymentPage from "./ppu-runtime-deployment-page";
@@ -38,12 +37,10 @@ const navGroupLabels = {
 
 const settingsSubgroupLabels = {
   communication: { "zh-TW": "通訊政策", "en-US": "COMMUNICATION POLICY" },
-  simulation: { "zh-TW": "僅模擬", "en-US": "SIMULATION ONLY" },
 } as const;
 
 type PpuSection = "overview" | "platform" | "registration" | "sites";
 type DiagnosticsSection = "loopback" | "openocd";
-type SettingsSection = "gateway" | "mock";
 
 function subscribeHydration(): () => void {
   return () => {};
@@ -56,7 +53,6 @@ export default function EngineeringPage() {
   const [ppuExpanded, setPpuExpanded] = useState(false);
   const [diagnosticsSection, setDiagnosticsSection] = useState<DiagnosticsSection>("loopback");
   const [diagnosticsExpanded, setDiagnosticsExpanded] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>("gateway");
   const [settingsExpanded, setSettingsExpanded] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const active = emodeSection;
@@ -65,7 +61,6 @@ export default function EngineeringPage() {
   const settingsSurfaceActive = active === "settings";
   const ppuSurfaceActive = active === "ppu-sites";
   const settingsLabel = locale === "zh-TW" ? "系統設定" : "System Configuration";
-  const mockLabel = locale === "zh-TW" ? "Mock Runtime · 僅模擬" : "Mock Runtime · Simulation only";
 
   function selectSection(id: (typeof sections)[number][0]) {
     if (id === "ppu-sites") {
@@ -96,12 +91,6 @@ export default function EngineeringPage() {
     setDiagnosticsSection(id);
     setDiagnosticsExpanded(true);
     setEmodeSection("diagnostics");
-  }
-
-  function selectSettingsSection(id: SettingsSection) {
-    setSettingsSection(id);
-    setSettingsExpanded(true);
-    setEmodeSection("settings");
   }
 
   return (
@@ -249,26 +238,12 @@ export default function EngineeringPage() {
                             <button
                               type="button"
                               disabled={!hydrated}
-                              className={settingsSurfaceActive && settingsSection === "gateway" ? "active" : ""}
-                              aria-pressed={settingsSurfaceActive && settingsSection === "gateway"}
-                              onClick={() => selectSettingsSection("gateway")}
+                              className={settingsSurfaceActive ? "active" : ""}
+                              aria-pressed={settingsSurfaceActive}
+                              onClick={() => setEmodeSection("settings")}
                             >
                               <span className="engineeringNavTreeBranch" aria-hidden="true">└</span>
                               <span className="engineeringNavLabel">Plasma Gateway</span>
-                            </button>
-                            <div className="engineeringNavSubgroupLabel" data-settings-group="simulation" aria-hidden="true">
-                              {settingsSubgroupLabels.simulation[locale]}
-                            </div>
-                            <button
-                              type="button"
-                              disabled={!hydrated}
-                              className={settingsSurfaceActive && settingsSection === "mock" ? "active" : ""}
-                              aria-label={mockLabel}
-                              aria-pressed={settingsSurfaceActive && settingsSection === "mock"}
-                              onClick={() => selectSettingsSection("mock")}
-                            >
-                              <span className="engineeringNavTreeBranch" aria-hidden="true">└</span>
-                              <span className="engineeringNavLabel">Mock Runtime</span>
                             </button>
                           </div>
                         )}
@@ -318,8 +293,6 @@ export default function EngineeringPage() {
               <OpenOcdControlPlaneTest />
             ) : active === "diagnostics" && diagnosticsSection === "loopback" ? (
               <LoopbackTest />
-            ) : active === "settings" && settingsSection === "mock" ? (
-              <MockRuntimeSettingsPanel />
             ) : active === "settings" ? (
               <GatewaySettingsPanel />
             ) : (
