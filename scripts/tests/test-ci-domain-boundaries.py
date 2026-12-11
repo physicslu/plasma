@@ -440,6 +440,7 @@ def validate_component_build_boundaries() -> None:
         assert routes(paths_for(read("repository-contracts.yml"), event), governance_contract), (event, governance_contract)
         assert "--plasma-ci-suite=mock-cd" in read("mock-cd.yml")
         assert "--plasma-ci-suite=ci-governance" in read("repository-contracts.yml")
+        assert "if: steps.route.outputs.ci_boundaries == 'true'" in read("repository-contracts.yml")
         ps_workflow = read("python-tests.yml")
         assert "Scope product tests for a verifier-only delta" in ps_workflow
         assert '"$changes" == "tools/ci/merged-validation-evidence.py"' in ps_workflow
