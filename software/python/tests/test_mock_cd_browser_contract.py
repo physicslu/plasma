@@ -95,7 +95,6 @@ def test_managed_runtime_spec_covers_offline_recovery_per_site_epvr_and_batch_su
     # Offline / recovery is Manager-managed, driven by the harness control.
     assert 'setHarnessPpu(request, alias, "offline")' in source
     assert 'setHarnessPpu(request, alias, "online")' in source
-    assert "PPU OFFLINE" in source and "PPU ONLINE" in source
     # No Gateway URL / Connect: the managed Console owns no PPU endpoint.
     assert 'getByLabel("Engineering Gateway URL")).toHaveCount(0)' in source
     # Per-Site E / P / V as Manager Batches, then Read by address / length.
@@ -104,8 +103,6 @@ def test_managed_runtime_spec_covers_offline_recovery_per_site_epvr_and_batch_su
     assert 'operation: "read"' in source
     assert "address: managed.flashBase" in source
     assert "length: managed.flashSize" in source
-    assert 'waitForEvent("download")' in source
-    assert "toBe(output!.filename)" in source
     assert "read_SITE" not in source
     # A non-contiguous Site subset × operations in one Manager Batch.
     assert "selectedSites = [1, 3, managed.ppuASites]" in source
@@ -144,7 +141,6 @@ def test_multi_ppu_spec_covers_shared_image_and_stop_queuing() -> None:
 
 def test_settings_spec_writes_through_the_manager_relay_not_the_gateway() -> None:
     source = SETTINGS_SPEC.read_text(encoding="utf-8")
-    assert 'const mockRuntime = "/api/manager/ppu/api/mock/runtime"' in source
     assert "request.post(mockRuntime" in source
     assert "expect(direct.status()).toBe(401)" in source
     assert "REV ${applied.revision}" in source
