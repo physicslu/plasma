@@ -1,6 +1,13 @@
 {
   "schema": "plasma.cbo-impact-graph.v1",
-  "mode": "shadow",
+  "mode": "active",
+  "active_reuse": {
+    "jobs": {
+      ".github/workflows/mock-cd.yml": ["full-stack-smoke"],
+      ".github/workflows/web-tests.yml": ["test", "e2e", "integration-source"]
+    },
+    "unchanged_product_paths": ["AGENTS.md"]
+  },
   "baseline": "48817c1aaef0e11d81b100fc0df473107f5d1c5d",
   "edges": {
     "CATALOG_DATA": [
@@ -301,5 +308,5 @@
       "CATALOG_DATA"
     ]
   },
-  "notes": "Job IDs are conceptual validation requirements, not authorization to dispatch. Unmapped workflows and all manual, scheduled, workflow_call, privileged, release and required checks remain preserved; proposed extras are review candidates only. Existing event and branch filters remain unchanged. No active skip. Controller packaging consumes Catalog snapshots; PPU runtime expressly excludes Catalog data and Catalog-only modules. Controller-only changes do not imply PPU packaging. Manual/release dispatch remains separate."
+  "notes": "Job IDs are conceptual validation requirements, not authorization to dispatch. Unmapped workflows and all manual, scheduled, workflow_call, privileged, release and required checks remain preserved; proposed extras are review candidates only. Existing event and branch filters remain unchanged. Only explicitly reviewed active_reuse jobs may reuse verified same-PR test receipts for unchanged tested trees or the listed non-product deltas. Broader shadow routes remain observational; no automatic suppression. Controller packaging consumes Catalog snapshots; PPU runtime expressly excludes Catalog data and Catalog-only modules. Controller-only changes do not imply PPU packaging. Manual/release dispatch remains separate."
 }
