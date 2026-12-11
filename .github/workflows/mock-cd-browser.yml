@@ -17,6 +17,7 @@ on:
       - "controller/manager/tests/**"
       - "!software/python/plasma_web/nxp_mcxn236_blhost_compat_poc.py"
       - "!software/python/tests/**"
+      - "software/python/tests/test_mock_cd_browser_contract.py"
       - "!software/python/docs/**"
       - "controller/web/**"
       - "controller/bff/src/**"
@@ -49,6 +50,7 @@ on:
       - "controller/manager/tests/**"
       - "!software/python/plasma_web/nxp_mcxn236_blhost_compat_poc.py"
       - "!software/python/tests/**"
+      - "software/python/tests/test_mock_cd_browser_contract.py"
       - "!software/python/docs/**"
       - "controller/web/**"
       - "controller/bff/src/**"
@@ -103,6 +105,9 @@ jobs:
 
       - name: Install Python runtime
         run: python -m pip install -e 'software/python[dev]'
+
+      - name: Validate Mock Browser source and safety contracts
+        run: python -m pytest -q software/python/tests/test_mock_cd_browser_contract.py --plasma-ci-suite=mock-browser
 
       - name: Install Web runtime
         working-directory: controller/web
