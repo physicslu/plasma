@@ -827,7 +827,8 @@ active under their existing triggers.
 The ICPN Catalog workflow retains canonical manifest/runtime integrity,
 shared evidence and admission contracts, source acquisition checks and the
 continuous ST policy boundaries. Historical STM32 transaction replay steps
-and 57 unreferenced one-time research test files were removed; the duplicate
+and 55 one-time research test files were removed after reviewing 57 candidates;
+two modules with current safety contracts remain. The duplicate
 current-validation workflow was retired. The
 Catalog family-delta planner still owns scoped Research and Product pytest
 execution and the ST-only Catalog policy steps, with unknown/shared inputs
@@ -837,3 +838,188 @@ from a source-only ICPN addition. These PRs do not change product code,
 Product Data, deployment or hardware execution. Final Gate 2 readiness is
 assessed for each exact HEAD after its predecessors merge into Main.
 
+
+### AM03 test retirement evidence mapping (57 reviewed files)
+
+The original AM03 candidate deleted 57 files. Final disposition retains two shared safety test modules and retires 55 historical transaction modules. Historical Git commits retain those source and evidence bytes; current CI does not claim to re-execute old acquisitions.
+
+| Code | Replacement coverage or retirement basis |
+| --- | --- |
+| F1 | STM32F1 one-time acquisition/retained-packet transaction. Current `validate_stm32f1_commercial_icpn.py`, `test_device_catalog_evidence_framework.py` (digest tamper and forbidden admission claim), and Production manifest validation remain; the historical packet replay has no current execution consumer. |
+| F2 | STM32F2 bounded historical transaction. Current `test_stm32f2_phase4_3c_policy.py` retains unknown code, unapproved base, mapping and digest rejection; retained `test_stm32f2_phase4_3g_admission.py` retains writer idempotence and drift rejection. |
+| F4 | STM32F4 one-time batch materialization replay. Continuous ST policy checks, Production manifest/runtime validation and Product exact full-record parity remain; phase-specific immutable prestate replay has no current execution consumer. |
+| KEEP | Shared active helper safety is retained: STM32F2 writer tests and STM32F4 `admitted_after_phase42` ordering, unrelated-evidence and invalid-cutoff tests run in `device-catalog-validation.yml` on ST or unknown/shared deltas. |
+
+| Reviewed file under `data/device-catalog/research/` | Disposition | Basis |
+| --- | --- | --- |
+| `test_stm32f1_acquisition_pilot.py` | RETIRE | F1 |
+| `test_stm32f1_retained_evidence.py` | RETIRE | F1 |
+| `test_stm32f2_phase4_3b_discovery.py` | RETIRE | F2 |
+| `test_stm32f2_phase4_3b_retained_evidence.py` | RETIRE | F2 |
+| `test_stm32f2_phase4_3d_admission.py` | RETIRE | F2 |
+| `test_stm32f2_phase4_3e_discovery.py` | RETIRE | F2 |
+| `test_stm32f2_phase4_3f_policy.py` | RETIRE | F2 |
+| `test_stm32f2_phase4_3g_admission.py` | RETAIN | KEEP |
+| `test_stm32f2_phase4_3h_discovery.py` | RETIRE | F2 |
+| `test_stm32f4_historical_replay.py` | RETAIN | KEEP |
+| `test_stm32f4_phase3_1_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase3_3_scaleout.py` | RETIRE | F4 |
+| `test_stm32f4_phase3_3_scaleout_batch2.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_f446.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_f446_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch10.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch10_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch11.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch11_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch2.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch2_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch3.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch3_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch4.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch4_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch5.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch5_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch6.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch6_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch7.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch7_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch8.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch8_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch9.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_0_foundation_batch9_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_1_rt_admission_batch2_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_1_rt_admission_batch3_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_1_rt_admission_batch4_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2aa_nh_tfbga216_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2ac_f410_x8_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2ae_f410_rx_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2ag_ah_ufbga169_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2ai_ay_wlcsp168_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2b_f410cb_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2f_f412re_rg_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2i_f405o_f415og_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2k_f407_f417_i_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2l_f427_f429_i_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2m_f437_f439_i_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2n_f469_f479_i_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2p_vh_admission_batch1_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2q_vh_admission_batch2_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2t_f410tb_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2u_h_admission_batch1_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2v_h_admission_batch2_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2x_my_wlcsp81_post_admission.py` | RETIRE | F4 |
+| `test_stm32f4_phase4_2z_nh_tfbga216_post_admission.py` | RETIRE | F4 |
+
+### AM04 executable Git-delta routing sample
+
+A disposable Git repository committed each path separately; each row below was computed from its actual base/head `git diff --no-renames --name-only` and current `pull_request.paths` in ten representative workflows. This is Level B trigger selection, not a Hosted CI PASS or proof of every dynamic test dependency. FPGA workflows add `pl-site-pin-mux.yml` and `pl-z2-swd-gpio.yml` for the listed PL constraint. CTD self-test independently covers qualification local/shared and deleted inputs.
+
+| Scenario | Triggered representative workflows | Negative selection / limit |
+| --- | --- | --- |
+| ICPN-data | `python-icpn-sqlite.yml`, `repository-contracts.yml`, `device-catalog-validation.yml`, `device-catalog-stm32-family-validation.yml` | Python PS, Mock Browser and Z2 release absent |
+| Qualification-local | `python-icpn-sqlite.yml`, `repository-contracts.yml`, `device-catalog-validation.yml` | Python PS and Mock Browser absent |
+| Qualification-shared | `python-icpn-sqlite.yml` | Python PS and Mock Browser absent; ICPN planner full fallback |
+| Web-only | `web-tests.yml`, `mock-cd.yml`, `mock-cd-browser.yml`, `repository-contracts.yml` | Python PS absent |
+| Manager-only | `python-tests.yml`, `python-batch-stress.yml`, `mock-cd.yml`, `mock-cd-browser.yml`, `repository-contracts.yml` | Catalog research absent |
+| PS-only | `python-tests.yml`, `repository-contracts.yml`, `z2-ps-release.yml` | Catalog research and Mock Browser absent |
+| PL-only | `repository-contracts.yml` | Catalog research absent; PL-specific workflows separately routed |
+| Mock-only | `mock-cd.yml`, `mock-cd-browser.yml`, `repository-contracts.yml` | Python PS and Catalog research absent |
+| Mock-test-only | `mock-cd.yml`, `repository-contracts.yml` | Python PS absent |
+| Browser-test-only | `mock-cd-browser.yml`, `repository-contracts.yml` | Python PS absent |
+| CI-test-only | `repository-contracts.yml` | Python PS absent |
+| Documentation-only | `repository-contracts.yml` | Python PS, Mock and Z2 release absent |
+| Verifier-only | `python-tests.yml`, `python-icpn-sqlite.yml`, `web-tests.yml`, `mock-cd.yml`, `mock-cd-browser.yml`, `repository-contracts.yml`, `z2-ps-release.yml` | Triggers genuine verifier consumers; Python product job skips only exact verifier-only delta |
+| Shared-interface | `python-tests.yml`, `python-icpn-sqlite.yml`, `mock-cd.yml`, `mock-cd-browser.yml`, `repository-contracts.yml` | Python PS, ICPN and Mock consumers retained |
+| Unknown | None | No automatic workflow in reviewed set; global unknown coverage is NOT_VERIFIED. Extending the existing classifier to every path currently yields 1,176 false UNKNOWN results among 6,033 tracked paths, so this needs a bounded ownership correction before active fallback can be asserted. |
+
+The same local collection checked executable test ownership: the Browser
+workflow selects four retained `test_mock_cd_browser_contract.py` tests after
+five redundant source assertions were removed; Mock CD selects three
+`test_mock_cd_contract.py` tests; Repository Contracts selects five
+`test_workflow_rationalization.py` tests on CI-boundary deltas. The Python
+General suite selects none of those twelve tests. The Catalog workflow runs
+the retained STM32F2 writer safety nodes and all four STM32F4 helper safety
+nodes on ST or unknown/shared deltas. Hosted AM03 Catalog validation passed
+on HEAD `17a91f9223879b9a71c0842759177e0d96a5bb1d` (run 48748103072).
+The local Git-delta sample proves trigger selection only. Full hosted positive
+and negative execution for every scenario, deletion/rename, and genuine new
+unknown dependency remains NOT_VERIFIED; this is a final acceptance gap.
+
+| Additional acceptance case | Observed evidence | Remaining limit |
+| --- | --- | --- |
+| Qualification local/shared | `catalog-family-delta.py self-test` reports `DQ_MANIFEST_DEPENDENCY_ROUTING_PASS` and `CTD_REVIEWED_SCOPE_EXECUTION_GUARD_PASS`; synthetic Git deltas above select ICPN validation and exclude Python General / Mock Browser. | Per-case Hosted CI selection NOT_VERIFIED. |
+| Deleted dependency | The CTD self-test reports `CIDA_FAMILY_EVIDENCE_GIT_DELTA_PASS` with one deleted F7 input and six shared cases. | Rename case and all-Workflow Hosted selection NOT_VERIFIED. |
+| Same-tree cross-HEAD reuse | Historical AM01 Web run 48680295955 and Mock CD run 48732420564 verified original receipts under matching tree and runner conditions; AM02 PPU packaging run 48706626144 verified reuse. | Historical functional evidence, not current exact-HEAD proof. |
+| Runner/artifact mismatch | Historical runner-image mismatch caused Mock CD reuse MISS followed by actual full-stack execution; verifier self-test rejects absent distribution RECORD for Python proof. | A new hosted mismatch at current HEAD NOT_RUN; fail-closed behavior is covered by accepted historical evidence and current verifier self-test. |
+
+### CBO observed CI measurements
+
+The measurements below use GitHub Actions run and job timestamps for each
+listed PR HEAD. Runner seconds sum completed non-skipped job intervals;
+queue seconds sum job creation-to-start intervals; wall time is the longest
+workflow creation-to-update interval. AM01 before/after changed both the Git
+tree and workflow set, so these are observed comparisons, not a controlled
+causal benchmark. The initial AM01 failure made the former result unusable as
+a passing baseline.
+
+| AM01 HEAD | Workflows | Jobs executed / total | Runner seconds | Queue seconds | Longest workflow wall seconds | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `858899cedc00d1c800de89f9d3f620f7cdf9f7e9` | 9 | 26 / 32 | 3,017 | 54 | 898 | Python PS FAIL, run 48732889991 |
+| `f5f141dccb27cbc25824402890ff02cf85a4aadf` | 9 | 25 / 29 | 3,252 | 47 | 886 | All 9 workflows PASS |
+
+| AM02 HEAD | Workflows | Jobs executed / total | Runner seconds | Queue seconds | Longest workflow wall seconds | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `2e03f7a2b64d2f2f61b29e722024cc163c19c112` | 9 | 28 / 33 | 3,116 | 1,639 | 887 | Mock CD FAIL, run 48709764543 |
+| `e14cb71242c148b18815ab3ffc3a187110c057b3` | 11 | 31 / 38 | 3,694 | 678 | 1,143 | All 11 workflows PASS |
+
+AM02's synchronized tree activates additional applicable workflows; its
+observed runner sum increased by 578 s. The Mock CD Render readiness failure
+is resolved at the new HEAD (run 48746001743). The before/after queue values
+vary substantially and do not isolate a routing or reuse effect.
+
+The older AM03 HEAD `0e07c8a751f7f7b27b9df41086e621a3c0a8fa46` ran
+14 workflows and 34 of 40 jobs, consumed 3,357 runner seconds and 2,693
+summed queue seconds, and had a longest workflow wall time of 1,026 seconds;
+Mock CD failed (run 48709774971). These are the observed baseline for the
+new AM03 exact-HEAD run, not a controlled efficiency benchmark.
+
+The new AM03 HEAD `17a91f9223879b9a71c0842759177e0d96a5bb1d` ran 15
+workflows and 37 of 42 jobs, consumed 3,555 runner seconds and 75 summed
+queue seconds, and had a longest workflow wall time of 933 seconds. All 15
+workflows passed, including Web E2E run 48748103022. The observed runner sum
+rose by 198 seconds despite 55 retired test files and removal of the duplicate
+Catalog workflow. The test files were not all active CI invocations, so their
+deletion is a maintenance reduction, not a measured runner-time saving. Queue
+and wall changes are observed only; Git tree, job selection and scheduling
+differ between runs. No strict causal CI saving is VERIFIED.
+
+Stage-specific file deltas are AM01 11 files (+209/-22), AM02 seven files
+(+47/-13), and AM03 68 files (+185/-8012). AM03 modifies 12 files and deletes
+56 (55 test modules plus one workflow); it adds no files. The original 57
+candidate modules totalled 7,709 LOC; the two retained safety modules total
+156 LOC, leaving 7,553 LOC retired. These counts exclude inherited predecessor
+commits and main synchronization from each stage.
+
+Python PS pytest changed from 5,115 PASS, 2 FAIL, 16 SKIP, 243 deselected
+in 526.14 s to 5,108 PASS, 0 FAIL, 16 SKIP, 252 deselected in 434.53 s.
+Nine Mock Browser contract tests moved out of General and passed in the
+Browser workflow at that HEAD. A later AM03 cleanup retains four unique
+Browser contracts. The observed AM01 runner sum increased by 235 s, so no
+overall runner-minute savings are attributed to AM01.
+
+For AM03, the earlier HEAD `0e07c8a751f7f7b27b9df41086e621a3c0a8fa46`
+selected 5,117 Python General tests, skipped 16, deselected 243 and finished
+pytest in 467.65 s (run 48709774988). Current HEAD
+`17a91f9223879b9a71c0842759177e0d96a5bb1d` selected 5,100, skipped 16,
+deselected 255 and finished pytest in 483.91 s (run 48748103065). The 17-test
+reduction includes nine Mock Browser tests moved in AM01 and eight Mock CD and
+CI governance tests moved in AM03; five Browser source assertions were then
+retired, leaving four Browser safety contracts. Separate focused tests ran in
+their owning workflows. Different trees, runner scheduling and tool conditions
+make duration a non-causal observed comparison.
+
+Accepted historical same-tree Web and Mock CD cross-HEAD reuse, PPU packaging
+reuse, runner mismatch and actual fallback remain functional evidence for
+their tested conditions. Python PS positive reuse is NOT_VERIFIED: the prior
+component-only receipt produced a MISS and actual pytest fallback. These
+historical runs are not current exact-HEAD CI evidence.
