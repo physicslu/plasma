@@ -57,11 +57,14 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("topology comes from Manager Registry / Fleet / Routes; Alias and PPU ID stay distinct", async ({ page }) => {
-  const counters = await mockManager(page, { ppus: [Z2, { alias: "bench", ppuId: "bench-01", facilityId: "lab", enabledSites: [1] }] });
+  const counters = await mockManager(page, { ppus: [Z2, { alias: "mock-looking-physical", ppuId: "bench-01", facilityId: "lab", enabledSites: [1] }, { ...Z2, alias: "hardware-looking-mock", facilityId: "lab", ppuClass: "mock" }, { ...Z2, alias: "unclassified", facilityId: "unknown-only", ppuClass: "unknown" }] });
   const workspace = await open(page);
   await expect(workspace.getByLabel("Engineering Facility")).toHaveValue("lab");
   await expect(workspace.getByLabel("Engineering PPU", { exact: true })).toHaveValue("z2");
   await expect(workspace.getByLabel("Engineering PPU", { exact: true }).locator("option")).toHaveCount(2);
+  await expect(workspace.getByLabel("Engineering PPU", { exact: true })).toContainText("mock-looking-physical");
+  await expect(workspace.getByLabel("Engineering PPU", { exact: true })).not.toContainText(/hardware-looking-mock|unclassified/);
+  await expect(workspace.getByLabel("Engineering Facility").locator("option")).toHaveCount(1);
   const foot = workspace.getByLabel("Selected Engineering PPU");
   await expect(foot).toContainText("Manager Alias: z2");
   await expect(foot).toContainText("PPU ID: z2-hil");
@@ -1558,8 +1561,10 @@ test("E Mode running LED breathes every second and respects reduced motion", asy
 });
 
 
-test("Manual Repeat: a paused Site is continued by the same START, once, with its pause identity", async ({ page }) => {
-  await mockManager(page);
+for (const reclassified of [false, true]) {
+  test(reclassified ? "PUI-03 Continue refuses reclassified PPU before a new Cycle" : "Manual Repeat: a paused Site is continued by the same START, once, with its pause identity", async ({ page }) => {
+  const ppus: MockPpu[] = [{ ...Z2, ppuClass: "physical" }];
+  const counters = await mockManager(page, { ppus });
   const { workspace, job, start } = await configure(page);
   await job.getByLabel("Repeat Count").fill("2");
   // The Manager (scripted here) owns every Cycle; the Browser only shows and continues.
@@ -1582,7 +1587,7 @@ test("Manual Repeat: a paused Site is continued by the same START, once, with it
     },
   });
   const record = (body: Record<string, unknown>, u: ReturnType<typeof unit>) => ({
-    schema: "plasma.manager.programming-batch.v2", batch_id: batchId, start_id: body.start_id,
+    schema: "plasma.manager.programming-batch.v2", ppu_class: "physical", batch_id: batchId, start_id: body.start_id,
     targets: body.targets, icpn: body.icpn, operations: body.operations, source: "image",
     policy: { repeat: 2, replace_ic_before_next_cycle: true, retry_limit: 0, stop_policy: { kind: "never" } },
     state: u.outcome ? "finished" : "running", execution_status: u.outcome ? "COMPLETED" : "RUNNING",
@@ -1636,6 +1641,16 @@ test("Manual Repeat: a paused Site is continued by the same START, once, with it
   // The system's own FAIL evidence is shown; nothing is typed by the operator.
   await expect(workspace.locator('[data-site-fail-detail="2"]')).toContainText("Cycle 1 FAIL · JOB_NOT_SUCCESS · Job job-cycle-1");
   await expect(workspace.locator('[data-site-cycle="2"]')).toContainText("Cycle 2/2 · PASS 0 · FAIL 1");
+  if (reclassified) {
+    ppus[0].ppuClass = "mock";
+    await resume.click();
+    await expect(jobLog(workspace)).toContainText("PPU class or enrollment changed");
+    await expect(resume.or(job.getByRole("button", { name: /MARK THE REPLACED SITE/ }))).toBeDisabled();
+    expect(continues).toEqual([]);
+    expect(counters.issued).toHaveLength(1);
+    expect(counters.jobs).toEqual([]);
+    return;
+  }
   await resume.dblclick();
   const log = jobLog(workspace);
   await expect(log).toContainText("[STATISTICS] Replace IC · Sites 1 (completed 1) · Cycles PASS 1 · FAIL 1 · settled 2/2 · remaining 0 · Job Attempts 2 · Retry 0");
@@ -1650,7 +1665,8 @@ test("Manual Repeat: a paused Site is continued by the same START, once, with it
   expect(cursors.every(cursor => /^\?offset=[0-9]+&limit=200$/.test(cursor))).toBe(true);
   // One Continue, echoing the pause it answers; no actor is ever sent by the Browser.
   expect(continues).toEqual([{ ppu_alias: "z2", site_id: 2, continue_seq: 1 }]);
-});
+  });
+}
 
 test("Manual Repeat: with two Sites waiting, START continues only the Site marked as replaced", async ({ page }) => {
   await mockManager(page);
@@ -1674,7 +1690,7 @@ test("Manual Repeat: with two Sites waiting, START continues only the Site marke
     };
   };
   const view = () => ({
-    schema: "plasma.manager.programming-batch.v2", batch_id: batchId, start_id: started.start_id,
+    schema: "plasma.manager.programming-batch.v2", ppu_class: "physical", batch_id: batchId, start_id: started.start_id,
     targets: started.targets, icpn: started.icpn, operations: started.operations, source: "image",
     policy: { repeat: 3, replace_ic_before_next_cycle: true, retry_limit: 0, stop_policy: { kind: "never" } },
     state: "running", execution_status: "RUNNING", outcome: null, reason: null, failure_domain: null,
@@ -1731,4 +1747,75 @@ test("EMode START confirmation can be cancelled without a Manager write", async 
   expect(counters.issued).toHaveLength(0);
   expect(counters.batches).toHaveLength(0);
   expect(writes(counters)).toHaveLength(before);
+});
+
+test("PUI-03 START refuses a PPU reclassified while confirmation is open", async ({ page }) => {
+  const ppus: MockPpu[] = [{ ...Z2, ppuClass: "physical" }];
+  const counters = await mockManager(page, { ppus });
+  const { workspace, start } = await configure(page);
+  await expect(start).toBeEnabled();
+  await start.click();
+  const confirm = page.getByTestId("confirm-programming-start");
+  await expect(confirm).toBeVisible();
+  ppus[0].ppuClass = "mock";
+  await confirm.click();
+  await expect(workspace.getByTestId("managed-blocked")).toContainText("PPU class or enrollment changed");
+  await expect(workspace.getByLabel("Engineering PPU", { exact: true }).locator("option")).toHaveCount(0);
+  await expect(start).toBeDisabled();
+  expect(counters.issued).toEqual([]);
+  expect(counters.batches).toEqual([]);
+  expect(counters.jobs).toEqual([]);
+});
+
+test("PUI-03 READ checks class after the Save File Picker returns", async ({ page }) => {
+  const ppus: MockPpu[] = [{ ...Z2, ppuClass: "physical" }];
+  const counters = await mockManager(page, { ppus });
+  await page.addInitScript(() => {
+    (window as unknown as Record<string, unknown>).showSaveFilePicker = () => new Promise(resolve => {
+      (window as unknown as Record<string, unknown>).__finishPicker = () => resolve({ name: "dump.bin" });
+    });
+  });
+  const workspace = await open(page);
+  await selectIc(page);
+  const read = workspace.getByRole("button", { name: "Read SITE 2 Flash" });
+  await expect(read).toBeEnabled();
+  await read.click();
+  await expect.poll(() => page.evaluate(() => typeof (window as unknown as Record<string, unknown>).__finishPicker)).toBe("function");
+  ppus[0].ppuClass = "mock";
+  await page.evaluate(() => ((window as unknown as { __finishPicker: () => void }).__finishPicker)());
+  await expect(jobLog(workspace)).toContainText("PPU class or enrollment changed");
+  expect(counters.issued).toEqual([]);
+  expect(counters.batches).toEqual([]);
+  expect(counters.jobs).toEqual([]);
+});
+
+test("PUI-03 stored UNKNOWN Start survives class change and reload; only physical scope may reconcile it", async ({ page }) => {
+  const ppus: MockPpu[] = [{ ...Z2, ppuClass: "physical" }];
+  const counters = await mockManager(page, { ppus, script: () => lostStart });
+  await stubSavePicker(page, "save");
+  const { workspace, start } = await configure(page);
+  await workspace.getByRole("button", { name: "Read SITE 2 Flash" }).click();
+  await expect(workspace.getByTestId("managed-start-hold")).toBeVisible();
+  const journal = () => page.evaluate(() => localStorage.getItem("plasma.emode.start-outcome-unknown.v1"));
+  const original = await journal();
+  expect(original).toContain("z2");
+  ppus[0].ppuClass = "mock";
+  await page.reload();
+  await page.getByRole("button", { name: "Programming", exact: true }).first().click();
+  const reloaded = page.locator('[data-programming-backend="manager"]');
+  await expect(reloaded.getByTestId("foreign-start-hold")).toBeVisible();
+  await expect(reloaded.getByLabel("Engineering PPU", { exact: true }).locator("option")).toHaveCount(0);
+  await expect(reloaded.getByRole("button", { name: /START PROGRAMMING/ })).toBeDisabled();
+  expect(await journal()).toBe(original);
+  expect(counters.reconciles).toEqual([]);
+  expect(counters.voids).toEqual([]);
+  expect(counters.acks).toBe(0);
+  ppus[0].ppuClass = "physical";
+  await expect(reloaded.getByTestId("managed-start-hold")).toBeVisible({ timeout: 15_000 });
+  await expect(reloaded.getByRole("button", { name: /START PROGRAMMING/ })).toBeDisabled();
+  expect(await journal()).toBe(original);
+  expect(counters.issued).toHaveLength(1);
+  expect(counters.batches).toHaveLength(1);
+  expect(counters.reconciles).toEqual([]);
+  expect(counters.voids).toEqual([]);
 });

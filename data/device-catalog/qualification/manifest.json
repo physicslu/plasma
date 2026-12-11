@@ -18,6 +18,11 @@
         "LPC11U2X"
       ],
       "descriptor": "nxp/lpc11ux.json"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "LPC81X",
+      "descriptor": "nxp/lpc81x.json"
     }
   ]
 }

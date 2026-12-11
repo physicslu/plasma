@@ -424,7 +424,8 @@ def test_chrony_offline_provisioning_uses_only_missing_kit_packages(tmp_path, mo
                       "service": "active", "chronyc": "available", "synchronization": "NOT_VERIFIED"}
     apt = [cmd for cmd in calls if cmd[0] == "apt-get"]
     assert len(apt) == 2
-    assert all("--no-download" in cmd and str(packages / "chrony.deb") in cmd
+    assert all("Dir::Etc::sourcelist=/dev/null" in cmd and "Dir::Etc::sourceparts=-" in cmd
+               and str(packages / "chrony.deb") in cmd
                and str(packages / "libedit2.deb") not in cmd for cmd in apt)
     calls.clear()
     assert deployment._provision_chrony(packages, runner=runner, os_release=release)["action"] == "reused"

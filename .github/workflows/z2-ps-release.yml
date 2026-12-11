@@ -712,7 +712,11 @@ jobs:
             --volume "$packages:/packages:ro" arm32v7/ubuntu:22.04 \
             bash -euxo pipefail -c '
               export DEBIAN_FRONTEND=noninteractive
-              apt-get -y --no-download --no-install-recommends install /packages/*.deb
+              # APT --no-download loses local archive paths in Jammy. Disable
+              # repository sources instead; only the bundled .deb files exist.
+              apt-get -y --no-install-recommends \
+                -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- \
+                install /packages/*.deb
               chronyc -v
               chronyd -v
               test -z "$(dpkg --audit)"

@@ -164,3 +164,7 @@ standalone product reads its process environment at runtime. Do not put secrets
 in Vite public defines, committed configuration, or build artifacts. Mock CD
 uses randomly generated disposable credentials; it removes its dotenv file on
 cleanup. Native Installer qualification remains separate from Mock CD.
+
+### PUI-03: Programming domains and Log views
+
+PMode and EMode Programming select only enrollment-classified physical PPUs; Mock Demo (`/fleet/mock`) selects Mock PPUs only. Unknown classifications are excluded. EMode's Overview, PPU management and diagnostics retain the full inventory; Mock Runtime Settings is exposed only in Mock Demo. The EMode START, Continue and READ paths refresh enrollment before submission, without replacing Manager authority or discarding unresolved transaction identities. Live Log starts at the Manager sequence boundary and History is explicitly requested within the common Log Panel. Clear affects the displayed view, never durable storage.

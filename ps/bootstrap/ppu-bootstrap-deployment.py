@@ -717,7 +717,10 @@ def _provision_chrony(packages: Path, *, runner=None,
             raise DeploymentError("verified Kit has no Chrony package")
         # Never downgrade or force-upgrade an already installed OS library.
         missing = {name: path for name, path in candidates.items() if not installed(name)}
-        args = ["apt-get", "--no-download", "--no-install-recommends", "-y",
+        # Jammy APT --no-download can drop absolute paths for local .deb files.
+        # Empty repository sources permit only local kit files and installed packages.
+        args = ["apt-get", "--no-install-recommends", "-y",
+                "-o", "Dir::Etc::sourcelist=/dev/null", "-o", "Dir::Etc::sourceparts=-",
                 "-o", "Dpkg::Options::=--force-confold", "install",
                 *(str(path) for path in missing.values())]
         plan = run(args[0], "-s", *args[1:]).stdout
