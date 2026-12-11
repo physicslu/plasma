@@ -396,6 +396,7 @@ def research_pytest_plan(base, head, root=ROOT):
             exact_affected.update(delta)
             changed_identities.update(delta)
             changed_rows.extend(new_rows[identity][1] for identity in delta)
+            changed_rows.extend(old_rows[identity][1] for identity in delta if identity in old_rows)
         if QUALIFICATION_INDEX in changed:
             allowed.add(QUALIFICATION_INDEX)
         if changed != allowed:
@@ -741,6 +742,14 @@ def self_test():
         overlap = research_pytest_plan(research_base, overlap_head, root)
         assert overlap["mode"] == "scoped" and len(overlap["ignore"]) == 17, overlap
         assert not any("k10" in path for path in overlap["ignore"])
+        csv_path.write_text(csv_path.read_text().replace("EXACT3,S12XE,K10,QFP", "EXACT3,S12XE,BASE3,QFP"))
+        bind_descriptor()
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "remove cross-family query token", cwd=root)
+        removed_token = research_pytest_plan(overlap_head, git("rev-parse", "HEAD", cwd=root).strip(), root)
+        assert removed_token["mode"] == "scoped" and not any("k10" in path for path in removed_token["ignore"])
+        git("reset", "--hard", overlap_head, cwd=root)
+        bind_descriptor()
         # A different NXP Family can admit an identity previously probed as absent.
         csv_path.write_text(csv_path.read_text() + "NXP,S12XE,S32K144,S12XE,BASE3,QFP\n")
         bind_descriptor()
