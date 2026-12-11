@@ -167,7 +167,7 @@ test("EMode sections are numbered 1 / 2 (2-1 … 2-4) / 3 / 4 and no current fea
   const jobControlsCss = await read("app/operator-ui/programming-job-controls.css");
   const sourceSelectorCss = await read("app/operator-ui/programming-source-selector.css");
   const icPickerCss = await read("app/devices/ic-picker-field.css");
-  assert.match(emode, /<OperatorPanelHeader\s+number=\{1\}\s+title="SYSTEM SETUP & TARGETING"/);
+  assert.match(emode, /<OperatorPanelHeader\s+number=\{1\}\s+title=\{t\("programming\.systemSetup"\)\}/);
   // One number per title: the shared header renders "1." … "4."; no title carries one.
   assert.match(emode, /title=\{t\("pmode\.programmingJob"\)\}/);
   assert.match(panel, /export const PROGRAMMING_JOB_SECTION = 2;/);
@@ -329,7 +329,7 @@ test("PR-D Manager controls Retry/Stop and the Browser restores durable Batch by
 
 test("PMode retains Factory UI and no Mock is presented as HIL acceptance", () => {
   assert.match(factory, /useJobSetting<ProgrammingSource>\(`\$\{jobMode\}\.source`, "image"\)/);
-  assert.match(factory, /source=\{\{ value: programmingSource, disabled: batchRunning, onChange: changeProgrammingSource \}\}/);
+  assert.match(factory, /source=\{\{ value: programmingSource, disabled: batchRunning \|\| recoveryPending, onChange: changeProgrammingSource \}\}/);
   assert.match(factory, /repeatDisabled: batchRunning,/);
   assert.match(factoryBackend, /readyLabel: "MANAGER BATCH READY"/);
   assert.doesNotMatch(factory, /data-testid="managed-production-mode"/);
@@ -379,7 +379,7 @@ test("EMode and PMode number the same four chapters and the same Programming Job
   const logPanel = await read("app/engineering/engineering-log-panel.tsx");
   const productionLog = await read("app/fleet/production-log-panel.tsx");
   // 1 / 2 / 3 / 4 in both modes, from the one shared header component.
-  assert.match(emode, /<OperatorPanelHeader\s+number=\{1\}\s+title="SYSTEM SETUP & TARGETING"/);
+  assert.match(emode, /<OperatorPanelHeader\s+number=\{1\}\s+title=\{t\("programming\.systemSetup"\)\}/);
   assert.match(emode, /<OperatorPanelHeader\s+number=\{3\}\s+title="LIVE SITE STATUS"/);
   assert.match(logPanel, /number=\{4\}/);
   const catalog = await read("app/i18n.tsx");

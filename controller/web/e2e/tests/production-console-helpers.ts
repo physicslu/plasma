@@ -101,5 +101,5 @@ export async function commitProductionSites(
       name: `Production Set ${facilityId} ${ppuId} SITE-${String(siteId).padStart(2, "0")}`,
     }).check();
   }
-  await page.getByRole("button", { name: "SET PRODUCTION SITES" }).click();
+  await page.getByRole("button", { name: /^(SET PRODUCTION SITES|設定量產 Sites)$/ }).click();
 }

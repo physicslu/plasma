@@ -15,6 +15,8 @@ export const ACTIVE_SET_SHA = sha("b");
 export type MockPpu = {
   alias: string;
   ppuId: string | null;
+  /** Browser-only fixtures report an explicit enrollment class; never HIL evidence. */
+  ppuClass?: "physical" | "mock" | "unknown";
   facilityId?: string;
   lifecycle?: "commissioned" | "pending" | "disabled";
   transport?: "reachable" | "unreachable";
@@ -100,6 +102,7 @@ function fleetView(ppu: MockPpu) {
   });
   return {
     alias: ppu.alias,
+    ppu_class: ppu.ppuClass ?? "physical",
     identity: { ppu_id: ppu.ppuId, facility_id: ppu.facilityId ?? "lab", model: "PYNQ-Z2", display_name: ppu.ppuId ?? ppu.alias },
     transport_state: ppu.transport ?? "reachable",
     execution_state: reachable ? ppu.execution ?? "ready" : "unknown",
@@ -716,6 +719,7 @@ export async function mockManager(page: Page, options: {
     const record: Record<string, unknown> = {
       schema: "plasma.manager.programming-batch.v1", batch_id: batchId, start_id: batch.startId,
       targets: batch.body.targets, units,
+      ppu_class: ppus.find(ppu => ppu.alias === batch.alias)?.ppuClass ?? "physical",
       // A Read Memory Batch (U2) carries `operation: "read"` and no operations list.
       icpn: "STM32F103C8T6", operations: batch.body.operations ?? null, operation: batch.body.operation ?? null,
       source: "bundle_base64" in batch.body ? "bundle" : "image_base64" in batch.body ? "image" : "range",

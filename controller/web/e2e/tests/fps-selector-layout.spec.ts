@@ -48,7 +48,7 @@ test("desktop Production Site Selection uses a wide multi-column tree with bound
 test("iPad landscape hides only the Production Site Selection body", async ({ page }) => {
   await openProduction(page, { width: 1194, height: 834 });
 
-  const selection = page.getByRole("region", { name: "SYSTEM SETUP & TARGETING" });
+  const selection = page.getByRole("region", { name: /^(SYSTEM SETUP & TARGETING|系統設定與目標選擇)$/ });
   const programmingJob = page.getByRole("region", { name: "Production Programming Job" });
   const liveStatus = page.getByRole("region", { name: "LIVE SITE STATUS" });
   await expect(selection.locator(".operatorPanelBody")).toBeVisible();

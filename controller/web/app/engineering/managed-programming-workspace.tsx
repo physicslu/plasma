@@ -1130,7 +1130,7 @@ export default function ManagedProgrammingWorkspace() {
     <section className="engineeringProgramming engineeringProgrammingV2" data-programming-backend="manager" data-manager-observation={liveUpdates}>
       <main className="productionProgrammingV2">
         <header className="productionProgrammingHeader engineeringProgrammingV2Header">
-          <h1>SINGLE PPU PROGRAMMING</h1>
+          <h1>{t("programming.singlePpu")}</h1>
           <div className={`engineeringGateway ${connection}`} role="status" aria-label="Programming Backend">
             <span className="onlineDot" />
             <output data-testid="managed-backend">
@@ -1144,20 +1144,21 @@ export default function ManagedProgrammingWorkspace() {
         <BatchSummary
           items={kpis}
           ariaLabel="Engineering Batch Summary"
-          title="BATCH SUMMARY"
+          title={t("programming.batchSummary")}
           meta={`${runContext ? "Current Run" : "Run Preview"} · ${statisticsMeta(statistics)} · ${statistics.sites} ${t("programming.lanes")}`}
+          actions={<>
+            {batch && !active && batch.outcome != null && <ProgrammingBatchReceiptLookup key={batch.batch_id} batchId={batch.batch_id} />}
+            <button type="button" className="programmingOperationViewToggle" aria-pressed={operationView} onClick={() => {
+              if (operationView) { setSetupCollapsed(false); setJobCollapsed(false); }
+              setOperationView(current => !current);
+            }}>{t(operationView ? "programming.setupView" : "programming.operationView")}</button>
+          </>}
         />
-
-        {batch && !active && batch.outcome != null && <ProgrammingBatchReceiptLookup key={batch.batch_id} batchId={batch.batch_id} />}
-        <button type="button" className="programmingOperationViewToggle" aria-pressed={operationView} onClick={() => {
-          if (operationView) { setSetupCollapsed(false); setJobCollapsed(false); }
-          setOperationView(current => !current);
-        }}>{t(operationView ? "programming.setupView" : "programming.operationView")}</button>
         <div className={`productionProgrammingWorkflow ${operationView ? "programmingOperationWorkflow" : ""}`}>
           <section className={`productionProgrammingCard targetingCard ${setupCollapsed ? "is-collapsed" : ""} ${operationView ? "programmingOperationSetupHidden" : ""}`}>
             <OperatorPanelHeader
               number={1}
-              title="SYSTEM SETUP & TARGETING"
+              title={t("programming.systemSetup")}
               actions={(
                 <button
                   type="button"
@@ -1165,13 +1166,13 @@ export default function ManagedProgrammingWorkspace() {
                   aria-label={`${setupCollapsed ? "Expand" : "Collapse"} System Setup`}
                   aria-expanded={!setupCollapsed}
                   onClick={() => setSetupCollapsed(current => !current)}
-                >{setupCollapsed ? "展開⌄" : "收合⌃"}</button>
+                >{t(setupCollapsed ? "pmode.showSelection" : "pmode.hideSelection")}{setupCollapsed ? " ⌄" : " ⌃"}</button>
               )}
             />
             <div className="cardBody" hidden={setupCollapsed}>
-              <h2>SERVER TOPOLOGY</h2>
+              <h2>{t("programming.topology")}</h2>
               <label className="workflowField">
-                <span>Select Facility:</span>
+                <span>{t("programming.selectFacility")}:</span>
                 <select
                   aria-label="Engineering Facility"
                   value={facility?.facilityId ?? ""}
@@ -1182,7 +1183,7 @@ export default function ManagedProgrammingWorkspace() {
                 </select>
               </label>
               <label className="workflowField">
-                <span>Select PPU:</span>
+                <span>{t("programming.selectPpu")}:</span>
                 <select
                   aria-label="Engineering PPU"
                   value={ppu?.alias ?? ""}
@@ -1196,7 +1197,7 @@ export default function ManagedProgrammingWorkspace() {
                   ))}
                 </select>
               </label>
-              <button type="button" className="programmingOperationViewToggle" title={t("programming.selectEligibleHint")} disabled={active || !ppu || !ppu.sites.some(site => capabilities.get(site.site_id)?.programmable)} onClick={() => updateSiteSelection((ppu?.sites ?? []).filter(site => siteIds.includes(site.site_id) || capabilities.get(site.site_id)?.programmable).map(site => site.site_id))}>{t("programming.selectAllSites")}</button>
+              <button type="button" className="programmingOperationViewToggle targetingSelectAll" title={t("programming.selectEligibleHint")} disabled={active || !ppu || !ppu.sites.some(site => capabilities.get(site.site_id)?.programmable)} onClick={() => updateSiteSelection((ppu?.sites ?? []).filter(site => siteIds.includes(site.site_id) || capabilities.get(site.site_id)?.programmable).map(site => site.site_id))}>{t("programming.selectAllSites")}</button>
               <div className="topologyFoot" aria-label="Selected Engineering PPU">
                 <b>{facility?.displayName ?? "No Facility"} / {ppu?.displayName ?? "No PPU"}</b>
                 {' · '}Manager Alias: {ppu?.alias ?? "—"}{' · '}PPU ID: {ppu?.ppuId ?? "—"}{' · '}{ppu?.siteCount ?? 0} Sites

@@ -34,7 +34,7 @@ test("a PPU the Manager cannot observe keeps Gateway ONLINE and marks PPU DEGRAD
   await commitProductionSites(page, facilityId, ppuId, [1, 2]);
 
   await expect(communicationHealth(page)).toContainText("Gateway ONLINE · PPU 0/1 READY · DEGRADED");
-  await expect(page.getByRole("button", { name: /START PROGRAMMING/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /START PROGRAMMING|開始燒錄/ })).toBeDisabled();
 });
 
 test("Manager transport failure marks Gateway UNREACHABLE and PPU UNKNOWN", async ({ page }) => {
@@ -58,7 +58,7 @@ test("Programming Routes unavailable keeps Gateway ONLINE and the PPU READY, rep
 
   await expect(communicationHealth(page)).toContainText("Gateway ONLINE · PPU 1/1 READY");
   await expect(page.getByTestId("managed-readiness")).toContainText("ROUTES UNAVAILABLE");
-  await expect(page.getByRole("button", { name: /START PROGRAMMING/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /START PROGRAMMING|開始燒錄/ })).toBeDisabled();
   expect(legacyRequests(counters)).toEqual([]);
   expect(counters.batches).toHaveLength(0);
 });

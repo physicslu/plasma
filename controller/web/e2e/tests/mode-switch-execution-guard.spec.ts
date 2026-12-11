@@ -171,7 +171,7 @@ test("Emode single-Site READ still locks Pmod until terminal", async ({ page }) 
   await page.addInitScript(() => { (window as unknown as Record<string, unknown>).showSaveFilePicker = undefined; });
   await page.goto("/engineering");
   await page.getByRole("button", { name: "Programming", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Single PPU Programming" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^(SINGLE PPU PROGRAMMING|單一 PPU 燒錄)$/i })).toBeVisible();
   await chooseTestTarget(page, "engineering");
 
   await page.getByLabel("Read SITE 1 Flash").click();

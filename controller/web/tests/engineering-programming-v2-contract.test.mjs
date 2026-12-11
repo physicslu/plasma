@@ -20,8 +20,8 @@ test("Engineering Programming uses the approved status-first single-PPU workflow
   const refresh = await source("../app/engineering/engineering-workspace-refresh.css");
 
   assert.match(page, /<ManagedProgrammingWorkspace \/>/);
-  assert.match(workspace, /SINGLE PPU PROGRAMMING/);
-  assert.match(workspace, /title="SYSTEM SETUP & TARGETING"/);
+  assert.match(workspace, /t\("programming\.singlePpu"\)/);
+  assert.match(workspace, /title=\{t\("programming\.systemSetup"\)\}/);
   assert.match(workspace, /title=\{t\("pmode\.programmingJob"\)\}/);
   assert.match(workspace, /targetLabel=\{t\("pmode\.targetIc"\)\}/);
   assert.match(workspace, /Programming Image/);
@@ -42,7 +42,7 @@ test("Engineering Programming uses the approved status-first single-PPU workflow
   assert.match(refresh, /grid-template-columns:\s*minmax\(0, 1fr\)/);
   // Section numbers come from the shared OperatorPanelHeader, never from CSS
   // generated content, and both modes use the same chapter order.
-  assert.match(workspace, /<OperatorPanelHeader\s+number=\{1\}\s+title="SYSTEM SETUP & TARGETING"/);
+  assert.match(workspace, /<OperatorPanelHeader\s+number=\{1\}\s+title=\{t\("programming\.systemSetup"\)\}/);
   assert.match(workspace, /<OperatorPanelHeader\s+number=\{3\}\s+title="LIVE SITE STATUS"/);
   assert.match(sharedJob, /const fieldNumber = \(index: number\) => `\$\{PROGRAMMING_JOB_SECTION\}-\$\{index\}\.`/);
   assert.doesNotMatch(refresh, /targetingCard > header::before|liveSiteStatus > header > span::before|font-size:\s*0/);
@@ -80,7 +80,7 @@ test("Engineering Batch Summary uses Manager Batch statistics and Production KPI
   const workspace = await source(WORKSPACE);
   const statistics = await source("../app/programming/batch-statistics.ts");
 
-  assert.match(workspace, /title="BATCH SUMMARY"/);
+  assert.match(workspace, /title=\{t\("programming\.batchSummary"\)\}/);
   for (const label of ["SITES", "TOTAL IC", "PROCESSED IC", "PASS IC", "FAIL IC", "YIELD", "BATCH TIME"]) {
     assert.match(statistics, new RegExp(`label: "${label}"`));
   }
@@ -96,14 +96,14 @@ test("Production and Engineering use the same Batch Summary and shared Panel Hea
   const sharedPanel = await source("../app/operator-ui/operator-panel.tsx");
 
   assert.match(batchSummary, /import \{ OperatorPanelHeader \} from "\.\/operator-panel"/);
-  assert.match(batchSummary, /<OperatorPanelHeader title=\{title\} meta=\{meta\} \/>/);
+  assert.match(batchSummary, /<OperatorPanelHeader title=\{title\} meta=\{meta\} actions=\{actions\} \/>/);
   assert.match(batchSummary, /className="batchSummaryGrid"/);
   assert.doesNotMatch(batchSummary, /batchSummaryHeader|operatorKpiSummary|operatorKpiStrip/);
   assert.match(sharedPanel, /export function OperatorPanelHeader/);
   assert.match(production, /ariaLabel="Production Batch Summary"/);
-  assert.match(production, /title="BATCH SUMMARY"/);
+  assert.match(production, /title=\{t\("programming\.batchSummary"\)\}/);
   assert.match(engineering, /ariaLabel="Engineering Batch Summary"/);
-  assert.match(engineering, /title="BATCH SUMMARY"/);
+  assert.match(engineering, /title=\{t\("programming\.batchSummary"\)\}/);
 });
 
 test("Engineering programming and per-Site READ are separate Manager Batches; the Browser submits no Job", async () => {

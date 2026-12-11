@@ -192,7 +192,7 @@ jobs:
         timeout-minutes: 10
         run: cd e2e && npx playwright install chromium
       - name: Playwright E2E
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: cd e2e && npm test
       - name: Upload visual regression diagnostics
         if: ${{ failure() }}

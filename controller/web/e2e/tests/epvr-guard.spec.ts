@@ -50,7 +50,7 @@ async function expectEngineeringV2Geometry(page: Page) {
   expect(actionBox).not.toBeNull();
   expect(imageBox!.y + imageBox!.height).toBeLessThanOrEqual(operationBox!.y);
   expect(operationBox!.y + operationBox!.height).toBeLessThanOrEqual(actionBox!.y);
-  await expect(image.locator("[data-image-source]")).toHaveCSS("font-size", "16px");
+  await expect(image.locator("[data-image-source]")).toHaveCSS("font-size", "13px");
 }
 
 test("PMode readiness on a Mock Site requires a Programming Image; no synthetic Image is offered", async ({ page }) => {
@@ -87,7 +87,7 @@ test("EMode readiness on a Mock Site requires a Programming Image and READ stays
   const counters = await installManager(page, "mock");
   await page.goto("/engineering");
   await page.getByRole("button", { name: "Programming", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Single PPU Programming" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^(SINGLE PPU PROGRAMMING|單一 PPU 燒錄)$/i })).toBeVisible();
   await expect(page.locator(".channelTable tbody tr")).toHaveCount(2);
   await chooseTestTarget(page, "engineering");
   await page.getByLabel("Select SITE 1 for programming").check();
@@ -118,7 +118,7 @@ test("hardware-path Sites remain fail-closed without a Programming Image in both
   const counters = await installManager(page, "openocd");
   await page.goto("/engineering");
   await page.getByRole("button", { name: "Programming", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Single PPU Programming" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^(SINGLE PPU PROGRAMMING|單一 PPU 燒錄)$/i })).toBeVisible();
   await expect(page.locator(".channelTable tbody tr")).toHaveCount(2);
   await chooseTestTarget(page, "engineering");
   await page.getByLabel("Select SITE 1 for programming").check();

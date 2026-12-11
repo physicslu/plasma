@@ -47,12 +47,16 @@ function fpsCheckbox(page: Page, alias: string, siteId = 1) {
 }
 
 async function openTwoPpuProductionSet(page: Page, operations: Operation[]) {
-  await page.goto("/fleet");
+  await page.goto("/fleet/mock");
   await expect(page.getByRole("heading", { name: "PMODE · FACTORY CONSOLE" })).toBeVisible();
   await expect(page.locator('main[data-programming-backend="manager"]')).toBeVisible();
   await expect(page.locator(".productionTreeFacility").first()).toBeVisible({ timeout: 30_000 });
   await page.evaluate(() => document.querySelectorAll("details").forEach(item => { item.open = true; }));
   await expect(page.locator(".productionTreePpu")).toHaveCount(2);
+
+  await expect(page.locator(".productionTreePpu").filter({ hasText: managed.ppuA })).toContainText(`${managed.ppuASites}/${managed.ppuASites} Sites`);
+  await expect(page.locator(".productionTreePpu").filter({ hasText: managed.ppuB })).toContainText(`${managed.ppuBSites}/${managed.ppuBSites} Sites`);
+  await page.getByRole("button", { name: "Clear All", exact: true }).click();
 
   for (const alias of ppus) {
     await expect(fpsCheckbox(page, alias)).toBeVisible();
