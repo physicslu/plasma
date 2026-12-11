@@ -448,6 +448,7 @@ def validate_component_build_boundaries() -> None:
         catalog_workflow = read("device-catalog-validation.yml")
         assert "STM32F2Phase43GAdmissionTests.test_generic_writer_is_exact_and_idempotent_in_sandbox" in catalog_workflow
         assert "STM32F2Phase43GAdmissionTests.test_writer_rejects_unbound_canonical_drift" in catalog_workflow
+        assert "python data/device-catalog/research/test_stm32f4_historical_replay.py" in catalog_workflow
         for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml"):
             for path in ("data/ic-support/research/stm32f7-qualification-candidates-v1.json",
                          "data/ic-support/test_stm32h7_single_bank_source_audit.py",
