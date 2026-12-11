@@ -437,6 +437,13 @@ PY
 
   verify_selected_engine
   verify_site_desired_operational_contract
+  require_command chronyc
+  require_command chronyd
+  require_command runuser
+  systemctl is-active --quiet chrony.service || die "chrony.service is not active"
+  systemctl is-enabled --quiet chrony.service || die "chrony.service is not enabled"
+  runuser -u plasma -- chronyc -n tracking || die "Plasma Server account cannot observe Chrony"
+  say "Chrony dependency and read-only tracking: PASS (NTP synchronization is separate)"
 
   local base readiness gateway_host local_readiness
   base="$(local_health_url)" || die "install evidence is missing gateway_host"

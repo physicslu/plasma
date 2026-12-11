@@ -350,6 +350,22 @@ Runtime binding: at start the Runtime (`plasma_server.package_actions.from_confi
 
 The deployment result still reports `control_plane.bootstrap_service_restart_required` (unchanged), and since Gate 1 #1582 a successful Runtime deployment restarts `plasma-bootstrap.service` only when the code that service actually runs differs from the installed resident modules (`control_plane.bootstrap_service_restart`, persisted in `/var/lib/plasma-bootstrap/bootstrap-restart-receipt.json` and served by `GET /v1/status` and `/v1/deployment` as `bootstrap_restart`). A local `plasmactl deploy z2-ps` restarts it synchronously; a deployment through the Bootstrap HTTP API schedules a transient `systemd-run` timer (15 s) that runs `ppu-bootstrap-deployment.py restart-bootstrap` outside the service. The guard holds the Bootstrap restart fence (shared by every Bootstrap POST and deployment worker) and the Coordinator lock, re-proves the transaction, release and `runtime_active` state, and verifies a new PID, `/v1/health` and the running-code evidence. A failed or skipped restart never changes the deployment result. See [Bootstrap restart Gate 1](../development/bootstrap-restart-on-deploy-gate1-20261130.md). Once `control-plane.json` exists, `ppu-bootstrap-installer.py` (factory install and `--refresh-only`) refuses with `BOOTSTRAP_MANAGED_BY_FULL_COPY_DEPLOYMENT`; update Bootstrap by deploying the Runtime release of the same commit.
 
+## OS dependency provisioning
+
+The Z2 PS kit includes Chrony and its Ubuntu 22.04 ARMhf dependency packages
+under `artifacts/chrony/`, covered by the kit's existing SHA256SUMS. Hosted
+CI resolves the pinned Chrony package through Ubuntu's signed APT metadata and
+tests the collected packages in a fresh ARMv7 userspace with networking
+disabled. On Install or Update the existing Coordinator provisions missing
+packages offline before Runtime activation, under its deployment lock and,
+for an existing installation, the connection-held Job exclusion. Healthy
+installed Chrony is reused; APT may replace competing NTP daemon packages but
+must not remove or upgrade unrelated OS packages. Existing NTP configuration
+is preserved. OS package provisioning is independent of Runtime rollback.
+The ordinary local `verify z2-ps` verifies the binaries, enabled/active daemon
+and read-only `chronyc -n tracking` as `plasma`; synchronization and permission
+for `makestep` are separate observations. No additional privilege is granted.
+
 ## Installation on a clean Z2
 
 After extracting the kit:

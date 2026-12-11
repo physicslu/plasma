@@ -684,6 +684,40 @@ jobs:
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
           echo "PPU_CONSUMER_REUSE=1 artifact_id=$PRODUCER_ARTIFACT_ID sha256=$EXPECTED_DIGEST" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Set up ARMv7 emulation for OS dependencies
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm
+
+      - name: Collect and verify offline Chrony packages for Ubuntu 22.04 ARMhf
+        shell: bash
+        run: |
+          set -euo pipefail
+          packages="$RUNNER_TEMP/z2-chrony"
+          mkdir -p "$packages"
+          # Use Ubuntu's signed APT metadata in the same ARMv7 userspace as
+          # the Plasma Python qualification. Never resolve packages on the PPU.
+          docker run --rm --platform linux/arm/v7 \
+            --volume "$packages:/packages" arm32v7/ubuntu:22.04 \
+            bash -euxo pipefail -c '
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get -y --download-only --no-install-recommends \
+                -o Dir::Cache::archives=/packages install chrony=4.2-2ubuntu2.1
+              test "$(find /packages -maxdepth 1 -name "chrony_*_armhf.deb" | wc -l)" -eq 1
+            '
+          # Prove the collected package set installs without any network on
+          # the supported baseline. Daemon/systemd readiness needs real Z2.
+          docker run --rm --network none --platform linux/arm/v7 \
+            --volume "$packages:/packages:ro" arm32v7/ubuntu:22.04 \
+            bash -euxo pipefail -c '
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get -y --no-download --no-install-recommends install /packages/*.deb
+              chronyc -v
+              chronyd -v
+              test -z "$(dpkg --audit)"
+            '
+
       - name: Assemble source-tree-independent Z2 PS kit
         id: kit
         shell: bash
@@ -701,6 +735,7 @@ jobs:
           cp utilities/plasmactl/src/plasma_cli/*.py "$root/utilities/plasmactl/src/plasma_cli/"
           cp utilities/plasmactl/backends/plasmactl-z2-ps "$root/scripts/plasmactl-z2-ps"
           cp ps/bootstrap/ppu-bootstrap-deployment.py "$root/scripts/ppu-bootstrap-deployment.py"
+          cp scripts/ppu_asset_set.py "$root/scripts/ppu_asset_set.py"
           cp ps/utilities/install/ppu-z2-installer.py "$root/scripts/ppu-z2-installer.py"
           cp ps/runtime/ppu_package_units.py "$root/scripts/ppu_package_units.py"
           cp scripts/z2-python-runtime.py "$root/scripts/z2-python-runtime.py"
@@ -710,6 +745,8 @@ jobs:
           printf '%s  %s\n' "$EXPECTED_PPU_DIGEST" "$root/artifacts/$(basename "$PPU_ARCHIVE")" | sha256sum --strict -c -
           cp "$RUNNER_TEMP/z2-python-artifact/"* "$root/artifacts/"
           cp "$RUNNER_TEMP/openocd-artifact/"* "$root/artifacts/"
+          mkdir -p "$root/artifacts/chrony"
+          cp "$RUNNER_TEMP/z2-chrony/"*.deb "$root/artifacts/chrony/"
           cp docs/deployment/z2-ps-installer.md "$root/docs/README.md"
           chmod +x "$root/scripts/plasmactl" "$root/scripts/plasmactl-z2-ps" \
             "$root/scripts/ppu-bootstrap-deployment.py" "$root/scripts/ppu-z2-installer.py" \

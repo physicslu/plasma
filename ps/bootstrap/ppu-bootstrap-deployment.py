@@ -13,7 +13,7 @@ import base64
 import fcntl
 import hashlib
 import re
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from functools import partial
 import importlib.util
 import json
@@ -137,6 +137,9 @@ class DeploymentRequest:
     # Kit-pinned Unified OpenOCD engine (already installed by openocd-runtime.py).
     # None = this deployment does not manage the engine selection.
     openocd_engine_id: str | None = None
+    # The kit CLI always supplies its verified, immutable offline OS packages.
+    # Internal Host-only transaction fixtures do not provision an OS.
+    chrony_packages: Path | None = None
 
 
 
@@ -655,6 +658,86 @@ def quiesce_runtime_for_restart(
             message = str(record["error"].get("message") or "")[:200]
         raise _RuntimeQuiesceDenied("RUNTIME_RESTART_QUIESCE_NOT_GRANTED" + (f": {message}" if message else ""))
     return dict(record["result"])
+
+
+def _chrony_ready() -> bool:
+    return (shutil.which("chronyc") is not None
+            and shutil.which("chronyd") is not None
+            and subprocess.run(["systemctl", "is-active", "--quiet", "chrony.service"],
+                               check=False).returncode == 0
+            and subprocess.run(["systemctl", "is-enabled", "--quiet", "chrony.service"],
+                               check=False).returncode == 0)
+
+
+def _provision_chrony(packages: Path, *, runner=None,
+                      os_release: Path = Path("/etc/os-release")) -> dict[str, Any]:
+    """Install only the Kit's Ubuntu ARMhf OS dependency, with no target downloads.
+
+    Called under the existing deployment lock and, on an installed PPU, the
+    connection-held Job exclusion. Distro package/configuration ownership
+    stays with apt/dpkg. No Chrony admin socket or sudo grant is made.
+    """
+    runner = runner or subprocess.run
+    env = {**os.environ, "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive",
+           "NEEDRESTART_MODE": "l"}
+
+    def run(*argv: str, check: bool = True):
+        result = runner(list(argv), check=False, capture_output=True, text=True, env=env)
+        if check and result.returncode:
+            raise DeploymentError(f"Chrony provisioning failed: {argv[0]}: "
+                                  f"{(result.stderr or result.stdout)[-1200:]}")
+        return result
+
+    def installed(name: str) -> bool:
+        result = run("dpkg-query", "-W", "-f=${Status}", name, check=False)
+        return result.returncode == 0 and result.stdout.strip() == "install ok installed"
+
+    action = "reused"
+    if not installed("chrony"):
+        release = dict(line.split("=", 1) for line in os_release.read_text().splitlines()
+                       if "=" in line and not line.startswith("#"))
+        if (release.get("VERSION_CODENAME", release.get("UBUNTU_CODENAME", "")).strip('"') != "jammy"
+                or run("dpkg", "--print-architecture").stdout.strip() != "armhf"):
+            raise DeploymentError("Chrony packages require Ubuntu 22.04 ARMhf")
+        files = sorted(packages.glob("*.deb"))
+        if not files or packages.is_symlink() or any(p.is_symlink() or not p.is_file() for p in files):
+            raise DeploymentError("verified Kit Chrony package set missing or invalid")
+        candidates: dict[str, Path] = {}
+        for path in files:
+            name = run("dpkg-deb", "-f", str(path), "Package").stdout.strip()
+            architecture = run("dpkg-deb", "-f", str(path), "Architecture").stdout.strip()
+            if (not re.fullmatch(r"[a-z0-9][a-z0-9+.-]+", name) or name in candidates
+                    or architecture not in {"armhf", "all"}):
+                raise DeploymentError("invalid or duplicate Kit Chrony dependency")
+            candidates[name] = path
+        if "chrony" not in candidates:
+            raise DeploymentError("verified Kit has no Chrony package")
+        # Never downgrade or force-upgrade an already installed OS library.
+        missing = {name: path for name, path in candidates.items() if not installed(name)}
+        args = ["apt-get", "--no-download", "--no-install-recommends", "-y",
+                "-o", "Dpkg::Options::=--force-confold", "install",
+                *(str(path) for path in missing.values())]
+        plan = run(args[0], "-s", *args[1:]).stdout
+        for line in plan.splitlines():
+            fields = line.split()
+            if len(fields) < 2:
+                continue
+            name = fields[1].split(":", 1)[0]
+            if ((fields[0] == "Inst" and name not in missing)
+                    or (fields[0] in {"Remv", "Purg"} and name not in
+                        {"systemd-timesyncd", "ntp", "ntpsec", "openntpd"})):
+                raise DeploymentError("Chrony installation would change unrelated OS packages: " + line)
+        run(*args)
+        action = "installed"
+    if not _chrony_ready():
+        run("systemctl", "enable", "--now", "chrony.service")
+        if action == "reused":
+            action = "enabled"
+    if not _chrony_ready() or not installed("chrony"):
+        raise DeploymentError("Chrony package or service is not ready")
+    version = run("dpkg-query", "-W", "-f=${Version}", "chrony").stdout.strip()
+    return {"action": action, "package_version": version, "service": "active",
+            "chronyc": "available", "synchronization": "NOT_VERIFIED"}
 
 
 class DeploymentCoordinator:
@@ -2326,6 +2409,17 @@ class DeploymentCoordinator:
             try:
                 self.installer._require_target_baseline()
                 previous = self.installer._previous_current(installer_paths.current)
+                chrony = None
+                if request.chrony_packages is not None:
+                    # APT can take longer than the bounded 60s restart lease.
+                    # Reuse the connection-held Job exclusion only for needed
+                    # OS provisioning, then acquire the ordinary restart lease
+                    # at its original point. Fresh installations have no Jobs.
+                    lease = (self._runtime_asset_lease(self._asset_helper())()
+                             if previous is not None and not _chrony_ready()
+                             else nullcontext())
+                    with lease:
+                        chrony = _provision_chrony(request.chrony_packages)
                 self.journal.write(
                     record,
                     "staging",
@@ -2405,7 +2499,8 @@ class DeploymentCoordinator:
                     release_proofs=release_proofs,
                     activation_inputs={"control_plane_changed": bool(changed),
                                        "engine_changed": bool(engine_plan and engine_plan["changed"]),
-                                       "python_action": python_tree.get("tree", {}).get("action")},
+                                       "python_action": python_tree.get("tree", {}).get("action"),
+                                       "chrony": chrony},
                 )
             except _RuntimeQuiesceDenied as exc:
                 self.journal.write(
@@ -3146,6 +3241,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         qualification_fail_health_check=bool(args.qualification_fail_health_check),
         api_transaction_id=args.api_transaction_id,
         openocd_engine_id=args.openocd_engine_id,
+        chrony_packages=release_artifact.parent / "chrony",
     )
     try:
         result = DeploymentCoordinator(
