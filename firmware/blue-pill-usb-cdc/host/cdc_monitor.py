@@ -85,6 +85,7 @@ class Channel:
     total: int = 0
     reconnects: int = 0
     opened: bool = False
+    connected_at: float | None = None
     version: str | None = None
     prior_version: str | None = None
     seq: int | None = None
@@ -114,6 +115,7 @@ class Channel:
             os.close(self.fd)
         self.fd = None
         self.port = None
+        self.connected_at = None
         self.clear_live()
         self.transition(state, events)
 
@@ -131,6 +133,7 @@ class Channel:
             self.transition("PORT_ERROR", events)
             return
         self.fd, self.port = fd, port
+        self.connected_at = time.monotonic()
         self.clear_live()
         if self.opened:
             self.reconnects += 1
@@ -163,9 +166,15 @@ class Channel:
         consecutive = (self.last is not None and version == self.version
                        and 0 < ((sequence - self.seq) & 0xffffffff) < 0x80000000
                        and 0 < ((uptime - self.uptime) & 0xffffffff) < 0x80000000
-                       and 0 < now - self.last <= STALE_SECONDS)
-        self.interval = now - self.last if consecutive else None
-        self.streak = min(2, self.streak + 1) if consecutive else 1
+                       and 0 <= now - self.last <= STALE_SECONDS)
+        if consecutive and now > self.last:
+            self.interval = now - self.last
+            self.streak = min(2, self.streak + 1)
+        elif not consecutive:
+            self.interval = None
+            self.streak = 1
+        # Frames read together have the same receive time; retain the live
+        # streak but do not invent an interval or prove new timed liveness.
         self.version, self.seq, self.uptime = version, sequence, uptime
         self.last, self.last_rx, self.line = now, stamp(), line
         self.total += 1
@@ -197,7 +206,8 @@ class Channel:
                     self.buffer.append(byte)
 
     def tick(self, now, events):
-        if self.fd is not None and self.last is not None and now - self.last > STALE_SECONDS:
+        reference = self.last if self.last is not None else self.connected_at
+        if self.fd is not None and reference is not None and now - reference > STALE_SECONDS:
             self.streak = 0
             self.interval = None
             self.transition("STALE", events)

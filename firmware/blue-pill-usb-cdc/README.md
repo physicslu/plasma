@@ -249,7 +249,7 @@ or USB qualification claim.
 Firmware version, device sequence, uptime, host RX count, measured interval,
 last receive timestamp and reconnect count are displayed. Two advancing
 heartbeat frames within the liveness window are required before RUNNING.
-A silent port becomes STALE after three seconds from the last valid frame.
+A silent port becomes STALE after three seconds from opening or the last valid frame.
 A new connection flushes input and invalidates old live values; historical
 version changes are displayed only after fresh reception is confirmed.
 Host RX count spans reconnections. It is not the firmware sequence number.

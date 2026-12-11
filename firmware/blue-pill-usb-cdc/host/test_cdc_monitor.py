@@ -1,4 +1,5 @@
 import contextlib
+import io
 from collections import deque
 import os
 from pathlib import Path
@@ -105,6 +106,22 @@ class MonitorTests(unittest.TestCase):
         self.a.feed(heartbeat("0.1", 2, 600), 4, self.events)
         self.assertEqual(self.a.state, "RUNNING")
 
+    def test_silent_connection_and_coalesced_frames(self):
+        _, pa = self.port("first")
+        self.attach(self.a, pa)
+        start = self.a.connected_at
+        self.a.tick(start + 3.1, self.events)
+        self.assertEqual(self.a.state, "STALE")
+        self.a.feed(heartbeat("0.1", 1, 500) + heartbeat("0.1", 2, 1000),
+                    start + 4, self.events)
+        self.assertEqual(self.a.state, "WAIT_HEARTBEAT")
+        self.a.feed(heartbeat("0.1", 3, 1500), start + 4.5, self.events)
+        self.assertEqual(self.a.state, "RUNNING")
+        self.a.feed(heartbeat("0.1", 4, 2000) + heartbeat("0.1", 5, 2500),
+                    start + 5.5, self.events)
+        self.assertEqual(self.a.state, "RUNNING")
+        self.assertEqual(self.a.total, 5)
+
     def test_duplicate_and_open_failure_do_not_select_other_port(self):
         _, pa = self.port("first")
         _, pb = self.port("second")
@@ -124,7 +141,7 @@ class MonitorTests(unittest.TestCase):
         self.assertIsNone(self.a.fd)
 
     def test_cli_rejects_duplicate_or_bad_serial(self):
-        with contextlib.redirect_stderr(__import__("io").StringIO()):
+        with contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit):
                 parse_args(["--site1-serial", A, "--site2-serial", A])
             with self.assertRaises(SystemExit):
