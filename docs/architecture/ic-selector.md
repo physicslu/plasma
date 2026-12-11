@@ -6,8 +6,9 @@ Status: current ADR-0002 Catalog Level customer/internal visibility contract
 > **Internal Research Registry only** and is not exposed to ordinary users.
 > The customer-facing IC Selector exposes Level 1 `PROGRAMMING_CANDIDATE`,
 > Level 2 `PROGRAMMABLE`, and Level 3 `PLASMA_VERIFIED`, with a server-side
-> Catalog Level filter. Job pickers request Level 2/3 only. Selector or picker
-> membership never authorizes Job/Batch execution.
+> Catalog Level filter. Current compact Programming pickers explicitly request L1–L3;
+> the default standalone picker projection is L2/L3. Selector or picker membership
+> never authorizes Job/Batch execution.
 
 Related evidence model: [`device-support-validation.md`](./device-support-validation.md).
 Related composed-profile model: [`selected-ic-profile-v1.md`](./selected-ic-profile-v1.md).
@@ -27,12 +28,12 @@ Canonical Catalog Service
 Customer IC Selector projection (Level 1–3)
     +-- standalone /devices lookup + Level Filter
     |
-Job Picker projection (Level 2–3)
+Job Picker projection (caller-defined public levels)
     +-- Production Mode picker
     +-- Engineering Mode picker
 ```
 
-The Internal Research Registry answers **which exact IC identities PLASMA is tracking?** The customer IC Selector answers **which devices have at least a concrete programming route and therefore represent a customer-visible capability or service opportunity?** Level 1 may be inspected but not chosen for a Job. Job Picker membership begins at Level 2. Product-mode policy separately answers **may this exact runtime/hardware configuration execute now?**
+The Internal Research Registry answers **which exact IC identities PLASMA is tracking?** The customer IC Selector answers **which devices have at least a concrete programming route and therefore represent a customer-visible capability or service opportunity?** The compact Programming picker may display and select L1–L3 as a target identity; that selection is not Job admission. Product-mode policy separately answers **may this exact runtime/hardware configuration execute now?**
 
 ## Product-mode boundary
 
@@ -43,7 +44,7 @@ Plasma continues to expose only two Product Modes:
 
 `/devices` is a global read-only utility. It must remain available while PPU or Batch execution prevents switching between Product Modes because catalog lookup does not own programming resources and does not mutate execution state.
 
-Production and Engineering workflows reuse the same `ICSelector` component in picker form rather than maintaining separate IC databases or search algorithms.
+Production and Engineering workflows reuse the compact `ICPickerField` through ProgrammingJobPanel. It shares `useICSelection` and the existing MRU with the full `ICSelector`; presentation remains independent. PMode, EMode and Bundle programming retain their existing explicit L1–L3 query policy; the Programming Route, not Catalog Level or MRU membership, decides execution admission.
 
 ## Canonical source and runtime service
 
@@ -234,7 +235,7 @@ picker
 
 `lookup` is the standalone `/devices` experience.
 
-`picker` exposes the same search/results/evidence presentation and an `onSelect` callback for Production or Engineering workflows. The standalone `lookup` Selector is a customer-facing L1–L3 capability catalog with a Level Filter. The `picker` form requests L2/L3 only, so an L1 Programming Candidate cannot be selected for a Job. Mode-specific execution eligibility remains a separate calling workflow/policy decision and must not be inferred from picker membership.
+`picker` exposes the same search/results/evidence presentation and an `onSelect` callback for Production or Engineering workflows. The standalone `lookup` Selector is a customer-facing L1–L3 capability catalog with a Level Filter. The full-view `picker` form requests L2/L3 only. The compact `ICPickerField` accepts caller-defined levels (default L2/L3); current PMode, EMode and Bundle programming explicitly request L1–L3. Mode-specific execution eligibility remains a separate calling workflow/policy decision and must not be inferred from picker membership or search history.
 
 ## Catalog Level migration non-goals
 
@@ -250,4 +251,4 @@ This migration does not:
 
 ## Browser-local recent searches
 
-An empty focused IC Selector input displays up to ten most-recent confirmed searches, ordered newest first, case-insensitively deduplicated. Confirming with Enter, clicking a recent search or selecting an official IC updates the MRU. Ordinary typing does not persist history. Selection of a history item reruns the existing filtered Catalog GET; it never constructs a device or changes Job eligibility. Arrow Up/Down, Enter and Escape operate the dropdown; individual removal and clear-all are available. Persistence uses a versioned browser localStorage key shared by Selector instances on the same origin, with in-memory fallback when storage is unavailable. It is not a cross-user or cross-device history. No Catalog database or API change is involved.
+An empty focused IC Selector or ICPickerField input displays up to ten most-recent confirmed searches, ordered newest first, case-insensitively deduplicated. Confirming with Enter, clicking a recent search or selecting an official IC updates the MRU. Ordinary typing does not persist history. Selection of a history item reruns the existing filtered Catalog GET; it never constructs a device or changes Job eligibility. Arrow Up/Down, Enter and Escape operate the dropdown; individual removal and clear-all are available. Persistence uses a versioned browser localStorage key shared by Selector instances on the same origin, with in-memory fallback when storage is unavailable. It is not a cross-user or cross-device history. No Catalog database or API change is involved.

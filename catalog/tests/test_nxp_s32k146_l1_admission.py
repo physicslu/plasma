@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from plasma_web.device_catalog import get_default_device_catalog
+from catalog_admission_expectations import qualification_rows
 from catalog.qualification.openocd_provider_registry import get_default_openocd_provider_registry
 from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
 
@@ -31,7 +32,8 @@ class TestNxpS32k146L1Admission(unittest.TestCase):
         self.assertEqual(set(by_icpn), set(expected))
         registry = get_default_programming_qualification_registry()
         provider = get_default_openocd_provider_registry()
-        for key, r in by_icpn.items():
+        for r in qualification_rows(by_icpn.values()):
+            key = r.identifier
             with self.subTest(icpn=key):
                 e = expected[key]
                 self.assertEqual(r.base_device, e["base_device"])

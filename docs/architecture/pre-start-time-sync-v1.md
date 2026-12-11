@@ -6,14 +6,21 @@ Admission. `SYNCED` and `CORRECTED` are time-sync outcomes, never Flash PASS.
 
 ## Existing service audit
 
-The PPU installer does not install or configure chrony, systemd-timesyncd, or
-ntpd. The active service, source configuration, chronyc socket permission, and
-real Z2 clock state are **NOT_VERIFIED**. No SWPC or Console timestamp is a
-source. The implementation uses only a locally configured, synchronised
-chronyd as its time reference. If chronyc is absent, it reports `UNSUPPORTED`;
-if the daemon is unavailable, it reports `UNAVAILABLE`. A PPU without a
-trusted configured source reports `UNTRUSTED_SOURCE`. Installing or configuring
-an NTP service on an actual PPU is outside this Host-only Gate 1.
+The Z2 PS Release Kit supplies Ubuntu 22.04 ARMhf Chrony and its offline
+installation dependencies alongside the required Python/OpenOCD OS libraries.
+The existing Deployment Coordinator provisions missing packages before Python
+and OpenOCD execute, under its lock and the Runtime Job exclusion, enables the
+distro service, and reuses a healthy installed service. APT must not download
+on the PPU or replace unrelated OS packages. Existing NTP configuration is
+preserved; Ubuntu's package defaults apply to a fresh installation. OS
+provisioning is not rolled back with the Plasma Runtime. The local verifier
+checks client/daemon availability, active/enabled service and read-only
+tracking under the plasma account. No SWPC or Console timestamp is a source.
+The implementation uses only a locally configured, synchronised chronyd as
+its time reference. If chronyc is absent, it reports `UNSUPPORTED`; if the
+daemon is unavailable, it reports `UNAVAILABLE`. A PPU without a trusted
+configured source reports `UNTRUSTED_SOURCE`. Actual synchronization and
+makestep authority are separate physical observations.
 
 Chronyd is the protected local Linux service that changes CLOCK_REALTIME.
 The unprivileged `plasma-server` process invokes the fixed `chronyc -n tracking`

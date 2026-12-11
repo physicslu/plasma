@@ -350,6 +350,33 @@ Runtime binding: at start the Runtime (`plasma_server.package_actions.from_confi
 
 The deployment result still reports `control_plane.bootstrap_service_restart_required` (unchanged), and since Gate 1 #1582 a successful Runtime deployment restarts `plasma-bootstrap.service` only when the code that service actually runs differs from the installed resident modules (`control_plane.bootstrap_service_restart`, persisted in `/var/lib/plasma-bootstrap/bootstrap-restart-receipt.json` and served by `GET /v1/status` and `/v1/deployment` as `bootstrap_restart`). A local `plasmactl deploy z2-ps` restarts it synchronously; a deployment through the Bootstrap HTTP API schedules a transient `systemd-run` timer (15 s) that runs `ppu-bootstrap-deployment.py restart-bootstrap` outside the service. The guard holds the Bootstrap restart fence (shared by every Bootstrap POST and deployment worker) and the Coordinator lock, re-proves the transaction, release and `runtime_active` state, and verifies a new PID, `/v1/health` and the running-code evidence. A failed or skipped restart never changes the deployment result. See [Bootstrap restart Gate 1](../development/bootstrap-restart-on-deploy-gate1-20261130.md). Once `control-plane.json` exists, `ppu-bootstrap-installer.py` (factory install and `--refresh-only`) refuses with `BOOTSTRAP_MANAGED_BY_FULL_COPY_DEPLOYMENT`; update Bootstrap by deploying the Runtime release of the same commit.
 
+## OS dependency provisioning and clean ARMv7 acceptance
+
+The PYNQ Ubuntu 22.04 ARMhf base owns System Python, systemd, apt/dpkg and
+base Linux utilities. The Z2 PS kit includes the product's additional OS
+dependencies (Chrony, Python/OpenOCD shared libraries, TLS certificates and
+curl) and their resolved packages in `artifacts/os-dependencies/`, covered
+by the existing kit SHA256SUMS. The Coordinator's `OS_REQUIRED_PACKAGES`
+is the source for both collection and provisioning. Before the existing
+Python and OpenOCD installers execute, the kit backend invokes the same
+Coordinator to provision missing OS packages under its deployment lock and,
+for an installed PPU, the existing connection-held Job exclusion. Installed
+packages are reused; unrelated OS upgrades/removal are refused. APT sources
+are disabled on the PPU. Existing NTP configuration is preserved. OS
+provisioning is independent of Runtime rollback; activation verifies package
+and Chrony service readiness and records it in the existing install evidence.
+
+Hosted CI tests the exact assembled, hash-verified kit in a fresh ARMv7
+Ubuntu 22.04 container with networking disabled. It runs the kit-local
+`plasmactl install z2-ps` path, installs actual OS/Python/OpenOCD/PPU files,
+checks executables, Python imports, library resolution and package/account
+state. Only systemd activation, gateway health and Bootstrap restart are
+test fixtures: Docker user-mode QEMU is not a running PYNQ kernel/systemd.
+The disposable CI receipt is software-installation evidence only. Actual
+service start, NTP source, clock correction, hardware and programming remain
+NOT_RUN until real Z2. Local `verify z2-ps` checks Chrony binaries, daemon and
+read-only tracking as `plasma`; no additional privilege is granted.
+
 ## Installation on a clean Z2
 
 After extracting the kit:

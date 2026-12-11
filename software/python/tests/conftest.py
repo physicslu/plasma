@@ -84,6 +84,10 @@ def _plasma_ci_test_suite(item: pytest.Item) -> str:
     test_name = getattr(item, "originalname", None) or item.name.split("[", 1)[0]
     if filename == "test_mock_cd_browser_contract.py":
         return "mock-browser"
+    if filename == "test_mock_cd_contract.py":
+        return "mock-cd"
+    if filename == "test_workflow_rationalization.py":
+        return "ci-governance"
     if filename == "test_programming_batch_repeat.py" and test_name in _CI_BATCH_STRESS_CASES:
         return "batch-stress"
     if filename in _CI_PACKAGING_FILES or (
@@ -99,7 +103,7 @@ def _plasma_ci_test_suite(item: pytest.Item) -> str:
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--plasma-ci-suite",
-        choices=("general", "icpn-sqlite", "packaging", "batch-stress", "mock-browser"),
+        choices=("general", "icpn-sqlite", "packaging", "batch-stress", "mock-browser", "mock-cd", "ci-governance"),
         default=None,
         help="Select a disjoint PLASMA CI test suite; absent means all tests",
     )

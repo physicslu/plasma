@@ -198,3 +198,16 @@ def test_formal_release_archives_complete_sets_on_swpc_from_trusted_main_only() 
         # No privilege, custom root, deployment or deletion.
         for forbidden in ("sudo", "--root", "rm ", "plasmactl", "ssh ", "systemctl"):
             assert forbidden not in job
+
+
+def test_exact_kit_clean_install_is_an_artifact_publication_gate() -> None:
+    text = workflow_text()
+    step_name = "Clean ARMv7 installation acceptance of the exact Z2 kit (offline)"
+    assert text.index("Assemble source-tree-independent Z2 PS kit") < text.index(step_name)
+    assert text.index(step_name) < text.index("Upload complete Z2 PS release candidate kit")
+    acceptance = text.split(f"      - name: {step_name}\n", 1)[1].split("\n      - ", 1)[0]
+    assert "--network none" in acceptance
+    assert "steps.kit.outputs.kit" in acceptance
+    assert "z2_kit_clean_install.py" in acceptance
+    assert "continue-on-error" not in acceptance and "if:" not in acceptance
+    assert text.count('- "software/python/tests/z2_kit_clean_install.py"') == 2

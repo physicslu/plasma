@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from catalog_admission_expectations import copy_verified_selector_fixture
+from catalog_admission_expectations import qualification_rows, copy_verified_selector_fixture
 from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, default_catalog_manifest_path, get_default_device_catalog
 from plasma_web.legacy_device_selector import _device_search_payload
 from catalog.qualification.nxp_mpc5746c_route_evidence import PROVIDER_ID, admitted_nxp_mpc5746c_programming_routes
@@ -35,7 +35,7 @@ class MPC5746CL1AdmissionTests(unittest.TestCase):
         self.assertEqual({r.identifier for r in self.rows}, self.expected)
         self.assertEqual(len({r.base_device for r in self.rows}), 1)
         routes = admitted_nxp_mpc5746c_programming_routes(self.catalog)
-        for row in self.rows:
+        for row in qualification_rows(self.rows):
             q = self.qual.describe("NXP", row.identifier)
             e = routes.lookup(row)
             self.assertEqual(row.mapping_status, "no_mapping")
