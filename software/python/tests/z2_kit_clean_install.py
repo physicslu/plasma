@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
 import platform
 import subprocess
@@ -90,9 +92,64 @@ def main():
         os.environ["PATH"] = f"{root}:{os.environ['PATH']}"
         os.environ["PLASMA_Z2_BOOTSTRAP_DEPLOYMENT"] = str(wrapper)
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
-        result = kit_tool.install_verified_kit(
-            kit, gateway_host="192.0.2.2", ppu_id="ci-z2", facility_id="ci",
-            display_name="CI installation fixture")
+        # Model only the service endpoints normally created by systemd.
+        # The shipped CLI still runs its unmodified HTTP and socket checks.
+        device = "ppu-device-" + "a" * 16
+
+        class ReadinessFixture(BaseHTTPRequestHandler):
+            def do_GET(self):
+                responses = {
+                    (18080, "/api/health/ready"):
+                        {"ok": True, "gateway": "alive", "execution": "ready"},
+                    (18080, "/api/auth/challenge"):
+                        {"schema": "plasma.ppu.bootstrap-request-auth.v1",
+                         "device_id": device, "nonce": "a" * 32,
+                         "controller_generation": 0},
+                    (18081, "/v1/status"): {"identity": {"device_id": device}},
+                }
+                payload = responses.get((self.server.server_port, self.path))
+                if payload is None:
+                    self.send_error(404)
+                    return
+                body = json.dumps(payload).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        servers = [HTTPServer(("127.0.0.1", port), ReadinessFixture)
+                   for port in (18080, 18081)]
+        for server in servers:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        # Represent the Unix socket filesystem metadata, not live services.
+        # The Coordinator creates the service account before this fixture runs.
+        socket_fixture = root / "socket-fixture.py"
+        socket_fixture.write_text(
+            "import os, pwd, grp, socket\n"
+            "gid = grp.getgrnam('plasma').gr_gid\n"
+            "for path, uid, mode in [('/run/plasma-server/control.sock', pwd.getpwnam('plasma').pw_uid, 0o600), "
+            "('/run/plasma-runtime-activation/helper.sock', 0, 0o660)]:\n"
+            "    os.makedirs(os.path.dirname(path), exist_ok=True)\n"
+            "    if not os.path.exists(path):\n"
+            "        sock = socket.socket(socket.AF_UNIX)\n"
+            "        sock.bind(path)\n"
+            "        os.chown(path, uid, gid); os.chmod(path, mode)\n"
+            "        sock.close()\n"
+        )
+        wrapper.write_text(wrapper.read_text().replace(
+            "sys.exit(m.main())",
+            f"result = m.main(); exec(open({str(socket_fixture)!r}).read()) if result == 0 else None; sys.exit(result)"
+        ))
+        try:
+            result = kit_tool.install_verified_kit(
+                kit, gateway_host="127.0.0.1", ppu_id="ci-z2", facility_id="ci",
+                display_name="CI installation fixture")
+        finally:
+            for server in servers:
+                server.shutdown()
+                server.server_close()
         evidence = result["install_evidence"]
         assert result["result"] == "PASS" and evidence["release_id"] == kit.release_id
         assert evidence["os_dependencies"]["packages"]["chrony"]
