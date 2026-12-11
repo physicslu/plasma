@@ -195,8 +195,13 @@ reconciliation, as with the old journal failure latch.
 Both Console modes use the same `OperatorLogPanel` with the same Manager
 event feed (`GET .../events?after=&limit=`). The Manager keeps the last 2,000
 events in memory and rebuilds them from the recovery file after a restart.
-The Console merges the persisted feed with transient local observations and
-existing rendered transaction projections. Explicit browser-only selection,
+On entry, the Console captures the Manager's current `last_seq` as the live
+boundary, then consumes new events by `next_after`; completed historical
+records are not automatically replayed. The Console merges new persisted
+feed entries with transient local observations and current transaction
+projections. Restored active or unresolved Batches retain their recovery
+observations. The boundary is the first successful Manager snapshot, not
+the browser wall clock; older durable events remain accessible in History. Explicit browser-only selection,
 source/image, operation/Site choice, production-set commit, PMode status
 loss/restoration and read-save observations use the existing log via
 `POST .../operator-events`. The Manager assigns time, category and severity
@@ -208,7 +213,7 @@ append is visible locally as `[NOT SAVED]` (no blind retry); a disconnected
 browser cannot guarantee persistence. A successfully appended selection
 is shown from the Manager feed rather than a second local copy.
 Other local lines remain explicitly distinct from durable events. Both modes'
-existing UTC date selector now loads bounded pages of persisted Console
+shared Log Panel History view loads bounded pages of persisted Console
 events (including browser-reported observations) directly from the files,
 rather than reconstructing only Cycle History. History mode is separate
 from the live feed, with Older events and Return to live; downloads retain

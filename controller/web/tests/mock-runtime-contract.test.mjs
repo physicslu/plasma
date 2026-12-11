@@ -3,22 +3,22 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const apiSource = await readFile(new URL("../app/mock-runtime-api.ts", import.meta.url), "utf8");
+const mockPage = await readFile(new URL("../app/fleet/mock/page.tsx", import.meta.url), "utf8");
 const pageSource = await readFile(new URL("../app/engineering/page.tsx", import.meta.url), "utf8");
 const panelSource = await readFile(new URL("../app/engineering/mock-runtime-settings.tsx", import.meta.url), "utf8");
 const mockRuntimeCss = await readFile(new URL("../app/engineering/mock-runtime-settings.css", import.meta.url), "utf8");
 const sharedSettingsUi = await readFile(new URL("../app/operator-ui/settings-ui.tsx", import.meta.url), "utf8");
 const sharedSettingsCss = await readFile(new URL("../app/operator-ui/settings-ui.css", import.meta.url), "utf8");
 
-test("Mock runtime settings are server-owned and exposed under Engineering Settings", () => {
+test("Mock runtime settings are server-owned and exposed only in Mock Demo", () => {
   assert.match(apiSource, /\/api\/mock\/runtime/);
   assert.match(apiSource, /method: "POST"/);
-  assert.match(pageSource, /MockRuntimeSettingsPanel/);
   assert.doesNotMatch(pageSource, /\["mock", "engineering\.settings",\s*"◇"\]/);
-  assert.match(pageSource, /type SettingsSection = "gateway" \| "mock"/);
+  assert.doesNotMatch(pageSource, /MockRuntimeSettingsPanel|settingsSection|mockLabel|data-settings-group="simulation"/);
+  assert.match(pageSource, /<GatewaySettingsPanel \/>/);
+  assert.match(mockPage, /<MockRuntimeSettingsPanel mockFleet/);
   assert.match(pageSource, /className="engineeringNavTreeGroup"/);
   assert.match(pageSource, /aria-expanded=\{settingsExpanded\}/);
-  assert.match(pageSource, /selectSettingsSection\("gateway"\)/);
-  assert.match(pageSource, /selectSettingsSection\("mock"\)/);
   assert.match(pageSource, /settingsSurfaceActive = active === "settings"/);
 });
 
