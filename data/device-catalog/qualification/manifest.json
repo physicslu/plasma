@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "families": [
+    {
+      "manufacturer": "NXP",
+      "family": "LPC111X",
+      "descriptor": "nxp/lpc111x.json"
+    },
+    {
+      "manufacturer": "STMicroelectronics",
+      "family": "STM32F2",
+      "descriptor": "stmicroelectronics/stm32f2.json"
+    }
+  ]
+}
