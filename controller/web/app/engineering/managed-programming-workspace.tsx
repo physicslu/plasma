@@ -12,8 +12,7 @@ import { OperatorPanelHeader } from "../operator-ui/operator-panel";
 import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
 import { ProgrammingBatchReceiptLookup } from "../operator-ui/programming-run-view";
 import { PROGRAMMING_SOURCE_ACCEPT } from "../operator-ui/programming-source-selector";
-import { getProductionLogHistory, productionLogEntry, recordConsoleEvent, type ConsoleEvent } from "../operator-ui/production-log-api";
-import type { OperatorLogEntry } from "../operator-ui/operator-log-panel";
+import { recordConsoleEvent, type ConsoleEvent } from "../operator-ui/production-log-api";
 import { programmingRunLogLines, safeOffLogLabel, timeSyncLogLines } from "../programming/programming-run-log";
 import {
   batchStatistics, cycleHistoryLogLines, statisticsKpis, statisticsLogLine, statisticsMeta,
@@ -273,7 +272,6 @@ export default function ManagedProgrammingWorkspace() {
   const [siteReads, setSiteReads] = useState<Record<number, SiteRead>>({});
 
   const [logs, setLogs] = useState<EngineeringLogEntry[]>([]);
-  const [historyDate, setHistoryDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [clock, setClock] = useState(() => Date.now());
   const [setupCollapsed, setSetupCollapsed] = useState(false);
   const [jobCollapsed, setJobCollapsed] = useState(false);
@@ -298,35 +296,6 @@ export default function ManagedProgrammingWorkspace() {
       ...current,
     ].slice(0, MAX_LOG_ENTRIES));
   }, []);
-
-  const [historyEntries, setHistoryEntries] = useState<OperatorLogEntry[] | null>(null);
-  const [historyBefore, setHistoryBefore] = useState<number | null>(null);
-  const [loadedHistoryDate, setLoadedHistoryDate] = useState<string | null>(null);
-  const historyLoadVersion = useRef(0);
-  async function loadControllerHistory(before = 0, day = historyDate) {
-    const version = ++historyLoadVersion.current;
-    if (!day) return;
-    try {
-      const page = await getProductionLogHistory(day, before);
-      if (version !== historyLoadVersion.current) return;
-      setHistoryEntries(page.events.map(productionLogEntry).reverse());
-      setHistoryBefore(page.next_before ?? null);
-      setLoadedHistoryDate(day);
-    } catch {
-      if (version !== historyLoadVersion.current) return;
-      setHistoryEntries(null);
-      setHistoryBefore(null);
-      setLoadedHistoryDate(null);
-      appendLog("Controller production history is unavailable", true, "SYS");
-    }
-  }
-
-  function returnToLive() {
-    ++historyLoadVersion.current;
-    setHistoryEntries(null);
-    setHistoryBefore(null);
-    setLoadedHistoryDate(null);
-  }
 
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 500);
@@ -1514,19 +1483,8 @@ export default function ManagedProgrammingWorkspace() {
           </div>
         </section>
 
-        <div className="flex items-center gap-2">
-          <label>Controller history (UTC) <input type="date" value={historyDate}
-            onChange={event => setHistoryDate(event.target.value)} /></label>
-          <button type="button" onClick={() => void loadControllerHistory()}>Load history</button>
-          {loadedHistoryDate && <>
-            <span>History: {loadedHistoryDate} UTC</span>
-            <button type="button" disabled={historyBefore === null}
-              onClick={() => { if (historyBefore !== null) void loadControllerHistory(historyBefore, loadedHistoryDate); }}>Older events</button>
-            <button type="button" onClick={returnToLive}>Return to live</button>
-          </>}
-        </div>
-        <EngineeringLogPanel logs={logs} historyEntries={historyEntries}
-          onClear={() => { setLogs([]); if (historyEntries !== null) setHistoryEntries([]); }} alias={selectedAlias} />
+        <EngineeringLogPanel logs={logs}
+          onClear={() => setLogs([])} alias={selectedAlias} />
       </main>
     </section>
   );
