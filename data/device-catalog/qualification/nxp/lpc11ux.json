@@ -1,0 +1,49 @@
+{
+  "method": "rom_iap_exact",
+  "packet": "data/device-catalog/research/nxp-lpc11ux-22-l2-source-only-v1.json",
+  "packet_blob": "18ef16c15e7cd02218e838adb22c01fdef8478d8",
+  "packet_schema": "plasma.nxp.lpc11ux.l2-source-only-v1",
+  "ordering_review": "data/device-catalog/research/nxp-lpc11uxx-22-l1-source-review-v1.json",
+  "ordering_review_blob": "4c9ff760d945d5d6c1473435e46784aa0c675628",
+  "source_lock_id": "plasma-openocd-nxp-lpc11ux-5088-v1",
+  "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "target_config": "tcl/target/lpc11xx.cfg",
+  "programming_profile_id": "nxp-lpc11ux-iap-source-v1",
+  "geometry_prefix": "nxp-lpc11ux",
+  "cohort_size": 22,
+  "excluded_exact": [
+    "LPC11U24FHI33/301Y"
+  ],
+  "subfamilies": {
+    "LPC11U1x": [
+      [
+        "B"
+      ],
+      [
+        "A"
+      ],
+      [
+        4
+      ]
+    ],
+    "LPC11U2x": [
+      [
+        "B"
+      ],
+      [],
+      [
+        6,
+        8
+      ]
+    ],
+    "LPC11U3x": [
+      [
+        "A"
+      ],
+      [],
+      [
+        8
+      ]
+    ]
+  }
+}
