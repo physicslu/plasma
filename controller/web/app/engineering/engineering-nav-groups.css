@@ -31,11 +31,6 @@
   margin-top: 4px;
 }
 
-.engineeringNavSubgroupLabel[data-settings-group="simulation"] {
-  margin-top: 9px;
-  color: #c6a35c;
-}
-
 .engineeringPage.sidebarCollapsed .engineeringNavGroupLabel,
 .engineeringPage.sidebarCollapsed .engineeringNavSubgroupLabel {
   display: none;

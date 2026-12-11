@@ -71,7 +71,7 @@ class TestNxpLpc11uxxL1Admission(unittest.TestCase):
 
     def test_source_lock_and_exclusions_are_exact(self):
         from unittest.mock import patch
-        from catalog.qualification import programming_qualification as mod
+        from catalog.qualification import data_qualification as mod
         from plasma_web.device_catalog import DeviceCatalogIntegrityError
         packet = json.loads((RESEARCH / "nxp-lpc11ux-22-l2-source-only-v1.json").read_bytes())
         rows = packet["rows"]
@@ -81,11 +81,32 @@ class TestNxpLpc11uxxL1Admission(unittest.TestCase):
         self.assertEqual(set(u35["part_ids"]), {"0x0001BC40", "0x0000BC40"})
         self.assertFalse(packet["execution_authorized"] or packet["hardware_programming_qualified"])
         reg = get_default_programming_qualification_registry()
-        self.assertIsNone(mod._NxpLpc11uxSourceOnlyProvider(get_default_device_catalog(), ROOT).lookup("NXP", "LPC11U24FHI33/301Y"))
+        descriptor = "nxp/lpc11ux.json"
+        catalog = get_default_device_catalog()
+
+        def cohort(*, additional=("LPC11U2X",)):
+            return mod.load_qualification_family(catalog, ROOT, "NXP", "LPC11UXX",
+                                                 descriptor, additional=additional)
+
+        provider = cohort()
+        self.assertEqual(set(provider.reviewed_exact_keys), {("NXP", e["icpn"]) for e in rows})
+        self.assertIsNone(provider.lookup("NXP", "LPC11U24FHI33/301Y"))
         self.assertEqual(reg.describe("NXP", "LPC11U24FHI33/301Y")["registry_id"], "plasma-openocd-nxp-lpc11u24-legacy-5088-v1")
-        with patch.object(mod, "_LPC_U_PACKET_BLOB", "0" * 40):
-            with self.assertRaisesRegex(DeviceCatalogIntegrityError, "LPC11Ux source lock drift"):
-                mod._NxpLpc11uxSourceOnlyProvider(get_default_device_catalog(), ROOT)
+        with self.assertRaisesRegex(DeviceCatalogIntegrityError, "exact family ownership"):
+            cohort(additional=())
+        load = mod._strict_json
+        for field, value, error in (
+            ("packet_blob", "0" * 40, "source lock drift"),
+            ("method", "unreviewed", "unknown qualification method"),
+        ):
+            with self.subTest(field=field):
+                def mutated(raw):
+                    obj = load(raw)
+                    obj[field] = value  # this isolated call reads the descriptor
+                    return obj
+                with patch.object(mod, "_strict_json", side_effect=mutated):
+                    with self.assertRaisesRegex(DeviceCatalogIntegrityError, error):
+                        cohort()
 
     def test_manifest_hashes_the_published_exact_source(self):
         manifest = json.loads((RESEARCH.parent / "production/icpn-v1-manifest.json").read_bytes())

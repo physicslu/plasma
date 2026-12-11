@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { managed, openEngineering, selectEngineeringIc } from "./mock-cd-managed-helpers";
+import { managed, openPhysicalEngineering } from "./mock-cd-managed-helpers";
 import {
   expectProgrammingJobContract,
   expectProgrammingJobDesktopActionGeometry,
@@ -29,16 +29,8 @@ async function productionPanel(page: Page) {
   return panel;
 }
 
-async function engineeringPanel(page: Page) {
-  await openEngineering(page);
-  await selectEngineeringIc(page);
-  const panel = programmingJob(page, "engineering");
-  await expectProgrammingJobContract(panel);
-  return panel;
-}
-
 for (const width of [1200, 1680]) {
-  test(`real mock stack keeps Mock Demo and EMode on one Programming Job contract at ${width}px`, async ({ page }, testInfo) => {
+  test(`real mock stack preserves Mock Demo layout and excludes Mock targets from EMode at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript(() => { sessionStorage.clear(); localStorage.setItem("plasma-locale", "en-US"); });
 
@@ -46,12 +38,14 @@ for (const width of [1200, 1680]) {
     const pPresentation = await programmingJobPresentation(pPanel);
     await testInfo.attach(`mock-demo-${width}`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
 
-    const ePanel = await engineeringPanel(page);
-    const ePresentation = await programmingJobPresentation(ePanel);
+    await expectProgrammingJobDesktopActionGeometry(pPanel);
+    await openPhysicalEngineering(page);
+    const ePanel = programmingJob(page, "engineering");
     await testInfo.attach(`emode-${width}`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
 
-    expect(ePresentation).toEqual(pPresentation);
-    expect(ePresentation.status.position).toBe("static");
+    // EMode has no physical target on this real mock-only stack. Full
+    // populated UI parity is verified separately with physical-class fixtures.
+    expect(pPresentation.status.position).toBe("static");
     await expectProgrammingJobDesktopActionGeometry(ePanel);
   });
 }
