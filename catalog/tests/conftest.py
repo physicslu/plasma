@@ -2,6 +2,7 @@
 package importable beside the installed Product distribution."""
 import sqlite3
 import sys
+import json
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
@@ -93,6 +94,16 @@ def pytest_collection_finish(session):
             "selected_nodes": len(session.items),
             "role_counts": dict(sorted(counts.items())),
             "policy": "classification-only; no responsibility-based CI exclusions",
+        }, sort_keys=True))
+
+
+def pytest_terminal_summary(terminalreporter):
+    from catalog_admission_expectations import EXACT_SCOPE_SEEN, EXACT_SCOPE_EXECUTED
+    if EXACT_SCOPE_SEEN:
+        terminalreporter.write_line("CTD_EXACT_QUALIFICATION_EXECUTION " + json.dumps({
+            "eligible_icpns": len(EXACT_SCOPE_SEEN),
+            "executed_icpns": len(EXACT_SCOPE_EXECUTED),
+            "reused_icpns": len(EXACT_SCOPE_SEEN - EXACT_SCOPE_EXECUTED),
         }, sort_keys=True))
 
 

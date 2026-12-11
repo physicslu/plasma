@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import unittest
 
+from catalog_admission_expectations import qualification_rows
+
 from catalog.qualification.catalog_promotion_framework import (
     BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED,
     EVIDENCE_BACKEND_CANDIDATE_ROUTE,
@@ -27,7 +29,7 @@ class MicrochipSAML1XOfficialL1Tests(unittest.TestCase):
         candidates = admitted_saml1x_official_programming_routes(catalog)
         registry = get_default_programming_qualification_registry()
         observer = get_default_catalog_promotion_framework()
-        for row in rows:
+        for row in qualification_rows(rows):
             with self.subTest(icpn=row.identifier):
                 item = candidates.lookup(row)
                 self.assertIsNotNone(item)
