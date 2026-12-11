@@ -14,9 +14,9 @@ const initialSettings = {
   },
 };
 
-test("Engineering Mock Runtime settings apply per-mille error, timing, seed and show server-applied summary", async ({ page }) => {
+test("Mock Demo settings apply per-mille error, timing, seed and show server-applied summary", async ({ page }) => {
   let posted: Record<string, unknown> | null = null;
-  await page.route("**/api/mock/runtime", async route => {
+  await page.route("**/api/mock/runtime?scope=mock-fleet", async route => {
     const request = route.request();
     if (request.method() === "GET") {
       await route.fulfill({
@@ -46,9 +46,7 @@ test("Engineering Mock Runtime settings apply per-mille error, timing, seed and 
     await route.fulfill({ status: 405, contentType: "application/json", body: JSON.stringify({ ok: false }) });
   });
 
-  await page.goto("/engineering");
-  await page.getByRole("button", { name: /^(System Configuration|系統設定)$/ }).click();
-  await page.getByRole("button", { name: /^Mock Runtime · (Simulation only|僅模擬)$/ }).click();
+  await page.goto("/fleet/mock");
 
   await expect(page.getByRole("heading", { name: /^Mock (設定|Settings)$/ })).toBeVisible();
   await expect(page.getByText("REV 1", { exact: true })).toBeVisible();
@@ -64,6 +62,8 @@ test("Engineering Mock Runtime settings apply per-mille error, timing, seed and 
 
   await page.getByLabel("Program error rate percent").fill("7.5");
   await page.getByLabel("Default Image Size (KiB)").fill("4096");
+  await expect(page.getByRole("button", { name: "Apply Settings", exact: true })).toBeDisabled();
+  await page.getByLabel("Default Image Size (KiB)").fill("1024");
   await page.getByLabel("Seed Mode").selectOption("fixed");
   await page.getByLabel("Fixed Seed").fill("12345");
   await page.getByRole("button", { name: "Apply Settings", exact: true }).click();
@@ -79,7 +79,7 @@ test("Engineering Mock Runtime settings apply per-mille error, timing, seed and 
   };
   expect(body.profile_id).toBeUndefined();
   expect(body.revision).toBeUndefined();
-  expect(body.default_image_size_bytes).toBe(4 * 1024 * 1024);
+  expect(body.default_image_size_bytes).toBe(1024 * 1024);
   expect(body.seed).toEqual({ mode: "fixed", fixed_seed: 12345 });
   expect(body.operations.program.error_rate_per_mille).toBe(75);
 
@@ -87,5 +87,5 @@ test("Engineering Mock Runtime settings apply per-mille error, timing, seed and 
   const applied = page.getByRole("region", { name: "Applied Configuration" });
   await expect(applied).toContainText("7.5%");
   await expect(applied).toContainText("fixed · 12345");
-  await expect(applied).toContainText("4096 KiB");
+  await expect(applied).toContainText("1024 KiB");
 });

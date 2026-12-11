@@ -28,9 +28,9 @@ const copy = {
   "zh-TW": {
     eyebrow: "MOCK RUNTIME CONFIGURATION",
     title: "Mock 設定",
-    subtitle: "同一份設定供 Production 與 Engineering Programming 使用；Batch 啟動時凍結 Profile revision 與 Seed。",
+    subtitle: "同一份設定供 Mock Demo 使用；Batch 啟動時凍結 Profile revision 與 Seed。",
     loading: "正在讀取 Mock Runtime 設定…",
-    unavailable: "Mock Runtime 設定無法使用。請確認已啟用 Managed Mock Fleet 或 Engineering Mock Provider。",
+    unavailable: "Mock Runtime 設定無法使用。請確認已啟用 Managed Mock Fleet。",
     profileEnabled: "啟用 Profile timing / error injection",
     imageSize: "Default Image Size (KiB)",
     seedMode: "Seed Mode",
@@ -45,7 +45,7 @@ const copy = {
     apply: "Apply Settings",
     reset: "Reset Draft",
     applying: "Applying…",
-    validation: "設定值無效：Error Rate 需 0–100% 且解析度 0.1%；Image Size 64–4096 KiB 且以 64 KiB 為單位。",
+    validation: "設定值無效：Error Rate 需 0–100% 且解析度 0.1%；Image Size 64–1024 KiB 且以 64 KiB 為單位。",
     applied: "Applied Configuration",
     revision: "Revision",
     profileId: "Profile ID",
@@ -57,9 +57,9 @@ const copy = {
   "en-US": {
     eyebrow: "MOCK RUNTIME CONFIGURATION",
     title: "Mock Settings",
-    subtitle: "One configuration drives Production and Engineering Programming; each Batch freezes its Profile revision and Seed.",
+    subtitle: "One configuration drives Mock Demo; each Batch freezes its Profile revision and Seed.",
     loading: "Loading Mock Runtime settings…",
-    unavailable: "Mock Runtime settings are unavailable. Enable the managed Mock fleet or Engineering Mock Provider.",
+    unavailable: "Mock Runtime settings are unavailable. Enable the managed Mock fleet.",
     profileEnabled: "Enable Profile timing / error injection",
     imageSize: "Default Image Size (KiB)",
     seedMode: "Seed Mode",
@@ -74,7 +74,7 @@ const copy = {
     apply: "Apply Settings",
     reset: "Reset Draft",
     applying: "Applying…",
-    validation: "Invalid values: Error Rate must be 0–100% at 0.1% resolution; Image Size must be 64–4096 KiB in 64 KiB steps.",
+    validation: "Invalid values: Error Rate must be 0–100% at 0.1% resolution; Image Size must be 64–1024 KiB in 64 KiB steps.",
     applied: "Applied Configuration",
     revision: "Revision",
     profileId: "Profile ID",
@@ -89,10 +89,10 @@ const guideCopy = {
   "zh-TW": {
     eyebrow: "OPERATOR GUIDE",
     title: "Mock 設定說明",
-    intro: "Mock Runtime 用來驗證 Plasma 軟體流程，不需要實體 PPU/IC。設定由 Gateway server 保存，PMode 與 EMode Programming 共用。",
+    intro: "Mock Runtime 用來驗證 Plasma 軟體流程，不需要實體 PPU/IC。設定由 Gateway server 保存，由 Mock Demo 專用。",
     items: [
       ["Enabled", "開啟後使用 Profile timing / error injection；關閉時不套用這組注入設定。"],
-      ["Default Image Size", "Mock Synthetic Image 的預設大小，範圍 64–4096 KiB，以 64 KiB 為單位。"],
+      ["Default Image Size", "Mock Synthetic Image 的預設大小，範圍 64–1024 KiB，以 64 KiB 為單位。"],
       ["Seed Mode", "Auto 由 server 解析 execution seed；Fixed 適合記錄並重現受控測試條件。Batch START 後 seed/profile snapshot 不再被新設定改變。"],
       ["Error Rate", "E/P/V/R 每次 operation attempt 的軟體失敗機率，解析度 0.1%；它不是 Gateway/network 斷線率。"],
       ["Base Time / Throughput / Jitter", "共同決定每個 operation 的模擬執行時間；Jitter 是額外的 ± 時間變動。"],
@@ -101,7 +101,7 @@ const guideCopy = {
     testTitle: "測試方法",
     testIntro: "可用下面三組測試快速驗證基本流程、失敗/retry 與 timing 行為。",
     tests: [
-      ["基本 PASS 測試", "Enabled = ON、Fixed Seed = 424242、E/P/V/R Error Rate = 0.0%、Jitter = 0。Apply 後在 PMode/EMode 執行 Batch，預期選定操作全部成功。"],
+      ["基本 PASS 測試", "Enabled = ON、Fixed Seed = 424242、E/P/V/R Error Rate = 0.0%、Jitter = 0。Apply 後在 Mock Demo 執行 Batch，預期選定操作全部成功。"],
       ["Failure / Retry 測試", "把 Program Error Rate 設為 100.0%，Apply 後執行包含 Program 的 Batch；若 Site Retry Limit = 2，Program 最多會有 3 次 attempt，最後該 Site 應成為 FAULTED。"],
       ["Timing 測試", "設定明顯的 Base Time、固定 Image Size 並將 Jitter = 0；執行後比較 operation elapsed time。實際時間可包含排程與 UI/REST overhead，不要求毫秒級完全相等。"],
     ],
@@ -110,10 +110,10 @@ const guideCopy = {
   "en-US": {
     eyebrow: "OPERATOR GUIDE",
     title: "Mock Settings Guide",
-    intro: "Mock Runtime exercises Plasma software flows without a physical PPU or IC. The Gateway server persists one configuration shared by PMode and EMode Programming.",
+    intro: "Mock Runtime exercises Plasma software flows without a physical PPU or IC. The Gateway server persists one configuration used exclusively by Mock Demo.",
     items: [
       ["Enabled", "Enables Profile timing and error injection. When disabled, this injection profile is not applied."],
-      ["Default Image Size", "Default Mock Synthetic Image size, from 64 to 4096 KiB in 64 KiB steps."],
+      ["Default Image Size", "Default Mock Synthetic Image size, from 64 to 1024 KiB in 64 KiB steps."],
       ["Seed Mode", "Auto lets the server resolve an execution seed; Fixed is useful for recorded controlled test conditions. A started Batch keeps its frozen seed/profile snapshot."],
       ["Error Rate", "Software failure probability for each E/P/V/R operation attempt at 0.1% resolution. It is not a Gateway or network disconnect rate."],
       ["Base Time / Throughput / Jitter", "Together they determine simulated operation duration; Jitter adds a ± timing variation."],
@@ -122,7 +122,7 @@ const guideCopy = {
     testTitle: "Test Method",
     testIntro: "Use these three checks to validate basic flow, failure/retry behavior, and timing.",
     tests: [
-      ["Basic PASS", "Set Enabled ON, Fixed Seed 424242, all E/P/V/R Error Rates to 0.0%, and Jitter to 0. Apply, then run a PMode/EMode Batch; all selected operations should succeed."],
+      ["Basic PASS", "Set Enabled ON, Fixed Seed 424242, all E/P/V/R Error Rates to 0.0%, and Jitter to 0. Apply, then run a Mock Demo Batch; all selected operations should succeed."],
       ["Failure / Retry", "Set Program Error Rate to 100.0%, apply, then run a Batch containing Program. With Site Retry Limit = 2, Program can have up to three attempts before the Site becomes FAULTED."],
       ["Timing", "Choose an obvious Base Time, fixed Image Size, and Jitter = 0. Run an operation and compare elapsed time. Scheduler and UI/REST overhead mean millisecond-perfect equality is not required."],
     ],
@@ -144,7 +144,7 @@ function isInteger(value: number): boolean {
   return Number.isFinite(value) && Number.isInteger(value);
 }
 
-function validate(settings: MockRuntimeSettings, maxImageKiB = 4096): boolean {
+function validate(settings: MockRuntimeSettings, maxImageKiB: number): boolean {
   const imageKiB = settings.default_image_size_bytes / 1024;
   if (!isInteger(imageKiB) || imageKiB < 64 || imageKiB > maxImageKiB || imageKiB % 64 !== 0) return false;
   if (settings.seed.mode === "fixed") {
@@ -170,11 +170,10 @@ function operationLabel(operation: MockOperation): string {
 }
 
 export default function MockRuntimeSettingsPanel({
-  mockFleet = false, onAppliedSettings,
+  onAppliedSettings,
 }: {
-  mockFleet?: boolean;
   onAppliedSettings?: (settings: MockRuntimeSettings | null) => void;
-} = {}) {
+}) {
   const { locale } = useI18n();
   const text = copy[locale];
   const guide = guideCopy[locale];
@@ -189,7 +188,7 @@ export default function MockRuntimeSettingsPanel({
   useEffect(() => {
     if (!apiBase) return;
     let cancelled = false;
-    getMockRuntimeSettings(apiBase, mockFleet)
+    getMockRuntimeSettings(apiBase)
       .then(settings => {
         if (cancelled) return;
         setApplied(settings);
@@ -206,9 +205,9 @@ export default function MockRuntimeSettingsPanel({
         setLoadedApiBase(apiBase);
       });
     return () => { cancelled = true; };
-  }, [apiBase, mockFleet, onAppliedSettings, text.unavailable]);
+  }, [apiBase, onAppliedSettings, text.unavailable]);
 
-  const maxImageKiB = mockFleet ? 1024 : 4096;
+  const maxImageKiB = 1024;
   const valid = useMemo(() => Boolean(draft && validate(draft, maxImageKiB)), [draft, maxImageKiB]);
 
   function updateOperation(operation: MockOperation, patch: Partial<MockOperationProfile>) {
@@ -227,7 +226,7 @@ export default function MockRuntimeSettingsPanel({
     setError(null);
     setNotice(null);
     try {
-      const next = await updateMockRuntimeSettings(apiBase, draft, mockFleet);
+      const next = await updateMockRuntimeSettings(apiBase, draft);
       setApplied(next);
       onAppliedSettings?.(next);
       setDraft(cloneSettings(next));

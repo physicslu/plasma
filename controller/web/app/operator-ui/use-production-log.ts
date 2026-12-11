@@ -34,24 +34,19 @@ export function useProductionLogEvents(): {
         const initializing = after.current === null;
         const page = await getProductionLogEvents(after.current ?? 0, initializing ? 1 : 500);
         if (stopped) return;
-        if (initializing) {
+        const reset = after.current !== null && page.last_seq < after.current;
+        if (initializing || reset) {
           after.current = page.last_seq;
+          if (reset) setEntries([]);
           setAvailable(true);
           setFailure(page.failure);
           timer = window.setTimeout(poll, 0);
           return;
         }
-        // A reset/replaced Manager can legitimately have a lower sequence.
-        // Rebase at its new high-water mark; do not replay an old log.
-        if (page.last_seq < (after.current ?? 0)) {
-          after.current = page.last_seq;
-          setEntries([]);
-        } else {
-          after.current = page.next_after;
-        }
+        after.current = page.next_after;
         setAvailable(true);
         setFailure(page.failure);
-        if (page.events.length && page.last_seq >= (after.current ?? 0)) {
+        if (page.events.length) {
           const added = page.events.map(productionLogEntry);
           setEntries(current => [...current, ...added].slice(-KEEP));
         }

@@ -41,12 +41,11 @@ export class MockRuntimeApiError extends Error {
 async function requestMockRuntime(
   apiBase: string,
   init?: RequestInit,
-  mockFleet = false,
 ): Promise<MockRuntimeSettings> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 15_000);
   try {
-    const response = await fetch(`${apiBase}/api/mock/runtime${mockFleet ? "?scope=mock-fleet" : ""}`, {
+    const response = await fetch(`${apiBase}/api/mock/runtime?scope=mock-fleet`, {
       ...init,
       cache: "no-store",
       headers: {
@@ -75,14 +74,13 @@ async function requestMockRuntime(
   }
 }
 
-export async function getMockRuntimeSettings(apiBase: string, mockFleet = false): Promise<MockRuntimeSettings> {
-  return await requestMockRuntime(apiBase, undefined, mockFleet);
+export async function getMockRuntimeSettings(apiBase: string): Promise<MockRuntimeSettings> {
+  return await requestMockRuntime(apiBase);
 }
 
 export async function updateMockRuntimeSettings(
   apiBase: string,
   settings: MockRuntimeSettings,
-  mockFleet = false,
 ): Promise<MockRuntimeSettings> {
   const editable = {
     enabled: settings.enabled,
@@ -93,5 +91,5 @@ export async function updateMockRuntimeSettings(
   return await requestMockRuntime(apiBase, {
     method: "POST",
     body: JSON.stringify(editable),
-  }, mockFleet);
+  });
 }

@@ -16,15 +16,16 @@ test("Mock runtime settings are server-owned and exposed only in Mock Demo", () 
   assert.doesNotMatch(pageSource, /\["mock", "engineering\.settings",\s*"◇"\]/);
   assert.doesNotMatch(pageSource, /MockRuntimeSettingsPanel|settingsSection|mockLabel|data-settings-group="simulation"/);
   assert.match(pageSource, /<GatewaySettingsPanel \/>/);
-  assert.match(mockPage, /<MockRuntimeSettingsPanel mockFleet/);
+  assert.match(mockPage, /<MockRuntimeSettingsPanel onAppliedSettings=/);
+  assert.match(apiSource, /\?scope=mock-fleet/);
   assert.match(pageSource, /className="engineeringNavTreeGroup"/);
   assert.match(pageSource, /aria-expanded=\{settingsExpanded\}/);
   assert.match(pageSource, /settingsSurfaceActive = active === "settings"/);
 });
 
-test("Mock UI preserves the 0.1 percent and 4 MiB configuration contract", () => {
+test("Mock Demo UI preserves 0.1 percent resolution and its 1 MiB image limit", () => {
   assert.match(panelSource, /step=\{0\.1\}/);
-  assert.match(panelSource, /const maxImageKiB = mockFleet \? 1024 : 4096;/);
+  assert.match(panelSource, /const maxImageKiB = 1024;/);
   assert.match(panelSource, /max=\{maxImageKiB\}/);
   assert.match(panelSource, /Applied Configuration/);
   assert.match(panelSource, /error_rate_per_mille: Math\.round\(Number\(event\.target\.value\) \* 10\)/);
