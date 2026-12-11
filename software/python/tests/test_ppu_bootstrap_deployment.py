@@ -404,7 +404,7 @@ def test_os_provisioning_uses_only_missing_kit_packages(tmp_path, monkeypatch):
     def runner(argv, **kwargs):
         calls.append(argv)
         if argv[0] == "dpkg-query":
-            output = "".join(f"{name}\tinstall ok installed\t1.0\n" for name in installed)
+            output = "".join(f"{name}\tinstalled\t1.0\n" for name in installed)
             return SimpleNamespace(returncode=0, stdout=output, stderr="")
         if argv[0] == "dpkg":
             return SimpleNamespace(returncode=0, stdout="armhf\n", stderr="")

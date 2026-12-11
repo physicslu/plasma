@@ -672,12 +672,12 @@ OS_REQUIRED_PACKAGES = (
 
 def _installed_os_packages(runner=None) -> dict[str, str]:
     result = (runner or subprocess.run)(
-        ["dpkg-query", "-W", "-f=${Package}\\t${Status}\\t${Version}\\n"],
+        ["dpkg-query", "-W", "-f=${Package}\\t${db:Status-Status}\\t${Version}\\n"],
         capture_output=True, text=True, check=True)
     packages = {}
     for line in result.stdout.splitlines():
         fields = line.split("\t")
-        if len(fields) == 3 and fields[1] == "install ok installed":
+        if len(fields) == 3 and fields[1] == "installed":
             packages[fields[0]] = fields[2]
     return packages
 
