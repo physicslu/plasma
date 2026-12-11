@@ -827,7 +827,8 @@ active under their existing triggers.
 The ICPN Catalog workflow retains canonical manifest/runtime integrity,
 shared evidence and admission contracts, source acquisition checks and the
 continuous ST policy boundaries. Historical STM32 transaction replay steps
-were removed; the duplicate current-validation workflow was retired. The
+and 57 unreferenced one-time research test files were removed; the duplicate
+current-validation workflow was retired. The
 Catalog family-delta planner still owns scoped Research and Product pytest
 execution and the ST-only Catalog policy steps, with unknown/shared inputs
 reverting to full coverage. Product
