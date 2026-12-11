@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import {
-  searchDevices,
-  type DeviceSearchResult,
-} from "../device-catalog-api";
+import { useId } from "react";
+import { useI18n } from "../i18n";
+import type { DeviceSearchResult } from "../device-catalog-api";
+import { useICSelection } from "./use-ic-selection";
 import "./ic-picker-field.css";
 
 export type ICPickerFieldProps = {
@@ -23,62 +22,22 @@ export function ICPickerField({
   placeholder = "Search admitted ICPN...",
   levels = [2, 3],
 }: ICPickerFieldProps) {
-  const [query, setQuery] = useState(value?.icpn ?? value?.identifier ?? "");
-  const [results, setResults] = useState<DeviceSearchResult[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    const normalized = query.trim();
-    const selectedLabel = value?.icpn ?? value?.identifier ?? "";
-    if (!normalized || normalized === selectedLabel) return;
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      setLoading(true);
-      try {
-        const response = await searchDevices(normalized, {
-          limit: 8,
-          levels,
-          signal: controller.signal,
-        });
-        if (!controller.signal.aborted) {
-          setResults(response.results);
-          setOpen(true);
-        }
-      } catch {
-        if (!controller.signal.aborted) setResults([]);
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    }, 160);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [query, value, levels.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function choose(device: DeviceSearchResult) {
-    const label = device.icpn ?? device.identifier;
-    setQuery(label);
-    setResults([]);
-    setOpen(false);
-    setLoading(false);
-    onChange(device);
-  }
-
-  function update(valueText: string) {
-    setQuery(valueText);
-    setResults([]);
-    setLoading(false);
-    setOpen(true);
-    const selectedLabel = value?.icpn ?? value?.identifier ?? "";
-    if (valueText !== selectedLabel) onChange(null);
-  }
+  const { locale } = useI18n();
+  const zh = locale === "zh-TW";
+  const historyId = useId();
+  const selectedLabel = value?.icpn ?? value?.identifier ?? "";
+  const { query, searchResult: { results }, loading, open, error, history,
+    historyIndex, showHistory, updateQuery, choose, chooseHistory, focusSearch,
+    closeSearch, onSearchKeyDown, clearHistory, deleteHistory } = useICSelection({
+    levels,
+    pageSize: 8, compact: true, initialQuery: selectedLabel, selectedLabel, disabled,
+    onQueryChange: text => { if (text !== selectedLabel) onChange(null); },
+  });
 
   return (
-    <div className="icPicker" data-selected={value ? "true" : "false"}>
+    <div className="icPicker" data-selected={value ? "true" : "false"} onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) closeSearch();
+    }}>
       <div className="icPickerInput">
         <input
           type="text"
@@ -87,12 +46,35 @@ export function ICPickerField({
           autoComplete="off"
           placeholder={placeholder}
           aria-label="Target IC"
-          onFocus={() => setOpen(true)}
-          onChange={event => update(event.target.value)}
+          onFocus={focusSearch}
+          onClick={() => { if (!query.trim()) focusSearch(); }}
+          onKeyDown={onSearchKeyDown}
+          aria-controls={showHistory ? historyId : undefined}
+          aria-describedby={showHistory && historyIndex >= 0 ? historyId + "-active" : undefined}
+          onChange={event => updateQuery(event.target.value)}
         />
         <span aria-hidden="true">{loading ? "…" : "⌄"}</span>
       </div>
-      {open && results.length > 0 && (
+      {showHistory && (
+        <div className="icPickerMenu icPickerHistory" id={historyId} role="group" aria-label={zh ? "最近搜尋紀錄" : "Recent searches"}>
+          <div className="icPickerHistoryRow">
+            <b>{zh ? "最近搜尋紀錄" : "Recent searches"} · {history.length}/10</b>
+            <button type="button" disabled={!history.length} onClick={clearHistory}>{zh ? "清除全部" : "Clear all"}</button>
+          </div>
+          {!history.length && <span>{zh ? "沒有搜尋紀錄" : "No recent searches"}</span>}
+          {history.map((item, index) => (
+            <div className="icPickerHistoryRow" key={item}>
+              <button type="button" aria-current={historyIndex === index ? "true" : undefined}
+                id={historyIndex === index ? historyId + "-active" : undefined}
+                onClick={() => chooseHistory(item)}>{item}</button>
+              <button type="button" aria-label={zh ? `刪除搜尋紀錄 ${item}` : `Remove search ${item}`}
+                onClick={() => deleteHistory(item)}>×</button>
+            </div>
+          ))}
+        </div>
+      )}
+      {!disabled && open && error && <div className="icPickerMenu" role="alert">{error}</div>}
+      {!disabled && open && results.length > 0 && !showHistory && (
         <div className="icPickerMenu" role="listbox" aria-label="Target IC search results">
           {results.map(device => (
             <button
@@ -101,7 +83,7 @@ export function ICPickerField({
               aria-selected={value?.identifier === device.identifier && value?.vendor === device.vendor}
               key={`${device.vendor}:${device.identifier}`}
               onMouseDown={event => event.preventDefault()}
-              onClick={() => choose(device)}
+              onClick={() => { if (choose(device)) onChange(device); }}
             >
               <b>{device.icpn ?? device.identifier}</b>
               <span>{device.vendor} · {device.family}</span>

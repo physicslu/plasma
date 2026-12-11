@@ -160,7 +160,7 @@ test("IC Selector reports total filtered matches and uses a balanced desktop det
   const api = await source("../app/device-catalog-api.ts");
 
   assert.match(api, /total_count:\s*number/);
-  assert.match(selector, /setSearchResult\(payload\)/);
+  assert.match(await source("../app/devices/use-ic-selection.ts"), /setSearchResult\(payload\)/);
   assert.match(selector, /total_count: totalCount/);
   assert.match(selector, /顯示/);
   assert.match(selector, /共/);
@@ -180,9 +180,10 @@ test("IC Selector paginates server-side and resets selection across result pages
   assert.match(api, /offset:\s*String\(offset\)/);
   assert.match(api, /levels:\s*levels\.join\(","\)/);
   assert.match(selector, /SEARCH_PAGE_SIZE\s*=\s*30/);
-  assert.match(selector, /offset:\s*pageOffset/);
-  assert.match(selector, /setPageOffset\(0\)/);
-  assert.match(selector, /setSelected\(null\)/);
+  const core = await source("../app/devices/use-ic-selection.ts");
+  assert.match(core, /offset:\s*pageOffset/);
+  assert.match(core, /setPageOffset\(0\)/);
+  assert.match(core, /setSelected\(null\)/);
   assert.match(selector, /上一頁/);
   assert.match(selector, /下一頁/);
   assert.match(selector, /Math\.ceil\(totalCount \/ SEARCH_PAGE_SIZE\)/);
@@ -256,23 +257,29 @@ test("selected IC profile presents device, programming, and Plasma compatibility
   assert.match(styles, /\.icSelectorEvidenceDetails\s*\{/);
 });
 
-test("recent search history only displays for blank queries and confirms without admission changes", async () => {
+test("both IC presentations share MRU, query lifecycle and Catalog selection", async () => {
   const selector = await source("../app/devices/ic-selector.tsx");
+  const picker = await source("../app/devices/ic-picker-field.tsx");
+  const core = await source("../app/devices/use-ic-selection.ts");
   const styles = await source("../app/devices/devices.css");
-  assert.match(selector, /historyOpen && !query\.trim\(\)/);
-  assert.match(selector, /confirmSearch\(device\.icpn \?\? device\.identifier\)/);
-  assert.match(selector, /if \(query\.trim\(\)\) confirmSearch\(query\)/);
-  assert.match(selector, /event\.key === "ArrowDown"/);
-  assert.match(selector, /event\.key === "ArrowUp"/);
-  assert.match(selector, /event\.key === "Escape"/);
-  assert.match(selector, /event\.key === "Enter"/);
-  assert.match(selector, /event\.nativeEvent\.isComposing/);
-  assert.match(selector, /persistHistory\(\[\]\)/);
-  assert.match(selector, /removeSearch\(readSearchHistory\(history\), item\)/);
-  const update = selector.split("function updateQuery")[1].split("function updateLevelFilter")[0];
-  assert.doesNotMatch(update, /confirmSearch|saveSearchHistory|onSelect/);
+  for (const view of [selector, picker]) {
+    assert.match(view, /useICSelection\(/);
+    assert.match(view, /onFocus=\{focusSearch\}/);
+    assert.match(view, /onKeyDown=\{onSearchKeyDown\}/);
+    assert.doesNotMatch(view, /searchDevices\(|saveSearchHistory\(/);
+  }
+  assert.match(core, /historyOpen && !query\.trim\(\)/);
+  assert.match(core, /confirmSearch\(device\.icpn \?\? device\.identifier\)/);
+  assert.match(core, /if \(query\.trim\(\)\) confirmSearch\(query\)/);
+  for (const key of ["ArrowDown", "ArrowUp", "Escape", "Enter"]) assert.ok(core.includes('event.key === "' + key + '"'));
+  assert.match(core, /event\.nativeEvent\.isComposing/);
+  assert.match(core, /persistHistory\(\[\]\)/);
+  assert.match(core, /removeSearch\(readSearchHistory\(history\), item\)/);
+  const update = core.split("function updateQuery")[1].split("function chooseHistory")[0];
+  assert.doesNotMatch(update, /confirmSearch|saveSearchHistory/);
   assert.match(update, /resetSearch\(\)/);
-  assert.match(selector, /setSearchResult\(EMPTY_RESULTS\)/);
+  assert.match(core, /setSearchResult\(EMPTY_RESULTS\)/);
+  assert.match(core, /searchResult\.results\.includes\(device\)/);
   assert.match(styles, /\.icSelectorHistory/);
 });
 

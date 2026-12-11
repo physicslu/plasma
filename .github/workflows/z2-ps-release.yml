@@ -793,7 +793,8 @@ jobs:
           KIT: ${{ steps.kit.outputs.kit }}
         run: |
           set -euo pipefail
-          docker run --rm --network none --platform linux/arm/v7 \
+          # NET_ADMIN is confined to this disposable network namespace.
+          docker run --rm --network none --platform linux/arm/v7 --cap-add=NET_ADMIN \
             --volume "$KIT:/input/$(basename "$KIT"):ro" \
             --volume "$KIT.sha256:/input/$(basename "$KIT").sha256:ro" \
             --volume "$PWD/ps/bootstrap/ppu-bootstrap-kit.py:/test/ppu-bootstrap-kit.py:ro" \

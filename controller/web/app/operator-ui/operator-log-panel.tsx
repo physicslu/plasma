@@ -142,7 +142,7 @@ export function OperatorLogPanel({
         <button type="button" disabled={!day || busy} onClick={() => void loadHistory()}>{zh ? "載入歷史" : "Load history"}</button>
         {loadedDay && <>
           <span>{loadedDay} UTC</span>
-          <button type="button" disabled={before === null || busy} onClick={() => { if (before !== null) void loadHistory(loadedDay, before); }}>{zh ? "較早事件" : "Older events"}</button>
+          <button type="button" disabled={before === null || busy} onClick={() => { if (before !== null) void loadHistory(loadedDay, before); }}>{zh ? "載入更多歷史" : "Load More History"}</button>
         </>}
         {failure && <span role="alert">{failure}</span>}
         {busy && <span role="status">{zh ? "載入中…" : "Loading…"}</span>}

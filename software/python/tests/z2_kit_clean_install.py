@@ -6,12 +6,15 @@ No test hook is shipped in the Kit.
 """
 from __future__ import annotations
 
+import fcntl
 import importlib.util
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
 import platform
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -94,6 +97,16 @@ def main():
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
         # Model only the service endpoints normally created by systemd.
         # The shipped CLI still runs its unmodified HTTP and socket checks.
+        # The installer requires a non-loopback unicast IPv4 address.
+        # Assign a documentation-only address to lo inside the isolated
+        # network namespace; no external interface or route is introduced.
+        gateway_host = "192.0.2.2"
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as control:
+            for request, address in ((0x8916, gateway_host), (0x891c, "255.255.255.255")):
+                # Linux SIOCSIFADDR / SIOCSIFNETMASK; ifreq (ARMv7).
+                ifreq = struct.pack("16sH2x4s8x", b"lo:plasma", socket.AF_INET,
+                                    socket.inet_aton(address))
+                fcntl.ioctl(control, request, ifreq)
         device = "ppu-device-" + "a" * 16
 
         class ReadinessFixture(BaseHTTPRequestHandler):
@@ -118,7 +131,7 @@ def main():
                 self.end_headers()
                 self.wfile.write(body)
 
-        servers = [HTTPServer(("127.0.0.1", port), ReadinessFixture)
+        servers = [HTTPServer((gateway_host, port), ReadinessFixture)
                    for port in (18080, 18081)]
         for server in servers:
             threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -144,7 +157,7 @@ def main():
         ))
         try:
             result = kit_tool.install_verified_kit(
-                kit, gateway_host="127.0.0.1", ppu_id="ci-z2", facility_id="ci",
+                kit, gateway_host=gateway_host, ppu_id="ci-z2", facility_id="ci",
                 display_name="CI installation fixture")
         finally:
             for server in servers:
