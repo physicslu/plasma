@@ -110,12 +110,17 @@ jobs:
 
       - name: Verify merged PR validation evidence for PPU packaging regression
         id: packaging-evidence
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1) || (github.event_name == 'pull_request' && github.event.action == 'synchronize')
         continue-on-error: true
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/ci/merged-validation-evidence.py check build-ppu-release
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            python3 tools/ci/merged-validation-evidence.py check --previous-pr build-ppu-release
+          else
+            python3 tools/ci/merged-validation-evidence.py check build-ppu-release
+          fi
       - name: Run PPU packaging regression tests
         if: steps.packaging-evidence.outputs.reuse != 'true'
         run: >-

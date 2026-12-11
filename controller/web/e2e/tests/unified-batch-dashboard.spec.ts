@@ -269,7 +269,7 @@ test("PMode and EMode share browser-local IC search history and requery Catalog"
   await engineeringInput.press("Escape");
   await expect(history).toBeHidden();
   await engineeringInput.click();
-  await history.getByRole("button", { name: "Remove search STM32F1" }).click();
+  await history.getByRole("button", { name: "Remove search STM32F1", exact: true }).click();
   await expect(history).toContainText("1/10");
   await page.reload();
   await page.getByRole("button", { name: "Programming", exact: true }).click();
