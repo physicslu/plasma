@@ -1,11 +1,9 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
-import { readSearchHistory, saveSearchHistory, rememberSearch, removeSearch } from "./search-history";
+import { useId, useMemo, useState } from "react";
+import { useICSelection } from "./use-ic-selection";
 import { useI18n } from "../i18n";
 import {
-  searchDevices,
-  type DeviceSearchResponse,
   type DeviceSearchResult,
 } from "../device-catalog-api";
 import "./devices.css";
@@ -162,119 +160,29 @@ function formatClock(
 }
 
 const SEARCH_PAGE_SIZE = 30;
-const EMPTY_RESULTS: Pick<DeviceSearchResponse, "results" | "local_results" | "total_count"> = {
-  results: [], local_results: [], total_count: 0,
-};
-
 export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
   const { locale } = useI18n();
   const zh = locale === "zh-TW";
-  const [query, setQuery] = useState("");
   const [levelFilter, setLevelFilter] = useState<CatalogLevelFilter>("all");
-  const [searchResult, setSearchResult] = useState(EMPTY_RESULTS);
-  const [pageOffset, setPageOffset] = useState(0);
-  const [selected, setSelected] = useState<DeviceSearchResult | null>(null);
-  const [catalogSize, setCatalogSize] = useState<number | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [history, setHistory] = useState<string[]>([]);
-  const [historyOpen, setHistoryOpen] = useState(usage === "lookup");
-  const [historyIndex, setHistoryIndex] = useState(-1);
-  const historyId = useId();
-  const showHistory = historyOpen && !query.trim();
-  const { results, total_count: totalCount } = searchResult;
-  const localResults = usage === "lookup" ? (searchResult.local_results ?? []) : [];
   const levels: Array<1 | 2 | 3> = useMemo(() => usage === "picker"
     ? [2, 3]
     : levelFilter === "all" ? [1, 2, 3] : [levelFilter], [levelFilter, usage]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setHistory(readSearchHistory()), 0);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  function persistHistory(next: string[]) {
-    setHistory(next);
-    saveSearchHistory(next);
-    setHistoryIndex(-1);
-  }
-
-  function confirmSearch(value: string) {
-    if (!value.trim()) return;
-    persistHistory(rememberSearch(readSearchHistory(history), value));
-    setHistoryOpen(false);
-  }
-
-  function chooseHistory(value: string) {
-    updateQuery(value);
-    confirmSearch(value);
-  }
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void searchDevices("", { limit: 1, levels, signal: controller.signal })
-      .then(payload => setCatalogSize(payload.catalog_size))
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [levels]);
-
-  useEffect(() => {
-    const normalized = query.trim();
-    if (!normalized) return;
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const payload = await searchDevices(normalized, {
-          limit: SEARCH_PAGE_SIZE,
-          offset: pageOffset,
-          levels,
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted) return;
-        setSearchResult(payload);
-        setCatalogSize(payload.catalog_size);
-      } catch (searchError) {
-        if (controller.signal.aborted) return;
-        setSearchResult(EMPTY_RESULTS);
-        setError(searchError instanceof Error ? searchError.message : "Device search failed");
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    }, 180);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [levels, pageOffset, query]);
-
-  function updateQuery(value: string) {
-    setQuery(value);
-    setHistoryIndex(-1);
-    setHistoryOpen(!value.trim());
-    resetSearch();
-  }
+  const { query, searchResult, pageOffset, selected, catalogSize, loading, error,
+    history, historyIndex, showHistory, updateQuery, resetSearch, changePage,
+    choose: chooseResult, chooseHistory, focusSearch, closeSearch, onSearchKeyDown,
+    clearHistory, deleteHistory } = useICSelection({ levels, pageSize: SEARCH_PAGE_SIZE });
+  const historyId = useId();
+  const { results, total_count: totalCount } = searchResult;
+  const localResults = usage === "lookup" ? (searchResult.local_results ?? []) : [];
 
   function updateLevelFilter(value: CatalogLevelFilter) {
-    setLevelFilter(value);
+    if (value === levelFilter) return;
     resetSearch();
-  }
-
-  function resetSearch() {
-    setSearchResult(EMPTY_RESULTS);
-    setPageOffset(0);
-    setSelected(null);
-    setError(null);
-    setLoading(false);
+    setLevelFilter(value);
   }
 
   function choose(device: DeviceSearchResult) {
-    setSelected(device);
-    confirmSearch(device.icpn ?? device.identifier);
-    onSelect?.(device);
+    if (chooseResult(device)) onSelect?.(device);
   }
 
   return (
@@ -322,7 +230,7 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
         )}
 
         <div className="icSelectorSearchControl" onBlur={event => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setHistoryOpen(false);
+          if (!event.currentTarget.contains(event.relatedTarget)) closeSearch();
         }}>
         <label className="icSelectorSearchBox">
           <span>ICPN / Vendor / Family</span>
@@ -331,29 +239,9 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
             autoFocus={usage === "lookup"}
             value={query}
             onChange={event => updateQuery(event.target.value)}
-            onFocus={() => {
-              setHistory(readSearchHistory(history));
-              setHistoryOpen(true);
-              setHistoryIndex(-1);
-            }}
-            onClick={() => { if (!query.trim()) setHistoryOpen(true); }}
-            onKeyDown={event => {
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === "Escape") {
-                setHistoryOpen(false);
-                setHistoryIndex(-1);
-              } else if (!query.trim() && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-                event.preventDefault();
-                setHistoryOpen(true);
-                if (history.length) setHistoryIndex(index => event.key === "ArrowDown"
-                  ? (index + 1) % history.length
-                  : (index <= 0 ? history.length - 1 : index - 1));
-              } else if (event.key === "Enter") {
-                event.preventDefault();
-                if (query.trim()) confirmSearch(query);
-                else if (showHistory && historyIndex >= 0 && history[historyIndex]) chooseHistory(history[historyIndex]);
-              }
-            }}
+            onFocus={focusSearch}
+            onClick={() => { if (!query.trim()) focusSearch(); }}
+            onKeyDown={onSearchKeyDown}
             aria-controls={showHistory ? historyId : undefined}
             aria-describedby={showHistory && historyIndex >= 0 ? historyId + "-active" : undefined}
             placeholder="STM32F103C8T6 / STM32F4 / STMicroelectronics ..."
@@ -375,7 +263,7 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
           <div className="icSelectorHistory" id={historyId} role="group" aria-label={zh ? "最近搜尋紀錄" : "Recent searches"}>
             <div className="icSelectorHistoryHead">
               <span>{zh ? "最近搜尋紀錄" : "Recent searches"} · {history.length}/10</span>
-              <button type="button" disabled={!history.length} onClick={() => persistHistory([])}>{zh ? "清除全部" : "Clear all"}</button>
+              <button type="button" disabled={!history.length} onClick={clearHistory}>{zh ? "清除全部" : "Clear all"}</button>
             </div>
             {!history.length && <p>{zh ? "沒有搜尋紀錄" : "No recent searches"}</p>}
             {history.map((item, index) => (
@@ -385,7 +273,7 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                   id={historyIndex === index ? historyId + "-active" : undefined}
                   onClick={() => chooseHistory(item)}>{item}</button>
                 <button type="button" aria-label={zh ? `刪除搜尋紀錄 ${item}` : `Remove search ${item}`}
-                  onClick={() => persistHistory(removeSearch(readSearchHistory(history), item))}>×</button>
+                  onClick={() => deleteHistory(item)}>×</button>
               </div>
             ))}
           </div>
@@ -460,10 +348,7 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
             <button
               type="button"
               disabled={loading || pageOffset === 0}
-              onClick={() => {
-                setSelected(null);
-                setPageOffset(Math.max(0, pageOffset - SEARCH_PAGE_SIZE));
-              }}
+              onClick={() => changePage(Math.max(0, pageOffset - SEARCH_PAGE_SIZE))}
             >
               {zh ? "← 上一頁" : "← Previous"}
             </button>
@@ -475,10 +360,7 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
             <button
               type="button"
               disabled={loading || pageOffset + results.length >= totalCount}
-              onClick={() => {
-                setSelected(null);
-                setPageOffset(pageOffset + SEARCH_PAGE_SIZE);
-              }}
+              onClick={() => changePage(pageOffset + SEARCH_PAGE_SIZE)}
             >
               {zh ? "下一頁 →" : "Next →"}
             </button>

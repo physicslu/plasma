@@ -43,7 +43,7 @@ Plasma continues to expose only two Product Modes:
 
 `/devices` is a global read-only utility. It must remain available while PPU or Batch execution prevents switching between Product Modes because catalog lookup does not own programming resources and does not mutate execution state.
 
-Production and Engineering workflows reuse the same `ICSelector` component in picker form rather than maintaining separate IC databases or search algorithms.
+Production and Engineering workflows reuse the compact `ICPickerField` through ProgrammingJobPanel. It shares `useICSelection` and the existing MRU with the full `ICSelector`; presentation remains independent. Bundle programming retains its explicit L1–L3 query policy.
 
 ## Canonical source and runtime service
 
@@ -250,4 +250,4 @@ This migration does not:
 
 ## Browser-local recent searches
 
-An empty focused IC Selector input displays up to ten most-recent confirmed searches, ordered newest first, case-insensitively deduplicated. Confirming with Enter, clicking a recent search or selecting an official IC updates the MRU. Ordinary typing does not persist history. Selection of a history item reruns the existing filtered Catalog GET; it never constructs a device or changes Job eligibility. Arrow Up/Down, Enter and Escape operate the dropdown; individual removal and clear-all are available. Persistence uses a versioned browser localStorage key shared by Selector instances on the same origin, with in-memory fallback when storage is unavailable. It is not a cross-user or cross-device history. No Catalog database or API change is involved.
+An empty focused IC Selector or ICPickerField input displays up to ten most-recent confirmed searches, ordered newest first, case-insensitively deduplicated. Confirming with Enter, clicking a recent search or selecting an official IC updates the MRU. Ordinary typing does not persist history. Selection of a history item reruns the existing filtered Catalog GET; it never constructs a device or changes Job eligibility. Arrow Up/Down, Enter and Escape operate the dropdown; individual removal and clear-all are available. Persistence uses a versioned browser localStorage key shared by Selector instances on the same origin, with in-memory fallback when storage is unavailable. It is not a cross-user or cross-device history. No Catalog database or API change is involved.

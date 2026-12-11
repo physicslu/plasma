@@ -236,3 +236,41 @@ test("PMode and EMode share one IC picker style owner while preserving approved 
     inputSize: "12px",
   });
 });
+
+test("PMode and EMode share browser-local IC search history and requery Catalog", async ({ page }) => {
+  await installDashboardMock(page);
+  const key = "plasma.ic-selector.search-history.v1";
+  await page.addInitScript(k => {
+    if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify(["STM32F103C8T6", "STM32F1"]));
+  }, key);
+  await page.goto("/fleet");
+  const input = page.getByLabel("Target IC", { exact: true }).first();
+  await input.fill("");
+  await input.click();
+  const history = page.getByRole("group", { name: "Recent searches" });
+  await expect(history).toContainText("2/10");
+  const request = page.waitForRequest(r => {
+    const u = new URL(r.url());
+    return u.pathname.endsWith("/devices/search") && u.searchParams.get("q") === "STM32F1" && u.searchParams.get("levels") === "2,3";
+  });
+  await history.getByRole("button", { name: "STM32F1", exact: true }).click();
+  await request;
+  await expect(input).toHaveValue("STM32F1");
+  await expect(page.getByRole("option", { name: /STM32F103C8T6/ })).toBeVisible();
+  await page.goto("/engineering");
+  await page.getByRole("button", { name: "Programming", exact: true }).click();
+  const engineeringInput = page.getByLabel("Target IC", { exact: true }).first();
+  await engineeringInput.fill("");
+  await engineeringInput.click();
+  await expect(history.getByRole("button", { name: "STM32F1", exact: true })).toBeVisible();
+  await engineeringInput.press("Escape");
+  await expect(history).toBeHidden();
+  await engineeringInput.click();
+  await history.getByRole("button", { name: "Remove search STM32F1" }).click();
+  await expect(history).toContainText("1/10");
+  await page.reload();
+  await page.getByRole("button", { name: "Programming", exact: true }).click();
+  await engineeringInput.fill("");
+  await engineeringInput.click();
+  await expect(history).toContainText("1/10");
+});
