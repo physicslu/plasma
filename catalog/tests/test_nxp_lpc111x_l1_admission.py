@@ -1,6 +1,6 @@
 """Exact identity and bounded source-only L2; not an OpenOCD execution test."""
 import csv
-from catalog_admission_expectations import nxp_lpc111x_initial_l2_keys, nxp_lpc111x_l2_keys
+from catalog_admission_expectations import qualification_rows, nxp_lpc111x_initial_l2_keys, nxp_lpc111x_l2_keys
 import hashlib
 import json
 import unittest
@@ -33,7 +33,8 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
         self.assertEqual(set(by_icpn), set(expected))
         registry = get_default_programming_qualification_registry()
         provider = get_default_openocd_provider_registry()
-        for key, r in by_icpn.items():
+        for r in qualification_rows(by_icpn.values()):
+            key = r.identifier
             with self.subTest(icpn=key):
                 e = expected[key]
                 self.assertEqual(r.base_device, e["base_device"])

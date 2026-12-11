@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from fnmatch import fnmatchcase
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/python-icpn-sqlite.yml"
@@ -96,6 +99,31 @@ def test_every_traced_publisher_input_triggers_catalog_ci() -> None:
         assert not unrouted, (event, unrouted)
 
 
+def test_exact_cohort_execution_reuses_unaffected_qualification_rows() -> None:
+    if "CTD_EXACT_QUALIFICATION_SCOPE" in os.environ:
+        pytest.skip("accepted merged receipt covers this unchanged CI contract")
+    env = dict(os.environ)
+    env["CTD_EXACT_QUALIFICATION_SCOPE"] = json.dumps([
+        ["NXP", "MC9S12XEG128CAL"],
+        ["Microchip", "ATSAML10D14A-MF"],
+        ["Microchip", "PIC32MX110F016B-I/ML"],
+    ])
+    result = subprocess.run([
+        sys.executable, "-m", "pytest", "-q",
+        "catalog/tests/test_nxp_s12xe_l1_admission.py",
+        "catalog/tests/test_microchip_saml1x_route_evidence.py",
+        "catalog/tests/test_microchip_pic32mx_893_l1_admission.py",
+    ], cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stdout + result.stderr
+    line = next((line for line in result.stdout.splitlines()
+                 if line.startswith("CTD_EXACT_QUALIFICATION_EXECUTION ")), None)
+    assert line, result.stdout
+    counts = json.loads(line.split(" ", 1)[1])
+    assert counts["executed_icpns"] == 3
+    assert counts["eligible_icpns"] > 3
+    assert counts["reused_icpns"] == counts["eligible_icpns"] - 3
+
+
 def test_promotion_report_and_research_test_ownership_do_not_duplicate() -> None:
     promotion = ROOT / ".github/workflows/catalog-promotion-framework.yml"
     body = promotion.read_text(encoding="utf-8")
@@ -151,6 +179,7 @@ def test_ctd_prepared_plan_requires_accepted_baseline_and_exact_digest(tmp_path,
     planner = _load("ctd_bound_planner", ROOT / "catalog/tools/catalog-family-delta.py")
     base, head = "a" * 40, "b" * 40
     proposed = {"mode": "scoped", "unaffected_exact_count": 15,
+                "exact_affected": [["nxp", "added1"]],
                 "ignore": ["catalog/tests/test_nxp_s12xe_l1_admission.py"],
                 "product_ignore": ["software/python/tests/test_device_catalog_stm32f3.py"]}
     accepted = {"merged": base, "run_id": 10, "artifact_id": 12}

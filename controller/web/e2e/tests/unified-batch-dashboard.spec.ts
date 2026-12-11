@@ -32,6 +32,9 @@ async function installDashboardMock(page: Page) {
           backend: { type: "openocd", distribution: "upstream-openocd", target_config: "tcl/target/stm32f1x.cfg", mapping_status: "mapping_candidate" },
           physical_validation: { engineering_status: "not_verified", ppu_status: "no_evidence", socket_status: "no_evidence" },
           catalog_origin: "test",
+          catalog_level: 2,
+          catalog_level_state: "PROGRAMMABLE",
+          job_selectable: true,
         }],
       }),
     });
@@ -235,4 +238,98 @@ test("PMode and EMode share one IC picker style owner while preserving approved 
     inputHeight: "38px",
     inputSize: "12px",
   });
+});
+
+test("PMode and EMode share browser-local IC search history and requery Catalog", async ({ page }) => {
+  await installDashboardMock(page);
+  const key = "plasma.ic-selector.search-history.v1";
+  await page.addInitScript(k => {
+    if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify(["STM32F103C8T6", "STM32F1"]));
+  }, key);
+  await page.goto("/fleet");
+  const input = page.getByLabel("Target IC", { exact: true }).first();
+  await input.fill("");
+  await input.click();
+  const history = page.getByRole("group", { name: "Recent searches" });
+  await expect(history).toContainText("2/10");
+  const request = page.waitForRequest(r => {
+    const u = new URL(r.url());
+    return u.pathname.endsWith("/devices/search") && u.searchParams.get("q") === "STM32F1" && u.searchParams.get("levels") === "1,2,3";
+  });
+  await history.getByRole("button", { name: "STM32F1", exact: true }).click();
+  await request;
+  await expect(input).toHaveValue("STM32F1");
+  await expect(page.getByRole("option", { name: /STM32F103C8T6/ })).toBeVisible();
+  await page.goto("/engineering");
+  await page.getByRole("button", { name: "Programming", exact: true }).click();
+  const engineeringInput = page.getByLabel("Target IC", { exact: true }).first();
+  await engineeringInput.fill("");
+  await engineeringInput.click();
+  await expect(history.getByRole("button", { name: "STM32F1", exact: true })).toBeVisible();
+  await engineeringInput.press("Escape");
+  await expect(history).toBeHidden();
+  await engineeringInput.click();
+  await history.getByRole("button", { name: "Remove search STM32F1", exact: true }).click();
+  await expect(history).toContainText("1/10");
+  await page.reload();
+  await page.getByRole("button", { name: "Programming", exact: true }).click();
+  await engineeringInput.fill("");
+  await engineeringInput.click();
+  await expect(history).toContainText("1/10");
+});
+
+test("IC history never directly selects a target and missing or failed Catalog results stay unselected", async ({ page }) => {
+  await installDashboardMock(page);
+  const key = "plasma.ic-selector.search-history.v1";
+  await page.addInitScript(k => {
+    localStorage.setItem(k, JSON.stringify(["L1-ONLY", "REMOVED-IC", "UNAVAILABLE-IC", "STM32F103C8T6"]));
+  }, key);
+  const requested: string[] = [];
+  await page.route("**/api/manager/devices/search**", async route => {
+    const url = new URL(route.request().url());
+    const q = url.searchParams.get("q") ?? "";
+    if (!["L1-ONLY", "REMOVED-IC", "UNAVAILABLE-IC"].includes(q)) return route.fallback();
+    requested.push(url.searchParams.get("levels") ?? "");
+    if (q === "UNAVAILABLE-IC") return route.fulfill({ status: 503, json: { error: { message: "DEVICE_SELECTOR_UNAVAILABLE" } } });
+    // Current production and engineering callers explicitly request all public levels.
+    // A returned L1 result is visible, but clicking MRU must not select it or admit a job.
+    const results = q === "L1-ONLY" ? [{
+      vendor: "TestVendor", family: "TestFamily", identifier: "L1-ONLY",
+      icpn: "L1-ONLY", catalog_level: 1, job_selectable: false,
+      backend: { mapping_status: "no_mapping" },
+    }] : [];
+    return route.fulfill({ json: { ok: true, query: q, catalog_size: 7657, count: results.length,
+      total_count: results.length, offset: 0, limit: 8, levels: [1, 2, 3], results } });
+  });
+  await page.goto("/engineering");
+  await page.getByRole("button", { name: "Programming", exact: true }).click();
+  const picker = page.locator(".engineeringProgrammingV2 .icPicker").first();
+  const input = picker.getByLabel("Target IC", { exact: true });
+  const history = picker.getByRole("group", { name: "Recent searches" });
+  for (const term of ["L1-ONLY", "REMOVED-IC", "UNAVAILABLE-IC"]) {
+    await input.fill("");
+    await input.click();
+    const response = page.waitForResponse(r => new URL(r.url()).searchParams.get("q") === term);
+    await history.getByRole("button", { name: term, exact: true }).click();
+    await response;
+    await expect(picker).toHaveAttribute("data-selected", "false");
+    if (term === "L1-ONLY") {
+      await expect(picker.getByRole("option", { name: /L1-ONLY/ })).toBeVisible();
+      await expect(picker).toHaveAttribute("data-selected", "false");
+    } else {
+      await expect(picker.getByRole("option")).toHaveCount(0);
+    }
+  }
+  expect(requested).toEqual(["1,2,3", "1,2,3", "1,2,3"]);
+  await expect(picker.getByRole("alert")).toContainText("DEVICE_SELECTOR_UNAVAILABLE");
+  await input.fill("");
+  await input.click();
+  await input.press("ArrowDown");
+  await input.press("Enter");
+  await expect(input).toHaveValue("UNAVAILABLE-IC");
+  await input.fill("");
+  await input.click();
+  await history.getByRole("button", { name: "Clear all" }).click();
+  await expect(history).toContainText("0/10");
+  await expect.poll(() => page.evaluate(k => localStorage.getItem(k), key)).toBe("[]");
 });

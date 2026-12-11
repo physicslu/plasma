@@ -3,7 +3,7 @@ name: Web validation
 on:
   push:
     branches:
-      - "**"
+      - main
     paths:
       - "controller/web/**"
       - "controller/bff/src/**"

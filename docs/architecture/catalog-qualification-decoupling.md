@@ -389,11 +389,63 @@ L0–L3 and execution boundary; full exact projection parity; actual H7
 benchmark; multiple manufacturers; synchronized exact-HEAD CI and Gate 2.
 Timing targets are measured aspirations, not permission to weaken tests.
 
+### CTD follow-up — Exact ICPN delta validation (proposed scope)
+
+Owner direction (2026-12-11): use Existing First and Delta Verification in
+AGENTS.md. Manufacturer and Family are routing/ownership information, not
+automatic obligations to retest their entire accepted populations. For an
+additive admission, validate the new or changed Exact ICPNs and actual
+affected dependencies; reuse still-valid accepted qualification evidence for
+all unaffected ICPNs, including others in the same Family. Keep applicable
+shared integrity, publication, consumer and safety contracts. A new Brand or
+Family is not inherently an unknown dependency.
+
+Observed blockers at baseline 0fad2c1c8650:
+the existing family-delta planner rejects added paths, changed Family
+inventory and qualification index/ownership changes for scoped reuse;
+some Catalog workflow steps execute unrelated vendor checks unconditionally.
+Existing pytest module exclusions alone do not establish per-ICPN selection.
+Do not remove conservative guards without proving ownership and evidence.
+
+Acceptance scope after CBO integration:
+1. Reuse the existing Production/Qualification manifests, Registry, CTD
+   planner, accepted-evidence verifier, tests and Publisher. First inspect
+   actual test granularity and remove redundant historical replays where
+   already accepted; minimally repair demonstrated routing gaps.
+2. For FAMILY, NEW FAMILY and new Manufacturer admissions with proven
+   independent dependencies, validate only added/changed or genuinely
+   affected Exact ICPNs plus applicable shared contracts. Demonstrate that
+   unaffected same-Family and foreign-vendor qualification tests are not
+   replayed. A new algorithm invalidates only evidence actually affected by
+   the changed implementation; unresolved ownership or evidence retains
+   safe fallback.
+3. Keep one bounded admission PR and one effective acceptance cycle, with
+   existing candidate artifact publication and trusted-main promotion.
+   Verify unchanged existing identity/qualification results and global
+   integrity; no change to Catalog Levels or execution authority.
+4. Exercise actual known additions, dependency change, missing/tampered
+   evidence and unknown-input negative controls using existing verification.
+   Report actual selected/executed tests, reused evidence, LOC delta and
+   any unverified cases; do not claim scope isolation from a green CI alone.
+
+No new framework, parallel registry, workflow, approval gate or statistics
+report. Default zero new files. DQ-04 remains closed; no Provider migration
+or Qualification architecture expansion. No deployment or hardware work.
+Gate 1 was approved after CBO integration; Gate 2 remains owner-only.
+
 Initial implementation: explicit responsibility map for all current SQLite
 repository test functions, mixed-role markers, unknown shared fallback,
-collection counts and inventory regression. Existing CI still executes the
-same tests and retains the existing family exclusions only; no new reuse
-or skip authorization is claimed. Remaining M02–M05 acceptance pending.
+collection counts and inventory regression. The #1757 implementation computes the
+Exact ICPN delta from manifest-locked CSV rows, including every source field.
+New Family and Manufacturer paths require verified descriptors, source bytes
+and Qualification ownership from both Git snapshots. An additive Qualification
+index may add only newly admitted Family owners; old owner edges and packet
+locks remain checked. Before test reuse, CTD compares the complete record and
+qualification projection of every unaffected Exact ICPN, including those in
+the changed Family, and requires the accepted baseline receipt. Publisher,
+shared Catalog integrity and unreviewed tests continue to run. Unknown,
+shared, removed or unverified inputs retain full fallback. Hosted acceptance
+for this implementation remains pending.
 
 
 CTD-01 M03 first bounded fixture experiment: generic concurrent-reader,
@@ -488,3 +540,32 @@ projection parity and applicable Catalog checks. A new index entry executes
 the full Catalog suite on first admission; a later in-place update may be
 eligible for the existing family-local workflow. Qualification data does not
 grant execution permission.
+
+## ICPN Expansion Classification
+
+Use the following engineering change classes in ICPN requests, Gate 1 scope, WBS,
+PR titles and agent handovers across all manufacturers. Classify against the
+current accepted implementation and exact evidence, not the commercial family
+name alone.
+
+| Case | Standard term | Definition | Implementation scope |
+| --- | --- | --- | --- |
+| A | **FAMILY** (Existing Family Expansion) | The applicable Family Qualification already exists; the existing programming and qualification methods fully cover the new exact ICPNs. | Extend reviewed identity/evidence/qualification data as needed; no new implementation code. |
+| B | **NEW FAMILY** (New Family Integration) | No applicable Family Qualification exists yet, but the existing programming and qualification methods can fully and safely express the new Family. | Add or update reviewed descriptors, manifest and evidence inputs using existing providers; no new implementation code. |
+| C | **NEW ALGO** (New Algorithm Integration) | Existing programming or qualification methods cannot fully and safely express the required behavior, whether the commercial Family is existing or new. | Justify the minimal necessary implementation addition or extension under the existing Gate 1 process. |
+
+Determine whether the existing methods cover the required behavior first. If not,
+use NEW ALGO; otherwise use FAMILY when an applicable Family Qualification exists,
+or NEW FAMILY when it does not. If evidence is insufficient, defer classification
+until the applicability gap is resolved; do not infer support from a family name,
+shared algorithm or configuration file alone. A missing exact record by itself
+is not a new algorithm. Tests may be updated where necessary in any class.
+
+These classes describe engineering work, not L0–L3 levels. Exact identity,
+source evidence, bounded operations, qualification, independent execution admission
+and physical verification requirements remain unchanged. Existing Gate 1/Gate 2,
+Catalog reporting, statistics and database schema are unchanged. Use existing
+CTD/CBO routing for affected dependencies and conservative fallback; the class
+alone grants no test exclusion. A descriptive PR title may use `[ICPN][FAMILY]`,
+`[ICPN][NEW FAMILY]` or `[ICPN][NEW ALGO]`. DQ migration of existing qualifications
+is not a new ICPN admission or a level promotion.

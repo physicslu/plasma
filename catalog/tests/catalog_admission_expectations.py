@@ -4,8 +4,30 @@ Frozen L0/L2/L3 and family-specific expectations remain explicit in their tests.
 An additive L1 admission changes the population, not the protected qualifications.
 """
 import json
+import os
 
 from plasma_web.device_catalog import default_catalog_manifest_path, get_default_device_catalog
+
+EXACT_SCOPE_SEEN = set()
+EXACT_SCOPE_EXECUTED = set()
+
+
+def qualification_rows(rows):
+    """Run exact assertions on the verified CTD delta; keep aggregate guards intact.
+
+    The CI runner supplies this only after its prepared plan and accepted-base
+    evidence pass. Direct test runs have no scope and check every row.
+    """
+    scope = os.environ.get("CTD_EXACT_QUALIFICATION_SCOPE")
+    if scope is None:
+        return rows
+    keys = {(vendor.casefold(), identifier.casefold())
+            for vendor, identifier in json.loads(scope)}
+    rows = list(rows)
+    EXACT_SCOPE_SEEN.update((row.vendor.casefold(), row.identifier.casefold()) for row in rows)
+    selected = [row for row in rows if (row.vendor.casefold(), row.identifier.casefold()) in keys]
+    EXACT_SCOPE_EXECUTED.update((row.vendor.casefold(), row.identifier.casefold()) for row in selected)
+    return selected
 
 
 def manifest_count(vendor=None):
