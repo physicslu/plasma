@@ -221,3 +221,52 @@ PR; **it does not operate USB, SWPC, PYNQ-Z2, ST-LINK, LA2016 or DUT**.
 Build PASS proves neither physical Flash/Readback Verify nor actual
 USB/LED operation; those remain `NOT_RUN` until separately authorized.
 Both variants use experimental `CAFE:4001`, not a production VID/PID.
+
+## Continuous dual-channel CDC demonstration (HBM-01)
+
+Run on the SWPC Linux host, optionally through a Mac SSH terminal. This is
+an observational, standard-library-only terminal dashboard, not a programming
+command, a physical Site mapping authority, or a replacement for the existing
+strict, fixed-duration CDC qualification probe.
+
+Identify the two actual boards using the USB serials under /dev/serial/by-id
+(or USB attributes with udevadm). Confirm which physical board belongs to
+each SWD Site before assigning the two serials. Do not infer the mapping
+from ttyACM numbering. Use a single reader per port and existing device
+permissions. Do not change device permissions to run this monitor.
+
+    python3 firmware/blue-pill-usb-cdc/host/cdc_monitor.py \
+      --site1-serial <12-hex-serial-for-site-1> \
+      --site2-serial <12-hex-serial-for-site-2>
+
+The monitor matches VID/PID CAFE:4001, interface 00 and the configured USB
+serial, rejects ambiguous identities, and automatically opens the new
+ttyACM device after disconnect. It sends no CDC application commands;
+opening/configuring a CDC port can still involve ordinary USB line control.
+USB CDC uses a provisional experimental VID/PID; this is not a distribution
+or USB qualification claim.
+
+Firmware version, device sequence, uptime, host RX count, measured interval,
+last receive timestamp and reconnect count are displayed. Two advancing
+heartbeat frames within the liveness window are required before RUNNING.
+A silent port becomes STALE after three seconds from the last valid frame.
+A new connection flushes input and invalidates old live values; historical
+version changes are displayed only after fresh reception is confirmed.
+Host RX count spans reconnections. It is not the firmware sequence number.
+The bounded event log and bounded input buffer do not accumulate indefinitely.
+Press Q to exit (Ctrl-C also closes ports). Use a wide terminal for side-by-side
+channels; smaller terminals stack channels vertically.
+
+For the video, place the PLASMA Controller, this terminal, and a live view
+of the two DUT LEDs side by side (an external camera is needed for an on-screen
+DUT view if the iPad is filming the display). Choose the IC, choose the v0.1
+BIN, explicitly select RESET_RUN, then Start. After PASS and observed v0.1
+heartbeat/LED activity, change the BIN to v0.2, retain the intended completion
+policy and start again. Verify the new version and the changed blink interval.
+The monitor does not authorize or initiate any reset, erase or programming.
+Use the PLASMA Verify receipt as independent flash-integrity evidence;
+heartbeat/LED observations alone do not establish full-image integrity.
+
+Host-only tests (PTY simulation, not physical USB qualification):
+
+    python3 -m unittest discover -s firmware/blue-pill-usb-cdc/host -p 'test_*.py' -v
