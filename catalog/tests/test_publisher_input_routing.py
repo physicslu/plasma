@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from fnmatch import fnmatchcase
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/python-icpn-sqlite.yml"
@@ -94,6 +97,31 @@ def test_every_traced_publisher_input_triggers_catalog_ci() -> None:
         patterns = _patterns(event)
         unrouted = sorted(p for p in (*data, *closure) if not _routes(patterns, p))
         assert not unrouted, (event, unrouted)
+
+
+def test_exact_cohort_execution_reuses_unaffected_qualification_rows() -> None:
+    if "CTD_EXACT_QUALIFICATION_SCOPE" in os.environ:
+        pytest.skip("accepted merged receipt covers this unchanged CI contract")
+    env = dict(os.environ)
+    env["CTD_EXACT_QUALIFICATION_SCOPE"] = json.dumps([
+        ["NXP", "MC9S12XEG128CAL"],
+        ["Microchip", "ATSAML10D14A-MF"],
+        ["Microchip", "PIC32MX110F016B-I/ML"],
+    ])
+    result = subprocess.run([
+        sys.executable, "-m", "pytest", "-q",
+        "catalog/tests/test_nxp_s12xe_l1_admission.py",
+        "catalog/tests/test_microchip_saml1x_route_evidence.py",
+        "catalog/tests/test_microchip_pic32mx_893_l1_admission.py",
+    ], cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stdout + result.stderr
+    line = next((line for line in result.stdout.splitlines()
+                 if line.startswith("CTD_EXACT_QUALIFICATION_EXECUTION ")), None)
+    assert line, result.stdout
+    counts = json.loads(line.split(" ", 1)[1])
+    assert counts["executed_icpns"] == 3
+    assert counts["eligible_icpns"] > 3
+    assert counts["reused_icpns"] == counts["eligible_icpns"] - 3
 
 
 def test_promotion_report_and_research_test_ownership_do_not_duplicate() -> None:

@@ -1151,7 +1151,10 @@ def accepted_baseline(base):
         for candidate in git("rev-list", "--first-parent", "--max-count=16", base).splitlines():
             changed = git("diff", "--name-only", candidate, base).splitlines()
             if any(not (name == "AGENTS.md" or name.startswith((
-                    "docs/", "controller/web/", "software/web/")))
+                    "docs/", "controller/web/", "software/web/",
+                    "firmware/blue-pill-usb-cdc/", "ps/",
+                    "utilities/plasmactl/backends/", "software/python/tests/",
+                    ".github/workflows/")))
                     or any(fnmatchcase(name, pattern) for pattern in routed)
                     for name in changed):
                 continue

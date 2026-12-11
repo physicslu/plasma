@@ -234,17 +234,6 @@ jobs:
           fi
           python catalog/tools/catalog-family-delta.py research-pytest --base "$base" --head "$head" --plan-file "$RUNNER_TEMP/catalog-test-plan.json"
 
-      - name: Exercise exact qualification scope on existing cohorts
-        if: steps.promotion.outputs.mode != 'PROMOTED'
-        env:
-          CTD_EXACT_QUALIFICATION_SCOPE: '[["NXP","MC9S12XEG128CAL"],["Microchip","ATSAML10D14A-MF"],["Microchip","PIC32MX110F016B-I/ML"]]'
-          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
-        shell: bash
-        run: |
-          set -euo pipefail
-          python -m pytest -q catalog/tests/test_nxp_s12xe_l1_admission.py catalog/tests/test_microchip_saml1x_route_evidence.py catalog/tests/test_microchip_pic32mx_893_l1_admission.py | tee "$RUNNER_TEMP/ctd-exact-cohorts.txt"
-          grep -Eq 'CTD_EXACT_QUALIFICATION_EXECUTION .*"executed_icpns": 3, "reused_icpns": [1-9]' "$RUNNER_TEMP/ctd-exact-cohorts.txt"
-
       - name: Exercise real cold-to-warm Catalog payload (isolated fixture)
         if: steps.catalog-cache.outputs.mode == 'MISS'
         shell: bash
