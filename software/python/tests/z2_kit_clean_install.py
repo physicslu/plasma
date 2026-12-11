@@ -176,8 +176,9 @@ def main():
         run("chronyd", "-v")
         run("curl", "--version")
         assert not run("dpkg", "--audit").strip()
-        engine = json.loads(Path("/etc/plasma/site-worker-engine.json").read_text())
-        openocd = Path("/opt/plasma/programming-engines/openocd") / engine["engine_id"] / "bin/openocd"
+        engine = json.loads(run("python3", "/opt/plasma/bootstrap/ppu_site_engine.py", "status"))
+        assert engine["selection"] == "READY"
+        openocd = Path(engine["engine_root"]) / "bin/openocd"
         run(str(openocd), "--version")
         # Check all dynamically linked Python extension modules, the interpreter
         # and OpenOCD, not merely the existence of a package filename.
