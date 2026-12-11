@@ -663,6 +663,9 @@ def quiesce_runtime_for_restart(
 def _chrony_ready() -> bool:
     return (shutil.which("chronyc") is not None
             and shutil.which("chronyd") is not None
+            and subprocess.run(["dpkg-query", "-W", "-f=${Status}", "chrony"],
+                               capture_output=True, text=True, check=False).stdout.strip()
+            == "install ok installed"
             and subprocess.run(["systemctl", "is-active", "--quiet", "chrony.service"],
                                check=False).returncode == 0
             and subprocess.run(["systemctl", "is-enabled", "--quiet", "chrony.service"],
