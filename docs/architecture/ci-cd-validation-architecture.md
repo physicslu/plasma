@@ -808,3 +808,30 @@ M2-07 updates the CBO-1E shadow classifier to the M1+M2 layout and adds a per-pa
 
 RAO/CBO closed on 2026-12-09: #1653, #1697, #1699, #1701 and #1700 are merged. CBO-1E stays in Shadow Mode: there is no active CI suppression, and actual savings are NOT_VERIFIED (Owner accepted). The full-validation fallback and the workflow archive audit remain the routing baseline for routine maintenance.
 
+### CBO Active Mode rollout (AM-01 through AM-04, unmerged)
+
+The CBO-AM series is staged in PRs #1744, #1746, #1747 and the final cleanup PR.
+The historical CBO-1E report remains a read-only impact diagnostic. It does
+not control jobs. Active reuse is limited to explicit jobs in
+`.github/cbo-impact-graph.json` and the existing
+`tools/ci/merged-validation-evidence.py` verifier. A prior successful
+same-repository, same-PR job must have executed its actual test step and
+published a digest-checked receipt for the exact tested tree. The current
+workflow blob, runner identity and permitted tree delta are checked before
+reuse. Missing or invalid proof runs the original test. Web and Mock CD permit
+the reviewed `AGENTS.md` content-only delta; Python PS and PPU packaging
+require identical trees because Python tests read `AGENTS.md`. Mock Browser
+live verification, Z2 kit, Engine, ABI, FPGA/PL and release acceptance stay
+active under their existing triggers.
+
+The ICPN Catalog workflow retains canonical manifest/runtime integrity,
+shared evidence and admission contracts, source acquisition checks and the
+continuous ST policy boundaries. Historical STM32 transaction replay steps
+were removed; the duplicate current-validation workflow was retired. The
+Catalog family-delta planner still owns scoped Research and Product pytest
+execution, with unknown/shared inputs reverting to full coverage. Product
+Catalog publication and Controller/PPU package validation remain separate
+from a source-only ICPN addition. These PRs do not change product code,
+Product Data, deployment or hardware execution. Final Gate 2 readiness is
+assessed for each exact HEAD after its predecessors merge into Main.
+
