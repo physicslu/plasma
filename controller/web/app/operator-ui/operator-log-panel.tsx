@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { useI18n } from "../i18n";
+import { getProductionLogHistory, productionLogEntry } from "./production-log-api";
 import { OperatorPanelHeader } from "./operator-panel";
 import "./operator-log-panel.css";
 
@@ -61,7 +63,46 @@ export function OperatorLogPanel({
   children?: ReactNode;
 }) {
   const [visibleCategories, setVisibleCategories] = useState<OperatorLogCategory[]>(OPERATOR_LOG_CATEGORIES);
-  const visibleLogs = entries.filter(log => visibleCategories.includes(log.category));
+  const { locale } = useI18n();
+  const zh = locale === "zh-TW";
+  const [history, setHistory] = useState(false);
+  const [day, setDay] = useState(() => new Date().toISOString().slice(0, 10));
+  const [historyEntries, setHistoryEntries] = useState<OperatorLogEntry[]>([]);
+  const [loadedDay, setLoadedDay] = useState<string | null>(null);
+  const [before, setBefore] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const requestVersion = useRef(0);
+  const displayed = history ? historyEntries : entries;
+  const visibleLogs = displayed.filter(log => visibleCategories.includes(log.category));
+
+  function changeView(next: boolean) {
+    ++requestVersion.current;
+    setHistory(next);
+    setBusy(false);
+    setFailure(null);
+  }
+  async function loadHistory(date = day, cursor = 0) {
+    if (!date) return;
+    const version = ++requestVersion.current;
+    setBusy(true);
+    setFailure(null);
+    try {
+      const page = await getProductionLogHistory(date, cursor);
+      if (version !== requestVersion.current) return;
+      setHistoryEntries(page.events.map(productionLogEntry).reverse());
+      setLoadedDay(date);
+      setBefore(page.next_before ?? null);
+    } catch {
+      if (version !== requestVersion.current) return;
+      setHistoryEntries([]);
+      setLoadedDay(null);
+      setBefore(null);
+      setFailure(zh ? "歷史紀錄無法讀取" : "Controller production history is unavailable");
+    } finally {
+      if (version === requestVersion.current) setBusy(false);
+    }
+  }
   const allVisible = visibleCategories.length === OPERATOR_LOG_CATEGORIES.length;
 
   function toggleCategory(category: OperatorLogCategory) {
@@ -71,8 +112,8 @@ export function OperatorLogPanel({
   }
 
   function downloadLog() {
-    if (!entries.length) return;
-    const content = `${entries.map(entry => entry.text).join("\n")}\n`;
+    if (!displayed.length) return;
+    const content = `${displayed.map(entry => entry.text).join("\n")}\n`;
     const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
     const url = window.URL.createObjectURL(blob);
     const anchor = document.createElement("a");
@@ -86,14 +127,26 @@ export function OperatorLogPanel({
 
   const actions = (
     <div className="operatorLogActions">
-      <button type="button" onClick={downloadLog} disabled={!entries.length}>Download .log</button>
-      <button type="button" onClick={onClear}>{clearLabel}</button>
+      <button type="button" aria-pressed={!history} onClick={() => changeView(false)}>{zh ? "即時" : "Live"}</button>
+      <button type="button" aria-pressed={history} onClick={() => changeView(true)}>{zh ? "歷史" : "History"}</button>
+      <button type="button" onClick={downloadLog} disabled={!displayed.length}>Download .log</button>
+      <button type="button" onClick={() => history ? setHistoryEntries([]) : onClear()}>{clearLabel}</button>
     </div>
   );
 
   return (
     <section className={`logCard operatorLogCard ${className}`.trim()}>
       <OperatorPanelHeader number={number} title={title} actions={actions} />
+      {history && <div className="operatorLogHistory" role="group" aria-label="Controller history (UTC)">
+        <label>{zh ? "日期 (UTC)" : "Date (UTC)"} <input type="date" value={day} onChange={event => setDay(event.target.value)} /></label>
+        <button type="button" disabled={!day || busy} onClick={() => void loadHistory()}>{zh ? "載入歷史" : "Load history"}</button>
+        {loadedDay && <>
+          <span>{loadedDay} UTC</span>
+          <button type="button" disabled={before === null || busy} onClick={() => { if (before !== null) void loadHistory(loadedDay, before); }}>{zh ? "較早事件" : "Older events"}</button>
+        </>}
+        {failure && <span role="alert">{failure}</span>}
+        {busy && <span role="status">{zh ? "載入中…" : "Loading…"}</span>}
+      </div>}
       <div className="operatorLogFilters" role="group" aria-label={filterAriaLabel}>
         <button
           type="button"
@@ -126,7 +179,7 @@ export function OperatorLogPanel({
               {log.text}
             </span>
           ))
-          : emptyText}
+          : history && !loadedDay ? (zh ? "選擇日期以讀取歷史紀錄。" : "Select a date to load history.") : emptyText}
       </pre>
       {children}
     </section>

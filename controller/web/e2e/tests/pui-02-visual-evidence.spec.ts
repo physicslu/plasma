@@ -7,7 +7,7 @@ import { programmingJob as sharedProgrammingJob, programmingJobAction } from "./
 // these screenshots are not hardware qualification or physical execution.
 for (const width of [1200, 1440, 1680]) {
   for (const locale of ["zh-TW", "en-US"] as const) {
-    test(`PUI-02 visual evidence ${width}px ${locale}`, async ({ page }, testInfo) => {
+    test(`PUI-03 visual evidence ${width}px ${locale}`, async ({ page }, testInfo) => {
       test.setTimeout(120_000);
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript(({ locale }) => {
@@ -35,6 +35,11 @@ for (const width of [1200, 1440, 1680]) {
           await page.evaluate(() => document.fonts.ready);
           const name = `pui02-${mode}-${locale}-${theme}-${width}`;
           await testInfo.attach(name, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+          const log = page.locator(".operatorLogCard");
+          await log.getByRole("button", { name: locale === "zh-TW" ? "歷史" : "History", exact: true }).click();
+          await expect(log.getByRole("group", { name: "Controller history (UTC)" })).toBeVisible();
+          await testInfo.attach(`pui03-history-${mode}-${locale}-${theme}-${width}`, { body: await log.screenshot(), contentType: "image/png" });
+          await log.getByRole("button", { name: locale === "zh-TW" ? "即時" : "Live", exact: true }).click();
         }
       }
     });

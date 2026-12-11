@@ -16,6 +16,34 @@
   font-size: var(--operator-control-font-size);
 }
 
+.operatorLogActions { flex-wrap: wrap; justify-content: flex-end; }
+.operatorLogCard > .operatorPanelHeader { flex-wrap: wrap; }
+.operatorLogActions button[aria-pressed="true"] {
+  color: var(--cyan);
+  border-color: var(--cyan);
+  font-weight: 800;
+}
+.operatorLogHistory {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  color: var(--text);
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.operatorLogHistory label { display: inline-flex; align-items: center; gap: 6px; }
+.operatorLogHistory input, .operatorLogHistory button {
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 4px 8px;
+  font: inherit;
+}
+
 .operatorLogFilters {
   display: flex;
   align-items: center;

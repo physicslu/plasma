@@ -76,7 +76,7 @@ test("EMode System Configuration > Plasma Gateway edits shared server-owned time
   await expect(page.getByRole("status").filter({ hasText: "Plasma Gateway 設定已儲存" })).toBeVisible();
 });
 
-test("Plasma Gateway and Mock Runtime share the same System Configuration visual contract", async ({ page }) => {
+test("Plasma Gateway and Mock Demo Settings share visual primitives but never navigation", async ({ page }) => {
   const gatewaySettings = { revision: 2, ppu_request_timeout_ms: 10_000, ppu_retry_count: 3 };
   const mockSettings = {
     profile_id: "default",
@@ -97,7 +97,7 @@ test("Plasma Gateway and Mock Runtime share the same System Configuration visual
     contentType: "application/json",
     body: JSON.stringify({ ok: true, rest_contract_version: "3", gateway_settings: gatewaySettings }),
   }));
-  await page.route("**/api/mock/runtime", route => route.fulfill({
+  await page.route("**/api/mock/runtime?scope=mock-fleet", route => route.fulfill({
     status: 200,
     contentType: "application/json",
     body: JSON.stringify({ ok: true, mock_runtime: mockSettings }),
@@ -110,10 +110,10 @@ test("Plasma Gateway and Mock Runtime share the same System Configuration visual
   const gatewayCanvas = await page.locator(".engineeringCanvas.settingsActive").boundingBox();
   const gatewayPage = await page.locator(".settingsPage").boundingBox();
 
-  await page.getByRole("button", { name: /^Mock Runtime · (Simulation only|僅模擬)$/ }).click();
+  await expect(page.locator(".engineeringSidebar").getByRole("button", { name: /Mock Runtime/ })).toHaveCount(0);
+  await page.goto("/fleet/mock");
   await expect(page.getByRole("region", { name: "Mock Settings Guide" })).toBeVisible();
   const mockVisual = await settingsVisualContract(page);
-  const mockCanvas = await page.locator(".engineeringCanvas.settingsActive").boundingBox();
   const mockPage = await page.locator(".settingsPage").boundingBox();
 
   expect(mockVisual).toEqual(gatewayVisual);
@@ -121,8 +121,7 @@ test("Plasma Gateway and Mock Runtime share the same System Configuration visual
   expect(gatewayVisual.primaryActionHeight).toBe(38);
   expect(gatewayCanvas).not.toBeNull();
   expect(gatewayPage).not.toBeNull();
-  expect(mockCanvas).not.toBeNull();
   expect(mockPage).not.toBeNull();
   expect((gatewayPage?.y ?? 0) - (gatewayCanvas?.y ?? 0)).toBeLessThanOrEqual(24);
-  expect((mockPage?.y ?? 0) - (mockCanvas?.y ?? 0)).toBeLessThanOrEqual(24);
+  expect(mockPage!.height).toBeGreaterThan(0);
 });
