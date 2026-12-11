@@ -254,7 +254,7 @@ test("PMode and EMode share browser-local IC search history and requery Catalog"
   await expect(history).toContainText("2/10");
   const request = page.waitForRequest(r => {
     const u = new URL(r.url());
-    return u.pathname.endsWith("/devices/search") && u.searchParams.get("q") === "STM32F1" && u.searchParams.get("levels") === "2,3";
+    return u.pathname.endsWith("/devices/search") && u.searchParams.get("q") === "STM32F1" && u.searchParams.get("levels") === "1,2,3";
   });
   await history.getByRole("button", { name: "STM32F1", exact: true }).click();
   await request;
@@ -278,7 +278,7 @@ test("PMode and EMode share browser-local IC search history and requery Catalog"
   await expect(history).toContainText("1/10");
 });
 
-test("IC history never selects missing or L1 devices and remains a query hint after Catalog error", async ({ page }) => {
+test("IC history never directly selects a target and missing or failed Catalog results stay unselected", async ({ page }) => {
   await installDashboardMock(page);
   const key = "plasma.ic-selector.search-history.v1";
   await page.addInitScript(k => {
@@ -291,8 +291,15 @@ test("IC history never selects missing or L1 devices and remains a query hint af
     if (!["L1-ONLY", "REMOVED-IC", "UNAVAILABLE-IC"].includes(q)) return route.fallback();
     requested.push(url.searchParams.get("levels") ?? "");
     if (q === "UNAVAILABLE-IC") return route.fulfill({ status: 503, json: { error: { message: "DEVICE_SELECTOR_UNAVAILABLE" } } });
-    return route.fulfill({ json: { ok: true, query: q, catalog_size: 7657, count: 0,
-      total_count: 0, offset: 0, limit: 8, levels: [2, 3], results: [] } });
+    // Current production and engineering callers explicitly request all public levels.
+    // A returned L1 result is visible, but clicking MRU must not select it or admit a job.
+    const results = q === "L1-ONLY" ? [{
+      vendor: "TestVendor", family: "TestFamily", identifier: "L1-ONLY",
+      icpn: "L1-ONLY", catalog_level: 1, job_selectable: false,
+      backend: { mapping_status: "no_mapping" },
+    }] : [];
+    return route.fulfill({ json: { ok: true, query: q, catalog_size: 7657, count: results.length,
+      total_count: results.length, offset: 0, limit: 8, levels: [1, 2, 3], results } });
   });
   await page.goto("/engineering");
   await page.getByRole("button", { name: "Programming", exact: true }).click();
@@ -306,9 +313,14 @@ test("IC history never selects missing or L1 devices and remains a query hint af
     await history.getByRole("button", { name: term, exact: true }).click();
     await response;
     await expect(picker).toHaveAttribute("data-selected", "false");
-    await expect(picker.getByRole("option")).toHaveCount(0);
+    if (term === "L1-ONLY") {
+      await expect(picker.getByRole("option", { name: /L1-ONLY/ })).toBeVisible();
+      await expect(picker).toHaveAttribute("data-selected", "false");
+    } else {
+      await expect(picker.getByRole("option")).toHaveCount(0);
+    }
   }
-  expect(requested).toEqual(["2,3", "2,3", "2,3"]);
+  expect(requested).toEqual(["1,2,3", "1,2,3", "1,2,3"]);
   await expect(picker.getByRole("alert")).toContainText("DEVICE_SELECTOR_UNAVAILABLE");
   await input.fill("");
   await input.click();
