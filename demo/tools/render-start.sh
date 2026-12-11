@@ -129,7 +129,7 @@ db = Path(os.environ["PLASMA_CATALOG_SQLITE_DB"])
 if not db.exists():
     CatalogSqliteShadowRepository(db).seed_product_snapshot(
         artifact, expected_revision=revision, actor="render-build-publisher")
-match = resolve_catalog_icpn(str(db), "NXP", "MCXA185VLH")
+match = resolve_catalog_icpn(str(db), "NXP", "K32L2A31VLH1A")
 if match is None or match[2]["catalog_level"] != 0:
     raise SystemExit("[render-start] internal Level 0 identity missing")
 PY
@@ -278,7 +278,7 @@ if selected_profile.get("icpn") != "STM32F103C8T6":
 
 # Public readiness checks exact commercial identities at both customer-visible
 # qualification levels, not a broad NXP search with unstable result ordering.
-# MCXA185VLH remains the separate Level 0 exclusion check below.
+# K32L2A31VLH1A remains the separate Level 0 exclusion check below.
 for exact, family, level in (
     ("MCXA255VLH", "MCX", 1),
     ("MKL25Z128VLK4", "KL25", 2),
@@ -297,11 +297,11 @@ for exact, family, level in (
             or nxp_row.get("family") != family):
         raise SystemExit(f"[render-start] NXP customer-selector Level {level} boundary drift: {exact}")
 with urlopen(
-    f"http://127.0.0.1:{port}/api/devices/search?q=MCXA185VLH&limit=1",
+    f"http://127.0.0.1:{port}/api/devices/search?q=K32L2A31VLH1A&limit=1",
     timeout=3,
 ) as response:
-    mcx_public = json.loads(response.read())
-if mcx_public.get("total_count") != 0 or mcx_public.get("results"):
+    nxp_l0_public = json.loads(response.read())
+if nxp_l0_public.get("total_count") != 0 or nxp_l0_public.get("results"):
     raise SystemExit("[render-start] Level 0 NXP identity leaked into customer selector")
 for exact, provider_id in (
     ("STM32H503CBT6", "openocd-st-h5-research"),

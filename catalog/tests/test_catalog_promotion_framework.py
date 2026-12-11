@@ -211,20 +211,20 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         self.assertEqual(report["discovered_exact_icpns"], manifest_count())
         self.assertEqual(
             report["catalog_level_counts"],
-            {"0": 204, "1": manifest_count() - 204 - 2302 - 77, "2": 2302, "3": 77},
+            {"0": 196, "1": manifest_count() - 196 - 2302 - 77, "2": 2302, "3": 77},
         )
         self.assertEqual(
             report["promotion_evidence_counts"],
             {
-                EVIDENCE_BACKEND_CANDIDATE_ROUTE: 1774 + manifest_count("NXP") - 527 - (mapped_count("NXP") - 29) - 21,
+                EVIDENCE_BACKEND_CANDIDATE_ROUTE: 1782 + manifest_count("NXP") - 527 - (mapped_count("NXP") - 29) - 21,
                 EVIDENCE_CATALOG_MAPPED_ROUTE: 1971 + mapped_count("NXP") - 29 - 136,
-                EVIDENCE_IDENTITY_ONLY: 204,
+                EVIDENCE_IDENTITY_ONLY: 196,
                 EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER: 2302,
                 "PLASMA_VERIFIED_CONFIGURATION": 1,
                 EVIDENCE_PLASMA_FAMILY_READY: 76,
             },
         )
-        self.assertEqual(report["selector_visible_exact_icpns"], manifest_count() - 204)
+        self.assertEqual(report["selector_visible_exact_icpns"], manifest_count() - 196)
         self.assertEqual(report["job_selectable_exact_icpns"], 2379)
 
         self.assertEqual(
@@ -233,7 +233,7 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         )
         self.assertEqual(
             by_manufacturer["NXP"]["catalog_level_counts"],
-            {"0": 101, "1": nxp_l1_count() - 158, "2": 158, "3": 0},
+            {"0": 93, "1": nxp_l1_count() - 158, "2": 158, "3": 0},
         )
         self.assertEqual(
             by_manufacturer["Microchip"]["catalog_level_counts"],

@@ -116,7 +116,7 @@ class NXPManufacturerDeviceTests(unittest.TestCase):
             self.assertEqual(item["physical_validation"]["ppu_status"], "no_evidence")
 
         # The 212 MCX/K32L2 exact identities remain admitted; only the
-        # reviewed 111 MCX A route candidates enter L1, not A18/K32L2.
+        # reviewed 119 MCX A route candidates enter L1, not K32L2.
         self.assertEqual(sum(r.family in {"MCX", "K32L2"} for r in self.nxp), 212)
 
     def test_new_unqualified_discovery_skus_not_added_to_production(self) -> None:

@@ -19,7 +19,7 @@ def mapped_count(vendor=None):
 
 
 def nxp_l1_count():
-    return manifest_count("NXP") - 101
+    return manifest_count("NXP") - 93
 
 
 # Independent expected set from frozen L1 identity/driver inventory.
