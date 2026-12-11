@@ -83,6 +83,54 @@ jobs:
         run: |
           python data/device-catalog/research/validate_stm32f4_phase4_1_rt_policy_evidence.py
           python data/device-catalog/research/test_stm32f4_phase4_1_rt_policy.py
+      - name: Validate Phase 4.2A C/T LQFP48 policy delta and historical boundary
+        run: |
+          python data/device-catalog/research/test_stm32f4_phase4_2a_ct_lqfp48_policy.py
+          python data/device-catalog/research/test_stm32f4_phase4_1_rt_policy.py
+
+      - name: Validate Phase 4.2D R/Y WLCSP64 policy
+        run: python data/device-catalog/research/test_stm32f4_phase4_2d_ry_wlcsp64_policy.py
+
+      - name: Validate Phase 4.2E0 P-option routing
+        run: python data/device-catalog/research/test_stm32f4_phase4_2e0_p_option_routing.py
+
+      - name: Validate Phase 4.2H O/Y WLCSP90 policy
+        run: python data/device-catalog/research/test_stm32f4_phase4_2h_oy_wlcsp90_policy.py STM32F4Phase42HOYWLCSP90PolicyTests.test_oy_maps_to_wlcsp90 STM32F4Phase42HOYWLCSP90PolicyTests.test_current_production_contains_the_later_phase42i_admission
+
+      - name: Validate Phase 4.2J I/HT176 policy
+        run: python data/device-catalog/research/test_stm32f4_phase4_2j_i_ht_176_policy.py STM32F4Phase42JIHT176PolicyTests.test_i_h_and_i_t_map_to_176_pin_packages STM32F4Phase42JIHT176PolicyTests.test_policy_keeps_all_eighteen_i_pin_bases_ready STM32F4Phase42JIHT176PolicyTests.test_ready_bases_require_both_h_and_t_and_have_no_residual_blocker
+
+      - name: Validate Phase 4.2O V/H UFBGA100 policy boundary
+        run: python data/device-catalog/research/test_stm32f4_phase4_2o_vh_ufbga100_policy.py
+
+      - name: Validate Phase 4.2S T/Y WLCSP36 policy boundary
+        run: python data/device-catalog/research/test_stm32f4_phase4_2s_ty_wlcsp36_policy.py
+
+      - name: Validate Phase 4.2R H=1536 KiB flash-size policy boundary
+        run: python data/device-catalog/research/test_stm32f4_phase4_2r_h1536_policy.py
+
+      - name: Validate Phase 4.2W M/Y WLCSP81 policy boundary
+        run: python data/device-catalog/research/test_stm32f4_phase4_2w_my_wlcsp81_policy.py
+
+      - name: Validate Phase 4.2Y N/H TFBGA216 policy boundary
+        run: python data/device-catalog/research/test_stm32f4_phase4_2y_nh_tfbga216_policy.py
+
+      - name: Validate Phase 4.2AB STM32F410 x8 flash-size policy boundary
+        run: python data/device-catalog/research/test_stm32f4_phase4_2ab_f410_x8_flash_policy.py
+
+      - name: Validate Phase 4.2AD STM32F410 R/I UFBGA64 policy boundary
+        run: python data/device-catalog/research/test_stm32f4_phase4_2ad_f410_ri_ufbga64_policy.py
+
+      - name: Validate Phase 4.2AF A/H UFBGA169 policy boundary
+        run: python data/device-catalog/research/test_stm32f4_phase4_2af_ah_ufbga169_policy.py
+
+      - name: Validate Phase 4.2AH A/Y WLCSP168 policy boundary
+        run: python data/device-catalog/research/test_stm32f4_phase4_2ah_ay_wlcsp168_policy.py
+
+      - name: Validate Phase 4.3C bounded STM32F2 admission policy
+        run: |
+          python data/device-catalog/research/test_stm32f2_phase4_3c_policy.py
+
       - name: Validate ICPN v1 production manifest and runtime view
         env:
           PYTHONPATH: software/python
