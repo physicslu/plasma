@@ -447,3 +447,19 @@ ownership fall back to the existing full checks. One-time migration acceptance
 uses `catalog/tools/catalog-family-delta.py parity --base <trusted-base-sha>`;
 keep the current focused Exact ICPN and publication checks, not a historical
 replay in routine CI.
+
+## DQ-02: migrate the existing LPC11Ux cohort only
+
+One descriptor binds the existing 22 reviewed LPC11Ux ICPNs to the existing
+ROM-IAP projection (LPC11UXX 16, LPC11U2X 6). The descriptor references the
+original locked ordering and qualification packets; the exact-row validator
+preserves revision, pin, SRAM, geometry and operation limits. The index
+allows an explicitly listed additional canonical family only for this
+exact-cohort method. All claims must match the evidence, be unique, and
+refer to existing canonical families. Legacy LPC11U24, other families,
+Catalog Levels, Product projection and execution authority are unchanged.
+
+CTD-01 may scope an existing reviewed LPC11Ux input to both its canonical
+families only after independent baseline-receipt and unaffected projection
+checks. Changes to the common loader/index or unknown input still use full
+regression. No new workflow or historical replay is added.

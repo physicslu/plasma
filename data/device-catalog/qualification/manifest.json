@@ -10,6 +10,14 @@
       "manufacturer": "STMicroelectronics",
       "family": "STM32F2",
       "descriptor": "stmicroelectronics/stm32f2.json"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "LPC11UXX",
+      "additional_families": [
+        "LPC11U2X"
+      ],
+      "descriptor": "nxp/lpc11ux.json"
     }
   ]
 }

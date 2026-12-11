@@ -59,13 +59,17 @@ FAMILY_EVIDENCE = {
 # Reviewed inputs of migrated families. The DQ index, common loader, receipt,
 # engine, shared Profiles and every new/unclassified file remain full scope.
 QUALIFICATION_LOCAL_INPUTS = {
-    "data/device-catalog/qualification/nxp/lpc111x.json": ("NXP", "LPC111X"),
-    "data/device-catalog/research/nxp-lpc111x-47-l2-review-v2.json": ("NXP", "LPC111X"),
-    "data/device-catalog/research/nxp-lpc111x-81-l1-source-review-v1.json": ("NXP", "LPC111X"),
-    "data/device-catalog/research/nxp-lpc111x-remaining-l2-source-only-v1.json": ("NXP", "LPC111X"),
-    "data/device-catalog/qualification/stmicroelectronics/stm32f2.json": ("STMicroelectronics", "STM32F2"),
-    "release/openocd-qualification/plasma-openocd-5088-stm32f2-20261203-v1.json": ("STMicroelectronics", "STM32F2"),
-    "release/openocd-qualification/plasma-openocd-stm32f2-5088-source-lock-v1.json": ("STMicroelectronics", "STM32F2"),
+    "data/device-catalog/qualification/nxp/lpc111x.json": (("NXP", "LPC111X"),),
+    "data/device-catalog/research/nxp-lpc111x-47-l2-review-v2.json": (("NXP", "LPC111X"),),
+    "data/device-catalog/research/nxp-lpc111x-81-l1-source-review-v1.json": (("NXP", "LPC111X"),),
+    "data/device-catalog/research/nxp-lpc111x-remaining-l2-source-only-v1.json": (("NXP", "LPC111X"),),
+    "data/device-catalog/qualification/stmicroelectronics/stm32f2.json": (("STMicroelectronics", "STM32F2"),),
+    "release/openocd-qualification/plasma-openocd-5088-stm32f2-20261203-v1.json": (("STMicroelectronics", "STM32F2"),),
+    "release/openocd-qualification/plasma-openocd-stm32f2-5088-source-lock-v1.json": (("STMicroelectronics", "STM32F2"),),
+    # The reviewed LPC11Ux cohort owns both canonical families, not all LPC parts.
+    "data/device-catalog/qualification/nxp/lpc11ux.json": (("NXP", "LPC11UXX"), ("NXP", "LPC11U2X")),
+    "data/device-catalog/research/nxp-lpc11ux-22-l2-source-only-v1.json": (("NXP", "LPC11UXX"), ("NXP", "LPC11U2X")),
+    "data/device-catalog/research/nxp-lpc11uxx-22-l1-source-review-v1.json": (("NXP", "LPC11UXX"), ("NXP", "LPC11U2X")),
 }
 
 
@@ -110,10 +114,10 @@ def select(before, after, changed):
             for path in FAMILY_EVIDENCE[family]:
                 if path in staging_inputs or path in path_keys:
                     raise ValueError("ambiguous family evidence ownership: " + path)
-                staging_inputs[path] = ("STMicroelectronics", family)
+                staging_inputs[path] = (("STMicroelectronics", family),)
         for path in changed - {MANIFEST}:
             if path in staging_inputs:
-                affected.add(staging_inputs[path])
+                affected.update(staging_inputs[path])
             elif path in path_keys:
                 affected.update(path_keys[path])
             else:
@@ -297,7 +301,7 @@ def research_pytest_plan(base, head, root=ROOT):
         if not status or any(len(item) != 2 or item[0] != "M" for item in status):
             raise ValueError("new/deleted/renamed/unresolved input")
         changed = {item[1] for item in status}
-        local_owners = LOCAL_ADMISSION_INPUTS | QUALIFICATION_LOCAL_INPUTS
+        local_owners = {path: (owner,) for path, owner in LOCAL_ADMISSION_INPUTS.items()} | QUALIFICATION_LOCAL_INPUTS
         local = changed & local_owners.keys()
         for path in local:
             if path.endswith(".py") and import_signature(git("show", base + ":" + path, cwd=root)) != import_signature(git("show", head + ":" + path, cwd=root)):
@@ -306,7 +310,7 @@ def research_pytest_plan(base, head, root=ROOT):
         if result["mode"] != "scoped" or set(before) != set(after):
             raise ValueError("shared dependency or family inventory changed")
         data_affected = {tuple(key) for key in result["affected"]}
-        affected = data_affected | {local_owners[path] for path in local}
+        affected = data_affected | {key for path in local for key in local_owners[path]}
         if not affected:
             raise ValueError("no resolved family delta")
         allowed = set(local)
@@ -393,8 +397,8 @@ def self_test():
     st = ("STMicroelectronics", "STM32F3")
     nxp = ("NXP", "S12XE")
     assert st in src and nxp in src
-    for path, owner in QUALIFICATION_LOCAL_INPUTS.items():
-        assert select(m, m, [path])["affected"] == [list(owner)]
+    for path, owners in QUALIFICATION_LOCAL_INPUTS.items():
+        assert select(m, m, [path])["affected"] == [list(owner) for owner in sorted(owners)]
     for path in ("catalog/qualification/data_qualification.py",
                  "data/device-catalog/qualification/manifest.json",
                  "data/device-catalog/qualification/nxp/unknown.json"):

@@ -411,13 +411,76 @@ def _locked_single_bank_profile(catalog, root, vendor, family, rules):
     return packet["qualification_id"], binding, programming
 
 
+def _rom_iap_exact(catalog, root, vendor, families, rules):
+    """Reuse LPC IAP projection for the locked exact-row evidence format."""
+    packet = locked_json(root, rules["packet"], rules["packet_blob"])
+    prior = locked_json(root, rules["ordering_review"], rules["ordering_review_blob"])
+    engine = load_json(root, ENGINE)["upstream"]
+    artifact = load_json(root, ARTIFACTS)["artifacts"]
+    cfg = packet["scope"]
+    _require(packet["schema"] == rules["packet_schema"]
+             and packet["status"] == "REVIEWED_SOURCE_ONLY"
+             and packet["provider_source_lock_id"] == rules["source_lock_id"]
+             and packet["source_l1"] == rules["ordering_review"]
+             and packet["source_commit"] == prior["source_commit"] == engine["commit"] == rules["source_commit"]
+             and packet["target_cfg"] == prior["target_cfg"] == rules["target_config"]
+             and packet["helper"] == prior["helper"] == "tcl/target/lpc1xxx.cfg"
+             and packet["transport"] == "SWD" and packet["flash_driver"] == "lpc2000"
+             and packet["execution_authorized"] is packet["hardware_programming_qualified"] is False
+             and (cfg["erase_bytes"], cfg["program_bytes"], cfg["work_area_bytes"], cfg["program_peak_bytes"],
+                  cfg["probe_bytes"], cfg["rom_reserved_tail_bytes"], cfg["clock_khz"]) == (4096, 256, 1024, 692, 260, 32, 12000)
+             and tuple(packet["source_operations"]) == OPERATIONS
+             and all(packet["source_operations"].values()),
+             "LPC11Ux exact source-only boundary")
+    source = {e["icpn"]: e for e in prior["rows"]}
+    rows = packet["rows"]
+    _require(len(source) == len(prior["rows"]) == len(rows) == len({i["icpn"] for i in rows}) == rules["cohort_size"]
+             and set(source) == {i["icpn"] for i in rows} and not set(rules["excluded_exact"]) & source.keys(),
+             "LPC11Ux exact cohort boundary")
+    programming = {}
+    allowed = set(families)
+    _require({e["family"] for e in rows} == allowed, "LPC IAP exact family ownership")
+    data = {"electrical": packet["electrical"], "blocked_operations": packet["excluded"],
+            "constraints": packet["constraints"]}
+    for e in rows:
+        key = e["icpn"]
+        parent = source[key]
+        part = catalog.resolve(vendor, key)
+        rev, excluded, ram = rules["subfamilies"][e["subfamily"]]
+        _require(part is not None and part.production_admitted and part.identity_state == "IDENTIFIED"
+                 and part.family == parent["family"] == e["family"] and part.family in allowed
+                 and part.target_config == rules["target_config"]
+                 and part.base_device == parent["base_device"] == e["base_device"]
+                 and part.package == parent["package"] == e["package"]
+                 and int(part.pin_count or 0) == parent["pin_count"] == e["pin_count"]
+                 and part.flash_size == f'{e["flash_kib"]} KiB' and e["flash_kib"] == parent["flash_kib"]
+                 and e["flash_kib"] in (16, 24, 32, 40, 48, 64, 96) and e["sector_kib"] == parent["sector_kib"] == 4
+                 and e["nxp_12nc"] == parent["nxp_12nc"] and e["nxp_12nc"] in part.source_reference
+                 and e["exact_material_url"] == parent["exact_material_url"]
+                 and e["exact_material_url"] in part.source_reference
+                 and e["part_ids"] == parent["part_ids"]
+                 and e["primary_sram_kib"] in ram and e["revision_scope"] == rev
+                 and e["not_admitted_revisions"] == excluded and bool(e["revision_limit"])
+                 and e["lifecycle"] == parent["lifecycle"] == "Active"
+                 and e["disposition"] == "SUPPORTED_SOURCE_ONLY" and e["actual_hardware_evidence"] is False
+                 and all(e["official_pinout"][x] for x in ("RESET", "SWCLK", "SWDIO", "VDD", "VSS")),
+                 "LPC11Ux exact applicability: " + key)
+        program = lpc_iap_programming(e, data, rules["programming_profile_id"], rules["geometry_prefix"])
+        program["backend_constraints"].append(e["revision_limit"])
+        programming[(vendor, key)] = program
+    binding = {"provider_id": "plasma-openocd", "version": engine["version"],
+                      "source_commit": rules["source_commit"], "runtime_id": artifact["x86_64"]["engine_id"],
+                      "target_config": rules["target_config"], "flash_driver": "lpc2000"}
+    return rules["source_lock_id"], binding, programming
+
+
 def _safe_json_path(path):
     value = PurePosixPath(path)
     return (not value.is_absolute() and ".." not in value.parts
             and value.as_posix() == path and value.suffix == ".json" and "\\" not in path)
 
 
-def load_qualification_family(catalog: DeviceCatalog, root: Path, vendor, family, descriptor):
+def load_qualification_family(catalog: DeviceCatalog, root: Path, vendor, family, descriptor, *, additional=()):
     try:
         _require(_safe_json_path(descriptor), "invalid qualification descriptor path")
         rules = load_json(root, DIRECTORY / descriptor)
@@ -426,8 +489,13 @@ def load_qualification_family(catalog: DeviceCatalog, root: Path, vendor, family
                 _require(_safe_json_path(rules[field]), "invalid evidence path")
         method = {
             "rom_iap_noinit": _rom_iap_noinit,
+            "rom_iap_exact": _rom_iap_exact,
             "locked_single_bank_profile": _locked_single_bank_profile,
         }[rules["method"]]
+        if method is _rom_iap_exact:
+            family = (family, *additional)
+        else:
+            _require(not additional, "additional families require an exact cohort method")
         return GenericQualificationProvider(*method(catalog, root, vendor, family, rules))
     except (OSError, KeyError, TypeError, ValueError) as exc:
         if isinstance(exc, DeviceCatalogIntegrityError):
@@ -445,12 +513,15 @@ def load_qualification_providers(catalog: DeviceCatalog, root: Path):
                   if row.production_admitted and row.identity_state == "IDENTIFIED"}
         for row in index["families"]:
             vendor, family, path = row["manufacturer"], row["family"], row["descriptor"]
-            key = (vendor, family)
-            _require(key in owners and key not in keys and path not in paths,
+            extra = row.get("additional_families", [])
+            _require(isinstance(extra, list), "invalid additional qualification families")
+            claimed = {(vendor, item) for item in (family, *extra)}
+            _require(len(claimed) == 1 + len(extra) and claimed <= owners
+                     and not claimed & keys and path not in paths,
                      "unknown or duplicate qualification family/descriptor")
-            keys.add(key)
+            keys.update(claimed)
             paths.add(path)
-            result.append(load_qualification_family(catalog, root, vendor, family, path))
+            result.append(load_qualification_family(catalog, root, vendor, family, path, additional=extra))
         return tuple(result)
     except (OSError, KeyError, TypeError, ValueError) as exc:
         if isinstance(exc, DeviceCatalogIntegrityError):
