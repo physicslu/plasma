@@ -132,9 +132,9 @@ test("EMode Operations are E / P / V checkboxes sent as one operations list; Rea
   assert.match(reconcile, /getStartReconciliation\(hold\.startId\)/);
   assert.doesNotMatch(reconcile, /getStartReconciliation\(hold\.alias|voidStart\(hold\.alias/);
   assert.match(reconcile, /decideStartReconciliation\(held, answer\)/);
-  assert.ok(reconcile.indexOf("decision.action !== \"RELEASE\"") < reconcile.indexOf("loadManagedTopology()"),
+  assert.ok(reconcile.indexOf("decision.action !== \"RELEASE\"") < reconcile.indexOf("const fresh = await requirePhysicalPpus([hold.alias])"),
     "the Fleet idle check only follows a Manager answer that allows release");
-  assert.ok(reconcile.indexOf("loadManagedTopology()") < reconcile.indexOf("delete next[hold.alias]"));
+  assert.ok(reconcile.indexOf("const fresh = await requirePhysicalPpus([hold.alias])") < reconcile.indexOf("delete next[hold.alias]"));
   // The two writes are explicit operator steps, sent only when the fresh answer asks for them.
   assert.match(reconcile, /step === "ACKNOWLEDGE_RUN" && decision\.action === "ACKNOWLEDGE_RUN"/);
   assert.match(reconcile, /step === "VOID" && decision\.action === "VOID"/);
@@ -763,4 +763,13 @@ test("a Programming Image is bound only when Program or Verify is selected", () 
   assert.match(emode, /const needsImage = operations != null && operationsTakeImage\(operations\);/);
   assert.match(factory, /const managedNeedsFile = managedChosen != null && operationsTakeImage\(managedChosen\);/);
   assert.match(core, /operations: readonly \["erase"\]; operation\?: undefined; file: null;/);
+});
+
+test("PUI-03 EMode physical-only selection and submission preserve class and reconciliation boundaries", () => {
+  assert.match(emode, /factoryTopologyForClass\(await loadManagedTopology\(\), "physical"\)/);
+  assert.match(emode, /await requirePhysicalPpus\(\[request.alias\]\);\s*const final = await runManagedBatch/);
+  assert.match(emode, /await requirePhysicalPpus\(batch.units.map\(unit => unit.ppu_alias\)\);\s*const result = await continueAwaitingSites/);
+  assert.match(emode, /await requirePhysicalPpus\(\[alias\]\);\s*const result = await runManagedRead/);
+  assert.match(emode, /setChosenSiteIds\(\[\]\);\s*setSelectedAlias\(next\)/);
+  assert.doesNotMatch(page, /MockRuntimeSettingsPanel|mockLabel|settingsSection/);
 });

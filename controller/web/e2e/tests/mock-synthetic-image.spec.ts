@@ -195,3 +195,51 @@ for (const fromMock of [false, true]) {
     expect(counters.jobs).toHaveLength(1);
   });
 }
+
+for (const mode of ["production", "engineering"] as const) {
+  test(`PUI-03 ${mode}: Live excludes existing events, History explicitly loads them, Clear does not delete`, async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+    await mockManager(page);
+    const oldEvent = { seq: 1, at: "2026-12-10T10:00:00Z", category: "BAT", severity: "INFO", message: "COMPLETED BEFORE CONSOLE OPEN" };
+    const newEvent = { seq: 2, at: "2026-12-11T10:00:00Z", category: "BAT", severity: "INFO", message: "NEW AFTER LIVE BOUNDARY" };
+    let baseline = false;
+    let historyReads = 0;
+    const cursors: number[] = [];
+    await page.route(/\/api\/manager\/programming\/production-log\/events\?/, async route => {
+      const params = new URL(route.request().url()).searchParams;
+      if (params.has("date")) {
+        historyReads += 1;
+        await route.fulfill({ json: { events: [oldEvent], last_seq: 2, next_after: 1, next_before: null, active_file: null, failure: null } });
+        return;
+      }
+      const after = Number(params.get("after") ?? 0);
+      cursors.push(after);
+      if (!baseline) {
+        baseline = true;
+        await route.fulfill({ json: { events: [oldEvent], last_seq: 1, next_after: 1, active_file: null, failure: null } });
+        return;
+      }
+      await route.fulfill({ json: { events: after < 2 ? [newEvent] : [], last_seq: 2, next_after: 2, active_file: null, failure: null } });
+    });
+    await page.goto(mode === "production" ? "/fleet" : "/engineering");
+    if (mode === "engineering") await page.getByRole("button", { name: "Programming", exact: true }).click();
+    const log = page.getByLabel(mode === "production" ? "Production batch log" : "Engineering job log");
+    await expect(log).toContainText(newEvent.message);
+    await expect(log).not.toContainText(oldEvent.message);
+    expect(cursors.slice(0, 2)).toEqual([0, 1]);
+    expect(historyReads).toBe(0);
+    const panel = page.locator(".operatorLogCard");
+    await panel.getByRole("button", { name: "History", exact: true }).click();
+    await expect(panel.getByRole("group", { name: "Controller history (UTC)" })).toBeVisible();
+    await expect(log).not.toContainText(newEvent.message);
+    await panel.locator('input[type="date"]').fill("2026-12-10");
+    await panel.getByRole("button", { name: "Load history", exact: true }).click();
+    await expect(log).toContainText(oldEvent.message);
+    expect(historyReads).toBe(1);
+    await panel.getByRole("button", { name: /Clear Log|Clear/i }).click();
+    await expect(log).not.toContainText(oldEvent.message);
+    await panel.getByRole("button", { name: "Live", exact: true }).click();
+    await expect(log).toContainText(newEvent.message);
+    await expect(log).not.toContainText(oldEvent.message);
+  });
+}

@@ -168,6 +168,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Validate workflow ownership contracts
+        run: |
+          python3 -m pip install pytest PyYAML
+          python3 -m pytest -q software/python/tests/test_workflow_rationalization.py --plasma-ci-suite=ci-governance
       - name: Route changed files to contract owners
         id: route
         env:

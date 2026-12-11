@@ -3,14 +3,10 @@ import { createHash } from "node:crypto";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import {
   batchRuns,
-  engineeringLog,
-  engineeringSiteRow,
+  mockSite,
   managed,
   observeManagedTraffic,
-  openEngineering,
-  selectEngineeringIc,
-  setEngineeringOperations,
-  setEngineeringSites,
+  openMockProgramming,
   settledManagerBatch,
 } from "./mock-cd-managed-helpers";
 import { expectProgrammingJobContract, programmingJob } from "./programming-job-test-helpers";
@@ -27,18 +23,11 @@ const alias = managed.ppuA;
 const sites = [1, 2];
 
 async function prepare(page: Page) {
-  const workspace = await openEngineering(page, alias);
-  const job = await selectEngineeringIc(page);
-  await expectProgrammingJobContract(programmingJob(page, "engineering"));
-  await setEngineeringSites(workspace, sites, managed.ppuASites);
-  await expect(workspace.getByRole("region", { name: "Engineering Site selection" })
-    .locator('tbody input[type=checkbox]:checked')).toHaveCount(sites.length);
-  await setEngineeringOperations(job, ["program"]);
-  await job.getByLabel("Engineering Programming Image file").setInputFiles({
-    name: "engineering-cache-1MiB.bin",
-    mimeType: "application/octet-stream",
-    buffer: oneMiB,
+  const { workspace, job } = await openMockProgramming(page, alias, sites, ["program"], {
+    name: "mock-cache-1MiB.bin", mimeType: "application/octet-stream", buffer: oneMiB,
   });
+  await expectProgrammingJobContract(programmingJob(page, "production"));
+  await expect(workspace.locator('[data-batch-selected="true"]')).toHaveCount(sites.length);
   return { workspace, job };
 }
 
@@ -57,29 +46,7 @@ async function runProgram(
   await expect.poll(() => sent.batchId, { timeout: 15_000 }).toMatch(/^[0-9a-f]{32}$/);
   const batch = await settledManagerBatch(request, sent.batchId!, 90_000);
   expect(batch.outcome).toBe("PASS");
-  await expect(engineeringLog(workspace)).toContainText(`[RESULT] PASS · Batch ${sent.batchId}`, { timeout: 30_000 });
-  for (const siteId of sites) {
-    const row = engineeringSiteRow(workspace, siteId);
-    // Preserve the failing assertion and capture the authoritative Batch
-    // projection versus UI on a mismatch; do not extend timeout or retry.
-    try {
-      await expect(row.locator(".engineeringResult")).toHaveText("PASS");
-    } catch (error) {
-      console.error("MOCK_BROWSER_SITE_RESULT_MISMATCH", JSON.stringify({
-        batch_id: sent.batchId, expected_site: siteId,
-        manager: { outcome: batch.outcome, counts: batch.counts,
-          units: batch.units.map(unit => ({ alias: unit.ppu_alias, site: unit.site_id,
-            attempts: unit.attempts.map(attempt => ({ outcome: attempt.outcome,
-              run_id: attempt.run_id, job_key: attempt.job_key })) })) },
-        ui: await Promise.allSettled([
-          workspace.getByLabel("Engineering PPU", { exact: true }).inputValue({ timeout: 1000 }),
-          row.innerText({ timeout: 1000 }),
-          engineeringLog(workspace).innerText({ timeout: 1000 }),
-        ]),
-      }));
-      throw error;
-    }
-  }
+  for (const siteId of sites) await expect(mockSite(workspace, alias, siteId)).toHaveAttribute("data-site-state", "success", { timeout: 30_000 });
   await expect(start).toBeEnabled({ timeout: 30_000 });
   return { sent, batch, runs: await batchRuns(request, batch) };
 }

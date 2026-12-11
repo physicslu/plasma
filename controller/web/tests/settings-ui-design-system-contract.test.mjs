@@ -61,11 +61,10 @@ test("Gateway composition follows the approved shared Settings structure", () =>
   assert.doesNotMatch(gateway, /SettingsTabs/);
 });
 
-test("Gateway and Mock are child views of the same Settings canvas placement contract", () => {
-  assert.match(page, /type SettingsSection = "gateway" \| "mock"/);
+test("Gateway stays in EMode and Mock has a separate entry while sharing visual primitives", () => {
+  assert.doesNotMatch(page, /MockRuntimeSettingsPanel|settingsSection|mockLabel|data-settings-group="simulation"/);
+  assert.match(page, /<GatewaySettingsPanel \/>/);
   assert.match(page, /settingsSurfaceActive = active === "settings"/);
-  assert.match(page, /selectSettingsSection\("gateway"\)/);
-  assert.match(page, /selectSettingsSection\("mock"\)/);
   assert.match(page, /settingsSurfaceActive \? "settingsActive"/);
   assert.doesNotMatch(page, /\["mock", "engineering\.settings"/);
 });
