@@ -167,6 +167,14 @@ jobs:
         run: |
           python data/device-catalog/research/test_stm32f2_phase4_3c_policy.py
 
+      - name: Preserve STM32F2 writer idempotence and drift rejection
+        if: steps.st-policy.outputs.st_policy == 'true'
+        run: |
+          python data/device-catalog/research/test_stm32f2_phase4_3g_admission.py \
+            STM32F2Phase43GAdmissionTests.test_generic_writer_is_exact_and_idempotent_in_sandbox \
+            STM32F2Phase43GAdmissionTests.test_writer_rejects_unbound_canonical_drift
+
+
       - name: Validate ICPN v1 production manifest and runtime view
         env:
           PYTHONPATH: software/python
