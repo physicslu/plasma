@@ -1,0 +1,50 @@
+{
+  "method": "rom_iap_exact",
+  "evidence_encoding": "repo_locked_tables",
+  "packet": "data/device-catalog/research/nxp-lpc81x-7-l2-source-only-v1.json",
+  "packet_blob": "9b9ccf534df94eba18d907ce1be900e91c254346",
+  "packet_schema": "1.0.0",
+  "ordering_review": "data/device-catalog/research/nxp-lpc81x-8-commercial-l1-v1.csv",
+  "manufacturer_review": "data/device-catalog/research/nxp-8-lpc81x-phase1-official-material-v1.csv",
+  "source_lock_id": "plasma-openocd-nxp-lpc81x-5088-v1",
+  "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "target_config": "tcl/target/lpc8xx.cfg",
+  "programming_profile_id": "nxp-lpc81x-iap-source-v1",
+  "geometry_prefix": "nxp-lpc81x",
+  "geometry_suffix": "above-sector-zero-v1",
+  "cohort_size": 8,
+  "reviewed_count": 7,
+  "minimum_sram_kib": 2,
+  "reviewed_scope": {
+    "start": 1024,
+    "erase_unit_bytes": 1024,
+    "program_transfer_bytes": 256,
+    "device_min_write_alignment": 64,
+    "work_area_bytes": 1024,
+    "peak_ram_bytes": 516,
+    "reserved_ram_tail_bytes": 32,
+    "clock_khz": 12000,
+    "vdd_v": [
+      3.0,
+      3.6
+    ],
+    "temperature_c": [
+      0,
+      85
+    ]
+  },
+  "part_ids": {
+    "LPC811M001JDH16": "0x00008110",
+    "LPC812M101JDH16": "0x00008120",
+    "LPC812M101JD20": "0x00008121",
+    "LPC812M101JDH20": "0x00008122"
+  },
+  "revision_scope": [
+    "1A/13.1",
+    "2A/13.2",
+    "4C/13.4"
+  ],
+  "held": {
+    "LPC812M101JTB16X": "HOLD_L1_ID_CONFLICT"
+  }
+}
