@@ -22,7 +22,8 @@ const directApi = fs.readFileSync(new URL("../app/plasma-api.ts", import.meta.ur
 const batchApi = fs.readFileSync(new URL("../app/engineering/bundle-programming-api.ts", import.meta.url), "utf8");
 const sharedDriver = fs.readFileSync(new URL("../e2e/tests/programming-job-test-helpers.ts", import.meta.url), "utf8");
 const productionRuntime = fs.readFileSync(new URL("../e2e/tests/production-multi-ppu-runtime.spec.ts", import.meta.url), "utf8");
-const engineeringRuntime = fs.readFileSync(new URL("../e2e/tests/engineering-programming-asset-cache-runtime.spec.ts", import.meta.url), "utf8");
+const mockAssetRuntime = fs.readFileSync(new URL("../e2e/tests/engineering-programming-asset-cache-runtime.spec.ts", import.meta.url), "utf8");
+const engineeringLayout = fs.readFileSync(new URL("../e2e/tests/engineering-label-alignment.spec.ts", import.meta.url), "utf8");
 
 test("PMode and EMode render the same ProgrammingJobPanel component", () => {
   assert.doesNotMatch(layout, /operator-ui\/programming-job-controls\.css/);
@@ -54,7 +55,7 @@ test("shared component exposes semantic operation, policy and action test hooks"
   }
 });
 
-test("PMode and EMode runtime tests consume one Programming Job test driver", () => {
+test("Mock Demo runtime and physical EMode fixtures consume one Programming Job test driver", () => {
   assert.match(sharedDriver, /expectedFields:[^\n]*\["target", "image", "operations", "policy"\]/);
   assert.match(sharedDriver, /expectedActions:[^\n]*\["start", "status", "abort"\]/);
   assert.match(sharedDriver, /engineering:\s*\["erase", "program", "verify"\]/);
@@ -67,8 +68,11 @@ test("PMode and EMode runtime tests consume one Programming Job test driver", ()
 
   assert.match(productionRuntime, /from "\.\/programming-job-test-helpers"/);
   assert.match(productionRuntime, /programmingJob\(page, "production"\)/);
-  assert.match(engineeringRuntime, /from "\.\/programming-job-test-helpers"/);
-  assert.match(engineeringRuntime, /programmingJob\(page, "engineering"\)/);
+  assert.match(mockAssetRuntime, /from "\.\/programming-job-test-helpers"/);
+  assert.match(mockAssetRuntime, /programmingJob\(page, "production"\)/);
+  assert.match(mockAssetRuntime, /openMockProgramming\(/);
+  assert.match(engineeringLayout, /from "\.\/programming-job-test-helpers"/);
+  assert.match(engineeringLayout, /programmingJob\(page, "engineering"\)/);
 });
 
 test("shared action bar structurally owns START then STATUS then ABORT", () => {
