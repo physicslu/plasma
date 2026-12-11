@@ -85,9 +85,6 @@
       "device-catalog-validation.yml": [
         "validate-device-catalog"
       ],
-      "device-catalog-current-validation.yml": [
-        "validate-current-device-catalog"
-      ],
       "device-catalog-stm32-family-validation.yml": [
         "detect-affected-families",
         "validate-family"

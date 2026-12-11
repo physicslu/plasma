@@ -534,3 +534,32 @@ projection parity and applicable Catalog checks. A new index entry executes
 the full Catalog suite on first admission; a later in-place update may be
 eligible for the existing family-local workflow. Qualification data does not
 grant execution permission.
+
+## ICPN Expansion Classification
+
+Use the following engineering change classes in ICPN requests, Gate 1 scope, WBS,
+PR titles and agent handovers across all manufacturers. Classify against the
+current accepted implementation and exact evidence, not the commercial family
+name alone.
+
+| Case | Standard term | Definition | Implementation scope |
+| --- | --- | --- | --- |
+| A | **FAMILY** (Existing Family Expansion) | The applicable Family Qualification already exists; the existing programming and qualification methods fully cover the new exact ICPNs. | Extend reviewed identity/evidence/qualification data as needed; no new implementation code. |
+| B | **NEW FAMILY** (New Family Integration) | No applicable Family Qualification exists yet, but the existing programming and qualification methods can fully and safely express the new Family. | Add or update reviewed descriptors, manifest and evidence inputs using existing providers; no new implementation code. |
+| C | **NEW ALGO** (New Algorithm Integration) | Existing programming or qualification methods cannot fully and safely express the required behavior, whether the commercial Family is existing or new. | Justify the minimal necessary implementation addition or extension under the existing Gate 1 process. |
+
+Determine whether the existing methods cover the required behavior first. If not,
+use NEW ALGO; otherwise use FAMILY when an applicable Family Qualification exists,
+or NEW FAMILY when it does not. If evidence is insufficient, defer classification
+until the applicability gap is resolved; do not infer support from a family name,
+shared algorithm or configuration file alone. A missing exact record by itself
+is not a new algorithm. Tests may be updated where necessary in any class.
+
+These classes describe engineering work, not L0–L3 levels. Exact identity,
+source evidence, bounded operations, qualification, independent execution admission
+and physical verification requirements remain unchanged. Existing Gate 1/Gate 2,
+Catalog reporting, statistics and database schema are unchanged. Use existing
+CTD/CBO routing for affected dependencies and conservative fallback; the class
+alone grants no test exclusion. A descriptive PR title may use `[ICPN][FAMILY]`,
+`[ICPN][NEW FAMILY]` or `[ICPN][NEW ALGO]`. DQ migration of existing qualifications
+is not a new ICPN admission or a level promotion.
