@@ -432,6 +432,19 @@ def validate_component_build_boundaries() -> None:
         assert routes(paths_for(read("mock-cd-browser.yml"), event), browser_contract), (event, browser_contract)
         assert not routes(paths_for(read("mock-cd.yml"), event), browser_contract), (event, browser_contract)
         assert "--plasma-ci-suite=mock-browser" in read("mock-cd-browser.yml")
+        mock_contract = "software/python/tests/test_mock_cd_contract.py"
+        governance_contract = "software/python/tests/test_workflow_rationalization.py"
+        assert not routes(ps_paths, mock_contract), (event, mock_contract)
+        assert not routes(ps_paths, governance_contract), (event, governance_contract)
+        assert routes(paths_for(read("mock-cd.yml"), event), mock_contract), (event, mock_contract)
+        assert routes(paths_for(read("repository-contracts.yml"), event), governance_contract), (event, governance_contract)
+        assert "--plasma-ci-suite=mock-cd" in read("mock-cd.yml")
+        assert "--plasma-ci-suite=ci-governance" in read("repository-contracts.yml")
+        ps_workflow = read("python-tests.yml")
+        assert "Scope product tests for a verifier-only delta" in ps_workflow
+        assert '"$changes" == "tools/ci/merged-validation-evidence.py"' in ps_workflow
+        assert "needs.scope.outputs.product == 'true'" in ps_workflow
+        assert "python3 tools/ci/merged-validation-evidence.py self-test" in ps_workflow
         for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml"):
             for path in ("data/ic-support/research/stm32f7-qualification-candidates-v1.json",
                          "data/ic-support/test_stm32h7_single_bank_source_audit.py",
