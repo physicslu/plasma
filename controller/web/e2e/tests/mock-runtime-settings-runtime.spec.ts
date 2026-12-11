@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 // controller), so an unsigned direct POST to a Gateway is refused. The
 // settings go through the same-origin BFF → Manager relay, which signs it for
 // the Console's managed PPU, exactly like the Console's own settings panel.
-const mockRuntime = "/api/mock/runtime?scope=mock-fleet";
+const mockRuntime = "/api/manager/ppu/api/mock/runtime?scope=mock-fleet";
 const gatewayUrl = process.env.MOCK_CD_GATEWAY_URL ?? "http://127.0.0.1:19801";
 
 type RuntimeOperation = {
@@ -34,7 +34,7 @@ function editable(settings: RuntimeSettings) {
 
 test("Mock settings applied through the Manager relay persist and Mock Demo shows the applied revision", async ({ page, request }) => {
   const initialResponse = await request.get(mockRuntime);
-  expect(initialResponse.ok()).toBeTruthy();
+  expect(initialResponse.ok(), `Mock fleet settings HTTP ${initialResponse.status()}: ${await initialResponse.text()}`).toBeTruthy();
   const initialPayload = await initialResponse.json();
   const original = initialPayload.mock_runtime as RuntimeSettings;
   // The Gateway refuses an unsigned direct write (G13); nothing changes.

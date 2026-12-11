@@ -396,7 +396,9 @@ export default function ManagedProgrammingWorkspace() {
     if (!topology || active || startLock.current) return;
     if (selectedAlias && topology.ppus.some(item => item.alias === selectedAlias)) return;
     const next = topology.ppus[0]?.alias ?? null;
-    if (selectedAlias !== next) {
+    if (selectedAlias === next) return;
+    const timer = window.setTimeout(() => {
+      if (startLock.current || continueLock.current) return;
       setChosenSiteIds([]);
       setSelectedAlias(next);
       // A settled projection belongs to its original PPU, never the fallback.
@@ -407,7 +409,8 @@ export default function ManagedProgrammingWorkspace() {
       for (const url of readUrls.current.values()) URL.revokeObjectURL(url);
       readUrls.current = new Map();
       setSiteReads({});
-    }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [topology, selectedAlias, active, setChosenSiteIds, setSelectedAlias]);
 
   async function requirePhysicalPpus(aliases: readonly string[]) {
