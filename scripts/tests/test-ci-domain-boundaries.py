@@ -547,6 +547,7 @@ def validate_component_build_boundaries() -> None:
         require(contract, "pull-requests: read", owner=workflow)
     browser = read("mock-cd-browser.yml")
     require(browser, "Main Browser verification stays live", owner="Mock Browser safety")
+    require(read("web-tests.yml"), "branches:\n      - main", owner="Web push only on main; PR owns branch validation")
     # Only reviewed hosted jobs opt into same-PR active reuse; Browser stays live.
     for workflow in ("mock-cd.yml", "web-tests.yml", "python-tests.yml", "ppu-release.yml"):
         require(read(workflow), "--previous-pr", owner=workflow)
