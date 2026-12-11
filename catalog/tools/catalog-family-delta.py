@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1123,7 +1124,7 @@ def executable_pytest_plan(result, accepted=None):
 
 
 def accepted_baseline(base):
-    """Reuse the existing merged-PR verifier, not the component cache receipt."""
+    """Reuse the nearest full merged Catalog receipt across unrelated main changes."""
     import importlib.util
     import zipfile
 
@@ -1137,20 +1138,37 @@ def accepted_baseline(base):
         path = proof.workflow_path()
         if path != ".github/workflows/python-icpn-sqlite.yml":
             return None
-        parents = git("show", "-s", "--format=%P", base).split()
-        if len(parents) != 2:
-            return None
-
         def api(endpoint, binary=False):
             raw = proof.gh(endpoint)
             return raw if binary else json.loads(raw)
-
-        verified, = proof.lookup(
-            api, repo=os.environ["GITHUB_REPOSITORY"], path=path,
-            jobs=["icpn-sqlite"], checkout=base,
-            tree=git("rev-parse", base + "^{tree}").strip(),
-            parents=parents, before=parents[0], require_catalog_full=True)
-        return {**verified, "merged": base}
+        workflow = (ROOT / path).read_text(encoding="utf-8")
+        routed = re.findall(r'^\s+- "([^"]+)"\s*$', workflow, re.MULTILINE)
+        if not routed:
+            return None
+        # A newer main merge can be Web/docs-only and have no Catalog run.
+        # Walk its first-parent history, but never reuse across a Catalog
+        # source, test, workflow, Publisher or other executable change.
+        for candidate in git("rev-list", "--first-parent", "--max-count=16", base).splitlines():
+            changed = git("diff", "--name-only", candidate, base).splitlines()
+            if any(not (name == "AGENTS.md" or name.startswith((
+                    "docs/", "controller/web/", "software/web/")))
+                    or any(fnmatchcase(name, pattern) for pattern in routed)
+                    for name in changed):
+                continue
+            parents = git("show", "-s", "--format=%P", candidate).split()
+            if len(parents) != 2:
+                continue
+            try:
+                verified, = proof.lookup(
+                    api, repo=os.environ["GITHUB_REPOSITORY"], path=path,
+                    jobs=["icpn-sqlite"], checkout=candidate,
+                    tree=git("rev-parse", candidate + "^{tree}").strip(),
+                    parents=parents, before=parents[0], require_catalog_full=True)
+                return {**verified, "merged": base, "evidence_merged": candidate}
+            except (ValueError, KeyError, TypeError, OSError,
+                    subprocess.SubprocessError, zipfile.BadZipFile):
+                continue
+        return None
     except (ValueError, KeyError, TypeError, OSError, AttributeError,
             subprocess.SubprocessError, zipfile.BadZipFile) as exc:
         print("CTD_BASELINE_REUSE_MISS: " + str(exc), file=sys.stderr)
@@ -1219,8 +1237,11 @@ if __name__ == "__main__":
                            cwd=ROOT, check=True)
         else:
             print("CATALOG_RESEARCH_PYTEST_PLAN " + json.dumps(result, sort_keys=True), file=sys.stderr)
+            env = dict(os.environ)
+            if result.get("reuse") == "VERIFIED":
+                env["CTD_EXACT_QUALIFICATION_SCOPE"] = json.dumps(result["exact_affected"])
             subprocess.run([sys.executable, "-m", "pytest", "-q", "catalog/tests", "--durations=30",
-                            *("--ignore=" + path for path in result["ignore"])], cwd=ROOT, check=True)
+                            *("--ignore=" + path for path in result["ignore"])], cwd=ROOT, env=env, check=True)
     else:
         result = plan(args.base, args.head)
         print(json.dumps(result, sort_keys=True), file=sys.stderr)

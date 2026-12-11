@@ -10,6 +10,8 @@ import json
 from pathlib import Path
 import unittest
 
+from catalog_admission_expectations import qualification_rows
+
 from catalog.qualification.catalog_promotion_framework import (
     BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED,
     EVIDENCE_BACKEND_CANDIDATE_ROUTE,
@@ -56,7 +58,7 @@ class PIC32MX893ProductionL1AdmissionTests(unittest.TestCase):
         candidates = admitted_pic32mx_openocd_devid_routes(catalog)
         qualification = get_default_programming_qualification_registry()
         promotion = get_default_catalog_promotion_framework()
-        for record in rows:
+        for record in qualification_rows(rows):
             with self.subTest(icpn=record.identifier):
                 candidate = candidates.lookup(record)
                 self.assertIsNotNone(candidate)
