@@ -431,15 +431,21 @@ Acceptance scope after CBO integration:
 No new framework, parallel registry, workflow, approval gate or statistics
 report. Default zero new files. DQ-04 remains closed; no Provider migration
 or Qualification architecture expansion. No deployment or hardware work.
-This draft records the proposed bounded work, not completed implementation
-or acceptance. Start implementation only after CBO integration and explicit
-Gate 1 scope approval; Gate 2 remains owner-only.
+Gate 1 was approved after CBO integration; Gate 2 remains owner-only.
 
 Initial implementation: explicit responsibility map for all current SQLite
 repository test functions, mixed-role markers, unknown shared fallback,
-collection counts and inventory regression. Existing CI still executes the
-same tests and retains the existing family exclusions only; no new reuse
-or skip authorization is claimed. Remaining M02–M05 acceptance pending.
+collection counts and inventory regression. The #1757 implementation computes the
+Exact ICPN delta from manifest-locked CSV rows, including every source field.
+New Family and Manufacturer paths require verified descriptors, source bytes
+and Qualification ownership from both Git snapshots. An additive Qualification
+index may add only newly admitted Family owners; old owner edges and packet
+locks remain checked. Before test reuse, CTD compares the complete record and
+qualification projection of every unaffected Exact ICPN, including those in
+the changed Family, and requires the accepted baseline receipt. Publisher,
+shared Catalog integrity and unreviewed tests continue to run. Unknown,
+shared, removed or unverified inputs retain full fallback. Hosted acceptance
+for this implementation remains pending.
 
 
 CTD-01 M03 first bounded fixture experiment: generic concurrent-reader,

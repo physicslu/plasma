@@ -151,6 +151,7 @@ def test_ctd_prepared_plan_requires_accepted_baseline_and_exact_digest(tmp_path,
     planner = _load("ctd_bound_planner", ROOT / "catalog/tools/catalog-family-delta.py")
     base, head = "a" * 40, "b" * 40
     proposed = {"mode": "scoped", "unaffected_exact_count": 15,
+                "exact_affected": [["nxp", "added1"]],
                 "ignore": ["catalog/tests/test_nxp_s12xe_l1_admission.py"],
                 "product_ignore": ["software/python/tests/test_device_catalog_stm32f3.py"]}
     accepted = {"merged": base, "run_id": 10, "artifact_id": 12}

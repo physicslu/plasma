@@ -134,8 +134,6 @@ def _changed_status(base, head, root):
 
 def qualification_delta(base, head, before, after, status, root):
     changed = {item[-1] for item in status}
-    if QUALIFICATION_INDEX in changed:
-        raise ValueError("qualification index changed")
     resolve = _qualification_resolver()
 
     def snapshot(revision, owners):
@@ -143,15 +141,23 @@ def qualification_delta(base, head, before, after, status, root):
             ["git", "show", revision + ":" + path], cwd=root), set(owners))
 
     old, new = snapshot(base, before), snapshot(head, after)
-    if old != new:
-        raise ValueError("qualification dependency ownership changed")
+    if any(new.get(path) != claim for path, claim in old.items()):
+        raise ValueError("existing qualification dependency ownership changed")
+    added_families = set(after) - set(before)
+    for path, (role, owners) in new.items():
+        if path not in old and role != "shared" and not set(owners) <= added_families:
+            raise ValueError("unresolved new qualification owner: " + path)
+    if new != old and QUALIFICATION_INDEX not in changed:
+        raise ValueError("qualification inventory changed without index")
+    if QUALIFICATION_INDEX in changed and new == old:
+        raise ValueError("unresolved qualification index edit")
     selected = {}
     for operation, path in status:
-        if path not in old:
+        if path not in new or path == QUALIFICATION_INDEX:
             continue
-        if operation != "M":
-            raise ValueError("new/deleted qualification dependency")
-        role, owners = old[path]
+        if operation != ("M" if path in old else "A"):
+            raise ValueError("unresolved qualification dependency status")
+        role, owners = new[path]
         if role == "shared":
             raise ValueError("shared qualification dependency: " + path)
         production_owners = {key for table in (before, after) for key, (name, _) in table.items()
@@ -170,7 +176,8 @@ def plan(base, head, root=ROOT):
         after = json.loads(git("show", head + ":" + MANIFEST, cwd=root))
         status = _changed_status(base, head, root)
         owned = qualification_delta(base, head, descriptors(before), descriptors(after), status, root)
-        return select(before, after, [item[-1] for item in status], owned)
+        return select(before, after,
+                      [item[-1] for item in status if item[-1] != QUALIFICATION_INDEX], owned)
     except (ValueError, KeyError, TypeError, AttributeError, OSError, ImportError,
             subprocess.CalledProcessError) as exc:
         return {"mode": "all", "reason": str(exc), "staging": list(FAMILIES)}
@@ -316,18 +323,18 @@ def verified_delta_rows(revision, path, descriptor, key, root):
         if identity in seen:
             raise ValueError("duplicate exact source identity")
         seen.add(identity)
-        rows.append((identity, " ".join(values).casefold()))
+        rows.append((identity, (json.dumps(row, sort_keys=True), " ".join(values).casefold())))
     if len(rows) != descriptor["row_count"]:
         raise ValueError("source row count mismatch: " + path)
     return rows
 
 
 def research_pytest_plan(base, head, root=ROOT):
-    """Select reviewed canonical CSV and existing Family-local inputs.
+    """Select verified exact source changes and reviewed Family-local inputs.
 
-    Unknown paths, new/deleted/renamed files, changed imports, shared code and
-    unreviewed evidence stay full. A scoped plan is only a candidate until
-    actual unaffected-family projection equality is verified before pytest.
+    Unknown paths, deletions, changed imports, shared code and unreviewed
+    evidence stay full. Projection equality and an accepted receipt are still
+    required before any test is excluded.
     """
     try:
         if not all(re.fullmatch("[0-9a-f]{40}", rev) for rev in (base, head)):
@@ -336,8 +343,9 @@ def research_pytest_plan(base, head, root=ROOT):
         after_manifest = json.loads(git("show", head + ":" + MANIFEST, cwd=root))
         before, after = descriptors(before_manifest), descriptors(after_manifest)
         status = _changed_status(base, head, root)
-        if not status or any(len(item) != 2 or item[0] != "M" for item in status):
-            raise ValueError("new/deleted/renamed/unresolved input")
+        if not status or any(len(item) != 2 or item[0] not in ("M", "A") for item in status):
+            raise ValueError("deleted/renamed/unresolved input")
+        operations = {path: op for op, path in status}
         changed = {item[1] for item in status}
         qualified = qualification_delta(base, head, before, after, status, root)
         local_owners = {path: (owner,) for path, owner in LOCAL_ADMISSION_INPUTS.items()}
@@ -349,11 +357,13 @@ def research_pytest_plan(base, head, root=ROOT):
                 local_owners[path] = owners
         local = changed & local_owners.keys()
         for path in local:
+            if path not in qualified and operations[path] != "M":
+                raise ValueError("unresolved local input status: " + path)
             if path.endswith(".py") and import_signature(git("show", base + ":" + path, cwd=root)) != import_signature(git("show", head + ":" + path, cwd=root)):
                 raise ValueError("family Python dependencies changed: " + path)
-        result = select(before_manifest, after_manifest, changed - local, qualified)
-        if result["mode"] != "scoped" or set(before) != set(after):
-            raise ValueError("shared dependency or family inventory changed")
+        result = select(before_manifest, after_manifest, changed - local - {QUALIFICATION_INDEX}, qualified)
+        if result["mode"] != "scoped" or not set(before) <= set(after):
+            raise ValueError("shared dependency or removed family")
         data_affected = {tuple(key) for key in result["affected"]}
         affected = data_affected | {key for path in local for key in local_owners[path]}
         if not affected:
@@ -363,21 +373,31 @@ def research_pytest_plan(base, head, root=ROOT):
             allowed.add(MANIFEST)
         changed_rows = []
         changed_identities = set()
+        exact_affected = set()
         for key in affected:
-            old_path, old_descriptor = before[key]
             new_path, new_descriptor = after[key]
+            old_path, old_descriptor = before.get(key, (new_path, None))
             if old_path != new_path or not new_path.endswith(".csv"):
                 raise ValueError("source moved or non-CSV")
             if key in data_affected:
-                if old_descriptor == new_descriptor or new_path not in changed:
+                if old_descriptor == new_descriptor or new_path not in changed or operations[new_path] != ("M" if key in before else "A"):
                     raise ValueError("delta not bound to updated descriptor and source")
                 allowed.add(new_path)
             elif old_descriptor != new_descriptor:
                 raise ValueError("unresolved family descriptor delta")
-            for revision, descriptor in ((base, old_descriptor), (head, new_descriptor)):
-                for identity, searchable in verified_delta_rows(revision, new_path, descriptor, key, root):
-                    changed_identities.add(identity)
-                    changed_rows.append(searchable)
+            old_rows = dict(verified_delta_rows(base, old_path, old_descriptor, key, root)) if old_descriptor else {}
+            new_rows = dict(verified_delta_rows(head, new_path, new_descriptor, key, root))
+            if not old_rows.keys() <= new_rows.keys():
+                raise ValueError("removed exact source identity")
+            delta = {identity for identity, searchable in new_rows.items()
+                     if old_rows.get(identity) != searchable}
+            if any(key in local_owners[path] for path in local):
+                delta = set(new_rows)
+            exact_affected.update(delta)
+            changed_identities.update(delta)
+            changed_rows.extend(new_rows[identity][1] for identity in delta)
+        if QUALIFICATION_INDEX in changed:
+            allowed.add(QUALIFICATION_INDEX)
         if changed != allowed:
             raise ValueError("shared or unreviewed input changed")
         # Restrict exclusions to NXP cohorts with an exact family contract.
@@ -430,6 +450,7 @@ def research_pytest_plan(base, head, root=ROOT):
                     raise ValueError("reviewed Product test missing: " + path)
                 product.append(path)
         return {"mode": "scoped", "affected": [list(key) for key in sorted(affected)],
+                "exact_affected": [list(key) for key in sorted(exact_affected)],
                 "ignore": ignored, "foreign_ignore": foreign, "product_candidates": product}
     except (ValueError, KeyError, TypeError, AttributeError, OSError, ImportError, csv.Error,
             SyntaxError, subprocess.CalledProcessError) as exc:
@@ -668,6 +689,7 @@ def self_test():
         research_head = git("rev-parse", "HEAD", cwd=root).strip()
         research = research_pytest_plan(research_base, research_head, root)
         assert research["mode"] == "scoped" and len(research["ignore"]) == 18, research
+        assert research["exact_affected"] == [["nxp", "exact2"]], research
         assert not any("s12xe" in path for path in research["ignore"])
         assert len(research["foreign_ignore"]) == 5
         # Representative in-place admission: CSV, manifest, existing route
@@ -784,6 +806,71 @@ def self_test():
         mixed_vendor = research_pytest_plan(research_base, git("rev-parse", "HEAD", cwd=root).strip(), root)
         assert mixed_vendor["mode"] == "scoped" and len(mixed_vendor["affected"]) == 2, mixed_vendor
         assert not mixed_vendor["foreign_ignore"] and not mixed_vendor["product_candidates"], mixed_vendor
+        # Added Family and added Manufacturer have explicit manifest ownership.
+        # The same-Family old row remains outside the exact test delta.
+        for key in (("NXP", "NEWF"), ("NewBrand", "FIRST")):
+            git("reset", "--hard", research_base, cwd=root)
+            clean = json.loads(manifest_path.read_text())
+            path = root / f"data/device-catalog/research/{key[0].lower()}-{key[1].lower()}.csv"
+            path.write_text(header + f"{key[0]},{key[1]},ADDED1,{key[1]},BASE1,QFP\n")
+            item = dict(descriptor, manufacturer=key[0], family=key[1],
+                        path="../research/" + path.name)
+            clean["sources"].append(item)
+            bind_descriptor(path, item)
+            git("add", ".", cwd=root)
+            git("commit", "-qm", "add " + key[0] + "/" + key[1], cwd=root)
+            added_scope = research_pytest_plan(research_base, git("rev-parse", "HEAD", cwd=root).strip(), root)
+            assert added_scope["mode"] == "scoped" and added_scope["affected"] == [list(key)], added_scope
+            assert added_scope["exact_affected"] == [[key[0].casefold(), "added1"]], added_scope
+            assert any("s12xe" in name for name in added_scope["ignore"]), added_scope
+        # Exercise the existing qualification-index edge on a new Family.
+        # The real resolver's packet locks are covered separately; this
+        # isolated resolver tests the planner's two-snapshot ownership rule.
+        git("reset", "--hard", research_base, cwd=root)
+        clean = json.loads(manifest_path.read_text())
+        key = ("NewBrand", "FIRST")
+        path = root / "data/device-catalog/research/newbrand-first.csv"
+        path.write_text(header + "NewBrand,FIRST,ADDED1,FIRST,BASE1,QFP\n")
+        item = dict(descriptor, manufacturer=key[0], family=key[1], path="../research/" + path.name)
+        clean["sources"].append(item)
+        bind_descriptor(path, item)
+        added_index = {"schema_version": 1, "families": [{"manufacturer": key[0],
+                       "family": key[1], "descriptor": "newbrand-first.json"}]}
+        descriptor_path = root / "data/device-catalog/qualification/newbrand-first.json"
+        descriptor_path.write_text(json.dumps({"owner": list(key), "lock": item["sha256"]}))
+        empty_index.write_text(json.dumps(added_index))
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "new Brand with qualification index", cwd=root)
+        qualified_head = git("rev-parse", "HEAD", cwd=root).strip()
+
+        def fixture_resolver(read, canonical):
+            index = json.loads(read(QUALIFICATION_INDEX))
+            claims = {}
+            for entry in index["families"]:
+                owner = (entry["manufacturer"], entry["family"])
+                source = "data/device-catalog/qualification/" + entry["descriptor"]
+                rule = json.loads(read(source))
+                source_csv = next(path for key, (path, _) in descriptors(json.loads(read(MANIFEST))).items()
+                                  if key == owner)
+                if (owner not in canonical or rule["owner"] != list(owner)
+                        or hashlib.sha256(read(source_csv)).hexdigest() != rule["lock"]):
+                    raise ValueError("unverified qualification fixture lock")
+                claims[source] = ("descriptor", (owner,))
+            return claims
+
+        original_resolver = globals()["_qualification_resolver"]
+        globals()["_qualification_resolver"] = lambda: fixture_resolver
+        try:
+            assert plan(research_base, qualified_head, root)["mode"] == "scoped"
+            qualified_scope = research_pytest_plan(research_base, qualified_head, root)
+            assert qualified_scope["mode"] == "scoped" and qualified_scope["affected"] == [list(key)], qualified_scope
+            assert qualified_scope["exact_affected"] == [["newbrand", "added1"]], qualified_scope
+            descriptor_path.write_text(json.dumps({"owner": list(key), "lock": "0" * 64}))
+            git("add", ".", cwd=root)
+            git("commit", "-qm", "tampered qualification lock", cwd=root)
+            assert research_pytest_plan(research_base, git("rev-parse", "HEAD", cwd=root).strip(), root)["mode"] == "all"
+        finally:
+            globals()["_qualification_resolver"] = original_resolver
         # Bind the existing real-Git scope fixtures to the execution
         # guard as well. The accepted receipt below is a test double;
         # the actual GitHub acceptance verifier has its own API tests.
@@ -835,14 +922,18 @@ def self_test():
     nxp_row = projected("NXP", "S12XE", "EXACT1", 1)
     def packet(rows):
         return json.dumps({"rows": rows})
-    owners = {("NXP", "S12XE")}
+    families = {("NXP", "S12XE")}
+    owners = {("nxp", "exact2")}
     old = packet([st_row, nxp_row])
     added = packet([st_row, nxp_row, projected("NXP", "S12XE", "EXACT2", 1)])
-    assert product_scope_proven(old, added, owners)
-    assert not product_scope_proven(old, packet([st_row]), owners)
-    assert not product_scope_proven(old, packet([st_row, projected("NXP", "S12XE", "EXACT1", 0)]), owners)
-    assert not product_scope_proven(old, packet([st_row, nxp_row, projected("NXP", "S12XE", "STM32F429BIT6", 1)]), owners)
+    assert product_scope_proven(old, added, families)
+    assert not product_scope_proven(old, packet([st_row]), families)
+    assert not product_scope_proven(old, packet([st_row, projected("NXP", "S12XE", "EXACT1", 0)]), families)
+    assert not product_scope_proven(old, packet([st_row, nxp_row, projected("NXP", "S12XE", "STM32F429BIT6", 1)]), families)
     assert unaffected_projection(old, owners) == unaffected_projection(added, owners)
+    same_family_drift = packet([st_row, projected("NXP", "S12XE", "EXACT1", 2),
+                                projected("NXP", "S12XE", "EXACT2", 1)])
+    assert unaffected_projection(old, owners) != unaffected_projection(same_family_drift, owners)
     mutated = projected("STMicroelectronics", "STM32F4", "STM32F429BIT6", 2)
     assert unaffected_projection(old, owners) != unaffected_projection(packet([mutated, nxp_row]), owners)
     print("CIDA_PRODUCT_SCOPE_PROOF_SELF_TEST_PASS")
@@ -907,7 +998,7 @@ def unaffected_projection(raw, affected):
     data = json.loads(raw)
     result = []
     for vendor, icpn, record, qualification in data["rows"]:
-        if (vendor, record["family"]) in affected:
+        if (vendor.casefold(), icpn.casefold()) in affected:
             continue
         record["catalog"].pop("revision_sha256")
         result.append([vendor, icpn, record, qualification])
@@ -941,16 +1032,17 @@ def verified_research_plan(base, head):
         if git("rev-parse", head + "^{tree}").strip() != git("rev-parse", "HEAD^{tree}").strip():
             raise ValueError("selected head tree differs from checkout")
         affected = {tuple(key) for key in result["affected"]}
+        exact_affected = {tuple(key) for key in result["exact_affected"]}
         with tempfile.TemporaryDirectory(prefix="plasma-catalog-scope-") as directory:
             tree = Path(directory) / "baseline"
             subprocess.run(["git", "worktree", "add", "--detach", str(tree), base],
                            cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
             try:
                 before_raw, after_raw = projection(tree), projection(ROOT)
-                before = unaffected_projection(before_raw, affected)
-                after = unaffected_projection(after_raw, affected)
+                before = unaffected_projection(before_raw, exact_affected)
+                after = unaffected_projection(after_raw, exact_affected)
                 if before != after:
-                    raise ValueError("unaffected Catalog identity/qualification projection drift")
+                    raise ValueError("unaffected exact Catalog identity/qualification projection drift")
             finally:
                 subprocess.run(["git", "worktree", "remove", "--force", str(tree)],
                                cwd=ROOT, check=True)
@@ -964,7 +1056,10 @@ def verified_research_plan(base, head):
         result["ignore"] += [path for path in foreign if path not in st_modules or st_proven]
         result["product_ignore"] = candidates if st_proven else []
         result["unaffected_exact_count"] = len(after)
-        print("CIDA_UNAFFECTED_PROJECTION_PASS", len(after), file=sys.stderr)
+        result["selected_exact_count"] = len(exact_affected)
+        print("CTD_UNAFFECTED_EXACT_PROJECTION_PASS", json.dumps({
+            "selected_exact": len(exact_affected), "reused_exact": len(after),
+        }, sort_keys=True), file=sys.stderr)
         return result
     except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as exc:
         return {"mode": "all", "reason": str(exc), "ignore": []}
@@ -991,6 +1086,12 @@ def reviewed_test_exclusions(result):
         if not isinstance(paths, list) or any(
                 not isinstance(path, str) or path not in allowed for path in paths):
             return False
+    exact = result.get("exact_affected")
+    if result.get("mode") == "scoped" and (not isinstance(exact, list) or not exact
+            or any(not isinstance(row, list) or len(row) != 2
+                   or any(not isinstance(value, str) or not value for value in row)
+                   for row in exact)):
+        return False
     return True
 
 
