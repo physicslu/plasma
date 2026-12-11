@@ -17,6 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "data/device-catalog/production/icpn-v1-manifest.json"
+QUALIFICATION_INDEX = "data/device-catalog/qualification/manifest.json"
 FAMILIES = ("STM32F3", "STM32F7", "STM32G4", "STM32L4", "STM32L0", "STM32H7")
 
 # Explicitly reviewed family-owned staging inputs, not prefix matching.
@@ -56,21 +57,6 @@ FAMILY_EVIDENCE = {
     ),
 }
 
-# Reviewed inputs of migrated families. The DQ index, common loader, receipt,
-# engine, shared Profiles and every new/unclassified file remain full scope.
-QUALIFICATION_LOCAL_INPUTS = {
-    "data/device-catalog/qualification/nxp/lpc111x.json": ("NXP", "LPC111X"),
-    "data/device-catalog/research/nxp-lpc111x-47-l2-review-v2.json": ("NXP", "LPC111X"),
-    "data/device-catalog/research/nxp-lpc111x-81-l1-source-review-v1.json": ("NXP", "LPC111X"),
-    "data/device-catalog/research/nxp-lpc111x-remaining-l2-source-only-v1.json": ("NXP", "LPC111X"),
-    "data/device-catalog/qualification/stmicroelectronics/stm32f2.json": ("STMicroelectronics", "STM32F2"),
-    "release/openocd-qualification/plasma-openocd-5088-stm32f2-20261203-v1.json": ("STMicroelectronics", "STM32F2"),
-    "release/openocd-qualification/plasma-openocd-stm32f2-5088-source-lock-v1.json": ("STMicroelectronics", "STM32F2"),
-}
-
-
-
-
 def descriptors(manifest):
     if (manifest.get("schema_version") != 1 or manifest.get("status") != "production"
             or manifest.get("selection_policy") != "admitted_exact_manufacturer_part_number_only"):
@@ -91,7 +77,7 @@ def descriptors(manifest):
     return result
 
 
-def select(before, after, changed):
+def select(before, after, changed, qualification_owners=None):
     """Only proven catalog data or exact family evidence inputs narrow staging. Unknown => all."""
     try:
         old, new = descriptors(before), descriptors(after)
@@ -105,17 +91,19 @@ def select(before, after, changed):
                 path_keys.setdefault(path, set()).add(key)
         affected = {key for key in old.keys() | new.keys() if old.get(key) != new.get(key)}
         # Narrow only explicitly reviewed packet/lock/test inputs.
-        staging_inputs = dict(QUALIFICATION_LOCAL_INPUTS)
+        staging_inputs = dict(qualification_owners or {})
         for family in FAMILIES:
             for path in FAMILY_EVIDENCE[family]:
                 if path in staging_inputs or path in path_keys:
                     raise ValueError("ambiguous family evidence ownership: " + path)
-                staging_inputs[path] = ("STMicroelectronics", family)
+                staging_inputs[path] = (("STMicroelectronics", family),)
         for path in changed - {MANIFEST}:
-            if path in staging_inputs:
-                affected.add(staging_inputs[path])
-            elif path in path_keys:
+            if path in path_keys:
+                if path in staging_inputs and set(staging_inputs[path]) != path_keys[path]:
+                    raise ValueError("qualification/production ownership conflict: " + path)
                 affected.update(path_keys[path])
+            elif path in staging_inputs:
+                affected.update(staging_inputs[path])
             else:
                 raise ValueError("non-catalog-data dependency: " + path)
         # A changed manifest descriptor without a matching known file is still
@@ -130,15 +118,61 @@ def git(*args, cwd=ROOT):
     return subprocess.check_output(["git", *args], cwd=cwd, text=True)
 
 
+def _qualification_resolver():
+    # Also used by the staging workflow before optional project installation.
+    for path in (ROOT, ROOT / "software/python"):
+        if str(path) not in sys.path:
+            sys.path.insert(0, str(path))
+    from catalog.qualification.data_qualification import qualification_dependency_owners
+    return qualification_dependency_owners
+
+
+def _changed_status(base, head, root):
+    return [line.split("\t", 1) for line in
+            git("diff", "--name-status", "--no-renames", base, head, cwd=root).splitlines()]
+
+
+def qualification_delta(base, head, before, after, status, root):
+    changed = {item[-1] for item in status}
+    if QUALIFICATION_INDEX in changed:
+        raise ValueError("qualification index changed")
+    resolve = _qualification_resolver()
+
+    def snapshot(revision, owners):
+        return resolve(lambda path: subprocess.check_output(
+            ["git", "show", revision + ":" + path], cwd=root), set(owners))
+
+    old, new = snapshot(base, before), snapshot(head, after)
+    if old != new:
+        raise ValueError("qualification dependency ownership changed")
+    selected = {}
+    for operation, path in status:
+        if path not in old:
+            continue
+        if operation != "M":
+            raise ValueError("new/deleted qualification dependency")
+        role, owners = old[path]
+        if role == "shared":
+            raise ValueError("shared qualification dependency: " + path)
+        production_owners = {key for table in (before, after) for key, (name, _) in table.items()
+                             if name == path}
+        if production_owners and production_owners != set(owners):
+            raise ValueError("qualification/production ownership conflict: " + path)
+        selected[path] = owners
+    return selected
+
+
 def plan(base, head, root=ROOT):
     try:
         if not re.fullmatch("[0-9a-f]{40}", base) or not re.fullmatch("[0-9a-f]{40}", head):
             raise ValueError("unresolved Git commit")
         before = json.loads(git("show", base + ":" + MANIFEST, cwd=root))
         after = json.loads(git("show", head + ":" + MANIFEST, cwd=root))
-        paths = git("diff", "--name-only", "--no-renames", base, head, cwd=root).splitlines()
-        return select(before, after, paths)
-    except (ValueError, subprocess.CalledProcessError) as exc:
+        status = _changed_status(base, head, root)
+        owned = qualification_delta(base, head, descriptors(before), descriptors(after), status, root)
+        return select(before, after, [item[-1] for item in status], owned)
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, ImportError,
+            subprocess.CalledProcessError) as exc:
         return {"mode": "all", "reason": str(exc), "staging": list(FAMILIES)}
 
 
@@ -292,21 +326,27 @@ def research_pytest_plan(base, head, root=ROOT):
         before_manifest = json.loads(git("show", base + ":" + MANIFEST, cwd=root))
         after_manifest = json.loads(git("show", head + ":" + MANIFEST, cwd=root))
         before, after = descriptors(before_manifest), descriptors(after_manifest)
-        status = [line.split("\t", 1) for line in
-                  git("diff", "--name-status", "--no-renames", base, head, cwd=root).splitlines()]
+        status = _changed_status(base, head, root)
         if not status or any(len(item) != 2 or item[0] != "M" for item in status):
             raise ValueError("new/deleted/renamed/unresolved input")
         changed = {item[1] for item in status}
-        local_owners = LOCAL_ADMISSION_INPUTS | QUALIFICATION_LOCAL_INPUTS
+        qualified = qualification_delta(base, head, before, after, status, root)
+        local_owners = {path: (owner,) for path, owner in LOCAL_ADMISSION_INPUTS.items()}
+        production_paths = {path for table in (before, after) for path, _ in table.values()}
+        for path, owners in qualified.items():
+            if path in local_owners:
+                raise ValueError("overlapping qualification/admission ownership: " + path)
+            if path not in production_paths:
+                local_owners[path] = owners
         local = changed & local_owners.keys()
         for path in local:
             if path.endswith(".py") and import_signature(git("show", base + ":" + path, cwd=root)) != import_signature(git("show", head + ":" + path, cwd=root)):
                 raise ValueError("family Python dependencies changed: " + path)
-        result = select(before_manifest, after_manifest, changed - local)
+        result = select(before_manifest, after_manifest, changed - local, qualified)
         if result["mode"] != "scoped" or set(before) != set(after):
             raise ValueError("shared dependency or family inventory changed")
         data_affected = {tuple(key) for key in result["affected"]}
-        affected = data_affected | {local_owners[path] for path in local}
+        affected = data_affected | {key for path in local for key in local_owners[path]}
         if not affected:
             raise ValueError("no resolved family delta")
         allowed = set(local)
@@ -373,7 +413,8 @@ def research_pytest_plan(base, head, root=ROOT):
         product = []
         # Search is cross-manufacturer; a foreign row can match an ST probe
         # through its identity or taxonomy. Retain all ST tests in that case.
-        if all(vendor != "STMicroelectronics" for vendor, _ in affected) and not any("stm32" in row for row in changed_rows):
+        if (not qualified and all(vendor != "STMicroelectronics" for vendor, _ in affected)
+                and not any("stm32" in row for row in changed_rows)):
             for name in ST_PRODUCT_TESTS:
                 path = "software/python/tests/" + name
                 if not (root / path).is_file():
@@ -381,9 +422,62 @@ def research_pytest_plan(base, head, root=ROOT):
                 product.append(path)
         return {"mode": "scoped", "affected": [list(key) for key in sorted(affected)],
                 "ignore": ignored, "foreign_ignore": foreign, "product_candidates": product}
-    except (ValueError, KeyError, TypeError, AttributeError, OSError, csv.Error, SyntaxError,
-            subprocess.CalledProcessError) as exc:
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, ImportError, csv.Error,
+            SyntaxError, subprocess.CalledProcessError) as exc:
         return {"mode": "all", "reason": str(exc), "ignore": []}
+
+
+def qualification_routing_self_test(manifest, claims):
+    paths = {path for path in claims} | {MANIFEST, QUALIFICATION_INDEX}
+    paths.update(path for key, (path, _) in descriptors(manifest).items()
+                 if any(key in owners for _, owners in claims.values()))
+    with tempfile.TemporaryDirectory(prefix="plasma-qualification-routing-") as directory:
+        root = Path(directory)
+        git("init", "-q", cwd=root)
+        git("config", "user.name", "Catalog Delta Test", cwd=root)
+        git("config", "user.email", "catalog-delta@example.invalid", cwd=root)
+        for rel in paths:
+            target = root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((ROOT / rel).read_bytes())
+
+        def snapshot(description):
+            git("add", "-A", cwd=root)
+            git("commit", "-qm", description, cwd=root)
+            return git("rev-parse", "HEAD", cwd=root).strip()
+
+        base = snapshot("existing reviewed qualification inputs")
+        shared = root / "release/plasma-openocd-engine.json"
+        shared.write_bytes(shared.read_bytes() + b" ")
+        shared_head = snapshot("shared engine bytes change")
+        assert plan(base, shared_head, root)["mode"] == "all"
+        git("reset", "--hard", base, cwd=root)
+        multi_path = "data/device-catalog/qualification/nxp/lpc11ux.json"
+        multi = root / multi_path
+        rows = json.loads(multi.read_bytes())
+        multi.write_text(json.dumps(rows))
+        head = snapshot("same reviewed multi-family descriptor owners")
+        assert plan(base, head, root)["affected"] == [["NXP", "LPC11U2X"], ["NXP", "LPC11UXX"]]
+        selected = research_pytest_plan(base, head, root)
+        # Staging is resolvable. Research still refuses exclusions when the fixture
+        # lacks the real reviewed test inventory.
+        assert selected["mode"] == "all"
+        (root / rows["packet"]).write_bytes((root / rows["packet"]).read_bytes() + b" ")
+        fail = snapshot("broken packet lock")
+        assert plan(head, fail, root)["mode"] == "all"
+        git("reset", "--hard", head, cwd=root)
+        (root / rows["packet"]).unlink()
+        deleted = snapshot("removed packet")
+        assert plan(head, deleted, root)["mode"] == "all"
+        git("reset", "--hard", head, cwd=root)
+        index = root / QUALIFICATION_INDEX
+        content = json.loads(index.read_bytes())
+        row = next(row for row in content["families"] if "additional_families" in row)
+        row["additional_families"].append(row["family"])
+        index.write_text(json.dumps(content))
+        ownership_moved = snapshot("ambiguous owner/index")
+        assert plan(head, ownership_moved, root)["mode"] == "all"
+    print("DQ_MANIFEST_DEPENDENCY_ROUTING_PASS")
 
 
 def self_test():
@@ -393,8 +487,13 @@ def self_test():
     st = ("STMicroelectronics", "STM32F3")
     nxp = ("NXP", "S12XE")
     assert st in src and nxp in src
-    for path, owner in QUALIFICATION_LOCAL_INPUTS.items():
-        assert select(m, m, [path])["affected"] == [list(owner)]
+    dq = _qualification_resolver()(lambda name: (ROOT / name).read_bytes(), set(src))
+    for path, (role, owners) in dq.items():
+        if role != "shared":
+            assert select(m, m, [path], {path: owners})["affected"] == [list(owner) for owner in owners]
+    assert dq["data/device-catalog/qualification/nxp/lpc11ux.json"][1] == (
+        ("NXP", "LPC11U2X"), ("NXP", "LPC11UXX"))
+    qualification_routing_self_test(m, dq)
     for path in ("catalog/qualification/data_qualification.py",
                  "data/device-catalog/qualification/manifest.json",
                  "data/device-catalog/qualification/nxp/unknown.json"):
@@ -434,6 +533,9 @@ def self_test():
         manifest_path = root / MANIFEST
         manifest_path.parent.mkdir(parents=True)
         manifest_path.write_text(json.dumps(m))
+        empty_index = root / QUALIFICATION_INDEX
+        empty_index.parent.mkdir(parents=True)
+        empty_index.write_text(json.dumps({"schema_version": 1, "families": []}))
         for key in (nxp, st):
             path = root / src[key][0]
             path.parent.mkdir(parents=True, exist_ok=True)

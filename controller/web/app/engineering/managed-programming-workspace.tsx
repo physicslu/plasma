@@ -6,13 +6,13 @@ import { beginBatchExecutionActivity } from "../batch-execution-activity";
 import type { DeviceSearchResult } from "../device-catalog-api";
 import { useI18n } from "../i18n";
 import { useJobSetting } from "../workspace-session";
+import { factoryTopologyForClass } from "../fleet/managed-factory-backend";
 import { BatchSummary } from "../operator-ui/batch-summary";
 import { OperatorPanelHeader } from "../operator-ui/operator-panel";
 import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
 import { ProgrammingBatchReceiptLookup } from "../operator-ui/programming-run-view";
 import { PROGRAMMING_SOURCE_ACCEPT } from "../operator-ui/programming-source-selector";
-import { getProductionLogHistory, productionLogEntry, recordConsoleEvent, type ConsoleEvent } from "../operator-ui/production-log-api";
-import type { OperatorLogEntry } from "../operator-ui/operator-log-panel";
+import { recordConsoleEvent, type ConsoleEvent } from "../operator-ui/production-log-api";
 import { programmingRunLogLines, safeOffLogLabel, timeSyncLogLines } from "../programming/programming-run-log";
 import {
   batchStatistics, cycleHistoryLogLines, statisticsKpis, statisticsLogLine, statisticsMeta,
@@ -272,7 +272,6 @@ export default function ManagedProgrammingWorkspace() {
   const [siteReads, setSiteReads] = useState<Record<number, SiteRead>>({});
 
   const [logs, setLogs] = useState<EngineeringLogEntry[]>([]);
-  const [historyDate, setHistoryDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [clock, setClock] = useState(() => Date.now());
   const [setupCollapsed, setSetupCollapsed] = useState(false);
   const [jobCollapsed, setJobCollapsed] = useState(false);
@@ -297,35 +296,6 @@ export default function ManagedProgrammingWorkspace() {
       ...current,
     ].slice(0, MAX_LOG_ENTRIES));
   }, []);
-
-  const [historyEntries, setHistoryEntries] = useState<OperatorLogEntry[] | null>(null);
-  const [historyBefore, setHistoryBefore] = useState<number | null>(null);
-  const [loadedHistoryDate, setLoadedHistoryDate] = useState<string | null>(null);
-  const historyLoadVersion = useRef(0);
-  async function loadControllerHistory(before = 0, day = historyDate) {
-    const version = ++historyLoadVersion.current;
-    if (!day) return;
-    try {
-      const page = await getProductionLogHistory(day, before);
-      if (version !== historyLoadVersion.current) return;
-      setHistoryEntries(page.events.map(productionLogEntry).reverse());
-      setHistoryBefore(page.next_before ?? null);
-      setLoadedHistoryDate(day);
-    } catch {
-      if (version !== historyLoadVersion.current) return;
-      setHistoryEntries(null);
-      setHistoryBefore(null);
-      setLoadedHistoryDate(null);
-      appendLog("Controller production history is unavailable", true, "SYS");
-    }
-  }
-
-  function returnToLive() {
-    ++historyLoadVersion.current;
-    setHistoryEntries(null);
-    setHistoryBefore(null);
-    setLoadedHistoryDate(null);
-  }
 
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 500);
@@ -357,7 +327,7 @@ export default function ManagedProgrammingWorkspace() {
     let announced = false;
     async function refresh() {
       try {
-        const next = await loadManagedTopology();
+        const next = factoryTopologyForClass(await loadManagedTopology(), "physical");
         if (stopped) return;
         setTopology(next);
         setTopologyError(null);
@@ -367,9 +337,6 @@ export default function ManagedProgrammingWorkspace() {
           const sites = next.ppus.reduce((total, ppu) => total + ppu.siteCount, 0);
           appendLog(`[MANAGER] Registry · ${next.facilities.length} Facilities · ${next.ppus.length} PPUs · ${sites} Sites`, false, "NET");
         }
-        setSelectedAlias(current => (
-          current && next.ppus.some(ppu => ppu.alias === current) ? current : next.ppus[0]?.alias ?? null
-        ));
       } catch (reason) {
         if (stopped) return;
         const message = reason instanceof Error ? reason.message : "Manager Registry unavailable";
@@ -385,12 +352,13 @@ export default function ManagedProgrammingWorkspace() {
       stopped = true;
       controller.abort();
     };
-  }, [appendLog, setSelectedAlias]);
+  }, [appendLog]);
 
-  // Programming Routes and Platform admission of the selected PPU (reads only).
+  // Programming Routes and Platform admission of the scoped PPU (reads only).
+  const programmingAlias = topology?.ppus.some(item => item.alias === selectedAlias) ? selectedAlias : null;
   useEffect(() => {
-    if (!selectedAlias) return;
-    const alias = selectedAlias;
+    if (!programmingAlias) return;
+    const alias = programmingAlias;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     void loadProgrammingRoutes(alias).then(state => {
@@ -407,7 +375,7 @@ export default function ManagedProgrammingWorkspace() {
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [selectedAlias]);
+  }, [programmingAlias]);
 
   const ppu = topology?.ppus.find(item => item.alias === selectedAlias) ?? null;
   const facility = topology?.facilities.find(item => item.facilityId === ppu?.facilityId) ?? null;
@@ -422,6 +390,37 @@ export default function ManagedProgrammingWorkspace() {
   // One Site, one Job: a Batch run and a READ Job lock each other out.
   const active = phase !== "idle" || reading;
   const programmingRunning = phase === "running";
+  // Never carry a stale selection to a different PPU after a class change.
+  // An active transaction keeps its identity; its observation is not cancelled.
+  useEffect(() => {
+    if (!topology || active || startLock.current) return;
+    if (selectedAlias && topology.ppus.some(item => item.alias === selectedAlias)) return;
+    const next = topology.ppus[0]?.alias ?? null;
+    if (selectedAlias === next) return;
+    const timer = window.setTimeout(() => {
+      if (startLock.current || continueLock.current) return;
+      setChosenSiteIds([]);
+      setSelectedAlias(next);
+      // A settled projection belongs to its original PPU, never the fallback.
+      setBatch(null);
+      setRun(null);
+      setRunContext(null);
+      setLocked(null);
+      for (const url of readUrls.current.values()) URL.revokeObjectURL(url);
+      readUrls.current = new Map();
+      setSiteReads({});
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [topology, selectedAlias, active, setChosenSiteIds, setSelectedAlias]);
+
+  async function requirePhysicalPpus(aliases: readonly string[]) {
+    const fresh = factoryTopologyForClass(await loadManagedTopology(), "physical");
+    setTopology(fresh);
+    if (!aliases.length || !aliases.every(alias => fresh.ppus.some(item => item.alias === alias))) {
+      throw new ManagedProgrammingBlocked("plan", "PPU_CLASS_CHANGED", "PPU class or enrollment changed; operation refused. Nothing was submitted.");
+    }
+    return fresh;
+  }
   useEffect(() => {
     if (!programmingRunning) return;
     const timer = window.setTimeout(() => setOperationView(true), 0);
@@ -590,12 +589,14 @@ export default function ManagedProgrammingWorkspace() {
       let decision = decideStartReconciliation(held, answer);
       if (step === "ACKNOWLEDGE_RUN" && decision.action === "ACKNOWLEDGE_RUN") {
         const runId = decision.runId;
+        await requirePhysicalPpus([hold.alias]);
         const acknowledged = await acknowledgeProgrammingRun(hold.alias, runId);
         setUnresolved(current => current?.run_id === runId && acknowledged.acknowledged ? null : current);
         appendLog(`[ACK] OUTCOME UNKNOWN reconciled by the operator · Run ${runId} · the device result stays unknown`, false, "USR");
         answer = await getStartReconciliation(hold.startId);
         decision = decideStartReconciliation(held, answer);
       } else if (step === "VOID" && decision.action === "VOID") {
+        await requirePhysicalPpus([hold.alias]);
         answer = await voidStart(hold.startId, hold.alias);
         appendLog(`[VOID] ${label} was voided on the Manager before admission; it can never start`, false, "USR");
         decision = decideStartReconciliation(held, answer);
@@ -606,8 +607,7 @@ export default function ManagedProgrammingWorkspace() {
         keep(decision.summary);
         return;
       }
-      const fresh = await loadManagedTopology();
-      setTopology(fresh);
+      const fresh = await requirePhysicalPpus([hold.alias]);
       const target = fresh.ppus.find(item => item.alias === hold.alias);
       // EVERY Site the lost Start was for must read idle. One busy Site is
       // enough to keep the hold: the Manager may still be on it.
@@ -660,7 +660,7 @@ export default function ManagedProgrammingWorkspace() {
   }
 
   function selectAlias(alias: string | null) {
-    if (active || alias === selectedAlias) return;
+    if (active || alias === selectedAlias || (alias && !topology?.ppus.some(item => item.alias === alias))) return;
     setSelectedAlias(alias);
     setChosenSiteIds([]);
     clearRunState();
@@ -678,7 +678,7 @@ export default function ManagedProgrammingWorkspace() {
     setTargetDevice(device);
     clearRunState();
     clearReadState();
-    if (device) recordSelection(selectedAlias, "IC_SELECTED",
+    if (device) recordSelection(programmingAlias, "IC_SELECTED",
       `[TARGET IC] SELECT · ${device.vendor} / ${device.icpn ?? device.identifier}`);
   }
 
@@ -689,7 +689,7 @@ export default function ManagedProgrammingWorkspace() {
     setSource(next);
     setFile(null);
     clearRunState();
-    recordSelection(selectedAlias, "SOURCE_SELECTED",
+    recordSelection(programmingAlias, "SOURCE_SELECTED",
       `[SOURCE] ${next.toUpperCase()} · previous file and plan cleared`);
   }
 
@@ -697,7 +697,7 @@ export default function ManagedProgrammingWorkspace() {
     if (active) return;
     setFile(next);
     clearRunState();
-    recordSelection(selectedAlias, "IMAGE_SELECTED",
+    recordSelection(programmingAlias, "IMAGE_SELECTED",
       next ? `[IMG] SELECT ${source.toUpperCase()} · ${next.name} · ${next.size} B` : "[IMG] CLEAR");
   }
 
@@ -707,7 +707,7 @@ export default function ManagedProgrammingWorkspace() {
     setCheckedOperations(next);
     clearRunState();
     const list = SEQUENCE_OPERATIONS.filter(name => next[name] && declaredOperations.includes(name));
-    recordSelection(selectedAlias, "OPERATIONS_SELECTED",
+    recordSelection(programmingAlias, "OPERATIONS_SELECTED",
       `[OPS] ${list.length ? list.map(name => name.toUpperCase()).join(" → ") : "none"}`);
   }
 
@@ -720,7 +720,7 @@ export default function ManagedProgrammingWorkspace() {
     setStopPolicy(current => (current.kind === "failed_sites" && current.threshold > next.length
       ? (next.length ? { kind: "failed_sites", threshold: next.length } : { kind: "never" })
       : current));
-    recordSelection(selectedAlias, "SITES_SELECTED",
+    recordSelection(programmingAlias, "SITES_SELECTED",
       `[SITE] SELECTION · ${next.length ? next.map(siteLabel).join(", ") : "none"}`);
   }
 
@@ -738,6 +738,8 @@ export default function ManagedProgrammingWorkspace() {
     if (!batch || continueLock.current) return;
     continueLock.current = true;
     try {
+      if (batch.ppu_class !== "physical") throw new Error("The Batch is not a physical PPU Batch; Continue refused.");
+      await requirePhysicalPpus(batch.units.map(unit => unit.ppu_alias));
       const result = await continueAwaitingSites(batch, replacedMarks);
       setBatch(result.batch);
       if (result.continued.length) {
@@ -745,6 +747,10 @@ export default function ManagedProgrammingWorkspace() {
       }
       for (const error of result.errors) appendLog(`[CONTINUE] REFUSED · ${error} · nothing was started`, true, "USR");
       setReplacedMarks(new Set());
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "Fleet unavailable";
+      setStatusNote(message);
+      appendLog(`[CONTINUE] REFUSED · ${message}`, true, "USR");
     } finally {
       continueLock.current = false;
     }
@@ -822,6 +828,7 @@ export default function ManagedProgrammingWorkspace() {
       ? `${selectedProfile.view.display_name} · revision ${selectedProfile.reference.revision} · Snapshot SHA256 ${selectedProfile.reference.snapshot_sha256}`
       : "Built-in (Route-derived)"} · Completion ${finalization}`, false, "USR");
     try {
+      await requirePhysicalPpus([request.alias]);
       const final = await runManagedBatch(request, {
         onLocked: input => {
           setLocked(input);
@@ -1016,6 +1023,7 @@ export default function ManagedProgrammingWorkspace() {
       setReadPhase("planning");
       appendLog(`[READ] START · PPU ${alias} · ${label} · ${icpn} · ${hex(address)} + ${length} B (whole Flash) · ${
         handle ? `save to ${handle.name}` : "Browser download"} · its own one-Site Batch, not part of the programming Batch`, false, "USR");
+      await requirePhysicalPpus([alias]);
       const result = await runManagedRead({ alias, siteId: id, icpn, address, length }, {
         onPlan: next => appendLog(`[READ] PLAN ${next.plan_id} · Route ${next.route.route_id} · Job Binding SHA256 ${next.job_binding_sha256}`, false, "DAT"),
         onRun: next => setReadPhase(next.outcome == null ? "running" : "saving"),
@@ -1080,6 +1088,7 @@ export default function ManagedProgrammingWorkspace() {
     if (!unresolved || acknowledging) return;
     setAcknowledging(true);
     try {
+      await requirePhysicalPpus([unresolved.ppu_alias]);
       const next = await acknowledgeProgrammingRun(unresolved.ppu_alias, unresolved.run_id);
       setUnresolved(next.acknowledged ? null : next);
       setRun(current => current?.run_id === next.run_id ? next : current);
@@ -1116,7 +1125,7 @@ export default function ManagedProgrammingWorkspace() {
     });
   const kpis = statisticsKpis(statistics, formatElapsed(elapsed));
   const waiting = awaitingUnits(batch);
-  const continuing = batch ? sitesToContinue(
+  const continuing = batch?.ppu_class === "physical" && ppu ? sitesToContinue(
     waiting.map(unit => ({ unit, alias: unit.ppu_alias, siteId: unit.site_id, continueSeq: unit.cycle!.continue_seq })),
     batch.units.length, replacedMarks).map(item => item.unit) : [];
   const policyNote = locale === "zh-TW"
@@ -1372,6 +1381,11 @@ export default function ManagedProgrammingWorkspace() {
                 )}
               </div>
             )}
+            {startHolds && topology && Object.keys(startHolds).some(alias => !topology.ppus.some(item => item.alias === alias)) && (
+              <div className="warning engineeringOperationWarning" role="alert" data-testid="foreign-start-hold">
+                {locale === "zh-TW" ? "其他 PPU 類別的未解決 Start 仍保留；本頁不會提交或解除該交易。" : "An unresolved Start outside this console’s physical scope remains recorded. No submission or release from this console."}
+              </div>
+            )}
             {statusNote && <div className="warning engineeringOperationWarning" role="status" data-testid="managed-status-note">{statusNote}</div>}
           </div>
         </div>
@@ -1382,7 +1396,7 @@ export default function ManagedProgrammingWorkspace() {
               Run {unresolved.run_id} on PPU {unresolved.ppu_alias} ended OUTCOME UNKNOWN. Nothing was resubmitted.
               Reconcile the PPU through the normal recovery procedure, then acknowledge.
             </span>
-            <button type="button" className="engineeringAcknowledge" disabled={acknowledging} onClick={() => void acknowledge()}>Acknowledge reconciliation</button>
+            <button type="button" className="engineeringAcknowledge" disabled={acknowledging || !topology?.ppus.some(item => item.alias === unresolved.ppu_alias)} onClick={() => void acknowledge()}>Acknowledge reconciliation</button>
           </div>
         )}
 
@@ -1487,19 +1501,8 @@ export default function ManagedProgrammingWorkspace() {
           </div>
         </section>
 
-        <div className="flex items-center gap-2">
-          <label>Controller history (UTC) <input type="date" value={historyDate}
-            onChange={event => setHistoryDate(event.target.value)} /></label>
-          <button type="button" onClick={() => void loadControllerHistory()}>Load history</button>
-          {loadedHistoryDate && <>
-            <span>History: {loadedHistoryDate} UTC</span>
-            <button type="button" disabled={historyBefore === null}
-              onClick={() => { if (historyBefore !== null) void loadControllerHistory(historyBefore, loadedHistoryDate); }}>Older events</button>
-            <button type="button" onClick={returnToLive}>Return to live</button>
-          </>}
-        </div>
-        <EngineeringLogPanel logs={logs} historyEntries={historyEntries}
-          onClear={() => { setLogs([]); if (historyEntries !== null) setHistoryEntries([]); }} alias={selectedAlias} />
+        <EngineeringLogPanel logs={logs}
+          onClear={() => setLogs([])} alias={programmingAlias} />
       </main>
     </section>
   );

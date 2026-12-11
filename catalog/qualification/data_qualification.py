@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import json
 from collections import Counter
 from copy import deepcopy
@@ -37,12 +38,38 @@ def sha256_file(root, name):
     return hashlib.sha256((root / name).read_bytes()).hexdigest()
 
 
-def locked_json(root, name, expected):
+def git_blob(raw):
+    return hashlib.sha1(f"blob {len(raw)}\0".encode() + raw, usedforsecurity=False).hexdigest()
+
+
+def locked_bytes(root, name, expected):
     raw = (root / name).read_bytes()
-    _require(hashlib.sha1(f"blob {len(raw)}\0".encode() + raw,
-                          usedforsecurity=False).hexdigest() == expected,
-             "source lock drift: " + name)
-    return json.loads(raw)
+    _require(git_blob(raw) == expected, "source lock drift: " + name)
+    return raw
+
+
+def locked_json(root, name, expected):
+    return json.loads(locked_bytes(root, name, expected))
+
+
+def exact_index(rows):
+    result = {}
+    for row in rows:
+        key = row["icpn"]
+        _require(isinstance(key, str) and key and key == key.strip()
+                 and key.casefold() not in result, "invalid or duplicate exact row")
+        result[key.casefold()] = row
+    return {row["icpn"]: row for row in result.values()}
+
+
+def locked_csv(root, name, blob):
+    reader = csv.DictReader(io.StringIO(locked_bytes(root, name, blob).decode()), strict=True)
+    _require(reader.fieldnames and len(set(reader.fieldnames)) == len(reader.fieldnames),
+             "invalid evidence CSV header")
+    rows = list(reader)
+    _require(all(None not in row and None not in row.values() for row in rows),
+             "invalid evidence CSV row")
+    return exact_index(rows)
 
 
 class GenericQualificationProvider:
@@ -93,10 +120,16 @@ def _single_bank_sectors(size_kib: int, sizes: list[int]) -> list[dict[str, Any]
     return [{"bank_mode": "single", "db1m": None, "sectors": sectors}]
 
 
-def lpc_iap_programming(entry, data, profile_id, geometry_prefix, *, supplement=False):
+def lpc_iap_programming(entry, data, profile_id, geometry_prefix, *, supplement=False,
+                        start=0, sector=4096, transfer=256, geometry_suffix="v1"):
     size = entry["flash_kib"] * 1024
-    sectors = [{"address": f"0x{i * 4096:08X}", "size_bytes": 4096,
-                "bank": 1, "logical_index": i} for i in range(size // 4096)]
+    _require(all(type(x) is int for x in (start, sector, transfer, size))
+             and 0 <= start < size and 0 < transfer <= sector
+             and sector % transfer == start % sector == size % sector == 0,
+             "invalid exact IAP Flash window")
+    sectors = [{"address": f"0x{offset:08X}", "size_bytes": sector,
+                "bank": 1, "logical_index": offset // sector}
+               for offset in range(start, size, sector)]
     constraints = list(data["constraints"])
     if supplement:
         constraints[0] = ("Official exact IAP CMD54 Part ID and auto-probed geometry agree; "
@@ -105,11 +138,11 @@ def lpc_iap_programming(entry, data, profile_id, geometry_prefix, *, supplement=
                           "from SRAM base. Preserve top 32 B. No other working-area allocations or active app.")
     return {
         "programming_profile_id": profile_id,
-        "memory_geometry_profile_id": f'{geometry_prefix}-{entry["flash_kib"]}kib-v1',
+        "memory_geometry_profile_id": f'{geometry_prefix}-{entry["flash_kib"]}kib-{geometry_suffix}',
         "debug_transport": ["SWD"], "electrical": deepcopy(data["electrical"]),
-        "flash_geometry": {"main_flash_start": "0x00000000", "main_flash_size_bytes": size,
-            "erase_unit": "sector", "erase_unit_bytes": 4096, "program_unit": "iap_copy",
-            "program_unit_bytes": 256, "variants": [{"bank_mode": "single", "sectors": sectors}]},
+        "flash_geometry": {"main_flash_start": f"0x{start:08X}", "main_flash_size_bytes": size - start,
+            "erase_unit": "sector", "erase_unit_bytes": sector, "program_unit": "iap_copy",
+            "program_unit_bytes": transfer, "variants": [{"bank_mode": "single", "sectors": sectors}]},
         "blocked_operations": list(data["blocked_operations"]),
         "backend_constraints": [*constraints, "Reviewed Part ID: " + ", ".join(entry["part_ids"]),
                                 "Revision marking: " + ", ".join(entry["revision_scope"])],
@@ -411,48 +444,281 @@ def _locked_single_bank_profile(catalog, root, vendor, family, rules):
     return packet["qualification_id"], binding, programming
 
 
-def _safe_json_path(path):
+def _exact_iap_part(catalog, vendor, families, config, row, prior):
+    exact = row["icpn"]
+    part = catalog.resolve(vendor, exact)
+    _require(part is not None and part.production_admitted and part.identity_state == "IDENTIFIED"
+             and part.identifier == prior["icpn"] == exact
+             and part.family == prior["family"] and part.family in families
+             and part.target_config == config
+             and part.base_device == prior["base_device"] == row["base_device"]
+             and part.package == prior["package"] == row["package"]
+             and int(part.pin_count or 0) == int(prior["pin_count"]) == row["pin_count"]
+             and part.flash_size == f'{row["flash_kib"]} KiB'
+             and row["nxp_12nc"] in part.source_reference,
+             "exact IAP Catalog/ordering applicability: " + exact)
+    return part
+
+
+def _iap_binding(engine, artifact, rules):
+    return {"provider_id": "plasma-openocd", "version": engine["version"],
+            "source_commit": rules["source_commit"], "runtime_id": artifact["x86_64"]["engine_id"],
+            "target_config": rules["target_config"], "flash_driver": "lpc2000"}
+
+
+def _rom_iap_table(catalog, root, vendor, families, rules, packet):
+    """Existing locked-table evidence, projected with the same exact IAP contract."""
+    locks = packet["repo_locks"]
+    ordering, manufacturer = rules["ordering_review"], rules["manufacturer_review"]
+    prior = locked_csv(root, ordering, locks[ordering])
+    origin = locked_csv(root, manufacturer, locks[manufacturer])
+    engine = locked_json(root, ENGINE, locks[ENGINE])["upstream"]
+    artifact = locked_json(root, ARTIFACTS, locks[ARTIFACTS])["artifacts"]
+    scope, operations = packet["scope"], packet["operations"]
+    rows, held = exact_index(packet["rows"]), rules["held"]
+    _require(packet["schema_version"] == rules["packet_schema"]
+             and packet["status"] == "REVIEWED_SOURCE_ONLY"
+             and packet["registry_id"] == rules["source_lock_id"]
+             and packet["source_commit"] == engine["commit"] == rules["source_commit"]
+             and packet["target_config"] == rules["target_config"]
+             and (packet["helper"], packet["driver"], packet["transport"])
+                 == ("tcl/target/lpc1xxx.cfg", "src/flash/nor/lpc2000.c", "SWD")
+             and packet["execution_authorized"] is packet["installed_runtime_attested"]
+                 is packet["physical_programming_qualified"] is False
+             and tuple(operations) == OPERATIONS and all(operations.values())
+             and scope == rules["reviewed_scope"]
+             and 0 < scope["peak_ram_bytes"] <= scope["work_area_bytes"]
+             and 0 < scope["device_min_write_alignment"] <= scope["program_transfer_bytes"]
+             and scope["program_transfer_bytes"] % scope["device_min_write_alignment"] == 0,
+             "exact IAP table source-only boundary")
+    _require(set(rows) == set(prior) == set(origin) and len(rows) == rules["cohort_size"]
+             and len({row["nxp_12nc"] for row in rows.values()}) == len(rows)
+             and set(held) <= rows.keys() and {row["family"] for row in prior.values()} == set(families),
+             "exact IAP table cohort boundary")
+    data = {"electrical": {"vdd_programming_v": dict(zip(("min", "max"), scope["vdd_v"], strict=True)),
+                          "external_vpp_required": False, "swd_io_supply": "VDD",
+                          "swd_probe_level_must_match_supply": True},
+            "blocked_operations": packet["excluded"], "constraints": packet["constraints"]}
+    programming = {}
+    for key, row in rows.items():
+        base, original = prior[key], origin[key]
+        part = _exact_iap_part(catalog, vendor, families, rules["target_config"], row, base)
+        _require(part.base_device == original["manufacturer_base"] and part.package == original["package"]
+                 and part.flash_size == base["flash_size"] and part.source_authority == row["manufacturer_url"]
+                 and original["manufacturer_status"] == "Active"
+                 and row["nxp_12nc"] == original["manufacturer_12nc"]
+                 and row["rom_revisions"] == rules["revision_scope"]
+                 and row["sram_kib"] >= rules["minimum_sram_kib"]
+                 and scope["work_area_bytes"] + scope["reserved_ram_tail_bytes"] <= row["sram_kib"] * 1024
+                 and all(row["pinout"].get(pin) for pin in ("reset", "swdio", "swclk", "vdd", "vss")),
+                 "exact IAP table source applicability: " + key)
+        if key in held:
+            _require(row["disposition"] == held[key] and bool(packet["hold_reason"]),
+                     "exact IAP held disposition: " + key)
+            continue
+        _require(row["disposition"] == "SUPPORTED_SOURCE_ONLY"
+                 and row["target_id"] == rules["part_ids"].get(row["base_device"]),
+                 "exact IAP table Part ID: " + key)
+        programming[vendor, key] = lpc_iap_programming(
+            {**row, "part_ids": [row["target_id"]], "revision_scope": row["rom_revisions"]},
+            data, rules["programming_profile_id"], rules["geometry_prefix"],
+            start=scope["start"], sector=scope["erase_unit_bytes"], transfer=scope["program_transfer_bytes"],
+            geometry_suffix=rules["geometry_suffix"])
+    _require(len(programming) == rules["reviewed_count"], "exact IAP table reviewed count")
+    return rules["source_lock_id"], _iap_binding(engine, artifact, rules), programming
+
+
+def _rom_iap_exact(catalog, root, vendor, families, rules):
+    """Project either explicitly recognized locked exact IAP evidence encoding."""
+    packet = locked_json(root, rules["packet"], rules["packet_blob"])
+    if _exact_encoding(rules) == "repo_locked_tables":
+        return _rom_iap_table(catalog, root, vendor, families, rules, packet)
+    prior = locked_json(root, rules["ordering_review"], rules["ordering_review_blob"])
+    engine = load_json(root, ENGINE)["upstream"]
+    artifact = load_json(root, ARTIFACTS)["artifacts"]
+    cfg = packet["scope"]
+    _require(packet["schema"] == rules["packet_schema"]
+             and packet["status"] == "REVIEWED_SOURCE_ONLY"
+             and packet["provider_source_lock_id"] == rules["source_lock_id"]
+             and packet["source_l1"] == rules["ordering_review"]
+             and packet["source_commit"] == prior["source_commit"] == engine["commit"] == rules["source_commit"]
+             and packet["target_cfg"] == prior["target_cfg"] == rules["target_config"]
+             and packet["helper"] == prior["helper"] == "tcl/target/lpc1xxx.cfg"
+             and packet["transport"] == "SWD" and packet["flash_driver"] == "lpc2000"
+             and packet["execution_authorized"] is packet["hardware_programming_qualified"] is False
+             and (cfg["erase_bytes"], cfg["program_bytes"], cfg["work_area_bytes"], cfg["program_peak_bytes"],
+                  cfg["probe_bytes"], cfg["rom_reserved_tail_bytes"], cfg["clock_khz"]) == (4096, 256, 1024, 692, 260, 32, 12000)
+             and tuple(packet["source_operations"]) == OPERATIONS
+             and all(packet["source_operations"].values()),
+             "LPC11Ux exact source-only boundary")
+    source = exact_index(prior["rows"])
+    rows = packet["rows"]
+    _require(len(source) == len(exact_index(rows)) == rules["cohort_size"]
+             and set(source) == {i["icpn"] for i in rows} and not set(rules["excluded_exact"]) & source.keys(),
+             "LPC11Ux exact cohort boundary")
+    programming = {}
+    allowed = set(families)
+    _require({e["family"] for e in rows} == allowed, "LPC IAP exact family ownership")
+    data = {"electrical": packet["electrical"], "blocked_operations": packet["excluded"],
+            "constraints": packet["constraints"]}
+    for e in rows:
+        key = e["icpn"]
+        parent = source[key]
+        part = _exact_iap_part(catalog, vendor, allowed, rules["target_config"], e, parent)
+        rev, excluded, ram = rules["subfamilies"][e["subfamily"]]
+        _require(part.family == e["family"] and e["flash_kib"] == parent["flash_kib"]
+                 and e["flash_kib"] in (16, 24, 32, 40, 48, 64, 96) and e["sector_kib"] == parent["sector_kib"] == 4
+                 and e["nxp_12nc"] == parent["nxp_12nc"] and e["nxp_12nc"] in part.source_reference
+                 and e["exact_material_url"] == parent["exact_material_url"]
+                 and e["exact_material_url"] in part.source_reference
+                 and e["part_ids"] == parent["part_ids"]
+                 and e["primary_sram_kib"] in ram and e["revision_scope"] == rev
+                 and e["not_admitted_revisions"] == excluded and bool(e["revision_limit"])
+                 and e["lifecycle"] == parent["lifecycle"] == "Active"
+                 and e["disposition"] == "SUPPORTED_SOURCE_ONLY" and e["actual_hardware_evidence"] is False
+                 and all(e["official_pinout"][x] for x in ("RESET", "SWCLK", "SWDIO", "VDD", "VSS")),
+                 "LPC11Ux exact applicability: " + key)
+        program = lpc_iap_programming(e, data, rules["programming_profile_id"], rules["geometry_prefix"])
+        program["backend_constraints"].append(e["revision_limit"])
+        programming[(vendor, key)] = program
+    return rules["source_lock_id"], _iap_binding(engine, artifact, rules), programming
+
+
+def _strict_json(raw):
+    def pairs(items):
+        obj = dict(items)
+        if len(obj) != len(items):
+            raise ValueError("duplicate qualification JSON field")
+        return obj
+
+    return json.loads(raw, object_pairs_hook=pairs)
+
+
+def _safe_path(path, suffixes):
     value = PurePosixPath(path)
     return (not value.is_absolute() and ".." not in value.parts
-            and value.as_posix() == path and value.suffix == ".json" and "\\" not in path)
+            and value.as_posix() == path and value.suffix in suffixes and "\\" not in path)
 
 
-def load_qualification_family(catalog: DeviceCatalog, root: Path, vendor, family, descriptor):
+def _exact_encoding(rules):
+    encoding = rules.get("evidence_encoding", "exact_json")
+    if encoding not in ("exact_json", "repo_locked_tables"):
+        raise ValueError("unknown exact IAP evidence encoding")
+    return encoding
+
+
+def _method_inputs(rules):
+    name = rules["method"]
+    if name == "rom_iap_noinit":
+        method = _rom_iap_noinit
+        inputs = ("packet", "ordering_review", *(("supplement",) if "supplement" in rules else ()))
+    elif name == "rom_iap_exact":
+        method = _rom_iap_exact
+        inputs = ("packet", "ordering_review")
+        if _exact_encoding(rules) == "repo_locked_tables":
+            inputs += ("manufacturer_review",)
+    elif name == "locked_single_bank_profile":
+        method = _locked_single_bank_profile
+        inputs = ("packet", "lock", "catalog")
+    else:
+        raise ValueError("unknown qualification method")
+    paths = {role: rules[role] for role in inputs}
+    if len(set(paths.values())) != len(paths):
+        raise ValueError("ambiguous qualification evidence role")
+    for role, path in paths.items():
+        allowed = (".json",) if role in ("packet", "lock", "supplement") else (".json", ".csv")
+        if not (_safe_path(path, allowed)
+                and path.startswith(("data/device-catalog/research/", "release/openocd-qualification/"))
+                and path != ENGINE_RECEIPT):
+            raise ValueError("invalid evidence path")
+    return method, paths
+
+
+def qualification_entries(read, canonical):
+    """The same checked manifest/descriptor ownership for the Registry and CTD."""
+    index = _strict_json(read(MANIFEST.as_posix()))
+    if type(index["schema_version"]) is not int or index["schema_version"] != 1 or not isinstance(index["families"], list):
+        raise ValueError("unsupported qualification manifest")
+    normalized, paths = set(), set()
+    for row in index["families"]:
+        vendor, family, path = row["manufacturer"], row["family"], row["descriptor"]
+        extra = row.get("additional_families", [])
+        if not isinstance(extra, list) or not _safe_path(path, (".json",)) or path == "manifest.json":
+            raise ValueError("invalid qualification descriptor path or additional families")
+        owners = tuple((vendor, item) for item in (family, *extra))
+        identity = {(v.casefold(), f.casefold()) for v, f in owners}
+        if (len(identity) != len(owners) or not set(owners) <= canonical
+                or normalized & identity or path in paths):
+            raise ValueError("unknown or duplicate qualification family/descriptor")
+        normalized.update(identity)
+        paths.add(path)
+        descriptor = (DIRECTORY / path).as_posix()
+        rules = _strict_json(read(descriptor))
+        method, evidence = _method_inputs(rules)
+        if extra and method is not _rom_iap_exact:
+            raise ValueError("additional families require an exact cohort method")
+        yield owners, descriptor, rules, method, evidence
+
+
+def qualification_dependency_owners(read, canonical):
+    """Return checked family-local edges; shared Engine/profile paths stay full."""
+    claims, shared = {}, {ENGINE, ARTIFACTS, ENGINE_RECEIPT}
+    for owners, descriptor, rules, method, paths in qualification_entries(read, canonical):
+        packet_raw = read(paths["packet"])
+        packet = _strict_json(packet_raw)
+        if method is _locked_single_bank_profile:
+            lock = _strict_json(read(paths["lock"]))
+            if lock["qualification_packet"] != {
+                "path": paths["packet"], "sha256": hashlib.sha256(packet_raw).hexdigest()
+            } or lock["source_lock_id"] != packet["provider_source_lock_id"] or lock["source_lock_id"] != rules["lock_id"]:
+                raise ValueError("unverified qualification packet lock")
+            shared.update(lock["profiles"])
+            if hashlib.sha256(read(paths["catalog"])).hexdigest() != packet["canonical_catalog_sha256"]:
+                raise ValueError("unverified qualification catalog bytes")
+        else:
+            if git_blob(packet_raw) != rules["packet_blob"]:
+                raise ValueError("unverified qualification packet blob")
+            if method is _rom_iap_exact and _exact_encoding(rules) == "repo_locked_tables":
+                lock = packet["repo_locks"]
+                pinned = {role: lock[paths[role]] for role in ("ordering_review", "manufacturer_review")}
+                shared.update(set(lock) - {paths[role] for role in pinned})
+            else:
+                pinned = {role: rules[role + "_blob"] for role in paths if role != "packet"}
+                shared.update(packet.get("engine_input_locks") or ())
+            if any(git_blob(read(paths[role])) != blob for role, blob in pinned.items()):
+                raise ValueError("unverified qualification input blob")
+        for role, path in (*paths.items(), ("descriptor", descriptor)):
+            previous_role, previous_owners = claims.get(path, (role, set()))
+            if previous_role != role:
+                raise ValueError("conflicting qualification dependency role")
+            claims[path] = (role, previous_owners | set(owners))
+    edges = {path: (role, tuple(sorted(owners))) for path, (role, owners) in claims.items()}
+    return edges | {path: ("shared", ()) for path in shared}
+
+
+def _provider(catalog, root, owners, rules, method):
+    vendor, family = owners[0]
+    target = tuple(f for _, f in owners) if method is _rom_iap_exact else family
+    return GenericQualificationProvider(*method(catalog, root, vendor, target, rules))
+
+
+def load_qualification_family(catalog: DeviceCatalog, root: Path, vendor, family, descriptor, *, additional=()):
     try:
-        _require(_safe_json_path(descriptor), "invalid qualification descriptor path")
-        rules = load_json(root, DIRECTORY / descriptor)
-        for field in ("packet", "lock", "ordering_review", "supplement"):
-            if field in rules:
-                _require(_safe_json_path(rules[field]), "invalid evidence path")
-        method = {
-            "rom_iap_noinit": _rom_iap_noinit,
-            "locked_single_bank_profile": _locked_single_bank_profile,
-        }[rules["method"]]
-        return GenericQualificationProvider(*method(catalog, root, vendor, family, rules))
-    except (OSError, KeyError, TypeError, ValueError) as exc:
-        if isinstance(exc, DeviceCatalogIntegrityError):
-            raise
+        _require(_safe_path(descriptor, (".json",)), "invalid qualification descriptor path")
+        rules = _strict_json((root / DIRECTORY / descriptor).read_bytes())
+        method, _ = _method_inputs(rules)
+        _require(not additional or method is _rom_iap_exact, "additional families require an exact cohort method")
+        return _provider(catalog, root, tuple((vendor, item) for item in (family, *additional)), rules, method)
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, csv.Error) as exc:
         raise DeviceCatalogIntegrityError(f"Data qualification {vendor}/{family}: {exc}") from exc
 
 
 def load_qualification_providers(catalog: DeviceCatalog, root: Path):
     try:
-        index = load_json(root, MANIFEST)
-        _require(index["schema_version"] == 1 and type(index["schema_version"]) is int
-                 and isinstance(index["families"], list), "unsupported qualification manifest")
-        keys, paths, result = set(), set(), []
-        owners = {(row.vendor, row.family) for row in catalog.records
-                  if row.production_admitted and row.identity_state == "IDENTIFIED"}
-        for row in index["families"]:
-            vendor, family, path = row["manufacturer"], row["family"], row["descriptor"]
-            key = (vendor, family)
-            _require(key in owners and key not in keys and path not in paths,
-                     "unknown or duplicate qualification family/descriptor")
-            keys.add(key)
-            paths.add(path)
-            result.append(load_qualification_family(catalog, root, vendor, family, path))
-        return tuple(result)
-    except (OSError, KeyError, TypeError, ValueError) as exc:
-        if isinstance(exc, DeviceCatalogIntegrityError):
-            raise
+        canonical = {(row.vendor, row.family) for row in catalog.records
+                     if row.production_admitted and row.identity_state == "IDENTIFIED"}
+        return tuple(_provider(catalog, root, owners, rules, method)
+                     for owners, _, rules, method, _ in qualification_entries(
+                         lambda path: (root / path).read_bytes(), canonical))
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, csv.Error) as exc:
         raise DeviceCatalogIntegrityError(f"Qualification manifest: {exc}") from exc

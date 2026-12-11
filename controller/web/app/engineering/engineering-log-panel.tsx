@@ -55,19 +55,17 @@ function engineeringLogText(entry: EngineeringLogEntry): string {
 
 type EngineeringLogPanelProps = {
   logs: EngineeringLogEntry[];
-  historyEntries?: OperatorLogEntry[] | null;
   onClear: () => void;
   /** The PPU this Console acts for: authorises log-file management. */
   alias?: string | null;
 };
 
-export default function EngineeringLogPanel({ logs, historyEntries = null, onClear, alias = null }: EngineeringLogPanelProps) {
+export default function EngineeringLogPanel({ logs, onClear, alias = null }: EngineeringLogPanelProps) {
   const { t } = useI18n();
   // The Controller's persisted production events, merged with this Console's
   // own lines. Clear hides both and deletes nothing.
   const controller = useProductionLogEvents();
   const allLogs = useMemo<OperatorLogEntry[]>(() => {
-    if (historyEntries !== null) return historyEntries;
     const localLogs = logs
       .filter(log => !log.text.includes("[SESSION] ACTIVE ·"))
       .map(log => ({
@@ -80,7 +78,7 @@ export default function EngineeringLogPanel({ logs, historyEntries = null, onCle
       const timeOrder = right.text.slice(0, 8).localeCompare(left.text.slice(0, 8));
       return timeOrder || right.id - left.id;
     });
-  }, [logs, controller.entries, historyEntries]);
+  }, [logs, controller.entries]);
 
 
   return (

@@ -1,4 +1,5 @@
 import { expect, type APIRequestContext, type Locator, type Page, type Request } from "@playwright/test";
+import { expandProgrammingSettings, programmingJob, programmingJobOperation } from "./programming-job-test-helpers";
 
 // Real-stack helpers for the Mock CD Browser Runtime Acceptance (U10).
 // The stack is Console → BFF → Manager ProgrammingBatchCoordinator → real PPU
@@ -256,4 +257,54 @@ export async function enableControllerLiveUpdates(page: Page) {
   const result = await admission;
   expect(result.status(), "SSE admission HTTP status").toBe(204);
   await expect(page.getByTestId("controller-sse-status")).toHaveText("SSE LIVE", { timeout: 20_000 });
+}
+
+/** Real Mock CD uses the dedicated Mock Demo, never the physical EMode surface. */
+export async function openMockProgramming(page: Page, alias: string, siteIds: readonly number[], operations: Operation[], image?: { name: string; mimeType: string; buffer: Buffer }) {
+  await page.goto("/fleet/mock");
+  const workspace = page.locator('main[data-mock-only="true"]');
+  await expect(workspace).toBeVisible();
+  await expect(workspace.locator(".productionTreePpu")).toHaveCount(2, { timeout: 30_000 });
+  // Wait for the default or restored committed Production Set before editing.
+  await expect(workspace.locator("[data-production-ppu]").first()).toBeVisible({ timeout: 30_000 });
+  await page.evaluate(() => document.querySelectorAll("details").forEach(item => { item.open = true; }));
+  const clear = workspace.getByRole("button", { name: "Clear All", exact: true });
+  if (await clear.isEnabled()) await clear.click();
+  for (const siteId of siteIds) {
+    await workspace.getByRole("checkbox", { name: `Production Set ${managed.facilityId} ${alias} SITE-${String(siteId).padStart(2, "0")}` }).check();
+  }
+  await workspace.getByRole("button", { name: "SET PRODUCTION SITES", exact: true }).click();
+  await expect(workspace.locator(`[data-production-ppu="${alias}"]`)).toBeVisible();
+  await expandProgrammingSettings(page);
+  const job = programmingJob(page, "production");
+  await job.getByLabel("Target IC").fill(managed.icpn);
+  await page.getByRole("option", { name: new RegExp(`^${managed.icpn}(?:\\s|$)`) }).first().click();
+  await setMockOperations(job, operations);
+  if (image) await job.getByLabel("Production Programming Image file").setInputFiles(image);
+  return { workspace, job };
+}
+
+export async function setMockOperations(job: Locator, operations: Operation[]) {
+  for (const name of ["erase", "program", "verify"] as const) {
+    const box = programmingJobOperation(job, name);
+    if (operations.includes(name)) await box.check();
+    else await box.uncheck();
+  }
+}
+
+export const mockLog = (workspace: Locator) => workspace.getByLabel("Production batch log");
+export const mockSite = (workspace: Locator, alias: string, siteId: number) =>
+  workspace.locator(`[data-production-ppu="${alias}"] [data-production-site="${siteId}"]`);
+
+/** Observe an empty physical Programming scope on the real Mock-only stack. */
+export async function openPhysicalEngineering(page: Page) {
+  await page.goto("/engineering");
+  await page.getByRole("button", { name: /^(Programming|燒錄)$/ }).first().click();
+  const workspace = page.locator('[data-programming-backend="manager"]');
+  await expect(workspace.getByTestId("managed-backend")).toContainText("ONLINE", { timeout: 30_000 });
+  await expect(workspace.getByTestId("managed-readiness")).toContainText("NO PPU");
+  await expect(workspace.getByLabel("Engineering PPU", { exact: true }).locator("option")).toHaveCount(0);
+  await expect(workspace.getByLabel("Engineering Facility", { exact: true }).locator("option")).toHaveCount(0);
+  await expect(programmingJob(workspace.page(), "engineering").getByRole("button", { name: /START PROGRAMMING/ })).toBeDisabled();
+  return workspace;
 }

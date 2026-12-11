@@ -16,9 +16,9 @@ const gatewayModule = await readFile(new URL("../../../software/python/plasma_we
 const retiredBatchRuntime = new URL("../../../software/python/plasma_web/batch_runtime.py", import.meta.url);
 
 test("EMode Settings owns the server-backed shared Plasma Gateway communication policy", () => {
+  assert.doesNotMatch(engineeringPage, /MockRuntimeSettingsPanel|settingsSection|mockLabel|data-settings-group="simulation"/);
+  assert.match(engineeringPage, /<GatewaySettingsPanel \/>/);
   assert.match(engineeringPage, /active === "settings"/);
-  assert.match(engineeringPage, /type SettingsSection = "gateway" \| "mock"/);
-  assert.match(engineeringPage, /selectSettingsSection\("gateway"\)/);
   assert.match(engineeringPage, /<span className="engineeringNavLabel">Plasma Gateway<\/span>/);
   assert.match(engineeringPage, /<GatewaySettingsPanel \/>/);
   assert.match(settingsApi, /\/api\/settings\/gateway/);
@@ -33,10 +33,8 @@ test("EMode Settings owns the server-backed shared Plasma Gateway communication 
   assert.doesNotMatch(settingsPanel, /<SettingsTabs/);
 });
 
-test("Plasma Gateway settings retain compatibility-sensitive internal identifiers", () => {
+test("Plasma Gateway settings retain canonical API and UI identity", () => {
   assert.match(settingsApi, /\/api\/settings\/gateway/);
-  assert.match(engineeringPage, /type SettingsSection = "gateway" \| "mock"/);
-  assert.match(engineeringPage, /selectSettingsSection\("gateway"\)/);
   assert.match(settingsPanel, /getGatewaySettings/);
   assert.match(settingsPanel, /updateGatewaySettings/);
 });
@@ -60,11 +58,8 @@ test("Shared Settings controls consume the Loopback-aligned operator surface geo
   assert.doesNotMatch(sharedSettingsCss, /--settings-control-height|--settings-action-height/);
 });
 
-test("EMode settings children share one top-aligned Settings surface and keep Plasma Gateway help on the same page", () => {
+test("EMode Gateway settings retain a top-aligned Settings surface and keep Plasma Gateway help on the same page", () => {
   assert.match(engineeringPage, /settingsSurfaceActive = active === "settings"/);
-  assert.match(engineeringPage, /settingsSection === "mock"/);
-  assert.match(engineeringPage, /selectSettingsSection\("gateway"\)/);
-  assert.match(engineeringPage, /selectSettingsSection\("mock"\)/);
   assert.match(engineeringPage, /settingsSurfaceActive \? "settingsActive"/);
   assert.match(engineeringCss, /\.engineeringCanvas\.settingsActive\s*\{[\s\S]*?place-items:\s*start stretch;/);
   assert.match(settingsPanel, /ariaLabel="Plasma Gateway Settings Guide"/);
