@@ -1,20 +1,17 @@
 import { confirmProgrammingStart, expandProgrammingSettings } from "./programming-job-test-helpers";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import {
   batchRuns,
-  engineeringLog,
   enableControllerLiveUpdates,
-  engineeringSiteRow,
+  mockSite,
   harnessPpuState,
   imagePattern,
   managed,
   observeManagedTraffic,
-  openEngineering,
-  selectEngineeringIc,
-  setEngineeringOperations,
-  setEngineeringSites,
+  openMockProgramming,
+  openPhysicalEngineering,
+  setMockOperations,
   setHarnessPpu,
   settledManagerBatch,
   type Operation,
@@ -86,33 +83,24 @@ test("standalone PMode Mock submits one Manager Batch without an IC selection or
 test("Manager-managed PPU goes offline and recovers without reviving direct PPU Console ownership", async ({ page, request }) => {
   const alias = managed.ppuB;
   const traffic = observeManagedTraffic(page);
-  const workspace = await openEngineering(page, alias);
-  // The managed Console owns no Gateway URL: the PPU is a Manager Registry entry.
+  await openPhysicalEngineering(page);
+  const { workspace, job } = await openMockProgramming(page, alias, [1], ["erase"]);
   await expect(page.getByLabel("Engineering Gateway URL")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Connect", exact: true })).toHaveCount(0);
-  const foot = workspace.getByLabel("Selected Engineering PPU");
-  await expect(foot).toContainText(`Manager Alias: ${alias}`);
-  await expect(foot).toContainText("PPU ONLINE", { timeout: 30_000 });
-
-  const job = await selectEngineeringIc(page);
-  await setEngineeringSites(workspace, [1], managed.ppuBSites);
-  await setEngineeringOperations(job, ["erase"]);
   const start = job.getByRole("button", { name: /START PROGRAMMING/ });
   await expect(start).toBeEnabled();
 
   try {
     await setHarnessPpu(request, alias, "offline");
     // The Manager Fleet observes the unreachable PPU; the Console fails closed.
-    await expect(foot).toContainText("PPU OFFLINE", { timeout: 45_000 });
-    await expect(workspace.getByTestId("managed-readiness")).toContainText("PPU OFFLINE");
+    await expect(workspace.getByTestId("managed-readiness")).toContainText(/PPU OFFLINE|PPU UNREACHABLE/, { timeout: 45_000 });
     await expect(start).toBeDisabled();
     // The Manager Registry itself stays reachable; only the PPU is offline.
-    await expect(workspace.getByTestId("managed-backend")).toContainText("ONLINE");
+    await expect(workspace.locator(".productionTreePpu")).toHaveCount(2);
   } finally {
     await setHarnessPpu(request, alias, "online");
   }
 
-  await expect(foot).toContainText("PPU ONLINE", { timeout: 45_000 });
   expect((await harnessPpuState(request))[alias]?.state).toBe("online");
   await expect(start).toBeEnabled({ timeout: 30_000 });
   // Recovery alone never submits anything.
@@ -120,20 +108,14 @@ test("Manager-managed PPU goes offline and recovers without reviving direct PPU 
   expect(traffic.legacy).toEqual([]);
 });
 
-test("EMode owns real per-Site E/P/V/R and Read download through the Manager Managed Lifecycle", async ({ page, request }) => {
+test("Mock Demo owns real per-Site E/P/V; canonical Manager READ verifies the same bytes", async ({ page, request }) => {
   const traffic = observeManagedTraffic(page);
   await enableControllerLiveUpdates(page);
-  // No Save File Picker: the verified Read is offered as a Browser download.
-  await page.addInitScript(() => { (window as unknown as Record<string, unknown>).showSaveFilePicker = undefined; });
-  const workspace = await openEngineering(page, managed.ppuA);
-  await expect(workspace).toHaveAttribute("data-manager-observation", "live", { timeout: 20_000 });
-  const job = await selectEngineeringIc(page);
   const siteId = managed.ppuASites;
-  await setEngineeringSites(workspace, [siteId], managed.ppuASites);
-  await job.getByLabel("Engineering Programming Image file").setInputFiles(imageFile("engineering-managed-runtime.bin"));
+  const { workspace, job } = await openMockProgramming(page, managed.ppuA, [siteId], ["program"], imageFile("mock-managed-runtime.bin"));
+  await expect(workspace).toHaveAttribute("data-manager-observation", "live", { timeout: 20_000 });
   const start = job.getByRole("button", { name: /START PROGRAMMING/ });
-  const row = engineeringSiteRow(workspace, siteId);
-  const log = engineeringLog(workspace);
+  const row = mockSite(workspace, managed.ppuA, siteId);
 
   // Erase-only and Read Batches carry no Image, so they never activate a
   // Resource Set (ADMISSION_RESOURCE_ACTIVATION_REQUIRES_IMAGE on a PPU with
@@ -144,7 +126,7 @@ test("EMode owns real per-Site E/P/V/R and Read download through the Manager Man
     await test.step(`${managed.ppuA}/SITE-${siteId}: ${operation} (#${index + 1})`, async () => {
       const before = traffic.batches.length;
       await expandProgrammingSettings(page);
-      await setEngineeringOperations(job, [operation]);
+      await setMockOperations(job, [operation]);
       await expect(start).toBeEnabled();
       await confirmProgrammingStart(start);
       await expect.poll(() => traffic.batches.length, { timeout: 15_000 }).toBe(before + 1);
@@ -161,63 +143,52 @@ test("EMode owns real per-Site E/P/V/R and Read download through the Manager Man
       expect(runs[0].run.site_id).toBe(siteId);
       expect(runs[0].run.receipt?.operations).toEqual([operation]);
       expect(runs[0].run.receipt?.observed_operations).toEqual([operation]);
-      await expect(row.locator(".engineeringResult")).toHaveText("PASS", { timeout: 30_000 });
-      await expect(log).toContainText(`[RESULT] PASS · Batch ${sent.batchId}`, { timeout: 30_000 });
+      await expect(row).toHaveAttribute("data-site-state", "success", { timeout: 30_000 });
     });
   }
 
-  await test.step(`${managed.ppuA}/SITE-${siteId}: read`, async () => {
+  // Mock Demo intentionally has no EMode READ button. Keep the real
+  // Manager/Gateway/receipt/bytes acceptance via the canonical API; physical
+  // EMode Save File Picker/download behavior is covered by host-only E2E.
+  await test.step(`${managed.ppuA}/SITE-${siteId}: canonical READ`, async () => {
     const before = traffic.batches.length;
-    const readButton = workspace.getByRole("button", { name: `Read SITE ${siteId} Flash` });
-    await expect(readButton).toBeEnabled();
-    await readButton.click();
-    await expect(workspace.getByRole("status", { name: `SITE ${siteId} Read status` })).toHaveText("PASS", { timeout: 60_000 });
+    const sent = await page.evaluate(async ({ alias, siteId, icpn, address, length }) => {
+      const post = async (path: string, body: object) => {
+        const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+        return response.json();
+      };
+      const issued = await post(`/api/manager/programming/starts?ppu_alias=${encodeURIComponent(alias)}`, { kind: "batch" });
+      return post("/api/manager/programming/batches", {
+        start_id: issued.start.start_id, icpn, targets: [{ ppu_alias: alias, site_ids: [siteId] }],
+        operation: "read", address, length, retry_limit: 0, repeat: 1, replace_ic_before_next_cycle: true, stop_policy: { kind: "never" },
+      });
+    }, { alias: managed.ppuA, siteId, icpn: managed.icpn, address: managed.flashBase, length: managed.flashSize });
     await expect.poll(() => traffic.batches.length).toBe(before + 1);
-    const sent = traffic.batches[before];
-    // Read is address / length over the Route's whole Flash: its own one-Site Batch.
-    expect(sent.body).toMatchObject({
-      icpn: managed.icpn,
-      targets: [{ ppu_alias: managed.ppuA, site_ids: [siteId] }],
-      operation: "read",
-      address: managed.flashBase,
-      length: managed.flashSize,
-    });
-    expect(sent.body).not.toHaveProperty("operations");
-    const batch = await settledManagerBatch(request, sent.batchId!);
+    expect(traffic.batches[before].body).toMatchObject({ operation: "read", address: managed.flashBase, length: managed.flashSize, targets: [{ ppu_alias: managed.ppuA, site_ids: [siteId] }] });
+    const batch = await settledManagerBatch(request, sent.batch.batch_id);
     expect(batch.outcome).toBe("PASS");
     const [{ run }] = await batchRuns(request, batch);
     const output = run.receipt?.read_output;
     expect(output?.bytes).toBe(managed.flashSize);
     expect(output?.filename).toBeTruthy();
-
-    const save = workspace.getByRole("link", { name: `Save SITE ${siteId} Read binary` });
-    await expect(save).toBeVisible();
-    const [download] = await Promise.all([page.waitForEvent("download"), save.click()]);
-    // The file name is the Manager's Read output naming, not a Console invention.
-    expect(download.suggestedFilename()).toBe(output!.filename);
-    const path = await download.path();
-    if (!path) throw new Error("Managed Mock PPU Read did not produce a local file");
-    const bytes = await readFile(path);
+    const response = await request.get(`/api/manager/registry/${encodeURIComponent(managed.ppuA)}/bootstrap/programming/runs/${run.run_id}/output`);
+    expect(response.ok()).toBeTruthy();
+    const bytes = await response.body();
     expect(bytes.length).toBe(managed.flashSize);
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(output!.sha256);
-    // Erase → Program → Verify left the Image at Flash Base and the rest erased.
     expect(bytes.subarray(0, imageAssetBytes.length).equals(imageAssetBytes)).toBe(true);
     expect(bytes.subarray(imageAssetBytes.length).every(value => value === 0xff)).toBe(true);
   });
   expect(traffic.legacy).toEqual([]);
 });
 
-test("EMode Manager Batch carries a non-contiguous Site subset × selected operations", async ({ page, request }) => {
+test("Mock Demo Manager Batch carries a non-contiguous Site subset × selected operations", async ({ page, request }) => {
   const traffic = observeManagedTraffic(page);
-  const workspace = await openEngineering(page, managed.ppuA);
-  const job = await selectEngineeringIc(page);
   const selectedSites = [1, 3, managed.ppuASites];
   const operations: Operation[] = ["erase", "program"];
-  await setEngineeringSites(workspace, selectedSites, managed.ppuASites);
-  await setEngineeringOperations(job, operations);
-  // Read is a Site-row action, never a Programming Job operation.
+  const { workspace, job } = await openMockProgramming(page, managed.ppuA, selectedSites, operations, imageFile("mock-batch-runtime.bin"));
   await expect(job.locator('[data-programming-job-operation="read"]')).toHaveCount(0);
-  await job.getByLabel("Engineering Programming Image file").setInputFiles(imageFile("engineering-batch-runtime.bin"));
 
   const start = job.getByRole("button", { name: /START PROGRAMMING/ });
   await expect(start).toBeEnabled();
@@ -241,13 +212,8 @@ test("EMode Manager Batch carries a non-contiguous Site subset × selected opera
     expect(run.receipt?.observed_operations).toEqual(operations);
   }
 
-  const log = engineeringLog(workspace);
-  await expect(log).toContainText(`[RESULT] PASS · Batch ${sent.batchId}`, { timeout: 30_000 });
-  for (let siteId = 1; siteId <= managed.ppuASites; siteId += 1) {
-    const result = engineeringSiteRow(workspace, siteId).locator(".engineeringResult");
-    if (selectedSites.includes(siteId)) await expect(result).toHaveText("PASS", { timeout: 30_000 });
-    else await expect(result).not.toHaveText("PASS");
-  }
+  for (const siteId of selectedSites) await expect(mockSite(workspace, managed.ppuA, siteId)).toHaveAttribute("data-site-state", "success", { timeout: 30_000 });
+  for (let siteId = 1; siteId <= managed.ppuASites; siteId += 1) if (!selectedSites.includes(siteId)) await expect(mockSite(workspace, managed.ppuA, siteId)).toHaveCount(0);
   expect(traffic.batches).toHaveLength(1);
   expect(traffic.legacy).toEqual([]);
 });
@@ -255,15 +221,11 @@ test("EMode Manager Batch carries a non-contiguous Site subset × selected opera
 // Carried over from the retired PPU runtime_acceptance `eight-site-batch`
 // scenario (#1550): every Site of one PPU in ONE Manager Batch, one Image, one
 // Job per Site, no retry, each Job bound to that Image.
-test("EMode Manager Batch programs every Site of one PPU with one Image, one Job per Site and no retry", async ({ page, request }) => {
+test("Mock Demo Manager Batch programs every Site of one PPU with one Image, one Job per Site and no retry", async ({ page, request }) => {
   const traffic = observeManagedTraffic(page);
-  const workspace = await openEngineering(page, managed.ppuA);
-  const job = await selectEngineeringIc(page);
   const allSites = Array.from({ length: managed.ppuASites }, (_, index) => index + 1);
   const image = imagePattern(512, 41, 9);
-  await setEngineeringSites(workspace, allSites, managed.ppuASites);
-  await setEngineeringOperations(job, ["program"]);
-  await job.getByLabel("Engineering Programming Image file").setInputFiles(imageFile("engineering-all-sites.bin", image));
+  const { job } = await openMockProgramming(page, managed.ppuA, allSites, ["program"], imageFile("mock-all-sites.bin", image));
   await confirmProgrammingStart(job.getByRole("button", { name: /START PROGRAMMING/ }));
   await expect.poll(() => traffic.batches.length, { timeout: 15_000 }).toBe(1);
   const sent = traffic.batches[0];
@@ -384,24 +346,26 @@ test("authenticated live Fleet observation reduces idle REST reads and recovers 
       browser_task_seconds: after.TaskDuration - before.TaskDuration,
       browser_js_heap_bytes: after.JSHeapUsedSize };
   };
-  await openEngineering(page, alias);
+  await openMockProgramming(page, alias, [1], ["erase"]);
   const polling = await sample();
   await enableControllerLiveUpdates(page);
-  const workspace = await openEngineering(page, alias); // reload, reuse cookie and resync
+  const { workspace, job } = await openMockProgramming(page, alias, [1], ["erase"]); // reload, reuse cookie and resync
   await expect.poll(() => streamRequests).toBeGreaterThanOrEqual(2);
   await expect(workspace).toHaveAttribute("data-manager-observation", "live", { timeout: 20_000 });
   const live = await sample();
   console.log("SSE_BROWSER_IDLE_COMPARISON " + JSON.stringify({ polling, live, scope: "real Mock CD 2 PPU, browser TaskDuration/JSHeapUsedSize, not system RSS" }));
   expect(polling.fleet_reads).toBeGreaterThan(0);
   expect(live.fleet_reads).toBeLessThan(polling.fleet_reads);
-  const foot = workspace.getByLabel("Selected Engineering PPU");
+  const start = job.getByRole("button", { name: /START PROGRAMMING/ });
+  await expect(start).toBeEnabled();
   try {
     await setHarnessPpu(request, alias, "offline");
-    await expect(foot).toContainText("PPU OFFLINE", { timeout: 20_000 });
+    await expect(workspace.getByTestId("managed-readiness")).toContainText(/PPU OFFLINE|PPU UNREACHABLE/, { timeout: 20_000 });
+    await expect(start).toBeDisabled();
   } finally {
     await setHarnessPpu(request, alias, "online");
   }
-  await expect(foot).toContainText("PPU ONLINE", { timeout: 20_000 });
+  await expect(start).toBeEnabled({ timeout: 30_000 });
   expect(traffic.batches).toEqual([]);
   expect(traffic.legacy).toEqual([]);
   await cdp.detach();
