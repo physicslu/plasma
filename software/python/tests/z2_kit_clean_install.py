@@ -140,7 +140,7 @@ def main():
         )
         wrapper.write_text(wrapper.read_text().replace(
             "sys.exit(m.main())",
-            f"result = m.main(); exec(open({str(socket_fixture)!r}).read()) if result == 0 else None; sys.exit(result)"
+            f"result = m.main(); exec(open({str(socket_fixture)!r}).read()) if result == 0 and 'provision-os' not in sys.argv[1:] else None; sys.exit(result)"
         ))
         try:
             result = kit_tool.install_verified_kit(
