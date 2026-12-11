@@ -435,8 +435,10 @@ test("a lost Start reconciled after completion retains terminal Batch Time on re
   expect(counters.jobs).toHaveLength(1);
 });
 
-test("Manual Repeat: with two Sites waiting, START continues only the tile marked as replaced", async ({ page }) => {
-  await mockManager(page, { ppus: [{ ...Z2, enabledSites: [1, 2] }] });
+for (const reclassified of [false, true]) {
+ test(reclassified ? "ISO-06: Continue rejects a PPU reclassified after the replacement mark" : "Manual Repeat: with two Sites waiting, START continues only the tile marked as replaced", async ({ page }) => {
+  const ppus: MockPpu[] = [{ ...Z2, enabledSites: [1, 2], ppuClass: "physical" }];
+  const counters = await mockManager(page, { ppus });
   const { job, start } = await prepare(page, [["z2", [1, 2]]]);
   await job.getByLabel("Repeat Count").fill("3");
   const continues: Array<Record<string, unknown>> = [];
@@ -458,6 +460,7 @@ test("Manual Repeat: with two Sites waiting, START continues only the tile marke
   };
   const view = () => ({
     schema: "plasma.manager.programming-batch.v2", batch_id: "9".repeat(32), start_id: started.start_id,
+    ppu_class: "physical",
     targets: started.targets, icpn: started.icpn, operations: started.operations, source: "image",
     policy: { repeat: 3, replace_ic_before_next_cycle: true, retry_limit: 0, stop_policy: { kind: "never" } },
     state: "running", execution_status: "RUNNING", outcome: null, reason: null, failure_domain: null,
@@ -485,13 +488,25 @@ test("Manual Repeat: with two Sites waiting, START continues only the tile marke
   // Rounds are settled Cycles (FAIL included); PASS and FAIL stay separate.
   await expect(summary(page)).toContainText(/PROCESSED IC\s*2/);
   await page.getByLabel(/SITE-01 IC replaced$/).check();
-  await job.getByRole("button", { name: /CONTINUE z2 SITE-01$/ }).click();
+  const continueButton = job.getByRole("button", { name: /CONTINUE z2 SITE-01$/ });
+  await expect(continueButton).toBeEnabled();
+  if (reclassified) {
+    ppus[0].ppuClass = "mock";
+    await continueButton.click();
+    await expect(page.getByRole("alert").filter({ hasText: "PPU class or enrollment changed; Continue refused. Nothing was submitted." })).toBeVisible();
+    expect(continues).toEqual([]);
+    expect(counters.issued).toHaveLength(1);
+    expect(counters.jobs).toHaveLength(0);
+    return;
+  }
+  await continueButton.click();
   await expect.poll(() => continues.length).toBe(1);
   expect(continues).toEqual([{ ppu_alias: "z2", site_id: 1, continue_seq: 1 }]);
   await expect(job.getByRole("button", { name: /MARK THE REPLACED SITE/ })).toBeDisabled();
   await page.waitForTimeout(1500);
   expect(continues).toHaveLength(1);
-});
+ });
+}
 
 // ---------------------------------------------------------------------------
 // Repeat evidence logging: Run Outcome, Cycle Outcome, Site Lane and Batch
@@ -577,6 +592,7 @@ async function repeatManager(page: Page, options: { repeat?: number; replaceIc?:
     const settled = lanes.reduce((total, lane) => total + lane.cycle.settled, 0);
     return {
       schema: "plasma.manager.programming-batch.v2", batch_id: batchId, start_id: started.start_id,
+      ppu_class: "physical",
       targets: started.targets, icpn: started.icpn, operations: started.operations, source: "image",
       policy: { repeat, replace_ic_before_next_cycle: options.replaceIc ?? true, retry_limit: 3, stop_policy: { kind: "never" } },
       state: outcome ? "finished" : "running", execution_status: outcome ? "COMPLETED" : "RUNNING", outcome, reason: null,

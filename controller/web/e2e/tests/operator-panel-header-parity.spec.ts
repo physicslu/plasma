@@ -140,7 +140,7 @@ test("PMode and EMode first-level Panel Header Title and Toggle computed styles 
 
   const setupHeader = page.locator(".targetingCard > header");
   // The title is the shared header's <strong>, anchored to the left edge.
-  await expect(page.locator(".targetingCard .operatorPanelTitle > strong")).toHaveText("SYSTEM SETUP & TARGETING");
+  await expect(page.locator(".targetingCard .operatorPanelTitle > strong")).toHaveText(/^(SYSTEM SETUP & TARGETING|系統設定與目標選擇)$/);
   const setupTitle = await page.locator(".targetingCard .operatorPanelTitle > strong").evaluate(node => {
     const headerRect = node.closest("header")!.getBoundingClientRect();
     const rect = node.getBoundingClientRect();

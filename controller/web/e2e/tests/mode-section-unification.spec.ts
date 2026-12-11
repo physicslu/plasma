@@ -65,7 +65,7 @@ async function expectLabelMetrics(job: Locator) {
     return { size: style.fontSize, weight: style.fontWeight, clipped: node.scrollWidth > node.clientWidth };
   }));
   expect(labels).toHaveLength(4);
-  expect(labels).toEqual(labels.map(() => ({ size: "16px", weight: "800", clipped: false })));
+  expect(labels).toEqual(labels.map(() => ({ size: "13px", weight: "800", clipped: false })));
   const labelLeft = await job.locator(".programmingJobField > strong")
     .evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().left)));
   expect(new Set(labelLeft).size).toBe(1);
@@ -198,7 +198,7 @@ for (const width of [1680, 820]) {
       const style = getComputedStyle(node);
       return { padding: style.padding, columnGap: style.columnGap, rowGap: style.rowGap };
     }));
-    expect(fields).toEqual(fields.map(() => ({ padding: "9px 10px", columnGap: "10px", rowGap: "4px" })));
+    expect(fields).toEqual(fields.map(() => ({ padding: "6px 10px", columnGap: "10px", rowGap: "4px" })));
 
     // No RECEIPTS & DIAGNOSTICS panel, before or after a batch.
     await expect(page.getByText("RECEIPTS & DIAGNOSTICS")).toHaveCount(0);

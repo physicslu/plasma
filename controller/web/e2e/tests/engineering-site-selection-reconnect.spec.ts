@@ -72,7 +72,7 @@ test("Manager outage round-trip keeps the explicit Site selection and polling ne
   const pollsBeforeZeroHold = fleetPolls(counters);
   await expect.poll(() => fleetPolls(counters), { timeout: 15_000 }).toBeGreaterThanOrEqual(pollsBeforeZeroHold + 2);
   await expectCheckedSites(page, 6, []);
-  await expect(page.getByRole("button", { name: /START PROGRAMMING/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /START PROGRAMMING|開始燒錄/ })).toBeDisabled();
 });
 
 test("Manager outage round-trip restores the original PPU and Site subset on an 8-Site PPU", async ({ page }) => {

@@ -15,6 +15,7 @@ export type BatchSummaryProps = {
   ariaLabel: string;
   title?: string;
   meta?: ReactNode;
+  actions?: ReactNode;
 };
 
 export function BatchSummary({
@@ -22,13 +23,14 @@ export function BatchSummary({
   ariaLabel,
   title,
   meta,
+  actions,
 }: BatchSummaryProps) {
   const { locale } = useI18n();
   const hasManufacturingYield = items.some(item => item.key === "yield");
 
   return (
     <section className={`batchSummary ${title ? "has-title" : ""}`.trim()} aria-label={ariaLabel}>
-      {title && <OperatorPanelHeader title={title} meta={meta} />}
+      {title && <OperatorPanelHeader title={title} meta={meta} actions={actions} />}
       <div className="batchSummaryGrid" style={{ "--batch-summary-columns": items.length } as CSSProperties}>
         {items.map(item => (
           <article key={item.key} data-kpi={item.key} data-tone={item.tone ?? "neutral"}>

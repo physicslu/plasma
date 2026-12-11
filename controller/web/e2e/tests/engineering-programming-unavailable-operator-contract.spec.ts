@@ -20,7 +20,7 @@ test("EMode reports Programming unavailable as a capability notice and keeps the
   const availability = page.locator(".engineeringBoundaryNote.warning");
   await expect(availability).toBeVisible();
   await expect(availability.locator("b")).toContainText("ROUTES UNAVAILABLE");
-  await expect(page.getByRole("button", { name: /START PROGRAMMING/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /START PROGRAMMING|開始燒錄/ })).toBeDisabled();
 
   await expect(availability.locator(":scope > span")).toContainText("ROUTE_ROOT_UNAVAILABLE");
   await expect(workspace.getByLabel("Selected Engineering PPU")).toContainText("PPU ONLINE");

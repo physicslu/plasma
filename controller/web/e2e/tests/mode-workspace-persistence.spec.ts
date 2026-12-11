@@ -30,7 +30,7 @@ test("Production Set, Site Selection collapse and the EMode section survive a mo
   await commitProductionSites(page, facilityId, ppu1Id, [1]);
   await expect(page.locator(`[data-production-ppu="${ppu1Id}"]`)).toBeVisible();
   await page.getByRole("button", { name: /收起|Hide/ }).click();
-  await expect(page.getByRole("region", { name: "SYSTEM SETUP & TARGETING" }).locator(".operatorPanelBody")).toBeHidden();
+  await expect(page.getByRole("region", { name: /^(SYSTEM SETUP & TARGETING|系統設定與目標選擇)$/ }).locator(".operatorPanelBody")).toBeHidden();
 
   await page.getByRole("link", { name: "工程模式", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Engineering Mode" })).toBeVisible();
@@ -42,7 +42,7 @@ test("Production Set, Site Selection collapse and the EMode section survive a mo
   await expect(page.getByRole("heading", { name: factoryConsoleHeading })).toBeVisible();
   await expect(page.locator(`[data-production-ppu="${ppu1Id}"]`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator(`[data-production-ppu="${ppu1Id}"] [data-production-site]`)).toHaveCount(1);
-  await expect(page.getByRole("region", { name: "SYSTEM SETUP & TARGETING" }).locator(".operatorPanelBody")).toBeHidden();
+  await expect(page.getByRole("region", { name: /^(SYSTEM SETUP & TARGETING|系統設定與目標選擇)$/ }).locator(".operatorPanelBody")).toBeHidden();
   await expect.poll(() => fleetReads(counters.requests)).toBeGreaterThan(readsBeforeReturn);
 
   await page.getByRole("link", { name: "工程模式", exact: true }).click();

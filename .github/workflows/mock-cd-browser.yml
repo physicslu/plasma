@@ -111,6 +111,9 @@ jobs:
       - name: Install Playwright runtime
         run: npm --prefix controller/web/e2e ci
 
+      - name: Install visual regression CJK font
+        run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+
       - name: Install Chromium
         timeout-minutes: 10
         run: cd controller/web/e2e && npx playwright install chromium

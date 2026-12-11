@@ -10,7 +10,7 @@ test("keeps PPU and Site as the canonical Web vocabulary after legacy console re
 
   assert.match(api, /export type PPUSnapshot/);
   assert.match(api, /export type SiteSnapshot/);
-  assert.match(engineering, /Select PPU:/);
+  assert.match(engineering, /t\("programming\.selectPpu"\)/);
   assert.match(engineering, /LIVE SITE STATUS/);
   assert.match(engineering, /siteLabel\(site\.site_id\)/);
   const catalog = await readFile(new URL("../app/i18n.tsx", import.meta.url), "utf8");

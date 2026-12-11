@@ -22,6 +22,7 @@ async function installScriptedBatch(page: Page) {
     const outcome = stage.ended ? (stage.fail ? "FAIL" : "PASS") : null;
     return {
       schema: "plasma.manager.programming-batch.v2", batch_id: "8".repeat(32), start_id: started.start_id,
+      ppu_class: "physical",
       targets: started.targets, icpn: started.icpn, operations: started.operations, source: "image",
       policy: { repeat: 100, replace_ic_before_next_cycle: true, retry_limit: 0, stop_policy: { kind: "never" } },
       state: outcome ? "finished" : "running", execution_status: outcome ? "COMPLETED" : "RUNNING",
