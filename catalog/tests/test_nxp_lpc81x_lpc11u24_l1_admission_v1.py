@@ -180,20 +180,54 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
         self.assertEqual(nxp["job_selectable_exact_icpns"], 158)
 
     def test_source_only_guard_and_conflicting_exact_part_id(self):
-        from unittest.mock import patch
-        from catalog.qualification import programming_qualification as mod
+        from tempfile import TemporaryDirectory
+        from catalog.qualification.data_qualification import (
+            ARTIFACTS, DIRECTORY, ENGINE, git_blob, load_qualification_family,
+        )
         from plasma_web.device_catalog import DeviceCatalogIntegrityError
 
-        packet = json.loads((RESEARCH / "nxp-lpc81x-7-l2-source-only-v1.json").read_bytes())
+        descriptor = "nxp/lpc81x.json"
+        desc_path = DIRECTORY / descriptor
+        rules = json.loads((ROOT / desc_path).read_bytes())
+        packet = json.loads((ROOT / rules["packet"]).read_bytes())
         self.assertFalse(packet["execution_authorized"] or packet["installed_runtime_attested"])
         self.assertEqual([r["icpn"] for r in packet["rows"] if r["disposition"] != "SUPPORTED_SOURCE_ONLY"],
                          ["LPC812M101JTB16X"])
         self.assertIn("FLASHCFG", " ".join(packet["constraints"]))
         self.assertIn("2 ms", " ".join(packet["constraints"]))
         self.assertEqual(self.registry.describe("NXP", "LPC812M101JTB16X")["catalog_level"], 1)
-        with patch.object(mod, "_LPC81_BLOB", "0" * 40):
-            with self.assertRaisesRegex(DeviceCatalogIntegrityError, "LPC81x source lock drift"):
-                mod._NxpLpc81xSourceOnlyProvider(self.catalog, ROOT)
+        with TemporaryDirectory(prefix="dq-exact-review-") as directory:
+            isolated = Path(directory)
+            for rel in (desc_path, rules["packet"], rules["ordering_review"],
+                        rules["manufacturer_review"], ENGINE, ARTIFACTS):
+                target = isolated / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes((ROOT / rel).read_bytes())
+            packet_path, descriptor_path = isolated / rules["packet"], isolated / desc_path
+
+            def load():
+                return load_qualification_family(self.catalog, isolated, "NXP", "LPC81X", descriptor)
+
+            self.assertEqual(len(load().reviewed_exact_keys), 7)
+            packet_path.write_bytes(packet_path.read_bytes() + b" ")
+            with self.assertRaisesRegex(DeviceCatalogIntegrityError, "source lock drift"):
+                load()
+            for field, value, error in (
+                ("rom_revisions", ["NOT_REVIEWED"], "source applicability"),
+                ("target_id", "0x00008123", "Part ID"),
+                ("icpn", "LPC812_NOT_AN_ORDERING_CODE", "cohort boundary"),
+            ):
+                invalid = {**packet, "rows": [{**packet["rows"][0], field: value}, *packet["rows"][1:]]}
+                raw = json.dumps(invalid).encode()
+                packet_path.write_bytes(raw)
+                descriptor_path.write_text(json.dumps({**rules, "packet_blob": git_blob(raw)}))
+                with self.subTest(field=field), self.assertRaisesRegex(DeviceCatalogIntegrityError, error):
+                    load()
+            packet_path.write_bytes((ROOT / rules["packet"]).read_bytes())
+            (isolated / rules["manufacturer_review"]).unlink()
+            descriptor_path.write_text(json.dumps(rules))
+            with self.assertRaises(DeviceCatalogIntegrityError):
+                load()
 
     def test_legacy_provider_guard_excludes_alias_and_rejects_evidence_drift(self):
         from unittest.mock import patch
