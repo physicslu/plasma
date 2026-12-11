@@ -94,18 +94,17 @@ class TestNxpLpc11uxxL1Admission(unittest.TestCase):
         self.assertEqual(reg.describe("NXP", "LPC11U24FHI33/301Y")["registry_id"], "plasma-openocd-nxp-lpc11u24-legacy-5088-v1")
         with self.assertRaisesRegex(DeviceCatalogIntegrityError, "exact family ownership"):
             cohort(additional=())
-        load = mod.load_json
+        load = mod._strict_json
         for field, value, error in (
             ("packet_blob", "0" * 40, "source lock drift"),
-            ("method", "unreviewed", "unreviewed"),
+            ("method", "unreviewed", "unknown qualification method"),
         ):
             with self.subTest(field=field):
-                def mutated(root, path):
-                    obj = load(root, path)
-                    if path == mod.DIRECTORY / descriptor:
-                        obj[field] = value
+                def mutated(raw):
+                    obj = load(raw)
+                    obj[field] = value  # this isolated call reads the descriptor
                     return obj
-                with patch.object(mod, "load_json", side_effect=mutated):
+                with patch.object(mod, "_strict_json", side_effect=mutated):
                     with self.assertRaisesRegex(DeviceCatalogIntegrityError, error):
                         cohort()
 
