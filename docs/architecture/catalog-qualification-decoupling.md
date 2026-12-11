@@ -389,6 +389,52 @@ L0–L3 and execution boundary; full exact projection parity; actual H7
 benchmark; multiple manufacturers; synchronized exact-HEAD CI and Gate 2.
 Timing targets are measured aspirations, not permission to weaken tests.
 
+### CTD follow-up — Exact ICPN delta validation (proposed scope)
+
+Owner direction (2026-12-11): use Existing First and Delta Verification in
+AGENTS.md. Manufacturer and Family are routing/ownership information, not
+automatic obligations to retest their entire accepted populations. For an
+additive admission, validate the new or changed Exact ICPNs and actual
+affected dependencies; reuse still-valid accepted qualification evidence for
+all unaffected ICPNs, including others in the same Family. Keep applicable
+shared integrity, publication, consumer and safety contracts. A new Brand or
+Family is not inherently an unknown dependency.
+
+Observed blockers at baseline 0fad2c1c8650:
+the existing family-delta planner rejects added paths, changed Family
+inventory and qualification index/ownership changes for scoped reuse;
+some Catalog workflow steps execute unrelated vendor checks unconditionally.
+Existing pytest module exclusions alone do not establish per-ICPN selection.
+Do not remove conservative guards without proving ownership and evidence.
+
+Acceptance scope after CBO integration:
+1. Reuse the existing Production/Qualification manifests, Registry, CTD
+   planner, accepted-evidence verifier, tests and Publisher. First inspect
+   actual test granularity and remove redundant historical replays where
+   already accepted; minimally repair demonstrated routing gaps.
+2. For FAMILY, NEW FAMILY and new Manufacturer admissions with proven
+   independent dependencies, validate only added/changed or genuinely
+   affected Exact ICPNs plus applicable shared contracts. Demonstrate that
+   unaffected same-Family and foreign-vendor qualification tests are not
+   replayed. A new algorithm invalidates only evidence actually affected by
+   the changed implementation; unresolved ownership or evidence retains
+   safe fallback.
+3. Keep one bounded admission PR and one effective acceptance cycle, with
+   existing candidate artifact publication and trusted-main promotion.
+   Verify unchanged existing identity/qualification results and global
+   integrity; no change to Catalog Levels or execution authority.
+4. Exercise actual known additions, dependency change, missing/tampered
+   evidence and unknown-input negative controls using existing verification.
+   Report actual selected/executed tests, reused evidence, LOC delta and
+   any unverified cases; do not claim scope isolation from a green CI alone.
+
+No new framework, parallel registry, workflow, approval gate or statistics
+report. Default zero new files. DQ-04 remains closed; no Provider migration
+or Qualification architecture expansion. No deployment or hardware work.
+This draft records the proposed bounded work, not completed implementation
+or acceptance. Start implementation only after CBO integration and explicit
+Gate 1 scope approval; Gate 2 remains owner-only.
+
 Initial implementation: explicit responsibility map for all current SQLite
 repository test functions, mixed-role markers, unknown shared fallback,
 collection counts and inventory regression. Existing CI still executes the
