@@ -4,9 +4,16 @@
   "active_reuse": {
     "jobs": {
       ".github/workflows/mock-cd.yml": ["full-stack-smoke"],
-      ".github/workflows/web-tests.yml": ["test", "e2e", "integration-source"]
+      ".github/workflows/web-tests.yml": ["test", "e2e", "integration-source"],
+      ".github/workflows/python-tests.yml": ["test"],
+      ".github/workflows/z2-ps-release.yml": ["build-ppu-release"]
     },
-    "unchanged_product_paths": ["AGENTS.md"]
+    "allowed_delta_paths": {
+      ".github/workflows/mock-cd.yml": ["AGENTS.md"],
+      ".github/workflows/web-tests.yml": ["AGENTS.md"],
+      ".github/workflows/python-tests.yml": [],
+      ".github/workflows/z2-ps-release.yml": []
+    }
   },
   "baseline": "48817c1aaef0e11d81b100fc0df473107f5d1c5d",
   "edges": {

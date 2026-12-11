@@ -235,7 +235,10 @@ def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run,
                 "test": "Build and source/SSR tests",
                 "e2e": "Playwright E2E",
                 "integration-source": "Test integration backend Web source contract without building",
+                "build-ppu-release": "Run PPU packaging regression tests",
             }
+            if path == ".github/workflows/python-tests.yml":
+                execution_steps["test"] = "Run pytest (PS / Python only; PL covered by pl-*.yml)"
             require(name in execution_steps and any(
                 s.get("name") == execution_steps[name] and s.get("conclusion") == "success"
                 for s in j.get("steps", [])), "historical validation was not executed")
@@ -334,7 +337,8 @@ def check(jobs, *, component_only=False):
 
 def previous_pr_evidence(api, *, repo, path, jobs, pr, current, current_run):
     """Reuse original successful jobs only; never mint a new PASS receipt."""
-    require(path in (".github/workflows/mock-cd.yml", ".github/workflows/web-tests.yml")
+    require(path in (".github/workflows/mock-cd.yml", ".github/workflows/web-tests.yml",
+                     ".github/workflows/python-tests.yml", ".github/workflows/z2-ps-release.yml")
             and jobs and set(jobs) <= WORKFLOWS[path], "ineligible active jobs")
     require(pr["base"]["ref"] == "main" and pr["base"]["repo"]["full_name"] == repo
             and pr["head"]["repo"]["full_name"] == repo, "not a same-repository main PR")
@@ -484,6 +488,7 @@ def self_test():
                     verify_run(api, **historical)
                 j["steps"][0]["conclusion"] = "success"
                 for obj, key, bad in ((run, "head_sha", "0"*40),
+                                      (artifact, "name", "missing-evidence"),
                                       (artifact, "expired", True),
                                       (commit, "tree", {"sha": "0"*40}),
                                       (j, "conclusion", "skipped")):
@@ -575,6 +580,9 @@ def self_test():
                 with patch.object(cbo, "git", return_value=raw):
                     self.assertEqual(cbo.active_reuse(base, head, mock, ["full-stack-smoke"]), expected)
                     self.assertEqual(cbo.active_reuse(base, head, web, ["test", "e2e"]), expected)
+                    identical = raw == b""
+                    self.assertEqual(cbo.active_reuse(base, head, ".github/workflows/python-tests.yml", ["test"]), identical)
+                    self.assertEqual(cbo.active_reuse(base, head, ".github/workflows/z2-ps-release.yml", ["build-ppu-release"]), identical)
                     self.assertFalse(cbo.active_reuse(base, head, mock, ["unreviewed"]))
                     self.assertFalse(cbo.active_reuse(base, head, CATALOG_WORKFLOW, ["icpn-sqlite"]))
             with patch.object(cbo, "git", return_value=b"malformed"):

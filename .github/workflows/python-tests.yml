@@ -52,6 +52,8 @@ on:
       - "controller/utilities/install/control-station-wheelhouse.py"
       - "tools/ci/component-artifact-cache.py"
       - "tools/ci/merged-validation-evidence.py"
+      - ".github/cbo-impact-shadow.py"
+      - ".github/cbo-impact-graph.json"
       - "scripts/render-start.sh"
       - "scripts/render-build.sh"
       - "demo/tools/render-start.sh"
@@ -116,6 +118,8 @@ on:
       - "controller/utilities/install/control-station-wheelhouse.py"
       - "tools/ci/component-artifact-cache.py"
       - "tools/ci/merged-validation-evidence.py"
+      - ".github/cbo-impact-shadow.py"
+      - ".github/cbo-impact-graph.json"
       - "scripts/render-start.sh"
       - "scripts/render-build.sh"
       - "demo/tools/render-start.sh"
@@ -340,12 +344,17 @@ jobs:
           python -m pytest -q software/python/tests/test_openocd_rpc_worker_real.py
       - name: Verify merged PR validation evidence for PS source suite
         id: source-evidence
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1) || (github.event_name == 'pull_request' && github.event.action == 'synchronize')
         continue-on-error: true
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/ci/merged-validation-evidence.py check test
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            python3 tools/ci/merged-validation-evidence.py check --previous-pr test
+          else
+            python3 tools/ci/merged-validation-evidence.py check test
+          fi
       # Product tests consume the verified Product Catalog artifact: trusted
       # main Component Artifact Cache on HIT, the explicit Engineering
       # Publisher on MISS. Product tests never import Research code.

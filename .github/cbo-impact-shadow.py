@@ -347,7 +347,7 @@ def active_reuse(previous, current, workflow, jobs):
     for i in range(0, len(raw) - 1, 2):
         meta, path = raw[i].decode().split(), raw[i + 1].decode()
         if (len(meta) != 5 or meta[-1] != "M" or meta[0][1:] != "100644"
-                or meta[1] != "100644" or path not in policy.get("unchanged_product_paths", [])):
+                or meta[1] != "100644" or path not in policy.get("allowed_delta_paths", {}).get(workflow, [])):
             return False
     return True
 

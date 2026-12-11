@@ -530,12 +530,13 @@ def validate_component_build_boundaries() -> None:
         require(contract, "pull-requests: read", owner=workflow)
     browser = read("mock-cd-browser.yml")
     require(browser, "Main Browser verification stays live", owner="Mock Browser safety")
-    # Only the two reviewed hosted workflows opt into same-PR active reuse.
-    for workflow in ("mock-cd.yml", "web-tests.yml"):
+    # Only reviewed hosted jobs opt into same-PR active reuse; Browser stays live.
+    for workflow in ("mock-cd.yml", "web-tests.yml", "python-tests.yml", "ppu-release.yml"):
         require(read(workflow), "--previous-pr", owner=workflow)
-        for event in ("pull_request", "push"):
-            for path in (".github/cbo-impact-shadow.py", ".github/cbo-impact-graph.json"):
-                assert routes(paths_for(read(workflow), event), path), (workflow, event, path)
+        if workflow != "ppu-release.yml":
+            for event in ("pull_request", "push"):
+                for path in (".github/cbo-impact-shadow.py", ".github/cbo-impact-graph.json"):
+                    assert routes(paths_for(read(workflow), event), path), (workflow, event, path)
     forbid(browser, "reuse-validation:", owner="Mock Browser safety")
     for workflow in ("python-tests.yml", "ppu-release.yml"):
         contract = read(workflow)
