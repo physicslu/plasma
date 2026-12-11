@@ -29,7 +29,6 @@ PRODUCTION_PROBES = (
 GLOBAL_PRODUCTION_TRIGGER_OWNERS = frozenset(
     {
         ".github/workflows/device-catalog-validation.yml",
-        ".github/workflows/device-catalog-current-validation.yml",
         ".github/workflows/device-catalog-production-doc-contract.yml",
         ".github/workflows/device-catalog-production-invariants.yml",
     }
