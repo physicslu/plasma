@@ -162,16 +162,18 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
             e = registry.describe("NXP", row["icpn"])
             self.assertEqual(e["catalog_level"], 1)
             self.assertFalse(e["job_selectable"])
-        load = mod.load_json
+        read = Path.read_bytes
         descriptor = "nxp/lpc111x.json"
 
-        def wrong_supplement_digest(root, path):
-            obj = load(root, path)
-            if path == mod.DIRECTORY / descriptor:
-                obj["supplement_blob"] = "0" * 40
-            return obj
+        def wrong_supplement_digest(path):
+            raw = read(path)
+            if path != ROOT / mod.DIRECTORY / descriptor:
+                return raw
+            obj = json.loads(raw)
+            obj["supplement_blob"] = "0" * 40
+            return json.dumps(obj).encode()
 
-        with patch.object(mod, "load_json", side_effect=wrong_supplement_digest):
+        with patch.object(Path, "read_bytes", wrong_supplement_digest):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "source lock drift"):
                 mod.load_qualification_family(
                     get_default_device_catalog(), ROOT, "NXP", "LPC111X", descriptor)
