@@ -44,6 +44,9 @@ on:
       # packaging/ICPN test_manager_device_selector.py and all shared source.
       - "!software/python/tests/test_device_catalog*.py"
       - "!software/python/tests/test_manager_sqlite_selector.py"
+      - "!software/python/tests/test_mock_cd_browser_contract.py"
+      - "!software/python/tests/test_mock_cd_contract.py"
+      - "!software/python/tests/test_workflow_rationalization.py"
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-local-control-station"
       - "scripts/plasma_cs_deploy_preflight.py"
@@ -51,6 +54,8 @@ on:
       - "controller/utilities/install/control-station-wheelhouse.py"
       - "tools/ci/component-artifact-cache.py"
       - "tools/ci/merged-validation-evidence.py"
+      - ".github/cbo-impact-shadow.py"
+      - ".github/cbo-impact-graph.json"
       - "scripts/render-start.sh"
       - "scripts/render-build.sh"
       - "demo/tools/render-start.sh"
@@ -107,6 +112,9 @@ on:
       # packaging/ICPN test_manager_device_selector.py and all shared source.
       - "!software/python/tests/test_device_catalog*.py"
       - "!software/python/tests/test_manager_sqlite_selector.py"
+      - "!software/python/tests/test_mock_cd_browser_contract.py"
+      - "!software/python/tests/test_mock_cd_contract.py"
+      - "!software/python/tests/test_workflow_rationalization.py"
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-local-control-station"
       - "scripts/plasma_cs_deploy_preflight.py"
@@ -114,6 +122,8 @@ on:
       - "controller/utilities/install/control-station-wheelhouse.py"
       - "tools/ci/component-artifact-cache.py"
       - "tools/ci/merged-validation-evidence.py"
+      - ".github/cbo-impact-shadow.py"
+      - ".github/cbo-impact-graph.json"
       - "scripts/render-start.sh"
       - "scripts/render-build.sh"
       - "demo/tools/render-start.sh"
@@ -140,7 +150,42 @@ permissions:
   pull-requests: read
 
 jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    outputs:
+      product: ${{ steps.delta.outputs.product }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scope product tests for a verifier-only delta
+        id: delta
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          product=true
+          comparison=""
+          if [[ "$GITHUB_EVENT_NAME" == pull_request &&
+                "$(git rev-parse HEAD^1 2>/dev/null || true)" == "$BASE_SHA" &&
+                "$(git rev-parse HEAD^2 2>/dev/null || true)" == "$PR_HEAD_SHA" ]]; then
+            comparison="$BASE_SHA"
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+               git merge-base --is-ancestor "$BASE_SHA" HEAD; then
+            comparison="$BASE_SHA"
+          fi
+          if [[ -n "$comparison" ]] && changes="$(git diff --no-renames --name-only "$comparison" HEAD)" &&
+             [[ "$changes" == "tools/ci/merged-validation-evidence.py" ]]; then
+            python3 tools/ci/merged-validation-evidence.py self-test
+            product=false
+          fi
+          echo "product=$product" >> "$GITHUB_OUTPUT"
+          echo "Python product tests required: $product" >> "$GITHUB_STEP_SUMMARY"
+
   test:
+    needs: scope
+    if: needs.scope.outputs.product == 'true'
     runs-on: ubuntu-24.04
 
     steps:
@@ -338,12 +383,17 @@ jobs:
           python -m pytest -q software/python/tests/test_openocd_rpc_worker_real.py
       - name: Verify merged PR validation evidence for PS source suite
         id: source-evidence
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1) || (github.event_name == 'pull_request' && github.event.action == 'synchronize')
         continue-on-error: true
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/ci/merged-validation-evidence.py check test
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            python3 tools/ci/merged-validation-evidence.py check --previous-pr test
+          else
+            python3 tools/ci/merged-validation-evidence.py check test
+          fi
       # Product tests consume the verified Product Catalog artifact: trusted
       # main Component Artifact Cache on HIT, the explicit Engineering
       # Publisher on MISS. Product tests never import Research code.
@@ -514,6 +564,8 @@ jobs:
   # canonical Unified Engine workflow. This job only verifies ARMv7 C objects;
   # never fetch, configure, or build a second x86 OpenOCD executable here.
   swd-openocd-native:
+    needs: scope
+    if: needs.scope.outputs.product == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

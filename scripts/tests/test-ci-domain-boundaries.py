@@ -95,7 +95,6 @@ def validate_workstream_registry() -> None:
         ".github/workflows/persistent-integration-host.yml": "sw_ppu",
         ".github/workflows/openocd-software-qualification.yml": "sw_ppu",
         ".github/workflows/device-catalog-validation.yml": "icpn",
-        ".github/workflows/device-catalog-current-validation.yml": "icpn",
         ".github/workflows/device-catalog-stm32-family-validation.yml": "icpn",
         ".github/workflows/ic-support-validation.yml": "ai_ic_support",
         ".github/workflows/ic-evidence-live-validation.yml": "ai_ic_support",
@@ -428,6 +427,29 @@ def validate_component_build_boundaries() -> None:
         # Shared fixtures and ordinary runtime tests must remain on the PS path.
         for path in ("software/python/tests/conftest.py", "software/python/tests/test_programming_batch_repeat.py"):
             assert routes(ps_paths, path), (event, path)
+        browser_contract = "software/python/tests/test_mock_cd_browser_contract.py"
+        assert not routes(ps_paths, browser_contract), (event, browser_contract)
+        assert routes(paths_for(read("mock-cd-browser.yml"), event), browser_contract), (event, browser_contract)
+        assert not routes(paths_for(read("mock-cd.yml"), event), browser_contract), (event, browser_contract)
+        assert "--plasma-ci-suite=mock-browser" in read("mock-cd-browser.yml")
+        mock_contract = "software/python/tests/test_mock_cd_contract.py"
+        governance_contract = "software/python/tests/test_workflow_rationalization.py"
+        assert not routes(ps_paths, mock_contract), (event, mock_contract)
+        assert not routes(ps_paths, governance_contract), (event, governance_contract)
+        assert routes(paths_for(read("mock-cd.yml"), event), mock_contract), (event, mock_contract)
+        assert routes(paths_for(read("repository-contracts.yml"), event), governance_contract), (event, governance_contract)
+        assert "--plasma-ci-suite=mock-cd" in read("mock-cd.yml")
+        assert "--plasma-ci-suite=ci-governance" in read("repository-contracts.yml")
+        assert "if: steps.route.outputs.ci_boundaries == 'true'" in read("repository-contracts.yml")
+        ps_workflow = read("python-tests.yml")
+        assert "Scope product tests for a verifier-only delta" in ps_workflow
+        assert '"$changes" == "tools/ci/merged-validation-evidence.py"' in ps_workflow
+        assert "needs.scope.outputs.product == 'true'" in ps_workflow
+        assert "python3 tools/ci/merged-validation-evidence.py self-test" in ps_workflow
+        catalog_workflow = read("device-catalog-validation.yml")
+        assert "STM32F2Phase43GAdmissionTests.test_generic_writer_is_exact_and_idempotent_in_sandbox" in catalog_workflow
+        assert "STM32F2Phase43GAdmissionTests.test_writer_rejects_unbound_canonical_drift" in catalog_workflow
+        assert "python data/device-catalog/research/test_stm32f4_historical_replay.py" in catalog_workflow
         for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml"):
             for path in ("data/ic-support/research/stm32f7-qualification-candidates-v1.json",
                          "data/ic-support/test_stm32h7_single_bank_source_audit.py",
@@ -525,6 +547,14 @@ def validate_component_build_boundaries() -> None:
         require(contract, "pull-requests: read", owner=workflow)
     browser = read("mock-cd-browser.yml")
     require(browser, "Main Browser verification stays live", owner="Mock Browser safety")
+    require(read("web-tests.yml"), "branches:\n      - main", owner="Web push only on main; PR owns branch validation")
+    # Only reviewed hosted jobs opt into same-PR active reuse; Browser stays live.
+    for workflow in ("mock-cd.yml", "web-tests.yml", "python-tests.yml", "ppu-release.yml"):
+        require(read(workflow), "--previous-pr", owner=workflow)
+        if workflow != "ppu-release.yml":
+            for event in ("pull_request", "push"):
+                for path in (".github/cbo-impact-shadow.py", ".github/cbo-impact-graph.json"):
+                    assert routes(paths_for(read(workflow), event), path), (workflow, event, path)
     forbid(browser, "reuse-validation:", owner="Mock Browser safety")
     for workflow in ("python-tests.yml", "ppu-release.yml"):
         contract = read(workflow)

@@ -176,6 +176,15 @@ def plan(base, head, root=ROOT):
         return {"mode": "all", "reason": str(exc), "staging": list(FAMILIES)}
 
 
+def st_policy_required(result):
+    """Keep ST policy checks on shared/unknown inputs; narrow only a proven foreign delta."""
+    affected = result.get("affected")
+    if (result.get("mode") != "scoped" or not isinstance(affected, list)
+            or not affected or any(not isinstance(row, list) or len(row) != 2 for row in affected)):
+        return True
+    return any(row[0] == "STMicroelectronics" for row in affected)
+
+
 # CIDA-C: reviewed read-only cohort tests. Their setUpClass and assertions
 # bind to one exact NXP family plus its literal public-search query. Other
 # modules, including aggregate NXP, Publisher and Product contracts, are
@@ -501,7 +510,14 @@ def self_test():
     other = copy.deepcopy(m)
     next(x for x in other["sources"] if (x["manufacturer"], x["family"]) == nxp)["row_count"] += 1
     assert select(m, other, [MANIFEST, src[nxp][0]])["staging"] == []
+    assert not st_policy_required(select(m, other, [MANIFEST, src[nxp][0]]))
     assert select(m, m, [src[st][0]])["staging"] == ["STM32F3"]
+    assert st_policy_required(select(m, m, [src[st][0]]))
+    microchip = next(key for key in src if key[0] == "Microchip")
+    assert not st_policy_required(select(m, m, [src[microchip][0]]))
+    assert st_policy_required(select(m, m, ["unclassified-source"]))
+    assert st_policy_required({"mode": "scoped"})
+    assert st_policy_required({"mode": "scoped", "affected": []})
     other_st = copy.deepcopy(m)
     next(x for x in other_st["sources"] if (x["manufacturer"], x["family"]) == st)["sha256"] = "a" * 64
     assert select(m, other_st, [MANIFEST])["staging"] == ["STM32F3"]
@@ -1100,3 +1116,4 @@ if __name__ == "__main__":
         print(json.dumps(result, sort_keys=True), file=sys.stderr)
         print("staging=" + json.dumps(result["staging"], separators=(",", ":")))
         print("mode=" + result["mode"])
+        print("st_policy=" + ("true" if st_policy_required(result) else "false"))
