@@ -13,7 +13,7 @@ import base64
 import fcntl
 import hashlib
 import re
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from functools import partial
 import importlib.util
 import json
@@ -137,6 +137,9 @@ class DeploymentRequest:
     # Kit-pinned Unified OpenOCD engine (already installed by openocd-runtime.py).
     # None = this deployment does not manage the engine selection.
     openocd_engine_id: str | None = None
+    # The kit CLI provisions OS dependencies before Python/OpenOCD installation.
+    # Internal Host-only transaction fixtures do not provision an OS.
+    require_os_dependencies: bool = False
 
 
 
@@ -657,6 +660,115 @@ def quiesce_runtime_for_restart(
     return dict(record["result"])
 
 
+# PYNQ owns System Python, systemd, apt/dpkg and base Linux utilities. The
+# product owns these additional OS packages; the release workflow resolves
+# their transitive dependencies using this same list.
+OS_REQUIRED_PACKAGES = (
+    "chrony", "ca-certificates", "curl", "libssl3", "libsqlite3-0", "libffi8",
+    "libbz2-1.0", "liblzma5", "libreadline8", "libncursesw6", "zlib1g",
+    "libuuid1", "libgpiod2", "libusb-1.0-0", "libudev1",
+)
+
+
+def _installed_os_packages(runner=None) -> dict[str, str]:
+    result = (runner or subprocess.run)(
+        ["dpkg-query", "-W", "-f=${Package}\\t${db:Status-Status}\\t${Version}\\n"],
+        capture_output=True, text=True, check=True)
+    packages = {}
+    for line in result.stdout.splitlines():
+        fields = line.split("\t")
+        if len(fields) == 3 and fields[1] == "installed":
+            packages[fields[0]] = fields[2]
+    return packages
+
+
+def _chrony_ready() -> bool:
+    return (shutil.which("chronyc") is not None
+            and shutil.which("chronyd") is not None
+            and subprocess.run(["systemctl", "is-active", "--quiet", "chrony.service"],
+                               check=False).returncode == 0
+            and subprocess.run(["systemctl", "is-enabled", "--quiet", "chrony.service"],
+                               check=False).returncode == 0)
+
+
+def _os_dependency_evidence(runner=None) -> dict[str, Any]:
+    installed = _installed_os_packages(runner)
+    missing = sorted(set(OS_REQUIRED_PACKAGES) - installed.keys())
+    if missing or not _chrony_ready():
+        raise DeploymentError("OS dependencies not ready: " + ", ".join(missing or ["chrony.service"]))
+    return {"packages": {name: installed[name] for name in OS_REQUIRED_PACKAGES},
+            "chrony": {"service": "active", "chronyc": "available",
+                       "synchronization": "NOT_VERIFIED"}}
+
+
+def _provision_os_dependencies(packages: Path, *, runner=None,
+                               os_release: Path = Path("/etc/os-release")) -> dict[str, Any]:
+    """Install missing Kit OS packages before the Python/OpenOCD probes.
+
+    Under the existing Coordinator lock and, when needed, the existing
+    connection-held Job exclusion. OS packages remain distro-owned.
+    """
+    runner = runner or subprocess.run
+    env = {**os.environ, "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive",
+           "NEEDRESTART_MODE": "l"}
+
+    def run(*argv: str):
+        result = runner(list(argv), check=False, capture_output=True, text=True, env=env)
+        if result.returncode:
+            raise DeploymentError(f"OS dependency provisioning failed: {argv[0]}: "
+                                  f"{(result.stderr or result.stdout)[-1200:]}")
+        return result
+
+    installed = _installed_os_packages(runner)
+    required_missing = set(OS_REQUIRED_PACKAGES) - installed.keys()
+    action = "reused"
+    if required_missing:
+        release = dict(line.split("=", 1) for line in os_release.read_text().splitlines()
+                       if "=" in line and not line.startswith("#"))
+        if (release.get("VERSION_CODENAME", release.get("UBUNTU_CODENAME", "")).strip('"') != "jammy"
+                or run("dpkg", "--print-architecture").stdout.strip() != "armhf"):
+            raise DeploymentError("Kit OS dependencies require Ubuntu 22.04 ARMhf")
+        files = sorted(packages.glob("*.deb"))
+        if not files or packages.is_symlink() or any(p.is_symlink() or not p.is_file() for p in files):
+            raise DeploymentError("verified Kit OS dependency package set missing or invalid")
+        candidates: dict[str, Path] = {}
+        for path in files:
+            name = run("dpkg-deb", "-f", str(path), "Package").stdout.strip()
+            architecture = run("dpkg-deb", "-f", str(path), "Architecture").stdout.strip()
+            if (not re.fullmatch(r"[a-z0-9][a-z0-9+.-]+", name) or name in candidates
+                    or architecture not in {"armhf", "all"}):
+                raise DeploymentError("invalid or duplicate Kit OS dependency")
+            candidates[name] = path
+        if required_missing - candidates.keys():
+            raise DeploymentError("verified Kit missing OS dependencies: "
+                                  + ", ".join(sorted(required_missing - candidates.keys())))
+        # Do not downgrade or force-upgrade installed OS packages.
+        missing = {name: path for name, path in candidates.items() if name not in installed}
+        # Jammy APT --no-download can drop absolute paths of local .deb files.
+        # Empty sources permit only local Kit files and installed packages.
+        args = ["apt-get", "--no-install-recommends", "-y",
+                "-o", "Dir::Etc::sourcelist=/dev/null", "-o", "Dir::Etc::sourceparts=-",
+                "-o", "Dpkg::Options::=--force-confold", "install",
+                *(str(path) for path in missing.values())]
+        plan = run(args[0], "-s", *args[1:]).stdout
+        for line in plan.splitlines():
+            fields = line.split()
+            if len(fields) < 2:
+                continue
+            name = fields[1].split(":", 1)[0]
+            if ((fields[0] == "Inst" and name not in missing)
+                    or (fields[0] in {"Remv", "Purg"} and name not in
+                        {"systemd-timesyncd", "ntp", "ntpsec", "openntpd"})):
+                raise DeploymentError("OS dependency installation would change unrelated OS packages: " + line)
+        run(*args)
+        action = "installed"
+    if not _chrony_ready():
+        run("systemctl", "enable", "--now", "chrony.service")
+        if action == "reused":
+            action = "enabled"
+    return {"action": action, **_os_dependency_evidence(runner)}
+
+
 class DeploymentCoordinator:
     def __init__(
         self,
@@ -1090,6 +1202,21 @@ class DeploymentCoordinator:
                 yield
             finally:
                 fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
+
+    def provision_os(self, packages: Path) -> Mapping[str, Any]:
+        # Like the existing independent Python/engine installation, this is
+        # OS provisioning, not Runtime activation or Runtime rollback.
+        self.installer._require_target_baseline()
+        with self._deployment_lock():
+            previous = self.installer._previous_current(self._installer_paths().current)
+            try:
+                return {"action": "reused", **_os_dependency_evidence()}
+            except DeploymentError:
+                pass
+            lease = (self._runtime_asset_lease(self._asset_helper())()
+                     if previous is not None else nullcontext())
+            with lease:
+                return _provision_os_dependencies(packages.resolve())
 
     def execute(self, request: DeploymentRequest) -> Mapping[str, Any]:
         if type(request.site_count) is not int or not 1 <= request.site_count <= 8:
@@ -2326,6 +2453,12 @@ class DeploymentCoordinator:
             try:
                 self.installer._require_target_baseline()
                 previous = self.installer._previous_current(installer_paths.current)
+                os_dependencies = None
+                if request.require_os_dependencies:
+                    try:
+                        os_dependencies = _os_dependency_evidence()
+                    except (DeploymentError, OSError, subprocess.SubprocessError) as exc:
+                        raise _ReleaseStagingRefused(str(exc)) from exc
                 self.journal.write(
                     record,
                     "staging",
@@ -2405,7 +2538,8 @@ class DeploymentCoordinator:
                     release_proofs=release_proofs,
                     activation_inputs={"control_plane_changed": bool(changed),
                                        "engine_changed": bool(engine_plan and engine_plan["changed"]),
-                                       "python_action": python_tree.get("tree", {}).get("action")},
+                                       "python_action": python_tree.get("tree", {}).get("action"),
+                                       "os_dependencies": os_dependencies},
                 )
             except _RuntimeQuiesceDenied as exc:
                 self.journal.write(
@@ -3023,6 +3157,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    os_provision = sub.add_parser("provision-os", help="install the Kit's offline OS dependencies")
+    os_provision.add_argument("--packages", type=Path, required=True)
+
     deploy = sub.add_parser("deploy", help="verify, stage, activate and health-check one PPU release")
     deploy.add_argument("--release-artifact", type=Path, required=True)
     deploy.add_argument("--sidecar", type=Path)
@@ -3096,6 +3233,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(receipt, indent=2, sort_keys=True))
         return 1 if receipt.get("state") == "failed" else 0
     installer = _load_installer(args.installer)
+    if args.command == "provision-os":
+        try:
+            result = DeploymentCoordinator(paths=paths, installer=installer,
+                                            runtime_control_socket=args.runtime_control_socket).provision_os(args.packages)
+        except (DeploymentError, OSError, subprocess.SubprocessError, installer.Z2InstallerError) as exc:
+            print(f"ppu-bootstrap-deployment: OS provisioning failed: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0
     if args.command == "resolve-fpga":
         coordinator = DeploymentCoordinator(paths=paths, installer=installer,
                                             runtime_control_socket=args.runtime_control_socket)
@@ -3146,6 +3292,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         qualification_fail_health_check=bool(args.qualification_fail_health_check),
         api_transaction_id=args.api_transaction_id,
         openocd_engine_id=args.openocd_engine_id,
+        require_os_dependencies=True,
     )
     try:
         result = DeploymentCoordinator(
