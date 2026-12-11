@@ -463,3 +463,28 @@ CTD-01 may scope an existing reviewed LPC11Ux input to both its canonical
 families only after independent baseline-receipt and unaffected projection
 checks. Changes to the common loader/index or unknown input still use full
 regression. No new workflow or historical replay is added.
+
+## DQ-03: Qualification dependencies and a bounded LPC81X data-only migration
+
+The existing Qualification manifest owns the migrated Family and descriptor
+edges. The Registry and CTD share the checked manifest/descriptor reader.
+CTD compares the roles and complete owner sets from both Git snapshots and
+verifies the corresponding locked evidence. It does not trust an owner set
+asserted solely by the candidate. An index/schema edit, changed dependency
+set, unresolved lock, shared or unknown change takes the conservative path.
+The Canonical Production manifest still owns Exact identity and must verify
+its own CSV when it is also a Qualification dependency. Existing Research
+reuse needs unaffected exact parity and the independent accepted baseline;
+DQ-derived scope does not exclude Product modules. No workflow was added.
+
+Exact ROM IAP has two explicit evidence encodings, not two programming
+algorithms. Both use the canonical exact join and bounded uniform-sector
+projection. The existing locked tables admit seven LPC81X records; the
+ambiguous XSON16 remains L1. The safe Flash window starts at sector 1;
+the LPC11U24 legacy record and all physical/authorization contracts are
+unchanged. Review evidence and Profile identity first, edit the descriptor
+and existing index, then run the existing family-delta self-test, exact
+projection parity and applicable Catalog checks. A new index entry executes
+the full Catalog suite on first admission; a later in-place update may be
+eligible for the existing family-local workflow. Qualification data does not
+grant execution permission.
