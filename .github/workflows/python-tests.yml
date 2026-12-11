@@ -44,6 +44,7 @@ on:
       # packaging/ICPN test_manager_device_selector.py and all shared source.
       - "!software/python/tests/test_device_catalog*.py"
       - "!software/python/tests/test_manager_sqlite_selector.py"
+      - "!software/python/tests/test_mock_cd_browser_contract.py"
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-local-control-station"
       - "scripts/plasma_cs_deploy_preflight.py"
@@ -107,6 +108,7 @@ on:
       # packaging/ICPN test_manager_device_selector.py and all shared source.
       - "!software/python/tests/test_device_catalog*.py"
       - "!software/python/tests/test_manager_sqlite_selector.py"
+      - "!software/python/tests/test_mock_cd_browser_contract.py"
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-local-control-station"
       - "scripts/plasma_cs_deploy_preflight.py"

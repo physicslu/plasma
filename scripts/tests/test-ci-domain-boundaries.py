@@ -428,6 +428,11 @@ def validate_component_build_boundaries() -> None:
         # Shared fixtures and ordinary runtime tests must remain on the PS path.
         for path in ("software/python/tests/conftest.py", "software/python/tests/test_programming_batch_repeat.py"):
             assert routes(ps_paths, path), (event, path)
+        browser_contract = "software/python/tests/test_mock_cd_browser_contract.py"
+        assert not routes(ps_paths, browser_contract), (event, browser_contract)
+        assert routes(paths_for(read("mock-cd-browser.yml"), event), browser_contract), (event, browser_contract)
+        assert not routes(paths_for(read("mock-cd.yml"), event), browser_contract), (event, browser_contract)
+        assert "--plasma-ci-suite=mock-browser" in read("mock-cd-browser.yml")
         for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml"):
             for path in ("data/ic-support/research/stm32f7-qualification-candidates-v1.json",
                          "data/ic-support/test_stm32h7_single_bank_source_audit.py",
@@ -525,6 +530,12 @@ def validate_component_build_boundaries() -> None:
         require(contract, "pull-requests: read", owner=workflow)
     browser = read("mock-cd-browser.yml")
     require(browser, "Main Browser verification stays live", owner="Mock Browser safety")
+    # Only the two reviewed hosted workflows opt into same-PR active reuse.
+    for workflow in ("mock-cd.yml", "web-tests.yml"):
+        require(read(workflow), "--previous-pr", owner=workflow)
+        for event in ("pull_request", "push"):
+            for path in (".github/cbo-impact-shadow.py", ".github/cbo-impact-graph.json"):
+                assert routes(paths_for(read(workflow), event), path), (workflow, event, path)
     forbid(browser, "reuse-validation:", owner="Mock Browser safety")
     for workflow in ("python-tests.yml", "ppu-release.yml"):
         contract = read(workflow)
