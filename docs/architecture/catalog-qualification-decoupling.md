@@ -418,3 +418,32 @@ Extend the representative baseline to four reviewed generic L1
 publication, actor/parent, local namespace/rejection and customer-link
 contracts. All assertions retained; full manifest and exact qualification
 regressions remain unchanged.
+
+## DQ-01: data-driven source qualification
+
+The Engineering-only index is `data/device-catalog/qualification/manifest.json`.
+It binds each admitted manufacturer/family to one reviewed JSON descriptor.
+The Production ICPN Manifest continues to own identity; descriptors reference the
+existing exact evidence and profile/geometry inputs instead of copying identities
+or becoming a second authority. The same provider implementation feeds the
+existing Programming Qualification Registry. The two migrated cohorts are
+LPC111X (ROM IAP with bounded NoInit source evidence) and STM32F2 (locked
+single-bank STM32F2x profile). The two evidence validators retain the original
+normal-operation limits and do not add an executable programming path.
+The LPC111X descriptor also retains the exact three-part supplement merged in
+#1741: 47 L2, 34 retained L1 at the synchronized baseline.
+
+When an existing evidence method covers the change, update the family descriptor
+and its reviewed inputs, plus the Production ICPN source only if identity
+changes. New supported Family instances using an existing method need only an
+index entry and data; new operating rules must be reviewed in code.
+No permissive fallback, pattern-generated Exact ICPNs, or runtime provider
+registration is introduced. Controller Product consumes the same SQLite
+projection; L3 and the separate execution authorization remain unchanged.
+
+CTD-01 recognizes the reviewed local inputs of these two families. Changes to
+the index, shared code/inputs, missing accepted baseline evidence or unknown
+ownership fall back to the existing full checks. One-time migration acceptance
+uses `catalog/tools/catalog-family-delta.py parity --base <trusted-base-sha>`;
+keep the current focused Exact ICPN and publication checks, not a historical
+replay in routine CI.

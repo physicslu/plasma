@@ -56,6 +56,19 @@ FAMILY_EVIDENCE = {
     ),
 }
 
+# Reviewed inputs of migrated families. The DQ index, common loader, receipt,
+# engine, shared Profiles and every new/unclassified file remain full scope.
+QUALIFICATION_LOCAL_INPUTS = {
+    "data/device-catalog/qualification/nxp/lpc111x.json": ("NXP", "LPC111X"),
+    "data/device-catalog/research/nxp-lpc111x-47-l2-review-v2.json": ("NXP", "LPC111X"),
+    "data/device-catalog/research/nxp-lpc111x-81-l1-source-review-v1.json": ("NXP", "LPC111X"),
+    "data/device-catalog/research/nxp-lpc111x-remaining-l2-source-only-v1.json": ("NXP", "LPC111X"),
+    "data/device-catalog/qualification/stmicroelectronics/stm32f2.json": ("STMicroelectronics", "STM32F2"),
+    "release/openocd-qualification/plasma-openocd-5088-stm32f2-20261203-v1.json": ("STMicroelectronics", "STM32F2"),
+    "release/openocd-qualification/plasma-openocd-stm32f2-5088-source-lock-v1.json": ("STMicroelectronics", "STM32F2"),
+}
+
+
 
 
 def descriptors(manifest):
@@ -92,7 +105,7 @@ def select(before, after, changed):
                 path_keys.setdefault(path, set()).add(key)
         affected = {key for key in old.keys() | new.keys() if old.get(key) != new.get(key)}
         # Narrow only explicitly reviewed packet/lock/test inputs.
-        staging_inputs = {}
+        staging_inputs = dict(QUALIFICATION_LOCAL_INPUTS)
         for family in FAMILIES:
             for path in FAMILY_EVIDENCE[family]:
                 if path in staging_inputs or path in path_keys:
@@ -284,7 +297,8 @@ def research_pytest_plan(base, head, root=ROOT):
         if not status or any(len(item) != 2 or item[0] != "M" for item in status):
             raise ValueError("new/deleted/renamed/unresolved input")
         changed = {item[1] for item in status}
-        local = changed & LOCAL_ADMISSION_INPUTS.keys()
+        local_owners = LOCAL_ADMISSION_INPUTS | QUALIFICATION_LOCAL_INPUTS
+        local = changed & local_owners.keys()
         for path in local:
             if path.endswith(".py") and import_signature(git("show", base + ":" + path, cwd=root)) != import_signature(git("show", head + ":" + path, cwd=root)):
                 raise ValueError("family Python dependencies changed: " + path)
@@ -292,7 +306,7 @@ def research_pytest_plan(base, head, root=ROOT):
         if result["mode"] != "scoped" or set(before) != set(after):
             raise ValueError("shared dependency or family inventory changed")
         data_affected = {tuple(key) for key in result["affected"]}
-        affected = data_affected | {LOCAL_ADMISSION_INPUTS[path] for path in local}
+        affected = data_affected | {local_owners[path] for path in local}
         if not affected:
             raise ValueError("no resolved family delta")
         allowed = set(local)
@@ -379,6 +393,12 @@ def self_test():
     st = ("STMicroelectronics", "STM32F3")
     nxp = ("NXP", "S12XE")
     assert st in src and nxp in src
+    for path, owner in QUALIFICATION_LOCAL_INPUTS.items():
+        assert select(m, m, [path])["affected"] == [list(owner)]
+    for path in ("catalog/qualification/data_qualification.py",
+                 "data/device-catalog/qualification/manifest.json",
+                 "data/device-catalog/qualification/nxp/unknown.json"):
+        assert select(m, m, [path])["mode"] == "all"
     other = copy.deepcopy(m)
     next(x for x in other["sources"] if (x["manufacturer"], x["family"]) == nxp)["row_count"] += 1
     assert select(m, other, [MANIFEST, src[nxp][0]])["staging"] == []

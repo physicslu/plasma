@@ -138,7 +138,7 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
 
     def test_supplement_preserves_34_xl_and_physical_admission(self):
         from unittest.mock import patch
-        from catalog.qualification import programming_qualification as mod
+        from catalog.qualification import data_qualification as mod
         from plasma_web.device_catalog import DeviceCatalogIntegrityError
         delta = json.loads((RESEARCH / "nxp-lpc111x-remaining-l2-source-only-v1.json").read_bytes())
         supp = nxp_lpc111x_l2_keys() - nxp_lpc111x_initial_l2_keys()
@@ -162,9 +162,19 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
             e = registry.describe("NXP", row["icpn"])
             self.assertEqual(e["catalog_level"], 1)
             self.assertFalse(e["job_selectable"])
-        with patch.object(mod, "_LPC_SUPPLEMENT_BLOB", "0" * 40):
+        load = mod.load_json
+        descriptor = "nxp/lpc111x.json"
+
+        def wrong_supplement_digest(root, path):
+            obj = load(root, path)
+            if path == mod.DIRECTORY / descriptor:
+                obj["supplement_blob"] = "0" * 40
+            return obj
+
+        with patch.object(mod, "load_json", side_effect=wrong_supplement_digest):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "source lock drift"):
-                mod._NxpLpc111xQualificationProvider(get_default_device_catalog(), RESEARCH.parents[2])
+                mod.load_qualification_family(
+                    get_default_device_catalog(), ROOT, "NXP", "LPC111X", descriptor)
 
     def test_manifest_hashes_the_published_exact_source(self):
         source = RESEARCH / "nxp-lpc111x-81-commercial-l1-v1.csv"
