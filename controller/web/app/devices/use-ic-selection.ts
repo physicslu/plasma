@@ -10,7 +10,7 @@ const EMPTY_RESULTS: Pick<DeviceSearchResponse, "results" | "local_results" | "t
 
 export function useICSelection({
   levels, pageSize, compact = false, initialQuery = "", selectedLabel = "",
-  disabled = false, onQueryChange,
+  disabled = false, initialHistoryOpen = !compact, onQueryChange,
 }: {
   levels: Array<1 | 2 | 3>;
   pageSize: number;
@@ -18,6 +18,7 @@ export function useICSelection({
   initialQuery?: string;
   selectedLabel?: string;
   disabled?: boolean;
+  initialHistoryOpen?: boolean;
   onQueryChange?: (query: string) => void;
 }) {
   const [query, setQuery] = useState(initialQuery);
@@ -28,7 +29,7 @@ export function useICSelection({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
-  const [historyOpen, setHistoryOpen] = useState(!compact);
+  const [historyOpen, setHistoryOpen] = useState(initialHistoryOpen);
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [open, setOpen] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -92,6 +93,7 @@ export function useICSelection({
   function changePage(offset: number) {
     request.current?.abort();
     setSelected(null);
+    setSearchResult(previous => ({ ...previous, results: [], local_results: [] }));
     setPageOffset(offset);
     setLoading(true);
     setError(null);

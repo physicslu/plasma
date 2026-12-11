@@ -170,7 +170,7 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
   const { query, searchResult, pageOffset, selected, catalogSize, loading, error,
     history, historyIndex, showHistory, updateQuery, resetSearch, changePage,
     choose: chooseResult, chooseHistory, focusSearch, closeSearch, onSearchKeyDown,
-    clearHistory, deleteHistory } = useICSelection({ levels, pageSize: SEARCH_PAGE_SIZE });
+    clearHistory, deleteHistory } = useICSelection({ levels, pageSize: SEARCH_PAGE_SIZE, initialHistoryOpen: usage === "lookup" });
   const historyId = useId();
   const { results, total_count: totalCount } = searchResult;
   const localResults = usage === "lookup" ? (searchResult.local_results ?? []) : [];

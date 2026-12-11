@@ -32,6 +32,9 @@ async function installDashboardMock(page: Page) {
           backend: { type: "openocd", distribution: "upstream-openocd", target_config: "tcl/target/stm32f1x.cfg", mapping_status: "mapping_candidate" },
           physical_validation: { engineering_status: "not_verified", ppu_status: "no_evidence", socket_status: "no_evidence" },
           catalog_origin: "test",
+          catalog_level: 2,
+          catalog_level_state: "PROGRAMMABLE",
+          job_selectable: true,
         }],
       }),
     });
@@ -273,4 +276,48 @@ test("PMode and EMode share browser-local IC search history and requery Catalog"
   await engineeringInput.fill("");
   await engineeringInput.click();
   await expect(history).toContainText("1/10");
+});
+
+test("IC history never selects missing or L1 devices and remains a query hint after Catalog error", async ({ page }) => {
+  await installDashboardMock(page);
+  const key = "plasma.ic-selector.search-history.v1";
+  await page.addInitScript(k => {
+    localStorage.setItem(k, JSON.stringify(["L1-ONLY", "REMOVED-IC", "UNAVAILABLE-IC", "STM32F103C8T6"]));
+  }, key);
+  const requested: string[] = [];
+  await page.route("**/api/manager/devices/search**", async route => {
+    const url = new URL(route.request().url());
+    const q = url.searchParams.get("q") ?? "";
+    if (!["L1-ONLY", "REMOVED-IC", "UNAVAILABLE-IC"].includes(q)) return route.fallback();
+    requested.push(url.searchParams.get("levels") ?? "");
+    if (q === "UNAVAILABLE-IC") return route.fulfill({ status: 503, json: { error: { message: "DEVICE_SELECTOR_UNAVAILABLE" } } });
+    return route.fulfill({ json: { ok: true, query: q, catalog_size: 7657, count: 0,
+      total_count: 0, offset: 0, limit: 8, levels: [2, 3], results: [] } });
+  });
+  await page.goto("/engineering");
+  await page.getByRole("button", { name: "Programming", exact: true }).click();
+  const picker = page.locator(".engineeringProgrammingV2 .icPicker").first();
+  const input = picker.getByLabel("Target IC", { exact: true });
+  const history = picker.getByRole("group", { name: "Recent searches" });
+  for (const term of ["L1-ONLY", "REMOVED-IC", "UNAVAILABLE-IC"]) {
+    await input.fill("");
+    await input.click();
+    const response = page.waitForResponse(r => new URL(r.url()).searchParams.get("q") === term);
+    await history.getByRole("button", { name: term, exact: true }).click();
+    await response;
+    await expect(picker).toHaveAttribute("data-selected", "false");
+    await expect(picker.getByRole("option")).toHaveCount(0);
+  }
+  expect(requested).toEqual(["2,3", "2,3", "2,3"]);
+  await expect(picker.getByRole("alert")).toContainText("DEVICE_SELECTOR_UNAVAILABLE");
+  await input.fill("");
+  await input.click();
+  await input.press("ArrowDown");
+  await input.press("Enter");
+  await expect(input).toHaveValue("UNAVAILABLE-IC");
+  await input.fill("");
+  await input.click();
+  await history.getByRole("button", { name: "Clear all" }).click();
+  await expect(history).toContainText("0/10");
+  await expect.poll(() => page.evaluate(k => localStorage.getItem(k), key)).toBe("[]");
 });
