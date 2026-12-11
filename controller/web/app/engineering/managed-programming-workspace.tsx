@@ -354,10 +354,11 @@ export default function ManagedProgrammingWorkspace() {
     };
   }, [appendLog]);
 
-  // Programming Routes and Platform admission of the selected PPU (reads only).
+  // Programming Routes and Platform admission of the scoped PPU (reads only).
+  const programmingAlias = topology?.ppus.some(item => item.alias === selectedAlias) ? selectedAlias : null;
   useEffect(() => {
-    if (!selectedAlias) return;
-    const alias = selectedAlias;
+    if (!programmingAlias) return;
+    const alias = programmingAlias;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     void loadProgrammingRoutes(alias).then(state => {
@@ -374,7 +375,7 @@ export default function ManagedProgrammingWorkspace() {
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [selectedAlias]);
+  }, [programmingAlias]);
 
   const ppu = topology?.ppus.find(item => item.alias === selectedAlias) ?? null;
   const facility = topology?.facilities.find(item => item.facilityId === ppu?.facilityId) ?? null;
@@ -398,6 +399,14 @@ export default function ManagedProgrammingWorkspace() {
     if (selectedAlias !== next) {
       setChosenSiteIds([]);
       setSelectedAlias(next);
+      // A settled projection belongs to its original PPU, never the fallback.
+      setBatch(null);
+      setRun(null);
+      setRunContext(null);
+      setLocked(null);
+      for (const url of readUrls.current.values()) URL.revokeObjectURL(url);
+      readUrls.current = new Map();
+      setSiteReads({});
     }
   }, [topology, selectedAlias, active, setChosenSiteIds, setSelectedAlias]);
 
@@ -405,7 +414,7 @@ export default function ManagedProgrammingWorkspace() {
     const fresh = factoryTopologyForClass(await loadManagedTopology(), "physical");
     setTopology(fresh);
     if (!aliases.length || !aliases.every(alias => fresh.ppus.some(item => item.alias === alias))) {
-      throw new Error("PPU class or enrollment changed; operation refused. Nothing was submitted.");
+      throw new ManagedProgrammingBlocked("plan", "PPU_CLASS_CHANGED", "PPU class or enrollment changed; operation refused. Nothing was submitted.");
     }
     return fresh;
   }
@@ -666,7 +675,7 @@ export default function ManagedProgrammingWorkspace() {
     setTargetDevice(device);
     clearRunState();
     clearReadState();
-    if (device) recordSelection(selectedAlias, "IC_SELECTED",
+    if (device) recordSelection(programmingAlias, "IC_SELECTED",
       `[TARGET IC] SELECT · ${device.vendor} / ${device.icpn ?? device.identifier}`);
   }
 
@@ -677,7 +686,7 @@ export default function ManagedProgrammingWorkspace() {
     setSource(next);
     setFile(null);
     clearRunState();
-    recordSelection(selectedAlias, "SOURCE_SELECTED",
+    recordSelection(programmingAlias, "SOURCE_SELECTED",
       `[SOURCE] ${next.toUpperCase()} · previous file and plan cleared`);
   }
 
@@ -685,7 +694,7 @@ export default function ManagedProgrammingWorkspace() {
     if (active) return;
     setFile(next);
     clearRunState();
-    recordSelection(selectedAlias, "IMAGE_SELECTED",
+    recordSelection(programmingAlias, "IMAGE_SELECTED",
       next ? `[IMG] SELECT ${source.toUpperCase()} · ${next.name} · ${next.size} B` : "[IMG] CLEAR");
   }
 
@@ -695,7 +704,7 @@ export default function ManagedProgrammingWorkspace() {
     setCheckedOperations(next);
     clearRunState();
     const list = SEQUENCE_OPERATIONS.filter(name => next[name] && declaredOperations.includes(name));
-    recordSelection(selectedAlias, "OPERATIONS_SELECTED",
+    recordSelection(programmingAlias, "OPERATIONS_SELECTED",
       `[OPS] ${list.length ? list.map(name => name.toUpperCase()).join(" → ") : "none"}`);
   }
 
@@ -708,7 +717,7 @@ export default function ManagedProgrammingWorkspace() {
     setStopPolicy(current => (current.kind === "failed_sites" && current.threshold > next.length
       ? (next.length ? { kind: "failed_sites", threshold: next.length } : { kind: "never" })
       : current));
-    recordSelection(selectedAlias, "SITES_SELECTED",
+    recordSelection(programmingAlias, "SITES_SELECTED",
       `[SITE] SELECTION · ${next.length ? next.map(siteLabel).join(", ") : "none"}`);
   }
 
@@ -726,6 +735,7 @@ export default function ManagedProgrammingWorkspace() {
     if (!batch || continueLock.current) return;
     continueLock.current = true;
     try {
+      if (batch.ppu_class !== "physical") throw new Error("The Batch is not a physical PPU Batch; Continue refused.");
       await requirePhysicalPpus(batch.units.map(unit => unit.ppu_alias));
       const result = await continueAwaitingSites(batch, replacedMarks);
       setBatch(result.batch);
@@ -1112,7 +1122,7 @@ export default function ManagedProgrammingWorkspace() {
     });
   const kpis = statisticsKpis(statistics, formatElapsed(elapsed));
   const waiting = awaitingUnits(batch);
-  const continuing = batch ? sitesToContinue(
+  const continuing = batch?.ppu_class === "physical" && ppu ? sitesToContinue(
     waiting.map(unit => ({ unit, alias: unit.ppu_alias, siteId: unit.site_id, continueSeq: unit.cycle!.continue_seq })),
     batch.units.length, replacedMarks).map(item => item.unit) : [];
   const policyNote = locale === "zh-TW"
@@ -1368,6 +1378,11 @@ export default function ManagedProgrammingWorkspace() {
                 )}
               </div>
             )}
+            {startHolds && topology && Object.keys(startHolds).some(alias => !topology.ppus.some(item => item.alias === alias)) && (
+              <div className="warning engineeringOperationWarning" role="alert" data-testid="foreign-start-hold">
+                {locale === "zh-TW" ? "其他 PPU 類別的未解決 Start 仍保留；本頁不會提交或解除該交易。" : "An unresolved Start outside this console’s physical scope remains recorded. No submission or release from this console."}
+              </div>
+            )}
             {statusNote && <div className="warning engineeringOperationWarning" role="status" data-testid="managed-status-note">{statusNote}</div>}
           </div>
         </div>
@@ -1378,7 +1393,7 @@ export default function ManagedProgrammingWorkspace() {
               Run {unresolved.run_id} on PPU {unresolved.ppu_alias} ended OUTCOME UNKNOWN. Nothing was resubmitted.
               Reconcile the PPU through the normal recovery procedure, then acknowledge.
             </span>
-            <button type="button" className="engineeringAcknowledge" disabled={acknowledging} onClick={() => void acknowledge()}>Acknowledge reconciliation</button>
+            <button type="button" className="engineeringAcknowledge" disabled={acknowledging || !topology?.ppus.some(item => item.alias === unresolved.ppu_alias)} onClick={() => void acknowledge()}>Acknowledge reconciliation</button>
           </div>
         )}
 
@@ -1484,7 +1499,7 @@ export default function ManagedProgrammingWorkspace() {
         </section>
 
         <EngineeringLogPanel logs={logs}
-          onClear={() => setLogs([])} alias={selectedAlias} />
+          onClear={() => setLogs([])} alias={programmingAlias} />
       </main>
     </section>
   );

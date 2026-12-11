@@ -115,7 +115,7 @@ test("Live begins at the Manager high-water mark; History is explicit and shared
     source("../app/fleet/factory-console-v2.tsx"),
   ]);
   assert.match(hook, /const initializing = after.current === null/);
-  assert.match(hook, /if \(initializing\) \{[\s\S]*?after.current = page.last_seq;[\s\S]*?return;/);
+  assert.match(hook, /if \(initializing \|\| reset\) \{[\s\S]*?after.current = page.last_seq;[\s\S]*?return;/);
   assert.match(hook, /after.current = page.next_after/);
   assert.match(shared, /const displayed = history \? historyEntries : entries/);
   assert.match(shared, /getProductionLogHistory\(date, cursor\)/);
