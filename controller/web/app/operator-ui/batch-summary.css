@@ -117,13 +117,13 @@
   color: var(--text);
 }
 
-@container (max-width: 1050px) {
+@container (max-width: 920px) {
   .batchSummaryGrid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
-@container (max-width: 700px) {
+@container (max-width: 520px) {
   .batchSummaryGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -132,4 +132,15 @@
     display: grid;
     gap: 2px;
   }
+}
+
+/* Header actions share the summary row; narrow panes may wrap without overflow. */
+.batchSummary .operatorPanelActions { flex-wrap: wrap; justify-content: flex-end; }
+@container (max-width: 520px) {
+  .batchSummary > header { flex-wrap: wrap; }
+  .batchSummary .operatorPanelActions { margin-left: auto; }
+}
+@container (min-width: 921px) and (max-width: 1050px) {
+  .batchSummaryGrid article { padding-inline: 6px; }
+  .batchSummaryGrid b { font-size: 20px; overflow-wrap: anywhere; }
 }

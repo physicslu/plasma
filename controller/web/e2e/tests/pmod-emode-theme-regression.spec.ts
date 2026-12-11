@@ -27,6 +27,10 @@ async function background(page: Page, selector: string) {
   return page.locator(selector).first().evaluate(element => getComputedStyle(element).backgroundColor);
 }
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+});
+
 test("Pmod dark theme covers operator surfaces and keeps shared Programming Job field order", async ({ page }) => {
   await installMockProvider(page);
   await page.goto("/fleet");
@@ -224,16 +228,13 @@ test("Emode v2 keeps workspace density while Programming Job follows the shared 
   expect(header!.height).toBeLessThanOrEqual(90);
   expect(kpis!.height).toBeLessThanOrEqual(180);
   expect(jobBox!.height).toBeGreaterThan(250);
-  // PUI-01 distinguishes setup from operation: expanded controls now use
-  // 48px touch targets, 16px text, a 60px action bar, and explicit file-size
-  // guidance. The old 430px compact budget applied to the 32/40px controls.
-  // Bound expanded setup to 640px and enforce the compact operating budget
-  // separately, rather than shrinking Site cards or the new touch targets.
-  expect(jobBox!.height).toBeLessThanOrEqual(640);
-  expect(browseBox!.height).toBeGreaterThanOrEqual(48);
-  await expect(programmingJobAction(job, "start")).toHaveCSS("min-height", "60px");
-  await expect(programmingJobAction(job, "abort")).toHaveCSS("min-height", "60px");
-  await expect(programmingJobField(job, "target").locator("strong").first()).toHaveCSS("font-size", "16px");
+  // PUI-02: restore desktop density while retaining readable controls.
+  expect(jobBox!.height).toBeLessThanOrEqual(430);
+  expect(browseBox!.height).toBeGreaterThanOrEqual(32);
+  expect(browseBox!.height).toBeLessThanOrEqual(36);
+  await expect(programmingJobAction(job, "start")).toHaveCSS("min-height", "44px");
+  await expect(programmingJobAction(job, "abort")).toHaveCSS("min-height", "44px");
+  await expect(programmingJobField(job, "target").locator("strong").first()).toHaveCSS("font-size", "13px");
   expect(await job.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   expect(setup!.y + setup!.height).toBeLessThanOrEqual(jobBox!.y);
   expect(jobBox!.y + jobBox!.height).toBeLessThanOrEqual(liveStatus!.y);
@@ -244,18 +245,19 @@ test("Emode v2 keeps workspace density while Programming Job follows the shared 
   const operationToggle = page.locator('.programmingOperationViewToggle[aria-pressed]');
   await operationToggle.click();
   await expect(operationToggle).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".batchSummary > header").locator(operationToggle)).toHaveCount(1);
   await expect(page.locator(".targetingCard")).toBeHidden();
   await expect(job.locator("[data-programming-job-fields]")).toHaveCount(0);
   await expect(programmingJobAction(job, "start")).toBeVisible();
   await expect(programmingJobAction(job, "abort")).toBeVisible();
   await expect(page.getByRole("region", { name: "Engineering Batch Summary" })).toBeVisible();
   await expect(page.locator(".liveSiteStatus")).toBeVisible();
-  // The header (30px), action bar (60px + padding) and borders fit within
-  // 140px. Retain the original monitoring-density goal, not the old setup cap.
+  // Retain the original monitoring-density goal with a tighter action bar.
   const compact = await job.boundingBox();
   const compactLive = await page.locator(".liveSiteStatus").boundingBox();
-  expect(compact!.height).toBeLessThanOrEqual(140);
-  expect(compactLive!.y).toBeLessThan(liveStatus!.y - 300);
+  expect(compact!.height).toBeLessThanOrEqual(110);
+  expect(compactLive!.y).toBeLessThan(liveStatus!.y - 250);
+  expect(compactLive!.y).toBeLessThan(500);
   await operationToggle.click();
   await expect(operationToggle).toHaveAttribute("aria-pressed", "false");
   await expect(job.getByLabel("Target IC", { exact: true })).toHaveValue(targetBefore);

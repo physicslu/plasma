@@ -11,7 +11,7 @@ import { mockFleet, mockManager, type MockPpu } from "./managed-programming-help
 async function openProgramming(page: Page) {
   await page.goto("/engineering");
   await page.getByRole("button", { name: "Programming", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Single PPU Programming" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^(SINGLE PPU PROGRAMMING|單一 PPU 燒錄)$/i })).toBeVisible();
   await expect(page.getByTestId("managed-backend")).toContainText("ONLINE");
 }
 

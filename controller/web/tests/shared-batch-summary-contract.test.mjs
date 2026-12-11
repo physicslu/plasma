@@ -22,7 +22,7 @@ test("PMode and EMode import the canonical BatchSummary directly", () => {
 
   assert.match(batchSummary, /export function BatchSummary/);
   assert.match(batchSummary, /import \{ OperatorPanelHeader \} from "\.\/operator-panel"/);
-  assert.match(batchSummary, /<OperatorPanelHeader title=\{title\} meta=\{meta\} \/>/);
+  assert.match(batchSummary, /<OperatorPanelHeader title=\{title\} meta=\{meta\} actions=\{actions\} \/>/);
   assert.match(batchSummary, /className="batchSummaryGrid"/);
   assert.match(batchSummary, /import "\.\/batch-summary\.css"/);
   assert.doesNotMatch(batchSummary, /batchSummaryHeader|operatorKpiSummary|operatorKpiStrip/);
@@ -48,8 +48,8 @@ test("BatchSummary owns KPI body presentation while OperatorPanelHeader owns tit
   assert.match(batchSummaryCss, /border-left-color:\s*#dc2626/);
   assert.match(batchSummaryCss, /font-size:\s*30px/);
   assert.match(batchSummaryCss, /font-weight:\s*900/);
-  assert.match(batchSummaryCss, /@container \(max-width:\s*1050px\)/);
-  assert.match(batchSummaryCss, /@container \(max-width:\s*700px\)/);
+  assert.match(batchSummaryCss, /@container \(max-width:\s*920px\)/);
+  assert.match(batchSummaryCss, /@container \(max-width:\s*520px\)/);
 });
 
 test("mode-local CSS cannot override BatchSummary KPI internals or shared title ownership", () => {

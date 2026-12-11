@@ -73,7 +73,7 @@ test("Engineering numbering is metadata only and shared Operator Panel owns firs
     source(new URL("../app/engineering/managed-programming-workspace.tsx", import.meta.url)),
   ]);
 
-  assert.match(programmingWorkspace, /<OperatorPanelHeader\s+number=\{1\}\s+title="SYSTEM SETUP & TARGETING"/);
+  assert.match(programmingWorkspace, /<OperatorPanelHeader\s+number=\{1\}\s+title=\{t\("programming\.systemSetup"\)\}/);
   assert.match(programmingWorkspace, /<OperatorPanelHeader\s+number=\{3\}\s+title="LIVE SITE STATUS"/);
   assert.doesNotMatch(refresh, /targetingCard > header::before|liveSiteStatus > header > span::before/);
   assert.doesNotMatch(refresh, /font-size:\s*0/);
