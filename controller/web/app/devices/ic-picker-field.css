@@ -148,3 +148,10 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* MRU rows are query hints, not selectable Catalog results. */
+.icPickerHistory { max-height: 45vh; overflow-y: auto; }
+.icPickerHistoryRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+.icPicker .icPickerHistoryRow button { display: block; overflow-wrap: anywhere; }
+.icPickerHistoryRow button[aria-current="true"] { background: var(--hover, #f2f7fb); }
+.icPickerHistoryRow button:disabled { opacity: .5; cursor: default; }

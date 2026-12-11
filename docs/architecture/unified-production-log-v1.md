@@ -216,7 +216,7 @@ Other local lines remain explicitly distinct from durable events. Both modes'
 shared Log Panel History view loads bounded pages of persisted Console
 events (including browser-reported observations) directly from the files,
 rather than reconstructing only Cycle History. History mode is separate
-from the live feed, with Older events and Return to live; downloads retain
+from the live feed, with Load More History and Return to live; downloads retain
 the full file. The date query uses record timestamps and also considers
 later-named files after a clock rollback. It scans files on demand, not
 on each live poll.
