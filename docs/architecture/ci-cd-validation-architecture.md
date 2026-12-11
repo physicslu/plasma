@@ -810,7 +810,7 @@ RAO/CBO closed on 2026-12-09: #1653, #1697, #1699, #1701 and #1700 are merged. C
 
 ### CBO Active Mode rollout (AM-01 through AM-04, unmerged)
 
-The CBO-AM series is staged in PRs #1744, #1746, #1747 and the final cleanup PR.
+The CBO-AM series is staged in PRs #1744, #1746, #1747 and #1748.
 The historical CBO-1E report remains a read-only impact diagnostic. It does
 not control jobs. Active reuse is limited to explicit jobs in
 `.github/cbo-impact-graph.json` and the existing
@@ -829,7 +829,8 @@ shared evidence and admission contracts, source acquisition checks and the
 continuous ST policy boundaries. Historical STM32 transaction replay steps
 were removed; the duplicate current-validation workflow was retired. The
 Catalog family-delta planner still owns scoped Research and Product pytest
-execution, with unknown/shared inputs reverting to full coverage. Product
+execution and the ST-only Catalog policy steps, with unknown/shared inputs
+reverting to full coverage. Product
 Catalog publication and Controller/PPU package validation remain separate
 from a source-only ICPN addition. These PRs do not change product code,
 Product Data, deployment or hardware execution. Final Gate 2 readiness is
