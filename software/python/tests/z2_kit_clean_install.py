@@ -1,0 +1,108 @@
+"""Run the actual release kit in a disposable network-disabled ARMv7 container.
+
+Only the systemd / Gateway-health / Bootstrap-restart boundary is simulated.
+This is software installation evidence, never a physical PPU or service PASS.
+No test hook is shipped in the Kit.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import platform
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def run(*argv):
+    return subprocess.run(argv, check=True, text=True, capture_output=True).stdout
+
+
+def main():
+    assert platform.machine() in {"armv7", "armv7l"}
+    assert os.geteuid() == 0
+    assert not Path("/opt/plasma/current").exists()
+    artifact = Path(sys.argv[1])
+    kit_tool = load("kit_tool", Path(__file__).with_name("ppu-bootstrap-kit.py"))
+    with tempfile.TemporaryDirectory(prefix="z2-clean-install-") as temporary:
+        root = Path(temporary)
+        kit = kit_tool.verify_kit(artifact, sidecar=Path(str(artifact) + ".sha256"),
+                                  extract_to=root / "verified")
+        scripts = kit.root / "scripts"
+        # No real init system in Docker. Simulate only the service boundary.
+        # APT package scripts may enable units but cannot start a real daemon.
+        Path("/run/systemd/system").mkdir(parents=True, exist_ok=True)
+        policy = Path("/usr/sbin/policy-rc.d")
+        policy.write_text("#!/bin/sh\nexit 101\n")
+        policy.chmod(0o755)
+        systemctl = root / "systemctl"
+        systemctl.write_text("#!/bin/sh\nprintf 'CI systemctl fixture: %s\\n' \"$*\" >&2\nexit 0\n")
+        systemctl.chmod(0o755)
+        # The existing backend already allows selecting its Coordinator script.
+        # The wrapper delegates every production argument to the actual kit
+        # Coordinator, substituting only the hardware/init health observations.
+        wrapper = root / "coordinator.py"
+        wrapper.write_text(
+            "import importlib.util, sys\n"
+            f"spec = importlib.util.spec_from_file_location('actual_coordinator', {str(scripts / 'ppu-bootstrap-deployment.py')!r})\n"
+            "m = importlib.util.module_from_spec(spec); sys.modules[spec.name] = m; spec.loader.exec_module(m)\n"
+            "original = m._load_installer\n"
+            "def load_installer(path):\n"
+            "    installer = original(path)\n"
+            "    installer._health_ready = lambda host: {'gateway':'alive','execution':'ready'}\n"
+            "    return installer\n"
+            "m._load_installer = load_installer\n"
+            "m.BootstrapRestart.after_deploy = lambda *a, **k: {'state':'not_required','reason':'CI_FIXTURE_NOT_RUN'}\n"
+            "sys.exit(m.main())\n"
+        )
+        os.environ["PATH"] = f"{root}:{os.environ['PATH']}"
+        os.environ["PLASMA_Z2_BOOTSTRAP_DEPLOYMENT"] = str(wrapper)
+        os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+        result = kit_tool.install_verified_kit(
+            kit, gateway_host="192.0.2.2", ppu_id="ci-z2", facility_id="ci",
+            display_name="CI installation fixture")
+        evidence = result["install_evidence"]
+        assert result["result"] == "PASS" and evidence["release_id"] == kit.release_id
+        assert evidence["os_dependencies"]["packages"]["chrony"]
+        assert evidence["hardware_boundary"] == {
+            "loads_fpga": False, "accesses_pl": False,
+            "changes_target_power": False, "programs_real_ic": False}
+        assert Path("/opt/plasma/current").resolve() == Path(evidence["release_root"])
+        python = evidence["plasma_python"]["path"]
+        run(python, "-c", "import ssl,sqlite3,ctypes,bz2,lzma,readline,zlib,uuid,curses,urllib.request")
+        run("chronyc", "-v")
+        run("chronyd", "-v")
+        run("curl", "--version")
+        assert not run("dpkg", "--audit").strip()
+        engine = json.loads(Path("/etc/plasma/site-worker-engine.json").read_text())
+        openocd = Path("/opt/plasma/programming-engines/openocd") / engine["engine_id"] / "bin/openocd"
+        run(str(openocd), "--version")
+        # Check all dynamically linked Python extension modules, the interpreter
+        # and OpenOCD, not merely the existence of a package filename.
+        for binary in [Path(python), openocd, *Path(python).parent.parent.rglob("*.so")]:
+            assert "not found" not in run("ldd", str(binary)), str(binary)
+        runtime = Path("/opt/plasma/current/runtime/ppu/ppu.pyz")
+        run("runuser", "-u", "plasma", "--", python, str(runtime), "--help")
+        assert Path("/etc/plasma/ppu.yaml").is_file()
+        for service in ("plasma-server", "plasma-web", "plasma-site-worker",
+                        "plasma-package-control", "plasma-runtime-activation"):
+            assert Path(f"/etc/systemd/system/{service}.service").is_file(), service
+        print(json.dumps({"result": "PASS", "scope": "ARMv7 offline kit installation/userspace",
+                          "release_id": kit.release_id, "os_packages": evidence["os_dependencies"]["packages"],
+                          "systemd_activation": "NOT_RUN", "gateway_health": "NOT_RUN",
+                          "bootstrap_restart": "NOT_RUN", "time_sync": "NOT_RUN", "hardware": "NOT_RUN"},
+                         sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

@@ -390,8 +390,8 @@ def test_journal_records_observed_monotonic_phase_duration(tmp_path, monkeypatch
     assert journal.phase_durations_ms == {"received": 125.0, "verifying": 250.0}
     assert "phase_durations_ms" not in json.loads(journal.path.read_text())
 
-def test_chrony_offline_provisioning_uses_only_missing_kit_packages(tmp_path, monkeypatch):
-    packages = tmp_path / "chrony"
+def test_os_provisioning_uses_only_missing_kit_packages(tmp_path, monkeypatch):
+    packages = tmp_path / "os-dependencies"
     packages.mkdir()
     for name in ("chrony", "libedit2"):
         (packages / (name + ".deb")).write_bytes(b"fixture")
@@ -399,15 +399,13 @@ def test_chrony_offline_provisioning_uses_only_missing_kit_packages(tmp_path, mo
     release.write_text("VERSION_CODENAME=jammy\n")
     installed = {"libedit2"}
     calls = []
+    monkeypatch.setattr(deployment, "OS_REQUIRED_PACKAGES", ("chrony", "libedit2"))
 
     def runner(argv, **kwargs):
         calls.append(argv)
         if argv[0] == "dpkg-query":
-            name = argv[-1]
-            if argv[-2] == "-f=${Version}":
-                return SimpleNamespace(returncode=0, stdout="4.2-2ubuntu2.1", stderr="")
-            return SimpleNamespace(returncode=int(name not in installed),
-                                   stdout="install ok installed" if name in installed else "", stderr="")
+            output = "".join(f"{name}\tinstall ok installed\t1.0\n" for name in installed)
+            return SimpleNamespace(returncode=0, stdout=output, stderr="")
         if argv[0] == "dpkg":
             return SimpleNamespace(returncode=0, stdout="armhf\n", stderr="")
         if argv[0] == "dpkg-deb":
@@ -419,32 +417,35 @@ def test_chrony_offline_provisioning_uses_only_missing_kit_packages(tmp_path, mo
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(deployment, "_chrony_ready", lambda: "chrony" in installed)
-    result = deployment._provision_chrony(packages, runner=runner, os_release=release)
-    assert result == {"action": "installed", "package_version": "4.2-2ubuntu2.1",
-                      "service": "active", "chronyc": "available", "synchronization": "NOT_VERIFIED"}
+    result = deployment._provision_os_dependencies(packages, runner=runner, os_release=release)
+    assert result == {"action": "installed", "packages": {"chrony": "1.0", "libedit2": "1.0"},
+                      "chrony": {"service": "active", "chronyc": "available", "synchronization": "NOT_VERIFIED"}}
     apt = [cmd for cmd in calls if cmd[0] == "apt-get"]
     assert len(apt) == 2
     assert all("Dir::Etc::sourcelist=/dev/null" in cmd and "Dir::Etc::sourceparts=-" in cmd
                and str(packages / "chrony.deb") in cmd
                and str(packages / "libedit2.deb") not in cmd for cmd in apt)
     calls.clear()
-    assert deployment._provision_chrony(packages, runner=runner, os_release=release)["action"] == "reused"
+    assert deployment._provision_os_dependencies(packages, runner=runner, os_release=release)["action"] == "reused"
     assert not any(cmd[0] in {"apt-get", "systemctl"} for cmd in calls)
 
 
-def test_chrony_offline_provisioning_refuses_unrelated_removal(tmp_path, monkeypatch):
-    packages = tmp_path / "chrony"
+@pytest.mark.parametrize("missing_package", [False, True])
+def test_os_provisioning_refuses_missing_package_or_unrelated_removal(tmp_path, monkeypatch, missing_package):
+    packages = tmp_path / "os-dependencies"
     packages.mkdir()
     (packages / "chrony.deb").write_bytes(b"fixture")
     release = tmp_path / "os-release"
     release.write_text("VERSION_CODENAME=jammy\n")
     calls = []
+    monkeypatch.setattr(deployment, "OS_REQUIRED_PACKAGES",
+                        ("chrony", "libedit2") if missing_package else ("chrony",))
 
     def runner(argv, **kwargs):
         calls.append(argv)
         if argv[0] == "dpkg-query":
-            return SimpleNamespace(returncode=1, stdout="", stderr="")
-        if argv[0] == "dpkg":
+            output = ""
+        elif argv[0] == "dpkg":
             output = "armhf"
         elif argv[0] == "dpkg-deb":
             output = "chrony" if argv[-1] == "Package" else "armhf"
@@ -453,7 +454,9 @@ def test_chrony_offline_provisioning_refuses_unrelated_removal(tmp_path, monkeyp
         return SimpleNamespace(returncode=0, stdout=output, stderr="")
 
     monkeypatch.setattr(deployment, "_chrony_ready", lambda: False)
-    with pytest.raises(deployment.DeploymentError, match="unrelated OS packages"):
-        deployment._provision_chrony(packages, runner=runner, os_release=release)
-    assert len([cmd for cmd in calls if cmd[0] == "apt-get"]) == 1
-    assert "-s" in calls[-1]
+    with pytest.raises(deployment.DeploymentError,
+                       match="missing OS dependencies" if missing_package else "unrelated OS packages"):
+        deployment._provision_os_dependencies(packages, runner=runner, os_release=release)
+    apt = [cmd for cmd in calls if cmd[0] == "apt-get"]
+    assert len(apt) == (0 if missing_package else 1)
+    assert not apt or "-s" in apt[0]

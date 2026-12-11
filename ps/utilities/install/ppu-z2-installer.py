@@ -1791,8 +1791,8 @@ def install_release(
         "server_authoritative_quiesce": True,
         "quiesce_ttl_bounded": True,
     }
-    if (activation_inputs or {}).get("chrony") is not None:
-        evidence["chrony"] = activation_inputs["chrony"]
+    if (activation_inputs or {}).get("os_dependencies") is not None:
+        evidence["os_dependencies"] = activation_inputs["os_dependencies"]
     original_writer(
         paths.install_root / "last-install.json",
         json.dumps(evidence, indent=2, sort_keys=True) + "\n",

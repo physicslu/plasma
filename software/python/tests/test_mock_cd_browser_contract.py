@@ -106,8 +106,13 @@ def test_managed_runtime_spec_covers_offline_recovery_per_site_epvr_and_batch_su
     assert 'operation: "read"' in source
     assert "address: managed.flashBase" in source
     assert "length: managed.flashSize" in source
-    assert 'waitForEvent("download")' in source
-    assert "toBe(output!.filename)" in source
+    # PUI-03 moved Mock READ to the real Manager API; file-picker coverage
+    # remains in the separate physical EMode host E2E.
+    assert "run.receipt?.read_output" in source
+    assert "expect(output?.filename).toBeTruthy()" in source
+    assert "/bootstrap/programming/runs/${run.run_id}/output" in source
+    assert 'createHash("sha256").update(bytes).digest("hex")).toBe(output!.sha256)' in source
+    assert "expect(bytes.length).toBe(managed.flashSize)" in source
     assert "read_SITE" not in source
     # A non-contiguous Site subset × operations in one Manager Batch.
     assert "selectedSites = [1, 3, managed.ppuASites]" in source

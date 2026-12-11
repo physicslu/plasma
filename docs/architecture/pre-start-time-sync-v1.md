@@ -7,8 +7,9 @@ Admission. `SYNCED` and `CORRECTED` are time-sync outcomes, never Flash PASS.
 ## Existing service audit
 
 The Z2 PS Release Kit supplies Ubuntu 22.04 ARMhf Chrony and its offline
-installation dependencies. The existing Deployment Coordinator provisions
-missing packages under its lock and the Runtime Job exclusion, enables the
+installation dependencies alongside the required Python/OpenOCD OS libraries.
+The existing Deployment Coordinator provisions missing packages before Python
+and OpenOCD execute, under its lock and the Runtime Job exclusion, enables the
 distro service, and reuses a healthy installed service. APT must not download
 on the PPU or replace unrelated OS packages. Existing NTP configuration is
 preserved; Ubuntu's package defaults apply to a fresh installation. OS

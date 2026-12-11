@@ -689,37 +689,30 @@ jobs:
         with:
           platforms: arm
 
-      - name: Collect and verify offline Chrony packages for Ubuntu 22.04 ARMhf
+      - name: Collect offline PPU OS dependencies on the clean ARMhf baseline
         shell: bash
         run: |
           set -euo pipefail
-          packages="$RUNNER_TEMP/z2-chrony"
+          # PYNQ owns System Python and systemd. This minimal test baseline
+          # deliberately does not install product runtime packages.
+          docker build --platform linux/arm/v7 -t plasma-z2-os-baseline - <<'DOCKER'
+          FROM arm32v7/ubuntu:22.04
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 systemd && rm -rf /var/lib/apt/lists/*
+          DOCKER
+          packages="$RUNNER_TEMP/z2-os-dependencies"
           mkdir -p "$packages"
-          # Use Ubuntu's signed APT metadata in the same ARMv7 userspace as
-          # the Plasma Python qualification. Never resolve packages on the PPU.
+          required="$(python -c 'import runpy; print(" ".join(runpy.run_path("ps/bootstrap/ppu-bootstrap-deployment.py")["OS_REQUIRED_PACKAGES"]))')"
+          # Only the build runner resolves packages via signed Ubuntu APT metadata.
+          # Reinstall direct dependencies in download-only mode so the Kit also
+          # carries packages already provided by this minimal baseline.
           docker run --rm --platform linux/arm/v7 \
-            --volume "$packages:/packages" arm32v7/ubuntu:22.04 \
-            bash -euxo pipefail -c '
+            --volume "$packages:/packages" --env REQUIRED="$required" \
+            plasma-z2-os-baseline bash -euxo pipefail -c '
               export DEBIAN_FRONTEND=noninteractive
               apt-get update
-              apt-get -y --download-only --no-install-recommends \
-                -o Dir::Cache::archives=/packages install chrony=4.2-2ubuntu2.1
+              apt-get -y --download-only --reinstall --no-install-recommends \
+                -o Dir::Cache::archives=/packages install ${REQUIRED/chrony/chrony=4.2-2ubuntu2.1}
               test "$(find /packages -maxdepth 1 -name "chrony_*_armhf.deb" | wc -l)" -eq 1
-            '
-          # Prove the collected package set installs without any network on
-          # the supported baseline. Daemon/systemd readiness needs real Z2.
-          docker run --rm --network none --platform linux/arm/v7 \
-            --volume "$packages:/packages:ro" arm32v7/ubuntu:22.04 \
-            bash -euxo pipefail -c '
-              export DEBIAN_FRONTEND=noninteractive
-              # APT --no-download loses local archive paths in Jammy. Disable
-              # repository sources instead; only the bundled .deb files exist.
-              apt-get -y --no-install-recommends \
-                -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- \
-                install /packages/*.deb
-              chronyc -v
-              chronyd -v
-              test -z "$(dpkg --audit)"
             '
 
       - name: Assemble source-tree-independent Z2 PS kit
@@ -749,8 +742,8 @@ jobs:
           printf '%s  %s\n' "$EXPECTED_PPU_DIGEST" "$root/artifacts/$(basename "$PPU_ARCHIVE")" | sha256sum --strict -c -
           cp "$RUNNER_TEMP/z2-python-artifact/"* "$root/artifacts/"
           cp "$RUNNER_TEMP/openocd-artifact/"* "$root/artifacts/"
-          mkdir -p "$root/artifacts/chrony"
-          cp "$RUNNER_TEMP/z2-chrony/"*.deb "$root/artifacts/chrony/"
+          mkdir -p "$root/artifacts/os-dependencies"
+          cp "$RUNNER_TEMP/z2-os-dependencies/"*.deb "$root/artifacts/os-dependencies/"
           cp docs/deployment/z2-ps-installer.md "$root/docs/README.md"
           chmod +x "$root/scripts/plasmactl" "$root/scripts/plasmactl-z2-ps" \
             "$root/scripts/ppu-bootstrap-deployment.py" "$root/scripts/ppu-z2-installer.py" \
@@ -787,6 +780,19 @@ jobs:
             sha256sum "$(basename "$kit")" > "$(basename "$kit").sha256"
           )
           echo "kit=$kit" >> "$GITHUB_OUTPUT"
+
+      - name: Clean ARMv7 installation acceptance of the exact Z2 kit (offline)
+        shell: bash
+        env:
+          KIT: ${{ steps.kit.outputs.kit }}
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --platform linux/arm/v7 \
+            --volume "$KIT:/input/$(basename "$KIT"):ro" \
+            --volume "$KIT.sha256:/input/$(basename "$KIT").sha256:ro" \
+            --volume "$PWD/ps/bootstrap/ppu-bootstrap-kit.py:/test/ppu-bootstrap-kit.py:ro" \
+            --volume "$PWD/software/python/tests/z2_kit_clean_install.py:/test/z2_kit_clean_install.py:ro" \
+            plasma-z2-os-baseline python3 /test/z2_kit_clean_install.py "/input/$(basename "$KIT")"
 
       - name: Upload complete Z2 PS release candidate kit
         uses: actions/upload-artifact@v4

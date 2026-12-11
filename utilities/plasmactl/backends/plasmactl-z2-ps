@@ -261,6 +261,10 @@ activate_release() {
   # One fresh scope for the Python proof and the Coordinator child, never a later update.
   export PLASMA_DEPLOYMENT_PROOF_ID
   PLASMA_DEPLOYMENT_PROOF_ID="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+  # Required OS libraries must exist before either artifact runs its probe.
+  say "provisioning verified Kit OS dependencies"
+  python3 "$deployment_tool" --installer "$ppu_installer" --product-root "$product_root" \
+    provision-os --packages "$(dirname "$release_artifact")/os-dependencies"
   install_or_reuse_python
   install_or_reuse_openocd
   local -a args=(
