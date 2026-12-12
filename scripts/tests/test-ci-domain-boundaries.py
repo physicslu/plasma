@@ -545,10 +545,11 @@ def validate_component_build_boundaries() -> None:
             require(contract, "Verify affected Exact ICPNs against the Git base", owner=workflow)
         else:
             require(contract, "Verify merged PR validation evidence", owner=workflow)
-        require(contract, "Upload exact validation evidence", owner=workflow)
         if workflow == "python-icpn-sqlite.yml":
+            require(contract, "Upload Catalog component evidence", owner=workflow)
             require(contract, "github.ref == 'refs/heads/main' && github.run_attempt == 1", owner=workflow)
         else:
+            require(contract, "Upload exact validation evidence", owner=workflow)
             require(contract, "github.event_name == 'push' && github.ref == 'refs/heads/main'", owner=workflow)
         require(contract, "pull-requests: read", owner=workflow)
     browser = read("mock-cd-browser.yml")
@@ -859,7 +860,7 @@ def main() -> int:
     # absorb product packaging or ICPN/SQLite qualification.
     require(python_tests, "--plasma-ci-suite=general", owner="Python CI suite routing")
     icpn_tests = read("python-icpn-sqlite.yml")
-    require(icpn_tests, 'control-station-runtime.py validate-catalog-delta --base-sha "$DELTA_BASE"',
+    require(icpn_tests, 'control-station-runtime.py validate-catalog-delta --base-sha "$base"',
             owner="ICPN Git accepted Exact delta")
     require(icpn_tests, 'control-station-runtime.py publish-catalog --output "$payload/product.sqlite3"',
             owner="ICPN direct Git projection")

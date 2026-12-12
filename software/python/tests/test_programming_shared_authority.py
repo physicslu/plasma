@@ -106,6 +106,8 @@ def test_actual_source_boundaries_keep_shared_and_remote_distinct(authority, mon
         class Remote:
             def status(self, *args):
                 raise PPUTransportError('remote read timed out')
+            def assets(self, *args):
+                raise PPUTransportError('remote read timed out')
         monkeypatch.setattr(coordinator, 'client_factory', lambda *_: Remote())
         if site:
             from plasma_manager.bootstrap import BootstrapCredential

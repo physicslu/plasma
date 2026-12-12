@@ -134,21 +134,33 @@ jobs:
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         env:
           DELTA_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DELTA_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: bash
         run: |
           set -euo pipefail
           head="$(git rev-parse HEAD)"
-          [[ "$DELTA_BASE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$DELTA_BASE" =~ ^[0-9a-f]{40}$ && "$DELTA_HEAD" =~ ^[0-9a-f]{40}$ && "$head" == "$GITHUB_SHA" ]]
+          base="$DELTA_BASE"
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            [[ "$(git rev-parse HEAD^1)" == "$DELTA_BASE" && "$head" == "$GITHUB_SHA" ]]
+            # GitHub can generate the exact PR checkout against a newer main
+            # than the event's snapshot of PR base. Trust the two Git parents,
+            # not the old event SHA by itself.
+            base="$(git rev-parse HEAD^1)"
+            [[ "$base" == "$(git rev-parse refs/remotes/origin/main)" && "$(git rev-parse HEAD^2)" == "$DELTA_HEAD" ]] ||
+              { echo "PR checkout must match current main and the exact PR head"; exit 1; }
+            git merge-base --is-ancestor "$DELTA_BASE" "$base"
           fi
-          if git cat-file -e "$DELTA_BASE:data/device-catalog/production/accepted"; then
-            python controller/packaging/tools/control-station-runtime.py validate-catalog-delta --base-sha "$DELTA_BASE"
+          echo "Verified Catalog checkout=$head trusted-base=$base"
+          if git cat-file -e "$base:data/device-catalog/production/accepted" 2>/dev/null; then
+            python controller/packaging/tools/control-station-runtime.py validate-catalog-delta --base-sha "$base"
           else
-            # One-time conversion only. An older or incomplete base cannot be
-            # used to skip the independently verified existing Git authority.
-            [[ "$DELTA_BASE" == abf98fb17561415ee760f6b4228c5432ab3f2fe4 ]]
-            git diff --exit-code "$DELTA_BASE" "$head" -- \
+            # Initial conversion only: reuse the verified legacy anchor across
+            # unrelated main changes, never across changed Catalog inputs.
+            anchor=abf98fb17561415ee760f6b4228c5432ab3f2fe4
+            git merge-base --is-ancestor "$anchor" "$base"
+            git diff --exit-code "$anchor" "$base" -- data release docs/evidence catalog \
+              software/python/plasma_web controller/storage controller/packaging
+            git diff --exit-code "$base" "$head" -- \
               data/device-catalog/production/icpn-v1-manifest.json \
               data/device-catalog/research data/ic-support release docs/evidence
             # Bind proof metadata as well as the subsequent Product fingerprint.
@@ -309,15 +321,4 @@ jobs:
             ${{ runner.temp }}/catalog-component-sealed/payload.tar
             ${{ runner.temp }}/catalog-component-sealed/receipt.json
           if-no-files-found: error
-          retention-days: 14
-      - name: Record exact validation evidence
-        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
-        run: python3 tools/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
-      - name: Upload exact validation evidence
-        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: plasma-merged-validation-v1-${{ github.job }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/validation.json
-          if-no-files-found: ignore
           retention-days: 14
