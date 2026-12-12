@@ -635,6 +635,8 @@ jobs:
             --helper trusted/ps/bootstrap/ppu-bootstrap-kit.py \
             --receipt "$RUNNER_TEMP/plasma-path2-z2-ci-verified-receipt.json" \
             --github-env "$GITHUB_ENV"
+          echo "PLASMA_Z2_KIT_VERIFIED_RECEIPT=$RUNNER_TEMP/plasma-path2-z2-ci-verified-receipt.json" >> "$GITHUB_ENV"
+          echo "PLASMA_Z2_KIT_VERIFIED_RECEIPT_SHA256=$(sha256sum "$RUNNER_TEMP/plasma-path2-z2-ci-verified-receipt.json" | cut -d' ' -f1)" >> "$GITHUB_ENV"
           echo "PLASMA_Z2_KIT_SOURCE_SHA=$ARTIFACT_SOURCE_SHA" >> "$GITHUB_ENV"
       - name: Execute candidate CLI using trusted dispatcher
         shell: bash
@@ -654,6 +656,7 @@ jobs:
           PLASMA_HIL_A2_WORK_ORDER_SHA256: ${{ needs.development-claim.outputs.work_order_sha256 }}
           PLASMA_HIL_A2_ARTIFACT_DIR: ${{ runner.temp }}/plasma-hil-a2-source
           PLASMA_Z2_KIT_ARTIFACT_DIR: ${{ runner.temp }}/plasma-z2-kit-source
+          PLASMA_Z2_DOCKER_EVIDENCE: ${{ runner.temp }}/plasma-z2-docker-process.json
         run: |
           set -euo pipefail
           test "$(git -C trusted rev-parse HEAD)" = "$TRUSTED_SHA"
@@ -704,6 +707,7 @@ jobs:
             ${{ runner.temp }}/plasma-path2-process.json
             ${{ runner.temp }}/plasma-path2-vivado-host-receipt.json
             ${{ runner.temp }}/plasma-path2-z2-ci-verified-receipt.json
+            ${{ runner.temp }}/plasma-z2-docker-process.json
             candidate/pl/build/**/*.log
             candidate/pl/build/**/*.rpt
             candidate/pl/build/**/*.bit

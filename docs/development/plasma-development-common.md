@@ -16,6 +16,39 @@ not a declaration that disabled executable controls are already enabled.
 
 ## Execution permissions and evidence
 
+**Execution Identity (Path 2 and Path 3).** Authorization, Execution Path,
+Execution Identity and OS Permission are separate decisions. An Owner-approved
+Work Order authorizes the bounded operation; Path 2 selects deterministic CLI
+and Path 3 selects Codex. Both default to the existing non-root Runner identity.
+An explicit `execution_identity: owner` in an authenticated, digest-bound
+main-source Path 2 operator Work Order lets the trusted Dispatcher select
+Owner Context for its exact reviewed script and argv; absence means Runner.
+The selected identity never follows from a tool name. The installed non-root
+sudo delegation changes the Linux account for that one command; it never
+changes Codex's identity or grants candidate code an owner process. Actual
+Linux DAC, Docker and service permissions still decide whether the command can
+run. A sudoers grant alone is neither Work Order authorization nor evidence of
+successful execution.
+
+The shared Owner Context currently covers the canonical Control Station
+maintenance CLI and the deterministic Path 2 Z2 release Kit Docker acceptance.
+The former
+uses the clean exact-main deployment Worktree; the latter uses the existing
+trusted Actions artifact admission and Kit verifier, then mounts only verified
+Kit bytes and trusted-main test fixtures read-only in a disposable, offline
+ARMv7 container. Candidate artifacts and scripts cannot enter either Owner
+Context. An unavailable sudo delegation fails before the intended operation.
+The receipt records selected identity, source/artifact hashes, actual exit
+status and the validated functional result. A failed container preserves only
+a fixed sanitized reason and output hashes. Hosted simulation is software
+evidence, never physical HIL.
+
+The Codex workspace-write sandbox controls the Codex child. It does not grant
+Linux OS permission and may block sudo through NoNewPrivs. A trusted Dispatcher
+Owner command is a separate bounded process outside that child; do not relax
+the whole Codex sandbox to obtain Owner access. CPU-only Bubblewrap and
+hardware, transaction and recovery guards retain their own boundaries.
+
 **SEPC-01 — shared execution permission contract (normative, Path 2 and Path 3).** This contract governs the use of existing capabilities; it neither provisions permissions nor adds a Work Order schema, executor, approval gate or deployment route.
 
 | Resource role | Default access policy |

@@ -73,12 +73,15 @@ class NXPInstalledWheelDataRootTests(unittest.TestCase):
         self.assertTrue(all(item["catalog_level"] == (2 if item["identifier"] in nxp_lpc111x_l2_keys() else 1)
                             for item in found["results"]))
 
-        # Only the 111 reviewed MCX A routes are visible, never A18.
+        # The new A18 route is visible as L1; an unrelated NXP L0 stays hidden.
         mcx = _device_search_payload("MCXA132VFM", limit=1)
         self.assertEqual(mcx["count"], 1)
         self.assertEqual(mcx["total_count"], 1)
         a18 = _device_search_payload("MCXA185VLH", limit=1)
-        self.assertEqual(a18["total_count"], 0)
+        self.assertEqual(a18["total_count"], 1)
+        self.assertEqual(a18["results"][0]["catalog_level"], 1)
+        self.assertFalse(a18["results"][0]["job_selectable"])
+        self.assertEqual(_device_search_payload("K32L2A31VLH1A", limit=1)["total_count"], 0)
 
 
 if __name__ == "__main__":

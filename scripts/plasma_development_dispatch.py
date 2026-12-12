@@ -63,6 +63,7 @@ NATIVE_PREFLIGHT = "codex-native-install-v1"
 EXPECTED_RUNNER = "SWPC-plasma-codex"
 LOCAL_CS_OWNER_REPO = Path("/storage/projects/plasma/repo")
 LOCAL_CS_DEPLOY_WORKTREE = Path("/storage/projects/plasma/worktrees/deploy")
+OWNER_USER = "gordon"
 TASK_ID = re.compile(r"[a-z][a-z0-9-]{2,63}\Z")
 SHA40 = re.compile(r"[a-f0-9]{40}\Z")
 SHA256 = re.compile(r"[a-f0-9]{64}\Z")
@@ -238,7 +239,8 @@ def parse_dynamic_work_order(event: object) -> dict:
                                "timeout_seconds", "project", "operation",
                                "toolchain", "board_repo_sha",
                                 "monitor_summary", "codex_execution",
-                               "codex_profile", "artifact_source", "monitor_phase", "workflow_dispatch"},
+                               "codex_profile", "artifact_source", "monitor_phase",
+                               "workflow_dispatch", "execution_identity"},
             "WORK_ORDER_FIELDS_DENIED")
     require(order["schema"] == WORK_ORDER_SCHEMA,
             "WORK_ORDER_SCHEMA_DENIED")
@@ -261,6 +263,12 @@ def parse_dynamic_work_order(event: object) -> dict:
                 "WORK_ORDER_MONITOR_PHASE_DENIED")
     path, capability, scope = (order["execution_path"],
                                order["capability"], order.get("scope"))
+    identity = order.get("execution_identity", "runner")
+    require(identity in ("runner", "owner") and
+            (identity != "owner" or
+             (path == "path2-cli" and capability == "operator-cli" and
+              order.get("pr_number", 0) == 0)),
+            "WORK_ORDER_EXECUTION_IDENTITY_DENIED")
     require(type(path) is str and path in DYNAMIC_TASKS and
             type(capability) is str,
             "WORK_ORDER_PATH_DENIED")
@@ -280,10 +288,10 @@ def parse_dynamic_work_order(event: object) -> dict:
         quick = order.get("codex_profile") == QUICK_PROFILE
         allowed = (base - {"scope"}) | optional_ref | {
             "monitor_summary", "codex_execution", "codex_profile",
-            "artifact_source", "monitor_phase"}
+            "artifact_source", "monitor_phase", "execution_identity"}
         if quick:
             allowed |= {"scope"}
-        require(capability == "codex-workspace" and
+        require(capability == "codex-workspace" and identity == "runner" and
                 set(order) <= allowed and
                 ("codex_execution" not in order or
                  order["codex_execution"] == "guarded-hardware-no-sandbox") and
@@ -356,11 +364,17 @@ def parse_dynamic_work_order(event: object) -> dict:
         # Owner-reviewed deterministic CLI. No operation/Project/F1-B allowlist.
         # The exact pinned repo script runs as the existing NON-root SWPC worker;
         # any Z2/DUT authority remains subject to actual OS and hardware guards.
-        require(path == "path2-cli" and scope == "guarded-hardware" and
+        trusted_accept = (order.get("script") ==
+                          "scripts/plasma_trusted_z2_ci_artifact.py" and
+                          order.get("argv") == ["accept"])
+        require(path == "path2-cli" and
+                scope == ("host-only" if trusted_accept else "guarded-hardware") and
+                (not trusted_accept or "artifact_source" in order) and
+                (not trusted_accept or identity == "owner") and
                 {"script", "argv"} <= set(order) and
                 set(order) <= base | optional_ref |
                 {"script", "argv", "timeout_seconds", "monitor_summary",
-                 "artifact_source"},
+                 "artifact_source", "execution_identity"},
                 "WORK_ORDER_OPERATOR_CLI_FIELDS_DENIED")
         script = order["script"]
         # Keep the canonical Bash entrypoint without permitting arbitrary
@@ -390,11 +404,13 @@ def parse_dynamic_work_order(event: object) -> dict:
                     and 1 <= source["run_id"] <= 999_999_999_999_999
                     and type(source["source_sha"]) is str
                     and SHA40.fullmatch(source["source_sha"]) is not None
-                    and order["script"] == "scripts/plasmactl"
-                    and order["argv"][0:2] == ["ppu", "update"]
-                    and "--source-sha" in order["argv"]
-                    and order["argv"][order["argv"].index("--source-sha") + 1:
-                                      order["argv"].index("--source-sha") + 2] == [source["source_sha"]],
+                    and (trusted_accept or
+                         (order["script"] == "scripts/plasmactl"
+                          and order["argv"][0:2] == ["ppu", "update"]
+                          and "--source-sha" in order["argv"]
+                          and order["argv"][order["argv"].index("--source-sha") + 1:
+                                            order["argv"].index("--source-sha") + 2] ==
+                              [source["source_sha"]])),
                     "PATH2_RUNTIME_ARTIFACT_SOURCE_DENIED")
     elif capability == "vivado-host-build":
         # Admission accepts a pinned project path from trusted main or an
@@ -470,6 +486,8 @@ def task_for_request(registry: object, req: dict, event: object) -> dict:
         task["codex_execution"] = order["codex_execution"]
     if "artifact_source" in order:
         task["artifact_source"] = order["artifact_source"]
+    if "execution_identity" in order:
+        task["execution_identity"] = order["execution_identity"]
     if "codex_profile" in order:
         task["codex_profile"] = order["codex_profile"]
         task["work_order_scope"] = "host-only"
@@ -659,6 +677,7 @@ def authorize(event: object, context: dict, registry: object,
         **req,
         "pinned_sha": req["source_sha"],
         "execution_path": task["execution_path"],
+        "execution_identity": task.get("execution_identity", "runner"),
         **({"workflow_dispatch": task["workflow_dispatch"]} if "workflow_dispatch" in task else {}),
         "execution_capability": (
             "z2-cpu-only" if req["task_id"] == "hil-a2-cpu-only"
@@ -713,7 +732,7 @@ def sync_local_cs_owner_source(owner_repo: Path, deploy_tree: Path, pinned_sha: 
     pinned = pinned_sha.encode("ascii")
 
     def git(root, args, reason, expected=None, timeout=15):
-        command = ["sudo", "-n", "-u", "gordon", "git", "-C", str(root), *args]
+        command = ["sudo", "-n", "-u", OWNER_USER, "git", "-C", str(root), *args]
         try:
             checked = executor(command, cwd=workspace_root,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -797,6 +816,42 @@ def sync_local_cs_owner_source(owner_repo: Path, deploy_tree: Path, pinned_sha: 
     require(head() == pinned, "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
 
 
+def execution_identity(task: dict, approval: dict | None) -> str:
+    """Select the Work Order identity; Linux enforces its actual permissions."""
+    identity = task.get("execution_identity", "runner")
+    require(identity in ("runner", "owner"), "EXECUTION_IDENTITY_DENIED")
+    if identity == "runner":
+        return identity
+    require(type(approval) is dict and
+            task.get("execution_path") == "path2-cli" and
+            task.get("capability") == "operator-cli" and
+            approval.get("work_order_sha256") == task.get("work_order_sha256") and
+            approval.get("pr_number") == 0 and
+            approval.get("pinned_sha") == approval.get("trusted_sha") and
+            approval.get("source_sha") == approval.get("pinned_sha") and
+            approval.get("execution_path") == task.get("execution_path"),
+            "OWNER_IDENTITY_APPROVAL_DENIED")
+    return identity
+
+
+def verify_trusted_source(approval: dict, paths: tuple[str, ...]) -> None:
+    """Reject staged and unstaged changes before loading trusted code."""
+    require(subprocess.check_output(
+        ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+        text=True).strip() == approval["trusted_sha"],
+        "OWNER_TRUSTED_SOURCE_DENIED")
+    for mode in ("--cached", None):
+        command = ["git", "-C", str(ROOT), "diff"]
+        if mode:
+            command.append(mode)
+        command += ["--quiet"]
+        require(subprocess.run(command, check=False).returncode == 0,
+                "OWNER_TRUSTED_SOURCE_DENIED")
+    require(all((ROOT / path).is_file() and
+                not (ROOT / path).is_symlink() for path in paths),
+            "OWNER_TRUSTED_SOURCE_DENIED")
+
+
 def run_task(task: dict, *, workspace: Path = ROOT,
              executor=subprocess.run, evidence_dir: Path | None = None,
              approval: dict | None = None, sandbox: bool = False) -> dict:
@@ -859,7 +914,10 @@ def run_task(task: dict, *, workspace: Path = ROOT,
         # privileged Root Entry or an assertion of actual DUT/LA/FPGA success.
         require(type(approval) is dict and type(task) is dict and
                 task.get("execution_path") == "path2-cli" and
-                task.get("work_order_scope") == "guarded-hardware" and
+                task.get("work_order_scope") ==
+                    ("host-only" if task.get("script") ==
+                     "scripts/plasma_trusted_z2_ci_artifact.py" else
+                     "guarded-hardware") and
                 task.get("verification") == "exit-code" and
                 type(task.get("argv")) is list and
                 len(task["argv"]) <= 32 and all(
@@ -912,6 +970,34 @@ def run_task(task: dict, *, workspace: Path = ROOT,
     require(script.is_relative_to(workspace_root) and
             requested_script.is_file() and not requested_script.is_symlink(),
             "SCRIPT_NOT_FOUND")
+    if (task.get("capability") == "operator-cli" and
+            task["script"] == "scripts/plasma_trusted_z2_ci_artifact.py"):
+        require(not sandbox and execution_identity(task, approval) == "owner",
+                "OWNER_IDENTITY_OPERATION_DENIED")
+        verify_trusted_source(approval, (
+            "scripts/plasma_development_dispatch.py",
+            "scripts/plasma_trusted_z2_ci_artifact.py",
+            "tools/engineering/runtime/plasma_trusted_z2_ci_artifact.py",
+            "ps/bootstrap/ppu-bootstrap-kit.py",
+            "software/python/tests/z2_kit_clean_install.py"))
+        import plasma_trusted_z2_ci_artifact as artifact
+        try:
+            return artifact.accept_verified_kit(
+                receipt_path=Path(os.environ.get(
+                    "PLASMA_Z2_KIT_VERIFIED_RECEIPT", "/nonexistent")),
+                receipt_sha=os.environ.get(
+                    "PLASMA_Z2_KIT_VERIFIED_RECEIPT_SHA256", ""),
+                source_sha=task["artifact_source"]["source_sha"],
+                run_id=task["artifact_source"]["run_id"],
+                fixture_root=ROOT,
+                evidence_path=Path(os.environ["PLASMA_Z2_DOCKER_EVIDENCE"])
+                    if "PLASMA_Z2_DOCKER_EVIDENCE" in os.environ else None,
+                owner_prefix=["sudo", "-n", "-u", OWNER_USER,
+                              "/usr/bin/env", "-i", "HOME=/home/gordon",
+                              "PATH=/usr/bin:/bin"],
+                executor=executor)
+        except artifact.ArtifactDenied as exc:
+            raise Denied(str(exc)) from None
     if task.get("capability") == "operator-cli" and task["script"] == "scripts/plasmactl":
         # The authorized Work Order pins exact argv; command semantics and hardware
         # admission belong to plasmactl/Manager, not a stale Dispatcher allowlist.
@@ -931,19 +1017,33 @@ def run_task(task: dict, *, workspace: Path = ROOT,
                 # an ordinary deploy as a state-replacing operation.
                 require(argv == ["deploy", "local-control-station", "--dev-fresh-state"],
                         "LOCAL_CS_OWNER_OPERATION_DENIED")
-            require(approval["pr_number"] == 0, "LOCAL_CS_OWNER_MAIN_ONLY")
+            require(execution_identity(task, approval) == "owner",
+                    "LOCAL_CS_OWNER_MAIN_ONLY")
             owner_repo = LOCAL_CS_DEPLOY_WORKTREE
             sync_local_cs_owner_source(LOCAL_CS_OWNER_REPO, owner_repo, approval["pinned_sha"],
                                        deploy=argv[0] == "deploy",
                                        workspace_root=workspace_root, executor=executor)
-            command = ["sudo", "-n", "-u", "gordon",
+            command = ["sudo", "-n", "-u", OWNER_USER,
                        "HOME=/home/gordon", "XDG_RUNTIME_DIR=/run/user/1000",
                        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
                        "/bin/bash", str(owner_repo / "scripts/plasmactl"), *argv]
         else:
-            command = ["/bin/bash", str(script), *argv]
+            if execution_identity(task, approval) == "owner":
+                verify_trusted_source(approval, ("scripts/plasmactl",))
+                command = ["sudo", "-n", "-u", OWNER_USER, "/usr/bin/env",
+                           "-i", "HOME=/home/gordon", "PATH=/usr/bin:/bin",
+                           "/bin/bash", str(ROOT / task["script"]), *argv]
+            else:
+                command = ["/bin/bash", str(script), *argv]
     else:
-        command = [sys.executable, str(script), *task["argv"]]
+        if (task.get("capability") == "operator-cli" and
+                execution_identity(task, approval) == "owner"):
+            verify_trusted_source(approval, (task["script"],))
+            command = ["sudo", "-n", "-u", OWNER_USER, "/usr/bin/env",
+                       "-i", "HOME=/home/gordon", "PATH=/usr/bin:/bin",
+                       sys.executable, str(ROOT / task["script"]), *task["argv"]]
+        else:
+            command = [sys.executable, str(script), *task["argv"]]
     if sandbox:
         # Fail closed on SWPC if the OS-level CPU-only namespace sandbox
         # is missing/unavailable. Never execute untrusted candidate Python
@@ -996,6 +1096,9 @@ def run_task(task: dict, *, workspace: Path = ROOT,
                 "stdout_sha256": hashlib.sha256(proc.stdout).hexdigest(),
                 "stderr_sha256": hashlib.sha256(proc.stderr).hexdigest(),
                 "verification": mode,
+                "execution_identity": (
+                    execution_identity(task, approval)
+                    if task.get("capability") == "operator-cli" else "runner"),
                 "execution_classification": (
                     "NOT_RUN_RESOURCE_UNAVAILABLE"
                     if task.get("capability") == "operator-cli" and proc.returncode == 69
@@ -1028,6 +1131,9 @@ def run_task(task: dict, *, workspace: Path = ROOT,
         "physical_hil": ("NOT_VERIFIED" if task.get("capability") == "operator-cli"
                          else "NOT_APPLICABLE"),
         "execution_path": "path2-cli",
+        "execution_identity": (
+            execution_identity(task, approval)
+            if task.get("capability") == "operator-cli" else "runner"),
         "runner": os.environ.get("RUNNER_NAME", "offline-stub"),
         "exit_code": proc.returncode,
         "verification": mode,
@@ -1437,6 +1543,8 @@ def run_codex_task(task: dict, *, workspace: Path = ROOT,
     grant physical device access. The fixed PR SHA remains the INPUT identity;
     the candidate Git diff and evidence are captured before review/commit.
     """
+    require(execution_identity(task, None) == "runner",
+            "CODEX_OWNER_IDENTITY_DENIED")
     # Only the authenticated dynamic Path 3 Owner Work Order can request
     # a single non-sandboxed Codex invocation. Worker admission revalidates
     # the owner event, SHA-pinned candidate and full Work Order digest.
