@@ -22,7 +22,7 @@ const registry = {
 
 const bootstrapStatus = {
   ok: true, ppu_alias: ALIAS, bootstrap_endpoint_policy: "z2-ps-same-host:18081",
-  pairing: { paired: true, device_id: "ppu-device-0123456789abcdef", device_match: true, device_authenticated: true,
+  pairing: { paired: true, device_id: "ppu-device-0123456789abcdef", device_match: true, device_authenticated: true, authentication: "PROVEN",
     credential_persistence: "file", updated_at: "2026-11-09T00:00:00+00:00" },
   bootstrap: {
     schema_version: 1, bootstrap: { api_version: "1", version: "0.1.0", state: "bootstrap_ready" },

@@ -16,6 +16,7 @@ import base64
 import hashlib
 import json
 import secrets
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -186,7 +187,7 @@ class MultiplexGateway(FakeGateway):
 
 
 def rig(tmp_path, *, aliases=("z2",), sites=(2, 3), spawn_batch=None, per_alias=None,
-        platform_gate=None, shared_control_gate=None, **gateway_kw):
+        platform_gate=None, platform_gate_evidence=None, shared_control_gate=None, **gateway_kw):
     root, resource_sha = route_fixture(tmp_path, sites)
     coordinators, gateways, endpoints = {}, {}, {}
     for alias in aliases:
@@ -205,6 +206,7 @@ def rig(tmp_path, *, aliases=("z2",), sites=(2, 3), spawn_batch=None, per_alias=
         sleep=lambda _s: None, spawn=lambda target: target(), poll_interval_s=0.0)
     batches = ProgrammingBatchCoordinator(
         workflow, journal_path=tmp_path / "batches.json", platform_gate=platform_gate,
+        platform_gate_evidence=platform_gate_evidence,
         shared_control_gate=shared_control_gate,
         sleep=lambda _s: None,
         spawn=spawn_batch or (lambda target: target()), poll_interval_s=0.0)
@@ -1113,6 +1115,70 @@ def test_the_platform_gate_is_asked_once_per_ppu_and_covers_its_sites(tmp_path):
     assert [u["outcome"] for u in batch["units"]] == ["BLOCKED"] * 3
     assert all(u["reason"] == "ADMISSION_PPU_PLATFORM_STATE_INVALID" for u in batch["units"])
     assert gateways["z2"].posts == [] and gateways["z2b"].posts == []
+
+
+@pytest.mark.parametrize("repeat", [1, 2])
+def test_first_cycle_shares_fresh_platform_proof_per_ppu(tmp_path, repeat):
+    from types import SimpleNamespace
+    holder = {}
+    checked = []
+
+    def gate(alias, *, evidence=None, platform=None):
+        if evidence is not None and platform is None:
+            checked.append(alias)
+            evidence.update(platform=holder[alias].status(alias), platform_at=time.monotonic())
+        return None
+
+    batches, workflow, gateways, coordinators = rig(
+        tmp_path, aliases=("z2", "z2b"), sites=(2, 3),
+        platform_gate=gate, platform_gate_evidence=gate)
+    holder.update(coordinators)
+    workflow.coordinator.credentials = SimpleNamespace(
+        ppu_class=lambda _alias: "unknown",
+        public_state=lambda _alias: {"device_id": None, "controller_generation": None,
+                                     "controller_id": None})
+    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3), one("z2b", 2, 3)],
+                                             repeat=repeat, replace_ic_before_next_cycle=False))
+    batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
+    assert batch["outcome"] == "PASS", (batch["counts"], [u["reason"] for u in batch["units"]])
+    # First Cycle: one proof per PPU. Each later Site Cycle rechecks the
+    # Platform, but its immediately following Plan must not repeat that read.
+    expected = 1 + 2 * (repeat - 1)
+    assert sorted(checked) == ["z2"] * expected + ["z2b"] * expected
+    assert all(coord.calls.count("status") == expected for coord in coordinators.values())
+    assert all(len(gateway.posts) == 2 * repeat for gateway in gateways.values())
+
+
+def test_batch_keeps_authentication_unavailable_failure_domain(tmp_path):
+    batches, workflow, gateways, coordinators = rig(tmp_path, sites=(2,))
+    coordinators["z2"].authentication = "UNAVAILABLE"
+    started = batches.start_batch(with_start(workflow, [one("z2", 2)]))
+    unit = batches.status_batch(started["batch"]["batch_id"])["batch"]["units"][0]
+    assert unit["outcome"] == "BLOCKED"
+    assert unit["reason"] == "bootstrap_authentication_unavailable"
+    assert unit["failure_domain"] == "TARGET_STATE_UNAVAILABLE"
+    assert gateways["z2"].posts == []
+
+
+def test_shared_platform_proof_still_checks_update_owner(tmp_path):
+    holder = {}
+
+    def gate(alias, *, evidence=None, platform=None):
+        if holder and holder["workflow"].gate.update_owner(alias) is not None:
+            return ("TARGET_NOT_READY", "PPU_PLATFORM_UPDATE_OWNED")
+        if evidence is not None:
+            evidence["platform"] = holder["coordinator"].status(alias)
+            holder["workflow"].gate.update_owner = lambda _alias: object()
+        return None
+
+    batches, workflow, gateways, coordinators = rig(
+        tmp_path, sites=(2, 3), platform_gate=gate, platform_gate_evidence=gate)
+    holder.update(workflow=workflow, coordinator=coordinators["z2"])
+    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)]))
+    units = batches.status_batch(started["batch"]["batch_id"])["batch"]["units"]
+    assert all(u["outcome"] == "BLOCKED" and
+               u["reason"].endswith("PPU_PLATFORM_UPDATE_OWNED") for u in units)
+    assert gateways["z2"].posts == []
 
 
 # ------------------------------------------------------- the start is required

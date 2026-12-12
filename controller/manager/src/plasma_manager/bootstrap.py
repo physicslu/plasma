@@ -703,7 +703,7 @@ class ManagerBootstrapCoordinator:
         """Paired device proven by a MACed status, never by an anonymous read."""
         normalized, record, client, device_id, token = self._enrolled(alias)
         status, payload = client.status(token, device_id)
-        if status in (401, 503):
+        if status == 401:
             raise BootstrapCredentialError(
                 "PPU Bootstrap rejected the enrolled credential; re-enrollment is required")
         bootstrap = payload.get("bootstrap")
@@ -762,7 +762,10 @@ class ManagerBootstrapCoordinator:
 
     def assets(self, alias: str) -> dict[str, Any]:
         """Read the PPU-verified Active Asset Set identity; fail closed when untrusted."""
-        _normalized, _record, client, _payload, device_id, token = self._authenticated(alias)
+        # The assets request has its own device/generation-bound challenge,
+        # request MAC and response MAC. A preceding status proof adds no
+        # authority to this read and doubles authentication for every Batch.
+        _normalized, _record, client, device_id, token = self._enrolled(alias)
         status, payload = client.assets(token, device_id)
         record = payload.get("assets") if status == 200 else None
         if (not isinstance(record, dict)
