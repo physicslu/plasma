@@ -478,7 +478,7 @@ def test_rollback_rejects_cross_revision_l3_loss_without_audit(tmp_path: Path) -
 
 
 def test_historical_ufqfpn36_route_rejects_corrected_vfqfpn36_identity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, publisher_baseline, clone_publisher_baseline,
 ) -> None:
     from catalog.qualification.openocd_software_qualification import (
         APPLICABILITY_REL, get_default_openocd_software_qualification_registry,
@@ -491,7 +491,8 @@ def test_historical_ufqfpn36_route_rejects_corrected_vfqfpn36_identity(
     assert record is not None and registry.describe(record.vendor, record.identifier)["catalog_level"] == 2
     assert (record.vendor, record.identifier) in provider.reviewed_exact_keys
     repo = CatalogEngineeringRepository(tmp_path / "data-only-l2.sqlite3")
-    initial = repo.import_verified_manifest(default_catalog_manifest_path(), qualification_registry=registry)
+    clone_publisher_baseline(repo.path)
+    _, initial = publisher_baseline
     initial_l3 = {key: value for key, value in repo.read_active().qualifications.items()
                   if value["catalog_level"] == 3}
     # A pure data revision can be published while the product software stays fixed.
@@ -592,7 +593,7 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
         _catalog = catalog
 
         def describe(self, vendor, icpn):
-            value = json.loads(json.dumps(registry.describe(vendor, icpn)))
+            value = _accepted_describe(vendor, icpn)
             if vendor == "STMicroelectronics" and icpn in exacts:
                 value.update(state="CANDIDATE", reviewed=False, catalog_level=1,
                              catalog_level_state="PROGRAMMING_CANDIDATE", job_selectable=False,
@@ -603,8 +604,7 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
     before = repo.import_verified_manifest(default_catalog_manifest_path(),
                                            qualification_registry=BeforeXL())
     snapshot = repo.read_active()
-    canonical_levels = Counter(registry.describe(row.vendor, row.identifier)["catalog_level"]
-                               for row in catalog.records)
+    canonical_levels = Counter(row["catalog_level"] for row in product_snapshot().qualifications.values())
     expected_before = canonical_levels.copy()
     expected_before[1] += len(exacts)
     expected_before[2] -= len(exacts)
@@ -726,7 +726,7 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
     assert all(records)
 
     def l1(record):
-        value = json.loads(json.dumps(registry.describe(record.vendor, record.identifier)))
+        value = _accepted_describe(record.vendor, record.identifier)
         value.update(state="CANDIDATE", reviewed=False, catalog_level=1,
                      catalog_level_state="PROGRAMMING_CANDIDATE", job_selectable=False,
                      provider=None, programming=None, operations={})
@@ -737,14 +737,15 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
 
         def describe(self, vendor, icpn):
             record = catalog.resolve(vendor, icpn)
-            return l1(record) if vendor == "STMicroelectronics" and icpn in exacts else registry.describe(vendor, icpn)
+            if vendor == "STMicroelectronics" and icpn in exacts:
+                return l1(record)
+            return _accepted_describe(vendor, icpn)
 
     repo = CatalogEngineeringRepository(tmp_path / "low-density.sqlite3")
     before = repo.import_verified_manifest(default_catalog_manifest_path(),
                                            qualification_registry=BeforePublication())
     old = repo.read_active()
-    canonical_levels = Counter(registry.describe(row.vendor, row.identifier)["catalog_level"]
-                               for row in catalog.records)
+    canonical_levels = Counter(row["catalog_level"] for row in product_snapshot().qualifications.values())
     expected_before = canonical_levels.copy()
     expected_before[1] += len(exacts)
     expected_before[2] -= len(exacts)
@@ -864,7 +865,7 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
 
 
 def test_locked_source_admits_new_profile_without_python_exact_registry(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clone_publisher_baseline,
 ) -> None:
     """A second source-locked Profile uses the same Publisher with no ID dispatch."""
     from catalog.qualification.openocd_software_qualification import _git_blob_sha1
@@ -881,7 +882,7 @@ def test_locked_source_admits_new_profile_without_python_exact_registry(
     new_profile_id = "independent-locked-profile-v1"
     registry = get_default_programming_qualification_registry()
     repo = CatalogEngineeringRepository(tmp_path / "new-profile.sqlite3")
-    repo.import_verified_manifest(default_catalog_manifest_path(), qualification_registry=registry)
+    clone_publisher_baseline(repo.path)
     before = repo.read_active()
     assert all((q.get("programming") or {}).get("programming_profile_id") != new_profile_id
                for q in before.qualifications.values())

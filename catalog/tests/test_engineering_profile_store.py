@@ -10,6 +10,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from catalog.catalog_engineering_repository import CatalogEngineeringRepository
+from conftest import _accepted_describe
 from plasma_opf import bundle_v3, profile_v2
 from plasma_web.device_catalog import default_catalog_manifest_path
 
@@ -119,10 +120,9 @@ def test_f101_qualification_publish_and_rollback_keep_v4_profiles(tmp_path):
         _catalog = catalog
 
         def describe(self, manufacturer, exact_icpn):
-            q = registry.describe(manufacturer, exact_icpn)
+            q = _accepted_describe(manufacturer, exact_icpn)
             if (manufacturer.casefold(), exact_icpn.casefold()) not in keys:
                 return q
-            q = json.loads(json.dumps(q))
             q.update(state="CANDIDATE", reviewed=False, catalog_level=1,
                      catalog_level_state="PROGRAMMING_CANDIDATE", job_selectable=False,
                      provider=None, programming=None, operations={})
