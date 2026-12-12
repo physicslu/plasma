@@ -5,7 +5,7 @@
   "manufacturer": "STMicroelectronics",
   "family": "STM32U3",
   "purpose": "IC Information basic manufacturer profile only; no Programming Profile authority",
-  "binding_count": 107,
+  "binding_count": 108,
   "source_policy": {
     "allowed_authority": "STMicroelectronics official",
     "allowed_surfaces": [
@@ -212,6 +212,7 @@
     "STM32U375VGT6QTR": "stm32u375-1m",
     "STM32U385CGT6": "stm32u385-1m",
     "STM32U385CGT6Q": "stm32u385-1m",
+    "STM32U385CGT6TR": "stm32u385-1m",
     "STM32U385CGU6": "stm32u385-1m",
     "STM32U385CGU6Q": "stm32u385-1m",
     "STM32U385CGY6QTR": "stm32u385-1m",

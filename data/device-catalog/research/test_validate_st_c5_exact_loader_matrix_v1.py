@@ -25,7 +25,12 @@ class C5ExactLoaderMatrixTests(unittest.TestCase):
         self.assertEqual(len(self.records), len(self.by_icpn))
         self.assertEqual(len(self.records), 172)
         self.assertEqual(self.summary["production_c5_exact_icpns"], 172)
-        self.assertEqual(self.summary["production_exact_st_icpns"], 4629)
+        manifest = json.loads(m.MANIFEST.read_text(encoding="utf-8"))
+        self.assertEqual(
+            self.summary["production_exact_st_icpns"],
+            sum(source["row_count"] for source in manifest["sources"]
+                if source["manufacturer"] == "STMicroelectronics"),
+        )
         self.assertEqual(self.summary["production_exact_metadata_missing"], 0)
         self.assertEqual(self.summary["candidate_loader_group_count"], 3)
 

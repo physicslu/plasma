@@ -1,7 +1,7 @@
 """Backend Candidate Registry is display-only and can never admit a device for programming."""
 from __future__ import annotations
 
-from catalog_admission_expectations import manifest_count
+from catalog_admission_expectations import copy_verified_selector_fixture, manifest_count
 
 import copy
 import hashlib
@@ -14,8 +14,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from catalog.qualification import backend_candidate_registry as registry
-from catalog.catalog_engineering_repository import publish_product_catalog
-from plasma_web.device_catalog import default_catalog_manifest_path
 from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
 from plasma_web.device_catalog import (
     DeviceCatalog, DeviceCatalogIntegrityError, get_default_device_catalog,
@@ -33,7 +31,7 @@ class BackendCandidateRegistryTests(unittest.TestCase):
         cls._sqlite_temporary = tempfile.TemporaryDirectory(prefix="plasma-selector-regression-")
         cls.addClassCleanup(cls._sqlite_temporary.cleanup)
         database = Path(cls._sqlite_temporary.name) / "catalog.sqlite3"
-        publish_product_catalog(default_catalog_manifest_path(), database, actor="catalog-test")
+        copy_verified_selector_fixture(database)
         cls._sqlite_environment = patch.dict(os.environ, {"PLASMA_CATALOG_SQLITE_DB": str(database)})
         cls._sqlite_environment.start()
         cls.addClassCleanup(cls._sqlite_environment.stop)
@@ -45,7 +43,7 @@ class BackendCandidateRegistryTests(unittest.TestCase):
 
     def test_total_partition_no_duplicate_or_extra_icpn(self):
         self.assertEqual(self.catalog.size, manifest_count())
-        self.assertEqual(sum(r.vendor == "STMicroelectronics" for r in self.catalog.records), 4629)
+        self.assertEqual(sum(r.vendor == "STMicroelectronics" for r in self.catalog.records), manifest_count("STMicroelectronics"))
         self.assertEqual(sum(r.vendor == "NXP" and r.family == "KL25" for r in self.catalog.records), 12)
         self.assertEqual(sum(r.vendor == "NXP" and r.family == "MCX" and r.mapping_status == "no_mapping" for r in self.catalog.records), 196)
         self.assertEqual(sum(r.vendor == "NXP" and r.family == "K32L2" and r.mapping_status == "no_mapping" for r in self.catalog.records), 16)

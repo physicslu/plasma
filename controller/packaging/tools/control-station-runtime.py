@@ -307,14 +307,22 @@ def publish_accepted_exact_addition(repo: Path, target: Path, report: Path) -> s
         names = set(subprocess.check_output(
             ["git", "-C", str(repo), "diff", "--name-only", "--no-renames", base, head], text=True
         ).splitlines())
+        basic_profile = "data/ic-support/device-basic/stm32u3-device-basic-v1.json"
         required = {
-            CATALOG_MANIFEST_RELATIVE, "data/device-catalog/research/stm32u3-commercial-icpn.csv",
+            CATALOG_MANIFEST_RELATIVE, "data/device-catalog/research/stm32u3-commercial-icpn.csv", basic_profile,
         }
         # The pilot can change these orchestrators and their acceptance tests,
         # but not the providers, rules, evidence, other data or product storage.
         pilot = {
             "catalog/catalog_engineering_repository.py", "catalog/catalog_engineering_display.py",
             "catalog/tests/test_catalog_sqlite_repository.py", "catalog/tests/test_publisher_input_routing.py",
+            "catalog/tests/test_icpn_backend_provenance_v1.py",
+            "catalog/tests/test_openocd_versioned_provider_registry_v1.py",
+            "catalog/tests/test_icpn_backend_candidate_registry_v1.py",
+            "catalog/tests/test_manufacturer_device_basic.py", "data/ic-support/test_coverage_inventory.py",
+            "data/device-catalog/research/adr0002_st_phase1_information_v1.py",
+            "data/device-catalog/research/test_adr0002_st_phase1_information_v1.py",
+            "data/device-catalog/research/test_validate_st_c5_exact_loader_matrix_v1.py",
             "catalog/tools/catalog-family-delta.py", "tools/ci/component-artifact-cache.py",
             "tools/ci/merged-validation-evidence.py", ".github/workflows/python-icpn-sqlite.yml",
             "controller/packaging/tools/control-station-runtime.py",
@@ -322,6 +330,17 @@ def publish_accepted_exact_addition(repo: Path, target: Path, report: Path) -> s
         }
         if not required <= names <= required | pilot:
             raise RuntimePackagingError("EQ-01 unproved Git qualification dependency delta")
+        prior_profile = json.loads(subprocess.check_output(
+            ["git", "-C", str(repo), "show", f"{base}:{basic_profile}"], text=True
+        ))
+        new_profile = json.loads((repo / basic_profile).read_text(encoding="utf-8"))
+        if (new_profile["binding_count"] != prior_profile["binding_count"] + 1
+                or new_profile["bindings"].pop("STM32U385CGT6TR", None)
+                   != prior_profile["bindings"]["STM32U385CGT6"]):
+            raise RuntimePackagingError("EQ-01 new order does not share accepted display information")
+        new_profile["binding_count"] -= 1
+        if new_profile != prior_profile:
+            raise RuntimePackagingError("EQ-01 old manufacturer display scope changed")
         with tempfile.TemporaryDirectory(prefix="plasma-eq01-catalog-") as temporary:
             temp = Path(temporary)
             base_source = temp / "base"

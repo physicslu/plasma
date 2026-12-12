@@ -1220,14 +1220,15 @@ def publish_additive_product_catalog(
 
     # Existing Qualification semantics, one identity, no default providers or
     # eager old applicability checks. The packing-only route was proved above.
-    qualified_exact = []
-    q = ProgrammingQualificationRegistry(DeviceCatalog((new,), status="production"), ()).describe(
-        new.vendor, new.identifier
-    )
+    exact = (new.vendor, new.identifier)
+    events = {"packing_route_applicability": [exact]}
+    q = ProgrammingQualificationRegistry(DeviceCatalog((new,), status="production"), ()).describe(*exact)
+    events["qualification_registry_describe"] = [exact]
     store._validate_publication(new, q)
+    events["publisher_validate_publication"] = [exact]
     if q["catalog_level"] != 1:
         raise DeviceCatalogIntegrityError("additive publication cannot exceed mapped L1")
-    qualified_exact.append((new.vendor, new.identifier))
+    qualified_exact = sorted(set().union(*events.values()))
 
     projected = project_product_qualification(new, q)
     projected["product_display"] = project_product_display(new, prepare_product_display(new, q))
@@ -1244,8 +1245,9 @@ def publish_additive_product_catalog(
         "base_product_revision": expected_base_revision,
         "source_revision": catalog.revision_sha256,
         "qualified_exact": qualified_exact,
-        "qualification_calls": len(qualified_exact),
-        "qualification_distinct_exact": len(set(qualified_exact)),
+        "qualification_calls": sum(len(keys) for keys in events.values()),
+        "qualification_distinct_exact": len(qualified_exact),
+        "qualification_entrypoints": events,
         "reused_exact": len(old),
         "product_rows": len(rows),
     }
