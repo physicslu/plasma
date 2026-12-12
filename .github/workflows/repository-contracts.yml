@@ -449,6 +449,8 @@ jobs:
           python-version: "3.12"
       - name: Validate Component Ownership and known product shipment boundaries
         run: python .github/validate-component-ownership.py
+      - name: Verify read-only Exact ICPN dependency lookup
+        run: python -I -B catalog/tools/tests/test_query_exact_source_scope.py
       - name: Check pilot CLI and synthetic Import regression (no Codex)
         if: needs.route-contracts.outputs.engineering_pilot == 'true'
         run: python .github/validate-component-ownership.py --pilot-regression
