@@ -467,23 +467,23 @@ def seal(payload, destination, inputs, *, source_sha, repository, run_id, run_at
     return receipt
 
 
-def verify_receipt(receipt, inputs, *, source_sha, repository, run_id, run_attempt):
+def verify_receipt(receipt, inputs, *, source_sha, repository, run_id, run_attempt, producer_key=None):
     require(set(receipt) == {"schema", "component", "target", "build_inputs_sha256", "artifact_sha256",
                              "producer_source_sha", "repository", "producer_run_id", "producer_attempt"},
             "invalid receipt fields")
     expected = {"schema": SCHEMA, "component": inputs["component"], "target": inputs["target"],
-                "build_inputs_sha256": key_for(inputs), "producer_source_sha": source_sha,
+                "build_inputs_sha256": producer_key or key_for(inputs), "producer_source_sha": source_sha,
                 "repository": repository, "producer_run_id": run_id, "producer_attempt": run_attempt}
     require(all(receipt.get(k) == v for k, v in expected.items()), "component receipt identity mismatch")
     require(type(receipt.get("artifact_sha256")) is str and SHA256.fullmatch(receipt["artifact_sha256"]),
             "invalid component digest")
 
 
-def unpack(sealed, output, inputs, *, source_sha, repository, run_id, run_attempt):
+def unpack(sealed, output, inputs, *, source_sha, repository, run_id, run_attempt, producer_key=None):
     require(set(tree_records(sealed)) == {"payload.tar", "receipt.json"}, "invalid sealed component file set")
     receipt = json.loads((sealed / "receipt.json").read_bytes())
     verify_receipt(receipt, inputs, source_sha=source_sha, repository=repository,
-                   run_id=run_id, run_attempt=run_attempt)
+                   run_id=run_id, run_attempt=run_attempt, producer_key=producer_key)
     archive = sealed / "payload.tar"
     require(archive.stat().st_size <= MAX_BYTES and file_digest(archive) == receipt["artifact_sha256"],
             "component payload digest mismatch")
@@ -675,20 +675,36 @@ def promote_component(repo, inputs, output, receipt_path, destination):
 
 
 def restore(repo, inputs, output, receipt_path, repository, *, expected_main_sha=None):
-    name = artifact_name(inputs["component"], key_for(inputs))
+    component = inputs["component"]
     require(re.fullmatch(r"[^/]+/[^/]+", repository), "invalid repository identity")
-    if expected_main_sha is not None:
-        # An EQ baseline is the checked-out accepted main predecessor, not
-        # merely any cached ancestor whose component input key matches.
-        require(inputs["component"] == CATALOG and SHA40.fullmatch(expected_main_sha)
+    prefix = f"repos/{repository}/actions"
+    if expected_main_sha is None:
+        name = artifact_name(component, key_for(inputs))
+        listing = json.loads(gh("--method", "GET", prefix + "/artifacts",
+                                "-f", "name=" + name, "-F", "per_page=100"))
+        require(listing["total_count"] <= 100, "ambiguous component artifact inventory")
+        eligible = [a for a in listing["artifacts"] if not a.get("expired") and a.get("name") == name]
+    else:
+        # Reading a published predecessor is not rebuilding it. Use the
+        # exact accepted main producer and its authenticated artifact key,
+        # not the consumer runner's Python/SQLite/libc build fingerprint.
+        require(component == CATALOG and SHA40.fullmatch(expected_main_sha)
                 and git(repo, "rev-parse", "HEAD").decode().strip() == expected_main_sha,
                 "accepted Catalog base must equal the exact checkout SHA")
-    listing = json.loads(gh("--method", "GET", f"repos/{repository}/actions/artifacts",
-                            "-f", "name=" + name, "-F", "per_page=100"))
-    require(listing["total_count"] <= 100, "ambiguous component artifact inventory")
-    for item in listing["artifacts"]:
-        if item.get("expired") or item.get("name") != name:
-            continue
+        workflow = next(iter(TRUSTED_WORKFLOWS[CATALOG])).rsplit("/", 1)[-1]
+        runs = json.loads(gh("--method", "GET", prefix + f"/workflows/{workflow}/runs",
+                             "-f", "head_sha=" + expected_main_sha, "-f", "branch=main", "-F", "per_page=100"))
+        require(runs["total_count"] <= 100, "ambiguous accepted Catalog producer inventory")
+        eligible = []
+        for run in runs["workflow_runs"]:
+            if not trusted_run(run, repository, CATALOG) or run["head_sha"] != expected_main_sha:
+                continue
+            listing = json.loads(gh(prefix + f"/runs/{run['id']}/artifacts?per_page=100"))
+            require(listing["total_count"] <= 100, "ambiguous accepted Catalog artifact inventory")
+            eligible.extend(a for a in listing["artifacts"] if not a.get("expired") and
+                            re.fullmatch("plasma-component-v1-icpn-catalog-[0-9a-f]{64}", a.get("name", "")))
+        require(len(eligible) <= 1, "more than one accepted artifact for exact Catalog predecessor")
+    for item in eligible:
         run_id = (item.get("workflow_run") or {}).get("id")
         if type(run_id) is not int or run_id <= 0:
             continue
@@ -723,10 +739,13 @@ def restore(repo, inputs, output, receipt_path, repository, *, expected_main_sha
                 origin = promoted_component_origin(promotion, json.loads((sealed / "receipt.json").read_bytes()),
                                                  run, repository)
                 (sealed / "promotion.json").unlink()
-            receipt = unpack(sealed, output, inputs, repository=repository, **origin)
+            receipt = unpack(sealed, output, inputs, repository=repository,
+                             producer_key=item["name"].rsplit("-", 1)[-1] if expected_main_sha else None, **origin)
         receipt_path.write_bytes(encoded({**receipt, "restored_artifact_id": artifact_id,
                                          **({"promotion": promotion} if promotion else {})}) + b"\n")
         return True
+    if expected_main_sha is not None:
+        print(f"Missing accepted Catalog artifact at {expected_main_sha}", file=sys.stderr)
     return False
 
 

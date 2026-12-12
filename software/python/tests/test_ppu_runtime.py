@@ -501,7 +501,10 @@ def test_component_promotion_preserves_original_sealed_bytes_and_trusted_publish
            "repository": {"full_name": repository}, "head_repository": {"full_name": repository},
            "path": workflow}
     def restore_api(*args):
-        if args[0] == "--method":
+        if args[0] == "--method" and "/workflows/" in args[2]:
+            assert f"head_sha={publisher}" in args
+            return cache.encoded({"total_count": 1, "workflow_runs": [run]})
+        if args[0] == "--method" or args[0].endswith("/runs/22/artifacts?per_page=100"):
             return cache.encoded({"total_count": 1, "artifacts": [item]})
         if args[0].endswith("/runs/22"):
             return cache.encoded(run)
@@ -518,6 +521,22 @@ def test_component_promotion_preserves_original_sealed_bytes_and_trusted_publish
     run["event"] = "pull_request"
     assert not cache.restore(repo, inputs, tmp_path / "untrusted", tmp_path / "no.json", repository)
     run["event"] = "push"
+    if component == cache.CATALOG:
+        other_runner = {**inputs, "fixture": "different consumer toolchain"}
+        exact = tmp_path / "exact"
+        preflight = dict(expected_main_sha=publisher)
+        assert cache.restore(repo, other_runner, exact, tmp_path / "exact.json", repository, **preflight)
+        assert cache.tree_records(exact) == cache.tree_records(cold)
+        assert not cache.restore(repo, other_runner, tmp_path / "different", tmp_path / "different.json", repository)
+        item["expired"] = True
+        assert not cache.restore(repo, other_runner, tmp_path / "expired", tmp_path / "expired.json",
+                                 repository, **preflight)
+        item["expired"] = False
+        item["name"] = cache.artifact_name(component, "0" * 64)
+        with pytest.raises(cache.CacheError, match="identity mismatch"):
+            cache.restore(repo, other_runner, tmp_path / "mismatch", tmp_path / "mismatch.json",
+                          repository, **preflight)
+        assert not any((tmp_path / name).exists() for name in ("different", "expired", "mismatch"))
     for invalid in ({**promotion, "publisher_run_id": 999},
                     {**promotion, "origin": {**origin, "checkout": "0"*40}},
                     {**promotion, "payload_sha256": "0"*64},

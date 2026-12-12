@@ -103,17 +103,6 @@ jobs:
           cold.rename(root / "console-cold-fixture")
           warm.rename(cold)
           PY
-      - name: Run Render managed-demo runtime acceptance
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python controller/utilities/install/control-station-wheelhouse.py stage-source --project software/python --output "$RUNNER_TEMP/render-product-source"
-          python -m venv "$RUNNER_TEMP/render-product-venv"
-          py="$RUNNER_TEMP/render-product-venv/bin/python"
-          "$py" -m pip install "$RUNNER_TEMP/render-product-source[controller]"
-          "$py" -I -c 'import importlib.util; assert importlib.util.find_spec("catalog") is None'
-          "$py" scripts/tests/test-render-runtime.py
       # Restore outside the isolated network namespace. The release assembler
       # consumes only a verified snapshot/revision pair, not a mutable database.
       # Other host/ABI combinations retain the existing canonical publisher.
@@ -158,6 +147,19 @@ jobs:
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "Controller Catalog snapshot: $mode" >> "$GITHUB_STEP_SUMMARY"
+      - name: Run Render managed-demo runtime acceptance
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/controller-catalog-component
+        run: |
+          set -euo pipefail
+          python controller/utilities/install/control-station-wheelhouse.py stage-source --project software/python --output "$RUNNER_TEMP/render-product-source"
+          python -m venv "$RUNNER_TEMP/render-product-venv"
+          py="$RUNNER_TEMP/render-product-venv/bin/python"
+          "$py" -m pip install "$RUNNER_TEMP/render-product-source[controller]"
+          "$py" -I -c 'import importlib.util; assert importlib.util.find_spec("catalog") is None'
+          "$py" scripts/tests/test-render-runtime.py
       - name: Run runtime packaging regression tests
         env:
           PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.os == 'Linux' && format('{0}/controller-catalog-component', runner.temp) || '' }}

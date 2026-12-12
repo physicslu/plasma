@@ -313,6 +313,8 @@ def publish_catalog(repo: Path, target: Path, report: Path | None = None) -> str
             ".github/workflows/device-catalog-openocd-versioned-provider-registry-v1.yml",
             "controller/packaging/tools/control-station-runtime.py",
             "docs/architecture/catalog-qualification-decoupling.md",
+            "scripts/tests/test-render-runtime.py",
+            "software/python/tests/test_ppu_runtime.py",
         }
         test_paths = {path for path in names if path.startswith("catalog/tests/")}
         if not required <= names <= required | pilot | test_paths:
