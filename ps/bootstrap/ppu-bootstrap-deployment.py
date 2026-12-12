@@ -660,14 +660,9 @@ def quiesce_runtime_for_restart(
     return dict(record["result"])
 
 
-# PYNQ owns System Python, systemd, apt/dpkg and base Linux utilities. The
-# product owns these additional OS packages; the release workflow resolves
-# their transitive dependencies using this same list.
-OS_REQUIRED_PACKAGES = (
-    "chrony", "ca-certificates", "curl", "libssl3", "libsqlite3-0", "libffi8",
-    "libbz2-1.0", "liblzma5", "libreadline8", "libncursesw6", "zlib1g",
-    "libuuid1", "libgpiod2", "libusb-1.0-0", "libudev1",
-)
+# Provision only Chrony and its resolved dependencies. Existing Python and
+# OpenOCD installers retain their own runtime compatibility probes.
+OS_REQUIRED_PACKAGES = ("chrony",)
 
 
 def _installed_os_packages(runner=None) -> dict[str, str]:
@@ -701,8 +696,7 @@ def _os_dependency_evidence(runner=None) -> dict[str, Any]:
                        "synchronization": "NOT_VERIFIED"}}
 
 
-def _provision_os_dependencies(packages: Path, *, runner=None,
-                               os_release: Path = Path("/etc/os-release")) -> dict[str, Any]:
+def _provision_os_dependencies(packages: Path, *, runner=None) -> dict[str, Any]:
     """Install missing Kit OS packages before the Python/OpenOCD probes.
 
     Under the existing Coordinator lock and, when needed, the existing
@@ -723,11 +717,8 @@ def _provision_os_dependencies(packages: Path, *, runner=None,
     required_missing = set(OS_REQUIRED_PACKAGES) - installed.keys()
     action = "reused"
     if required_missing:
-        release = dict(line.split("=", 1) for line in os_release.read_text().splitlines()
-                       if "=" in line and not line.startswith("#"))
-        if (release.get("VERSION_CODENAME", release.get("UBUNTU_CODENAME", "")).strip('"') != "jammy"
-                or run("dpkg", "--print-architecture").stdout.strip() != "armhf"):
-            raise DeploymentError("Kit OS dependencies require Ubuntu 22.04 ARMhf")
+        if run("dpkg", "--print-architecture").stdout.strip() != "armhf":
+            raise DeploymentError("Kit OS dependencies require ARMhf package architecture")
         files = sorted(packages.glob("*.deb"))
         if not files or packages.is_symlink() or any(p.is_symlink() or not p.is_file() for p in files):
             raise DeploymentError("verified Kit OS dependency package set missing or invalid")
