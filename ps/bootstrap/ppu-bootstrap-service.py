@@ -674,6 +674,7 @@ def _coordinator_safe_failure(
     if (
         journal is None
         or journal.get("kind") != "ppu-runtime"
+        or journal.get("module") == "os-provisioning"
         or journal.get("api_transaction_id") != api_transaction_id
         or journal.get("transaction_id") == previous_coordinator_id
         or journal.get("state") not in COORDINATOR_SAFE_FAILURE_STATES
