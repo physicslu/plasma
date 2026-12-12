@@ -694,13 +694,22 @@ def _recover_interrupted_api_deployment(paths: ServicePaths) -> dict[str, Any] |
         journal = _read_coordinator_journal(paths)
         # Recover only an exact, durable Coordinator failure, never a stale
         # or still-owned attempt. The caller has no live deployment worker.
-        if isinstance(journal, dict) and journal.get("kind") == "ppu-runtime":
+        if record["state"] == "queued" or (isinstance(journal, dict) and journal.get("kind") == "ppu-runtime"):
             try:
-                fd = os.open(paths.coordinator_lock, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+                fd = os.open(paths.coordinator_lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
                 with os.fdopen(fd, "rb") as lock_stream:
                     info = os.fstat(lock_stream.fileno())
                     if stat.S_ISREG(info.st_mode) and not info.st_mode & 0o077:
                         fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        if (record["state"] == "queued"
+                                and "previous_coordinator_sha256" in record
+                                and _file_sha256(paths.coordinator_journal) == record["previous_coordinator_sha256"]):
+                            _admit_coordinator_journal(paths)
+                            record.update(state="failed", updated_at_epoch_s=time.time(),
+                                          error_code=KIT_PREINSTALL_REFUSED_CODE,
+                                          error="Interrupted before deployment worker started", result=None)
+                            _atomic_json(paths.deployment_record, record)
+                            return record
                         terminal = _coordinator_safe_failure(paths, record["transaction_id"], None)
                         if terminal is not None:
                             record.update(state="failed", updated_at_epoch_s=time.time(),
@@ -709,7 +718,7 @@ def _recover_interrupted_api_deployment(paths: ServicePaths) -> dict[str, Any] |
                                           result={"coordinator_receipt": terminal})
                             _atomic_json(paths.deployment_record, record)
                             return record
-            except OSError:
+            except (OSError, BootstrapServiceError):
                 pass  # No reliable locked observation: preserve the recovery fence.
         if (journal is not None and journal.get("kind") == "bundle"
                 and journal.get("api_transaction_id") == record.get("transaction_id")
@@ -1983,6 +1992,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             }
             journal_before = _file_sha256(self.bootstrap_paths.coordinator_journal)
             current_before = _current_release_target(self.bootstrap_paths)
+            record["previous_coordinator_sha256"] = journal_before
             if (self.bootstrap_paths.product_root / "install/last-install.json").is_file():
                 base_paths = self.base_module.BootstrapPaths(
                     self.bootstrap_paths.product_root, self.bootstrap_paths.state_root,
@@ -1993,7 +2003,6 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                         and _file_sha256(self.bootstrap_paths.coordinator_journal) == journal_before
                         and _current_release_target(self.bootstrap_paths) == current_before):
                     record["previous_runtime"] = previous_runtime
-                    record["previous_coordinator_sha256"] = journal_before
             _atomic_json(self.bootstrap_paths.deployment_record, record)
 
             def worker() -> None:
@@ -2035,6 +2044,18 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                     record["state"] = "failed" if terminal else "recovery_required"
                     record["error_code"] = (terminal["error_code"] if terminal
                                             else "coordinator_result_unreconciled")
+                    if terminal is None:
+                        try:
+                            os_journal = _read_coordinator_journal(self.bootstrap_paths)
+                        except BootstrapServiceError:
+                            os_journal = None
+                        if (isinstance(os_journal, dict) and os_journal.get("kind") == "ppu-runtime"
+                                and os_journal.get("module") == "os-provisioning"
+                                and os_journal.get("api_transaction_id") == transaction_id
+                                and os_journal.get("state") in {"staging", "verified", "recovery_required"}):
+                            record["error_code"] = ("os_provisioning_mutation_unverified"
+                                                    if os_journal["state"] != "verified"
+                                                    else "post_os_provisioning_unreconciled")
                     record["error"] = str(exc)
                     record["result"] = ({"coordinator_receipt": terminal} if terminal else None)
                 else:
