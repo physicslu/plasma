@@ -316,7 +316,7 @@ def publish_catalog(repo: Path, target: Path, report: Path | None = None) -> str
             "scripts/tests/test-render-runtime.py",
             "software/python/tests/test_ppu_runtime.py",
             ".github/workflows/catalog-promotion-framework.yml",
-            "software/python/tests/test_control_station_release.py",
+            "software/python/tests/test_local_control_station_catalog.py",
             "software/python/tests/test_plasmactl_deployment_profiles.py",
             "utilities/plasmactl/backends/plasmactl-local-control-station",
             "catalog/qualification/catalog_promotion_framework.py",
@@ -324,17 +324,6 @@ def publish_catalog(repo: Path, target: Path, report: Path | None = None) -> str
         test_paths = {path for path in names if path.startswith("catalog/tests/")}
         if not required <= names <= required | pilot | test_paths:
             raise RuntimePackagingError("EQ-01 unproved Git qualification dependency delta")
-        prior_profile = json.loads(subprocess.check_output(
-            ["git", "-C", str(repo), "show", f"{base}:{basic_profile}"], text=True
-        ))
-        new_profile = json.loads((repo / basic_profile).read_text(encoding="utf-8"))
-        if (new_profile["binding_count"] != prior_profile["binding_count"] + 1
-                or new_profile["bindings"].pop("STM32U385CGT6TR", None)
-                   != prior_profile["bindings"]["STM32U385CGT6"]):
-            raise RuntimePackagingError("EQ-01 new order does not share accepted display information")
-        new_profile["binding_count"] -= 1
-        if new_profile != prior_profile:
-            raise RuntimePackagingError("EQ-01 old manufacturer display scope changed")
         with tempfile.TemporaryDirectory(prefix="plasma-eq01-catalog-") as temporary:
             temp = Path(temporary)
             base_source = temp / "base"

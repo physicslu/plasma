@@ -1156,7 +1156,7 @@ class CatalogEngineeringRepository(CatalogSqliteShadowRepository):
 def _accepted_update_rows(
     manifest_path: Path, *, base_manifest_path: Path, base_artifact: Path, expected_base_revision: str,
 ) -> tuple[dict[str, Any], list[tuple[str, str, str, str]], dict[str, Any]]:
-    """Reuse a proven Product parent for one additive mapped STM32U3 tape/reel order.
+    """Reuse a proven Product parent for additive mapped STM32U3 tape/reel orders.
 
     The production caller must first authenticate the parent as the exact
     accepted-main artifact and prove the reviewed Git input boundary. A DB
@@ -1190,54 +1190,81 @@ def _accepted_update_rows(
         # accepted per-row revision and its qualification remain immutable.
         return replace(record, catalog_revision_sha256=None)
 
-    if (missing or len(added) != 1 or existing.keys() != old.keys()
+    if (missing or not added or existing.keys() != old.keys()
             or accepted.qualifications.keys() != old.keys()
             or any(identity(current[key]) != identity(row)
                    or identity(existing[key]) != identity(project_product_record(row))
                    for key, row in old.items())):
-        raise DeviceCatalogIntegrityError("publication is not a single unchanged-base Exact addition")
+        raise DeviceCatalogIntegrityError("publication is not an unchanged-base Exact addition")
 
-    new_key, = added
-    new = current[new_key]
-    # Phase 1 has evidence only for an order/packing suffix in an already
-    # mapped STM32U3 device. Do not guess a new driver, method, die or L2/L3.
-    counterpart = old.get((new_key[0], new.identifier.removesuffix("TR").casefold()))
-    authority_url = urlsplit((new.source_reference or "").split(";", 1)[0])
-    if (new.vendor != "STMicroelectronics" or new.family != "STM32U3"
-            or new.option_suffix != "TR" or not new.identifier.endswith("TR") or counterpart is None
-            or counterpart.option_suffix is not None
-            or new.mapping_status != "mapped" or new.target_config != "tcl/target/stm32u3x.cfg"
-            or urlsplit(new.source_authority or "").scheme != "https"
-            or urlsplit(new.source_authority or "").hostname not in {"st.com", "www.st.com"}
-            or authority_url.scheme != "https" or authority_url.hostname not in {"st.com", "www.st.com"}
-            or authority_url.username is not None or authority_url.password is not None
-            or any(getattr(new, name) != getattr(counterpart, name) for name in (
-                "vendor", "family", "subfamily", "base_device", "package", "pin_count", "flash_size",
-                "temperature_grade", "mapping_status", "mapping_method", "target_config",
-                "openocd_distribution", "source_authority", "catalog_origin",
-            ))
-            or accepted.qualifications[_identity(counterpart)]["catalog_level"] != 1
-            or any(accepted.qualifications[key]["catalog_level"] >= 2 for key, row in old.items()
-                   if (row.vendor, row.family) == (new.vendor, new.family))):
-        raise DeviceCatalogIntegrityError("new Exact lacks the reviewed additive mapped L1 method")
+    peers = {}
+    for key in sorted(added):
+        new = current[key]
+        # Phase 1 has evidence only for order/packing suffixes in an already
+        # mapped STM32U3 device. Do not guess a new driver, method, die or L2/L3.
+        counterpart = old.get((key[0], new.identifier.removesuffix("TR").casefold()))
+        authority_url = urlsplit((new.source_reference or "").split(";", 1)[0])
+        if (new.vendor != "STMicroelectronics" or new.family != "STM32U3"
+                or new.option_suffix != "TR" or not new.identifier.endswith("TR") or counterpart is None
+                or counterpart.option_suffix is not None
+                or new.mapping_status != "mapped" or new.target_config != "tcl/target/stm32u3x.cfg"
+                or urlsplit(new.source_authority or "").scheme != "https"
+                or urlsplit(new.source_authority or "").hostname not in {"st.com", "www.st.com"}
+                or authority_url.scheme != "https" or authority_url.hostname not in {"st.com", "www.st.com"}
+                or authority_url.username is not None or authority_url.password is not None
+                or any(getattr(new, name) != getattr(counterpart, name) for name in (
+                    "vendor", "family", "subfamily", "base_device", "package", "pin_count", "flash_size",
+                    "temperature_grade", "mapping_status", "mapping_method", "target_config",
+                    "openocd_distribution", "source_authority", "catalog_origin",
+                ))
+                or accepted.qualifications[_identity(counterpart)]["catalog_level"] != 1
+                or any(accepted.qualifications[key]["catalog_level"] >= 2 for key, row in old.items()
+                       if (row.vendor, row.family) == (new.vendor, new.family))):
+            raise DeviceCatalogIntegrityError("new Exact lacks the reviewed additive mapped L1 method")
 
-    # Existing Qualification semantics, one identity, no default providers or
-    # eager old applicability checks. The packing-only route was proved above.
-    exact = (new.vendor, new.identifier)
-    events = {"packing_route_applicability": [exact]}
-    q = ProgrammingQualificationRegistry(DeviceCatalog((new,), status="production"), ()).describe(*exact)
-    events["qualification_registry_describe"] = [exact]
-    store._validate_publication(new, q)
-    events["publisher_validate_publication"] = [exact]
-    if q["catalog_level"] != 1:
-        raise DeviceCatalogIntegrityError("additive publication cannot exceed mapped L1")
+        peers[new.identifier] = counterpart.identifier
+
+    # Bind every new display entry to the same verified exact counterpart.
+    # Unrelated bindings and shared display values must remain equal.
+    profile = Path("data/ic-support/device-basic/stm32u3-device-basic-v1.json")
+    before = json.loads((base_manifest_path.parents[3] / profile).read_bytes())
+    after = json.loads((manifest_path.parents[3] / profile).read_bytes())
+    bindings = before["bindings"]
+    if (after["binding_count"] != before["binding_count"] + len(peers)
+            or set(after["bindings"]) - set(bindings) != set(peers)
+            or any(counterpart not in bindings or after["bindings"][new] != bindings[counterpart]
+                   for new, counterpart in peers.items())):
+        raise DeviceCatalogIntegrityError("new Exact lacks matching accepted display information")
+    after["binding_count"] -= len(peers)
+    for identifier in peers:
+        del after["bindings"][identifier]
+    if after != before:
+        raise DeviceCatalogIntegrityError("old manufacturer display information changed")
+
+    # Run the existing mapping-only qualification only for proven additions.
+    events = {"packing_route_applicability": [], "qualification_registry_describe": [],
+              "publisher_validate_publication": []}
+    qualified = {}
+    registry = ProgrammingQualificationRegistry(DeviceCatalog(
+        (current[key] for key in sorted(added)), status="production"), ())
+    for key in sorted(added):
+        new = current[key]
+        exact = new.vendor, new.identifier
+        events["packing_route_applicability"].append(exact)
+        q = registry.describe(*exact)
+        events["qualification_registry_describe"].append(exact)
+        store._validate_publication(new, q)
+        events["publisher_validate_publication"].append(exact)
+        if q["catalog_level"] != 1:
+            raise DeviceCatalogIntegrityError("additive publication cannot exceed mapped L1")
+        qualified[key] = q
     qualified_exact = sorted(set().union(*events.values()))
 
     rows = []
     for row in catalog.records:
         key = _identity(row)
-        if key == new_key:
-            rows.append(_project_product_row(row, q))
+        if key in qualified:
+            rows.append(_project_product_row(row, qualified[key]))
         else:
             # Per-row provenance and complete old L3 records stay immutable.
             rows.append((*key, _encoded(asdict(existing[key])), _encoded(accepted.qualifications[key])))

@@ -12,8 +12,6 @@ on:
       - "tools/qualification/control-station-runtime-smoke.py"
       - "controller/utilities/install/control-station-wheelhouse.py"
       - "controller/packaging/**"
-      - "utilities/plasmactl/backends/plasmactl-local-control-station"
-      - "software/python/tests/test_control_station_release.py"
       - "controller/web/scripts/build-product.mjs"
       - "controller/web/scripts/validate-product-runtime.mjs"
 
