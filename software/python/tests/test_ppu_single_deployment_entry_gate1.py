@@ -910,7 +910,7 @@ def test_interrupted_before_worker_only_closes_unchanged_queued_record(tmp_path,
     assert result["state"] == ("failed" if phase == "queued" and not changed else "recovery_required")
 
 
-@pytest.mark.parametrize("phase", ["staging", "verified", "recovery_required"])
+@pytest.mark.parametrize("phase", ["staging", "verified", "recovery_required", "verify_failed"])
 def test_os_phase_never_proves_runtime_completion_or_safe_failure(tmp_path, phase):
     paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap")
     paths.state_root.mkdir()
@@ -921,7 +921,7 @@ def test_os_phase_never_proves_runtime_completion_or_safe_failure(tmp_path, phas
     bootstrap._atomic_json(paths.coordinator_journal, {
         "schema_version": 1, "sequence": 1, "kind": "ppu-runtime",
         "module": "os-provisioning", "transaction_id": "coord",
-        "api_transaction_id": tx, "state": phase})
+        "api_transaction_id": tx, "state": phase, "error_code": "os_provisioning_mutation_unverified"})
     paths.coordinator_lock.touch(mode=0o600)
     assert bootstrap._coordinator_safe_failure(paths, tx, None) is None
     assert bootstrap._recover_interrupted_api_deployment(paths)["state"] == "recovery_required"
