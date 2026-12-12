@@ -486,6 +486,13 @@ In the no-receipt control, an isolated Git delta using the real STM32U385CGT6TR
 manifest/CSV change selected that Exact; it launched zero comparison processes
 and excluded zero tests. This is separate from the hosted 6,972 + 1 acceptance.
 
+The STM32F7 tamper test now uses the good-source validation already performed
+by its class setup, rather than building a second provider from the same copied
+bytes. The two negative tests require the specific packet/profile source-lock
+error. Tracing the real staging test before and after counts 346 → 173 source
+applicability calls on the same 173 Exact ICPNs; all 173 positive lookups and
+all three tests still execute. The remaining F7 pass is not eliminated.
+
 Deferred, without implementation: retiring live CTD exclusion controls and
 positive replays in the independent Research/OpenOCD/Manufacturer workflows;
 reconciling legacy provider dependencies that lock entire packets/cohorts;

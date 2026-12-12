@@ -303,6 +303,7 @@ def publish_catalog(repo: Path, target: Path, report: Path | None = None) -> str
         pilot = {
             "catalog/catalog_engineering_repository.py", "catalog/catalog_engineering_display.py",
             "data/ic-support/test_coverage_inventory.py",
+            "data/ic-support/test_stm32f7_qualification_staging.py",
             "data/device-catalog/research/adr0002_st_phase1_information_v1.py",
             "data/device-catalog/research/test_adr0002_st_phase1_information_v1.py",
             "data/device-catalog/research/test_validate_st_c5_exact_loader_matrix_v1.py",
