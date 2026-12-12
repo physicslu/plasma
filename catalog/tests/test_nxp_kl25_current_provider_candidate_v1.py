@@ -63,7 +63,7 @@ class NxpKl25CurrentProviderCandidateTests(unittest.TestCase):
         self.assertEqual(obs["promotion_evidence_class"], EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER)
         self.assertEqual(obs["promotion_blocker"], PLASMA_VERIFIED_CONFIGURATION_MISSING)
         nxp = next(x for x in framework.report["manufacturers"] if x["manufacturer"] == "NXP")
-        self.assertEqual(nxp["catalog_level_counts"], {"0": 93, "1": nxp_l1_count() - 159, "2": 159, "3": 0})
+        self.assertEqual(nxp["catalog_level_counts"], {"0": 62, "1": nxp_l1_count() - 159, "2": 159, "3": 0})
         self.assertEqual(nxp["job_selectable_exact_icpns"], 159)
         self.assertEqual(nxp["promotion_blocker_counts"]["L1_TO_L2"],
                          {"BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED": nxp_l1_count() - mapped_count("NXP") - 22,
