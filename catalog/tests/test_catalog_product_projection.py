@@ -117,6 +117,32 @@ def test_git_delta_allows_real_order_without_peer_but_requires_source_and_route(
                                             target_config=""), None, {"nxp.com"}, set(), engine)
 
 
+def test_git_delta_accepts_a_manifest_only_family_add_from_an_existing_source(tmp_path) -> None:
+    from plasma_web.device_catalog import DeviceCatalog
+    from catalog.catalog_engineering_repository import _canonical_input_delta
+
+    source = default_catalog_manifest_path()
+    raw = json.loads(source.read_bytes())
+    original, added = (next(entry for entry in raw["sources"] if entry["family"] == family)
+                       for family in ("LPC11UXX", "LPC11U2X"))
+    relative = source.relative_to(source.parents[3])
+    before, after = tmp_path / "before" / relative, tmp_path / "after" / relative
+    for path, entries in ((before, [original]), (after, [original, added])):
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({**raw, "sources": entries}))
+        for entry in (original, added):
+            dst = path.parent / entry["path"]
+            dst.parent.mkdir(exist_ok=True)
+            dst.write_bytes((source.parent / entry["path"]).read_bytes())
+    old, new = ({(row.vendor.casefold(), row.identifier.casefold()): row
+                 for row in DeviceCatalog.from_manifest(path).records} for path in (before, after))
+    paths, affected, withdrawn = _canonical_input_delta(before, after, old, new, {relative.as_posix()})
+    assert paths == {relative.as_posix()}
+    assert affected == new.keys() - old.keys()
+    assert affected and {new[key].family for key in affected} == {"LPC11U2X"}
+    assert not withdrawn
+
+
 def test_withdrawal_rejects_collateral_display_changes(tmp_path) -> None:
     from catalog.catalog_engineering_repository import _canonical_display_delta
 

@@ -760,7 +760,8 @@ observed implementation results are still NOT_RUN.
   `python controller/packaging/tools/control-station-runtime.py validate-catalog-delta --base-sha <trusted-base-sha>`.
   The existing PR CI derives its base from the exact Git merge checkout.
   The canonical CSV/manifest and original source links establish Exact identity,
-  independent of suffix or other orders' levels. Identity alone admits L0.
+  independent of suffix or other orders' levels. A new manifest entry can
+  reference an existing, hash-verified original source without rewriting it. Identity alone admits L0.
   For L1, reuse a documented base route or cite the independent version-pinned
   applicable route; L2 requires the existing method/Provider's exact reviewed
   result, and L3 still requires separately authorized physical evidence.

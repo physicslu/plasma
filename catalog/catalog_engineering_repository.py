@@ -1229,9 +1229,6 @@ def _canonical_input_delta(base_manifest, manifest, old, current, changed):
         for path, _ in (table[scope] for table in (before_inputs, after_inputs) if scope in table):
             if path in changed:
                 owned.add(path)
-        paths = {table[scope][0] for table in (before_inputs, after_inputs) if scope in table}
-        if not paths & owned:
-            raise DeviceCatalogIntegrityError("unauthenticated canonical source delta")
     if not owned <= changed:
         raise DeviceCatalogIntegrityError("unauthenticated Catalog manifest delta")
     return owned, changed_exact, withdrawn
@@ -1382,11 +1379,6 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
                     parsed = urlsplit(link.group())
                     if parsed.hostname and parsed.username is None and parsed.password is None:
                         fallback_hosts[row.vendor].add(parsed.hostname.removeprefix("www."))
-        for key in changed_exact:
-            row = current[key]
-            _validate_exact_identity_source(row, old.get(key), authority_hosts[row.vendor] or fallback_hosts[row.vendor],
-                                            known_routes, engine)
-
     load_scope, refreshed = (), {}
     if touched or changed_exact:
         from catalog.qualification.data_qualification import affected_source_qualification
@@ -1485,6 +1477,13 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
                 raise DeviceCatalogIntegrityError("unproved lower-level source evidence change")
         expected_display = prior_q.get("product_display")
         if key in changed_exact:
+            # A validated exact Provider result already proves its locked
+            # Manufacturer/route applicability. Simpler L0/L1 inputs must
+            # independently prove their own official identity and route.
+            if q["catalog_level"] < 2:
+                _validate_exact_identity_source(
+                    row, old.get(key), authority_hosts[row.vendor] or fallback_hosts[row.vendor],
+                    known_routes, engine)
             from catalog.qualification.backend_source_reference import backend_source_reference
             from catalog.qualification.openocd_provider_registry import mapped_source_description
             from catalog.research.manufacturer_device_basic import _registry_for_root
