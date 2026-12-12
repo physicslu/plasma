@@ -7,7 +7,7 @@ on:
     branches: [main]
     paths:
       # Product Catalog data the Engineering Publisher actually reads
-      # (enforced by catalog/tests/test_publisher_input_routing.py).
+      # (enforced when the Publisher payload is sealed).
       - "data/device-catalog/**"
       - "data/ic-support/profiles/**"
       - "data/ic-support/target/**"
@@ -56,7 +56,7 @@ on:
   pull_request:
     paths:
       # Product Catalog data the Engineering Publisher actually reads
-      # (enforced by catalog/tests/test_publisher_input_routing.py).
+      # (enforced when the Publisher payload is sealed).
       - "data/device-catalog/**"
       - "data/ic-support/profiles/**"
       - "data/ic-support/target/**"
@@ -164,15 +164,20 @@ jobs:
       - name: Publish immutable product Catalog candidate on cache miss
         if: steps.catalog-cache.outputs.mode == 'MISS'
         id: catalog-build
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           payload="$RUNNER_TEMP/catalog-component"
           mkdir "$payload"
-          python controller/packaging/tools/control-station-runtime.py publish-catalog --output "$payload/product.sqlite3" > "$payload/product-revision.json"
+          python controller/packaging/tools/control-station-runtime.py publish-catalog \
+            --output "$payload/product.sqlite3" --qualification-trace "$RUNNER_TEMP/eq01-qualification-trace.json" > "$payload/product-revision.json"
+          cat "$RUNNER_TEMP/eq01-qualification-trace.json"
           python tools/ci/component-artifact-cache.py seal --component icpn-catalog \
             --payload "$payload" --receipt "$RUNNER_TEMP/catalog-component-receipt.json" \
-            --sealed "$RUNNER_TEMP/catalog-component-sealed"
+            --sealed "$RUNNER_TEMP/catalog-component-sealed" \
+            --publisher-input-trace "$RUNNER_TEMP/eq01-qualification-trace.json"
           key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$RUNNER_TEMP/catalog-component-receipt.json")"
           echo "key=$key" >> "$GITHUB_OUTPUT"
 
@@ -327,11 +332,42 @@ jobs:
       - name: Verify product Catalog snapshot and retain original provenance
         run: python tools/ci/component-artifact-cache.py verify --component icpn-catalog --payload "$RUNNER_TEMP/catalog-component"
 
+      - name: Emit deterministic coverage and blocker report
+        env:
+          PYTHONPATH: software/python:controller/storage/src:software/mock/src
+          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
+        run: |
+          python -m catalog.qualification.catalog_promotion_framework \
+            --product-catalog-dir "$PLASMA_PRODUCT_CATALOG_DIR" > catalog-promotion-report.json
+          cat catalog-promotion-report.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("catalog-promotion-report.json").read_text())
+          assert report["framework"] == "ADR-0002-cross-manufacturer-promotion"
+          assert report["execution_authorized_by_framework"] is False
+          assert sum(report["catalog_level_counts"].values()) == report["discovered_exact_icpns"]
+          assert sum(report["promotion_evidence_counts"].values()) == report["discovered_exact_icpns"]
+          assert report["selector_visible_exact_icpns"] == (
+              report["catalog_level_counts"]["1"]
+              + report["catalog_level_counts"]["2"]
+              + report["catalog_level_counts"]["3"]
+          )
+          assert report["job_selectable_exact_icpns"] == (
+              report["catalog_level_counts"]["2"]
+              + report["catalog_level_counts"]["3"]
+          )
+          print("CROSS_MANUFACTURER_PROMOTION_FRAMEWORK_PASS")
+          PY
+
       - name: Upload Catalog component evidence
         uses: actions/upload-artifact@v4
         with:
           name: plasma-catalog-component-evidence-${{ github.sha }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/catalog-component-receipt.json
+          path: |
+            ${{ runner.temp }}/catalog-component-receipt.json
+            ${{ runner.temp }}/eq01-qualification-trace.json
           if-no-files-found: error
           retention-days: 14
 

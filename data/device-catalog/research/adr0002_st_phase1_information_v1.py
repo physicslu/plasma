@@ -151,7 +151,7 @@ def load_production_st_rows() -> list[dict[str, Any]]:
             rows.append(copy)
 
     rows.sort(key=lambda row: row["icpn"])
-    require(len(rows) == 4629, f"ST Production denominator drift: {len(rows)}")
+    require(bool(rows), "ST Production manifest contains no exact ICPNs")
     return rows
 
 
@@ -164,6 +164,7 @@ def load_basic_bindings() -> dict[str, dict[str, Any]]:
         groups = payload.get("groups")
         exact = payload.get("bindings")
         require(isinstance(groups, dict) and isinstance(exact, dict), f"{path}: malformed profile")
+        require(payload.get("binding_count") == len(exact), f"{path}: binding_count drift")
         profile_sha256 = sha256_file(path)
         for icpn, group_id in exact.items():
             require(icpn not in bindings, f"duplicate ST basic binding: {icpn}")
@@ -183,7 +184,7 @@ def load_basic_bindings() -> dict[str, dict[str, Any]]:
                 "group": group,
                 "evidence": ev,
             }
-    require(len(bindings) == 1622, f"existing ST Basic Profile denominator drift: {len(bindings)}")
+    require(bool(bindings), "no ST Basic Profile bindings")
     return bindings
 
 
@@ -377,7 +378,7 @@ def build() -> tuple[list[dict[str, Any]], dict[str, Any]]:
         "interpretation": [
             "Legacy M1 blocked_evidence_gap is not a Phase 1 field state.",
             "Production identity fields are projected from exact admitted ST rows and their pinned source files.",
-            "Existing 1,622 Device Basic bindings provide field-level RAM/working-VDD and optional rail evidence.",
+            "Current Device Basic bindings provide field-level RAM/working-VDD and optional rail evidence.",
             "Unprojected RAM/VDD/rail fields remain UNKNOWN pending permitted manufacturer Phase 1 source acquisition.",
             "External VPP and all programming semantics are Phase 2 and are intentionally absent.",
         ],

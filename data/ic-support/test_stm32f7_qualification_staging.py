@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """STM32F7 exact source-only qualification and configuration boundaries."""
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -63,18 +64,24 @@ class Stm32F7QualificationTests(unittest.TestCase):
                 target = root / path
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / path, target)
-            Stm32F7QualificationProvider(self.catalog, root)
+            # setUpClass already validated these unchanged source inputs.
+            # Require each deliberate mutation to reach its own source lock,
+            # rather than replaying a known-good copy of the whole cohort.
             original = (root / PACKET).read_bytes()
             changed = json.loads(original)
             changed["device_classes"]["F7-B1"]["reviewed_rev_ids"].append("0x1001")
             (root / PACKET).write_text(json.dumps(changed))
-            with self.assertRaises(DeviceCatalogIntegrityError):
+            with self.assertRaisesRegex(
+                DeviceCatalogIntegrityError, rf"^STM32F7 qualification: source lock drift: {re.escape(PACKET)}$"
+            ):
                 Stm32F7QualificationProvider(self.catalog, root)
             (root / PACKET).write_bytes(original)
             path = next(iter(self.packet["reviewed_profiles"]))
             with (root / path).open("ab") as f:
                 f.write(b" ")
-            with self.assertRaises(DeviceCatalogIntegrityError):
+            with self.assertRaisesRegex(
+                DeviceCatalogIntegrityError, rf"^STM32F7 qualification: source lock drift: {re.escape(path)}$"
+            ):
                 Stm32F7QualificationProvider(self.catalog, root)
 
 

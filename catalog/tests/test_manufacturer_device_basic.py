@@ -125,7 +125,7 @@ class ManufacturerDeviceBasicResolverTests(unittest.TestCase):
 
     def test_default_registry_covers_all_admitted_m1_families(self) -> None:
         registry = get_default_manufacturer_device_basic_resolver()
-        self.assertEqual(registry.size, 1622)
+        self.assertEqual(registry.size, 1623)
         self.assertEqual(
             registry.profile_ids,
             (

@@ -103,9 +103,56 @@ jobs:
           cold.rename(root / "console-cold-fixture")
           warm.rename(cold)
           PY
+      # Restore outside the isolated network namespace. The release assembler
+      # consumes only a verified snapshot/revision pair, not a mutable database.
+      # Other host/ABI combinations retain the existing canonical publisher.
+      - name: Resolve trusted Catalog snapshot for Linux Controller packaging
+        if: runner.os == 'Linux'
+        id: catalog-cache
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mode="$(python tools/ci/component-artifact-cache.py restore --component icpn-catalog \
+            --payload "$RUNNER_TEMP/controller-catalog-component" \
+            --receipt "$RUNNER_TEMP/controller-catalog-receipt.json")"
+          [[ "$mode" == HIT || "$mode" == MISS ]]
+          if [[ "$mode" == MISS ]]; then
+            # Isolated consumer fixture: use the canonical Publisher and
+            # the real sealed restore route; never publish a trusted cache
+            # from this secondary consumer workflow.
+            cold="$RUNNER_TEMP/controller-catalog-cold"
+            mkdir "$cold"
+            trace="$RUNNER_TEMP/controller-catalog-input-trace.json"
+            python controller/packaging/tools/control-station-runtime.py publish-catalog --output "$cold/product.sqlite3" --qualification-trace "$trace" > "$cold/product-revision.json"
+            python tools/ci/component-artifact-cache.py seal --component icpn-catalog \
+              --payload "$cold" --receipt "$RUNNER_TEMP/controller-catalog-receipt.json" \
+              --sealed "$RUNNER_TEMP/controller-catalog-sealed" --publisher-input-trace "$trace"
+            python - <<'PY'
+          import importlib.util, os, sys
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location("controller_catalog_fixture", "tools/ci/component-artifact-cache.py")
+          cache = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = cache
+          spec.loader.exec_module(cache)
+          root = Path(os.environ["RUNNER_TEMP"])
+          cold = root / "controller-catalog-cold"
+          warm = root / "controller-catalog-component"
+          cache.unpack(root / "controller-catalog-sealed", warm, cache.catalog_inputs(cache.ROOT),
+                       source_sha=os.environ["GITHUB_SHA"], repository=os.environ["GITHUB_REPOSITORY"],
+                       run_id=int(os.environ["GITHUB_RUN_ID"]), run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
+          assert cache.tree_records(cold) == cache.tree_records(warm)
+          print("Controller Catalog restored consumer fixture PASS")
+          PY
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Controller Catalog snapshot: $mode" >> "$GITHUB_STEP_SUMMARY"
       - name: Run Render managed-demo runtime acceptance
         if: runner.os == 'Linux'
         shell: bash
+        env:
+          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/controller-catalog-component
         run: |
           set -euo pipefail
           python controller/utilities/install/control-station-wheelhouse.py stage-source --project software/python --output "$RUNNER_TEMP/render-product-source"
@@ -115,6 +162,8 @@ jobs:
           "$py" -I -c 'import importlib.util; assert importlib.util.find_spec("catalog") is None'
           "$py" scripts/tests/test-render-runtime.py
       - name: Run runtime packaging regression tests
+        env:
+          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.os == 'Linux' && format('{0}/controller-catalog-component', runner.temp) || '' }}
         run: >-
           python -m pytest -q
           software/python/tests/test_control_station_runtime.py
@@ -129,6 +178,8 @@ jobs:
         run: node --test controller/web/tests/managed-programming-route-contract.test.mjs
       - name: Verify packaged Manager Selector and committed Catalog (Linux)
         if: runner.os == 'Linux'
+        env:
+          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/controller-catalog-component
         run: >-
           python -m pytest -q
           software/python/tests/test_manager_device_selector.py::test_packaged_manager_serves_selector_from_its_own_catalog
@@ -162,50 +213,6 @@ jobs:
             [[ "$mode" == HIT ]]
           fi
           echo "Controller wheelhouse cache consumer: $mode" >> "$GITHUB_STEP_SUMMARY"
-      # Restore outside the isolated network namespace. The release assembler
-      # consumes only a verified snapshot/revision pair, not a mutable database.
-      # Other host/ABI combinations retain the existing canonical publisher.
-      - name: Resolve trusted Catalog snapshot for Linux Controller packaging
-        if: runner.os == 'Linux'
-        id: catalog-cache
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mode="$(python tools/ci/component-artifact-cache.py restore --component icpn-catalog \
-            --payload "$RUNNER_TEMP/controller-catalog-component" \
-            --receipt "$RUNNER_TEMP/controller-catalog-receipt.json")"
-          [[ "$mode" == HIT || "$mode" == MISS ]]
-          if [[ "$mode" == MISS ]]; then
-            # Isolated consumer fixture: use the canonical Publisher and
-            # the real sealed restore route; never publish a trusted cache
-            # from this secondary consumer workflow.
-            cold="$RUNNER_TEMP/controller-catalog-cold"
-            mkdir "$cold"
-            python controller/packaging/tools/control-station-runtime.py publish-catalog --output "$cold/product.sqlite3" > "$cold/product-revision.json"
-            python tools/ci/component-artifact-cache.py seal --component icpn-catalog \
-              --payload "$cold" --receipt "$RUNNER_TEMP/controller-catalog-receipt.json" \
-              --sealed "$RUNNER_TEMP/controller-catalog-sealed"
-            python - <<'PY'
-          import importlib.util, os, sys
-          from pathlib import Path
-          spec = importlib.util.spec_from_file_location("controller_catalog_fixture", "tools/ci/component-artifact-cache.py")
-          cache = importlib.util.module_from_spec(spec)
-          sys.modules[spec.name] = cache
-          spec.loader.exec_module(cache)
-          root = Path(os.environ["RUNNER_TEMP"])
-          cold = root / "controller-catalog-cold"
-          warm = root / "controller-catalog-component"
-          cache.unpack(root / "controller-catalog-sealed", warm, cache.catalog_inputs(cache.ROOT),
-                       source_sha=os.environ["GITHUB_SHA"], repository=os.environ["GITHUB_REPOSITORY"],
-                       run_id=int(os.environ["GITHUB_RUN_ID"]), run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
-          assert cache.tree_records(cold) == cache.tree_records(warm)
-          print("Controller Catalog restored consumer fixture PASS")
-          PY
-          fi
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          echo "Controller Catalog snapshot: $mode" >> "$GITHUB_STEP_SUMMARY"
       - name: Build and clean-extract Controller wheel release (Linux isolated loopback)
         if: runner.os == 'Linux'
         env:

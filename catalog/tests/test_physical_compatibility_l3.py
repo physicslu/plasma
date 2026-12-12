@@ -21,9 +21,8 @@ from catalog.qualification.physical_compatibility import (
 )
 from catalog.qualification.family_ready import FamilyReadyRegistry, get_default_family_ready_registry
 from catalog.qualification.openocd_software_qualification import get_default_openocd_software_qualification_registry
-from catalog.qualification.programming_qualification import (
-    ProgrammingQualificationRegistry, get_default_programming_qualification_registry,
-)
+from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
+from software.python.tests.product_catalog_fixture import product_level_counts, product_qualification
 from plasma_web.device_catalog import get_default_device_catalog
 
 
@@ -241,19 +240,18 @@ def _real_family_registry(groups: list[dict]) -> ProgrammingQualificationRegistr
 
 
 def test_l3_exact_family_allowlist_77_once_and_separate_hil_from_inference():
-    registry = get_default_programming_qualification_registry()
+    assert product_level_counts() == {"0": 165, "1": manifest_count() - 165 - 2303 - 77, "2": 2303, "3": 77}
     families = get_default_family_ready_registry()
     assert len(families.exact_keys) == 76
-    assert registry.summary["catalog_level_counts"] == {"0": 165, "1": manifest_count() - 165 - 2303 - 77, "2": 2303, "3": 77}
 
-    blue_pill = registry.describe("STMicroelectronics", "STM32F103C8T6")
+    blue_pill = product_qualification("STMicroelectronics", "STM32F103C8T6")
     assert blue_pill["ppu_readiness_source"] == "DIRECT_HIL"
     assert blue_pill["family_ready"] is None
     assert len(blue_pill["verified_configurations"]) == 1
     assert blue_pill["socket_ready"] is False
 
     for vendor, icpn in families.exact_keys:
-        qualification = registry.describe("STMicroelectronics", icpn.upper())
+        qualification = product_qualification(vendor, icpn)
         assert qualification["state"] == "SUPPORTED"
         assert qualification["catalog_level"] == 3
         assert qualification["ppu_ready"] and not qualification["socket_ready"]
@@ -266,9 +264,9 @@ def test_l3_exact_family_allowlist_77_once_and_separate_hil_from_inference():
         assert (qualification["family_ready"]["erase_unit_bytes"]
                 == qualification["programming"]["flash_geometry"]["erase_unit_bytes"])
 
-    assert registry.describe("STMicroelectronics", "STM32F103C8T6TR")["family_ready"]["erase_unit_bytes"] == 1024
-    assert registry.describe("STMicroelectronics", "STM32F103ZCT6")["family_ready"]["erase_unit_bytes"] == 2048
-    unknown = registry.describe("STMicroelectronics", "STM32F103RBH6R")
+    assert product_qualification("STMicroelectronics", "STM32F103C8T6TR")["family_ready"]["erase_unit_bytes"] == 1024
+    assert product_qualification("STMicroelectronics", "STM32F103ZCT6")["family_ready"]["erase_unit_bytes"] == 2048
+    unknown = product_qualification("STMicroelectronics", "STM32F103RBH6R")
     assert unknown["catalog_level"] == 1
     assert not unknown["ppu_ready"]
     assert unknown["family_ready"] is None

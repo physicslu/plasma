@@ -114,8 +114,12 @@ def test_current_production_metrics() -> None:
                row["native_ppu"]["runtime_ready"] is False and
                row["manufacturer_enrichment"]["highest_level"]=="M0"
                for row in new_nxp)
-    assert sum(row["manufacturer"] == "STMicroelectronics"
-               for row in inventory["exact_icpns"]) == 4629
+    assert Counter(
+        row["icpn"] for row in inventory["exact_icpns"]
+        if row["manufacturer"] == "STMicroelectronics"
+    ) == Counter(
+        row["icpn"] for row in rows if row["manufacturer"] == "STMicroelectronics"
+    )
     assert all(row["programming_profile"]["state"] == "unresolved"
                and row["native_ppu"]["runtime_ready"] is False
                and row["manufacturer_enrichment"]["highest_level"] == "M0"
@@ -151,15 +155,15 @@ def test_current_production_metrics() -> None:
         "STM32F479BIT6",
     }
     assert lifecycle_only_icpns.isdisjoint(row["icpn"] for row in inventory["exact_icpns"])
-    assert metrics["manufacturer_enrichment_m1_or_higher_exact_icpns"] == 1622
+    assert metrics["manufacturer_enrichment_m1_or_higher_exact_icpns"] == 1623
     assert metrics["manufacturer_enrichment_m4_or_higher_exact_icpns"] == 1
     assert metrics["manufacturer_enrichment_m5_exact_icpns"] == 0
     assert inventory["programming_profile_ids"] == ["stm32f1-medium-density-flash-v0"]
 
     enrichment = inventory["manufacturer_enrichment"]
     assert enrichment["highest_level_counts"] == {
-        "M0": expected_exact_icpns - 1622,
-        "M1": 1621,
+        "M0": expected_exact_icpns - 1623,
+        "M1": 1622,
         "M2": 0,
         "M3": 0,
         "M4": 1,
@@ -167,7 +171,7 @@ def test_current_production_metrics() -> None:
     }
     assert enrichment["at_least_level_counts"] == {
         "M0": expected_exact_icpns,
-        "M1": 1622,
+        "M1": 1623,
         "M2": 1,
         "M3": 1,
         "M4": 1,
@@ -186,7 +190,7 @@ def test_current_production_metrics() -> None:
     assert enrichment["by_family_highest_level"]["STM32G4"]["M0"] == 0
     for family, count in {
         "STM32U0": 68,
-        "STM32U3": 107,
+        "STM32U3": 108,
         "STM32L5": 49,
         "STM32H7RS": 36,
         "STM32WBA5X": 40,
@@ -366,6 +370,7 @@ def test_manufacturer_enrichment_golden_reference_and_missing_layers() -> None:
     for icpn, profile in {
         "STM32U031C6T6": "stm32u0-device-basic-v1.json",
         "STM32U375CET6": "stm32u3-device-basic-v1.json",
+        "STM32U385CGT6TR": "stm32u3-device-basic-v1.json",
         "STM32L552CCT6": "stm32l5-device-basic-v1.json",
         "STM32H7R3A8I6": "stm32h7rs-device-basic-v1.json",
         "STM32WBA50KGU6": "stm32wba5x-device-basic-v1.json",

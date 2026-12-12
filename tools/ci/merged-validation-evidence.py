@@ -148,6 +148,7 @@ def full_catalog_plan(checkout, base):
         plan = json.loads(raw)
         return (plan["checkout"] == checkout and plan["head"] == checkout
                 and plan["base"] == base and plan["mode"] in ("all", "scoped")
+                and isinstance(plan["reuse"], str) and plan["reuse"].startswith("NOT_VERIFIED:")
                 and plan["ignore"] == [] and plan["product_ignore"] == [])
     except (KeyError, ValueError, TypeError, OSError):
         return False
@@ -594,7 +595,8 @@ def self_test():
                 path = Path(directory) / "plan.json"
                 base, checkout = "a" * 40, "b" * 40
                 plan = {"base": base, "head": checkout, "checkout": checkout,
-                        "mode": "all", "ignore": [], "product_ignore": []}
+                        "mode": "all", "ignore": [], "product_ignore": [],
+                        "reuse": "NOT_VERIFIED: independent test acceptance evidence unavailable"}
                 path.write_text(json.dumps(plan), encoding="utf-8")
                 digest = hashlib.sha256(path.read_bytes()).hexdigest()
                 with patch.dict(os.environ, {"CTD_PLAN_FILE": str(path), "CTD_PLAN_SHA256": digest}):
@@ -604,6 +606,13 @@ def self_test():
                     self.assertFalse(full_catalog_plan(checkout, base))
                     with patch.dict(os.environ, {"CTD_PLAN_SHA256": hashlib.sha256(path.read_bytes()).hexdigest()}):
                         self.assertFalse(full_catalog_plan(checkout, base))
+                scoped = {**plan, "mode": "scoped", "exact_affected": [["nxp", "added1"]]}
+                for reuse, expected in (("VERIFIED", False), (None, False), (plan["reuse"], True)):
+                    raw = json.dumps({**scoped, "reuse": reuse}).encode()
+                    path.write_bytes(raw)
+                    with patch.dict(os.environ, {"CTD_PLAN_FILE": str(path),
+                                                 "CTD_PLAN_SHA256": hashlib.sha256(raw).hexdigest()}):
+                        self.assertIs(full_catalog_plan(checkout, base), expected)
                 path.unlink()
                 with patch.dict(os.environ, {"CTD_PLAN_FILE": str(path), "CTD_PLAN_SHA256": digest}):
                     self.assertFalse(full_catalog_plan(checkout, base))

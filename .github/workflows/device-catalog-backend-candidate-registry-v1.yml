@@ -32,6 +32,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   research-only-candidate-registry:
@@ -39,6 +40,9 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -48,16 +52,19 @@ jobs:
         run: python catalog/tools/device-catalog-production-invariants.py
       - name: Audit all existing ICPN OpenOCD source provenance
         env:
+          GH_TOKEN: ${{ github.token }}
           PYTHONPATH: .:software/python
         run: |
           python -m unittest discover -s catalog/tests -p 'test_icpn_backend_provenance_v1.py' -v
       - name: Test 362 research-only Backend Candidate Registry records
         env:
+          GH_TOKEN: ${{ github.token }}
           PYTHONPATH: .:software/python
         run: |
           python -m unittest discover -s catalog/tests -p 'test_icpn_backend_candidate_registry_v1.py' -v
       - name: Test gateway device catalog route regression
         env:
+          GH_TOKEN: ${{ github.token }}
           PYTHONPATH: software/python
         run: |
           python -m unittest discover -s software/python/tests -p 'test_device_catalog_web_gateway.py' -v

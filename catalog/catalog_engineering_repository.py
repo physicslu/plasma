@@ -22,7 +22,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from urllib.request import Request, urlopen
 
 from plasma_web.catalog_sqlite_repository import (CatalogShadowSnapshot, CatalogSqliteShadowRepository,
@@ -69,35 +69,6 @@ def _prepared_rows(
             key[0], key[1], _encoded(asdict(record)),
             _encoded(qualification) if qualification is not None else None,
         ))
-    return result
-
-
-def prepare_product_rows(
-    cls,
-    catalog: DeviceCatalog,
-    qualification_registry: ProgrammingQualificationRegistry,
-) -> list[tuple[str, str, str, str]]:
-    """Engineering-side input to the new product snapshot publication.
-
-    Reuse canonical source/registry matching and exact identity checks.
-    This prepares rows only: it does not authorize or activate publication.
-    Existing live paths are not switched until the product validators,
-    trusted Publisher and packaging cutover are complete.
-    """
-    from plasma_web.catalog_product_projection import project_product_qualification, project_product_record
-
-    if qualification_registry is None:
-        raise DeviceCatalogIntegrityError("product projection requires qualified source")
-    prepared = cls._prepared_rows(catalog, qualification_registry)
-    records = {_identity(record): record for record in catalog.records}
-    result = []
-    for vendor, icpn, record_json, qualification_json in prepared:
-        if qualification_json is None:
-            raise DeviceCatalogIntegrityError("product qualification missing")
-        product = project_product_qualification(
-            records[(vendor, icpn)], json.loads(qualification_json)
-        )
-        result.append((vendor, icpn, _encoded(asdict(project_product_record(records[(vendor, icpn)]))), _encoded(product)))
     return result
 
 
@@ -150,14 +121,28 @@ def import_verified_manifest(
     return revision
 
 
+def _project_product_row(
+    record: DeviceCatalogRecord, q: dict[str, Any], *,
+    canonical: DeviceCatalogRecord | None = None, canonical_q: dict[str, Any] | None = None,
+) -> tuple[str, str, str, str]:
+    from catalog.catalog_engineering_display import prepare_product_display
+    from plasma_web.catalog_product_projection import (
+        project_product_display, project_product_qualification, project_product_record,
+    )
+
+    projected = project_product_qualification(record, q)
+    display = prepare_product_display(
+        record, q, canonical_record=canonical, canonical_qualification=canonical_q)
+    projected["product_display"] = project_product_display(record, display)
+    return (*_identity(record), _encoded(asdict(project_product_record(record))), _encoded(projected))
+
+
 def export_product_snapshot(self, target: Path, *, expected_source_revision: str, actor: str) -> str:
     """Trusted engineering-side export to a fresh, independent product artifact.
 
     The caller must be the trusted Publisher OS identity. No HTTP input,
     arbitrary qualification registry, live replacement or migration is accepted.
     """
-    from plasma_web.catalog_product_projection import project_product_display, project_product_qualification, project_product_record
-    from catalog.catalog_engineering_display import prepare_product_display
     from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
 
     if not isinstance(actor, str) or not actor.strip():
@@ -185,11 +170,7 @@ def export_product_snapshot(self, target: Path, *, expected_source_revision: str
             self._validate_publication(record, q)
         elif canonical != record or canonical_q != q:
             raise DeviceCatalogIntegrityError("unapproved engineering qualification drift")
-        projected = project_product_qualification(record, q)
-        display = prepare_product_display(
-            record, q, canonical_record=canonical, canonical_qualification=canonical_q)
-        projected["product_display"] = project_product_display(record, display)
-        rows.append((*key, _encoded(asdict(project_product_record(record))), _encoded(projected)))
+        rows.append(_project_product_row(record, q, canonical=canonical, canonical_q=canonical_q))
     metadata = self._metadata(source.catalog)
     return self._write_product_artifact(target, metadata, rows, actor=actor, action="PRODUCT_EXPORT")
 
@@ -1121,7 +1102,6 @@ class CatalogEngineeringRepository(CatalogSqliteShadowRepository):
 
     _init_engineering_tables = staticmethod(init_engineering_tables)
     _prepared_rows = staticmethod(_prepared_rows)
-    prepare_product_rows = classmethod(prepare_product_rows)
     import_verified_manifest = import_verified_manifest
     export_product_snapshot = export_product_snapshot
     verify_parity = verify_parity
@@ -1143,13 +1123,252 @@ class CatalogEngineeringRepository(CatalogSqliteShadowRepository):
     evidence_history = evidence_history
 
 
-def publish_product_catalog(manifest_path: Path, target: Path, *, actor: str) -> str:
-    """The Engineering Publisher: verified source manifest -> fresh Product v5 artifact.
 
-    The only producer of Product Catalog artifacts. It imports and qualifies
-    the committed source in a private engineering database and exports the
-    approved projection; arbitrary research JSON is never written directly.
+def _published_order_additions(
+    manifest: Path, base_manifest: Path, old, current, added, accepted, changed: set[str],
+):
+    """Prove additive manufacturer order variants without guessing a Provider."""
+    from catalog.research.manufacturer_device_basic import DEVICE_BASIC_GLOB, ManufacturerDeviceBasicResolver
+    from plasma_web.catalog_product_projection import project_product_display
+
+    before_root, after_root = base_manifest.parents[3], manifest.parents[3]
+    peer_by_exact = {}
+    identity_sources = {}
+    for key in added:
+        row = current[key]
+        suffix = row.option_suffix or ""
+        peer = old.get((key[0], row.identifier[:-len(suffix)].casefold())) if suffix and row.identifier.endswith(suffix) else None
+        authority = urlsplit(row.source_authority or "")
+        anchor_host = (authority.hostname or "").removeprefix("www.")
+        links = (urlsplit(link) for link in re.findall(r"https://[^;\s]+", row.source_reference or ""))
+        confirmed_exact = any(
+            link.scheme == "https" and (link.hostname == anchor_host
+                or (link.hostname or "").endswith("." + anchor_host))
+            and link.username is None and link.password is None
+            and re.search(r"(?<![a-z0-9])" + re.escape(row.identifier.casefold()) + r"(?![a-z0-9])",
+                          unquote(link.path).casefold())
+            for link in links)
+        if (peer is None or peer.option_suffix is not None or authority.scheme != "https" or not anchor_host
+                or authority.username is not None or authority.password is not None or not confirmed_exact
+                or row.mapping_status != "mapped" or not row.target_config
+                or any(getattr(row, field) != getattr(peer, field) for field in (
+                    "vendor", "family", "subfamily", "base_device", "package", "pin_count", "flash_size",
+                    "temperature_grade", "mapping_status", "mapping_method", "target_config",
+                    "openocd_distribution", "source_authority", "catalog_origin",
+                ))
+                or accepted.qualifications[_identity(peer)]["catalog_level"] != 1
+                or any((accepted.qualifications[k]["catalog_level"] >= 2
+                        or accepted.qualifications[k]["state"] == "CANDIDATE")
+                       for k, old_row in old.items() if (old_row.vendor, old_row.family) == (row.vendor, row.family))):
+            raise DeviceCatalogIntegrityError("new Exact lacks verified manufacturer order and inherited L1 route")
+        peer_by_exact[key] = (row, peer)
+        source = (manifest.parent / row.catalog_origin).resolve().relative_to(after_root).as_posix()
+        identity_sources.setdefault(source, set()).add(row.identifier)
+
+    owned = {manifest.relative_to(after_root).as_posix(), *identity_sources}
+    if not owned <= changed:
+        raise DeviceCatalogIntegrityError("new Exact identity source or manifest change is not authenticated")
+    for path, exact in identity_sources.items():
+        with (before_root / path).open(encoding="utf-8", newline="") as stream:
+            before_rows = {r["icpn"]: r for r in csv.DictReader(stream, strict=True)}
+        with (after_root / path).open(encoding="utf-8", newline="") as stream:
+            after_rows = {r["icpn"]: r for r in csv.DictReader(stream, strict=True)}
+        if set(after_rows) - set(before_rows) != exact or any(after_rows.get(k) != v for k, v in before_rows.items()):
+            raise DeviceCatalogIntegrityError("existing source rows changed during additive publication")
+
+    verified_display = {}
+    for path in sorted(changed - owned):
+        profile = Path(path)
+        if profile.parent != Path("data/ic-support/device-basic") or not profile.match(DEVICE_BASIC_GLOB):
+            continue
+        before = json.loads((before_root / profile).read_bytes())
+        after = json.loads((after_root / profile).read_bytes())
+        pairs = {row.identifier: peer.identifier for row, peer in peer_by_exact.values()
+                 if (row.vendor, row.family) == (before["manufacturer"], before["family"])}
+        existing = before["bindings"]
+        if (not pairs or any(key in verified_display and row.identifier in pairs
+                             for key, (row, _) in peer_by_exact.items())
+                or after["binding_count"] != before["binding_count"] + len(pairs)
+                or set(after["bindings"]) - set(existing) != set(pairs)
+                or any(peer not in existing or after["bindings"][new] != existing[peer] for new, peer in pairs.items())):
+            raise DeviceCatalogIntegrityError("new Exact independent manufacturer display binding is not equivalent")
+        after["binding_count"] -= len(pairs)
+        for exact in pairs:
+            del after["bindings"][exact]
+        if after != before:
+            raise DeviceCatalogIntegrityError("existing manufacturer display inputs changed")
+        resolver = ManufacturerDeviceBasicResolver.from_file(after_root / profile)
+        for key, (row, peer) in peer_by_exact.items():
+            if row.identifier not in pairs:
+                continue
+            basic = resolver.resolve_exact(
+                row.identifier, manufacturer=row.vendor, family=row.family, series=row.subfamily,
+                base_device=row.base_device, package=row.package, pin_count=row.pin_count,
+                flash_size=row.flash_size, temperature_grade=row.temperature_grade)
+            display = accepted.qualifications[_identity(peer)]["product_display"]
+            # Only the exact-independent mapping metadata is inherited. An
+            # exact-specific claim must come from the appropriate evidence loader.
+            if (basic is None or any(display[field] is not None for field in (
+                    "backend_candidate", "upstream_openocd_evidence", "selected_profile",
+                    "microchip_ic_information", "nxp_manufacturer_device_profile"))
+                    or (display["backend_source_reference"] or {}).get("evidence_scope") != "catalog_mapping_only"
+                    or not display["backend_providers"]
+                    or any(item["target_config"] != row.target_config or item["software_build_evidence"]
+                           for item in display["backend_providers"])):
+                raise DeviceCatalogIntegrityError("new Exact lacks reusable mapping-only display evidence")
+            verified_display[key] = project_product_display(
+                row, {**display, "manufacturer_device_basic_profile": basic.to_payload()})
+        owned.add(path)
+    if verified_display.keys() != added:
+        raise DeviceCatalogIntegrityError("new Exact lacks an independently reviewed manufacturer display binding")
+    return owned, verified_display
+
+
+def _accepted_update_rows(
+    manifest_path: Path, *, base_manifest_path: Path, base_artifact: Path, expected_base_revision: str,
+    changed_dependencies: tuple[str, ...] = (), prior_dependency_scope=(),
+) -> tuple[dict[str, Any], list[tuple[str, str, str, str]], dict[str, Any]]:
+    """Reuse a proven Product parent for unchanged inputs or admitted additive orders.
+
+    The production caller must first authenticate the parent as the exact
+    accepted-main artifact and prove the reviewed Git input boundary. A DB
+    digest validates bytes, not authority. This method independently verifies
+    those bytes and imports both committed identity manifests; it accepts
+    neither a caller-selected exact scope nor a caller-supplied qualification.
     """
+    from plasma_web.catalog_product_projection import project_product_record
+
+    previous = DeviceCatalog.from_manifest(base_manifest_path)
+    catalog = DeviceCatalog.from_manifest(manifest_path)
+    store = CatalogSqliteShadowRepository
+    accepted = store(base_artifact).read_product_snapshot(expected_revision=expected_base_revision)
+    previous_meta = store._metadata(previous)
+    current_meta = store._metadata(catalog)
+
+    if store._metadata(accepted.catalog) != previous_meta or any(
+        current_meta[k] != value
+        for k, value in previous_meta.items() if k != "source_revision_sha256"
+    ):
+        raise DeviceCatalogIntegrityError("additive publication Catalog metadata mismatch")
+    old = {_identity(row): row for row in previous.records}
+    existing = {_identity(row): row for row in accepted.catalog.records}
+    current = {_identity(row): row for row in catalog.records}
+    missing = set(old) - set(current)
+    added = set(current) - set(old)
+
+    def identity(record: DeviceCatalogRecord) -> DeviceCatalogRecord:
+        # The aggregate manifest stamp changes on an addition; the unchanged
+        # accepted per-row revision and its qualification remain immutable.
+        return replace(record, catalog_revision_sha256=None)
+
+    if (missing or existing.keys() != old.keys()
+            or accepted.qualifications.keys() != old.keys()
+            or any(identity(current[key]) != identity(row)
+                   or identity(existing[key]) != identity(project_product_record(row))
+                   for key, row in old.items())):
+        raise DeviceCatalogIntegrityError("publication is not an unchanged-base Exact addition")
+
+    changed = set(changed_dependencies)
+    new_display = {}
+    if added:
+        proved, new_display = _published_order_additions(manifest_path, base_manifest_path, old, current,
+                                                         added, accepted, changed)
+        changed -= proved
+    from catalog.qualification.data_qualification import affected_source_qualification
+    impact = affected_source_qualification(
+        base_manifest_path.parents[3], manifest_path.parents[3], previous, catalog,
+        changed, prior_dependency_scope) if changed else ()
+    existing_exact = set().union(*(exact for exact, _, _ in impact))
+    expected = existing_exact | {(current[key].vendor, current[key].identifier) for key in added}
+    if any(accepted.qualifications[(v.casefold(), k.casefold())]["catalog_level"] == 3 for v, k in existing_exact):
+        raise DeviceCatalogIntegrityError("unproved Exact scope intersecting accepted Physical Compatibility")
+
+    events = {"provider_source_applicability": sorted(existing_exact),
+              "mapped_order_route_applicability": sorted(expected - existing_exact),
+              "qualification_registry_describe": [], "publisher_validate_publication": []}
+    qualified = {}
+    if expected:
+        from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
+        from plasma_web.catalog_product_projection import project_product_qualification
+        providers, candidates = [], []
+        for exact, load, candidate in impact:
+            binding = load()
+            if candidate:
+                candidates.append(binding)
+            else:
+                if set(binding.reviewed_exact_keys) != exact:
+                    raise DeviceCatalogIntegrityError("actual Provider Exact scope did not match its evidence")
+                providers.append(binding)
+        registry = ProgrammingQualificationRegistry(DeviceCatalog(
+            (current[(v.casefold(), k.casefold())] for v, k in sorted(expected)), status="production"),
+            tuple(providers), candidate_registries=tuple(candidates))
+        for v, k in sorted(expected):
+            key = v.casefold(), k.casefold()
+            q = registry.describe(v, k)
+            events["qualification_registry_describe"].append((v, k))
+            prior_q = accepted.qualifications.get(key)
+            if prior_q is None:
+                if q["catalog_level"] != 1:
+                    raise DeviceCatalogIntegrityError("new mapped order requires separate qualification evidence")
+                store._validate_publication(current[key], q)
+                events["publisher_validate_publication"].append((v, k))
+                projected = project_product_qualification(current[key], q)
+                projected["product_display"] = new_display[key]
+                qualified[key] = projected
+            elif not prior_q["catalog_level"] <= q["catalog_level"] <= 2:
+                raise DeviceCatalogIntegrityError("unproved Exact qualification level/state transition")
+            elif (q["catalog_level"], q["state"]) == (prior_q["catalog_level"], prior_q["state"]):
+                projected = project_product_qualification(current[key], q)
+                # Exact identity and independent display inputs are unchanged.
+                projected["product_display"] = prior_q["product_display"]
+                qualified[key] = projected
+            else:
+                qualified[key] = json.loads(_project_product_row(current[key], q)[3])
+    qualified_exact = sorted(set().union(*events.values()))
+
+    rows = []
+    for row in catalog.records:
+        key = _identity(row)
+        if key in qualified:
+            identity_row = existing[key] if key in existing else project_product_record(row)
+            rows.append((*key, _encoded(asdict(identity_row)), _encoded(qualified[key])))
+        else:
+            # Per-row provenance and complete old L3 records stay immutable.
+            rows.append((*key, _encoded(asdict(existing[key])), _encoded(accepted.qualifications[key])))
+    return current_meta, rows, {
+        "base_product_revision": expected_base_revision,
+        "source_revision": catalog.revision_sha256,
+        "qualified_exact": qualified_exact,
+        "qualification_calls": sum(len(keys) for keys in events.values()),
+        "qualification_distinct_exact": len(qualified_exact),
+        "qualification_entrypoints": events,
+        "reused_exact": len(old) - len(old.keys() & qualified.keys()),
+        "product_rows": len(rows),
+    }
+
+
+def publish_product_catalog(
+    manifest_path: Path, target: Path, *, actor: str,
+    accepted_base: tuple[Path, Path, str] | None = None,
+    changed_dependencies: tuple[str, ...] = (), prior_dependency_scope=(),
+    qualification_trace: dict[str, Any] | None = None,
+) -> str:
+    """Publish one Product format. An authenticated parent, never tracing, selects reuse."""
+    if not isinstance(actor, str) or not actor.strip():
+        raise DeviceCatalogIntegrityError("publisher actor required")
+    if accepted_base is not None:
+        base_manifest, base_artifact, base_revision = accepted_base
+        metadata, rows, observed = _accepted_update_rows(
+            manifest_path, base_manifest_path=base_manifest,
+            base_artifact=base_artifact, expected_base_revision=base_revision,
+            changed_dependencies=changed_dependencies,
+            prior_dependency_scope=prior_dependency_scope)
+        revision = CatalogSqliteShadowRepository._write_product_artifact(
+            Path(target), metadata, rows, actor=actor, action="PRODUCT_EXPORT")
+        if qualification_trace is not None:
+            qualification_trace.update(observed)
+        return revision
+
     from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
     with tempfile.TemporaryDirectory(prefix="plasma-engineering-catalog-") as temporary:
         engineering = CatalogEngineeringRepository(Path(temporary) / "engineering.sqlite3")

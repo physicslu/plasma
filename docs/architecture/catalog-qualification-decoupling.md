@@ -448,6 +448,93 @@ shared, removed or unverified inputs retain full fallback. Hosted acceptance
 for this implementation remains pending.
 
 
+### EQ-01 pilot: reuse previously accepted exact qualification results
+
+Owner Gate 1 approval, 2026-12-12: **E01–E05 only**. The pilot must add one real Exact ICPN to an accepted 6,972-row Catalog. Acceptance is one new qualification, zero requalification of old exact keys, and 100% preservation/reuse of valid old results, with SQLite integrity, L3 and execution authorization safeguards unchanged. The 10,000 + 1 case is a later scale target.
+
+- The accepted base is the exact main predecessor, not a database supplied by an untrusted caller. Use existing trusted-main producer/run evidence, its artifact digest and input key, and verify the SQLite revision and schema. Git remains the authority for canonical exact identity and source applicability; product SQLite rows are results, not raw evidence. An expired, missing, modified or mismatched proof cannot authorize reuse. An identity, evidence, rule or applicable provider/engine/profile change invalidates reuse for the affected scope. Retain duplicate and ambiguous provider detection.
+- Before building the default Registry, establish the exact input delta and reuse verified unchanged results. Validate the affected exact inputs with existing qualification semantics. Projection, snapshot fingerprints, schema, protected L3 and no execution authorization checks remain, separately from historical qualification. Do not add a framework, registry, planner or database.
+- Record actual per-entrypoint qualification and positive qualification assertion keys/call counts, distinct and repeated. Do not treat projection or integrity scans, mock fixtures, subtests, CTD planner self-tests, or green CI as exact qualification evidence. Exercise the real PR → Qualification → Publisher → SQLite route and record before/after observations for #1755 and #1760. Fail closed if the existing architecture cannot prove eligibility.
+- No G1-A/G1-B or Manufacturer Isolation change is authorized. Do not merge, deploy, or touch hardware. Draft only until exact-head CI and the acceptance evidence above are verified. Other NXP research remains paused.
+
+**Measured reference before implementation:** PR #1755 changed one exact qualification in the Product artifact; its K10 positive assertion loop still visited 64 keys, 63 already admitted. PR #1760 changed 31 MCX N rows; on its merged source, the unchanged K10 assertion loop visited 64 accepted keys. Cold Publisher invoked Registry projection twice per row (13,944 calls), separately from actual source qualification checks. Product reads executed no qualification. These are historical controls, not a claim that the EQ-01 acceptance passed.
+
+
+**Pilot candidate:** ST [STM32U385CGT6TR](https://estore.st.com/en/stm32u385cgt6tr-cpn.html), 1 MiB on-chip Flash, LQFP48; [manufacturer qualification listing](https://www.st.com/en/microcontrollers-microprocessors/stm32u385cg.html) lists the exact packing order Active. DS14830 §7 establishes TR as tape and reel, not a different silicon or security variant. The pinned target and explicit U375/U385 flash-driver support prove only the ordinary nonsecure main-Flash L1 route. Do not infer programming authorization. The eStore lists Coming Soon; physical stock is not claimed.
+
+Isolated Publisher + Product SQLite evidence: one exact enters qualification, no historical exact enters that qualification path, 6,972 old record and qualification payloads unchanged (including 77 L3), 6,973 output rows, no execution authorization, and real SQLite seed/install verified. This is an engineering observation from a locally regenerated immutable main snapshot, not proof that the Hosted run authenticated and used the published main artifact, or that parallel CI ceased historical replay.
+
+
+**Post-review convergence, not full acceptance:** The exact PR Catalog change and its verified accepted-main predecessor select reuse before the Publisher, independently of whether trace is requested. One engineering Publisher uses the same reviewed row projection and Product writer. A local real accepted-base run with trace on and off had the same Product revision, all 6,973 Product records, and the same single newly qualified Exact; only the audit event's normal creation timestamp differed. All 6,972 prior records and 77 L3 records survived actual Product SQLite installation unchanged. This does not make the unrestricted Publisher eligible: scoped provider applicability and old-test proof still lack comprehensive authoritative coverage. Existing SWPC archive byte custody is approved, but no private read-only path from regular Hosted CI has yet been verified; the existing Actions restore is not a durable substitute. E03 retains existing tests where a safe proof is absent.
+
+
+#### EQ-01 CI replacement register (2026-12-12)
+
+Qualification results, test acceptance, and original-source evidence are separate.
+Reusing a verified Product SQLite result does not certify a test that did not run
+or replace raw manufacturer evidence. The statuses below apply to Draft #1763;
+historical PRs, measurements and evidence are retained.
+
+| Earlier change | EQ-01 disposition | Keep or verify before retiring |
+|---|---|---|
+| [#1733](https://github.com/physicslu/plasma/pull/1733): prepared CTD scope, accepted full-base receipt, reviewed test exclusions | **Remove redundant work:** no paired Registry projection when the accepted test receipt is missing, or when an invocation has no prepared plan. In those cases the old code's proposed exclusions could not take effect. | Keep exact checkout/plan digest binding, accepted receipt verification, known test owners, shared/unknown safeguards, and SQLite data/transaction/consumer checks. No new exclusions. |
+| [#1757](https://github.com/physicslu/plasma/pull/1757): manifest-locked Exact delta, paired unaffected-result comparison, per-exact test selection | **Replace the ordinary positive replay once proven:** the Publisher pilot already reuses 6,972 old qualification results. The old paired Registry projection and `CTD_EXACT_QUALIFICATION_SCOPE` / `qualification_rows()` are still used by test execution. Not retired globally. | Keep manifest/CSV owner and evidence locks, actual affected-Exact discovery and negative controls. Retire test filtering only when the real daily CI proves old=0 across all applicable entry points, including dependencies, not merely a green scoped plan. |
+| [#1709](https://github.com/physicslu/plasma/pull/1709): Microchip original-source replay scope, family staging, PS/Catalog trigger separation | **Keep:** source-replay trigger and offline source/evidence checks are not replaced by published qualification results. Old positive admission assertions are candidates only once their specific coverage is verified elsewhere. | Preserve applicable source/route replay, repo/path ownership checks and conservative shared-input treatment. Other cross-workflow cleanup is recorded only; no changes here. |
+| [#1720](https://github.com/physicslu/plasma/pull/1720): routine parity retired, Publisher/fixture reuse, report ownership | **Replaced in this draft:** deterministic Catalog reporting in routine CI reads the verified Product SQLite in the existing SQLite job; the standalone report no longer initializes a Registry. The release-content regression consumes the existing Python CI artifact instead of launching a second Publisher in Z2 PS. | Keep the standalone check identity and source checks, original report assertions, artifact integrity, current acceptance/packaging and SQLite recovery/L3 guards. Keep explicit one-time DQ migration parity and Engineering transaction fixtures; Product SQLite omits raw Engineering evidence. Do not restore historical validators removed by #1720. |
+
+In the no-receipt control, an isolated Git delta using the real STM32U385CGT6TR
+manifest/CSV change selected that Exact; it launched zero comparison processes
+and excluded zero tests. This is separate from the hosted 6,972 + 1 acceptance.
+
+The STM32F7 tamper test now uses the good-source validation already performed
+by its class setup, rather than building a second provider from the same copied
+bytes. The two negative tests require the specific packet/profile source-lock
+error. Tracing the real staging test before and after counts 346 → 173 source
+applicability calls on the same 173 Exact ICPNs; all 173 positive lookups and
+all three tests still execute. The remaining F7 pass is not eliminated.
+
+Deferred, without implementation: retiring live CTD exclusion controls and
+positive replays in the independent Research/OpenOCD/Manufacturer workflows;
+reconciling legacy provider dependencies that lock entire packets/cohorts;
+and general CI routing cleanup. R04 remains BLOCKED: no alternate archive
+route, authority change, or qualification replay as a substitute. Publisher and
+specific consumer observations are not full-CI EQ-01 acceptance.
+
+**R06 partial cleanup (not acceptance):** Ordinary Product assertions in the
+Catalog projection tests now consume the same verified SQLite payload rather
+than initializing a Programming Registry. The isolated installed-wheel
+evidence-root test still exercises its raw source fixture; its standalone
+workflow does not provide a trusted Product payload. Direct HIL projection
+still validates raw
+physical receipts with the existing physical registry, then compares the
+redacted result to the verified Product. Original receipt tamper, Family Ready
+source and anchor, readback, SAFE_OFF and Product integrity tests remain.
+
+- **#1757:** Removed the nested re-run of the three Manufacturer suites in
+  `test_exact_cohort_execution_reuses_unaffected_qualification_rows`.
+  Ordinary Research still runs the Manufacturer suites; the remaining unit
+  test verifies only the row filter/counter it claims to exercise. It is not
+  evidence of EQ-01 eligibility or actual execution counts.
+- **#1720:** Removed the second Publisher run from the Catalog input-routing
+  check. The Catalog seal now checks the actual transaction's trace. The
+  standalone installed-wheel raw source fixture remains independent.
+- **#1733 and #1709:** No replacement of authorized input ownership, accepted
+  baseline verification, reviewed exclusions or independent Manufacturer
+  source/evidence checks is claimed by this change. Do not retire live
+  controls merely because a Product consumer no longer needs the Registry.
+
+Observe Provider initialization and item applicability in the parent and
+isolated child interpreters. Separate new exacts, distinct unchanged exacts,
+total requalification calls and the reused accepted population. Green CI,
+test selection and Product projections are not measurement of the four EQ-01
+KPIs. The Catalog seal checks the actual Publisher's observed inputs, exact
+checkout, Product revision, import closure, committed data export and both
+Catalog CI trigger sets. It no longer launches a second cold Publisher to
+measure those reads. Restored/promoted payloads retain the existing
+trusted-run, exact-key, original digest and integrity checks. The separate
+packaged raw-source probe and its missing-evidence negative remain; they are
+not replaced by this audit. R04 is still blocked.
+
 CTD-01 M03 first bounded fixture experiment: generic concurrent-reader,
 customer/official coexistence, link/rollback, local-batch management and
 Product update/recovery tests use a representative canonical-row SQLite

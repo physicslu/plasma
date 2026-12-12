@@ -25,30 +25,48 @@ class STPhase1InformationBaselineTests(unittest.TestCase):
     def test_reconciles_full_production_and_field_denominators(self):
         records, summary = self.records, self.summary
 
-        self.assertEqual(len(records), 4629)
-        self.assertEqual(summary["exact_icpn_count"], 4629)
-        self.assertEqual(summary["existing_source_backed_basic_bindings"], 1622)
+        sources = MODULE.load_json(MODULE.MANIFEST)["sources"]
+        expected_exact_icpns = sum(
+            source["row_count"]
+            for source in sources
+            if source["manufacturer"] == MODULE.MANUFACTURER
+        )
+        self.assertGreater(expected_exact_icpns, 0)
+        self.assertEqual(len(records), expected_exact_icpns)
+        self.assertEqual(summary["exact_icpn_count"], expected_exact_icpns)
+        basic_profiles = (
+            MODULE.load_json(path)
+            for path in MODULE.DEVICE_BASIC_ROOT.glob("*-device-basic-v1.json")
+        )
+        expected_basic_bindings = sum(
+            profile["binding_count"]
+            for profile in basic_profiles
+            if profile["manufacturer"] == MODULE.MANUFACTURER
+        )
+        self.assertGreater(expected_basic_bindings, 0)
+        self.assertEqual(summary["existing_source_backed_basic_bindings"], expected_basic_bindings)
         self.assertEqual(summary["legacy_m1_blocked_exact_icpns"], 3007)
 
         for field in MODULE.FIELDS:
             states = summary["field_coverage"][field]
             self.assertEqual(set(states), set(MODULE.STATES))
-            self.assertEqual(sum(states.values()), 4629)
+            self.assertEqual(sum(states.values()), expected_exact_icpns)
 
         # Existing M1 evidence becomes field-level evidence, not a package gate.
-        self.assertEqual(summary["field_coverage"]["ram"]["VERIFIED"], 1622)
-        self.assertEqual(summary["field_coverage"]["working_vdd"]["VERIFIED"], 1622)
-        self.assertEqual(summary["field_coverage"]["ram"]["UNKNOWN"], 3007)
-        self.assertEqual(summary["field_coverage"]["working_vdd"]["UNKNOWN"], 3007)
+        self.assertEqual(summary["field_coverage"]["ram"]["VERIFIED"], expected_basic_bindings)
+        self.assertEqual(summary["field_coverage"]["working_vdd"]["VERIFIED"], expected_basic_bindings)
+        expected_unknown = expected_exact_icpns - expected_basic_bindings
+        self.assertEqual(summary["field_coverage"]["ram"]["UNKNOWN"], expected_unknown)
+        self.assertEqual(summary["field_coverage"]["working_vdd"]["UNKNOWN"], expected_unknown)
 
         # Exact Production values remain independently available. Manufacturer/ICPN are
         # exact-admitted identity; the remaining catalog fields preserve the source row's
         # authority quality instead of upgrading every historical source to VERIFIED.
         for field in ("manufacturer", "icpn"):
-            self.assertEqual(summary["field_coverage"][field]["VERIFIED"], 4629)
+            self.assertEqual(summary["field_coverage"][field]["VERIFIED"], expected_exact_icpns)
         for field in ("base_device", "package", "pin_count", "flash", "temperature"):
             states = summary["field_coverage"][field]
-            self.assertEqual(states["VERIFIED"] + states["PARTIAL"], 4629)
+            self.assertEqual(states["VERIFIED"] + states["PARTIAL"], expected_exact_icpns)
             self.assertEqual(states["UNKNOWN"], 0)
             self.assertEqual(states["CONFLICT"], 0)
 

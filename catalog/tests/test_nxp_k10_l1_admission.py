@@ -1,5 +1,7 @@
 from dataclasses import replace
 from pathlib import Path
+
+from catalog.qualification import nxp_k10_m100_qualification as k10
 import csv
 import json
 import os
@@ -129,21 +131,21 @@ class K10L1AdmissionTests(unittest.TestCase):
     def test_source_only_evidence_lock_and_non_matching_order_exclusion(self):
         from catalog.qualification import programming_qualification as mod
         root = default_catalog_manifest_path().parents[3]
-        doc = json.loads((root / mod._K10144_PACKET).read_text())
+        doc = json.loads((root / k10._K10144_PACKET).read_text())
         self.assertEqual(doc["revision_scope"], {"physical_marking": "5N22D", "sim_sdid_revid": 13,
                                                 "sdid_type": 256, "pin_id": 10})
         self.assertEqual({row["exact_icpn"] for row in doc["rows"]}, set(M100_144_KEYS))
         for exact in ("MK10DX128VLL7", "MK10DN512VLK10",
                       "MK10DN512VLK10R", "MK10DN512VMC10"):
             self.assertEqual(self.qual.describe("NXP", exact)["catalog_level"], 1)
-        with patch.object(mod, "_K10144_PACKET_BLOB", "0" * 40):
+        with patch.object(k10, "_K10144_PACKET_BLOB", "0" * 40):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "K10 M100 144 source lock drift"):
-                mod._NxpK10M100SourceOnlyProvider(self.catalog, root)
+                k10._NxpK10M100SourceOnlyProvider(self.catalog, root)
 
     def test_100_pin_exact_scope_rejects_tampered_evidence_and_wrong_pinout(self):
         from catalog.qualification import programming_qualification as mod
         root = default_catalog_manifest_path().parents[3]
-        packet = json.loads((root / mod._K10100_PACKET).read_bytes())
+        packet = json.loads((root / k10._K10100_PACKET).read_bytes())
         row, = packet["rows"]
         self.assertEqual((row["exact_icpn"], row["material_12nc"], row["pin_id"], row["revid"]),
                          (M100_100_EXACT, "935319886557", 8, 13))
@@ -153,14 +155,14 @@ class K10L1AdmissionTests(unittest.TestCase):
                          ("dedicated_accel_ram", 32, 32))
         for pin_count in (80, 121):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "unreviewed pin count"):
-                mod._NxpK10M100SourceOnlyProvider(self.catalog, root, pin_count=pin_count)
-        with patch.object(mod, "_K10100_PACKET_BLOB", "0" * 40):
+                k10._NxpK10M100SourceOnlyProvider(self.catalog, root, pin_count=pin_count)
+        with patch.object(k10, "_K10100_PACKET_BLOB", "0" * 40):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "K10 M100 100 source lock drift"):
-                mod._NxpK10M100SourceOnlyProvider(self.catalog, root, pin_count=100)
+                k10._NxpK10M100SourceOnlyProvider(self.catalog, root, pin_count=100)
         records = [replace(r, package="LBGA100") if r.identifier == M100_100_EXACT else r
                    for r in self.catalog.records]
         with self.assertRaisesRegex(DeviceCatalogIntegrityError, "100 exact source applicability drift"):
-            mod._NxpK10M100SourceOnlyProvider(DeviceCatalog(records, status="production"), root, pin_count=100)
+            k10._NxpK10M100SourceOnlyProvider(DeviceCatalog(records, status="production"), root, pin_count=100)
         for exact in ("MK10DN512ZVLL10", "MK10DN512VLK10", "MK10DN512VLK10R", "MK10DN512VMC10R"):
             self.assertNotEqual(self.qual.describe("NXP", exact)["catalog_level"], 2)
 

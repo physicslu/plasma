@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 
 from copy import deepcopy
-from functools import cached_property, lru_cache
+from functools import cached_property, lru_cache, partial
 from typing import Any, Protocol
 
 from catalog.qualification.backend_candidate_registry import BackendCandidateRegistry, get_default_backend_candidate_registry
@@ -39,13 +39,14 @@ from catalog.qualification.stm32g4_qualification import get_default_stm32g4_qual
 from catalog.qualification.microchip_saml1x_route_evidence import admitted_saml1x_official_programming_routes
 from catalog.qualification.microchip_pic32mx_route_evidence import admitted_pic32mx_openocd_devid_routes
 from catalog.qualification.nxp_mcxa_route_evidence import admitted_nxp_mcxa_official_programming_routes
-from catalog.qualification.nxp_mcxn_route_evidence import admitted_nxp_mcxn_official_programming_routes
+from catalog.qualification import nxp_mcxn_route_evidence
 from catalog.qualification.nxp_s12xe_route_evidence import admitted_nxp_s12xe_programming_routes
 from catalog.qualification.nxp_s12g_route_evidence import admitted_nxp_s12g_programming_routes
 from catalog.qualification.nxp_mpc5604b_route_evidence import admitted_nxp_mpc5604b_programming_routes
 from catalog.qualification.nxp_s12p_route_evidence import admitted_nxp_s12p_programming_routes
 from catalog.qualification.nxp_s12xs_route_evidence import admitted_nxp_s12xs_programming_routes
 from catalog.qualification.nxp_k10_route_evidence import admitted_nxp_k10_programming_routes
+from catalog.qualification import nxp_k10_m100_qualification
 from catalog.qualification.nxp_mpc5602b_route_evidence import admitted_nxp_mpc5602b_programming_routes
 from catalog.qualification.nxp_mpc5603b_route_evidence import admitted_nxp_mpc5603b_programming_routes
 from catalog.qualification.nxp_mpc5746c_route_evidence import admitted_nxp_mpc5746c_programming_routes
@@ -928,127 +929,6 @@ class _NxpK10M50DxSourceOnlyProvider:
                 "physical_programming_qualified": False}
 
 
-_K10144_PACKET = "data/device-catalog/research/nxp-k10-m100-144pin-6-l2-source-only-v1.json"
-_K10144_PACKET_BLOB = "b172a306febd057df30d516296ce3d086e2183f3"
-_K10144_PRIOR = "data/device-catalog/research/nxp-k10-64-commercial-l1-v1.csv"
-_K10144_LOCK = "plasma-openocd-nxp-k10-m100-144-5088-v1"
-_K10100_PACKET = "data/device-catalog/research/nxp-k10-m100-100pin-1-l2-source-only-v1.json"
-_K10100_PACKET_BLOB = "675ea924323c289d99f22151f4ea5d01c4862efe"
-_K10100_LOCK = "plasma-openocd-nxp-k10-m100-100-5088-v1"
-_K10100_EXACT = "MK10DN512VLL10"
-
-
-class _NxpK10M100SourceOnlyProvider:
-    """P-Flash only; exact 5N22D M100 cohorts with independent package evidence."""
-
-    def __init__(self, catalog: DeviceCatalog, root: Path, *, pin_count: int = 144):
-        _require(pin_count in (100, 144), "K10 M100 unreviewed pin count")
-        if pin_count == 144:
-            packet_path, packet_blob, registry_id, pin_id = _K10144_PACKET, _K10144_PACKET_BLOB, _K10144_LOCK, 10
-            allowed_packages, exact_count = {"LQFP144", "LBGA144"}, 6
-        else:
-            packet_path, packet_blob, registry_id, pin_id = _K10100_PACKET, _K10100_PACKET_BLOB, _K10100_LOCK, 8
-            allowed_packages, exact_count = {"LQFP100"}, 1
-        def locked(path, expected):
-            raw = (root / path).read_bytes()
-            actual = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
-            _require(actual == expected, f"K10 M100 {pin_count} source lock drift: " + path)
-            return raw
-
-        p = json.loads(locked(packet_path, packet_blob))
-        locks = p["repo_locks"]
-        prior = {r["icpn"]: r for r in csv.DictReader(locked(
-            _K10144_PRIOR, locks[_K10144_PRIOR]).decode().splitlines())}
-        engine = json.loads(locked(_L4_ENGINE, locks[_L4_ENGINE]))["upstream"]
-        artifacts = json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))["artifacts"]
-        _require(p["schema"] == f"plasma.nxp.kinetis-k10-m100-{pin_count}.source-only.v1"
-                 and p["status"] == "REVIEWED_SOURCE_ONLY" and p["registry_id"] == registry_id
-                 and p["source_commit"] == engine["commit"] == _L4_SOURCE
-                 and (p["target_config"], p["flash_driver"], p["debug_transport"]) == ("tcl/target/kx.cfg", "kinetis", "SWD")
-                 and p["revision_scope"] == {"physical_marking": "5N22D", "sim_sdid_revid": 13, "sdid_type": 256, "pin_id": pin_id}
-                 and (p["physical_erase_unit"], p["physical_program_unit"], p["section_buffer_bytes"], p["ram_bytes"])
-                     == (2048, 8, 2048, 4096)
-                 and p["electrical"] == {"vdd": [3.0, 3.6], "t_ambient_c": [0, 85],
-                     "flash_clock_nominal_hz": 25000000, "adapter_clock_max_hz": 1000000, "external_vpp": False}
-                 and set(p["operations"]) == {"probe", "erase", "program", "read", "verify"}
-                 and all(p["operations"].values()) and p["execution_authorized"] is p["installed_runtime_attested"]
-                    is p["physical_programming_qualified"] is False, f"K10 M100 {pin_count} bounded source review")
-        self._entries = {}
-        self._data = p
-        self._pin_count = pin_count
-        self._provider = {"provider_id": "plasma-openocd", "version": engine["version"],
-                          "source_commit": _L4_SOURCE, "runtime_id": artifacts["x86_64"]["engine_id"],
-                          "target_config": p["target_config"], "flash_driver": "kinetis"}
-        keys = {k for k, r in prior.items() if r["series"] == "Kinetis K10 100 MHz" and r["pin_count"] == str(pin_count)}
-        if pin_count == 100:
-            _require(keys == {_K10100_EXACT}, "K10 M100 100 exact scope drift")
-        _require(len(prior) == 64 and len(keys) == len(p["rows"]) == len({e["material_12nc"] for e in p["rows"]}) == exact_count
-                 and {e["exact_icpn"] for e in p["rows"]} == keys, f"K10 M100 {pin_count} exact cohort drift")
-        for e in p["rows"]:
-            k = e["exact_icpn"]
-            b = prior[k]
-            r = catalog.resolve("NXP", k)
-            pins, size = e["pinout"], e["physical_program_flash_bytes"]
-            kib = size // 1024
-            dn = b["base_device"] == "K10DN512M10"
-            _require(r is not None and r.production_admitted and r.identity_state == "IDENTIFIED"
-                     and r.family == b["family"] == "K10" and b["manufacturer"] == "NXP"
-                     and r.mapping_status == b["mapping_status"] == "no_mapping" and not r.target_config
-                     and r.base_device == b["base_device"] == e["base_device"]
-                     and r.package == b["package"] == e["physical_package"] and r.package in allowed_packages
-                     and int(r.pin_count or 0) == e["physical_pins"] == pin_count
-                     and r.flash_size == b["flash_size"] == f"{kib} KiB"
-                     and e["material_12nc"] in r.source_reference and e["material_12nc"] in b["source_reference"]
-                     and e["identity_source"] == r.source_authority == b["source_authority"]
-                     and (e["sdid_type"], e["pin_id"], e["revid"]) == (0x100, pin_id, 13)
-                     and (e["bank_count"], e["fcfg2_pflsh"], e["ram_path"]) ==
-                         ((2, 1, "dedicated_accel_ram") if dn else (1, 0, "already_ordinary_flexram"))
-                     and e["fcfg1_pfsize"] == {128: 7, 256: 9, 512: 11}.get(kib)
-                     and e["fcfg1_nvmsize"] == {128: 7, 256: 9, 512: 0}.get(kib)
-                     and e["fcfg2_maxaddr0"] == e["fcfg2_maxaddr1"] == size // (16384 if dn else 8192)
-                     and e["window"] == [2048, size]
-                     and all(pins.get(x) for x in ("swdclk", "swdio", "reset_b", "vdd", "vss", "vdda", "vssa", "ezp_cs_b")),
-                     f"K10 M100 {pin_count} exact source applicability drift: " + k)
-            self._entries[("NXP", k)] = e
-
-    @property
-    def reviewed_exact_keys(self):
-        return tuple(self._entries)
-
-    def lookup(self, manufacturer, exact_icpn):
-        return self.describe(manufacturer, exact_icpn) if (manufacturer, exact_icpn) in self._entries else None
-
-    def describe(self, manufacturer, exact_icpn):
-        e = self._entries.get((manufacturer, exact_icpn))
-        if e is None:
-            return {"software_state": "UNKNOWN", "reviewed": False}
-        start, end = e["window"]
-        sector = self._data["physical_erase_unit"]
-        bank_size = end // e["bank_count"]
-        sectors = [{"address": f"0x{offset:08X}", "size_bytes": sector, "bank": 1 + offset // bank_size,
-                    "logical_index": (offset % bank_size) // sector} for offset in range(start, end, sector)]
-        return {"schema_version": "1.0.0", "registry_id": self._data["registry_id"], "software_state": "SUPPORTED",
-                "reviewed": True, "provider": dict(self._provider),
-                "operations": {op: {"state": "SUPPORTED", "scope": "host_only_source_review"}
-                               for op in self._data["operations"]},
-                "programming": {"programming_profile_id": f"nxp-k10-m100-{self._pin_count}-ftfl-section-source-v1",
-                    "memory_geometry_profile_id": f"nxp-k10-m100-{self._pin_count}-{end // 1024}kib-above-fcf-v1",
-                    "debug_transport": ["SWD"],
-                    "electrical": {"vdd_programming_v": {"min": 3.0, "max": 3.6},
-                                   "external_vpp_required": False, "swd_io_supply": "VDD",
-                                   "swd_probe_level_must_match_supply": True},
-                    "flash_geometry": {"main_flash_start": f"0x{start:08X}", "main_flash_size_bytes": end - start,
-                        "erase_unit": "sector", "erase_unit_bytes": sector, "program_unit": "phrase",
-                        "program_unit_bytes": 8, "variants": [{"bank_mode": ("dual" if e["bank_count"] == 2 else "single"),
-                                                               "sectors": sectors}]},
-                    "blocked_operations": list(self._data["excluded"]),
-                    "backend_constraints": [*self._data["normal_scope"],
-                        f"5N22D: SIM_SDID type 0x100, PINID {e['pin_id']}, REVID 0xD; RAM path {e['ram_path']}; "
-                        f"FCFG1 PFSIZE {e['fcfg1_pfsize']}, NVMSIZE {e['fcfg1_nvmsize']}; PFLSH {e['fcfg2_pflsh']}."]},
-                "installed_runtime_attested": False, "hardware_runtime_ready": False,
-                "physical_programming_qualified": False}
-
-
 class ProgrammingQualificationRegistry:
     """Canonical Programming Qualification projection over evidence providers."""
 
@@ -1082,11 +962,12 @@ class ProgrammingQualificationRegistry:
             if row.identity_state == IDENTIFIED
         }
 
-        seen: set[tuple[str, str]] = set()
+        self._reviewed_provider: dict[tuple[str, str], ProgrammingQualificationProvider] = {}
         for provider in providers:
             for key in provider.reviewed_exact_keys:
-                _require(key not in seen, f"multiple providers claim the same reviewed exact ICPN: {key}")
-                seen.add(key)
+                _require(key not in self._reviewed_provider,
+                         f"multiple providers claim the same reviewed exact ICPN: {key}")
+                self._reviewed_provider[key] = provider
                 normalized_key = (key[0].strip().casefold(), key[1].strip().casefold())
                 row = self._record_by_key.get(normalized_key)
                 _require(row is not None, f"reviewed exact ICPN missing from canonical identity store: {key}")
@@ -1097,12 +978,9 @@ class ProgrammingQualificationRegistry:
         for physical_key in self._physical_compatibility.exact_keys:
             row = self._identity_by_key.get(physical_key)
             _require(row is not None, f"L3 configuration lacks admitted exact ICPN: {physical_key}")
-            matching = [
-                provider for provider in providers
-                if provider.lookup(row.vendor, row.identifier) is not None
-            ]
-            _require(len(matching) == 1
-                     and matching[0].describe(row.vendor, row.identifier).get("software_state") == "SUPPORTED",
+            matching = self._reviewed_provider.get((row.vendor, row.identifier))
+            _require(matching is not None
+                     and matching.describe(row.vendor, row.identifier).get("software_state") == "SUPPORTED",
                      f"L3 configuration requires SUPPORTED L2 provider: {physical_key}")
         for anchor_id, anchor in self._family_ready.anchors.items():
             matching = [
@@ -1124,12 +1002,9 @@ class ProgrammingQualificationRegistry:
         for family_key in self._family_ready.exact_keys:
             row = self._identity_by_key.get(family_key)
             _require(row is not None, f"Family Ready lacks admitted exact ICPN: {family_key}")
-            matching = [
-                provider for provider in providers
-                if provider.lookup(row.vendor, row.identifier) is not None
-            ]
-            _require(len(matching) == 1, f"Family Ready requires one reviewed L2 Provider: {family_key}")
-            raw = matching[0].describe(row.vendor, row.identifier)
+            matching = self._reviewed_provider.get((row.vendor, row.identifier))
+            _require(matching is not None, f"Family Ready requires one reviewed L2 Provider: {family_key}")
+            raw = matching.describe(row.vendor, row.identifier)
             derived = self._family_ready.for_exact(row.vendor, row.identifier)
             assert derived is not None
             program = raw.get("programming") or {}
@@ -1196,16 +1071,8 @@ class ProgrammingQualificationRegistry:
         if row is None:
             return self._unknown("NOT_IDENTIFIED")
 
-        reviewed = [
-            provider
-            for provider in self._providers
-            if provider.lookup(manufacturer, exact_icpn) is not None
-        ]
-        _require(
-            len(reviewed) <= 1,
-            f"ambiguous reviewed Programming Providers for {manufacturer}/{exact_icpn}",
-        )
-        if not reviewed:
+        reviewed = self._reviewed_provider.get((manufacturer, exact_icpn))
+        if reviewed is None:
             candidate = self._candidate_for(row)
             has_programming_route = (
                 (row.mapping_status == "mapped" and bool(row.target_config))
@@ -1220,7 +1087,7 @@ class ProgrammingQualificationRegistry:
                 result["route_evidence"] = "backend_candidate_registry"
             return result
 
-        raw = reviewed[0].describe(manufacturer, exact_icpn)
+        raw = reviewed.describe(manufacturer, exact_icpn)
         state = raw.get("software_state")
         _require(state in PROGRAMMING_STATES, f"invalid provider state for {manufacturer}/{exact_icpn}: {state!r}")
         programmable = state == "SUPPORTED"
@@ -1331,6 +1198,22 @@ class ProgrammingQualificationRegistry:
         }
 
 
+
+def qualification_source_bindings(catalog: DeviceCatalog, root: Path | None):
+    """Existing standalone source owners, memberships, and their unchanged loaders."""
+    for paths, pins in nxp_k10_m100_qualification.qualification_sources(root):
+        yield ((*paths, "catalog/qualification/nxp_k10_m100_qualification.py"),
+               partial(nxp_k10_m100_qualification.qualification_exact, root, pins),
+               partial(nxp_k10_m100_qualification._NxpK10M100SourceOnlyProvider,
+                       catalog, root, pin_count=pins), False)
+
+    def official_exact():
+        return frozenset((r.vendor, r.identifier) for r in nxp_mcxn_route_evidence.qualification_rows(catalog))
+
+    yield (("catalog/qualification/nxp_mcxn_route_evidence.py",),
+           official_exact, partial(nxp_mcxn_route_evidence.admitted_nxp_mcxn_official_programming_routes, catalog), True)
+
+
 @lru_cache(maxsize=1)
 def get_default_programming_qualification_registry() -> ProgrammingQualificationRegistry:
     catalog = get_default_device_catalog()
@@ -1382,12 +1265,9 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
     if source_files_available(root, (_K10DX_PACKET, _K10DX_PRIOR, _L4_ENGINE, _L4_ARTIFACTS)):
         assert root is not None
         providers.append(_NxpK10M50DxSourceOnlyProvider(catalog, root))
-    if source_files_available(root, (_K10144_PACKET, _K10144_PRIOR, _L4_ENGINE, _L4_ARTIFACTS)):
-        assert root is not None
-        providers.append(_NxpK10M100SourceOnlyProvider(catalog, root))
-    if source_files_available(root, (_K10100_PACKET, _K10144_PRIOR, _L4_ENGINE, _L4_ARTIFACTS)):
-        assert root is not None
-        providers.append(_NxpK10M100SourceOnlyProvider(catalog, root, pin_count=100))
+    source_routes = []
+    for _, _, load, candidate in qualification_source_bindings(catalog, root):
+        (source_routes if candidate else providers).append(load())
     return ProgrammingQualificationRegistry(
         catalog,
         tuple(providers),
@@ -1396,7 +1276,7 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
             admitted_saml1x_official_programming_routes(catalog),
             admitted_pic32mx_openocd_devid_routes(catalog),
             admitted_nxp_mcxa_official_programming_routes(catalog),
-            admitted_nxp_mcxn_official_programming_routes(catalog),
+            *source_routes,
             admitted_nxp_s12xe_programming_routes(catalog),
             admitted_nxp_s12g_programming_routes(catalog),
             admitted_nxp_mpc5604b_programming_routes(catalog),

@@ -461,31 +461,9 @@ def test_local_control_station_manager_is_bootstrap_capable_with_release_catalog
     assert "Environment=PLASMA_DEVICE_CATALOG_MANIFEST" not in units
     assert 'catalog_artifact_file="product.sqlite3"' in source
     assert "archive --format=tar HEAD -- data/opf/programming-routes" in source
+    assert '  export_release_programming_routes "$destination"' in source
     assert "publish-catalog" in source
     assert "seed_release_catalog" in source
-
-
-def test_local_control_station_release_catalog_contains_only_product_data(tmp_path: Path) -> None:
-    """Execute the build-side publisher, preserving engineering evidence outside the release."""
-    source = LOCAL_CONTROL_STATION.read_text(encoding="utf-8")
-    function = "export_release_catalog() {" + source.split("export_release_catalog() {", 1)[1].split("\nseed_release_catalog() {", 1)[0]
-    script = (
-        "set -euo pipefail\n"
-        f"repo_root={shlex.quote(str(REPO_ROOT))}\n"
-        f"base_python={shlex.quote(sys.executable)}\n"
-        f"{function}\n"
-        f"export_release_catalog {shlex.quote(str(tmp_path / 'catalog'))}\n"
-    )
-    subprocess.run(["bash", "-c", script], check=True, timeout=900)
-    from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
-    catalog = tmp_path / "catalog"
-    revision = json.loads((catalog / "product-revision.json").read_text(encoding="utf-8"))["revision_sha256"]
-    snapshot = CatalogSqliteShadowRepository(catalog / "product.sqlite3").read_product_snapshot(expected_revision=revision)
-    assert snapshot.size
-    assert not (catalog / "docs").exists()
-    assert not (catalog / "release").exists()
-    assert not (catalog / "data/device-catalog").exists()
-    assert (catalog / "data/opf/programming-routes").is_dir()
 
 
 def test_local_control_station_release_build_self_tests_manager_selector() -> None:

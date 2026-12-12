@@ -154,16 +154,21 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory(prefix="render-product-") as temporary, tempfile.TemporaryFile(mode="w+t") as logs:
         root = Path(temporary)
-        artifact_root = root / "artifact"
-        artifact_root.mkdir()
-        # The acceptance workflow builds the Console but does not run render-build.
-        # Exercise the same trusted publisher before starting the runtime.
-        published = subprocess.run(
-            [sys.executable, str(REPOSITORY_ROOT / "controller/packaging/tools/control-station-runtime.py"),
-             "publish-catalog", "--output", str(artifact_root / "product.sqlite3")],
-            cwd=REPOSITORY_ROOT, check=True, capture_output=True, text=True, timeout=900,
-        )
-        (artifact_root / "product-revision.json").write_text(published.stdout, encoding="utf-8")
+        catalog_fixture = os.environ.get("PLASMA_PRODUCT_CATALOG_DIR")
+        if catalog_fixture:
+            artifact_root = Path(catalog_fixture).resolve(strict=True)
+        else:
+            artifact_root = root / "artifact"
+            artifact_root.mkdir()
+            # A standalone invocation has no CI snapshot producer.
+            published = subprocess.run(
+                [sys.executable, str(REPOSITORY_ROOT / "controller/packaging/tools/control-station-runtime.py"),
+                 "publish-catalog", "--output", str(artifact_root / "product.sqlite3")],
+                cwd=REPOSITORY_ROOT, capture_output=True, text=True, timeout=900,
+            )
+            if published.returncode:
+                raise RuntimeError(f"Catalog Publisher failed: {published.stderr.strip()}")
+            (artifact_root / "product-revision.json").write_text(published.stdout, encoding="utf-8")
         environment.update(PLASMA_RENDER_PRODUCT_CATALOG_DIR=str(artifact_root),
                            PLASMA_RENDER_STATE_ROOT=str(root / "state"),
                            PLASMA_PUBLIC_DEMO_IDLE_MS="5000",

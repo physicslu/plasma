@@ -24,6 +24,7 @@ import tarfile
 import tempfile
 import zipfile
 import zlib
+from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -467,23 +468,23 @@ def seal(payload, destination, inputs, *, source_sha, repository, run_id, run_at
     return receipt
 
 
-def verify_receipt(receipt, inputs, *, source_sha, repository, run_id, run_attempt):
+def verify_receipt(receipt, inputs, *, source_sha, repository, run_id, run_attempt, producer_key=None):
     require(set(receipt) == {"schema", "component", "target", "build_inputs_sha256", "artifact_sha256",
                              "producer_source_sha", "repository", "producer_run_id", "producer_attempt"},
             "invalid receipt fields")
     expected = {"schema": SCHEMA, "component": inputs["component"], "target": inputs["target"],
-                "build_inputs_sha256": key_for(inputs), "producer_source_sha": source_sha,
+                "build_inputs_sha256": producer_key or key_for(inputs), "producer_source_sha": source_sha,
                 "repository": repository, "producer_run_id": run_id, "producer_attempt": run_attempt}
     require(all(receipt.get(k) == v for k, v in expected.items()), "component receipt identity mismatch")
     require(type(receipt.get("artifact_sha256")) is str and SHA256.fullmatch(receipt["artifact_sha256"]),
             "invalid component digest")
 
 
-def unpack(sealed, output, inputs, *, source_sha, repository, run_id, run_attempt):
+def unpack(sealed, output, inputs, *, source_sha, repository, run_id, run_attempt, producer_key=None):
     require(set(tree_records(sealed)) == {"payload.tar", "receipt.json"}, "invalid sealed component file set")
     receipt = json.loads((sealed / "receipt.json").read_bytes())
     verify_receipt(receipt, inputs, source_sha=source_sha, repository=repository,
-                   run_id=run_id, run_attempt=run_attempt)
+                   run_id=run_id, run_attempt=run_attempt, producer_key=producer_key)
     archive = sealed / "payload.tar"
     require(archive.stat().st_size <= MAX_BYTES and file_digest(archive) == receipt["artifact_sha256"],
             "component payload digest mismatch")
@@ -674,20 +675,48 @@ def promote_component(repo, inputs, output, receipt_path, destination):
     return True
 
 
-def restore(repo, inputs, output, receipt_path, repository):
-    name = artifact_name(inputs["component"], key_for(inputs))
+def restore(repo, inputs, output, receipt_path, repository, *, expected_main_sha=None):
+    component = inputs["component"]
     require(re.fullmatch(r"[^/]+/[^/]+", repository), "invalid repository identity")
-    listing = json.loads(gh("--method", "GET", f"repos/{repository}/actions/artifacts",
-                            "-f", "name=" + name, "-F", "per_page=100"))
-    require(listing["total_count"] <= 100, "ambiguous component artifact inventory")
-    for item in listing["artifacts"]:
-        if item.get("expired") or item.get("name") != name:
-            continue
+    prefix = f"repos/{repository}/actions"
+    if expected_main_sha is None:
+        name = artifact_name(component, key_for(inputs))
+        listing = json.loads(gh("--method", "GET", prefix + "/artifacts",
+                                "-f", "name=" + name, "-F", "per_page=100"))
+        require(listing["total_count"] <= 100, "ambiguous component artifact inventory")
+        eligible = [a for a in listing["artifacts"] if not a.get("expired") and a.get("name") == name]
+    else:
+        # Reading a published predecessor is not rebuilding it. Use the
+        # exact accepted main producer and its authenticated artifact key,
+        # not the consumer runner's Python/SQLite/libc build fingerprint.
+        require(component == CATALOG and SHA40.fullmatch(expected_main_sha)
+                and git(repo, "rev-parse", "HEAD").decode().strip() == expected_main_sha,
+                "accepted Catalog base must equal the exact checkout SHA")
+        workflow = next(iter(TRUSTED_WORKFLOWS[CATALOG])).rsplit("/", 1)[-1]
+        runs = json.loads(gh("--method", "GET", prefix + f"/workflows/{workflow}/runs",
+                             "-f", "head_sha=" + expected_main_sha, "-f", "branch=main", "-F", "per_page=100"))
+        require(runs["total_count"] <= 100, "ambiguous accepted Catalog producer inventory")
+        eligible = []
+        for run in runs["workflow_runs"]:
+            if not trusted_run(run, repository, CATALOG) or run["head_sha"] != expected_main_sha:
+                continue
+            listing = json.loads(gh(prefix + f"/runs/{run['id']}/artifacts?per_page=100"))
+            require(listing["total_count"] <= 100, "ambiguous accepted Catalog artifact inventory")
+            eligible.extend(a for a in listing["artifacts"] if not a.get("expired") and
+                            re.fullmatch("plasma-component-v1-icpn-catalog-[0-9a-f]{64}", a.get("name", "")))
+        require(len(eligible) <= 1, "more than one accepted artifact for exact Catalog predecessor")
+        # A non-Catalog main commit need not publish a duplicate. The keyed
+        # restore binds the full inputs and keeps the original main/digest
+        # checks, without the exact-predecessor producer-key exception.
+        if not eligible and restore(repo, inputs, output, receipt_path, repository):
+            return True
+    for item in eligible:
         run_id = (item.get("workflow_run") or {}).get("id")
         if type(run_id) is not int or run_id <= 0:
             continue
         run = json.loads(gh(f"repos/{repository}/actions/runs/{run_id}"))
-        if not trusted_run(run, repository, inputs["component"]):
+        if (not trusted_run(run, repository, inputs["component"])
+                or (expected_main_sha is not None and run["head_sha"] != expected_main_sha)):
             continue
         require(run["id"] == run_id and (item.get("workflow_run") or {}).get("head_sha") == run["head_sha"],
                 "producer run identity mismatch")
@@ -716,11 +745,67 @@ def restore(repo, inputs, output, receipt_path, repository):
                 origin = promoted_component_origin(promotion, json.loads((sealed / "receipt.json").read_bytes()),
                                                  run, repository)
                 (sealed / "promotion.json").unlink()
-            receipt = unpack(sealed, output, inputs, repository=repository, **origin)
+            receipt = unpack(sealed, output, inputs, repository=repository,
+                             producer_key=item["name"].rsplit("-", 1)[-1] if expected_main_sha else None, **origin)
         receipt_path.write_bytes(encoded({**receipt, "restored_artifact_id": artifact_id,
                                          **({"promotion": promotion} if promotion else {})}) + b"\n")
         return True
+    if expected_main_sha is not None:
+        print(f"Missing accepted Catalog artifact at {expected_main_sha}", file=sys.stderr)
     return False
+
+
+def catalog_workflow_paths(event: str, workflow: Path) -> list[str]:
+    section = workflow.read_text(encoding="utf-8").split(f"  {event}:\n", 1)[1]
+    result, in_paths = [], False
+    for line in section.splitlines():
+        if line and not line.startswith("    "):
+            break
+        if line == "    paths:":
+            in_paths = True
+            continue
+        if line.startswith("    ") and not line.startswith("      "):
+            in_paths = False
+        if in_paths and line.strip().startswith('- "'):
+            result.append(line.strip().split('"', 2)[1])
+    require(result, "missing Catalog CI path filters for " + event)
+    return result
+
+
+def catalog_path_routes(patterns: list[str], path: str) -> bool:
+    selected = False
+    for pattern in patterns:
+        if fnmatchcase(path, pattern.lstrip("!")):
+            selected = not pattern.startswith("!")
+    return selected
+
+
+def verify_catalog_publisher_inputs(repo, payload, report_path, inputs, checkout):
+    """Check routed inputs from the already-run Publisher, never run it again."""
+    report = json.loads(report_path.read_bytes())
+    revision = json.loads((payload / "product-revision.json").read_bytes())["revision_sha256"]
+    require(report.get("checkout_sha") == checkout
+            and report.get("candidate_product_revision") == revision,
+            "Publisher input trace checkout or Catalog revision mismatch")
+    paths = report.get("publisher_inputs")
+    require(isinstance(paths, list) and paths
+            and all(isinstance(p, str) and p and not PurePosixPath(p).is_absolute()
+                    and ".." not in PurePosixPath(p).parts and PurePosixPath(p).as_posix() == p
+                    for p in paths)
+            and len(paths) == len(set(paths))
+            and "data/device-catalog/production/icpn-v1-manifest.json" in paths,
+            "invalid Publisher input trace")
+    closure = set(catalog_import_closure(repo))
+    python = {path for path in paths if path.endswith(".py")}
+    require(python <= closure, "unkeyed Publisher Python inputs: " + ", ".join(sorted(python - closure)))
+    data = set(paths) - python
+    require(data <= inputs["exported_inputs"].keys(),
+            "Publisher inputs outside the committed export: " + ", ".join(sorted(data - inputs["exported_inputs"].keys())))
+    workflow = repo / ".github/workflows/python-icpn-sqlite.yml"
+    for event in ("push", "pull_request"):
+        patterns = catalog_workflow_paths(event, workflow)
+        unrouted = sorted(path for path in data | closure if not catalog_path_routes(patterns, path))
+        require(not unrouted, "unrouted Publisher inputs for " + event + ": " + ", ".join(unrouted))
 
 
 def main():
@@ -737,6 +822,10 @@ def main():
             cmd.add_argument("--receipt", type=Path, required=True)
         if name in ("seal", "promote-component"):
             cmd.add_argument("--sealed", type=Path, required=True)
+        if name == "restore":
+            cmd.add_argument("--expected-main-sha")
+        if name == "seal":
+            cmd.add_argument("--publisher-input-trace", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "build-console":
@@ -762,11 +851,19 @@ def main():
         if args.command == "inputs":
             print(key_for(inputs))
         elif args.command == "restore":
-            hit = restore(args.repo, inputs, args.payload, args.receipt, os.environ["GITHUB_REPOSITORY"])
+            hit = restore(args.repo, inputs, args.payload, args.receipt, os.environ["GITHUB_REPOSITORY"],
+                          expected_main_sha=args.expected_main_sha)
             print("HIT" if hit else "MISS")
         else:
+            checkout = git(args.repo, "rev-parse", "HEAD").decode().strip()
+            if args.component == CATALOG:
+                require(args.publisher_input_trace is not None, "Catalog seal requires the actual Publisher input trace")
+                verify_catalog_publisher_inputs(args.repo.resolve(), args.payload,
+                                                args.publisher_input_trace, inputs, checkout)
+            else:
+                require(args.publisher_input_trace is None, "Publisher input trace available only for Catalog seal")
             receipt = seal(args.payload, args.sealed, inputs,
-                           source_sha=git(args.repo, "rev-parse", "HEAD").decode().strip(),
+                           source_sha=checkout,
                            repository=os.environ["GITHUB_REPOSITORY"],
                            run_id=int(os.environ["GITHUB_RUN_ID"]),
                            run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))

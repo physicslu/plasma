@@ -1,7 +1,7 @@
 """Software-only multi-provider OpenOCD metadata with immutable offline H5 build evidence."""
 from __future__ import annotations
 
-from catalog_admission_expectations import manifest_count, mapped_count
+from catalog_admission_expectations import copy_verified_selector_fixture, manifest_count, mapped_count
 
 import copy
 import json
@@ -12,8 +12,6 @@ from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
-from catalog.catalog_engineering_repository import publish_product_catalog
-from plasma_web.device_catalog import default_catalog_manifest_path
 from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
 from catalog.qualification.backend_provenance import load_source_authorities
 from plasma_web.device_catalog import DeviceCatalogIntegrityError, get_default_device_catalog
@@ -33,7 +31,7 @@ class VersionedProviderRegistryTests(unittest.TestCase):
         cls._sqlite_temporary = tempfile.TemporaryDirectory(prefix="plasma-selector-regression-")
         cls.addClassCleanup(cls._sqlite_temporary.cleanup)
         database = Path(cls._sqlite_temporary.name) / "catalog.sqlite3"
-        publish_product_catalog(default_catalog_manifest_path(), database, actor="catalog-test")
+        copy_verified_selector_fixture(database)
         cls._sqlite_environment = patch.dict(os.environ, {"PLASMA_CATALOG_SQLITE_DB": str(database)})
         cls._sqlite_environment.start()
         cls.addClassCleanup(cls._sqlite_environment.stop)
@@ -41,9 +39,9 @@ class VersionedProviderRegistryTests(unittest.TestCase):
     def describe(self, part):
         return self.provider.describe("STMicroelectronics", part)
 
-    def test_all_4629_exact_icpns_and_independent_states(self):
+    def test_all_admitted_exact_icpns_and_independent_states(self):
         self.assertEqual(self.catalog.size, manifest_count())
-        self.assertEqual(sum(row.vendor == "STMicroelectronics" for row in self.catalog.records), 4629)
+        self.assertEqual(sum(row.vendor == "STMicroelectronics" for row in self.catalog.records), manifest_count("STMicroelectronics"))
         self.assertEqual(sum(row.vendor == "NXP" and row.family == "KL25" for row in self.catalog.records), 12)
         self.assertEqual(sum(row.vendor == "NXP" and row.family == "MCX" and row.mapping_status == "no_mapping" for row in self.catalog.records),196)
         self.assertEqual(sum(row.vendor == "NXP" and row.family == "K32L2" and row.mapping_status == "no_mapping" for row in self.catalog.records),16)

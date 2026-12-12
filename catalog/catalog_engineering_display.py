@@ -184,7 +184,8 @@ def prepare_product_display(
         if record.vendor == "NXP" and record.family in {"MCX", "K32L2"}:
             nxp = get_default_nxp_manufacturer_device_evidence().resolve_exact(record)
         microchip = _microchip_ic_information(record, qualification)
-        candidate = get_default_backend_candidate_registry().lookup(record)
+        candidate = (get_default_backend_candidate_registry().lookup(record)
+                     if record.mapping_status == "no_mapping" else None)
         reference = backend_source_reference(record, candidate, default_pinned_upstream())
         provider_registry = get_default_openocd_provider_registry()
         providers = provider_registry.describe(record.vendor, record.identifier) if provider_registry is not None else []
