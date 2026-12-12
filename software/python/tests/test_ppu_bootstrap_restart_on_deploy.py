@@ -836,6 +836,7 @@ def test_failed_update_preserves_only_the_verified_previous_runtime(tmp_path, fa
     assert previous["state"] == "succeeded"
     failed = {"state": "failed", "transaction_id": "c" * 32,
               "upload_id": "f" * 32, "previous_runtime": previous,
+              "previous_coordinator_sha256": hashlib.sha256(paths.coordinator_journal.read_bytes()).hexdigest(),
               "error_code": "kit_preinstall_refused", "result": None}
     if failure == "rollback":
         _write_json(paths.coordinator_journal, {
@@ -849,5 +850,12 @@ def test_failed_update_preserves_only_the_verified_previous_runtime(tmp_path, fa
     assert service._runtime_deployment_state(paths, runtime, {**failed, "previous_runtime": None})["state"] != "succeeded"
     if failure == "rollback":
         assert service._runtime_deployment_state(paths, runtime, {**failed, "result": None})["state"] != "succeeded"
+        # A second safe preflight refusal must not require a new Coordinator
+        # transaction or erase the original successful runtime proof.
+        again = {**failed, "transaction_id": "e" * 32, "error_code": "kit_preinstall_refused",
+                 "result": None, "previous_coordinator_sha256": hashlib.sha256(
+                     paths.coordinator_journal.read_bytes()).hexdigest()}
+        assert service._runtime_deployment_state(paths, runtime, again) == previous
+        assert service._runtime_deployment_state(paths, runtime, {**again, "previous_coordinator_sha256": "0" * 64})["state"] != "succeeded"
     (paths.product_root / "bootstrap/ppu-bootstrap-service.py").write_text("damaged")
     assert service._runtime_deployment_state(paths, runtime, failed)["state"] != "succeeded"
