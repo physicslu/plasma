@@ -765,6 +765,10 @@ def _provision_os_dependencies(packages: Path, *, runner=None,
         run("systemctl", "enable", "--now", "chrony.service")
         if action == "reused":
             action = "enabled"
+    # Only verify package consistency after a mutating OS operation. This
+    # is not a new OS-version or general product admission requirement.
+    if action != "reused" and run("dpkg", "--audit").stdout.strip():
+        raise DeploymentError("OS dependency provisioning left dpkg audit findings")
     return {"action": action, **_os_dependency_evidence(runner)}
 
 
@@ -1164,7 +1168,7 @@ class DeploymentCoordinator:
         # the engine it selected: the journaled previous selection is put back
         # (idempotent; the deployment itself stays fenced for recovery).
         engine_note = ""
-        if previous.kind == "ppu-runtime":
+        if previous.kind == "ppu-runtime" and previous.module != "os-provisioning":
             try:
                 restored = self._restore_engine_selection(previous.transaction_id,
                                                           "interrupted_transaction")
