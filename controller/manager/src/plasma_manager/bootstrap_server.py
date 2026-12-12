@@ -575,9 +575,14 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             payload = self._bootstrap().status(alias)
             platform = payload.get("bootstrap")
             pending = self._runtime_completion_block(platform)
-            if pending is not None and isinstance(platform.get("deployment"), dict):
-                record = platform["deployment"]
-                platform["deployment"] = {**record, "runtime_deployment_state": "succeeded", "state": "running"}
+            record = platform.get("deployment") if isinstance(platform, dict) else None
+            if pending is not None and isinstance(record, dict) and record.get("state") == "succeeded":
+                # Only a genuinely successful activation can await completion.
+                # Never mask a device-authored failed/recovery_required outcome.
+                completion = base_server.runtime_update_completion({**record,
+                    "bootstrap_restart": platform.get("bootstrap_restart")})
+                platform["deployment"] = {**record,
+                    "state": "running" if completion == "DEPLOYING" else "recovery_required"}
             if owner is not None:
                 payload["update"] = {"state": owner.phase, "upload_id": owner.upload_id,
                                      "next_offset": owner.next_offset}
@@ -586,8 +591,8 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 platform = payload.get("bootstrap")
                 record = platform.get("deployment") if isinstance(platform, dict) else None
                 if isinstance(record, dict) and record.get("upload_id") == owner.upload_id and record.get("state") == "succeeded":
-                    platform["deployment"] = {**record, "runtime_deployment_state": "succeeded",
-                        "state": "recovery_required" if owner.phase == "RECOVERY_REQUIRED" else "running"}
+                    platform["deployment"] = {**record,
+                        "state": "recovery_required" if owner.phase in {"RECOVERY_REQUIRED", "OUTCOME_UNKNOWN"} else "running"}
         except Exception as exc:
             self._bootstrap_error(exc)
             return
