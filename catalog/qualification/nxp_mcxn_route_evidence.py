@@ -18,16 +18,20 @@ _IDENTITY_SHA = re.compile(r"manufacturer HTML SHA256 ([0-9a-f]{64});")
 _FAMILY = re.compile(r"MCXN(23|24|52|53|54|94)\dV(?:DF|KL|PB)T")
 
 
-def admitted_nxp_mcxn_official_programming_routes(catalog: DeviceCatalog) -> AdmittedRouteCandidateRegistry:
+def qualification_rows(catalog: DeviceCatalog):
     rows = [r for r in catalog.records if r.vendor == "NXP" and r.family == "MCX"
             and r.identifier.startswith("MCXN")]
     if not rows:
-        return AdmittedRouteCandidateRegistry(catalog, ())
+        return ()
     names = sorted(r.identifier for r in rows)
     if len(names) != 31 or hashlib.sha256("\n".join(names).encode()).hexdigest() != COHORT_SHA256:
         raise DeviceCatalogIntegrityError("MCX N admission: reviewed 31-order cohort drifted")
+    return tuple(rows)
+
+
+def qualification_evidence(catalog: DeviceCatalog) -> tuple[RouteEvidence, ...]:
     chosen = []
-    for row in rows:
+    for row in qualification_rows(catalog):
         family = _FAMILY.fullmatch(row.identifier)
         source = row.source_reference or ""
         identity_sha = _IDENTITY_SHA.search(source)
@@ -49,4 +53,8 @@ def admitted_nxp_mcxn_official_programming_routes(catalog: DeviceCatalog) -> Adm
                 "fuses, external Flash, execution or PLASMA runtime qualification."
             ),
         ))
-    return AdmittedRouteCandidateRegistry(catalog, tuple(chosen))
+    return tuple(chosen)
+
+
+def admitted_nxp_mcxn_official_programming_routes(catalog: DeviceCatalog) -> AdmittedRouteCandidateRegistry:
+    return AdmittedRouteCandidateRegistry(catalog, qualification_evidence(catalog))

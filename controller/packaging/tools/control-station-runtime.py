@@ -65,9 +65,12 @@ os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"] = str(Path(root) / "data/device-cat
 os.environ["PLASMA_IC_SUPPORT_ROOT"] = str(Path(root) / "data/ic-support")
 os.environ["PLASMA_RUNTIME_EVIDENCE_ROOT"] = root
 accepted = None
+changed_dependencies = ()
+prior_scope = ()
 source_trees = [Path(root), Path(repo)]
 if len(sys.argv) > 6:
-    old_root, artifact, old_revision = sys.argv[6:]
+    old_root, artifact, old_revision, old_scope, *changed_dependencies = sys.argv[6:]
+    prior_scope = json.loads(old_scope)
     accepted = (Path(old_root) / "data/device-catalog/production/icpn-v1-manifest.json",
                 Path(artifact), old_revision)
     source_trees.insert(0, Path(old_root))
@@ -90,7 +93,9 @@ if observe == "true":
 from catalog.catalog_engineering_repository import publish_product_catalog
 trace = {}
 revision = publish_product_catalog(Path(os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"]), Path(target),
-                                   actor="engineering-publisher", accepted_base=accepted, qualification_trace=trace)
+                                   actor="engineering-publisher", accepted_base=accepted,
+                                   changed_dependencies=tuple(changed_dependencies),
+                                   prior_dependency_scope=prior_scope, qualification_trace=trace)
 trace["publisher_inputs"] = sorted(opened)
 print(json.dumps({"revision_sha256": revision, "qualification_execution": trace}))
 """
@@ -277,6 +282,63 @@ def _python_source_roots(repo_root: Path, *, research: bool = False) -> str:
     return json.dumps(([str((repo_root / RESEARCH_SOURCE_ROOT).resolve())] if research else []) + roots)
 
 
+
+
+def _prior_catalog_dependency_scope(repo: Path, changed: tuple[str, ...]) -> str:
+    """Resolve prior exact membership using its authenticated checkout, not PR code."""
+    if not changed:
+        return "[]"
+    probe = r"""
+import json, os, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+sys.path[:0] = json.loads(sys.argv[2])
+os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"] = str(root / "data/device-catalog/production/icpn-v1-manifest.json")
+from plasma_web.device_catalog import get_default_device_catalog
+from catalog.qualification.programming_qualification import qualification_source_bindings
+catalog = get_default_device_catalog()
+changed = set(sys.argv[3:])
+print(json.dumps(sorted((sorted(paths), sorted(exact())) for paths, exact, _, _ in
+                        qualification_source_bindings(catalog, root) if changed.intersection(paths))))
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", probe, str(repo),
+         _python_source_roots(repo, research=True), *changed],
+        cwd=repo, text=True, capture_output=True, timeout=300)
+    if result.returncode:
+        details = result.stderr.strip().splitlines()
+        detail = ": " + details[-1] if details else ""
+        raise RuntimePackagingError("EQ-01 accepted predecessor Exact dependency scope is unproved" + detail)
+    return result.stdout.strip()
+
+
+def _catalog_dependency_changes(repo: Path, previous: Path, key: str) -> tuple[str, ...]:
+    from contextlib import suppress
+
+    spec = importlib.util.spec_from_file_location(
+        "_catalog_publisher_input_proof", repo / "tools/ci/component-artifact-cache.py")
+    cache = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = cache
+    try:
+        spec.loader.exec_module(cache)
+        current = cache.catalog_inputs(repo)
+        if cache.key_for(current) == key:
+            return ()
+        baseline = cache.catalog_inputs(previous)
+        if cache.key_for(baseline) != key:
+            raise RuntimePackagingError("EQ-01 accepted predecessor dependency bytes cannot be proved")
+        changed = set()
+        for component in ("files", "exported_inputs"):
+            before, after = baseline.pop(component), current.pop(component)
+            changed.update(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
+        if baseline != current or not changed:
+            raise RuntimePackagingError("EQ-01 unproved shared Catalog dependency change")
+        return tuple(sorted(changed))
+    finally:
+        with suppress(KeyError):
+            del sys.modules[spec.name]
+
+
 def publish_catalog(repo: Path, target: Path, report: Path | None = None) -> str:
     """Publish committed inputs with the verified PR base; the report is optional."""
     repo, target = repo.resolve(), target.resolve()
@@ -308,55 +370,36 @@ def publish_catalog(repo: Path, target: Path, report: Path | None = None) -> str
         return revision
 
     try:
-        if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
+        event = os.environ.get("GITHUB_EVENT_NAME")
+        if not event:
+            # Explicit engineering-source generation, not hosted publication.
             with tempfile.TemporaryDirectory(prefix="plasma-catalog-publish-") as temporary:
                 return finish(invoke(Path(temporary)), rev("HEAD"))
 
-        pr = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
+        context = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
         repository = os.environ["GITHUB_REPOSITORY"]
-        head, base = rev("HEAD"), rev("HEAD^1")
-        if (head != os.environ["GITHUB_SHA"] or pr["base"]["ref"] != "main"
-                or pr["base"]["sha"] != base or pr["head"]["sha"] != rev("HEAD^2")
-                or pr["head"]["repo"]["full_name"] != repository
-                or pr["base"]["repo"]["full_name"] != repository):
-            raise RuntimePackagingError("EQ-01 PR parent, checkout or repository mismatch")
+        head = rev("HEAD")
+        if head != os.environ["GITHUB_SHA"]:
+            raise RuntimePackagingError("EQ-01 publication event checkout mismatch")
+        if event == "pull_request":
+            pr = context["pull_request"]
+            base = rev("HEAD^1")
+            if (pr["base"]["ref"] != "main" or pr["base"]["sha"] != base or pr["head"]["sha"] != rev("HEAD^2")
+                    or pr["head"]["repo"]["full_name"] != repository or pr["base"]["repo"]["full_name"] != repository):
+                raise RuntimePackagingError("EQ-01 PR parent, checkout or repository mismatch")
+        elif event == "push" and os.environ.get("GITHUB_REF") == "refs/heads/main":
+            base = rev("HEAD^1")
+            if (context["ref"] != "refs/heads/main" or context["before"] != base or context["after"] != head
+                    or context["repository"]["full_name"] != repository):
+                raise RuntimePackagingError("EQ-01 main push parent, checkout or repository mismatch")
+        elif event == "workflow_dispatch" and os.environ.get("GITHUB_REF") == "refs/heads/main":
+            if context["repository"]["full_name"] != repository:
+                raise RuntimePackagingError("EQ-01 main dispatch repository mismatch")
+            base = head
+        else:
+            raise RuntimePackagingError("EQ-01 no trusted Catalog predecessor for this publication event")
         if subprocess.run(["git", "-C", str(repo), "diff", "--quiet", "HEAD", "--"], check=False).returncode:
             raise RuntimePackagingError("EQ-01 requires a clean tracked checkout")
-        names = set(subprocess.check_output(
-            ["git", "-C", str(repo), "diff", "--name-only", "--no-renames", base, head], text=True
-        ).splitlines())
-        basic_profile = "data/ic-support/device-basic/stm32u3-device-basic-v1.json"
-        required = {
-            CATALOG_MANIFEST_RELATIVE, "data/device-catalog/research/stm32u3-commercial-icpn.csv", basic_profile,
-        }
-        # The pilot can change these orchestrators and their acceptance tests,
-        # but not the providers, rules, evidence, other data or product storage.
-        pilot = {
-            "catalog/catalog_engineering_repository.py", "catalog/catalog_engineering_display.py",
-            "data/ic-support/test_coverage_inventory.py",
-            "data/ic-support/test_stm32f7_qualification_staging.py",
-            "data/device-catalog/research/adr0002_st_phase1_information_v1.py",
-            "data/device-catalog/research/test_adr0002_st_phase1_information_v1.py",
-            "data/device-catalog/research/test_validate_st_c5_exact_loader_matrix_v1.py",
-            "catalog/tools/catalog-family-delta.py", "tools/ci/component-artifact-cache.py",
-            "tools/ci/merged-validation-evidence.py", ".github/workflows/python-icpn-sqlite.yml",
-            ".github/workflows/control-station-runtime.yml",
-            ".github/workflows/device-catalog-backend-candidate-registry-v1.yml",
-            ".github/workflows/device-catalog-openocd-versioned-provider-registry-v1.yml",
-            "controller/packaging/tools/control-station-runtime.py",
-            "docs/architecture/catalog-qualification-decoupling.md",
-            "scripts/tests/test-render-runtime.py",
-            "software/python/tests/test_ppu_runtime.py",
-            ".github/workflows/catalog-promotion-framework.yml",
-            "software/python/tests/test_local_control_station_catalog.py",
-            "software/python/tests/test_plasmactl_deployment_profiles.py",
-            "utilities/plasmactl/backends/plasmactl-local-control-station",
-            "catalog/qualification/catalog_promotion_framework.py",
-        }
-        test_paths = {path for path in names if path.startswith("catalog/tests/")}
-        manifest_changed = CATALOG_MANIFEST_RELATIVE in names
-        if manifest_changed and not required <= names <= required | pilot | test_paths:
-            raise RuntimePackagingError("EQ-01 unproved Git qualification dependency delta")
         with tempfile.TemporaryDirectory(prefix="plasma-eq01-catalog-") as temporary:
             temp = Path(temporary)
             base_source = temp / "base"
@@ -375,15 +418,12 @@ def publish_catalog(repo: Path, target: Path, report: Path | None = None) -> str
                 )
                 if restored.stdout.strip() != "HIT":
                     raise RuntimePackagingError("EQ-01 accepted-main Catalog artifact unavailable")
-                if not manifest_changed:
-                    current_key = subprocess.check_output(
-                        [*cache, "inputs", "--repo", str(repo), "--component", "icpn-catalog"],
-                        text=True, timeout=900).strip()
-                    if current_key != _read_json(receipt)["build_inputs_sha256"]:
-                        raise RuntimePackagingError(
-                            "EQ-01 changed or unproved Catalog dependencies with unchanged manifest")
+                dependencies = _catalog_dependency_changes(
+                    repo, base_source, _read_json(receipt)["build_inputs_sha256"])
                 prev = json.loads((payload / PRODUCT_CATALOG_REVISION_FILE).read_text())["revision_sha256"]
-                published = invoke(source, (str(base_source), str(payload / PRODUCT_CATALOG_FILE), prev))
+                before_scope = _prior_catalog_dependency_scope(base_source, dependencies)
+                published = invoke(source, (str(base_source), str(payload / PRODUCT_CATALOG_FILE),
+                                            prev, before_scope, *dependencies))
                 return finish(published, head, base)
             finally:
                 subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(base_source)],
