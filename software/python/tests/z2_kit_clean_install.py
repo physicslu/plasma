@@ -151,14 +151,23 @@ def main():
             "        os.chown(path, uid, gid); os.chmod(path, mode)\n"
             "        sock.close()\n"
         )
+        # Exercise the real API-correlated provisioning handoff as well as
+        # the normal installation. Only service/health observation is mocked.
+        api_tx = "a" * 32
         wrapper.write_text(wrapper.read_text().replace(
             "sys.exit(m.main())",
-            f"result = m.main(); exec(open({str(socket_fixture)!r}).read()) if result == 0 and 'provision-os' not in sys.argv[1:] else None; sys.exit(result)"
+            "result = m.main()\n"
+            "if result == 0 and 'provision-os' in sys.argv[1:]:\n"
+            "    journal = m.Journal(m.DeploymentPaths().journal).read()\n"
+            f"    assert journal.state == 'verified' and journal.module == 'os-provisioning' and journal.api_transaction_id == {api_tx!r}\n"
+            "elif result == 0:\n"
+            f"    exec(open({str(socket_fixture)!r}).read())\n"
+            "sys.exit(result)\n"
         ))
         try:
             result = kit_tool.install_verified_kit(
                 kit, gateway_host=gateway_host, ppu_id="ci-z2", facility_id="ci",
-                display_name="CI installation fixture")
+                display_name="CI installation fixture", api_transaction_id=api_tx)
         finally:
             for server in servers:
                 server.shutdown()
@@ -166,6 +175,9 @@ def main():
         evidence = result["install_evidence"]
         assert result["result"] == "PASS" and evidence["release_id"] == kit.release_id
         assert evidence["os_dependencies"]["packages"]["chrony"]
+        journal = json.loads(Path("/var/lib/plasma-bootstrap/deployment.json").read_text())
+        assert journal["api_transaction_id"] == api_tx and journal["state"] == "runtime_active"
+        assert journal["module"] is None
         assert evidence["hardware_boundary"] == {
             "loads_fpga": False, "accesses_pl": False,
             "changes_target_power": False, "programs_real_ic": False}
