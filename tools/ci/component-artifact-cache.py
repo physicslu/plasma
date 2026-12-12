@@ -704,6 +704,11 @@ def restore(repo, inputs, output, receipt_path, repository, *, expected_main_sha
             eligible.extend(a for a in listing["artifacts"] if not a.get("expired") and
                             re.fullmatch("plasma-component-v1-icpn-catalog-[0-9a-f]{64}", a.get("name", "")))
         require(len(eligible) <= 1, "more than one accepted artifact for exact Catalog predecessor")
+        # A non-Catalog main commit need not publish a duplicate. The keyed
+        # restore binds the full inputs and keeps the original main/digest
+        # checks, without the exact-predecessor producer-key exception.
+        if not eligible and restore(repo, inputs, output, receipt_path, repository):
+            return True
     for item in eligible:
         run_id = (item.get("workflow_run") or {}).get("id")
         if type(run_id) is not int or run_id <= 0:
