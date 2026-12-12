@@ -700,7 +700,8 @@ class OSProvisioningRefused(DeploymentError):
     """A verified OS preflight refusal before any package/service mutation."""
 
 
-def _provision_os_dependencies(packages: Path, *, runner=None) -> dict[str, Any]:
+def _provision_os_dependencies(packages: Path, *, runner=None,
+                               before_mutation: Callable[[], None] = lambda: None) -> dict[str, Any]:
     """Install missing Kit OS packages before the Python/OpenOCD probes.
 
     Under the existing Coordinator lock and, when needed, the existing
@@ -756,9 +757,11 @@ def _provision_os_dependencies(packages: Path, *, runner=None) -> dict[str, Any]
                     or (fields[0] in {"Remv", "Purg"} and name not in
                         {"systemd-timesyncd", "ntp", "ntpsec", "openntpd"})):
                 raise OSProvisioningRefused("OS dependency installation would change unrelated OS packages: " + line)
+        before_mutation()
         run(*args)
         action = "installed"
     if not _chrony_ready():
+        before_mutation()
         run("systemctl", "enable", "--now", "chrony.service")
         if action == "reused":
             action = "enabled"
@@ -1105,9 +1108,16 @@ class DeploymentCoordinator:
         spec.loader.exec_module(module)
         return module
 
-    def _admit_previous_transaction(self, *, recover_assets: bool = False) -> None:
+    def _admit_previous_transaction(self, *, recover_assets: bool = False,
+                                    resume_os: tuple[str, str] | None = None) -> None:
         previous = self.journal.read()
         if previous is None or previous.state in SAFE_RESTART_STATES:
+            return
+        # A successful OS phase is not a successful Update. Only the same
+        # API transaction and extracted Kit may continue to Runtime activation.
+        if (resume_os is not None and previous.kind == "ppu-runtime"
+                and previous.module == "os-provisioning" and previous.state == "verified"
+                and (previous.api_transaction_id, previous.release_artifact) == resume_os):
             return
         if (previous.kind in {"bundle", "asset-set"}
                 and previous.state in {"received", "verifying", "verified"}):
@@ -1184,7 +1194,8 @@ class DeploymentCoordinator:
         )
 
     @contextmanager
-    def _deployment_lock(self, *, recover_assets: bool = False):
+    def _deployment_lock(self, *, recover_assets: bool = False,
+                         resume_os: tuple[str, str] | None = None):
         """The *same* durable lock for PS Runtime and Engineering plans."""
         self.paths.bootstrap_state_root.mkdir(parents=True, exist_ok=True)
         with self.paths.lock.open("a+b") as lock_stream:
@@ -1194,25 +1205,51 @@ class DeploymentCoordinator:
             except BlockingIOError as exc:
                 raise DeploymentError("another PPU deployment transaction is active") from exc
             try:
-                self._admit_previous_transaction(recover_assets=recover_assets)
+                self._admit_previous_transaction(recover_assets=recover_assets, resume_os=resume_os)
                 yield
             finally:
                 fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
 
-    def provision_os(self, packages: Path) -> Mapping[str, Any]:
-        # Like the existing independent Python/engine installation, this is
-        # OS provisioning, not Runtime activation or Runtime rollback.
+    def provision_os(self, packages: Path, *, api_transaction_id: str | None = None) -> Mapping[str, Any]:
+        # Distro-owned provisioning is not Runtime activation or rollback.
+        # For an API Update, bind the first potentially mutating OS command
+        # durably to the existing Coordinator journal BEFORE invoking it.
+        if api_transaction_id is not None and (
+                not isinstance(api_transaction_id, str) or not _API_TRANSACTION_ID.fullmatch(api_transaction_id)):
+            raise DeploymentError("Bootstrap API transaction identity is invalid")
         self.installer._require_target_baseline()
+        packages = packages.resolve()
         with self._deployment_lock():
             previous = self.installer._previous_current(self._installer_paths().current)
             try:
                 return {"action": "reused", **_os_dependency_evidence()}
             except DeploymentError:
                 pass
+            record = None
+
+            def before_mutation() -> None:
+                nonlocal record
+                if api_transaction_id is None or record is not None:
+                    return
+                now = self.clock()
+                record = DeploymentRecord(SCHEMA_VERSION, self.transaction_id_factory(),
+                    "staging", 0, now, now, str(packages), module="os-provisioning",
+                    api_transaction_id=api_transaction_id)
+                self.journal.write(record, "staging")
+
             lease = (self._runtime_asset_lease(self._asset_helper())()
                      if previous is not None else nullcontext())
-            with lease:
-                return _provision_os_dependencies(packages.resolve())
+            try:
+                with lease:
+                    result = _provision_os_dependencies(packages, before_mutation=before_mutation)
+            except Exception as exc:
+                if record is not None:
+                    self.journal.write(record, "recovery_required",
+                        error_code="os_provisioning_mutation_unverified", error_message=str(exc))
+                raise
+            if record is not None:
+                self.journal.write(record, "verified")
+            return result
 
     def execute(self, request: DeploymentRequest) -> Mapping[str, Any]:
         if type(request.site_count) is not int or not 1 <= request.site_count <= 8:
@@ -1223,7 +1260,10 @@ class DeploymentCoordinator:
             or not _API_TRANSACTION_ID.fullmatch(request.api_transaction_id)
         ):
             raise DeploymentError("Bootstrap API transaction identity is invalid")
-        with self._deployment_lock():
+        resume_os = ((request.api_transaction_id, str(
+            (request.release_artifact.parent / "os-dependencies").resolve()))
+            if request.api_transaction_id is not None else None)
+        with self._deployment_lock(resume_os=resume_os):
             _TREE_PROOFS.clear()
             if request.qualification_fail_health_check:
                 previous = self.installer._previous_current(self._installer_paths().current)
@@ -3155,6 +3195,7 @@ def _parser() -> argparse.ArgumentParser:
 
     os_provision = sub.add_parser("provision-os", help="install the Kit's offline OS dependencies")
     os_provision.add_argument("--packages", type=Path, required=True)
+    os_provision.add_argument("--api-transaction-id", help="Bootstrap API correlation ID; not authority")
 
     deploy = sub.add_parser("deploy", help="verify, stage, activate and health-check one PPU release")
     deploy.add_argument("--release-artifact", type=Path, required=True)
@@ -3232,7 +3273,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "provision-os":
         try:
             result = DeploymentCoordinator(paths=paths, installer=installer,
-                                            runtime_control_socket=args.runtime_control_socket).provision_os(args.packages)
+                                            runtime_control_socket=args.runtime_control_socket).provision_os(
+                                                args.packages, api_transaction_id=args.api_transaction_id)
         except OSProvisioningRefused as exc:
             print("PLASMA_PREINSTALL_REFUSAL=" + json.dumps({
                 "component": "os-provisioning", "code": "OS_PREFLIGHT_REFUSED",
