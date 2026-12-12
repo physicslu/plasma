@@ -25,6 +25,7 @@ export type MockPpu = {
   enabledSites?: number[];
   busySites?: number[];
   paired?: boolean;
+  authentication?: "PROVEN" | "REJECTED" | "UNAVAILABLE";
   runtimeState?: string;
   deploymentState?: string | null;
   /** Site interface the PPU reports: "openocd" (hardware path) or "mock". */
@@ -115,9 +116,13 @@ function fleetView(ppu: MockPpu) {
 }
 
 function bootstrapStatus(ppu: MockPpu) {
+  const paired = ppu.paired ?? true;
+  const authentication = paired ? (ppu.authentication ?? "PROVEN") : "NOT_PAIRED";
+  const authenticated = authentication === "PROVEN";
   return {
     ok: true, ppu_alias: ppu.alias, bootstrap_endpoint_policy: "same-host:18081",
-    pairing: { paired: ppu.paired ?? true, device_id: `device-${ppu.alias}`, device_match: true,
+    pairing: { paired, device_id: paired ? `device-${ppu.alias}` : null, device_match: !paired || authenticated,
+      device_authenticated: authenticated, authentication,
       credential_persistence: "file", updated_at: "2026-11-09T00:00:00+00:00", controller_generation: 2 },
     bootstrap: {
       schema_version: 1, bootstrap: { api_version: "1", version: "0.1.0", state: "bootstrap_ready" },

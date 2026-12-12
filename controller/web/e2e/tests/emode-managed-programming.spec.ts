@@ -1112,6 +1112,8 @@ const blockedCases: Array<{ name: string; ppu: MockPpu; label: string; reason: R
   { name: "Degraded", ppu: { ...Z2, execution: "unavailable" }, label: "PPU DEGRADED", reason: /not ready for execution/ },
   { name: "Stale", ppu: { ...Z2, observation: "stale" }, label: "PPU STALE", reason: /stale/ },
   { name: "not authorized", ppu: { ...Z2, paired: false }, label: "NOT AUTHORIZED", reason: /nothing is enrolled or rotated automatically/ },
+  { name: "credential rejected", ppu: { ...Z2, authentication: "REJECTED" }, label: "CREDENTIAL REJECTED", reason: /rejected this Manager/ },
+  { name: "authentication unavailable", ppu: { ...Z2, authentication: "UNAVAILABLE" }, label: "AUTHENTICATION UNAVAILABLE", reason: /could not be verified/ },
   { name: "Recovery Required", ppu: { ...Z2, deploymentState: "recovery_required" }, label: "RECOVERY REQUIRED", reason: /explicit recovery/ },
   { name: "Runtime not active", ppu: { ...Z2, runtimeState: "runtime_stopped" }, label: "RUNTIME NOT ACTIVE", reason: /runtime_stopped/ },
 ];
