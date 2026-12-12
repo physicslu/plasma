@@ -127,7 +127,12 @@ def test_exact_cohort_execution_reuses_unaffected_qualification_rows() -> None:
 def test_promotion_report_and_research_test_ownership_do_not_duplicate() -> None:
     promotion = ROOT / ".github/workflows/catalog-promotion-framework.yml"
     body = promotion.read_text(encoding="utf-8")
-    assert "CROSS_MANUFACTURER_PROMOTION_FRAMEWORK_PASS" in body
+    assert "CROSS_MANUFACTURER_PROMOTION_FRAMEWORK_PASS" not in body
+    assert "python -m catalog.qualification.catalog_promotion_framework " not in body
+    shared = WORKFLOW.read_text(encoding="utf-8")
+    assert shared.count("CROSS_MANUFACTURER_PROMOTION_FRAMEWORK_PASS") == 1
+    assert '--product-catalog-dir "$PLASMA_PRODUCT_CATALOG_DIR"' in shared
+    assert shared.index("Verify product Catalog snapshot") < shared.index("Emit deterministic coverage")
     assert "python catalog/tests/" not in body
     assert "for test_file in catalog/tests/" not in body
     # Each promotion trigger has an equal or broader ICPN test-owner path.

@@ -10,7 +10,9 @@ from __future__ import annotations
 import argparse
 import json
 from collections import Counter
+from collections.abc import Callable
 from functools import cached_property, lru_cache
+from pathlib import Path
 from typing import Any
 
 from plasma_web.device_catalog import (
@@ -103,17 +105,36 @@ class CatalogPromotionFramework:
     def __init__(
         self,
         catalog: DeviceCatalog,
-        qualification: ProgrammingQualificationRegistry,
+        qualification: ProgrammingQualificationRegistry | Callable[[str, str], dict[str, Any]],
     ) -> None:
         self._catalog = catalog
-        self._qualification = qualification
+        self._describe = qualification if callable(qualification) else qualification.describe
+
+    @classmethod
+    def from_product_catalog(cls, directory: Path) -> CatalogPromotionFramework:
+        """Report on an already authorized snapshot supplied by the existing Publisher."""
+        from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
+
+        revision = json.loads((directory / "product-revision.json").read_bytes())["revision_sha256"]
+        snapshot = CatalogSqliteShadowRepository(directory / "product.sqlite3").read_product_snapshot(
+            expected_revision=revision)
+
+        def describe(vendor: str, exact_icpn: str) -> dict[str, Any]:
+            result = snapshot.qualifications[(vendor.casefold(), exact_icpn.casefold())]
+            # Product strips research evidence references, but retains the
+            # canonical backend-candidate result: unreviewed L1 CANDIDATE.
+            if result["catalog_level"] == 1 and not result["reviewed"] and result["state"] == "CANDIDATE":
+                return {**result, "route_evidence": "backend_candidate_registry"}
+            return result
+
+        return cls(snapshot.catalog, describe)
 
     def observe(self, record: DeviceCatalogRecord) -> dict[str, Any]:
         _require(
             record.identity_state == "IDENTIFIED" and record.icpn is not None,
             f"promotion observation requires one IDENTIFIED exact ICPN: {record.identifier}",
         )
-        qualification = self._qualification.describe(record.vendor, record.identifier)
+        qualification = self._describe(record.vendor, record.identifier)
         level = qualification.get("catalog_level")
         _require(
             isinstance(level, int) and level in {0, 1, 2, 3},
@@ -348,8 +369,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="emit compact deterministic JSON",
     )
+    parser.add_argument("--product-catalog-dir", type=Path,
+                        help="read the already-published Product snapshot without running qualification")
     args = parser.parse_args(argv)
-    report = get_default_catalog_promotion_framework().report
+    framework = (get_default_catalog_promotion_framework() if args.product_catalog_dir is None
+                 else CatalogPromotionFramework.from_product_catalog(args.product_catalog_dir))
+    report = framework.report
     print(
         json.dumps(
             report,

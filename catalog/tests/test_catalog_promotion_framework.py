@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from catalog_admission_expectations import manifest_count, mapped_count, nxp_l1_count
 
+import os
+from pathlib import Path
 import unittest
 
 from catalog.qualification.catalog_promotion_framework import (
@@ -201,7 +203,10 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         )
 
     def test_current_cross_manufacturer_matrix_is_one_canonical_projection(self):
-        report = get_default_catalog_promotion_framework().report
+        published = os.environ.get("PLASMA_PRODUCT_CATALOG_DIR")
+        framework = (CatalogPromotionFramework.from_product_catalog(Path(published)) if published
+                     else get_default_catalog_promotion_framework())
+        report = framework.report
         by_manufacturer = {
             row["manufacturer"]: row
             for row in report["manufacturers"]

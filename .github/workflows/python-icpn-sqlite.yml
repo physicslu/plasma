@@ -333,6 +333,35 @@ jobs:
       - name: Verify product Catalog snapshot and retain original provenance
         run: python tools/ci/component-artifact-cache.py verify --component icpn-catalog --payload "$RUNNER_TEMP/catalog-component"
 
+      - name: Emit deterministic coverage and blocker report
+        env:
+          PYTHONPATH: software/python:controller/storage/src:software/mock/src
+          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
+        run: |
+          python -m catalog.qualification.catalog_promotion_framework \
+            --product-catalog-dir "$PLASMA_PRODUCT_CATALOG_DIR" > catalog-promotion-report.json
+          cat catalog-promotion-report.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("catalog-promotion-report.json").read_text())
+          assert report["framework"] == "ADR-0002-cross-manufacturer-promotion"
+          assert report["execution_authorized_by_framework"] is False
+          assert sum(report["catalog_level_counts"].values()) == report["discovered_exact_icpns"]
+          assert sum(report["promotion_evidence_counts"].values()) == report["discovered_exact_icpns"]
+          assert report["selector_visible_exact_icpns"] == (
+              report["catalog_level_counts"]["1"]
+              + report["catalog_level_counts"]["2"]
+              + report["catalog_level_counts"]["3"]
+          )
+          assert report["job_selectable_exact_icpns"] == (
+              report["catalog_level_counts"]["2"]
+              + report["catalog_level_counts"]["3"]
+          )
+          print("CROSS_MANUFACTURER_PROMOTION_FRAMEWORK_PASS")
+          PY
+
       - name: Upload Catalog component evidence
         uses: actions/upload-artifact@v4
         with:

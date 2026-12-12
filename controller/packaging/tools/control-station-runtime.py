@@ -315,6 +315,11 @@ def publish_catalog(repo: Path, target: Path, report: Path | None = None) -> str
             "docs/architecture/catalog-qualification-decoupling.md",
             "scripts/tests/test-render-runtime.py",
             "software/python/tests/test_ppu_runtime.py",
+            ".github/workflows/catalog-promotion-framework.yml",
+            "software/python/tests/test_control_station_release.py",
+            "software/python/tests/test_plasmactl_deployment_profiles.py",
+            "utilities/plasmactl/backends/plasmactl-local-control-station",
+            "catalog/qualification/catalog_promotion_framework.py",
         }
         test_paths = {path for path in names if path.startswith("catalog/tests/")}
         if not required <= names <= required | pilot | test_paths:
