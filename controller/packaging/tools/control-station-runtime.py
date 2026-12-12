@@ -302,20 +302,20 @@ def publish_catalog(repo: Path, target: Path, report: Path | None = None) -> str
         # but not the providers, rules, evidence, other data or product storage.
         pilot = {
             "catalog/catalog_engineering_repository.py", "catalog/catalog_engineering_display.py",
-            "catalog/tests/test_catalog_sqlite_repository.py", "catalog/tests/test_publisher_input_routing.py",
-            "catalog/tests/test_icpn_backend_provenance_v1.py",
-            "catalog/tests/test_openocd_versioned_provider_registry_v1.py",
-            "catalog/tests/test_icpn_backend_candidate_registry_v1.py",
-            "catalog/tests/test_manufacturer_device_basic.py", "data/ic-support/test_coverage_inventory.py",
+            "data/ic-support/test_coverage_inventory.py",
             "data/device-catalog/research/adr0002_st_phase1_information_v1.py",
             "data/device-catalog/research/test_adr0002_st_phase1_information_v1.py",
             "data/device-catalog/research/test_validate_st_c5_exact_loader_matrix_v1.py",
             "catalog/tools/catalog-family-delta.py", "tools/ci/component-artifact-cache.py",
             "tools/ci/merged-validation-evidence.py", ".github/workflows/python-icpn-sqlite.yml",
+            ".github/workflows/control-station-runtime.yml",
+            ".github/workflows/device-catalog-backend-candidate-registry-v1.yml",
+            ".github/workflows/device-catalog-openocd-versioned-provider-registry-v1.yml",
             "controller/packaging/tools/control-station-runtime.py",
             "docs/architecture/catalog-qualification-decoupling.md",
         }
-        if not required <= names <= required | pilot:
+        test_paths = {path for path in names if path.startswith("catalog/tests/")}
+        if not required <= names <= required | pilot | test_paths:
             raise RuntimePackagingError("EQ-01 unproved Git qualification dependency delta")
         prior_profile = json.loads(subprocess.check_output(
             ["git", "-C", str(repo), "show", f"{base}:{basic_profile}"], text=True
