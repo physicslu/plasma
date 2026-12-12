@@ -465,6 +465,9 @@ Owner Gate 1 approval, 2026-12-12: **E01–E05 only**. The pilot must add one re
 Isolated Publisher + Product SQLite evidence: one exact enters qualification, no historical exact enters that qualification path, 6,972 old record and qualification payloads unchanged (including 77 L3), 6,973 output rows, no execution authorization, and real SQLite seed/install verified. This is an engineering observation from a locally regenerated immutable main snapshot, not proof that the Hosted run authenticated and used the published main artifact, or that parallel CI ceased historical replay.
 
 
+**Post-review convergence, not full acceptance:** The exact PR Catalog change and its verified accepted-main predecessor select reuse before the Publisher, independently of whether trace is requested. One engineering Publisher uses the same reviewed row projection and Product writer. A local real accepted-base run with trace on and off had the same Product revision, all 6,973 Product records, and the same single newly qualified Exact; only the audit event's normal creation timestamp differed. All 6,972 prior records and 77 L3 records survived actual Product SQLite installation unchanged. This does not make the unrestricted Publisher eligible: scoped provider applicability and old-test proof still lack comprehensive authoritative coverage. Existing SWPC archive byte custody is approved, but no private read-only path from regular Hosted CI has yet been verified; the existing Actions restore is not a durable substitute. E03 retains existing tests where a safe proof is absent.
+
+
 CTD-01 M03 first bounded fixture experiment: generic concurrent-reader,
 customer/official coexistence, link/rollback, local-batch management and
 Product update/recovery tests use a representative canonical-row SQLite

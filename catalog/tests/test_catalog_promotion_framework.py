@@ -207,6 +207,11 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
             for row in report["manufacturers"]
         }
 
+        # All 2,144 accepted ST L2 and 77 L3 have a mapped Catalog route.
+        # NXP has 159 accepted L2, of which 22 have no manifest mapping.
+        st_mapped_reviewed = 2144 + 77
+        nxp_mapped_reviewed = 159 - 22
+
         self.assertEqual(report["manufacturer_count"], 3)
         self.assertEqual(report["discovered_exact_icpns"], manifest_count())
         self.assertEqual(
@@ -217,7 +222,7 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
             report["promotion_evidence_counts"],
             {
                 EVIDENCE_BACKEND_CANDIDATE_ROUTE: 1813 + manifest_count("NXP") - 527 - (mapped_count("NXP") - 29) - 22,
-                EVIDENCE_CATALOG_MAPPED_ROUTE: 1971 + mapped_count("NXP") - 29 - 136,
+                EVIDENCE_CATALOG_MAPPED_ROUTE: mapped_count() - st_mapped_reviewed - nxp_mapped_reviewed,
                 EVIDENCE_IDENTITY_ONLY: 165,
                 EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER: 2303,
                 "PLASMA_VERIFIED_CONFIGURATION": 1,
@@ -229,7 +234,8 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
 
         self.assertEqual(
             by_manufacturer["STMicroelectronics"]["catalog_level_counts"],
-            {"0": 103, "1": 2305, "2": 2144, "3": 77},
+            {"0": 103, "1": manifest_count("STMicroelectronics") - 103 - 2144 - 77,
+             "2": 2144, "3": 77},
         )
         self.assertEqual(
             by_manufacturer["NXP"]["catalog_level_counts"],
@@ -244,13 +250,13 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
             by_manufacturer["STMicroelectronics"]["promotion_blocker_counts"][EDGE_L1_TO_L2],
             {
                 BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED: 362,
-                MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED: 1943,
+                MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED: mapped_count("STMicroelectronics") - st_mapped_reviewed,
             },
         )
         self.assertEqual(
             by_manufacturer["NXP"]["promotion_blocker_counts"][EDGE_L1_TO_L2],
             {BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED: nxp_l1_count() - mapped_count("NXP") - 22,
-             MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED: mapped_count("NXP") - 137},
+             MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED: mapped_count("NXP") - nxp_mapped_reviewed},
         )
         self.assertEqual(
             by_manufacturer["Microchip"]["promotion_blocker_counts"][EDGE_L1_TO_L2],

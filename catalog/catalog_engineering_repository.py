@@ -150,14 +150,28 @@ def import_verified_manifest(
     return revision
 
 
+def _project_product_row(
+    record: DeviceCatalogRecord, q: dict[str, Any], *,
+    canonical: DeviceCatalogRecord | None = None, canonical_q: dict[str, Any] | None = None,
+) -> tuple[str, str, str, str]:
+    from catalog.catalog_engineering_display import prepare_product_display
+    from plasma_web.catalog_product_projection import (
+        project_product_display, project_product_qualification, project_product_record,
+    )
+
+    projected = project_product_qualification(record, q)
+    display = prepare_product_display(
+        record, q, canonical_record=canonical, canonical_qualification=canonical_q)
+    projected["product_display"] = project_product_display(record, display)
+    return (*_identity(record), _encoded(asdict(project_product_record(record))), _encoded(projected))
+
+
 def export_product_snapshot(self, target: Path, *, expected_source_revision: str, actor: str) -> str:
     """Trusted engineering-side export to a fresh, independent product artifact.
 
     The caller must be the trusted Publisher OS identity. No HTTP input,
     arbitrary qualification registry, live replacement or migration is accepted.
     """
-    from plasma_web.catalog_product_projection import project_product_display, project_product_qualification, project_product_record
-    from catalog.catalog_engineering_display import prepare_product_display
     from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
 
     if not isinstance(actor, str) or not actor.strip():
@@ -185,11 +199,7 @@ def export_product_snapshot(self, target: Path, *, expected_source_revision: str
             self._validate_publication(record, q)
         elif canonical != record or canonical_q != q:
             raise DeviceCatalogIntegrityError("unapproved engineering qualification drift")
-        projected = project_product_qualification(record, q)
-        display = prepare_product_display(
-            record, q, canonical_record=canonical, canonical_qualification=canonical_q)
-        projected["product_display"] = project_product_display(record, display)
-        rows.append((*key, _encoded(asdict(project_product_record(record))), _encoded(projected)))
+        rows.append(_project_product_row(record, q, canonical=canonical, canonical_q=canonical_q))
     metadata = self._metadata(source.catalog)
     return self._write_product_artifact(target, metadata, rows, actor=actor, action="PRODUCT_EXPORT")
 
@@ -1143,10 +1153,9 @@ class CatalogEngineeringRepository(CatalogSqliteShadowRepository):
     evidence_history = evidence_history
 
 
-def publish_additive_product_catalog(
-    manifest_path: Path, target: Path, *, actor: str,
-    base_manifest_path: Path, base_artifact: Path, expected_base_revision: str,
-) -> tuple[str, dict[str, Any]]:
+def _accepted_update_rows(
+    manifest_path: Path, *, base_manifest_path: Path, base_artifact: Path, expected_base_revision: str,
+) -> tuple[dict[str, Any], list[tuple[str, str, str, str]], dict[str, Any]]:
     """Reuse a proven Product parent for one additive mapped STM32U3 tape/reel order.
 
     The production caller must first authenticate the parent as the exact
@@ -1155,14 +1164,8 @@ def publish_additive_product_catalog(
     those bytes and imports both committed identity manifests; it accepts
     neither a caller-selected exact scope nor a caller-supplied qualification.
     """
-    from catalog.catalog_engineering_display import prepare_product_display
     from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
-    from plasma_web.catalog_product_projection import (
-        project_product_display, project_product_qualification, project_product_record,
-    )
-
-    if not isinstance(actor, str) or not actor.strip():
-        raise DeviceCatalogIntegrityError("publisher actor required")
+    from plasma_web.catalog_product_projection import project_product_record
 
     previous = DeviceCatalog.from_manifest(base_manifest_path)
     catalog = DeviceCatalog.from_manifest(manifest_path)
@@ -1230,18 +1233,15 @@ def publish_additive_product_catalog(
         raise DeviceCatalogIntegrityError("additive publication cannot exceed mapped L1")
     qualified_exact = sorted(set().union(*events.values()))
 
-    projected = project_product_qualification(new, q)
-    projected["product_display"] = project_product_display(new, prepare_product_display(new, q))
     rows = []
     for row in catalog.records:
         key = _identity(row)
-        # This intentionally preserves the old record stamp too: active-catalog
-        # provenance changes, per-row provenance and complete L3 records do not.
-        record = project_product_record(new) if key == new_key else existing[key]
-        qualification = projected if key == new_key else accepted.qualifications[key]
-        rows.append((*key, _encoded(asdict(record)), _encoded(qualification)))
-    revision = store._write_product_artifact(target, current_meta, rows, actor=actor, action="PRODUCT_EXPORT")
-    return revision, {
+        if key == new_key:
+            rows.append(_project_product_row(row, q))
+        else:
+            # Per-row provenance and complete old L3 records stay immutable.
+            rows.append((*key, _encoded(asdict(existing[key])), _encoded(accepted.qualifications[key])))
+    return current_meta, rows, {
         "base_product_revision": expected_base_revision,
         "source_revision": catalog.revision_sha256,
         "qualified_exact": qualified_exact,
@@ -1253,13 +1253,25 @@ def publish_additive_product_catalog(
     }
 
 
-def publish_product_catalog(manifest_path: Path, target: Path, *, actor: str) -> str:
-    """The Engineering Publisher: verified source manifest -> fresh Product v5 artifact.
+def publish_product_catalog(
+    manifest_path: Path, target: Path, *, actor: str,
+    accepted_base: tuple[Path, Path, str] | None = None,
+    qualification_trace: dict[str, Any] | None = None,
+) -> str:
+    """Publish one Product format. An authenticated parent, never tracing, selects reuse."""
+    if not isinstance(actor, str) or not actor.strip():
+        raise DeviceCatalogIntegrityError("publisher actor required")
+    if accepted_base is not None:
+        base_manifest, base_artifact, base_revision = accepted_base
+        metadata, rows, observed = _accepted_update_rows(
+            manifest_path, base_manifest_path=base_manifest,
+            base_artifact=base_artifact, expected_base_revision=base_revision)
+        revision = CatalogSqliteShadowRepository._write_product_artifact(
+            Path(target), metadata, rows, actor=actor, action="PRODUCT_EXPORT")
+        if qualification_trace is not None:
+            qualification_trace.update(observed)
+        return revision
 
-    The only producer of Product Catalog artifacts. It imports and qualifies
-    the committed source in a private engineering database and exports the
-    approved projection; arbitrary research JSON is never written directly.
-    """
     from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
     with tempfile.TemporaryDirectory(prefix="plasma-engineering-catalog-") as temporary:
         engineering = CatalogEngineeringRepository(Path(temporary) / "engineering.sqlite3")

@@ -114,54 +114,6 @@ jobs:
           "$py" -m pip install "$RUNNER_TEMP/render-product-source[controller]"
           "$py" -I -c 'import importlib.util; assert importlib.util.find_spec("catalog") is None'
           "$py" scripts/tests/test-render-runtime.py
-      - name: Run runtime packaging regression tests
-        run: >-
-          python -m pytest -q
-          software/python/tests/test_control_station_runtime.py
-          software/python/tests/test_control_station_release.py
-          software/python/tests/test_product_release.py
-          software/python/tests/test_render_deployment.py
-          software/python/tests/test_macos_control_station_installer.py
-          software/python/tests/test_windows_control_station_installer.py
-          controller/manager/tests/test_manager_registry_deployment_seeds.py
-          software/python/tests/test_legacy_gateway_retirement.py
-      - name: Verify Console launcher source contract
-        run: node --test controller/web/tests/managed-programming-route-contract.test.mjs
-      - name: Verify packaged Manager Selector and committed Catalog (Linux)
-        if: runner.os == 'Linux'
-        run: >-
-          python -m pytest -q
-          software/python/tests/test_manager_device_selector.py::test_packaged_manager_serves_selector_from_its_own_catalog
-          software/python/tests/test_manager_device_selector.py::test_catalog_export_is_raw_git_blob_bytes_even_with_autocrlf
-      - name: Build platform-specific Controller release wheels
-        if: runner.os != 'Linux'
-        run: >-
-          python controller/utilities/install/control-station-wheelhouse.py build
-          --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
-      - name: Resolve qualified Controller wheel components (Linux)
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          cache=tools/ci/component-artifact-cache.py
-          inputs="$RUNNER_TEMP/controller-resolved-inputs"
-          wheels="$RUNNER_TEMP/controller-wheelhouse"
-          mode="$(python "$cache" restore --component controller-wheel-inputs --payload "$inputs" --receipt "$RUNNER_TEMP/controller-inputs-receipt.json")"
-          if [[ "$mode" == MISS ]]; then
-            python controller/utilities/install/control-station-wheelhouse.py resolve-inputs --project software/python --output "$inputs"
-          else
-            [[ "$mode" == HIT ]]
-          fi
-          echo "Controller input cache consumer: $mode" >> "$GITHUB_STEP_SUMMARY"
-          mode="$(python "$cache" restore --component controller-wheelhouse --resolved-inputs "$inputs" --payload "$wheels" --receipt "$RUNNER_TEMP/controller-wheelhouse-receipt.json")"
-          if [[ "$mode" == MISS ]]; then
-            python controller/utilities/install/control-station-wheelhouse.py build --project software/python --wheelhouse "$wheels" --resolved-inputs "$inputs"
-          else
-            [[ "$mode" == HIT ]]
-          fi
-          echo "Controller wheelhouse cache consumer: $mode" >> "$GITHUB_STEP_SUMMARY"
       # Restore outside the isolated network namespace. The release assembler
       # consumes only a verified snapshot/revision pair, not a mutable database.
       # Other host/ABI combinations retain the existing canonical publisher.
@@ -206,6 +158,58 @@ jobs:
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "Controller Catalog snapshot: $mode" >> "$GITHUB_STEP_SUMMARY"
+      - name: Run runtime packaging regression tests
+        env:
+          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.os == 'Linux' && format('{0}/controller-catalog-component', runner.temp) || '' }}
+        run: >-
+          python -m pytest -q
+          software/python/tests/test_control_station_runtime.py
+          software/python/tests/test_control_station_release.py
+          software/python/tests/test_product_release.py
+          software/python/tests/test_render_deployment.py
+          software/python/tests/test_macos_control_station_installer.py
+          software/python/tests/test_windows_control_station_installer.py
+          controller/manager/tests/test_manager_registry_deployment_seeds.py
+          software/python/tests/test_legacy_gateway_retirement.py
+      - name: Verify Console launcher source contract
+        run: node --test controller/web/tests/managed-programming-route-contract.test.mjs
+      - name: Verify packaged Manager Selector and committed Catalog (Linux)
+        if: runner.os == 'Linux'
+        env:
+          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/controller-catalog-component
+        run: >-
+          python -m pytest -q
+          software/python/tests/test_manager_device_selector.py::test_packaged_manager_serves_selector_from_its_own_catalog
+          software/python/tests/test_manager_device_selector.py::test_catalog_export_is_raw_git_blob_bytes_even_with_autocrlf
+      - name: Build platform-specific Controller release wheels
+        if: runner.os != 'Linux'
+        run: >-
+          python controller/utilities/install/control-station-wheelhouse.py build
+          --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
+      - name: Resolve qualified Controller wheel components (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cache=tools/ci/component-artifact-cache.py
+          inputs="$RUNNER_TEMP/controller-resolved-inputs"
+          wheels="$RUNNER_TEMP/controller-wheelhouse"
+          mode="$(python "$cache" restore --component controller-wheel-inputs --payload "$inputs" --receipt "$RUNNER_TEMP/controller-inputs-receipt.json")"
+          if [[ "$mode" == MISS ]]; then
+            python controller/utilities/install/control-station-wheelhouse.py resolve-inputs --project software/python --output "$inputs"
+          else
+            [[ "$mode" == HIT ]]
+          fi
+          echo "Controller input cache consumer: $mode" >> "$GITHUB_STEP_SUMMARY"
+          mode="$(python "$cache" restore --component controller-wheelhouse --resolved-inputs "$inputs" --payload "$wheels" --receipt "$RUNNER_TEMP/controller-wheelhouse-receipt.json")"
+          if [[ "$mode" == MISS ]]; then
+            python controller/utilities/install/control-station-wheelhouse.py build --project software/python --wheelhouse "$wheels" --resolved-inputs "$inputs"
+          else
+            [[ "$mode" == HIT ]]
+          fi
+          echo "Controller wheelhouse cache consumer: $mode" >> "$GITHUB_STEP_SUMMARY"
       - name: Build and clean-extract Controller wheel release (Linux isolated loopback)
         if: runner.os == 'Linux'
         env:

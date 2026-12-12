@@ -166,19 +166,13 @@ jobs:
         id: catalog-build
         env:
           GH_TOKEN: ${{ github.token }}
-          DELTA_BASE: ${{ github.event.pull_request.base.sha }}
         shell: bash
         run: |
           set -euo pipefail
           payload="$RUNNER_TEMP/catalog-component"
           mkdir "$payload"
-          args=()
-          pilot_source="data/device-catalog/research/stm32u3-commercial-icpn.csv"
-          if [[ "$GITHUB_EVENT_NAME" == pull_request && -n "$DELTA_BASE" ]] &&
-             [[ "$(git diff --numstat --no-renames "$DELTA_BASE" HEAD -- "$pilot_source")" == $'1\t0\t'"$pilot_source" ]]; then
-            args=(--qualification-trace "$RUNNER_TEMP/eq01-qualification-trace.json")
-          fi
-          python controller/packaging/tools/control-station-runtime.py publish-catalog --output "$payload/product.sqlite3" "${args[@]}" > "$payload/product-revision.json"
+          python controller/packaging/tools/control-station-runtime.py publish-catalog \
+            --output "$payload/product.sqlite3" --qualification-trace "$RUNNER_TEMP/eq01-qualification-trace.json" > "$payload/product-revision.json"
           if [[ -f "$RUNNER_TEMP/eq01-qualification-trace.json" ]]; then
             cat "$RUNNER_TEMP/eq01-qualification-trace.json"
           fi
