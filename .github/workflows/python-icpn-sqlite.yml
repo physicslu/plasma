@@ -129,40 +129,34 @@ jobs:
         run: python -m pip install -e "./software/python[dev]"
       - name: Validate reusable SHA-pinned Engine evidence
         run: python catalog/tools/validate-engine-qualification-evidence.py
-      - name: Verify merged PR validation evidence and promote exact Catalog payload
-        id: promotion
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+      - name: Verify affected Exact ICPNs against the Git base
+        id: catalog-delta
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         env:
-          GH_TOKEN: ${{ github.token }}
+          DELTA_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         shell: bash
         run: |
           set -euo pipefail
-          mode="$(python tools/ci/component-artifact-cache.py promote-component --component icpn-catalog \
-            --payload "$RUNNER_TEMP/catalog-component" --receipt "$RUNNER_TEMP/catalog-component-receipt.json" \
-            --sealed "$RUNNER_TEMP/catalog-component-sealed")"
-          [[ "$mode" == PROMOTED || "$mode" == MISS ]]
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          if [[ "$mode" == PROMOTED ]]; then
-            key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$RUNNER_TEMP/catalog-component-receipt.json")"
-            echo "key=$key" >> "$GITHUB_OUTPUT"
+          head="$(git rev-parse HEAD)"
+          [[ "$DELTA_BASE" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$(git rev-parse HEAD^1)" == "$DELTA_BASE" && "$head" == "$GITHUB_SHA" ]]
           fi
-          echo "Catalog exact PR promotion: $mode" >> "$GITHUB_STEP_SUMMARY"
-      - name: Restore exact-input qualified Catalog snapshot
-        if: steps.promotion.outputs.mode != 'PROMOTED'
-        id: catalog-cache
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          mode="$(python tools/ci/component-artifact-cache.py restore --component icpn-catalog \
-            --payload "$RUNNER_TEMP/catalog-component" --receipt "$RUNNER_TEMP/catalog-component-receipt.json")"
-          [[ "$mode" == HIT || "$mode" == MISS ]]
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          echo "Catalog component cache: $mode" >> "$GITHUB_STEP_SUMMARY"
+          if git cat-file -e "$DELTA_BASE:data/device-catalog/production/accepted"; then
+            python controller/packaging/tools/control-station-runtime.py validate-catalog-delta --base-sha "$DELTA_BASE"
+          else
+            # One-time conversion only. An older or incomplete base cannot be
+            # used to skip the independently verified existing Git authority.
+            [[ "$DELTA_BASE" == abf98fb17561415ee760f6b4228c5432ab3f2fe4 ]]
+            git diff --exit-code "$DELTA_BASE" "$head" -- \
+              data/device-catalog/production/icpn-v1-manifest.json \
+              data/device-catalog/research data/ic-support release docs/evidence
+            # Bind proof metadata as well as the subsequent Product fingerprint.
+            [[ "$(git rev-parse "$head:data/device-catalog/production/accepted")" == 4790d7f71a9679635482775be2a6e5064eccca95 ]]
+            echo "bootstrap=true" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Publish immutable product Catalog candidate on cache miss
-        if: steps.catalog-cache.outputs.mode == 'MISS'
+      - name: Publish immutable Product Catalog directly from Git
         id: catalog-build
         shell: bash
         run: |
@@ -170,72 +164,29 @@ jobs:
           payload="$RUNNER_TEMP/catalog-component"
           mkdir "$payload"
           python controller/packaging/tools/control-station-runtime.py publish-catalog --output "$payload/product.sqlite3" > "$payload/product-revision.json"
+          if [[ "${{ steps.catalog-delta.outputs.bootstrap }}" == true ]]; then
+            # Full Product v5 fingerprint independently witnessed on the
+            # approved protected base; no historical artifact is accessed.
+            test "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision_sha256"])' "$payload/product-revision.json")" = 37a4185e9fdbc63bae8c17b1f8083e80b529fbdc3e57dba0a017eb883fd6d047
+          fi
           python tools/ci/component-artifact-cache.py seal --component icpn-catalog \
             --payload "$payload" --receipt "$RUNNER_TEMP/catalog-component-receipt.json" \
             --sealed "$RUNNER_TEMP/catalog-component-sealed"
           key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$RUNNER_TEMP/catalog-component-receipt.json")"
           echo "key=$key" >> "$GITHUB_OUTPUT"
 
-      - name: Resolve Catalog test ownership and unaffected projection
-        id: catalog-test-plan
-        if: steps.promotion.outputs.mode != 'PROMOTED'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
-          DELTA_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python catalog/tools/catalog-family-delta.py self-test
-          head="$(git rev-parse HEAD)"
-          base=""
-          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$(git rev-parse HEAD^1)" == "$DELTA_BASE" ]]; then
-            base="$DELTA_BASE"
-          elif [[ "$GITHUB_EVENT_NAME" == push && "$DELTA_BASE" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$DELTA_BASE" "$head"; then
-            base="$DELTA_BASE"
-          fi
-          python catalog/tools/catalog-family-delta.py prepare-pytest --base "$base" --head "$head" --plan-file "$RUNNER_TEMP/catalog-test-plan.json"
-          echo "sha256=$(sha256sum "$RUNNER_TEMP/catalog-test-plan.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Run ICPN SQLite pytest suite
-        if: steps.promotion.outputs.mode != 'PROMOTED'
         env:
-          CTD_PLAN_SHA256: ${{ steps.catalog-test-plan.outputs.sha256 }}
           PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
-          DELTA_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          head="$(git rev-parse HEAD)"
-          base=""
-          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$(git rev-parse HEAD^1)" == "$DELTA_BASE" ]]; then
-            base="$DELTA_BASE"
-          elif [[ "$GITHUB_EVENT_NAME" == push && "$DELTA_BASE" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$DELTA_BASE" "$head"; then
-            base="$DELTA_BASE"
-          fi
-          python catalog/tools/catalog-family-delta.py product-pytest --base "$base" --head "$head" --plan-file "$RUNNER_TEMP/catalog-test-plan.json"
+        run: python -m pytest -q software/python/tests --plasma-ci-suite=icpn-sqlite --durations=30
       - name: Verify Research runtime data-root protections
-        if: steps.promotion.outputs.mode != 'PROMOTED'
         run: python tools/ci/runtime-data-root-contract.py
       - name: Run Research and Qualification tests
-        if: steps.promotion.outputs.mode != 'PROMOTED'
         env:
-          CTD_PLAN_SHA256: ${{ steps.catalog-test-plan.outputs.sha256 }}
           PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
-          DELTA_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          head="$(git rev-parse HEAD)"
-          base=""
-          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$(git rev-parse HEAD^1)" == "$DELTA_BASE" ]]; then
-            base="$DELTA_BASE"
-          elif [[ "$GITHUB_EVENT_NAME" == push && "$DELTA_BASE" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$DELTA_BASE" "$head"; then
-            base="$DELTA_BASE"
-          fi
-          python catalog/tools/catalog-family-delta.py research-pytest --base "$base" --head "$head" --plan-file "$RUNNER_TEMP/catalog-test-plan.json"
+        run: python -m pytest -q catalog/tests --durations=30
 
       - name: Exercise real cold-to-warm Catalog payload (isolated fixture)
-        if: steps.catalog-cache.outputs.mode == 'MISS'
         shell: bash
         run: |
           set -euo pipefail
@@ -270,7 +221,7 @@ jobs:
           PY
 
       - name: Verify Catalog source-only key invalidation
-        if: github.event_name == 'pull_request' && steps.promotion.outputs.mode != 'PROMOTED'
+        if: github.event_name == 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
@@ -337,7 +288,6 @@ jobs:
 
       - name: Publish qualified Catalog component (trusted main only)
         if: >
-          steps.catalog-cache.outputs.mode == 'MISS' &&
           github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@v4
@@ -350,7 +300,6 @@ jobs:
           retention-days: 30
       - name: Upload sealed PR Catalog candidate
         if: >-
-          steps.catalog-cache.outputs.mode == 'MISS' &&
           github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' &&
           github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1
         uses: actions/upload-artifact@v4
@@ -363,9 +312,6 @@ jobs:
           retention-days: 14
       - name: Record exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
-        env:
-          CTD_PLAN_FILE: ${{ runner.temp }}/catalog-test-plan.json
-          CTD_PLAN_SHA256: ${{ steps.catalog-test-plan.outputs.sha256 }}
         run: python3 tools/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
       - name: Upload exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
@@ -375,16 +321,3 @@ jobs:
           path: ${{ runner.temp }}/validation.json
           if-no-files-found: ignore
           retention-days: 14
-      - name: Publish promoted Catalog component (trusted main only)
-        if: >-
-          steps.promotion.outputs.mode == 'PROMOTED' &&
-          github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event_name == 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: plasma-component-v1-icpn-catalog-${{ steps.promotion.outputs.key }}
-          path: |
-            ${{ runner.temp }}/catalog-component-sealed/payload.tar
-            ${{ runner.temp }}/catalog-component-sealed/receipt.json
-            ${{ runner.temp }}/catalog-component-sealed/promotion.json
-          if-no-files-found: error
-          retention-days: 30

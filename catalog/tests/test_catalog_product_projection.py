@@ -3,13 +3,26 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from dataclasses import replace
 
 import pytest
 
 from plasma_web.catalog_product_projection import project_product_qualification, project_product_record, validate_product_qualification
-from catalog.catalog_engineering_repository import CatalogEngineeringRepository
-from plasma_web.device_catalog import DeviceCatalogIntegrityError, get_default_device_catalog
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from catalog.catalog_engineering_repository import _read_accepted_results, validate_accepted_catalog_delta
+from plasma_web.device_catalog import DeviceCatalogIntegrityError, default_catalog_manifest_path, get_default_device_catalog
+from catalog.qualification.family_ready import get_default_family_ready_registry
+from catalog.qualification.physical_compatibility import get_default_physical_compatibility_registry
+from software.python.tests.product_catalog_fixture import product_snapshot
+
+
+def _source(record):
+    # Read accepted software facts; include original HIL fields when testing
+    # their redaction, rather than reconstructing every Provider qualification.
+    q = deepcopy(product_snapshot().qualifications[(record.vendor.casefold(), record.identifier.casefold())])
+    q["verified_configurations"] = get_default_physical_compatibility_registry().verified_for(
+        record.vendor, record.identifier)
+    q["family_ready"] = get_default_family_ready_registry().for_exact(record.vendor, record.identifier)
+    return q
 
 
 def test_page_bank_variant_projection_rejects_gap_alias_and_bad_mode() -> None:
@@ -45,43 +58,49 @@ def test_page_bank_variant_projection_rejects_gap_alias_and_bad_mode() -> None:
 
 def test_current_canonical_catalog_product_projection() -> None:
     catalog = get_default_device_catalog()
-    registry = get_default_programming_qualification_registry()
-    rows = CatalogEngineeringRepository.prepare_product_rows(catalog, registry)
-    assert len(rows) == catalog.size
-    assert len({(vendor, icpn) for vendor, icpn, _, _ in rows}) == catalog.size
-    levels = dict.fromkeys(range(4), 0)
-    for vendor, icpn, record_json, qualification_json in rows:
-        record = catalog.resolve(vendor, icpn)
-        assert record is not None
-        assert json.loads(record_json)["identifier"] == record.identifier
-        assert json.loads(record_json)["catalog_origin"] == "official-product-catalog"
-        assert json.loads(record_json)["source_reference"] == project_product_record(record).source_reference
-        source = registry.describe(record.vendor, record.identifier)
-        product = json.loads(qualification_json)
-        validate_product_qualification(record, product)
-        for key in (
-            "catalog_level", "catalog_level_state", "state", "selector_visible",
-            "job_selectable", "provider", "programming", "operations",
-            "ppu_ready", "socket_ready", "ppu_readiness_source",
-        ):
-            assert product[key] == source[key], (record.identifier, key)
-        assert product["execution_authorized"] is False
-        assert "publication_evidence" not in product
-        assert "route_evidence" not in product
-        assert "qualification_gaps" not in product
-        for configuration in product["verified_configurations"]:
-            assert "provenance" not in configuration
-            assert "evidence" not in configuration
-        if product["family_ready"] is not None:
-            assert "manufacturer_guide" not in product["family_ready"]
-        levels[product["catalog_level"]] += 1
-    assert {str(key): value for key, value in levels.items()} == registry.summary["catalog_level_counts"]
+    product = product_snapshot()
+    results = _read_accepted_results(default_catalog_manifest_path(), catalog)
+    assert product.catalog.size == catalog.size == len(results)
+    assert product.qualifications.keys() == results.keys()
+    for key, (_, _, _, proof, source) in results.items():
+        record = catalog.resolve(*key)
+        published = product.catalog.resolve(*key)
+        assert record is not None and published == project_product_record(
+            replace(record, catalog_revision_sha256=proof["source_revision_sha256"]))
+        assert product.qualifications[key] == source
+        assert source["execution_authorized"] is False
+
+
+def test_git_delta_noop_does_not_start_software_qualification(monkeypatch) -> None:
+    from catalog.qualification import programming_qualification
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("a Git Catalog no-op must not initialize qualification")
+
+    monkeypatch.setattr(programming_qualification, "ProgrammingQualificationRegistry", forbidden)
+    monkeypatch.setattr(programming_qualification, "qualification_source_bindings", forbidden)
+    path = default_catalog_manifest_path()
+    result = validate_accepted_catalog_delta(path, path, set())
+    assert result == {"qualified": [], "unchanged": get_default_device_catalog().size,
+                      "software_provider_initializations": 0}
+
+
+def test_git_delta_rejects_unknown_engineering_input_before_provider(monkeypatch) -> None:
+    from catalog.qualification import programming_qualification
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("source scope must be proven before qualification")
+
+    monkeypatch.setattr(programming_qualification, "ProgrammingQualificationRegistry", forbidden)
+    path = default_catalog_manifest_path()
+    with pytest.raises(DeviceCatalogIntegrityError, match="unproved Exact ownership"):
+        validate_accepted_catalog_delta(path, path, {"data/unclassified-engineering-input.json"})
 
 
 def test_direct_hil_projection_preserves_result_not_receipts() -> None:
-    registry = get_default_programming_qualification_registry()
-    record = registry._catalog.resolve("STMicroelectronics", "STM32F103C8T6")
-    source = registry.describe(record.vendor, record.identifier)
+    catalog = get_default_device_catalog()
+    record = catalog.resolve("STMicroelectronics", "STM32F103C8T6")
+    source = _source(record)
     original = deepcopy(source)
     product = project_product_qualification(record, source)
     assert source == original
@@ -95,9 +114,9 @@ def test_direct_hil_projection_preserves_result_not_receipts() -> None:
 
 
 def test_nested_evidence_is_not_serialized() -> None:
-    registry = get_default_programming_qualification_registry()
-    record = registry._catalog.resolve("STMicroelectronics", "STM32F103C8T6")
-    source = registry.describe(record.vendor, record.identifier)
+    catalog = get_default_device_catalog()
+    record = catalog.resolve("STMicroelectronics", "STM32F103C8T6")
+    source = _source(record)
     source["publication_evidence"] = {"source_path": "private/review.md"}
     source["provider"]["documentary_lock"] = {"sha256": "private-digest"}
     source["programming"]["flash_geometry"]["evidence"] = {"path": "private/manual.pdf"}
@@ -108,9 +127,9 @@ def test_nested_evidence_is_not_serialized() -> None:
 
 
 def test_sector_geometry_projection_preserves_variants_and_strips_nested_evidence() -> None:
-    registry = get_default_programming_qualification_registry()
-    record = registry._catalog.resolve("STMicroelectronics", "STM32F429ZGY6TR")
-    source = registry.describe(record.vendor, record.identifier)
+    catalog = get_default_device_catalog()
+    record = catalog.resolve("STMicroelectronics", "STM32F429ZGY6TR")
+    source = _source(record)
     expected = deepcopy(source["programming"])
     assert expected["electrical"]["psize_program"] == "x16"
     assert expected["electrical"]["psize_erase"] == "x8"
@@ -127,12 +146,12 @@ def test_sector_geometry_projection_preserves_variants_and_strips_nested_evidenc
 
 
 def test_f7_sector_projection_preserves_ndbank_and_rejects_invalid_encoding() -> None:
-    registry = get_default_programming_qualification_registry()
+    catalog = get_default_device_catalog()
     for size, expected in ((1024 * 1024, [1]), (2048 * 1024, [1, 0])):
         record, source = next(
-            (record, source) for record in registry._catalog.records
+            (record, source) for record in catalog.records
             if record.identifier.startswith(("STM32F765", "STM32F767"))
-            and (source := registry.describe(record.vendor, record.identifier)).get("programming")
+            and (source := _source(record)).get("programming")
             and source["programming"]["flash_geometry"]["main_flash_size_bytes"] == size
         )
         product = project_product_qualification(record, source)
@@ -158,9 +177,9 @@ def test_f7_sector_projection_preserves_ndbank_and_rejects_invalid_encoding() ->
     {"operations": {}},
 ])
 def test_projection_rejects_inconsistent_results(changes) -> None:
-    registry = get_default_programming_qualification_registry()
-    record = registry._catalog.resolve("STMicroelectronics", "STM32F103C8T6")
-    source = registry.describe(record.vendor, record.identifier)
+    catalog = get_default_device_catalog()
+    record = catalog.resolve("STMicroelectronics", "STM32F103C8T6")
+    source = _source(record)
     source.update(changes)
     with pytest.raises(DeviceCatalogIntegrityError):
         project_product_qualification(record, source)
@@ -170,9 +189,9 @@ def test_projection_rejects_inconsistent_results(changes) -> None:
     "failed_configuration", "invented_socket", "duplicate_configuration",
 ])
 def test_product_read_validator_rejects_inconsistent_physical_configuration(mutation) -> None:
-    registry = get_default_programming_qualification_registry()
-    record = registry._catalog.resolve("STMicroelectronics", "STM32F103C8T6")
-    product = project_product_qualification(record, registry.describe(record.vendor, record.identifier))
+    catalog = get_default_device_catalog()
+    record = catalog.resolve("STMicroelectronics", "STM32F103C8T6")
+    product = project_product_qualification(record, _source(record))
     configurations = product["verified_configurations"]
     first = configurations[0]
     if mutation == "wrong_icpn":
@@ -194,9 +213,9 @@ def test_product_read_validator_rejects_inconsistent_physical_configuration(muta
 
 
 def test_product_read_validator_rejects_embedded_engineering_fields() -> None:
-    registry = get_default_programming_qualification_registry()
-    record = registry._catalog.resolve("STMicroelectronics", "STM32F103C8T6")
-    product = project_product_qualification(record, registry.describe(record.vendor, record.identifier))
+    catalog = get_default_device_catalog()
+    record = catalog.resolve("STMicroelectronics", "STM32F103C8T6")
+    product = project_product_qualification(record, _source(record))
     product["verified_configurations"][0]["evidence"] = [{"path": "engineering/receipt.json"}]
     with pytest.raises(DeviceCatalogIntegrityError, match="non-product fields"):
         validate_product_qualification(record, product)
@@ -204,10 +223,10 @@ def test_product_read_validator_rejects_embedded_engineering_fields() -> None:
 
 @pytest.mark.parametrize("mutation", ["provider", "profile", "erase", "anchor", "socket"])
 def test_product_read_validator_rejects_inconsistent_family_ready(mutation) -> None:
-    registry = get_default_programming_qualification_registry()
+    catalog = get_default_device_catalog()
     record, source = next(
-        (record, source) for record in registry._catalog.records
-        if (source := registry.describe(record.vendor, record.identifier)).get("family_ready")
+        (record, source) for record in catalog.records
+        if (source := _source(record)).get("family_ready")
     )
     product = project_product_qualification(record, source)
     family = product["family_ready"]
@@ -225,8 +244,6 @@ def test_product_read_validator_rejects_inconsistent_family_ready(mutation) -> N
         validate_product_qualification(record, product)
 
 def test_product_identity_does_not_retain_embedded_engineering_source_locks() -> None:
-    from dataclasses import replace
-
     catalog = get_default_device_catalog()
     record = catalog.resolve("STMicroelectronics", "STM32F103C8T6")
     source = replace(record, source_reference="https://www.st.com/resource/en/datasheet/stm32f103.pdf?raw_sha256=secret#evidence; docs/evidence/private.json",
@@ -240,11 +257,11 @@ def test_product_identity_does_not_retain_embedded_engineering_source_locks() ->
 
 
 def test_h7_source_only_sector_projection_preserves_exact_geometry() -> None:
-    registry = get_default_programming_qualification_registry()
+    catalog = get_default_device_catalog()
     for icpn, count in (("STM32H730VBT6", 1), ("STM32H723VET6", 4), ("STM32H733VGT6", 8),
                         ("STM32H730IBK6QTR", 1), ("STM32H725AGI3", 8), ("STM32H735VGY6TR", 8)):
-        row = registry._catalog.resolve("STMicroelectronics", icpn)
-        source = registry.describe(row.vendor, row.identifier)
+        row = catalog.resolve("STMicroelectronics", icpn)
+        source = _source(row)
         product = project_product_qualification(row, source)
         assert product["programming"] == source["programming"]
         assert product["catalog_level"] == 2 and product["execution_authorized"] is False

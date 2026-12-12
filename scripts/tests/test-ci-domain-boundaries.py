@@ -541,9 +541,15 @@ def validate_component_build_boundaries() -> None:
         contract = read(workflow)
         for event in ("pull_request", "push"):
             assert routes(paths_for(contract, event), "tools/ci/merged-validation-evidence.py"), (workflow, event)
-        require(contract, "Verify merged PR validation evidence", owner=workflow)
+        if workflow == "python-icpn-sqlite.yml":
+            require(contract, "Verify affected Exact ICPNs against the Git base", owner=workflow)
+        else:
+            require(contract, "Verify merged PR validation evidence", owner=workflow)
         require(contract, "Upload exact validation evidence", owner=workflow)
-        require(contract, "github.event_name == 'push' && github.ref == 'refs/heads/main'", owner=workflow)
+        if workflow == "python-icpn-sqlite.yml":
+            require(contract, "github.ref == 'refs/heads/main' && github.run_attempt == 1", owner=workflow)
+        else:
+            require(contract, "github.event_name == 'push' && github.ref == 'refs/heads/main'", owner=workflow)
         require(contract, "pull-requests: read", owner=workflow)
     browser = read("mock-cd-browser.yml")
     require(browser, "Main Browser verification stays live", owner="Mock Browser safety")
@@ -853,24 +859,18 @@ def main() -> int:
     # absorb product packaging or ICPN/SQLite qualification.
     require(python_tests, "--plasma-ci-suite=general", owner="Python CI suite routing")
     icpn_tests = read("python-icpn-sqlite.yml")
-    require(icpn_tests, 'python catalog/tools/catalog-family-delta.py prepare-pytest --base "$base" --head "$head"',
-            owner="ICPN shared verified pytest plan")
-    require(icpn_tests, 'python catalog/tools/catalog-family-delta.py product-pytest --base "$base" --head "$head"',
-            owner="ICPN SQLite suite")
+    require(icpn_tests, 'control-station-runtime.py validate-catalog-delta --base-sha "$DELTA_BASE"',
+            owner="ICPN Git accepted Exact delta")
+    require(icpn_tests, 'control-station-runtime.py publish-catalog --output "$payload/product.sqlite3"',
+            owner="ICPN direct Git projection")
+    require(icpn_tests, '--plasma-ci-suite=icpn-sqlite', owner="ICPN SQLite suite")
+    require(icpn_tests, 'pytest -q catalog/tests', owner="ICPN Research safety suite")
     for token in ('"data/device-catalog/**"', '"controller/storage/src/**"', '"catalog/qualification/**"',
-                  '"catalog/research/**"', '"catalog/tests/**"', '"catalog/tools/catalog-family-delta.py"',
-                  "python catalog/tools/catalog-family-delta.py self-test",
-                  'python catalog/tools/catalog-family-delta.py research-pytest --base "$base" --head "$head"'):
+                  '"catalog/research/**"', '"catalog/tests/**"'):
         require(icpn_tests, token, owner="ICPN SQLite path-filtered ownership")
-    family_delta = (ROOT / "catalog/tools/catalog-family-delta.py").read_text(encoding="utf-8")
-    require(family_delta, '"--plasma-ci-suite=icpn-sqlite"', owner="ICPN SQLite suite execution")
-    require(family_delta, "CIDA_PRODUCT_SCOPE_PROOF_SELF_TEST_PASS", owner="ICPN Product scope proof")
-    require(family_delta, 'sys.executable, "-m", "pytest", "-q", "catalog/tests"',
-            owner="ICPN Research pytest execution")
-    require(family_delta, '"mode": "all", "reason": str(exc), "ignore": []',
-            owner="ICPN Research unknown-input full fallback")
-    require(family_delta, "CIDA_RESEARCH_PYTEST_GIT_DELTA_PASS",
-            owner="ICPN Research Git delta regression")
+    for token in ("CTD_EXACT_QUALIFICATION_SCOPE", "prepare-pytest", "promote-component --component icpn-catalog",
+                  "restore --component icpn-catalog"):
+        forbid(icpn_tests, token, owner="ICPN no historical qualification dependency")
     forbid(icpn_tests, '"software/python/**"', owner="ICPN SQLite no blanket PS trigger")
     require_count(
         repository_contracts.split("\nconcurrency:", 1)[0],

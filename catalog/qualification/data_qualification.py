@@ -11,6 +11,7 @@ import io
 import json
 from collections import Counter
 from copy import deepcopy
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -662,7 +663,10 @@ def qualification_entries(read, canonical):
 
 def qualification_dependency_owners(read, canonical):
     """Return checked family-local edges; shared Engine/profile paths stay full."""
-    claims, shared = {}, {ENGINE, ARTIFACTS, ENGINE_RECEIPT}
+    # The registry factory is also a dependency of checked standalone bindings;
+    # those declarations cannot claim its changes for just their own members.
+    claims, shared = {}, {ENGINE, ARTIFACTS, ENGINE_RECEIPT,
+                         "catalog/qualification/programming_qualification.py"}
     for owners, descriptor, rules, method, paths in qualification_entries(read, canonical):
         packet_raw = read(paths["packet"])
         packet = _strict_json(packet_raw)
@@ -694,6 +698,78 @@ def qualification_dependency_owners(read, canonical):
             claims[path] = (role, previous_owners | set(owners))
     edges = {path: (role, tuple(sorted(owners))) for path, (role, owners) in claims.items()}
     return edges | {path: ("shared", ()) for path in shared}
+
+
+
+def affected_source_qualification(before, after, previous, catalog, changed_paths, prior_standalone):
+    """Resolve changed declared evidence and its Exact cohort before any Provider."""
+    selection = []
+    changed_paths = set(changed_paths)
+    from catalog.qualification.programming_qualification import qualification_source_bindings
+    standalone = tuple(qualification_source_bindings(catalog, after))
+
+    def read_at(root, path):
+        return (root / path).read_bytes()
+
+    def snapshot(root, identity):
+        read = lambda path: read_at(root, path)
+        canonical = {(p.vendor, p.family) for p in identity.records
+                     if p.production_admitted and p.identity_state == "IDENTIFIED"}
+        edges = qualification_dependency_owners(read, canonical)
+        entries = {entry[1]: entry for entry in qualification_entries(read, canonical)}
+        return edges, entries
+
+    old_edges, prior = snapshot(before, previous)
+    new_edges, current = snapshot(after, catalog)
+    _require(old_edges == new_edges and prior.keys() == current.keys(),
+             "unproved changed dependency ownership")
+    known = {path for path, (role, _) in new_edges.items() if role != "shared"}
+    for paths, *_ in standalone:
+        known.update(path for path in paths if path not in new_edges or new_edges[path][0] != "shared")
+    _require(changed_paths <= known, "unproved Exact ownership for a changed qualification input")
+
+    def cohort(root, identity, owners, rules, method, paths):
+        packet = _strict_json(read_at(root, paths["packet"]))
+        rows = packet["records"] if method is _locked_single_bank_profile else packet["rows"]
+        rows = list(rows)
+        if "supplement" in paths:
+            rows.extend(_strict_json(read_at(root, paths["supplement"]))["rows"])
+        claimed = set()
+        for row in rows:
+            exact = identity.resolve(owners[0][0], row["icpn"])
+            _require(exact is not None and (exact.vendor, exact.family) in owners
+                     and exact.identity_state == "IDENTIFIED" and exact.production_admitted,
+                     "qualification dependency lacks canonical exact identity")
+            claimed.add((exact.vendor, exact.identifier))
+        _require(bool(claimed), "qualification dependency has no provable Exact cohort")
+        return claimed
+
+    for owner, descriptor, rules, method, inputs in current.values():
+        if not changed_paths.intersection({descriptor, *inputs.values()}):
+            continue
+        old_owner, _, old_rules, old_method, old_inputs = prior[descriptor]
+        _require((old_owner, old_method, old_inputs) == (owner, method, inputs),
+                 "unproved qualification method/ownership transition")
+        old_exact = cohort(before, previous, old_owner, old_rules, old_method, old_inputs)
+        new_exact = cohort(after, catalog, owner, rules, method, inputs)
+        _require(old_exact == new_exact, "unproved Exact cohort transition")
+        selection.append((old_exact, partial(_provider, catalog, after, owner, rules, method), False,
+                          (inputs["packet"], ENGINE, ARTIFACTS)))
+    previous_members = {tuple(paths): {tuple(exact) for exact in keys} for paths, keys in prior_standalone}
+    for paths, members, load, candidate in standalone:
+        if changed_paths.intersection(paths):
+            exact = members()
+            prior_exact = previous_members.pop(tuple(sorted(paths)), None)
+            # An explicitly added source can qualify an existing canonical
+            # order whose old accepted result had no claim on this source.
+            new_source = paths[0] in changed_paths and not (before / paths[0]).is_file()
+            _require(prior_exact == exact or (prior_exact is None and new_source),
+                     "previous and current Provider Exact ownership do not match")
+            selection.append((exact, load, candidate, tuple(paths)))
+    _require(not previous_members, "missing previous Provider Exact ownership")
+    _require(bool(selection) and all(exact for exact, _, _, _ in selection),
+             "no Exact cohort for changed qualification input")
+    return tuple(selection)
 
 
 def _provider(catalog, root, owners, rules, method):
