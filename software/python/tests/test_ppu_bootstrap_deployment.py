@@ -448,9 +448,38 @@ def test_os_provisioning_refuses_missing_package_or_unrelated_removal(tmp_path, 
         return SimpleNamespace(returncode=0, stdout=output, stderr="")
 
     monkeypatch.setattr(deployment, "_chrony_ready", lambda: False)
-    with pytest.raises(deployment.DeploymentError,
+    with pytest.raises(deployment.OSProvisioningRefused,
                        match="missing OS dependencies" if missing_package else "unrelated OS packages"):
         deployment._provision_os_dependencies(packages, runner=runner)
     apt = [cmd for cmd in calls if cmd[0] == "apt-get"]
     assert len(apt) == (0 if missing_package else 1)
     assert not apt or "-s" in apt[0]
+
+
+@pytest.mark.parametrize("phase", ["simulate", "install", "enable"])
+def test_os_provisioning_distinguishes_preflight_and_possible_mutation(tmp_path, monkeypatch, phase):
+    packages = tmp_path / "packages"
+    packages.mkdir()
+    (packages / "chrony.deb").write_bytes(b"fixture")
+    calls = []
+
+    def runner(argv, **kwargs):
+        calls.append(argv)
+        if argv[0] == "dpkg-query":
+            output = ""
+        elif argv[0] == "dpkg":
+            output = "armhf"
+        elif argv[0] == "dpkg-deb":
+            output = "chrony" if argv[-1] == "Package" else "armhf"
+        else:
+            output = ""
+        failed = ((phase == "simulate" and argv[0] == "apt-get" and "-s" in argv)
+                  or (phase == "install" and argv[0] == "apt-get" and "-s" not in argv)
+                  or (phase == "enable" and argv[0] == "systemctl"))
+        return SimpleNamespace(returncode=int(failed), stdout=output, stderr="failure" if failed else "")
+
+    monkeypatch.setattr(deployment, "_chrony_ready", lambda: False)
+    with pytest.raises(deployment.DeploymentError) as error:
+        deployment._provision_os_dependencies(packages, runner=runner)
+    assert isinstance(error.value, deployment.OSProvisioningRefused) == (phase == "simulate")
+    assert any(cmd[0] == "apt-get" and "-s" not in cmd for cmd in calls) == (phase != "simulate")
