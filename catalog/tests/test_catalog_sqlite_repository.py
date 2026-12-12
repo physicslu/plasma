@@ -75,7 +75,10 @@ def test_shadow_captures_unmodified_l0_to_l3_projections_and_never_execution(
     revision = repo.import_verified_manifest(
         default_catalog_manifest_path(), qualification_registry=registry
     )
-    snapshot = repo.verify_parity(default_catalog_manifest_path(), qualification_registry=registry)
+    # The import returns the digest of the original records and raw results.
+    # Verify the persisted payload against that digest, not a second source run.
+    snapshot = repo.read_active()
+    assert snapshot.catalog.metadata == source_catalog.metadata
     assert snapshot.revision_sha256 == revision
     assert len(snapshot.qualifications) == source_catalog.size
     assert all(row["execution_authorized"] is False for row in snapshot.qualifications.values())
@@ -88,6 +91,15 @@ def test_shadow_captures_unmodified_l0_to_l3_projections_and_never_execution(
         registry.summary["catalog_level_3_verified_exact_icpns"]
     )
     assert snapshot.catalog.records == source_catalog.records
+    with sqlite3.connect(repo.path) as conn:
+        conn.execute(
+            "UPDATE catalog_records SET qualification_json = json_set("
+            "qualification_json, '$.execution_authorized', json('true')) "
+            "WHERE revision_sha256 = ? AND ordinal = 0", (revision,),
+        )
+    with pytest.raises(DeviceCatalogIntegrityError, match="digest"):
+        repo.read_active()
+
 
 
 def test_shadow_rejects_different_qualification_catalog(
