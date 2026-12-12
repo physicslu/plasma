@@ -308,8 +308,7 @@ def publish_catalog(repo: Path, target: Path, report: Path | None = None) -> str
         return revision
 
     try:
-        if (os.environ.get("GITHUB_EVENT_NAME") != "pull_request"
-                or rev(f"HEAD^1:{CATALOG_MANIFEST_RELATIVE}") == rev(f"HEAD:{CATALOG_MANIFEST_RELATIVE}")):
+        if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
             with tempfile.TemporaryDirectory(prefix="plasma-catalog-publish-") as temporary:
                 return finish(invoke(Path(temporary)), rev("HEAD"))
 
@@ -355,7 +354,8 @@ def publish_catalog(repo: Path, target: Path, report: Path | None = None) -> str
             "catalog/qualification/catalog_promotion_framework.py",
         }
         test_paths = {path for path in names if path.startswith("catalog/tests/")}
-        if not required <= names <= required | pilot | test_paths:
+        manifest_changed = CATALOG_MANIFEST_RELATIVE in names
+        if manifest_changed and not required <= names <= required | pilot | test_paths:
             raise RuntimePackagingError("EQ-01 unproved Git qualification dependency delta")
         with tempfile.TemporaryDirectory(prefix="plasma-eq01-catalog-") as temporary:
             temp = Path(temporary)
@@ -366,14 +366,22 @@ def publish_catalog(repo: Path, target: Path, report: Path | None = None) -> str
                            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             try:
                 payload = temp / "verified-base"
+                receipt = temp / "trusted-receipt.json"
+                cache = [sys.executable, str(repo / "tools/ci/component-artifact-cache.py")]
                 restored = subprocess.run(
-                    [sys.executable, str(repo / "tools/ci/component-artifact-cache.py"), "restore",
-                     "--repo", str(base_source), "--component", "icpn-catalog", "--expected-main-sha", base,
-                     "--payload", str(payload), "--receipt", str(temp / "trusted-receipt.json")],
+                    [*cache, "restore", "--repo", str(base_source), "--component", "icpn-catalog",
+                     "--expected-main-sha", base, "--payload", str(payload), "--receipt", str(receipt)],
                     check=True, text=True, stdout=subprocess.PIPE, timeout=900,
                 )
                 if restored.stdout.strip() != "HIT":
                     raise RuntimePackagingError("EQ-01 accepted-main Catalog artifact unavailable")
+                if not manifest_changed:
+                    current_key = subprocess.check_output(
+                        [*cache, "inputs", "--repo", str(repo), "--component", "icpn-catalog"],
+                        text=True, timeout=900).strip()
+                    if current_key != _read_json(receipt)["build_inputs_sha256"]:
+                        raise RuntimePackagingError(
+                            "EQ-01 changed or unproved Catalog dependencies with unchanged manifest")
                 prev = json.loads((payload / PRODUCT_CATALOG_REVISION_FILE).read_text())["revision_sha256"]
                 published = invoke(source, (str(base_source), str(payload / PRODUCT_CATALOG_FILE), prev))
                 return finish(published, head, base)
