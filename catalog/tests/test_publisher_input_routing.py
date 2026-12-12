@@ -99,29 +99,26 @@ def test_every_traced_publisher_input_triggers_catalog_ci() -> None:
         assert not unrouted, (event, unrouted)
 
 
-def test_exact_cohort_execution_reuses_unaffected_qualification_rows() -> None:
-    if "CTD_EXACT_QUALIFICATION_SCOPE" in os.environ:
-        pytest.skip("accepted merged receipt covers this unchanged CI contract")
-    env = dict(os.environ)
-    env["CTD_EXACT_QUALIFICATION_SCOPE"] = json.dumps([
-        ["NXP", "MC9S12XEG128CAL"],
-        ["Microchip", "ATSAML10D14A-MF"],
-        ["Microchip", "PIC32MX110F016B-I/ML"],
-    ])
-    result = subprocess.run([
-        sys.executable, "-m", "pytest", "-q",
-        "catalog/tests/test_nxp_s12xe_l1_admission.py",
-        "catalog/tests/test_microchip_saml1x_route_evidence.py",
-        "catalog/tests/test_microchip_pic32mx_893_l1_admission.py",
-    ], cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
-    assert result.returncode == 0, result.stdout + result.stderr
-    line = next((line for line in result.stdout.splitlines()
-                 if line.startswith("CTD_EXACT_QUALIFICATION_EXECUTION ")), None)
-    assert line, result.stdout
-    counts = json.loads(line.split(" ", 1)[1])
-    assert counts["executed_icpns"] == 3
-    assert counts["eligible_icpns"] > 3
-    assert counts["reused_icpns"] == counts["eligible_icpns"] - 3
+def test_ctd_exact_row_filter_for_multiple_manufacturers(monkeypatch) -> None:
+    # The family tests run independently in ordinary Research. Re-running
+    # them here rebuilt their shared providers before reaching the filter.
+    # Keep only this unit check of the existing selection/counter contract.
+    import catalog_admission_expectations as expectations
+    from plasma_web.device_catalog import get_default_device_catalog
+
+    exact = {("NXP", "MC9S12XEG128CAL"), ("Microchip", "ATSAML10D14A-MF"),
+             ("Microchip", "PIC32MX110F016B-I/ML")}
+    rows = [row for row in get_default_device_catalog().records
+            if (row.vendor, row.family) in {("NXP", "S12XE"),
+                                           ("Microchip", "SAML1X"), ("Microchip", "PIC32MX")}]
+    with monkeypatch.context() as isolated:
+        isolated.setenv("CTD_EXACT_QUALIFICATION_SCOPE", json.dumps(sorted(exact)))
+        isolated.setattr(expectations, "EXACT_SCOPE_SEEN", set())
+        isolated.setattr(expectations, "EXACT_SCOPE_EXECUTED", set())
+        filtered = expectations.qualification_rows(rows)
+        assert {(row.vendor, row.identifier) for row in filtered} == exact
+        assert len(expectations.EXACT_SCOPE_SEEN) == len(rows) > len(exact)
+        assert len(expectations.EXACT_SCOPE_EXECUTED) == len(exact)
 
 
 def test_promotion_report_and_research_test_ownership_do_not_duplicate() -> None:

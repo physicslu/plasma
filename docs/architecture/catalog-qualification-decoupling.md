@@ -500,6 +500,34 @@ and general CI routing cleanup. R04 remains BLOCKED: no alternate archive
 route, authority change, or qualification replay as a substitute. Publisher and
 specific consumer observations are not full-CI EQ-01 acceptance.
 
+**R06 partial cleanup (not acceptance):** Ordinary Product assertions in the
+Catalog projection and installed-wheel evidence-root tests now consume the
+same verified SQLite payload rather than initializing a Programming Registry
+or running another cold Publisher. Direct HIL projection still validates raw
+physical receipts with the existing physical registry, then compares the
+redacted result to the verified Product. Original receipt tamper, Family Ready
+source and anchor, readback, SAFE_OFF and Product integrity tests remain.
+
+- **#1757:** Removed the nested re-run of the three Manufacturer suites in
+  `test_exact_cohort_execution_reuses_unaffected_qualification_rows`.
+  Ordinary Research still runs the Manufacturer suites; the remaining unit
+  test verifies only the row filter/counter it claims to exercise. It is not
+  evidence of EQ-01 eligibility or actual execution counts.
+- **#1720:** Removed the second offline Publisher in the installed-wheel
+  source-only display test. It seeds from the existing verified Product.
+- **#1733 and #1709:** No replacement of authorized input ownership, accepted
+  baseline verification, reviewed exclusions or independent Manufacturer
+  source/evidence checks is claimed by this change. Do not retire live
+  controls merely because a Product consumer no longer needs the Registry.
+
+Observe Provider initialization and item applicability in the parent and
+isolated child interpreters. Separate new exacts, distinct unchanged exacts,
+total requalification calls and the reused accepted population. Green CI,
+test selection and Product projections are not measurement of the four EQ-01
+KPIs. In-depth Publisher input routing and the packaged raw-source loading
+probe currently run in independent subprocesses; their guarantees have not
+yet been replaced. R04 is still blocked.
+
 CTD-01 M03 first bounded fixture experiment: generic concurrent-reader,
 customer/official coexistence, link/rollback, local-batch management and
 Product update/recovery tests use a representative canonical-row SQLite

@@ -649,21 +649,24 @@ def test_stm32f3_reviewed_cohorts_exact_admission() -> None:
             assert provider.lookup("STMicroelectronics", key) is None
 
 
-def test_stm32f7_exact_source_only_admission() -> None:
-    from catalog.qualification.stm32f7_qualification import Stm32F7QualificationProvider, PACKET
+def test_stm32f7_published_exact_source_only_result() -> None:
+    from catalog.qualification.stm32f7_qualification import PACKET
+    from software.python.tests.product_catalog_fixture import product_qualification
+
+    # Production source applicability belongs to the verified Publisher.
+    # Check the result against the independently enumerated exact cohort here;
+    # keep the raw byte-lock rejection cases in the staging tests.
     root = Path(__file__).resolve().parents[2]
-    provider = Stm32F7QualificationProvider(get_default_device_catalog(), root)
-    registry = get_default_programming_qualification_registry()
     records = json.loads((root / PACKET).read_text())["records"]
-    assert len(provider.reviewed_exact_keys) == 173
+    assert len({entry["icpn"] for entry in records}) == len(records) == 173
     for entry in records:
-        proof = registry.describe("STMicroelectronics", entry["icpn"])
+        proof = product_qualification("STMicroelectronics", entry["icpn"])
         assert proof["catalog_level"] == 2 and proof["job_selectable"]
         assert not proof["execution_authorized"] and not proof["physical_programming_qualified"]
-        variants = proof["programming"]["flash_geometry"]["variants"]
+        geometry = proof["programming"]["flash_geometry"]
+        assert geometry["main_flash_size_bytes"] == entry["flash_size_bytes"]
         if entry["batch"] == "F7-B3" and entry["flash_size_bytes"] == 1024 * 1024:
-            assert [v["ndbank"] for v in variants] == [1]
-
+            assert [v["ndbank"] for v in geometry["variants"]] == [1]
 
 def test_stm32l4_bounded_exact_dispositions_and_product_projection(tmp_path):
     import pytest
