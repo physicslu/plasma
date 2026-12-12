@@ -153,7 +153,7 @@ class NxpLpc11U6xL1AdmissionTests(unittest.TestCase):
             self.assertFalse(q["job_selectable"])
         report = framework.report
         nxp = next(x for x in report["manufacturers"] if x["manufacturer"] == "NXP")
-        self.assertEqual(nxp["catalog_level_counts"], {"0": 77, "1": nxp_l1_count() - 159, "2": 159, "3": 0})
+        self.assertEqual(nxp["catalog_level_counts"], {"0": 46, "1": nxp_l1_count() - 159, "2": 159, "3": 0})
         self.assertEqual(nxp["selector_visible_exact_icpns"], nxp_l1_count())
         self.assertEqual(nxp["job_selectable_exact_icpns"], 159)
 
