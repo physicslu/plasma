@@ -483,3 +483,54 @@ def test_os_provisioning_distinguishes_preflight_and_possible_mutation(tmp_path,
         deployment._provision_os_dependencies(packages, runner=runner)
     assert isinstance(error.value, deployment.OSProvisioningRefused) == (phase == "simulate")
     assert any(cmd[0] == "apt-get" and "-s" not in cmd for cmd in calls) == (phase != "simulate")
+
+
+@pytest.mark.parametrize("outcome", ["preflight", "partial", "interrupted", "ready"])
+def test_api_os_provisioning_journals_before_mutation_and_preserves_unknown(tmp_path, monkeypatch, outcome):
+    class Fresh(FakeInstaller):
+        def _previous_current(self, current):
+            return None
+
+    c = _coordinator(tmp_path, Fresh())
+    api = "f" * 32
+    packages = tmp_path / "os-dependencies"
+    packages.mkdir()
+    def missing():
+        raise deployment.DeploymentError("OS packages missing")
+    monkeypatch.setattr(deployment, "_os_dependency_evidence", missing)
+
+    def provision(path, *, before_mutation):
+        assert path == packages
+        if outcome == "preflight":
+            raise deployment.OSProvisioningRefused("simulation refused")
+        before_mutation()
+        record = c.journal.read()
+        assert record.state == "staging" and record.api_transaction_id == api
+        assert record.module == "os-provisioning"
+        if outcome == "partial":
+            raise deployment.DeploymentError("apt-get failed")
+        if outcome == "interrupted":
+            raise KeyboardInterrupt()
+        return {"action": "installed"}
+
+    monkeypatch.setattr(deployment, "_provision_os_dependencies", provision)
+    if outcome == "ready":
+        assert c.provision_os(packages, api_transaction_id=api)["action"] == "installed"
+        assert c.journal.read().state == "verified"
+        with c._deployment_lock(resume_os=(api, str(packages))):
+            pass
+        with pytest.raises(deployment.DeploymentError, match="interrupted"):
+            with c._deployment_lock(resume_os=("e" * 32, str(packages))):
+                pass
+    else:
+        expected = {"preflight": deployment.OSProvisioningRefused,
+                    "partial": deployment.DeploymentError, "interrupted": KeyboardInterrupt}[outcome]
+        with pytest.raises(expected):
+            c.provision_os(packages, api_transaction_id=api)
+        if outcome == "preflight":
+            assert c.journal.read() is None
+        else:
+            assert c.journal.read().state == ("recovery_required" if outcome == "partial" else "staging")
+            with pytest.raises(deployment.DeploymentError, match="recovery"):
+                with c._deployment_lock(resume_os=(api, str(packages))):
+                    pass
