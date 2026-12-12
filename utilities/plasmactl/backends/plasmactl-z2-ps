@@ -265,6 +265,9 @@ activate_release() {
   say "provisioning verified Kit OS dependencies"
   python3 "$deployment_tool" --installer "$ppu_installer" --product-root "$product_root" \
     provision-os --packages "$(dirname "$release_artifact")/os-dependencies"
+  # A successful provisioning may have changed distro packages or services.
+  # Never claim a subsequent refusal preceded all target mutations.
+  preinstall_mutated=1
   install_or_reuse_python
   install_or_reuse_openocd
   local -a args=(
