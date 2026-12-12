@@ -1176,127 +1176,149 @@ def _read_accepted_results(path: Path, catalog: DeviceCatalog):
     return accepted
 
 
-def _published_order_delta(
-    manifest: Path, base_manifest: Path, old, current, added, removed, previous_results, changed: set[str],
-):
-    """Prove exact identity-source changes without guessing a Provider."""
-    from catalog.research.manufacturer_device_basic import DEVICE_BASIC_GLOB, ManufacturerDeviceBasicResolver
-    from plasma_web.catalog_product_projection import project_product_display
+def _canonical_input_delta(base_manifest, manifest, old, current, changed):
+    """Find changed Exact inputs in the authenticated canonical sources."""
+    from catalog.qualification.data_qualification import _strict_json
 
     before_root, after_root = base_manifest.parents[3], manifest.parents[3]
-    peer_by_exact = {}
-    additions, withdrawals = {}, {}
-    for key in removed:
-        row = old[key]
-        source = (base_manifest.parent / row.catalog_origin).resolve().relative_to(before_root).as_posix()
-        withdrawals.setdefault(source, set()).add(row.identifier)
-    for key in added:
-        row = current[key]
-        suffix = row.option_suffix or ""
-        peer = old.get((key[0], row.identifier[:-len(suffix)].casefold())) if suffix and row.identifier.endswith(suffix) else None
-        authority = urlsplit(row.source_authority or "")
-        anchor_host = (authority.hostname or "").removeprefix("www.")
-        links = (urlsplit(link) for link in re.findall(r"https://[^;\s]+", row.source_reference or ""))
-        confirmed_exact = any(
-            link.scheme == "https" and (link.hostname == anchor_host
-                or (link.hostname or "").endswith("." + anchor_host))
-            and link.username is None and link.password is None
-            and re.search(r"(?<![a-z0-9])" + re.escape(row.identifier.casefold()) + r"(?![a-z0-9])",
-                          unquote(link.path).casefold())
-            for link in links)
-        if (peer is None or peer.option_suffix is not None or authority.scheme != "https" or not anchor_host
-                or authority.username is not None or authority.password is not None or not confirmed_exact
-                or row.mapping_status != "mapped" or not row.target_config
-                or any(getattr(row, field) != getattr(peer, field) for field in (
-                    "vendor", "family", "subfamily", "base_device", "package", "pin_count", "flash_size",
-                    "temperature_grade", "mapping_status", "mapping_method", "target_config",
-                    "openocd_distribution", "source_authority", "catalog_origin",
-                ))
-                or previous_results[_identity(peer)]["catalog_level"] != 1
-                or any((previous_results[k]["catalog_level"] >= 2
-                        or previous_results[k]["state"] == "CANDIDATE")
-                       for k, old_row in old.items() if (old_row.vendor, old_row.family) == (row.vendor, row.family))):
-            raise DeviceCatalogIntegrityError("new Exact lacks verified manufacturer order and inherited L1 route")
-        peer_by_exact[key] = (row, peer)
-        source = (manifest.parent / row.catalog_origin).resolve().relative_to(after_root).as_posix()
-        additions.setdefault(source, set()).add(row.identifier)
+    base, candidate = (_strict_json(p.read_bytes()) for p in (base_manifest, manifest))
+    before, after = (m.pop("sources") for m in (base, candidate))
+    if base != candidate:
+        raise DeviceCatalogIntegrityError("unproved Catalog metadata change")
 
-    owned = {manifest.relative_to(after_root).as_posix(), *additions, *withdrawals}
+    def source_rows(entries, root, parent):
+        inputs, rows = {}, {}
+        for entry in entries:
+            path = (parent / entry["path"]).resolve().relative_to(root).as_posix()
+            scope = (entry["manufacturer"].casefold(), entry["family"].casefold())
+            if (scope in inputs or not path.startswith("data/device-catalog/research/")
+                    or entry.keys() != {"manufacturer", "family", "path", "row_count",
+                                        "git_blob_sha", "sha256"}
+                    or any(path == x[0] for x in inputs.values())):
+                raise DeviceCatalogIntegrityError("ambiguous canonical source ownership")
+            inputs[scope] = (path, entry)
+            with (root / path).open(encoding="utf-8", newline="") as stream:
+                for fields in csv.DictReader(stream, strict=True):
+                    if None in fields or None in fields.values():
+                        raise DeviceCatalogIntegrityError("ill-formed canonical source row")
+                    key = (scope[0], fields["icpn"].strip().casefold())
+                    rows[key] = fields
+        return inputs, rows
+
+    before_inputs, before_rows = source_rows(before, before_root, base_manifest.parent)
+    after_inputs, after_rows = source_rows(after, after_root, manifest.parent)
+    if old.keys() != before_rows.keys() or current.keys() != after_rows.keys():
+        raise DeviceCatalogIntegrityError("canonical source identity set drift")
+    changed_exact = {k for k in current if after_rows[k] != before_rows.get(k)
+                     or k not in old or _accepted_identity_digest(old[k]) != _accepted_identity_digest(current[k])}
+    withdrawn = old.keys() - current.keys()
+    if not (changed_exact or withdrawn):
+        if before != after:
+            raise DeviceCatalogIntegrityError("canonical source changed without an Exact delta")
+        return set(), set(), set()
+
+    scopes = {(current[k].vendor.casefold(), current[k].family.casefold()) for k in changed_exact}
+    scopes |= {(old[k].vendor.casefold(), old[k].family.casefold())
+               for k in (changed_exact & old.keys()) | withdrawn}
+    altered = {key for key in before_inputs.keys() | after_inputs.keys()
+               if before_inputs.get(key) != after_inputs.get(key)}
+    if altered != scopes:
+        raise DeviceCatalogIntegrityError("collateral canonical source change")
+    owned = {manifest.relative_to(after_root).as_posix()}
+    for scope in altered:
+        for path, _ in (table[scope] for table in (before_inputs, after_inputs) if scope in table):
+            if path in changed:
+                owned.add(path)
+        paths = {table[scope][0] for table in (before_inputs, after_inputs) if scope in table}
+        if not paths & owned:
+            raise DeviceCatalogIntegrityError("unauthenticated canonical source delta")
     if not owned <= changed:
-        raise DeviceCatalogIntegrityError("Exact identity source or manifest change is not authenticated")
+        raise DeviceCatalogIntegrityError("unauthenticated Catalog manifest delta")
+    return owned, changed_exact, withdrawn
 
-    def identity_rows(path):
-        if not path.exists():
-            return {}
-        with path.open(encoding="utf-8", newline="") as stream:
-            rows = list(csv.DictReader(stream, strict=True))
-        by_exact = {row["icpn"]: row for row in rows}
-        if len(rows) != len(by_exact):
-            raise DeviceCatalogIntegrityError("duplicate Exact identity in source delta")
-        return by_exact
 
-    for path in additions.keys() | withdrawals.keys():
-        before_rows = identity_rows(before_root / path)
-        after_rows = identity_rows(after_root / path)
-        if (after_rows.keys() - before_rows.keys() != additions.get(path, set())
-                or before_rows.keys() - after_rows.keys() != withdrawals.get(path, set())
-                or any(before_rows[k] != after_rows[k] for k in before_rows.keys() & after_rows.keys())):
-            raise DeviceCatalogIntegrityError("other source rows changed during Exact publication")
+def _validate_exact_identity_source(row, previous, authority_hosts, known_routes, engine):
+    """Reuse reviewed canonical identity provenance; it cannot grant L2."""
+    def url(value):
+        try:
+            item = urlsplit(value)
+            if item.scheme == "https" and item.hostname and item.username is None and item.password is None:
+                return item
+        except ValueError:
+            pass
+        return None
 
-    verified_display = {}
-    for path in sorted(changed - owned):
+    authority = url(row.source_authority or "")
+    trusted_hosts = authority_hosts or ({authority.hostname} if authority else set())
+    links = [item for value in re.findall(r"https://[^;|\s]+", row.source_reference or "")
+             if (item := url(value)) is not None]
+    if authority:
+        links.append(authority)
+    exact = re.compile(r"(?<![a-z0-9])" + re.escape(row.identifier.casefold()) + r"(?![a-z0-9])")
+    direct = any(any(link.hostname == host or link.hostname.endswith("." + host) for host in trusted_hosts)
+                 and exact.search(unquote(link.path + "?" + link.query).casefold()) for link in links)
+    # An existing verified identity can keep its locked origin when correcting
+    # URL-independent metadata; a changed identity/route still needs its own source.
+    retained = previous is not None and all(
+        getattr(previous, k) == getattr(row, k) for k in (
+            "vendor", "identifier", "family", "subfamily", "base_device", "package",
+            "pin_count", "flash_size", "temperature_grade", "source_reference", "source_authority"))
+    if not (direct or retained):
+        raise DeviceCatalogIntegrityError("new or corrected Exact lacks independently attributable manufacturer identity")
+    if row.mapping_status != "mapped":
+        return
+    if (not re.fullmatch(r"tcl/target/(?:[a-zA-Z0-9_.+-]+/)*[a-zA-Z0-9_.+-]+[.]cfg", row.target_config)
+            or ".." in Path(row.target_config).parts):
+        raise DeviceCatalogIntegrityError("Exact lacks a valid source-backed programming route")
+    if (row.vendor, row.family, row.subfamily, row.base_device, row.target_config) in known_routes:
+        return  # A reviewed base route is applicable; no Exact peer or level requirement.
+    source = f"{engine['source_repository'].removesuffix('.git')}/blob/{engine['source_commit']}/{row.target_config}"
+    if source not in [link.geturl().split("#", 1)[0] for link in links]:
+        raise DeviceCatalogIntegrityError("new or corrected Exact lacks version-pinned route evidence")
+
+
+def _canonical_display_delta(before_root, after_root, old, current, exact, removed, touched):
+    """Use existing Device Basic validation without loading a catalog-wide Provider."""
+    from catalog.qualification.data_qualification import _strict_json
+    from catalog.research.manufacturer_device_basic import DEVICE_BASIC_GLOB, ManufacturerDeviceBasicResolver
+
+    known, changed = set(), {}
+    for path in sorted(touched):
         profile = Path(path)
         if profile.parent != Path("data/ic-support/device-basic") or not profile.match(DEVICE_BASIC_GLOB):
             continue
-        before = json.loads((before_root / profile).read_bytes())
-        after = json.loads((after_root / profile).read_bytes())
-        pairs = {row.identifier: peer.identifier for row, peer in peer_by_exact.values()
-                 if (row.vendor, row.family) == (before["manufacturer"], before["family"])}
-        existing = before["bindings"]
-        gone = {old[key].identifier for key in removed
-                if (old[key].vendor, old[key].family) == (before["manufacturer"], before["family"])}
-        gone &= existing.keys()
-        if (not (pairs or gone) or any(key in verified_display and row.identifier in pairs
-                                      for key, (row, _) in peer_by_exact.items())
-                or after["binding_count"] != before["binding_count"] + len(pairs) - len(gone)
-                or after["bindings"].keys() - existing.keys() != pairs.keys()
-                or existing.keys() - after["bindings"].keys() != gone
-                or any(peer not in existing or peer in gone or after["bindings"][new] != existing[peer]
-                       for new, peer in pairs.items())):
-            raise DeviceCatalogIntegrityError("Exact independent manufacturer display binding is not equivalent")
-        after["binding_count"] += len(gone) - len(pairs)
-        for exact in pairs:
-            del after["bindings"][exact]
-        after["bindings"].update({exact: existing[exact] for exact in gone})
-        if after != before:
-            raise DeviceCatalogIntegrityError("existing manufacturer display inputs changed")
-        owned.add(path)
-        if not pairs:
-            continue
-        resolver = ManufacturerDeviceBasicResolver.from_file(after_root / profile)
-        for key, (row, peer) in peer_by_exact.items():
-            if row.identifier not in pairs:
-                continue
-            basic = resolver.resolve_exact(
-                row.identifier, manufacturer=row.vendor, family=row.family, series=row.subfamily,
-                base_device=row.base_device, package=row.package, pin_count=row.pin_count,
-                flash_size=row.flash_size, temperature_grade=row.temperature_grade)
-            display = previous_results[_identity(peer)]["product_display"]
-            # Only the exact-independent mapping metadata is inherited. An
-            # exact-specific claim must come from the appropriate evidence loader.
-            if (basic is None or any(display[field] is not None for field in (
-                    "backend_candidate", "upstream_openocd_evidence", "selected_profile",
-                    "microchip_ic_information", "nxp_manufacturer_device_profile"))
-                    or (display["backend_source_reference"] or {}).get("evidence_scope") != "catalog_mapping_only"
-                    or not display["backend_providers"]
-                    or any(item["target_config"] != row.target_config or item["software_build_evidence"]
-                           for item in display["backend_providers"])):
-                raise DeviceCatalogIntegrityError("new Exact lacks reusable mapping-only display evidence")
-            verified_display[key] = project_product_display(
-                row, {**display, "manufacturer_device_basic_profile": basic.to_payload()})
-    if verified_display.keys() != added:
-        raise DeviceCatalogIntegrityError("new Exact lacks an independently reviewed manufacturer display binding")
-    return owned, verified_display
+        old_profile, new_profile = (root / profile for root in (before_root, after_root))
+        before, after = (_strict_json(p.read_bytes()) if p.is_file() else None
+                         for p in (old_profile, new_profile))
+        scope = {(doc["manufacturer"], doc["family"]) for doc in (before, after) if doc is not None}
+        if len(scope) != 1:
+            raise DeviceCatalogIntegrityError("changed manufacturer display ownership")
+        vendor, family = next(iter(scope))
+        keys = {k for k in exact if (current[k].vendor, current[k].family) == (vendor, family)}
+        keys |= {k for k in removed if (old[k].vendor, old[k].family) == (vendor, family)}
+        mutable = {k[1] for k in keys}
+        old_bindings = before["bindings"] if before else {}
+        new_bindings = after["bindings"] if after else {}
+        for document, bindings in ((before, old_bindings), (after, new_bindings)):
+            if document is not None and document["binding_count"] != len(bindings):
+                raise DeviceCatalogIntegrityError("manufacturer display binding count mismatch")
+        retained = {name: group for name, group in old_bindings.items() if name.casefold() not in mutable}
+        if (not keys or retained != {name: group for name, group in new_bindings.items()
+                                    if name.casefold() not in mutable}
+                or any(name.casefold() in {k[1] for k in removed} for name in new_bindings)
+                or (before and after and retained and
+                    ({k: v for k, v in before.items() if k not in ("bindings", "binding_count", "groups")} !=
+                     {k: v for k, v in after.items() if k not in ("bindings", "binding_count", "groups")}
+                     or any(before["groups"].get(group) != after["groups"].get(group)
+                            for group in retained.values())))):
+            raise DeviceCatalogIntegrityError("collateral manufacturer display changes")
+        resolver = ManufacturerDeviceBasicResolver.from_file(new_profile) if after else None
+        for key in keys:
+            if key in changed:
+                raise DeviceCatalogIntegrityError("ambiguous changed manufacturer display")
+            changed[key] = resolver
+        known.add(path)
+    return known, changed
 
 
 def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed_sources: set[str]) -> dict[str, Any]:
@@ -1329,19 +1351,47 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
     added = current.keys() - old.keys()
     changed = {key for key in current.keys() & old.keys() if results[key] != before_results[key]}
     touched = set(changed_sources)
-    new_display = {}
-    if added or removed:
-        known, new_display = _published_order_delta(
-            manifest, base_manifest, old, current, added, removed,
-            {k: v[4] for k, v in before_results.items()}, touched)
-        touched -= known
+    old_root, new_root = base_manifest.parents[3], manifest.parents[3]
+    changed_exact = set()
+    display_sources = {}
+    canonical = manifest.relative_to(new_root).as_posix()
+    if canonical in touched or added or removed:
+        owned, changed_exact, withdrawn = _canonical_input_delta(base_manifest, manifest, old, current, touched)
+        if withdrawn != removed:
+            raise DeviceCatalogIntegrityError("unauthenticated Exact withdrawal")
+        touched -= owned
+        displays, display_sources = _canonical_display_delta(
+            old_root, new_root, old, current, changed_exact, removed, touched)
+        touched -= displays
+    from catalog.qualification.backend_source_reference import load_pinned_upstream
+    engine = load_pinned_upstream(new_root) if changed_exact else None
+    if changed_exact:
+        from collections import defaultdict
+        authority_hosts = defaultdict(set)
+        known_routes = set()
+        fallback_hosts = defaultdict(set)
+        for row in old.values():
+            if row.mapping_status == "mapped":
+                known_routes.add((row.vendor, row.family, row.subfamily, row.base_device, row.target_config))
+            source = urlsplit(row.source_authority or "")
+            if source.scheme == "https" and source.hostname and source.username is None and source.password is None:
+                authority_hosts[row.vendor].add(source.hostname.removeprefix("www."))
+            else:
+                link = re.search(r"https://[^;|\s]+", row.source_reference or "")
+                if link:
+                    parsed = urlsplit(link.group())
+                    if parsed.hostname and parsed.username is None and parsed.password is None:
+                        fallback_hosts[row.vendor].add(parsed.hostname.removeprefix("www."))
+        for key in changed_exact:
+            row = current[key]
+            _validate_exact_identity_source(row, old.get(key), authority_hosts[row.vendor] or fallback_hosts[row.vendor],
+                                            known_routes, engine)
 
-    load_scope = ()
-    if touched:
+    load_scope, refreshed = (), {}
+    if touched or changed_exact:
         from catalog.qualification.data_qualification import affected_source_qualification
         from catalog.qualification.programming_qualification import qualification_source_bindings
 
-        old_root, new_root = base_manifest.parents[3], manifest.parents[3]
         prior = []
         for paths, _, _, _ in qualification_source_bindings(catalog, new_root):
             if not touched.intersection(paths):
@@ -1355,16 +1405,27 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
             ]
             if members:
                 prior.append((tuple(sorted(paths)), sorted(members)))
-        load_scope = affected_source_qualification(old_root, new_root, previous, catalog, touched, prior)
+        load_scope, refreshed = affected_source_qualification(
+            old_root, new_root, previous, catalog, touched, prior,
+            identity_changes={(current[k].vendor, current[k].identifier) for k in changed_exact},
+            identity_sources=changed_sources - touched)
 
     proven = set().union(*(exact for exact, _, _, _ in load_scope))
-    affected = {key for key, row in current.items() if (row.vendor, row.identifier) in proven}
-    if changed - affected:
-        raise DeviceCatalogIntegrityError("stored result changed without applicable engineering evidence")
+    affected = {key for key, row in current.items() if (row.vendor, row.identifier) in proven} | changed_exact
+    for key in changed - affected:
+        paths = refreshed.get((current[key].vendor, current[key].identifier), set())
+        _, _, _, prior_proof, prior_q = before_results[key]
+        _, _, _, proof, q = results[key]
+        if (q != prior_q or proof["binding"] != prior_proof["binding"]
+                or proof["source_revision_sha256"] != prior_proof["source_revision_sha256"]
+                or proof["data"].keys() != prior_proof["data"].keys()
+                or any(path not in paths and digest != proof["data"][path]
+                       for path, digest in prior_proof["data"].items())):
+            raise DeviceCatalogIntegrityError("stored result changed without applicable engineering evidence")
     if any(before_results[k][4]["catalog_level"] == 3 for k in affected & old.keys()):
         raise DeviceCatalogIntegrityError("L3 revision requires separately authorized revocation")
     report = {"qualified": [], "unchanged": len((old.keys() & current.keys()) - affected),
-              "software_provider_initializations": len(load_scope)}
+              "software_provider_initializations": sum(load is not None for _, load, _, _ in load_scope)}
     if removed:
         report["withdrawn"] = [[old[k].vendor, old[k].identifier] for k in sorted(removed)]
     if not (added or affected):
@@ -1380,11 +1441,13 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
             if key in dependency_paths:
                 raise DeviceCatalogIntegrityError("overlapping qualified Exact source bindings")
             dependency_paths[key] = set(paths)
+        if load is None:
+            continue
         binding = load()
         if candidate:
             candidates.append(binding)
         else:
-            if set(binding.reviewed_exact_keys) != exact:
+            if not set(binding.reviewed_exact_keys) <= exact:
                 raise DeviceCatalogIntegrityError("actual Provider Exact scope differs from locked source")
             providers.append(binding)
     scoped = DeviceCatalog((current[k] for k in sorted(added | affected)), status="production")
@@ -1392,30 +1455,63 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
     for key in sorted(added | affected):
         row = current[key]
         q = registry.describe(row.vendor, row.identifier)
-        if key in added:
-            if q["catalog_level"] != 1:
-                raise DeviceCatalogIntegrityError("new mapped order requires additional qualification evidence")
-            CatalogSqliteShadowRepository._validate_publication(row, q)
-            expected_display = new_display[key]
-            if results[key][3]["source_revision_sha256"] != row.catalog_revision_sha256:
-                raise DeviceCatalogIntegrityError("new exact source revision stamp mismatch")
-            if results[key][3]["data"] or results[key][3]["binding"]:
-                raise DeviceCatalogIntegrityError("new mapping-only result claims unsupported evidence")
+        proof = results[key][3]
+        old_proof, prior_q = before_results[key][3:] if key in old else ({}, {})
+        stamp = row.catalog_revision_sha256 if key in added else old_proof["source_revision_sha256"]
+        if proof["source_revision_sha256"] != stamp:
+            raise DeviceCatalogIntegrityError("Exact source revision stamp mismatch")
+        if q["catalog_level"] >= 2:
+            permitted = dependency_paths[key]
+            prior_files = set(old_proof.get("data", ()))
+            current_files = set(proof["data"])
+            matched = (current_files & permitted) - {"release/plasma-openocd-engine.json",
+                                                       "release/plasma-openocd-engine-artifacts.json"}
+            if (proof["binding"] != q["registry_id"] or not matched
+                    or not current_files - prior_files <= permitted
+                    or not prior_files <= current_files):
+                raise DeviceCatalogIntegrityError("stored source proof differs from qualified Exact binding")
         else:
-            old_proof, prior_q = before_results[key][3:]
-            proof = results[key][3]
-            expected_display = prior_q["product_display"]
-            if proof["source_revision_sha256"] != old_proof["source_revision_sha256"]:
-                raise DeviceCatalogIntegrityError("existing exact source identity revision stamp changed")
-            if q["catalog_level"] >= 2:
-                if (proof["binding"] != q["registry_id"]
-                        or not set(proof["data"]) - {"release/plasma-openocd-engine.json",
-                                                     "release/plasma-openocd-engine-artifacts.json"}
-                        or not (set(proof["data"]) - set(old_proof["data"])) <= dependency_paths[key]
-                        or not set(old_proof["data"]) <= set(proof["data"])):
-                    raise DeviceCatalogIntegrityError("stored source proof differs from qualified Exact binding")
-            elif proof != old_proof:
+            if not row.target_config and q.get("route_evidence"):
+                # Existing candidate Registry established the route independently.
+                CatalogSqliteShadowRepository._validate_publication(
+                    row, {**q, "route_evidence": row.source_reference})
+            else:
+                CatalogSqliteShadowRepository._validate_publication(row, q)
+            verified = dependency_paths.get(key, set())
+            if (not old_proof and (proof["data"] or proof["binding"])
+                    or old_proof and (set(proof["data"]) - set(old_proof["data"])) - verified
+                    or prior_q.get("catalog_level", 0) >= 2 and (not verified or proof["binding"])
+                    or old_proof and prior_q["catalog_level"] < 2 and proof["binding"] != old_proof["binding"]):
                 raise DeviceCatalogIntegrityError("unproved lower-level source evidence change")
+        expected_display = prior_q.get("product_display")
+        if key in changed_exact:
+            from catalog.qualification.backend_source_reference import backend_source_reference
+            from catalog.qualification.openocd_provider_registry import mapped_source_description
+            from catalog.research.manufacturer_device_basic import _registry_for_root
+            from plasma_web.catalog_product_projection import project_product_display
+
+            # Keep exact-specific display proof only while the underlying
+            # route/identity remains applicable; recompute mapped metadata
+            # and manufacturer bounds from their own existing inputs.
+            prior_row = old.get(key)
+            same_display_identity = prior_row is not None and all(
+                getattr(row, field) == getattr(prior_row, field) for field in
+                ("vendor", "family", "subfamily", "base_device", "package", "pin_count",
+                 "flash_size", "target_config", "mapping_status", "temperature_grade"))
+            display = dict(expected_display or {}) if same_display_identity else {}
+            resolver = (display_sources[key] if key in display_sources
+                        else _registry_for_root(str(new_root / "data/ic-support")))
+            basic = resolver.resolve_exact(
+                row.identifier, manufacturer=row.vendor, family=row.family, series=row.subfamily,
+                base_device=row.base_device, package=row.package, pin_count=row.pin_count,
+                flash_size=row.flash_size, temperature_grade=row.temperature_grade) if resolver else None
+            display["manufacturer_device_basic_profile"] = (
+                basic.to_payload() if basic is not None and q["catalog_level"] >= 1 else None)
+            if row.mapping_status == "mapped":
+                display["backend_source_reference"] = backend_source_reference(row, None, engine)
+                display["backend_providers"] = [mapped_source_description(row, engine)]
+            display.setdefault("backend_providers", [])
+            expected_display = project_product_display(row, display)
         projected = project_product_qualification(row, q)
         projected["product_display"] = expected_display
         if projected != results[key][4]:

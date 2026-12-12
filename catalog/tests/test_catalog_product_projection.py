@@ -97,40 +97,50 @@ def test_git_delta_rejects_unknown_engineering_input_before_provider(monkeypatch
         validate_accepted_catalog_delta(path, path, {"data/unclassified-engineering-input.json"})
 
 
-def test_withdrawal_checks_exact_source_and_preserves_other_display_rows(tmp_path) -> None:
-    from types import SimpleNamespace
-    from catalog.catalog_engineering_repository import _published_order_delta
+def test_git_delta_allows_real_order_without_peer_but_requires_source_and_route() -> None:
+    from catalog.catalog_engineering_repository import _validate_exact_identity_source
 
-    manifest = "data/device-catalog/production/icpn-v1-manifest.json"
-    source = "data/device-catalog/research/example.csv"
-    profile = "data/ic-support/device-basic/example-device-basic-v1.json"
+    row = get_default_device_catalog().resolve("NXP", "LPC812M101JDH20J")
+    engine = {"source_repository": "https://github.com/openocd-org/openocd.git", "source_commit": "a" * 40}
+    route = "https://github.com/openocd-org/openocd/blob/" + "a" * 40 + "/tcl/target/lpc8xx.cfg"
+    source = "https://www.nxp.com/webapp/chemical-content/LPC824M201JHI33E.html"
+    new = replace(row, identifier="LPC824M201JHI33E", family="LPC82X", subfamily="LPC824",
+                  base_device="LPC824M201JHI33", option_suffix=None, source_authority="https://www.nxp.com",
+                  source_reference=f"{source}; {route}")
+    _validate_exact_identity_source(new, None, {"nxp.com"}, set(), engine)
+    with pytest.raises(DeviceCatalogIntegrityError, match="manufacturer identity"):
+        _validate_exact_identity_source(replace(new, source_reference=source.replace("nxp.com", "fake.example")),
+                                        None, {"nxp.com"}, set(), engine)
+    with pytest.raises(DeviceCatalogIntegrityError, match="version-pinned route evidence"):
+        _validate_exact_identity_source(replace(new, source_reference=source), None, {"nxp.com"}, set(), engine)
+    _validate_exact_identity_source(replace(new, source_reference=source, mapping_status="no_mapping",
+                                            target_config=""), None, {"nxp.com"}, set(), engine)
+
+
+def test_withdrawal_rejects_collateral_display_changes(tmp_path) -> None:
+    from catalog.catalog_engineering_repository import _canonical_display_delta
+
+    manifest = default_catalog_manifest_path()
+    record = get_default_device_catalog().resolve("STMicroelectronics", "STM32G0B1CET6")
     before, after = tmp_path / "old", tmp_path / "new"
-    old_display = {"manufacturer": "Example", "family": "Family", "binding_count": 2,
-                   "bindings": {"ORDER1": "A", "ORDER2": "B"}}
-    new_display = {**old_display, "binding_count": 1, "bindings": {"ORDER2": "B"}}
-    for root, rows, display in (
-        (before, "ORDER1,A\nORDER2,B\n", old_display),
-        (after, "ORDER2,B\n", new_display),
-    ):
-        (root / manifest).parent.mkdir(parents=True)
-        (root / source).parent.mkdir(parents=True)
-        (root / source).write_text("icpn,reference\n" + rows)
+    profile = "data/ic-support/device-basic/stm32g0-device-basic-v1.json"
+    original = json.loads((manifest.parents[3] / profile).read_bytes())
+    candidate = deepcopy(original)
+    candidate["bindings"].pop(record.identifier)
+    candidate["binding_count"] -= 1
+    for root, display in ((before, original), (after, candidate)):
         (root / profile).parent.mkdir(parents=True)
         (root / profile).write_text(json.dumps(display))
-    key = ("example", "order1")
-    old = {key: SimpleNamespace(vendor="Example", family="Family", identifier="ORDER1",
-                                catalog_origin="../research/example.csv")}
+    key = (record.vendor.casefold(), record.identifier.casefold())
 
     def verify():
-        return _published_order_delta(after / manifest, before / manifest, old, {}, set(), {key},
-                                      {}, {manifest, source, profile})
+        return _canonical_display_delta(before, after, {key: record}, {}, (), {key}, {profile})
 
-    assert verify() == ({manifest, source, profile}, {})
-    (after / profile).write_text(json.dumps({**new_display, "bindings": {"ORDER2": "BAD"}}))
-    with pytest.raises(DeviceCatalogIntegrityError, match="existing manufacturer display inputs changed"):
-        verify()
-    (after / source).write_text("icpn,reference\nORDER2,BAD\n")
-    with pytest.raises(DeviceCatalogIntegrityError, match="other source rows changed"):
+    assert verify()[0] == {profile}
+    unrelated_group = next(iter(candidate["bindings"].values()))
+    candidate["groups"][unrelated_group]["ram_size"] = "1 KiB"
+    (after / profile).write_text(json.dumps(candidate))
+    with pytest.raises(DeviceCatalogIntegrityError, match="collateral manufacturer display"):
         verify()
 
 

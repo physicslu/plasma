@@ -759,8 +759,16 @@ observed implementation results are still NOT_RUN.
   accepted outcomes on the approved branch. From that clean checkout, run
   `python controller/packaging/tools/control-station-runtime.py validate-catalog-delta --base-sha <trusted-base-sha>`.
   The existing PR CI derives its base from the exact Git merge checkout.
-  Missing or ambiguous shared source ownership fails closed before a Provider
-  starts; it does not fall back to historical requalification.
+  The canonical CSV/manifest and original source links establish Exact identity,
+  independent of suffix or other orders' levels. Identity alone admits L0.
+  For L1, reuse a documented base route or cite the independent version-pinned
+  applicable route; L2 requires the existing method/Provider's exact reviewed
+  result, and L3 still requires separately authorized physical evidence.
+  Reconcile both sides of a method's locked cohort: only newly bound orders,
+  row-local input changes, or orders affected by changed shared engineering data
+  go through qualification. Unchanged results can refresh a verified file lock
+  without recreating their qualification. Ambiguous or unproved ownership fails
+  closed, never by replaying the historical Catalog.
 - To withdraw an Exact order, remove its row from the locked canonical source
   and its accepted shard in the same reviewed Git change; if updating an
   existing manufacturer display profile, remove only that order's binding.

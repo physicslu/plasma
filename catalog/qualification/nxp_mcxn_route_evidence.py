@@ -20,7 +20,7 @@ _FAMILY = re.compile(r"MCXN(23|24|52|53|54|94)\dV(?:DF|KL|PB)T")
 
 def qualification_rows(catalog: DeviceCatalog):
     rows = [r for r in catalog.records if r.vendor == "NXP" and r.family == "MCX"
-            and r.identifier.startswith("MCXN")]
+            and _FAMILY.fullmatch(r.identifier)]
     if not rows:
         return ()
     names = sorted(r.identifier for r in rows)
