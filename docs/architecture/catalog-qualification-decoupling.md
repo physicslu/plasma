@@ -448,6 +448,18 @@ shared, removed or unverified inputs retain full fallback. Hosted acceptance
 for this implementation remains pending.
 
 
+### EQ-01 pilot: reuse previously accepted exact qualification results
+
+Owner Gate 1 approval, 2026-12-12: **E01–E05 only**. The pilot must add one real Exact ICPN to an accepted 6,972-row Catalog. Acceptance is one new qualification, zero requalification of old exact keys, and 100% preservation/reuse of valid old results, with SQLite integrity, L3 and execution authorization safeguards unchanged. The 10,000 + 1 case is a later scale target.
+
+- The accepted base is the exact main predecessor, not a database supplied by an untrusted caller. Use existing trusted-main producer/run evidence, its artifact digest and input key, and verify the SQLite revision and schema. Git remains the authority for canonical exact identity and source applicability; product SQLite rows are results, not raw evidence. An expired, missing, modified or mismatched proof cannot authorize reuse. An identity, evidence, rule or applicable provider/engine/profile change invalidates reuse for the affected scope. Retain duplicate and ambiguous provider detection.
+- Before building the default Registry, establish the exact input delta and reuse verified unchanged results. Validate the affected exact inputs with existing qualification semantics. Projection, snapshot fingerprints, schema, protected L3 and no execution authorization checks remain, separately from historical qualification. Do not add a framework, registry, planner or database.
+- Record actual per-entrypoint qualification and positive qualification assertion keys/call counts, distinct and repeated. Do not treat projection or integrity scans, mock fixtures, subtests, CTD planner self-tests, or green CI as exact qualification evidence. Exercise the real PR → Qualification → Publisher → SQLite route and record before/after observations for #1755 and #1760. Fail closed if the existing architecture cannot prove eligibility.
+- No G1-A/G1-B or Manufacturer Isolation change is authorized. Do not merge, deploy, or touch hardware. Draft only until exact-head CI and the acceptance evidence above are verified. Other NXP research remains paused.
+
+**Measured reference before implementation:** PR #1755 changed one exact qualification in the Product artifact; its K10 positive assertion loop still visited 64 keys, 63 already admitted. PR #1760 changed 31 MCX N rows; on its merged source, the unchanged K10 assertion loop visited 64 accepted keys. Cold Publisher invoked Registry projection twice per row (13,944 calls), separately from actual source qualification checks. Product reads executed no qualification. These are historical controls, not a claim that the EQ-01 acceptance passed.
+
+
 CTD-01 M03 first bounded fixture experiment: generic concurrent-reader,
 customer/official coexistence, link/rollback, local-batch management and
 Product update/recovery tests use a representative canonical-row SQLite
