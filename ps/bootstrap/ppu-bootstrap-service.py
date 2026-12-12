@@ -1981,19 +1981,20 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                 "error": None,
                 "result": None,
             }
+            journal_before = _file_sha256(self.bootstrap_paths.coordinator_journal)
+            current_before = _current_release_target(self.bootstrap_paths)
             if (self.bootstrap_paths.product_root / "install/last-install.json").is_file():
                 base_paths = self.base_module.BootstrapPaths(
                     self.bootstrap_paths.product_root, self.bootstrap_paths.state_root,
                     self.bootstrap_paths.machine_id_path)
                 previous_runtime = _runtime_deployment_state(
                     self.bootstrap_paths, vars(self.base_module.inspect_runtime(base_paths)), existing)
-                if previous_runtime is not None and previous_runtime.get("state") == "succeeded":
+                if (previous_runtime is not None and previous_runtime.get("state") == "succeeded"
+                        and _file_sha256(self.bootstrap_paths.coordinator_journal) == journal_before
+                        and _current_release_target(self.bootstrap_paths) == current_before):
                     record["previous_runtime"] = previous_runtime
-                    record["previous_coordinator_sha256"] = _file_sha256(self.bootstrap_paths.coordinator_journal)
+                    record["previous_coordinator_sha256"] = journal_before
             _atomic_json(self.bootstrap_paths.deployment_record, record)
-
-            journal_before = _file_sha256(self.bootstrap_paths.coordinator_journal)
-            current_before = _current_release_target(self.bootstrap_paths)
 
             def worker() -> None:
                 record["state"] = "running"
