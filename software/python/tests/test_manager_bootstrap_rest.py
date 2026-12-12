@@ -633,6 +633,19 @@ class ManagerBootstrapRestTests(unittest.TestCase):
         self.assertEqual(probe._platform_mutation_block("z2", programming=True)[0],
                          "ppu_platform_maintenance_active")
 
+    def test_reused_platform_proof_rechecks_current_fleet_identity(self):
+        self.coordinator.paired = True
+        probe = object.__new__(BootstrapPlasmaManagerHandler)
+        platform = self.coordinator.status("z2")
+        self.coordinator.calls.clear()
+        self.assertIsNone(probe._platform_mutation_block("z2", programming=True,
+                                                         platform=platform))
+        BootstrapPlasmaManagerHandler.poller = FakePoller(identity_conflict=True)
+        self.assertEqual(probe._platform_mutation_block("z2", programming=True,
+                                                        platform=platform)[0],
+                         "ppu_observation_untrusted")
+        self.assertFalse(any(call[0] == "status" for call in self.coordinator.calls))
+
     def test_verified_local_completion_admits_after_manager_restart_only_with_maced_identity(self):
         self.coordinator.deployment_state = "succeeded"  # historical API result
         self.coordinator.runtime_release_id = "release-2"

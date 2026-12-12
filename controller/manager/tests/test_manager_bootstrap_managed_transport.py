@@ -183,3 +183,40 @@ def test_managed_deployment_requires_manager_owned_private_runtime_gateway_host(
                     "upload_id": "a" * 32,
                 },
             )
+
+
+@pytest.mark.parametrize("upstream, verdict", [(401, "REJECTED"), (503, "UNAVAILABLE")])
+def test_authenticated_status_refusal_classification(tmp_path, monkeypatch, upstream, verdict):
+    _managed(monkeypatch)
+
+    class RefusingClient(FakeBootstrapClient):
+        def status(self, credential=None, device_id=None):
+            if credential is not None:
+                return upstream, {"ok": False}
+            return super().status(credential, device_id)
+
+    coordinator = VerifiedManagerBootstrapCoordinator(
+        _registry(tmp_path), BootstrapCredentialStore(tmp_path / "credentials.json"),
+        2.0, client_factory=RefusingClient)
+    coordinator.credentials.set("managed-ppu", DEVICE_ID, TOKEN)
+    pairing = coordinator.status("managed-ppu")["pairing"]
+    assert pairing["authentication"] == verdict
+    assert pairing["device_authenticated"] is False
+
+
+def test_authenticated_status_timeout_after_public_read(tmp_path, monkeypatch):
+    _managed(monkeypatch)
+
+    class TimingOutClient(FakeBootstrapClient):
+        def status(self, credential=None, device_id=None):
+            if credential is not None:
+                raise BootstrapManagerError("/v1/status request failed: timed out")
+            return super().status(credential, device_id)
+
+    coordinator = VerifiedManagerBootstrapCoordinator(
+        _registry(tmp_path), BootstrapCredentialStore(tmp_path / "credentials.json"),
+        2.0, client_factory=TimingOutClient)
+    coordinator.credentials.set("managed-ppu", DEVICE_ID, TOKEN)
+    pairing = coordinator.status("managed-ppu")["pairing"]
+    assert pairing["authentication"] == "UNAVAILABLE"
+    assert pairing["device_match"] is False

@@ -89,7 +89,8 @@ from pathlib import Path
 from typing import Any, Callable, Generator, Mapping
 
 from .programming import (
-    MAX_SITES_PER_BATCH, SHARED_CONTROL_FAILURE, TARGET_NOT_READY, TARGET_STATE_UNAVAILABLE,
+    MAX_SITES_PER_BATCH, SHARED_CONTROL_FAILURE,
+    TARGET_NOT_READY, TARGET_STATE_UNAVAILABLE,
     TARGET_TRANSACTION_UNKNOWN, BatchPreparation, BundleProgrammingWorkflow, JOB_TERMINAL,
     PROGRAMMING, SITE_DENIED_BEFORE_HARDWARE, ProgrammingError, _m0_timing,
 )
@@ -440,6 +441,7 @@ class ProgrammingBatchCoordinator:
     def __init__(self, workflow: BundleProgrammingWorkflow, *,
                  journal_path: Path | None = None,
                  platform_gate: Callable[[str], tuple[str, str] | None] | None = None,
+                 platform_gate_evidence: Callable[..., tuple[str, str] | None] | None = None,
                  shared_control_gate: Callable[[], tuple[str, str] | None] | None = None,
                  sleep: Callable[[float], None] = time.sleep,
                  spawn: Callable[[Callable[[], None]], None] | None = None,
@@ -453,6 +455,7 @@ class ProgrammingBatchCoordinator:
         # The Manager's Platform maintenance gate, evaluated per Target PPU at
         # admission and again immediately before each PPU is operated.
         self.platform_gate = platform_gate
+        self.platform_gate_evidence = platform_gate_evidence
         self.shared_control_gate = shared_control_gate or getattr(
             getattr(platform_gate, "__self__", None), "shared_control_gate", None)
         self.workflow.shared_control_gate = self.shared_control_gate
@@ -1061,7 +1064,8 @@ class ProgrammingBatchCoordinator:
         from .shared_control import shared_control_reason
         return shared_control_reason(self.shared_control_gate)
 
-    def _platform_block(self, alias: str) -> tuple[str, str] | None:
+    def _platform_block(self, alias: str, *,
+                        evidence: dict[str, Any] | None = None) -> tuple[str, str] | None:
         """Whether this PPU may be mutated at all. PPU-scoped: one verdict
         covers every Site of that PPU, and asking it once per PPU is also
         what keeps a Batch from reading the same Platform state N times."""
@@ -1072,6 +1076,9 @@ class ProgrammingBatchCoordinator:
         if self.platform_gate is None:
             return None
         try:
+            if evidence is not None and self.platform_gate_evidence is not None:
+                return self.platform_gate_evidence(
+                    alias, evidence=evidence, platform=self.workflow._batch_platform_proof(alias, evidence))
             return self.platform_gate(alias)
         except ProgrammingError as exc:
             return (SHARED_CONTROL_FAILURE if exc.code == "manager_shared_control_failure"
@@ -1131,9 +1138,14 @@ class ProgrammingBatchCoordinator:
         if evidence is not None:
             evidence.clear()
         try:
-            platform = self._platform_block(alias)
-            return platform if platform is not None else self._site_block(
-                alias, site, evidence=evidence)
+            platform_evidence: dict[str, Any] = {}
+            platform = self._platform_block(alias, evidence=platform_evidence)
+            if platform is not None:
+                return platform
+            site_block = self._site_block(alias, site, evidence=evidence)
+            if site_block is None and evidence is not None:
+                evidence.update(platform_evidence)
+            return site_block
         finally:
             if started is not None:
                 _m0_timing("manager_admission", ppu_alias=alias, site_id=site,
@@ -1810,12 +1822,16 @@ class ProgrammingBatchCoordinator:
                                if os.environ.get("PLASMA_M0_TIMING") == "1" else None)
             try:
                 if platform_leader:
-                    platform.set_result(self._platform_block(alias))
-                verdict = platform.result()
+                    shared_evidence: dict[str, Any] = {}
+                    verdict = self._platform_block(alias, evidence=shared_evidence)
+                    platform.set_result((verdict, shared_evidence))
+                verdict, shared_evidence = platform.result()
                 with self._lock:
                     self._dispatch_block(batch, alias)
                 if verdict is None:
                     verdict = self._site_block(alias, site, evidence=evidence)
+                    if verdict is None:
+                        evidence.update(shared_evidence)
                 if verdict is not None:
                     domain, reason = verdict
                     if domain == SHARED_CONTROL_FAILURE:
@@ -1842,7 +1858,15 @@ class ProgrammingBatchCoordinator:
                 try:
                     if site_verdict_fresh:
                         site_verdict_fresh = False
-                        verdict = self._platform_block(alias)
+                        session = self.workflow._batch_session(alias, batch["batch_id"])
+                        if "platform_reservation" in evidence and (
+                                session is None or evidence["platform_reservation"] != (
+                                    session["reservation"]["token"], session["reservation"]["epoch"])):
+                            verdict = (TARGET_NOT_READY, "RESOURCE_RESERVATION_LOST")
+                        else:
+                            # Keep the canonical Gate (including current fleet trust).
+                            # Only its already-proven remote status read is reusable.
+                            verdict = self._platform_block(alias, evidence=evidence)
                     else:
                         verdict = self._admission_block(alias, site, evidence=evidence)
                 finally:
@@ -1888,6 +1912,9 @@ class ProgrammingBatchCoordinator:
                 except ProgrammingError as exc:
                     if number == 1:
                         # Nothing was submitted for this Site: provably BLOCKED.
+                        if exc.code == "bootstrap_authentication_unavailable":
+                            with self._lock:
+                                unit["failure_domain"] = TARGET_STATE_UNAVAILABLE
                         return "BLOCKED", exc.code
                     # The earlier FAIL stands; the retry could not be planned.
                     return "FAIL", f"RETRY_PLAN_REFUSED_{exc.code}"

@@ -40,10 +40,11 @@ ICPN = "STM32F103C8T6"
 
 
 class FakeCoordinator:
-    def __init__(self, *, active_sha=None, paired=True, b3_final="succeeded",
+    def __init__(self, *, active_sha=None, paired=True, authentication=None, b3_final="succeeded",
                  b3_raises=False, status_raises_after_b3=False):
         self.active_sha = active_sha
         self.paired = paired
+        self.authentication = authentication
         self.b3_final = b3_final
         self.b3_raises = b3_raises
         self.status_raises_after_b3 = status_raises_after_b3
@@ -57,7 +58,12 @@ class FakeCoordinator:
         self.calls.append("status")
         if self.status_raises_after_b3 and self.b3_body is not None:
             raise TimeoutError("bootstrap status timed out")
-        return {"ok": True, "pairing": {"paired": self.paired, "device_match": True},
+        verdict = self.authentication or ("PROVEN" if self.paired else "NOT_PAIRED")
+        return {"ok": True, "ppu_alias": alias,
+                "pairing": {"paired": self.paired,
+                                        "device_match": verdict == "PROVEN",
+                                        "device_authenticated": verdict == "PROVEN",
+                                        "authentication": verdict},
                 "bootstrap": {"runtime": {"state": "runtime_active"},
                               "deployment": self.deployment}}
 
@@ -913,6 +919,58 @@ def test_permission_denied(tmp_path, case, code):
     with pytest.raises(ProgrammingError) as caught:
         workflow.plan(alias, plan_body())
     assert caught.value.code == code and gateway.posts == []
+
+
+@pytest.mark.parametrize("verdict, code", [
+    ("REJECTED", "bootstrap_authentication_rejected"),
+    ("UNAVAILABLE", "bootstrap_authentication_unavailable"),
+    ("UNKNOWN", "bootstrap_authentication_invalid"),
+])
+def test_authentication_verdict_blocks_before_job(tmp_path, verdict, code):
+    coord = FakeCoordinator(authentication=verdict)
+    workflow, _c, gateway = make(tmp_path, coordinator=coord)
+    with pytest.raises(ProgrammingError) as caught:
+        workflow.plan(ALIAS, plan_body())
+    assert caught.value.code == code and gateway.posts == []
+
+
+@pytest.mark.parametrize("change", ["none", "reservation_changed", "generation",
+                                    "reservation_expired", "other_ppu"])
+def test_plan_reuses_only_same_reservation_and_controller_proof(tmp_path, change):
+    from types import SimpleNamespace
+
+    workflow, coord, gateway = make(tmp_path)
+    device_id = "ppu-device-0123456789abcdef"
+    current_generation = {"value": 1}
+    coord.credentials = SimpleNamespace(public_state=lambda _alias: {
+        "device_id": device_id, "controller_generation": current_generation["value"],
+        "controller_id": "controller"})
+    original_status = coord.status
+
+    def status(alias):
+        result = original_status(alias)
+        result["pairing"].update(device_id=device_id, controller_generation=1,
+                                 controller_id="controller")
+        return result
+
+    coord.status = status
+    workflow.begin_batch_resource(ALIAS, TEST_BATCH, ROUTE_RESOURCE_SHA, 2)
+    reservation = workflow._batch_session(ALIAS, TEST_BATCH)["reservation"]
+    evidence = {"owner_id": TEST_BATCH, "alias": ALIAS, "site": 2,
+                "platform": status(ALIAS),
+                "platform_reservation": (reservation["token"], reservation["epoch"])}
+    coord.calls.clear()
+    if change == "reservation_changed":
+        reservation["epoch"] = "changed"
+    elif change == "generation":
+        current_generation["value"] = 2
+    elif change == "reservation_expired":
+        workflow._batch_resources.pop((TEST_BATCH, ALIAS))
+    elif change == "other_ppu":
+        evidence["alias"] = "another-ppu"
+    workflow.plan(ALIAS, plan_body(), evidence=evidence)
+    assert coord.calls.count("status") == (0 if change == "none" else 1)
+    assert gateway.posts == []
 
 
 def test_manager_restart_mid_run_is_outcome_unknown_and_latched(tmp_path):
