@@ -1077,7 +1077,8 @@ class ProgrammingBatchCoordinator:
             return None
         try:
             if evidence is not None and self.platform_gate_evidence is not None:
-                return self.platform_gate_evidence(alias, evidence=evidence)
+                return self.platform_gate_evidence(
+                    alias, evidence=evidence, platform=self.workflow._batch_platform_proof(alias, evidence))
             return self.platform_gate(alias)
         except ProgrammingError as exc:
             return (SHARED_CONTROL_FAILURE if exc.code == "manager_shared_control_failure"
@@ -1829,13 +1830,8 @@ class ProgrammingBatchCoordinator:
                     self._dispatch_block(batch, alias)
                 if verdict is None:
                     verdict = self._site_block(alias, site, evidence=evidence)
-                    if verdict is None and shared_evidence.get("platform") is not None:
-                        session = self.workflow._batch_session(alias, batch["batch_id"])
-                        if session is not None:
-                            reservation = session["reservation"]
-                            evidence.update(shared_evidence,
-                                            platform_reservation=(reservation["token"],
-                                                                  reservation["epoch"]))
+                    if verdict is None:
+                        evidence.update(shared_evidence)
                 if verdict is not None:
                     domain, reason = verdict
                     if domain == SHARED_CONTROL_FAILURE:
@@ -1862,17 +1858,15 @@ class ProgrammingBatchCoordinator:
                 try:
                     if site_verdict_fresh:
                         site_verdict_fresh = False
-                        if "platform_reservation" not in evidence:
-                            verdict = self._platform_block(alias, evidence=evidence)
+                        session = self.workflow._batch_session(alias, batch["batch_id"])
+                        if "platform_reservation" in evidence and (
+                                session is None or evidence["platform_reservation"] != (
+                                    session["reservation"]["token"], session["reservation"]["epoch"])):
+                            verdict = (TARGET_NOT_READY, "RESOURCE_RESERVATION_LOST")
                         else:
-                            session = self.workflow._batch_session(alias, batch["batch_id"])
-                            if self.workflow.gate.update_owner(alias) is not None:
-                                verdict = (TARGET_NOT_READY, "PPU_PLATFORM_UPDATE_OWNED")
-                            elif session is None or evidence["platform_reservation"] != (
-                                    session["reservation"]["token"], session["reservation"]["epoch"]):
-                                verdict = (TARGET_NOT_READY, "RESOURCE_RESERVATION_LOST")
-                            else:
-                                verdict = None
+                            # Keep the canonical Gate (including current fleet trust).
+                            # Only its already-proven remote status read is reusable.
+                            verdict = self._platform_block(alias, evidence=evidence)
                     else:
                         verdict = self._admission_block(alias, site, evidence=evidence)
                 finally:

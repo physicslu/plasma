@@ -1117,13 +1117,14 @@ def test_the_platform_gate_is_asked_once_per_ppu_and_covers_its_sites(tmp_path):
     assert gateways["z2"].posts == [] and gateways["z2b"].posts == []
 
 
-def test_first_cycle_shares_fresh_platform_proof_per_ppu(tmp_path):
+@pytest.mark.parametrize("repeat", [1, 2])
+def test_first_cycle_shares_fresh_platform_proof_per_ppu(tmp_path, repeat):
     from types import SimpleNamespace
     holder = {}
     checked = []
 
-    def gate(alias, *, evidence=None):
-        if evidence is not None:
+    def gate(alias, *, evidence=None, platform=None):
+        if evidence is not None and platform is None:
             checked.append(alias)
             evidence.update(platform=holder[alias].status(alias), platform_at=time.monotonic())
         return None
@@ -1136,12 +1137,16 @@ def test_first_cycle_shares_fresh_platform_proof_per_ppu(tmp_path):
         ppu_class=lambda _alias: "unknown",
         public_state=lambda _alias: {"device_id": None, "controller_generation": None,
                                      "controller_id": None})
-    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3), one("z2b", 2, 3)]))
+    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3), one("z2b", 2, 3)],
+                                             repeat=repeat, replace_ic_before_next_cycle=False))
     batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
-    assert batch["counts"]["pass"] == 4, (batch["counts"], [u["reason"] for u in batch["units"]])
-    assert sorted(checked) == ["z2", "z2b"]
-    assert all(coord.calls.count("status") == 1 for coord in coordinators.values())
-    assert all(len(gateway.posts) == 2 for gateway in gateways.values())
+    assert batch["outcome"] == "PASS", (batch["counts"], [u["reason"] for u in batch["units"]])
+    # First Cycle: one proof per PPU. Each later Site Cycle rechecks the
+    # Platform, but its immediately following Plan must not repeat that read.
+    expected = 1 + 2 * (repeat - 1)
+    assert sorted(checked) == ["z2"] * expected + ["z2b"] * expected
+    assert all(coord.calls.count("status") == expected for coord in coordinators.values())
+    assert all(len(gateway.posts) == 2 * repeat for gateway in gateways.values())
 
 
 def test_batch_keeps_authentication_unavailable_failure_domain(tmp_path):
@@ -1158,7 +1163,9 @@ def test_batch_keeps_authentication_unavailable_failure_domain(tmp_path):
 def test_shared_platform_proof_still_checks_update_owner(tmp_path):
     holder = {}
 
-    def gate(alias, *, evidence=None):
+    def gate(alias, *, evidence=None, platform=None):
+        if holder and holder["workflow"].gate.update_owner(alias) is not None:
+            return ("TARGET_NOT_READY", "PPU_PLATFORM_UPDATE_OWNED")
         if evidence is not None:
             evidence["platform"] = holder["coordinator"].status(alias)
             holder["workflow"].gate.update_owner = lambda _alias: object()

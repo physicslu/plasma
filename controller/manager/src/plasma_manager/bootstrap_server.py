@@ -360,7 +360,8 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
 
     @classmethod
     def platform_gate_reason(cls, alias: str, *,
-                             evidence: dict[str, Any] | None = None) -> tuple[str, str] | None:
+                             evidence: dict[str, Any] | None = None,
+                             platform: dict[str, Any] | None = None) -> tuple[str, str] | None:
         """The same gate, classified by failure domain, for a non-request caller.
 
         The Batch coordinator re-evaluates this immediately before it operates
@@ -396,7 +397,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         probe._fleet_item_for_alias = probe._programming_fleet_item_for_alias
         try:
             block = cls._platform_mutation_block(probe, alias, programming=True,
-                                                 evidence=evidence)
+                                                 evidence=evidence, platform=platform)
         except (BootstrapManagerError, PPUHTTPError) as exc:
             return TARGET_STATE_UNAVAILABLE, f"PPU_PLATFORM_STATE_UNREADABLE_{type(exc).__name__}"
         except Exception as exc:
@@ -405,7 +406,8 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
 
     def _platform_mutation_block(self, alias: str, *, programming: bool = False,
                                  update_owner: bool = False,
-                                 evidence: dict[str, Any] | None = None) -> tuple[str, str] | None:
+                                 evidence: dict[str, Any] | None = None,
+                                 platform: dict[str, Any] | None = None) -> tuple[str, str] | None:
         # Platform maintenance authorization is independent from programming
         # Registration. Registration controls managed Site/programming admission;
         # this gate instead proves the PPU is safe to mutate at the Platform layer.
@@ -416,7 +418,8 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         if not programming and self._alias_has_active_execution(alias):
             return ("ppu_busy",
                     "active PPU Jobs must finish or be cancelled before Platform maintenance")
-        platform = self._bootstrap().status(alias)
+        if (not programming or platform is None or platform.get("ppu_alias") != alias):
+            platform = self._bootstrap().status(alias)
         if evidence is not None:
             evidence["platform"] = platform
         bootstrap = platform.get("bootstrap")
