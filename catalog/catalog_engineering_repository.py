@@ -72,35 +72,6 @@ def _prepared_rows(
     return result
 
 
-def prepare_product_rows(
-    cls,
-    catalog: DeviceCatalog,
-    qualification_registry: ProgrammingQualificationRegistry,
-) -> list[tuple[str, str, str, str]]:
-    """Engineering-side input to the new product snapshot publication.
-
-    Reuse canonical source/registry matching and exact identity checks.
-    This prepares rows only: it does not authorize or activate publication.
-    Existing live paths are not switched until the product validators,
-    trusted Publisher and packaging cutover are complete.
-    """
-    from plasma_web.catalog_product_projection import project_product_qualification, project_product_record
-
-    if qualification_registry is None:
-        raise DeviceCatalogIntegrityError("product projection requires qualified source")
-    prepared = cls._prepared_rows(catalog, qualification_registry)
-    records = {_identity(record): record for record in catalog.records}
-    result = []
-    for vendor, icpn, record_json, qualification_json in prepared:
-        if qualification_json is None:
-            raise DeviceCatalogIntegrityError("product qualification missing")
-        product = project_product_qualification(
-            records[(vendor, icpn)], json.loads(qualification_json)
-        )
-        result.append((vendor, icpn, _encoded(asdict(project_product_record(records[(vendor, icpn)]))), _encoded(product)))
-    return result
-
-
 def import_verified_manifest(
     self,
     manifest_path: Path,
@@ -1131,7 +1102,6 @@ class CatalogEngineeringRepository(CatalogSqliteShadowRepository):
 
     _init_engineering_tables = staticmethod(init_engineering_tables)
     _prepared_rows = staticmethod(_prepared_rows)
-    prepare_product_rows = classmethod(prepare_product_rows)
     import_verified_manifest = import_verified_manifest
     export_product_snapshot = export_product_snapshot
     verify_parity = verify_parity
