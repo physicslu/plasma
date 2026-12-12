@@ -704,7 +704,9 @@ def _recover_interrupted_api_deployment(paths: ServicePaths) -> dict[str, Any] |
                         fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                         if (record["state"] == "queued"
                                 and "previous_coordinator_sha256" in record
-                                and _file_sha256(paths.coordinator_journal) == record["previous_coordinator_sha256"]):
+                                and "previous_current_target" in record
+                                and _file_sha256(paths.coordinator_journal) == record["previous_coordinator_sha256"]
+                                and _current_release_target(paths) == record["previous_current_target"]):
                             _admit_coordinator_journal(paths)
                             record.update(state="failed", updated_at_epoch_s=time.time(),
                                           error_code=KIT_PREINSTALL_REFUSED_CODE,
@@ -1994,6 +1996,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             journal_before = _file_sha256(self.bootstrap_paths.coordinator_journal)
             current_before = _current_release_target(self.bootstrap_paths)
             record["previous_coordinator_sha256"] = journal_before
+            record["previous_current_target"] = current_before
             if (self.bootstrap_paths.product_root / "install/last-install.json").is_file():
                 base_paths = self.base_module.BootstrapPaths(
                     self.bootstrap_paths.product_root, self.bootstrap_paths.state_root,
