@@ -49,7 +49,7 @@ class McxaRouteEvidenceTests(unittest.TestCase):
             self.assertFalse(q["execution_authorized"])
             self.assertFalse(q["hardware_runtime_ready"])
         self.assertEqual(seen, a18)
-        self.assertEqual(registry.describe("NXP", "K32L2A31VLH1A")["catalog_level"], 0)
+        self.assertEqual(registry.describe("NXP", "MCXE245VLH")["catalog_level"], 0)
 
     def test_source_and_cohort_tampering_fail_closed(self) -> None:
         base = list(self.catalog.records)

@@ -1,0 +1,51 @@
+from collections import Counter
+from dataclasses import replace
+
+import pytest
+
+from catalog.qualification.nxp_k32l2_route_evidence import admitted_nxp_k32l2_programming_routes
+from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, get_default_device_catalog
+
+
+def test_k32l2_exact_pflash_routes_are_candidates_only():
+    catalog = get_default_device_catalog()
+    candidates = admitted_nxp_k32l2_programming_routes(catalog)
+    registry = get_default_programming_qualification_registry()
+    rows = [r for r in catalog.records if r.vendor == "NXP" and r.family == "K32L2"]
+    assert Counter(r.identifier[:8] for r in rows) == {
+        "K32L2A31": 2, "K32L2A41": 2, "K32L2B11": 4, "K32L2B21": 4, "K32L2B31": 4,
+    }
+    route_hashes = set()
+    for row in rows:
+        route = candidates.lookup(row)
+        assert route["route_kind"] == "OFFICIAL_PATH"
+        assert route["applicability"] == "EXACT_ICPN"
+        assert route["route_source_url"].endswith(f"/{row.identifier}/index.cfm")
+        assert "Cyclone / SWD" in route["applicability_source"]
+        assert "_pflash.arp" in route["applicability_source"]
+        assert not route["executable"]
+        assert not route["production_binding_authorized"]
+        route_hashes.add(route["route_source_sha256"])
+        q = registry.describe("NXP", row.identifier)
+        assert q["catalog_level"] == 1
+        assert q["selector_visible"]
+        assert not q["job_selectable"]
+        assert not q["execution_authorized"]
+        assert not q["physical_programming_qualified"]
+        assert row.mapping_status == "no_mapping"
+    assert len(route_hashes) == 16
+    assert registry.describe("NXP", "MCXE245VLH")["catalog_level"] == 0
+
+
+def test_k32l2_altered_exact_identity_or_route_fails_closed():
+    rows = list(get_default_device_catalog().records)
+    i = next(i for i, r in enumerate(rows) if r.identifier == "K32L2A31VLH1A")
+    for fields in ({"source_reference": "unreviewed exact page"}, {"flash_size": "512 kB"},
+                   {"pin_count": "100"}, {"target_config": "tcl/target/klx.cfg"}):
+        altered = rows.copy()
+        altered[i] = replace(rows[i], **fields)
+        with pytest.raises(DeviceCatalogIntegrityError, match="identity or route drift"):
+            admitted_nxp_k32l2_programming_routes(DeviceCatalog(altered, status="production"))
+    with pytest.raises(DeviceCatalogIntegrityError, match="reviewed exact cohort changed"):
+        admitted_nxp_k32l2_programming_routes(DeviceCatalog(rows[:i] + rows[i+1:], status="production"))
