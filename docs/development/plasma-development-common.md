@@ -20,9 +20,10 @@ not a declaration that disabled executable controls are already enabled.
 Execution Identity and OS Permission are separate decisions. An Owner-approved
 Work Order authorizes the bounded operation; Path 2 selects deterministic CLI
 and Path 3 selects Codex. Both default to the existing non-root Runner identity.
-Only the trusted main Dispatcher may select Owner Context for a reviewed,
-operation-specific command after checking the owner event, Work Order digest,
-exact main source and applicable artifact identity. The installed non-root
+An explicit `execution_identity: owner` in an authenticated, digest-bound
+main-source Path 2 operator Work Order lets the trusted Dispatcher select
+Owner Context for its exact reviewed script and argv; absence means Runner.
+The selected identity never follows from a tool name. The installed non-root
 sudo delegation changes the Linux account for that one command; it never
 changes Codex's identity or grants candidate code an owner process. Actual
 Linux DAC, Docker and service permissions still decide whether the command can
@@ -30,7 +31,8 @@ run. A sudoers grant alone is neither Work Order authorization nor evidence of
 successful execution.
 
 The shared Owner Context currently covers the canonical Control Station
-maintenance CLI and the trusted Z2 release Kit Docker acceptance. The former
+maintenance CLI and the deterministic Path 2 Z2 release Kit Docker acceptance.
+The former
 uses the clean exact-main deployment Worktree; the latter uses the existing
 trusted Actions artifact admission and Kit verifier, then mounts only verified
 Kit bytes and trusted-main test fixtures read-only in a disposable, offline

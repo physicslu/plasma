@@ -16,6 +16,7 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import plasma_development_dispatch as dispatch
+import plasma_trusted_z2_ci_artifact as artifact
 
 SHA = "a" * 40
 REGISTRY = json.loads(
@@ -107,6 +108,8 @@ class Path2OperatorCLI(unittest.TestCase):
         commands = (
             ["status", "local-control-station"],
             ["verify", "local-control-station"],
+            ["logs", "local-control-station"],
+            ["restart", "local-control-station"],
             ["deploy", "local-control-station"],
             ["deploy", "local-control-station", "--dev-fresh-state"],
             ["deploy", "z2-ps"],
@@ -118,7 +121,9 @@ class Path2OperatorCLI(unittest.TestCase):
         for argv in commands:
             with self.subTest(argv=argv), tempfile.TemporaryDirectory() as td:
                 task, approval = admitted(work_order(
-                    script="scripts/plasmactl", argv=argv, timeout_seconds=1800))
+                    script="scripts/plasmactl", argv=argv, timeout_seconds=1800,
+                    execution_identity=("owner" if argv[1] ==
+                                        "local-control-station" else "runner")))
                 root = Path(td)
                 source = root / "scripts/plasmactl"
                 source.parent.mkdir(parents=True)
@@ -174,7 +179,8 @@ class Path2OperatorCLI(unittest.TestCase):
                     args = ["verify", "local-control-station", "--dev-fresh-state"]
                 if mode == "fresh_extra":
                     args += ["--dev-fresh-state", "--dev-fresh-state"]
-                task, approval = admitted(work_order(script="scripts/plasmactl", argv=args))
+                task, approval = admitted(work_order(
+                    script="scripts/plasmactl", argv=args, execution_identity="owner"))
                 if mode == "pr":
                     approval = dict(approval, pr_number=1, pinned_sha="b" * 40,
                                     source_sha="b" * 40)
@@ -297,7 +303,8 @@ class Path2OperatorCLI(unittest.TestCase):
 
     def test_plasmactl_never_bypasses_signature_or_sandbox_guards(self):
         task, approval = admitted(work_order(
-            script="scripts/plasmactl", argv=["status", "local-control-station"]))
+            script="scripts/plasmactl", argv=["status", "local-control-station"],
+            execution_identity="owner"))
         with tempfile.TemporaryDirectory() as td:
             source = Path(td) / "scripts/plasmactl"
             source.parent.mkdir(parents=True)
@@ -314,7 +321,8 @@ class Path2OperatorCLI(unittest.TestCase):
 
     def test_plasmactl_symlink_is_denied_before_spawn(self):
         task, approval = admitted(work_order(
-            script="scripts/plasmactl", argv=["status", "local-control-station"]))
+            script="scripts/plasmactl", argv=["status", "local-control-station"],
+            execution_identity="owner"))
         with tempfile.TemporaryDirectory() as td:
             source = Path(td) / "scripts/plasmactl"
             source.parent.mkdir(parents=True)
@@ -468,55 +476,52 @@ class Path2OperatorCLI(unittest.TestCase):
 
 
 class SharedExecutionIdentity(unittest.TestCase):
-    def owner_task(self, path="path2-cli"):
-        source = {"run_id": 42451604271, "source_sha": SHA}
-        order = {
-            "schema": dispatch.WORK_ORDER_SCHEMA,
-            "objective": "Run one trusted offline Z2 release kit acceptance.",
-            "acceptance": "Record Docker exit and Kit source identity without hardware.",
-            "execution_path": path,
-            "capability": "owner-operation" if path == "path2-cli" else "codex-workspace",
-            "owner_operation": "z2-docker-acceptance",
-            "artifact_source": source,
-        }
-        if path == "path2-cli":
-            order["scope"] = "host-only"
-        return admitted(order)
+    def owner_task(self):
+        return admitted(work_order(
+            script="scripts/plasma_trusted_z2_ci_artifact.py", argv=["accept"],
+            scope="host-only", execution_identity="owner",
+            artifact_source={"run_id": 42451604271, "source_sha": SHA}))
 
-    def test_runner_default_and_owner_bound_to_main_work_order_and_source(self):
-        task, approval = self.owner_task()
+    def test_identity_is_generic_work_order_property(self):
         self.assertEqual(dispatch.execution_identity(
-            {"execution_path": "path2-cli", "capability": "cpu-only"}, None), "runner")
+            {"execution_path": "path3-codex", "capability": "codex-workspace"}, None),
+            "runner")
+        task, approval = admitted(work_order(execution_identity="owner"))
         self.assertEqual(dispatch.execution_identity(task, approval), "owner")
-        self.assertEqual(dispatch.execution_identity(*self.owner_task("path3-codex")), "owner")
+        with tempfile.TemporaryDirectory() as td:
+            source = Path(td) / task["script"]
+            source.parent.mkdir(parents=True)
+            source.write_text("print('candidate')\n")
+            executor = Mock(return_value=subprocess.CompletedProcess(
+                [], 0, b"reviewed\n", b""))
+            with patch.object(dispatch, "verify_trusted_source") as verify:
+                dispatch.run_task(task, workspace=Path(td), approval=approval,
+                                  executor=executor)
+            verify.assert_called_once_with(approval, (task["script"],))
+            command = executor.call_args.args[0]
+            self.assertEqual(command[:4], ["sudo", "-n", "-u", "gordon"])
+            self.assertEqual(command[-3:], [sys.executable,
+                str(dispatch.ROOT / task["script"]), *task["argv"]][-3:])
+            self.assertNotIn(str(source), command)
         for change in ({"pr_number": 1}, {"work_order_sha256": "0" * 64},
-                       {"artifact_source_sha": "b" * 40},
-                       {"execution_path": "path3-codex"}):
+                       {"trusted_sha": "b" * 40}):
             with self.subTest(change=change), self.assertRaises(dispatch.Denied):
                 dispatch.execution_identity(task, approval | change)
+
+    def test_owner_candidate_and_path3_codex_denied(self):
+        for change in ({"pr_number": 123, "source_sha": "b" * 40},
+                       {"execution_path": "path3-codex", "capability": "codex-workspace"}):
+            with self.subTest(change=change):
+                with self.assertRaises(dispatch.Denied):
+                    dispatch.parse_dynamic_work_order(event(work_order(
+                        execution_identity="owner", **change)))
+        task, approval = self.owner_task()
+        self.assertEqual(approval["execution_capability"], "operator-cli")
         with self.assertRaises(dispatch.Denied):
-            dispatch.execution_identity(task | {"artifact_source": {
-                "run_id": 1, "source_sha": SHA}}, approval)
+            dispatch.execution_identity(task | {"execution_identity": "bogus"}, approval)
 
-    def test_owner_operation_rejects_candidate_and_unreviewed_script(self):
-        task, approval = self.owner_task()
-        order = {
-            "schema": dispatch.WORK_ORDER_SCHEMA,
-            "objective": task["objective"], "acceptance": task["acceptance"],
-            "execution_path": "path2-cli", "capability": "owner-operation",
-            "scope": "host-only", "owner_operation": "z2-docker-acceptance",
-            "artifact_source": task["artifact_source"], "pr_number": 123,
-            "source_sha": "b" * 40,
-        }
-        with self.assertRaisesRegex(dispatch.Denied, "WORK_ORDER_OWNER_OPERATION_SCOPE_DENIED"):
-            dispatch.parse_dynamic_work_order(event(order))
-        with self.assertRaisesRegex(dispatch.Denied, "WORK_ORDER_OWNER_OPERATION_SCOPE_DENIED"):
-            dispatch.parse_dynamic_work_order(event(order | {
-                "pr_number": 0, "script": "scripts/experiments/example.py"}))
-        self.assertEqual(approval["execution_capability"], "owner-operation")
-
-    def test_docker_command_is_bounded_and_delegation_failure_stops(self):
-        task, approval = self.owner_task()
+    def test_docker_helper_preserves_functional_result_and_sanitizes_failure(self):
+        task, _ = self.owner_task()
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             kit = root / "plasma-z2-ps-kit-0.2.1-aaaaaaaaaaaa"
@@ -529,154 +534,124 @@ class SharedExecutionIdentity(unittest.TestCase):
                 "status": "TRUSTED_CI_ARTIFACT_VERIFIED",
                 "source_sha": SHA, "run_id": task["artifact_source"]["run_id"],
                 "artifact_name": kit.name, "kit_sha256": digest,
-                "kit_path": str(kit), "sidecar_path": str(sidecar),
-            }))
+                "kit_path": str(kit), "sidecar_path": str(sidecar)}))
             receipt_sha = dispatch.hashlib.sha256(receipt.read_bytes()).hexdigest()
-            process = root / "process.json"
-            install_result = {
-                "result": "PASS", "scope": "ARMv7 offline kit installation/userspace",
-                "release_id": "0.2.1-aaaaaaaaaaaa",
-                "os_packages": {"chrony": "4.5-1"},
-                "systemd_activation": "NOT_RUN", "gateway_health": "NOT_RUN",
-                "bootstrap_restart": "NOT_RUN", "time_sync": "NOT_RUN",
-                "hardware": "NOT_RUN",
-            }
+            result = {"result": "PASS", "scope": "ARMv7 offline kit installation/userspace",
+                      "release_id": "0.2.1-aaaaaaaaaaaa",
+                      "os_packages": {"chrony": "4.5-1"},
+                      "systemd_activation": "NOT_RUN", "gateway_health": "NOT_RUN",
+                      "bootstrap_restart": "NOT_RUN", "time_sync": "NOT_RUN",
+                      "hardware": "NOT_RUN"}
             executor = Mock(return_value=subprocess.CompletedProcess(
-                args=[], returncode=0,
-                stdout=(json.dumps(install_result) + "\n").encode(), stderr=b""))
-            def inspected(command, **_):
-                return approval["trusted_sha"] + "\n" if command[0] == "git" else (
-                    dispatch.Z2_DOCKER_IMAGE_ID + "\n")
-            with patch.dict(dispatch.os.environ, {
-                "PLASMA_Z2_KIT_VERIFIED_RECEIPT": str(receipt),
-                "PLASMA_Z2_KIT_VERIFIED_RECEIPT_SHA256": receipt_sha,
-                "PLASMA_Z2_DOCKER_EVIDENCE": str(process),
-            }), patch("plasma_trusted_z2_ci_artifact.verify_kit_source"), \
-                 patch.object(dispatch.subprocess, "check_output",
-                              side_effect=inspected), \
-                 patch.object(dispatch.subprocess, "run",
-                              return_value=subprocess.CompletedProcess([], 0)):
-                result = dispatch.run_z2_docker_acceptance(
-                    task, approval, executor=executor)
-                self.assertEqual(result["status"], "Z2_DOCKER_ACCEPTANCE_PASS")
-                cmd = executor.call_args.args[0]
-                self.assertEqual(cmd[:9], [
-                    "sudo", "-n", "-u", "gordon", "/usr/bin/env", "-i",
-                    "HOME=/home/gordon", "PATH=/usr/bin:/bin", "docker"])
-                self.assertIn("--rm", cmd)
-                self.assertIn("none", cmd)
-                self.assertIn("--cap-add=NET_ADMIN", cmd)
-                self.assertEqual(cmd.count("--mount"), 4)
-                self.assertTrue(all(cmd[i + 1].endswith(",readonly")
-                                    for i, item in enumerate(cmd) if item == "--mount"))
-                self.assertNotIn("--privileged", cmd)
+                [], 0, (json.dumps(result) + "\n").encode(), b""))
+            evidence = root / "process.json"
+            args = dict(receipt_path=receipt, receipt_sha=receipt_sha,
+                        source_sha=SHA, run_id=task["artifact_source"]["run_id"],
+                        fixture_root=dispatch.ROOT, evidence_path=evidence,
+                        owner_prefix=["sudo", "-n", "-u", "gordon"], executor=executor)
+            with patch.object(artifact, "verify_kit_source"), \
+                 patch.object(artifact.subprocess, "check_output",
+                              return_value=artifact.ACCEPT_IMAGE_ID + "\n"):
+                success = artifact.accept_verified_kit(**args)
+                self.assertEqual(success["functional_result"], result)
+                self.assertEqual(json.loads(evidence.read_text())["functional_result"], result)
+                command = executor.call_args.args[0]
+                self.assertIn("--rm", command)
+                self.assertIn("none", command)
+                self.assertIn("--cap-add=NET_ADMIN", command)
+                self.assertEqual(command.count("--mount"), 4)
+                self.assertTrue(all(command[i + 1].endswith(",readonly")
+                                    for i, item in enumerate(command) if item == "--mount"))
                 self.assertFalse(any("SYS_TIME" in item or "docker.sock" in item
-                                     for item in cmd))
-                self.assertEqual(json.loads(process.read_text())["exit_code"], 0)
-                self.assertEqual(json.loads(process.read_text())["functional_result"],
-                                 install_result)
+                                     for item in command))
                 executor.return_value = subprocess.CompletedProcess(
-                    [], 0, b"unexpected output\n", b"private diagnostic")
-                with self.assertRaisesRegex(dispatch.Denied,
+                    [], 0, b"invalid\n", b"private diagnostic")
+                with self.assertRaisesRegex(artifact.ArtifactDenied,
                                             "Z2_DOCKER_RESULT_CONTRACT_DENIED"):
-                    dispatch.run_z2_docker_acceptance(
-                        task, approval, executor=executor)
-                failed = json.loads(process.read_text())
-                self.assertEqual(failed["functional_result"], {
-                    "result": "FAIL", "reason": "Z2_DOCKER_RESULT_CONTRACT_DENIED"})
-                self.assertNotIn("private diagnostic", process.read_text())
+                    artifact.accept_verified_kit(**args)
+                self.assertEqual(json.loads(evidence.read_text())["functional_result"],
+                                 {"result": "FAIL", "reason": "Z2_DOCKER_RESULT_CONTRACT_DENIED"})
+                self.assertNotIn("private diagnostic", evidence.read_text())
                 executor.return_value = subprocess.CompletedProcess(
                     [], 1, b"", b"private install failure")
-                with self.assertRaisesRegex(dispatch.Denied,
+                with self.assertRaisesRegex(artifact.ArtifactDenied,
                                             "Z2_DOCKER_PROCESS_FAILED"):
-                    dispatch.run_z2_docker_acceptance(
-                        task, approval, executor=executor)
-                self.assertEqual(json.loads(process.read_text())["functional_result"], {
-                    "result": "FAIL", "reason": "Z2_DOCKER_PROCESS_FAILED"})
-                self.assertNotIn("private install failure", process.read_text())
-                executor.reset_mock()
+                    artifact.accept_verified_kit(**args)
+                self.assertNotIn("private install failure", evidence.read_text())
+            with patch.object(artifact, "verify_kit_source"), \
+                 patch.object(artifact.subprocess, "check_output",
+                              side_effect=subprocess.CalledProcessError(1, ["sudo"])):
+                with self.assertRaisesRegex(artifact.ArtifactDenied,
+                                            "Z2_DOCKER_PREFLIGHT_NOT_RUN"):
+                    artifact.accept_verified_kit(**args)
             sidecar.write_text("0" * 64 + f"  {kit.name}\n")
-            with patch.dict(dispatch.os.environ, {
-                "PLASMA_Z2_KIT_VERIFIED_RECEIPT": str(receipt),
-                "PLASMA_Z2_KIT_VERIFIED_RECEIPT_SHA256": receipt_sha,
-            }), patch.object(dispatch.subprocess, "check_output",
-                             side_effect=inspected) as inspect, \
-                 patch.object(dispatch.subprocess, "run",
-                              return_value=subprocess.CompletedProcess([], 0)):
-                with self.assertRaisesRegex(dispatch.Denied,
-                                            "Z2_DOCKER_ARTIFACT_INTEGRITY_DENIED"):
-                    dispatch.run_z2_docker_acceptance(task, approval, executor=executor)
-                self.assertFalse(any(call.args[0][0] == "sudo"
-                                     for call in inspect.call_args_list))
-            sidecar.write_text(f"{digest}  {kit.name}\n")
-            with patch.dict(dispatch.os.environ, {
-                "PLASMA_Z2_KIT_VERIFIED_RECEIPT": str(receipt),
-                "PLASMA_Z2_KIT_VERIFIED_RECEIPT_SHA256": "0" * 64,
-            }), patch.object(dispatch.subprocess, "check_output",
-                             side_effect=inspected) as inspect, \
-                 patch.object(dispatch.subprocess, "run",
-                              return_value=subprocess.CompletedProcess([], 0)):
-                with self.assertRaisesRegex(dispatch.Denied,
-                                            "Z2_DOCKER_RECEIPT_INTEGRITY_DENIED"):
-                    dispatch.run_z2_docker_acceptance(task, approval, executor=executor)
-                self.assertFalse(any(call.args[0][0] == "sudo"
-                                     for call in inspect.call_args_list))
-            with patch.dict(dispatch.os.environ, {
-                "PLASMA_Z2_KIT_VERIFIED_RECEIPT": str(receipt),
-                "PLASMA_Z2_KIT_VERIFIED_RECEIPT_SHA256": receipt_sha,
-            }), patch("plasma_trusted_z2_ci_artifact.verify_kit_source"), \
-                 patch.object(dispatch.subprocess, "check_output",
-                              side_effect=lambda command, **kwargs:
-                                approval["trusted_sha"] + "\n" if command[0] == "git"
-                                else (_ for _ in ()).throw(
-                                    subprocess.CalledProcessError(1, ["sudo"]))), \
-                 patch.object(dispatch.subprocess, "run",
-                              return_value=subprocess.CompletedProcess([], 0)):
-                with self.assertRaisesRegex(dispatch.Denied, "Z2_DOCKER_PREFLIGHT_NOT_RUN"):
-                    dispatch.run_z2_docker_acceptance(task, approval, executor=executor)
-                executor.assert_not_called()
+            with self.assertRaisesRegex(artifact.ArtifactDenied,
+                                        "Z2_DOCKER_ARTIFACT_INTEGRITY_DENIED"):
+                artifact.accept_verified_kit(**args)
+            with self.assertRaisesRegex(artifact.ArtifactDenied,
+                                        "Z2_DOCKER_RECEIPT_INTEGRITY_DENIED"):
+                artifact.accept_verified_kit(**(args | {"receipt_sha": "0" * 64}))
 
-    def test_staged_trusted_verifier_is_denied_before_import(self):
+    def test_staged_verifier_denied_before_import(self):
         task, approval = self.owner_task()
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
-            for relative in (
-                "scripts/plasma_development_dispatch.py",
-                "scripts/plasma_trusted_z2_ci_artifact.py",
-                "tools/engineering/runtime/plasma_trusted_z2_ci_artifact.py",
-                "ps/bootstrap/ppu-bootstrap-kit.py",
-                "software/python/tests/z2_kit_clean_install.py",
-            ):
-                path = repo / relative
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("trusted\n")
-            def git(*args):
-                return subprocess.run(["git", "-C", str(repo), *args],
-                                      check=True, capture_output=True, text=True).stdout.strip()
+            paths = ("scripts/plasma_development_dispatch.py",
+                     "scripts/plasma_trusted_z2_ci_artifact.py",
+                     "tools/engineering/runtime/plasma_trusted_z2_ci_artifact.py",
+                     "ps/bootstrap/ppu-bootstrap-kit.py",
+                     "software/python/tests/z2_kit_clean_install.py")
+            for relative in paths:
+                target = repo / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("trusted\n")
+            def git(*parts):
+                return subprocess.run(["git", "-C", str(repo), *parts],
+                                      capture_output=True, text=True, check=True).stdout.strip()
             git("init", "-q")
             git("config", "user.name", "Test")
             git("config", "user.email", "test@example.invalid")
             git("add", ".")
             git("commit", "-qm", "trusted")
-            trusted_sha = git("rev-parse", "HEAD")
-            verifier = "tools/engineering/runtime/plasma_trusted_z2_ci_artifact.py"
-            (repo / verifier).write_text("staged tamper\n")
-            git("add", verifier)
+            sha = git("rev-parse", "HEAD")
+            (repo / paths[2]).write_text("staged tamper\n")
+            git("add", paths[2])
             self.assertEqual(subprocess.run(
-                ["git", "-C", str(repo), "diff", "--quiet", "--", verifier],
+                ["git", "-C", str(repo), "diff", "--quiet", "--", paths[2]],
                 check=False).returncode, 0)
-            self.assertEqual(subprocess.run(
-                ["git", "-C", str(repo), "diff", "--cached", "--quiet", "--", verifier],
-                check=False).returncode, 1)
-            approved = approval | {
-                "trusted_sha": trusted_sha, "pinned_sha": trusted_sha,
-                "source_sha": trusted_sha}
+            approved = approval | {"trusted_sha": sha, "pinned_sha": sha,
+                                   "source_sha": sha}
             with patch.object(dispatch, "ROOT", repo), \
                  patch.dict(sys.modules, {"plasma_trusted_z2_ci_artifact": None}):
-                with self.assertRaisesRegex(dispatch.Denied,
-                                            "Z2_DOCKER_TRUSTED_SOURCE_DENIED"):
-                    dispatch.run_z2_docker_acceptance(
-                        task, approved, executor=Mock())
+                with self.assertRaisesRegex(dispatch.Denied, "OWNER_TRUSTED_SOURCE_DENIED"):
+                    dispatch.run_task(task, workspace=repo, approval=approved,
+                                      executor=Mock())
+            git("reset", "-q", "HEAD", "--", paths[2])
+            with patch.object(dispatch, "ROOT", repo), \
+                 patch.dict(sys.modules, {"plasma_trusted_z2_ci_artifact": None}):
+                with self.assertRaisesRegex(dispatch.Denied, "OWNER_TRUSTED_SOURCE_DENIED"):
+                    dispatch.run_task(task, workspace=repo, approval=approved,
+                                      executor=Mock())
+
+    def test_artifact_handoff_uses_generic_selected_identity(self):
+        task, approval = self.owner_task()
+        with tempfile.TemporaryDirectory() as td:
+            script = Path(td) / task["script"]
+            script.parent.mkdir(parents=True)
+            script.write_text("# trusted fixture\n")
+            with patch.object(dispatch, "verify_trusted_source") as verify, \
+                 patch.object(artifact, "accept_verified_kit",
+                              return_value={"status": "Z2_DOCKER_ACCEPTANCE_PASS"}) as accept:
+                result = dispatch.run_task(task, workspace=Path(td),
+                                           approval=approval, executor=Mock())
+            self.assertEqual(result["status"], "Z2_DOCKER_ACCEPTANCE_PASS")
+            verify.assert_called_once()
+            args = accept.call_args.kwargs
+            self.assertEqual(args["source_sha"], SHA)
+            self.assertEqual(args["run_id"], task["artifact_source"]["run_id"])
+            self.assertEqual(args["owner_prefix"][:6],
+                             ["sudo", "-n", "-u", "gordon", "/usr/bin/env", "-i"])
+            self.assertNotIn("GH_TOKEN", str(args))
 
 
 if __name__ == "__main__":

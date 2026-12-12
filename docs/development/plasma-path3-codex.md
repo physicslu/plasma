@@ -33,16 +33,12 @@ Gate 1 authorizes the bounded task, source/ref/PR HEAD SHA, executor, device/res
 
 Path 3 uses the [shared Execution Identity policy](plasma-development-common.md).
 Codex itself remains the Runner identity under `workspace-write` for an
-ordinary Work Order. A main-only Work Order may add
-`owner_operation: z2-docker-acceptance` and a trusted
-`artifact_source: {run_id, source_sha}`. After a successful Codex child,
-the trusted Dispatcher alone runs that fixed Docker acceptance as Owner
-Context using the installed sudo delegation. Trusted Actions verifies the
-release Kit before this step; the Dispatcher rechecks its bytes and source.
-The owner operation never executes Codex edits, candidate scripts or an
-unreviewed command, and it does not expose the GitHub token to Codex or the
-container. A failed Codex child prevents the owner operation. Record separate
-Codex and Docker results; no physical HIL is implied.
+ordinary Work Order. Deterministic Z2 Docker Kit acceptance uses the existing
+Path 2 operator CLI route and trusted Artifact helper; it does not require a
+Codex child. Path 3 cannot select Owner identity for the Codex child because
+its editable candidate workspace is outside the reviewed main-source boundary.
+No candidate edits, unreviewed script or GitHub token enter the Path 2
+Owner Context or container. No physical HIL is implied.
 
 Codex owns implementation, real execution, self-tests, failure diagnosis and repair under Gate 1. Default `--sandbox workspace-write`; only an Owner-authenticated, SHA/digest-pinned dynamic hardware Work Order with `codex_execution: guarded-hardware-no-sandbox` selects the reviewed one-shot `--sandbox danger-full-access` mode. This changes sandboxing, **not** the worker's Linux DAC/ACL, root authority, electrical safety or device ownership.
 

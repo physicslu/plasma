@@ -536,7 +536,7 @@ jobs:
       (
         (needs.development-authorize.outputs.execution_path == 'path2-cli' &&
          (
-          contains(fromJSON('["cpu-only","vivado-host-build","operator-cli","owner-operation"]'),
+          contains(fromJSON('["cpu-only","vivado-host-build","operator-cli"]'),
                    needs.development-authorize.outputs.execution_capability) ||
           (needs.development-authorize.outputs.execution_capability == 'z2-cpu-only' &&
            needs.development-authorize.outputs.task_id == 'hil-a2-cpu-only' &&
@@ -548,7 +548,7 @@ jobs:
       )
     # PR #1046: reuse existing SWPC Runner, not a new isolated Runner.
     runs-on: [self-hosted, linux, x64, plasma-codex]
-    timeout-minutes: ${{ needs.development-authorize.outputs.execution_capability == 'vivado-host-build' && 50 || needs.development-authorize.outputs.execution_capability == 'owner-operation' && 35 || needs.development-authorize.outputs.execution_capability == 'operator-cli' && 35 || 5 }}
+    timeout-minutes: ${{ needs.development-authorize.outputs.execution_capability == 'vivado-host-build' && 50 || needs.development-authorize.outputs.execution_capability == 'operator-cli' && 35 || 5 }}
     permissions:
       contents: read
       actions: read
@@ -590,7 +590,7 @@ jobs:
       # trusted verifier as Path 3; no GitHub token enters the Path 2 CLI.
       - name: Admit owner-pinned Z2 Runtime CI Kit (trusted Path 2)
         id: path2-z2ci
-        if: ${{ (needs.development-authorize.outputs.execution_capability == 'operator-cli' || needs.development-authorize.outputs.execution_capability == 'owner-operation') && needs.development-authorize.outputs.artifact_run_id != '' && needs.development-authorize.outputs.pr_number == '0' }}
+        if: ${{ needs.development-authorize.outputs.execution_capability == 'operator-cli' && needs.development-authorize.outputs.artifact_run_id != '' && needs.development-authorize.outputs.pr_number == '0' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -803,8 +803,6 @@ jobs:
             --helper trusted/ps/bootstrap/ppu-bootstrap-kit.py \
             --receipt "$RUNNER_TEMP/plasma-z2-ci-verified-receipt.json" \
             --github-env "$GITHUB_ENV"
-          echo "PLASMA_Z2_KIT_VERIFIED_RECEIPT=$RUNNER_TEMP/plasma-z2-ci-verified-receipt.json" >> "$GITHUB_ENV"
-          echo "PLASMA_Z2_KIT_VERIFIED_RECEIPT_SHA256=$(sha256sum "$RUNNER_TEMP/plasma-z2-ci-verified-receipt.json" | cut -d' ' -f1)" >> "$GITHUB_ENV"
           echo PLASMA_Z2_CI_ARTIFACTS_VERIFIED
       - name: Codex develops, builds and tests candidate; preserve real evidence
         shell: bash
@@ -821,7 +819,6 @@ jobs:
           EXECUTION_CAPABILITY: ${{ needs.development-authorize.outputs.execution_capability }}
           PLASMA_FPGA_PINNED_SHA: ${{ needs.development-authorize.outputs.pinned_sha }}
           PLASMA_FPGA_PR_NUMBER: ${{ needs.development-authorize.outputs.pr_number }}
-          PLASMA_Z2_DOCKER_EVIDENCE: ${{ runner.temp }}/plasma-z2-docker-process.json
         run: |
           set -euo pipefail
           test "$(git -C trusted rev-parse HEAD)" = "$TRUSTED_SHA"
@@ -956,7 +953,6 @@ jobs:
             ${{ runner.temp }}/plasma-path3-receipt.json.sha256
             ${{ runner.temp }}/plasma-z2-ci-admission.json
             ${{ runner.temp }}/plasma-z2-ci-verified-receipt.json
-            ${{ runner.temp }}/plasma-z2-docker-process.json
             ${{ runner.temp }}/plasma-path3-source.patch
             ${{ runner.temp }}/plasma-path3-source.patch.sha256
             ${{ runner.temp }}/plasma-path3-status.txt
