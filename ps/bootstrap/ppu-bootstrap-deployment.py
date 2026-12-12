@@ -696,6 +696,10 @@ def _os_dependency_evidence(runner=None) -> dict[str, Any]:
                        "synchronization": "NOT_VERIFIED"}}
 
 
+class OSProvisioningRefused(DeploymentError):
+    """A verified OS preflight refusal before any package/service mutation."""
+
+
 def _provision_os_dependencies(packages: Path, *, runner=None) -> dict[str, Any]:
     """Install missing Kit OS packages before the Python/OpenOCD probes.
 
@@ -706,10 +710,11 @@ def _provision_os_dependencies(packages: Path, *, runner=None) -> dict[str, Any]
     env = {**os.environ, "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive",
            "NEEDRESTART_MODE": "l"}
 
-    def run(*argv: str):
+    def run(*argv: str, preflight: bool = False):
         result = runner(list(argv), check=False, capture_output=True, text=True, env=env)
         if result.returncode:
-            raise DeploymentError(f"OS dependency provisioning failed: {argv[0]}: "
+            error = OSProvisioningRefused if preflight else DeploymentError
+            raise error(f"OS dependency provisioning failed: {argv[0]}: "
                                   f"{(result.stderr or result.stdout)[-1200:]}")
         return result
 
@@ -717,21 +722,21 @@ def _provision_os_dependencies(packages: Path, *, runner=None) -> dict[str, Any]
     required_missing = set(OS_REQUIRED_PACKAGES) - installed.keys()
     action = "reused"
     if required_missing:
-        if run("dpkg", "--print-architecture").stdout.strip() != "armhf":
-            raise DeploymentError("Kit OS dependencies require ARMhf package architecture")
+        if run("dpkg", "--print-architecture", preflight=True).stdout.strip() != "armhf":
+            raise OSProvisioningRefused("Kit OS dependencies require ARMhf package architecture")
         files = sorted(packages.glob("*.deb"))
         if not files or packages.is_symlink() or any(p.is_symlink() or not p.is_file() for p in files):
-            raise DeploymentError("verified Kit OS dependency package set missing or invalid")
+            raise OSProvisioningRefused("verified Kit OS dependency package set missing or invalid")
         candidates: dict[str, Path] = {}
         for path in files:
-            name = run("dpkg-deb", "-f", str(path), "Package").stdout.strip()
-            architecture = run("dpkg-deb", "-f", str(path), "Architecture").stdout.strip()
+            name = run("dpkg-deb", "-f", str(path), "Package", preflight=True).stdout.strip()
+            architecture = run("dpkg-deb", "-f", str(path), "Architecture", preflight=True).stdout.strip()
             if (not re.fullmatch(r"[a-z0-9][a-z0-9+.-]+", name) or name in candidates
                     or architecture not in {"armhf", "all"}):
-                raise DeploymentError("invalid or duplicate Kit OS dependency")
+                raise OSProvisioningRefused("invalid or duplicate Kit OS dependency")
             candidates[name] = path
         if required_missing - candidates.keys():
-            raise DeploymentError("verified Kit missing OS dependencies: "
+            raise OSProvisioningRefused("verified Kit missing OS dependencies: "
                                   + ", ".join(sorted(required_missing - candidates.keys())))
         # Do not downgrade or force-upgrade installed OS packages.
         missing = {name: path for name, path in candidates.items() if name not in installed}
@@ -741,7 +746,7 @@ def _provision_os_dependencies(packages: Path, *, runner=None) -> dict[str, Any]
                 "-o", "Dir::Etc::sourcelist=/dev/null", "-o", "Dir::Etc::sourceparts=-",
                 "-o", "Dpkg::Options::=--force-confold", "install",
                 *(str(path) for path in missing.values())]
-        plan = run(args[0], "-s", *args[1:]).stdout
+        plan = run(args[0], "-s", *args[1:], preflight=True).stdout
         for line in plan.splitlines():
             fields = line.split()
             if len(fields) < 2:
@@ -750,7 +755,7 @@ def _provision_os_dependencies(packages: Path, *, runner=None) -> dict[str, Any]
             if ((fields[0] == "Inst" and name not in missing)
                     or (fields[0] in {"Remv", "Purg"} and name not in
                         {"systemd-timesyncd", "ntp", "ntpsec", "openntpd"})):
-                raise DeploymentError("OS dependency installation would change unrelated OS packages: " + line)
+                raise OSProvisioningRefused("OS dependency installation would change unrelated OS packages: " + line)
         run(*args)
         action = "installed"
     if not _chrony_ready():
@@ -3228,6 +3233,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             result = DeploymentCoordinator(paths=paths, installer=installer,
                                             runtime_control_socket=args.runtime_control_socket).provision_os(args.packages)
+        except OSProvisioningRefused as exc:
+            print("PLASMA_PREINSTALL_REFUSAL=" + json.dumps({
+                "component": "os-provisioning", "code": "OS_PREFLIGHT_REFUSED",
+                "mutation": False, "message": str(exc)[:300]}, sort_keys=True), file=sys.stderr)
+            return 3
         except (DeploymentError, OSError, subprocess.SubprocessError, installer.Z2InstallerError) as exc:
             print(f"ppu-bootstrap-deployment: OS provisioning failed: {exc}", file=sys.stderr)
             return 2
