@@ -47,6 +47,7 @@ class NxpBatchL1AdmissionTests(unittest.TestCase):
                 (row.family == "LPC111X" and row.identifier in nxp_lpc111x_l2_keys())
                 or row.family in {"LPC11UXX", "LPC11U2X", "S32K144", "S32K146"}
                 or (row.family == "K10" and row.base_device in {"K10DX32M5", "K10DX64M5", "K10DX128M5"})
+                or (row.family == "K10" and row.identifier == "MK10DN512VLL10")
                 or (row.family == "K10" and row.pin_count == "144" and row.base_device in
                     {"K10DX128M10", "K10DX256M10", "K10DN512M10"})
             )
@@ -86,14 +87,18 @@ class NxpBatchL1AdmissionTests(unittest.TestCase):
             self.assertEqual(len(keys), count, filename)
             self.assertFalse(promoted & keys, filename)
             promoted.update(keys)
-        self.assertEqual(len(promoted), 114)
+        self.assertEqual(len(promoted), 114)  # Historical #1741 batch, unchanged.
+        later_packet = json.loads((research / "nxp-k10-m100-100pin-1-l2-source-only-v1.json").read_bytes())
+        later = {row["exact_icpn"] for row in later_packet["rows"]}
+        self.assertEqual(later, {"MK10DN512VLL10"})
+        self.assertFalse(later & promoted)
         initial = nxp_lpc111x_initial_l2_keys()
         self.assertEqual(len(initial), 44)
         self.assertFalse(initial & promoted)
         with (research / "nxp-mpc5747c-15-commercial-l1-v1.csv").open(newline="") as source:
             new_l1 = {row["icpn"] for row in csv.DictReader(source)}
         self.assertEqual(len(new_l1), 15)
-        self.assertFalse(new_l1 & (initial | promoted))
+        self.assertFalse(new_l1 & (initial | promoted | later))
         catalog = get_default_device_catalog()
         registry = get_default_programming_qualification_registry()
         actual = set()
@@ -105,12 +110,12 @@ class NxpBatchL1AdmissionTests(unittest.TestCase):
             counts[q["catalog_level"]] += 1
             if q["catalog_level"] == 2:
                 actual.add(row.identifier)
-            if row.identifier in promoted | new_l1:
+            if row.identifier in promoted | new_l1 | later:
                 self.assertFalse(q["execution_authorized"], row.identifier)
                 self.assertFalse(q["physical_programming_qualified"], row.identifier)
                 self.assertEqual(q["catalog_level"], 1 if row.identifier in new_l1 else 2)
-        self.assertEqual(actual, initial | promoted)
-        self.assertEqual(counts, {0: 70, 1: 1100, 2: 158})
+        self.assertEqual(actual, initial | promoted | later)
+        self.assertEqual(counts, {0: 62, 1: 1107, 2: 159})
         report = CatalogPromotionFramework(catalog, registry).report
         self.assertEqual(report["catalog_level_counts"]["3"], 77)
 

@@ -131,7 +131,7 @@ class RenderDeploymentContractTests(unittest.TestCase):
         self.assertNotIn('PLASMA_CATALOG_PRODUCT_ONLY', script)  # Product is unconditionally product-only
         self.assertIn('seed_product_snapshot(', script)
         self.assertIn('read_product_snapshot(expected_revision=revision)', script)
-        self.assertIn('resolve_catalog_icpn(str(db), "NXP", "MCXA185VLH")', script)
+        self.assertIn('resolve_catalog_icpn(str(db), "NXP", "K32L2A31VLH1A")', script)
         self.assertIn('match[2]["catalog_level"] != 0', script)
         self.assertIn('unset PLASMA_DEVICE_CATALOG_MANIFEST PLASMA_IC_SUPPORT_ROOT PLASMA_RUNTIME_EVIDENCE_ROOT', script)
         self.assertNotIn('import_verified_manifest(', script)
