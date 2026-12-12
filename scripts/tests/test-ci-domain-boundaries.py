@@ -860,6 +860,9 @@ def main() -> int:
     # absorb product packaging or ICPN/SQLite qualification.
     require(python_tests, "--plasma-ci-suite=general", owner="Python CI suite routing")
     icpn_tests = read("python-icpn-sqlite.yml")
+    for anchor in ("HEAD^1", "HEAD^2", "refs/remotes/origin/main",
+                   'git merge-base --is-ancestor "$DELTA_BASE" "$base"'):
+        require(icpn_tests, anchor, owner="ICPN exact Git PR authority")
     require(icpn_tests, 'control-station-runtime.py validate-catalog-delta --base-sha "$base"',
             owner="ICPN Git accepted Exact delta")
     require(icpn_tests, 'control-station-runtime.py publish-catalog --output "$payload/product.sqlite3"',

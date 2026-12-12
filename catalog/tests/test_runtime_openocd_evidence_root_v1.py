@@ -5,7 +5,7 @@ Production exact ICPNs and software execution policy stay independent.
 """
 from __future__ import annotations
 
-from catalog_admission_expectations import mapped_count, nxp_l1_count
+from catalog_admission_expectations import copy_verified_selector_fixture, mapped_count, nxp_l1_count
 
 import os
 import tempfile
@@ -13,10 +13,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from catalog.catalog_engineering_repository import publish_product_catalog
-from plasma_web.device_catalog import DeviceCatalogIntegrityError, default_catalog_manifest_path
+from plasma_web.device_catalog import DeviceCatalogIntegrityError
 from plasma_web.legacy_device_selector import _device_search_payload
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_level_counts
 from catalog.qualification.backend_candidate_registry import (
     ROOT as CANDIDATE_ROOT,
     get_default_backend_candidate_registry,
@@ -51,7 +50,7 @@ class OpenOCDEvidenceRootTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="plasma-source-only-sqlite-")
         self.addCleanup(temporary.cleanup)
         database = Path(temporary.name) / "catalog.sqlite3"
-        publish_product_catalog(default_catalog_manifest_path(), database, actor="catalog-test")
+        copy_verified_selector_fixture(database)
         environment = patch.dict(os.environ, {"PLASMA_CATALOG_SQLITE_DB": str(database)})
         environment.start()
         self.addCleanup(environment.stop)
@@ -75,7 +74,7 @@ class OpenOCDEvidenceRootTests(unittest.TestCase):
         ):
             with self.subTest(part=exact):
                 search = _device_search_payload(exact, limit=1)
-                level_counts = get_default_programming_qualification_registry().summary["catalog_level_counts"]
+                level_counts = product_level_counts()
                 self.assertEqual(
                     search["catalog_size"],
                     sum(level_counts[str(level)] for level in (1, 2, 3)),
@@ -155,46 +154,25 @@ class OpenOCDEvidenceRootTests(unittest.TestCase):
         self.assertIn('if nxp_search.get("total_count", 0) < 1', script)
 
 
-_PACKAGED_REGISTRIES = r"""
-import json, os, sys
-root, research_root, python_root = sys.argv[1], sys.argv[2], sys.argv[3]
-sys.path[:0] = [research_root, python_root]
-os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"] = os.path.join(
-    root, "data", "device-catalog", "production", "icpn-v1-manifest.json")
-os.environ["PLASMA_IC_SUPPORT_ROOT"] = os.path.join(root, "data", "ic-support")
-os.environ["PLASMA_RUNTIME_EVIDENCE_ROOT"] = root
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
-from catalog.qualification.openocd_software_qualification import get_default_openocd_software_qualification_registry
-from catalog.qualification.openocd_provider_registry import get_default_openocd_provider_registry
-from catalog.qualification.physical_compatibility import get_default_physical_compatibility_registry
-from catalog.qualification.family_ready import get_default_family_ready_registry
-from catalog.qualification.nxp_kl25_qualification import get_default_nxp_kl25_qualification_provider
-loaded = {
-    "programming": get_default_programming_qualification_registry(),
-    "openocd_software": get_default_openocd_software_qualification_registry(),
-    "openocd_provider": get_default_openocd_provider_registry(),
-    "physical_compatibility": get_default_physical_compatibility_registry(),
-    "family_ready": get_default_family_ready_registry(),
-    "nxp_kl25": get_default_nxp_kl25_qualification_provider(),
-}
-print(json.dumps({name: type(value).__name__ for name, value in loaded.items()}))
+_NO_SOFTWARE_QUALIFICATION = r"""
+import sys
+def forbid_qualification(event, args):
+    if event == "import" and args[0] in {
+        "catalog.qualification.programming_qualification",
+        "catalog.qualification.openocd_software_qualification",
+        "catalog.qualification.openocd_provider_registry",
+    }:
+        raise AssertionError("Product packaging imported software qualification: " + args[0])
+sys.addaudithook(forbid_qualification)
 """
 _XL_DOCUMENTARY_REVIEW = "docs/architecture/stm32f103-high-xl-l2-data-only-gap-audit-20261127.md"
 
 
 class PackagedCatalogExportRootTests(unittest.TestCase):
-    """The Control Station Catalog export must hold every file the loaders read.
-
-    controller/packaging/tools/control-station-runtime.py exports only CATALOG_TREES via git
-    archive; its full Selector trace runs only in the manual packaging suite.
-    #1551 locked a docs/architecture review outside that export and broke every
-    runtime build without failing ordinary CI. Build the root-reading registries
-    against the export with an explicit evidence root (missing files fail
-    closed instead of looking like a slim bundle).
-    """
+    """The actual Git export must retain locked documentary input, without requalifying."""
 
     @staticmethod
-    def _export(destination: Path) -> None:
+    def _export(destination: Path):
         import importlib.util
 
         spec = importlib.util.spec_from_file_location(
@@ -203,45 +181,46 @@ class PackagedCatalogExportRootTests(unittest.TestCase):
         packager = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(packager)
         packager._export_canonical_catalog(REPO, destination)
+        return packager
 
     @staticmethod
-    def _load_registries(root: Path):
+    def _publish(root: Path, packager):
         import subprocess
         import sys
 
         return subprocess.run(
-            [sys.executable, "-I", "-B", "-c", _PACKAGED_REGISTRIES,
-             str(root), str(REPO), str(REPO / "software" / "python")],
-            cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=300,
+            [sys.executable, "-I", "-B", "-c", _NO_SOFTWARE_QUALIFICATION + packager._PUBLISH_CATALOG,
+             str(root), packager._python_source_roots(REPO, research=True), str(root / "product.sqlite3")],
+            cwd=root, capture_output=True, text=True, timeout=300,
         )
 
-    def test_catalog_registries_load_from_packaged_export_only(self) -> None:
+    def test_catalog_publishes_from_packaged_git_data_without_software_qualification(self) -> None:
         import json
+
+        from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
+        from plasma_web.device_catalog import get_default_device_catalog
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            self._export(root)
-            completed = self._load_registries(root)
-        self.assertEqual(completed.returncode, 0, completed.stderr[-2000:])
-        self.assertEqual(json.loads(completed.stdout.strip().splitlines()[-1]), {
-            "programming": "ProgrammingQualificationRegistry",
-            "openocd_software": "OpenOCDSoftwareQualificationRegistry",
-            "openocd_provider": "OpenOCDProviderRegistry",
-            "physical_compatibility": "PhysicalCompatibilityRegistry",
-            "family_ready": "FamilyReadyRegistry",
-            "nxp_kl25": "NxpKl25QualificationProvider",
-        })
+            completed = self._publish(root, self._export(root))
+            self.assertEqual(completed.returncode, 0, completed.stderr[-2000:])
+            revision = json.loads(completed.stdout)["revision_sha256"]
+            snapshot = CatalogSqliteShadowRepository(root / "product.sqlite3").read_product_snapshot(
+                expected_revision=revision)
+            self.assertEqual(snapshot.catalog.size, get_default_device_catalog().size)
+            self.assertTrue(all(q["execution_authorized"] is False for q in snapshot.qualifications.values()))
 
     def test_export_missing_locked_documentary_review_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            self._export(root)
+            packager = self._export(root)
             review = root / _XL_DOCUMENTARY_REVIEW
             self.assertTrue(review.is_file())
             review.unlink()
-            completed = self._load_registries(root)
-        self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(Path(_XL_DOCUMENTARY_REVIEW).name, completed.stderr)
+            completed = self._publish(root, packager)
+            self.assertFalse((root / "product.sqlite3").exists())
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn(Path(_XL_DOCUMENTARY_REVIEW).name, completed.stderr)
 
 
 if __name__ == "__main__":

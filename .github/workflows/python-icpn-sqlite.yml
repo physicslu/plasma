@@ -164,7 +164,7 @@ jobs:
               data/device-catalog/production/icpn-v1-manifest.json \
               data/device-catalog/research data/ic-support release docs/evidence
             # Bind proof metadata as well as the subsequent Product fingerprint.
-            [[ "$(git rev-parse "$head:data/device-catalog/production/accepted")" == 4790d7f71a9679635482775be2a6e5064eccca95 ]]
+            [[ "$(git rev-parse "$head:data/device-catalog/production/accepted")" == 06e891829aec48f442e337f14a28bf518642c9bd ]]
             echo "bootstrap=true" >> "$GITHUB_OUTPUT"
           fi
 
