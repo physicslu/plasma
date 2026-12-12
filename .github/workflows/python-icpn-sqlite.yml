@@ -7,7 +7,7 @@ on:
     branches: [main]
     paths:
       # Product Catalog data the Engineering Publisher actually reads
-      # (enforced by catalog/tests/test_publisher_input_routing.py).
+      # (enforced when the Publisher payload is sealed).
       - "data/device-catalog/**"
       - "data/ic-support/profiles/**"
       - "data/ic-support/target/**"
@@ -56,7 +56,7 @@ on:
   pull_request:
     paths:
       # Product Catalog data the Engineering Publisher actually reads
-      # (enforced by catalog/tests/test_publisher_input_routing.py).
+      # (enforced when the Publisher payload is sealed).
       - "data/device-catalog/**"
       - "data/ic-support/profiles/**"
       - "data/ic-support/target/**"
@@ -173,12 +173,11 @@ jobs:
           mkdir "$payload"
           python controller/packaging/tools/control-station-runtime.py publish-catalog \
             --output "$payload/product.sqlite3" --qualification-trace "$RUNNER_TEMP/eq01-qualification-trace.json" > "$payload/product-revision.json"
-          if [[ -f "$RUNNER_TEMP/eq01-qualification-trace.json" ]]; then
-            cat "$RUNNER_TEMP/eq01-qualification-trace.json"
-          fi
+          cat "$RUNNER_TEMP/eq01-qualification-trace.json"
           python tools/ci/component-artifact-cache.py seal --component icpn-catalog \
             --payload "$payload" --receipt "$RUNNER_TEMP/catalog-component-receipt.json" \
-            --sealed "$RUNNER_TEMP/catalog-component-sealed"
+            --sealed "$RUNNER_TEMP/catalog-component-sealed" \
+            --publisher-input-trace "$RUNNER_TEMP/eq01-qualification-trace.json"
           key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$RUNNER_TEMP/catalog-component-receipt.json")"
           echo "key=$key" >> "$GITHUB_OUTPUT"
 

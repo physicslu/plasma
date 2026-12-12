@@ -501,9 +501,11 @@ route, authority change, or qualification replay as a substitute. Publisher and
 specific consumer observations are not full-CI EQ-01 acceptance.
 
 **R06 partial cleanup (not acceptance):** Ordinary Product assertions in the
-Catalog projection and installed-wheel evidence-root tests now consume the
-same verified SQLite payload rather than initializing a Programming Registry
-or running another cold Publisher. Direct HIL projection still validates raw
+Catalog projection tests now consume the same verified SQLite payload rather
+than initializing a Programming Registry. The isolated installed-wheel
+evidence-root test still exercises its raw source fixture; its standalone
+workflow does not provide a trusted Product payload. Direct HIL projection
+still validates raw
 physical receipts with the existing physical registry, then compares the
 redacted result to the verified Product. Original receipt tamper, Family Ready
 source and anchor, readback, SAFE_OFF and Product integrity tests remain.
@@ -513,8 +515,9 @@ source and anchor, readback, SAFE_OFF and Product integrity tests remain.
   Ordinary Research still runs the Manufacturer suites; the remaining unit
   test verifies only the row filter/counter it claims to exercise. It is not
   evidence of EQ-01 eligibility or actual execution counts.
-- **#1720:** Removed the second offline Publisher in the installed-wheel
-  source-only display test. It seeds from the existing verified Product.
+- **#1720:** Removed the second Publisher run from the Catalog input-routing
+  check. The Catalog seal now checks the actual transaction's trace. The
+  standalone installed-wheel raw source fixture remains independent.
 - **#1733 and #1709:** No replacement of authorized input ownership, accepted
   baseline verification, reviewed exclusions or independent Manufacturer
   source/evidence checks is claimed by this change. Do not retire live
@@ -524,9 +527,13 @@ Observe Provider initialization and item applicability in the parent and
 isolated child interpreters. Separate new exacts, distinct unchanged exacts,
 total requalification calls and the reused accepted population. Green CI,
 test selection and Product projections are not measurement of the four EQ-01
-KPIs. In-depth Publisher input routing and the packaged raw-source loading
-probe currently run in independent subprocesses; their guarantees have not
-yet been replaced. R04 is still blocked.
+KPIs. The Catalog seal checks the actual Publisher's observed inputs, exact
+checkout, Product revision, import closure, committed data export and both
+Catalog CI trigger sets. It no longer launches a second cold Publisher to
+measure those reads. Restored/promoted payloads retain the existing
+trusted-run, exact-key, original digest and integrity checks. The separate
+packaged raw-source probe and its missing-evidence negative remain; they are
+not replaced by this audit. R04 is still blocked.
 
 CTD-01 M03 first bounded fixture experiment: generic concurrent-reader,
 customer/official coexistence, link/rollback, local-batch management and

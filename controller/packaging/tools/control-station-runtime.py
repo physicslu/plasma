@@ -59,20 +59,39 @@ ROUTES_RELATIVE = "data/opf/programming-routes"
 _PUBLISH_CATALOG = r"""
 import json, os, sys
 from pathlib import Path
-root, python_roots, target = sys.argv[1:4]
+root, python_roots, target, repo, observe = sys.argv[1:6]
 sys.path[:0] = json.loads(python_roots)
 os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"] = str(Path(root) / "data/device-catalog/production/icpn-v1-manifest.json")
 os.environ["PLASMA_IC_SUPPORT_ROOT"] = str(Path(root) / "data/ic-support")
 os.environ["PLASMA_RUNTIME_EVIDENCE_ROOT"] = root
-from catalog.catalog_engineering_repository import publish_product_catalog
 accepted = None
-if len(sys.argv) > 4:
-    old_root, artifact, old_revision = sys.argv[4:]
+source_trees = [Path(root), Path(repo)]
+if len(sys.argv) > 6:
+    old_root, artifact, old_revision = sys.argv[6:]
     accepted = (Path(old_root) / "data/device-catalog/production/icpn-v1-manifest.json",
                 Path(artifact), old_revision)
+    source_trees.insert(0, Path(old_root))
+opened = set()
+def record_input(event, args):
+    if event != "open" or not isinstance(args[0], (str, bytes)):
+        return
+    try:
+        path = Path(os.fsdecode(args[0])).resolve()
+    except (OSError, ValueError):
+        return
+    if "__pycache__" in path.parts or ".git" in path.parts:
+        return
+    for tree in source_trees:
+        if path.is_relative_to(tree) and path != tree:
+            opened.add(path.relative_to(tree).as_posix())
+            break
+if observe == "true":
+    sys.addaudithook(record_input)
+from catalog.catalog_engineering_repository import publish_product_catalog
 trace = {}
 revision = publish_product_catalog(Path(os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"]), Path(target),
                                    actor="engineering-publisher", accepted_base=accepted, qualification_trace=trace)
+trace["publisher_inputs"] = sorted(opened)
 print(json.dumps({"revision_sha256": revision, "qualification_execution": trace}))
 """
 _SELECTOR_TRACE = r"""
@@ -268,18 +287,31 @@ def publish_catalog(repo: Path, target: Path, report: Path | None = None) -> str
         _export_canonical_catalog(repo, source)
         result = subprocess.run(
             [sys.executable, "-I", "-B", "-c", _PUBLISH_CATALOG, str(source),
-             _python_source_roots(repo, research=True), str(target), *accepted],
+             _python_source_roots(repo, research=True), str(target), str(repo),
+             "true" if report is not None else "false", *accepted],
             cwd=source, check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=900)
         return json.loads(result.stdout.strip().splitlines()[-1])
 
     def rev(commit: str) -> str:
         return subprocess.check_output(["git", "-C", str(repo), "rev-parse", commit], text=True).strip()
 
+    def finish(published: dict, checkout: str, base: str | None = None) -> str:
+        revision = published["revision_sha256"]
+        if report is not None:
+            observed = {**published["qualification_execution"], "checkout_sha": checkout,
+                        "candidate_product_revision": revision}
+            if base is not None:
+                observed["base_sha"] = base
+            with report.open("x", encoding="utf-8") as stream:
+                json.dump(observed, stream, sort_keys=True)
+                stream.write("\n")
+        return revision
+
     try:
         if (os.environ.get("GITHUB_EVENT_NAME") != "pull_request"
                 or rev(f"HEAD^1:{CATALOG_MANIFEST_RELATIVE}") == rev(f"HEAD:{CATALOG_MANIFEST_RELATIVE}")):
             with tempfile.TemporaryDirectory(prefix="plasma-catalog-publish-") as temporary:
-                return invoke(Path(temporary))["revision_sha256"]
+                return finish(invoke(Path(temporary)), rev("HEAD"))
 
         pr = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
         repository = os.environ["GITHUB_REPOSITORY"]
@@ -344,12 +376,7 @@ def publish_catalog(repo: Path, target: Path, report: Path | None = None) -> str
                     raise RuntimePackagingError("EQ-01 accepted-main Catalog artifact unavailable")
                 prev = json.loads((payload / PRODUCT_CATALOG_REVISION_FILE).read_text())["revision_sha256"]
                 published = invoke(source, (str(base_source), str(payload / PRODUCT_CATALOG_FILE), prev))
-                if report is not None:
-                    with report.open("x", encoding="utf-8") as stream:
-                        json.dump({**published["qualification_execution"], "base_sha": base, "checkout_sha": head,
-                                   "candidate_product_revision": published["revision_sha256"]}, stream, sort_keys=True)
-                        stream.write("\n")
-                return published["revision_sha256"]
+                return finish(published, head, base)
             finally:
                 subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(base_source)],
                                check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

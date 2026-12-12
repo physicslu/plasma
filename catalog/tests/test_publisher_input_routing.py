@@ -1,18 +1,15 @@
 """Every input the Engineering Publisher actually uses must trigger Catalog CI.
 
-Inputs are observed, not inferred from directory names: a real publish runs
-under a Python audit hook that records every repository file it opens, and
-the Python side is the Publisher's static import closure used by the
-Component Artifact Cache key.
+The actual Producer checks observed source paths while sealing. These tests
+cover the shared routing and receipt contracts without publishing a second
+Catalog.
 """
 from __future__ import annotations
 
 import importlib.util
 import json
-import os
 import subprocess
 import sys
-from fnmatch import fnmatchcase
 from pathlib import Path
 
 import pytest
@@ -20,83 +17,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/python-icpn-sqlite.yml"
 
-_TRACE = r"""
-import json, os, sys, tempfile
-from pathlib import Path
-root = Path(sys.argv[1]).resolve()
-opened = set()
-def hook(event, args):
-    if event == "open" and isinstance(args[0], (str, bytes, os.PathLike)):
-        try:
-            path = Path(os.fsdecode(args[0])).resolve()
-        except (OSError, ValueError):
-            return
-        if path.is_relative_to(root):
-            opened.add(path.relative_to(root).as_posix())
-sys.addaudithook(hook)
-sys.path[:0] = json.loads(sys.argv[2])
-os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"] = str(root / "data/device-catalog/production/icpn-v1-manifest.json")
-os.environ["PLASMA_IC_SUPPORT_ROOT"] = str(root / "data/ic-support")
-os.environ["PLASMA_RUNTIME_EVIDENCE_ROOT"] = str(root)
-from catalog.catalog_engineering_repository import publish_product_catalog
-with tempfile.TemporaryDirectory() as temporary:
-    publish_product_catalog(Path(os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"]),
-                            Path(temporary) / "product.sqlite3", actor="input-trace")
-print(json.dumps(sorted(p for p in opened if "__pycache__" not in p)))
-"""
-
-
 def _load(name: str, path: Path):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def _patterns(event: str, workflow: Path = WORKFLOW) -> list[str]:
-    section = workflow.read_text(encoding="utf-8").split(f"  {event}:\n", 1)[1]
-    result, in_paths = [], False
-    for line in section.splitlines():
-        if line and not line.startswith("    "):
-            break
-        if line == "    paths:":
-            in_paths = True
-            continue
-        if line.startswith("    ") and not line.startswith("      "):
-            in_paths = False
-        if in_paths and line.strip().startswith('- "'):
-            result.append(line.strip().split('"', 2)[1])
-    assert result, event
-    return result
-
-
-def _routes(patterns: list[str], path: str) -> bool:
-    selected = False
-    for pattern in patterns:
-        if fnmatchcase(path, pattern.lstrip("!")):
-            selected = not pattern.startswith("!")
-    return selected
-
-
-def test_every_traced_publisher_input_triggers_catalog_ci() -> None:
-    cache = _load("publisher_routing_cache", ROOT / "tools/ci/component-artifact-cache.py")
-    runtime = _load("publisher_routing_runtime", ROOT / "controller/packaging/tools/control-station-runtime.py")
-    roots = [str(ROOT), *json.loads(runtime._python_source_roots(ROOT))]
-    completed = subprocess.run([sys.executable, "-I", "-B", "-c", _TRACE, str(ROOT), json.dumps(roots)],
-                               cwd=ROOT, capture_output=True, text=True, check=True, timeout=900)
-    opened = json.loads(completed.stdout.strip().splitlines()[-1])
-    data = [p for p in opened if not p.endswith(".py")]
-    python = [p for p in opened if p.endswith(".py")]
-    closure = set(cache.catalog_import_closure(ROOT))
-    # The static closure that keys the Catalog artifact covers every Python
-    # source the real publish loaded from the repository.
-    assert set(python) <= closure, sorted(set(python) - closure)
-    assert len(data) > 100, len(data)
-    for event in ("push", "pull_request"):
-        patterns = _patterns(event)
-        unrouted = sorted(p for p in (*data, *closure) if not _routes(patterns, p))
-        assert not unrouted, (event, unrouted)
 
 
 def test_ctd_exact_row_filter_for_multiple_manufacturers(monkeypatch) -> None:
@@ -134,12 +60,13 @@ def test_promotion_report_and_research_test_ownership_do_not_duplicate() -> None
     assert "for test_file in catalog/tests/" not in body
     # Each promotion trigger has an equal or broader ICPN test-owner path.
     # The report job can stay independent without silently losing test coverage.
+    cache = _load("publisher_routing_cache", ROOT / "tools/ci/component-artifact-cache.py")
     for event in ("push", "pull_request"):
-        owner = _patterns(event)
-        for pattern in _patterns(event, promotion):
-            assert _routes(owner, pattern), (event, pattern)
+        owner = cache.catalog_workflow_paths(event, WORKFLOW)
+        for pattern in cache.catalog_workflow_paths(event, promotion):
+            assert cache.catalog_path_routes(owner, pattern), (event, pattern)
         for test in (ROOT / "catalog/tests").glob("test_nxp_*_l1_admission*.py"):
-            assert _routes(owner, test.relative_to(ROOT).as_posix())
+            assert cache.catalog_path_routes(owner, test.relative_to(ROOT).as_posix())
 
 
 def test_ctd_sqlite_responsibility_inventory_is_explicit_and_fail_safe() -> None:

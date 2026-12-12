@@ -13,9 +13,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from plasma_web.device_catalog import DeviceCatalogIntegrityError
+from catalog.catalog_engineering_repository import publish_product_catalog
+from plasma_web.device_catalog import DeviceCatalogIntegrityError, default_catalog_manifest_path
 from plasma_web.legacy_device_selector import _device_search_payload
-from software.python.tests.product_catalog_fixture import product_level_counts, seed_product_catalog
+from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
 from catalog.qualification.backend_candidate_registry import (
     ROOT as CANDIDATE_ROOT,
     get_default_backend_candidate_registry,
@@ -50,7 +51,7 @@ class OpenOCDEvidenceRootTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="plasma-source-only-sqlite-")
         self.addCleanup(temporary.cleanup)
         database = Path(temporary.name) / "catalog.sqlite3"
-        seed_product_catalog(database, actor="catalog-test")
+        publish_product_catalog(default_catalog_manifest_path(), database, actor="catalog-test")
         environment = patch.dict(os.environ, {"PLASMA_CATALOG_SQLITE_DB": str(database)})
         environment.start()
         self.addCleanup(environment.stop)
@@ -74,7 +75,7 @@ class OpenOCDEvidenceRootTests(unittest.TestCase):
         ):
             with self.subTest(part=exact):
                 search = _device_search_payload(exact, limit=1)
-                level_counts = product_level_counts()
+                level_counts = get_default_programming_qualification_registry().summary["catalog_level_counts"]
                 self.assertEqual(
                     search["catalog_size"],
                     sum(level_counts[str(level)] for level in (1, 2, 3)),

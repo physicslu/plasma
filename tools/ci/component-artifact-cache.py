@@ -24,6 +24,7 @@ import tarfile
 import tempfile
 import zipfile
 import zlib
+from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -754,6 +755,59 @@ def restore(repo, inputs, output, receipt_path, repository, *, expected_main_sha
     return False
 
 
+def catalog_workflow_paths(event: str, workflow: Path) -> list[str]:
+    section = workflow.read_text(encoding="utf-8").split(f"  {event}:\n", 1)[1]
+    result, in_paths = [], False
+    for line in section.splitlines():
+        if line and not line.startswith("    "):
+            break
+        if line == "    paths:":
+            in_paths = True
+            continue
+        if line.startswith("    ") and not line.startswith("      "):
+            in_paths = False
+        if in_paths and line.strip().startswith('- "'):
+            result.append(line.strip().split('"', 2)[1])
+    require(result, "missing Catalog CI path filters for " + event)
+    return result
+
+
+def catalog_path_routes(patterns: list[str], path: str) -> bool:
+    selected = False
+    for pattern in patterns:
+        if fnmatchcase(path, pattern.lstrip("!")):
+            selected = not pattern.startswith("!")
+    return selected
+
+
+def verify_catalog_publisher_inputs(repo, payload, report_path, inputs, checkout):
+    """Check routed inputs from the already-run Publisher, never run it again."""
+    report = json.loads(report_path.read_bytes())
+    revision = json.loads((payload / "product-revision.json").read_bytes())["revision_sha256"]
+    require(report.get("checkout_sha") == checkout
+            and report.get("candidate_product_revision") == revision,
+            "Publisher input trace checkout or Catalog revision mismatch")
+    paths = report.get("publisher_inputs")
+    require(isinstance(paths, list) and paths
+            and all(isinstance(p, str) and p and not PurePosixPath(p).is_absolute()
+                    and ".." not in PurePosixPath(p).parts and PurePosixPath(p).as_posix() == p
+                    for p in paths)
+            and len(paths) == len(set(paths))
+            and "data/device-catalog/production/icpn-v1-manifest.json" in paths,
+            "invalid Publisher input trace")
+    closure = set(catalog_import_closure(repo))
+    python = {path for path in paths if path.endswith(".py")}
+    require(python <= closure, "unkeyed Publisher Python inputs: " + ", ".join(sorted(python - closure)))
+    data = set(paths) - python
+    require(data <= inputs["exported_inputs"].keys(),
+            "Publisher inputs outside the committed export: " + ", ".join(sorted(data - inputs["exported_inputs"].keys())))
+    workflow = repo / ".github/workflows/python-icpn-sqlite.yml"
+    for event in ("push", "pull_request"):
+        patterns = catalog_workflow_paths(event, workflow)
+        unrouted = sorted(path for path in data | closure if not catalog_path_routes(patterns, path))
+        require(not unrouted, "unrouted Publisher inputs for " + event + ": " + ", ".join(unrouted))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -770,6 +824,8 @@ def main():
             cmd.add_argument("--sealed", type=Path, required=True)
         if name == "restore":
             cmd.add_argument("--expected-main-sha")
+        if name == "seal":
+            cmd.add_argument("--publisher-input-trace", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "build-console":
@@ -799,8 +855,15 @@ def main():
                           expected_main_sha=args.expected_main_sha)
             print("HIT" if hit else "MISS")
         else:
+            checkout = git(args.repo, "rev-parse", "HEAD").decode().strip()
+            if args.component == CATALOG:
+                require(args.publisher_input_trace is not None, "Catalog seal requires the actual Publisher input trace")
+                verify_catalog_publisher_inputs(args.repo.resolve(), args.payload,
+                                                args.publisher_input_trace, inputs, checkout)
+            else:
+                require(args.publisher_input_trace is None, "Publisher input trace available only for Catalog seal")
             receipt = seal(args.payload, args.sealed, inputs,
-                           source_sha=git(args.repo, "rev-parse", "HEAD").decode().strip(),
+                           source_sha=checkout,
                            repository=os.environ["GITHUB_REPOSITORY"],
                            run_id=int(os.environ["GITHUB_RUN_ID"]),
                            run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))

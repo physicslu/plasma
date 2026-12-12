@@ -124,10 +124,11 @@ jobs:
             # from this secondary consumer workflow.
             cold="$RUNNER_TEMP/controller-catalog-cold"
             mkdir "$cold"
-            python controller/packaging/tools/control-station-runtime.py publish-catalog --output "$cold/product.sqlite3" > "$cold/product-revision.json"
+            trace="$RUNNER_TEMP/controller-catalog-input-trace.json"
+            python controller/packaging/tools/control-station-runtime.py publish-catalog --output "$cold/product.sqlite3" --qualification-trace "$trace" > "$cold/product-revision.json"
             python tools/ci/component-artifact-cache.py seal --component icpn-catalog \
               --payload "$cold" --receipt "$RUNNER_TEMP/controller-catalog-receipt.json" \
-              --sealed "$RUNNER_TEMP/controller-catalog-sealed"
+              --sealed "$RUNNER_TEMP/controller-catalog-sealed" --publisher-input-trace "$trace"
             python - <<'PY'
           import importlib.util, os, sys
           from pathlib import Path
