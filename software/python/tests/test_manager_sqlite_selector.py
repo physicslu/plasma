@@ -103,7 +103,12 @@ def test_sqlite_only_matches_full_exact_source_and_qualification_snapshot(
             assert payload["catalog_size"] == sum(level_counts[str(i)] for i in selected_levels)
             received.extend((row["vendor"], row["identifier"]) for row in payload["results"])
         assert received == [(row.vendor, row.identifier) for row in expected]
-    assert selector.search_response("q=K32L2A31VLH1A&limit=1")[1]["total_count"] == 0
+    status, payload = selector.search_response("q=K32L2A31VLH1A&limit=1")
+    assert status == 200 and payload["total_count"] == 1
+    k32 = payload["results"][0]
+    assert k32["catalog_level"] == 1 and k32["job_selectable"] is False
+    assert k32["programming_qualification"]["execution_authorized"] is False
+    assert selector.search_response("q=MCXE245VLH&limit=1")[1]["total_count"] == 0
 
     # Neither a missing env nor a stale source manifest may resurrect the old path.
     monkeypatch.delenv(selector.SQLITE_SELECTOR_DB_ENV)
@@ -120,6 +125,12 @@ def test_manager_http_sqlite_mode_retains_l0_and_invalid_query_contract(
     assert status == 200 and body["results"][0]["icpn"] == "STM32F103C8T6"
     assert body["results"][0]["programming_qualification"]["execution_authorized"] is False
     status, body = _get(manager_port, "/api/devices/search?q=K32L2A31VLH1A")
+    assert status == 200 and body["total_count"] == 1
+    k32 = body["results"][0]
+    assert k32["icpn"] == "K32L2A31VLH1A"
+    assert k32["catalog_level"] == 1 and k32["job_selectable"] is False
+    assert k32["programming_qualification"]["execution_authorized"] is False
+    status, body = _get(manager_port, "/api/devices/search?q=MCXE245VLH&limit=1")
     assert status == 200 and body["total_count"] == 0  # L0 invisible
     status, body = _get(manager_port, "/api/devices/search?q=STM32&levels=0")
     assert status == 400 and body["error"]["error_type"] == "INVALID_DEVICE_SEARCH"

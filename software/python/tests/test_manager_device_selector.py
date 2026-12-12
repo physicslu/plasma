@@ -68,6 +68,12 @@ def test_manager_serves_device_search_in_process(manager_port):
     assert body["results"][0]["icpn"] == "STM32F103C8T6"
     assert body["results"][0]["selected_profile"]["icpn"] == "STM32F103C8T6"
     status, body = _get(manager_port, "/api/devices/search?q=K32L2A31VLH1A&limit=1")
+    assert status == 200 and body["total_count"] == 1
+    k32 = body["results"][0]
+    assert k32["icpn"] == "K32L2A31VLH1A"
+    assert k32["catalog_level"] == 1 and k32["job_selectable"] is False
+    assert k32["programming_qualification"]["execution_authorized"] is False
+    status, body = _get(manager_port, "/api/devices/search?q=MCXE245VLH&limit=1")
     assert status == 200 and body["total_count"] == 0  # Level 0 stays internal
 
 

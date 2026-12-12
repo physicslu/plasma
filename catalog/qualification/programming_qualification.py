@@ -40,6 +40,7 @@ from catalog.qualification.microchip_saml1x_route_evidence import admitted_saml1
 from catalog.qualification.microchip_pic32mx_route_evidence import admitted_pic32mx_openocd_devid_routes
 from catalog.qualification.nxp_mcxa_route_evidence import admitted_nxp_mcxa_official_programming_routes
 from catalog.qualification.nxp_mcxn_route_evidence import admitted_nxp_mcxn_official_programming_routes
+from catalog.qualification.nxp_k32l2_route_evidence import admitted_nxp_k32l2_programming_routes
 from catalog.qualification.nxp_s12xe_route_evidence import admitted_nxp_s12xe_programming_routes
 from catalog.qualification.nxp_s12g_route_evidence import admitted_nxp_s12g_programming_routes
 from catalog.qualification.nxp_mpc5604b_route_evidence import admitted_nxp_mpc5604b_programming_routes
@@ -1397,6 +1398,7 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
             admitted_pic32mx_openocd_devid_routes(catalog),
             admitted_nxp_mcxa_official_programming_routes(catalog),
             admitted_nxp_mcxn_official_programming_routes(catalog),
+            admitted_nxp_k32l2_programming_routes(catalog),
             admitted_nxp_s12xe_programming_routes(catalog),
             admitted_nxp_s12g_programming_routes(catalog),
             admitted_nxp_mpc5604b_programming_routes(catalog),

@@ -115,7 +115,7 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
         self.assertEqual(registry.summary["catalog_level_3_verified_exact_icpns"], 77)
         self.assertEqual(registry.summary["catalog_level_3_direct_hil_exact_icpns"], 1)
         self.assertEqual(registry.summary["catalog_level_3_family_ready_exact_icpns"], 76)
-        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 165, "1": manifest_count() - 165 - 2303 - 77, "2": 2303, "3": 77})
+        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 149, "1": manifest_count() - 149 - 2303 - 77, "2": 2303, "3": 77})
 
         blue_pill = registry.describe("STMicroelectronics", "STM32F103C8T6")
         self.assertEqual(blue_pill["catalog_level"], 3)
@@ -315,7 +315,7 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
         assert provider.lookup("STMicroelectronics", icpn) is None
     for icpn in ("STM32G0B1", "STM32G0B1CB", "STM32G0B1CBT6-NONEXISTENT"):
         assert registry.describe("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
-    assert registry.summary["catalog_level_counts"] == {"0": 165, "1": manifest_count() - 165 - 2303 - 77,
+    assert registry.summary["catalog_level_counts"] == {"0": 149, "1": manifest_count() - 149 - 2303 - 77,
                                                           "2": 2303, "3": 77}
 
 

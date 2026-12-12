@@ -115,7 +115,7 @@ class NxpBatchL1AdmissionTests(unittest.TestCase):
                 self.assertFalse(q["physical_programming_qualified"], row.identifier)
                 self.assertEqual(q["catalog_level"], 1 if row.identifier in new_l1 else 2)
         self.assertEqual(actual, initial | promoted | later)
-        self.assertEqual(counts, {0: 62, 1: 1107, 2: 159})
+        self.assertEqual(counts, {0: 46, 1: 1123, 2: 159})
         report = CatalogPromotionFramework(catalog, registry).report
         self.assertEqual(report["catalog_level_counts"]["3"], 77)
 
