@@ -868,3 +868,27 @@ def test_fpga_fenced_recovery_refuses_without_writing(tmp_path: Path, case, code
             args, state_root=state, product_root=product, root_journal=root,
             is_active=lambda unit: case == "service_running")
     assert {p.name: p.read_bytes() for p in state.iterdir() if p.is_file()} == before
+
+
+@pytest.mark.parametrize("bound", [True, False])
+@pytest.mark.parametrize("held", [True, False])
+def test_interrupted_api_closes_only_exact_unlocked_coordinator_failure(tmp_path, bound, held):
+    import fcntl
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap")
+    paths.state_root.mkdir()
+    tx = "a" * 32
+    bootstrap._atomic_json(paths.deployment_record, {
+        "schema_version": 1, "state": "running", "transaction_id": tx,
+        "upload_id": "b" * 32, "error": None, "result": None})
+    bootstrap._atomic_json(paths.coordinator_journal, {
+        "schema_version": 1, "sequence": 1, "kind": "ppu-runtime",
+        "transaction_id": "coord", "api_transaction_id": tx if bound else "c" * 32,
+        "state": "rolled_back", "error_code": "activation_failed_rolled_back"})
+    paths.coordinator_lock.touch(mode=0o600)
+    with paths.coordinator_lock.open("rb") as lock:
+        if held:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        record = bootstrap._recover_interrupted_api_deployment(paths)
+    assert record["state"] == ("failed" if bound and not held else "recovery_required")
+    if bound and not held:
+        assert record["result"]["coordinator_receipt"]["api_transaction_id"] == tx
