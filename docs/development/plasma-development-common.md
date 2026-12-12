@@ -36,8 +36,10 @@ trusted Actions artifact admission and Kit verifier, then mounts only verified
 Kit bytes and trusted-main test fixtures read-only in a disposable, offline
 ARMv7 container. Candidate artifacts and scripts cannot enter either Owner
 Context. An unavailable sudo delegation fails before the intended operation.
-The receipt records selected identity, source/artifact hashes and actual exit
-status; hosted simulation is software evidence, never physical HIL.
+The receipt records selected identity, source/artifact hashes, actual exit
+status and the validated functional result. A failed container preserves only
+a fixed sanitized reason and output hashes. Hosted simulation is software
+evidence, never physical HIL.
 
 The Codex workspace-write sandbox controls the Codex child. It does not grant
 Linux OS permission and may block sudo through NoNewPrivs. A trusted Dispatcher

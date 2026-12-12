@@ -78,7 +78,9 @@ do not inherit it.
   `plasma/pynq-z2-base:3.1-60b569989161` runs once with `--rm`,
   `--network none`, read-only Kit/test mounts and only the test's added
   `NET_ADMIN` capability. The Docker socket, GitHub token, SYS_TIME and
-  candidate workspace are not mounted. This is offline software acceptance,
+  candidate workspace are not mounted. The existing clean-install test's
+  structured JSON is validated and retained as functional evidence; raw
+  container stderr is not published. This is offline software acceptance,
   never a Z2, FPGA or DUT operation. Owner delegation failure is NOT_RUN;
   a nonzero container exit is FAIL, with no automatic retry.
 

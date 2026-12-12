@@ -868,6 +868,28 @@ def run_z2_docker_acceptance(task: dict, approval: dict, *,
     require(execution_identity(task, approval) == "owner" and
             task.get("owner_operation") == "z2-docker-acceptance",
             "Z2_DOCKER_OWNER_DENIED")
+    # Verify the exact trusted checkout before importing the Kit verifier or
+    # loading the test fixture. Check index and worktree separately: a staged
+    # edit is invisible to plain git diff --quiet.
+    trusted_paths = ("scripts/plasma_development_dispatch.py",
+                     "scripts/plasma_trusted_z2_ci_artifact.py",
+                     "tools/engineering/runtime/plasma_trusted_z2_ci_artifact.py",
+                     "ps/bootstrap/ppu-bootstrap-kit.py",
+                     "software/python/tests/z2_kit_clean_install.py")
+    require(subprocess.check_output(
+        ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+        text=True).strip() == approval["trusted_sha"],
+        "Z2_DOCKER_TRUSTED_SOURCE_DENIED")
+    for mode in ("--cached", None):
+        command = ["git", "-C", str(ROOT), "diff"]
+        if mode:
+            command.append(mode)
+        command += ["--quiet", "--", *trusted_paths]
+        require(subprocess.run(command, check=False).returncode == 0,
+                "Z2_DOCKER_TRUSTED_SOURCE_DENIED")
+    require(all((ROOT / path).is_file() and
+                not (ROOT / path).is_symlink() for path in trusted_paths),
+            "Z2_DOCKER_TRUSTED_SOURCE_DENIED")
     import plasma_trusted_z2_ci_artifact as artifact
     receipt_path = Path(os.environ.get(
         "PLASMA_Z2_KIT_VERIFIED_RECEIPT", "/nonexistent"))
@@ -897,16 +919,6 @@ def run_z2_docker_acceptance(task: dict, approval: dict, *,
     artifact.verify_kit_source(kit, sidecar, source["source_sha"],
                                record["artifact_name"],
                                helper=ROOT / "ps/bootstrap/ppu-bootstrap-kit.py")
-    require(subprocess.check_output(
-        ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
-        text=True).strip() == approval["trusted_sha"],
-        "Z2_DOCKER_TRUSTED_SOURCE_DENIED")
-    require(subprocess.run(
-        ["git", "-C", str(ROOT), "diff", "--quiet", "--",
-         "ps/bootstrap/ppu-bootstrap-kit.py",
-         "software/python/tests/z2_kit_clean_install.py"],
-        check=False).returncode == 0,
-        "Z2_DOCKER_TRUSTED_SOURCE_DENIED")
     fixtures = (ROOT / "ps/bootstrap/ppu-bootstrap-kit.py",
                 ROOT / "software/python/tests/z2_kit_clean_install.py")
     require(all(p.is_file() and not p.is_symlink() for p in fixtures),
@@ -934,6 +946,39 @@ def run_z2_docker_acceptance(task: dict, approval: dict, *,
                 f"/input/{kit.name}"]
     proc = executor(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                     timeout=1800, check=False)
+    failure_reason = None
+    functional_result = {"result": "FAIL"}
+    if proc.returncode != 0:
+        failure_reason = "Z2_DOCKER_PROCESS_FAILED"
+    else:
+        try:
+            lines = proc.stdout.decode("utf-8").splitlines()
+            functional_result = json.loads(lines[-1]) if lines else None
+        except (UnicodeError, ValueError):
+            functional_result = None
+        expected_release = record["artifact_name"].removeprefix("plasma-z2-ps-kit-")
+        if not (type(functional_result) is dict and
+                set(functional_result) == {
+                    "result", "scope", "release_id", "os_packages",
+                    "systemd_activation", "gateway_health",
+                    "bootstrap_restart", "time_sync", "hardware"} and
+                functional_result.get("result") == "PASS" and
+                functional_result.get("scope") ==
+                    "ARMv7 offline kit installation/userspace" and
+                functional_result.get("release_id") == expected_release and
+                type(functional_result.get("os_packages")) is dict and
+                1 <= len(functional_result["os_packages"]) <= 32 and
+                type(functional_result["os_packages"].get("chrony")) is str and
+                all(type(name) is str and type(version) is str and
+                    re.fullmatch(r"[a-z0-9.+-]{1,64}", name) and
+                    re.fullmatch(r"[A-Za-z0-9.+:~_-]{1,128}", version)
+                    for name, version in functional_result["os_packages"].items()) and
+                all(functional_result.get(key) == "NOT_RUN" for key in
+                    ("systemd_activation", "gateway_health",
+                     "bootstrap_restart", "time_sync", "hardware"))):
+            failure_reason = "Z2_DOCKER_RESULT_CONTRACT_DENIED"
+    if failure_reason:
+        functional_result = {"result": "FAIL", "reason": failure_reason}
     evidence_path = os.environ.get("PLASMA_Z2_DOCKER_EVIDENCE")
     if evidence_path:
         Path(evidence_path).write_text(json.dumps({
@@ -943,12 +988,14 @@ def run_z2_docker_acceptance(task: dict, approval: dict, *,
             "source_sha": source["source_sha"],
             "kit_sha256": record["kit_sha256"],
             "image_id": image,
+            "functional_result": functional_result,
         }, sort_keys=True) + "\n", encoding="utf-8")
-    require(proc.returncode == 0, "Z2_DOCKER_ACCEPTANCE_FAILED")
+    require(failure_reason is None, failure_reason or "Z2_DOCKER_RESULT_CONTRACT_DENIED")
     return {"status": "Z2_DOCKER_ACCEPTANCE_PASS",
             "execution_identity": "owner", "kit_sha256": record["kit_sha256"],
             "source_sha": source["source_sha"], "artifact_run_id": source["run_id"],
-            "image_id": image, "physical_hil": "NOT_RUN"}
+            "image_id": image, "functional_result": functional_result,
+            "physical_hil": "NOT_RUN"}
 
 
 def run_task(task: dict, *, workspace: Path = ROOT,
