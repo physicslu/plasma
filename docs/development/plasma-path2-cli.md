@@ -64,7 +64,7 @@ Use the existing Owner-approved, bounded Work Order and trusted dispatcher. Bind
 
 ## 3. Capabilities and permissions
 
-Path 2 uses the [shared Execution Identity policy](plasma-development-common.md#execution-permissions-and-evidence).
+Path 2 uses the [shared Execution Identity policy](plasma-development-common.md).
 The Runner remains the default. The trusted Dispatcher selects Owner Context
 only for the exact admitted operation; candidate scripts and generic CLI argv
 do not inherit it.

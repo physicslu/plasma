@@ -31,7 +31,7 @@ Gate 1 authorizes the bounded task, source/ref/PR HEAD SHA, executor, device/res
 
 ## 3. Codex CLI, sandbox and native tools
 
-Path 3 uses the [shared Execution Identity policy](plasma-development-common.md#execution-permissions-and-evidence).
+Path 3 uses the [shared Execution Identity policy](plasma-development-common.md).
 Codex itself remains the Runner identity under `workspace-write` for an
 ordinary Work Order. A main-only Work Order may add
 `owner_operation: z2-docker-acceptance` and a trusted
