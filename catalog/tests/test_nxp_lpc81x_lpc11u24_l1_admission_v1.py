@@ -175,9 +175,9 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
                              if promoted else MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED)
             self.assertTrue(observed["selector_visible"])
         nxp = next(r for r in framework.report["manufacturers"] if r["manufacturer"] == "NXP")
-        self.assertEqual(nxp["catalog_level_counts"], {"0": 93, "1": nxp_l1_count() - 158, "2": 158, "3": 0})
+        self.assertEqual(nxp["catalog_level_counts"], {"0": 93, "1": nxp_l1_count() - 159, "2": 159, "3": 0})
         self.assertEqual(nxp["selector_visible_exact_icpns"], nxp_l1_count())
-        self.assertEqual(nxp["job_selectable_exact_icpns"], 158)
+        self.assertEqual(nxp["job_selectable_exact_icpns"], 159)
 
     def test_source_only_guard_and_conflicting_exact_part_id(self):
         from tempfile import TemporaryDirectory

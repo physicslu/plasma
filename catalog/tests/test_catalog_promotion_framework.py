@@ -211,21 +211,21 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         self.assertEqual(report["discovered_exact_icpns"], manifest_count())
         self.assertEqual(
             report["catalog_level_counts"],
-            {"0": 196, "1": manifest_count() - 196 - 2302 - 77, "2": 2302, "3": 77},
+            {"0": 196, "1": manifest_count() - 196 - 2303 - 77, "2": 2303, "3": 77},
         )
         self.assertEqual(
             report["promotion_evidence_counts"],
             {
-                EVIDENCE_BACKEND_CANDIDATE_ROUTE: 1782 + manifest_count("NXP") - 527 - (mapped_count("NXP") - 29) - 21,
+                EVIDENCE_BACKEND_CANDIDATE_ROUTE: 1782 + manifest_count("NXP") - 527 - (mapped_count("NXP") - 29) - 22,
                 EVIDENCE_CATALOG_MAPPED_ROUTE: 1971 + mapped_count("NXP") - 29 - 136,
                 EVIDENCE_IDENTITY_ONLY: 196,
-                EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER: 2302,
+                EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER: 2303,
                 "PLASMA_VERIFIED_CONFIGURATION": 1,
                 EVIDENCE_PLASMA_FAMILY_READY: 76,
             },
         )
         self.assertEqual(report["selector_visible_exact_icpns"], manifest_count() - 196)
-        self.assertEqual(report["job_selectable_exact_icpns"], 2379)
+        self.assertEqual(report["job_selectable_exact_icpns"], 2380)
 
         self.assertEqual(
             by_manufacturer["STMicroelectronics"]["catalog_level_counts"],
@@ -233,7 +233,7 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         )
         self.assertEqual(
             by_manufacturer["NXP"]["catalog_level_counts"],
-            {"0": 93, "1": nxp_l1_count() - 158, "2": 158, "3": 0},
+            {"0": 93, "1": nxp_l1_count() - 159, "2": 159, "3": 0},
         )
         self.assertEqual(
             by_manufacturer["Microchip"]["catalog_level_counts"],
@@ -249,7 +249,7 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         )
         self.assertEqual(
             by_manufacturer["NXP"]["promotion_blocker_counts"][EDGE_L1_TO_L2],
-            {BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED: nxp_l1_count() - mapped_count("NXP") - 21,
+            {BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED: nxp_l1_count() - mapped_count("NXP") - 22,
              MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED: mapped_count("NXP") - 137},
         )
         self.assertEqual(
@@ -258,7 +258,7 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         )
         self.assertEqual(
             report["promotion_blocker_counts"][EDGE_L2_TO_L3],
-            {PLASMA_VERIFIED_CONFIGURATION_MISSING: 2302},
+            {PLASMA_VERIFIED_CONFIGURATION_MISSING: 2303},
         )
 
 

@@ -1,0 +1,169 @@
+{
+  "status": "REVIEWED_SOURCE_ONLY",
+  "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "target_config": "tcl/target/kx.cfg",
+  "debug_transport": "SWD",
+  "flash_driver": "kinetis",
+  "electrical": {
+    "vdd": [
+      3.0,
+      3.6
+    ],
+    "t_ambient_c": [
+      0,
+      85
+    ],
+    "flash_clock_nominal_hz": 25000000,
+    "adapter_clock_max_hz": 1000000,
+    "external_vpp": false
+  },
+  "physical_erase_unit": 2048,
+  "physical_program_unit": 8,
+  "section_buffer_bytes": 2048,
+  "ram_bytes": 4096,
+  "excluded": [
+    "vectors and complete first FCF sector",
+    "mass erase and unlocking",
+    "security and Flash protection updates",
+    "FlexNVM/Data Flash/EEPROM operations",
+    "memory partition and RAM-mode changes",
+    "active or initialized Flash swap",
+    "older mask revisions",
+    "low-power operation",
+    "EZPort and JTAG routes"
+  ],
+  "normal_scope": [
+    "Factory-default unswapped Flash configuration; DN swap control uninitialized and SWAP=0, no swap indicator allocated. SWAP=0 alone is not proof of uninitialized swap.",
+    "Stable reset-halted normal RUN at the documented nominal 25 MHz flash clock, not the low-power boot divider; SWD at <=1 MHz, matching 3.0\u20133.6 V VDD/VDDA, supplies and resets per the per-package matrix; EzPort deselected.",
+    "Unsecured target, ordinary destination sectors unprotected, already-visible RAMRDY acceleration RAM in both paths; do not select or reconfigure FlexRAM.",
+    "Erase before programming; complete 8-byte phrases, no section crossing a 2 KiB sector or bank boundary, stage at most 2 KiB into lower half of 4 KiB RAM.",
+    "Read ordinary P-Flash directly and independently compare all intended bytes. Do not treat section-write status or a Flash blank-check as payload Verify.",
+    "L2 source-only Catalog evidence; does not grant Job execution admission, installed-runtime attestation, hardware readiness or permission."
+  ],
+  "operations": {
+    "probe": "SWD then FTFL SIM_SDID type 0x100/PINID 10/REVID 0xD and real FCFG1/2; generic ARM SW-DP ID is not a silicon identity.",
+    "erase": "FTFL Erase Flash Sector 0x09 for unprotected ordinary sectors outside the vector/FCF sector.",
+    "program": "FTFL Program Section 0x0B: 8 B phrase; at most one 2 KiB sector; dedicated or RAMRDY ordinary acceleration RAM as listed.",
+    "read": "Default Flash memory READ through SWD in mapped P-Flash window.",
+    "verify": "Independent direct read of every programmed byte and compare, not the program command return value."
+  },
+  "execution_authorized": false,
+  "installed_runtime_attested": false,
+  "physical_programming_qualified": false,
+  "repo_locks": {
+    "data/device-catalog/research/nxp-k10-64-commercial-l1-v1.csv": "a0078051007e750ca646b3e8acf5ece13747bb6f",
+    "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+    "release/plasma-openocd-engine-artifacts.json": "502f10b292d04d996e104da66d08a2514e68fdb7"
+  },
+  "schema": "plasma.nxp.kinetis-k10-m100-100.source-only.v1",
+  "registry_id": "plasma-openocd-nxp-k10-m100-100-5088-v1",
+  "revision_scope": {
+    "physical_marking": "5N22D",
+    "sim_sdid_revid": 13,
+    "sdid_type": 256,
+    "pin_id": 8
+  },
+  "nxp_exact_12nc_notice": "https://www.nxp.com/pcn/202007015I",
+  "pcn": {
+    "url": "https://www.farnell.com/datasheets/1829028.pdf#page=1",
+    "number": 15955,
+    "verification": "Freescale PCN15955 p.1 lists MK10DN512VLL10; p.3 and p.5 describe the 5N22D change and retained order code. Author PDF on Farnell was inspected, not captured as raw bytes.",
+    "manufacturer": "Freescale Semiconductor",
+    "raw_bytes_archived": false
+  },
+  "sources": {
+    "cfg": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/kx.cfg",
+      "sha256": "cf7dc42f0a311511614c4bf0cafd1d058217ce162cad23c56254b7291a916ac1",
+      "git_blob_sha1": "d75724a111e61c22e3d21514ffa35ce0a6a969e9"
+    },
+    "helper": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/swj-dp.tcl",
+      "sha256": "aad132008735bbafea3d18a304632c638f0fb99bfc19530c9f577eda2b10410a",
+      "git_blob_sha1": "f2b233fb78133fd5e45395fd307674c16a65ed70"
+    },
+    "driver": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c",
+      "sha256": "85a0cbb0be0b83992885b1fc8c5d1d6cb610dcc334e40349a30271d12f4e7a3b",
+      "git_blob_sha1": "c18f16646c30cfa99c41d7290a03d627d286e770"
+    },
+    "nxp_datasheet": {
+      "url": "https://www.nxp.com/docs/en/data-sheet/K10P100M100SF2V2.pdf",
+      "sha256": "a0d2b91b106d58f38727415cd36cde5390e775806561a23612eb07c1c65622a0",
+      "git_blob_sha1": "283565fd5e3c62f22a123522d73e2d353c182118"
+    },
+    "freescale_rm": {
+      "url": "https://www.rxelectronics.ee/datasheet/ba/MK10DN512VLL10.pdf",
+      "sha256": "a265e35c789413ecda23a05c0f65d16a99516b4aaf79a2aa4bfac6e85dc2702d",
+      "git_blob_sha1": "d61a6fa97c82758c6e821b456ec3e15d7034135b"
+    },
+    "nxp_revision_bulletin": {
+      "url": "https://www.nxp.com/docs/en/engineering-bulletin/EB782.pdf",
+      "sha256": "1b46e7748f6bca0966f2144ddf8093bb07cfef9e25981929465443cfe46161e9",
+      "git_blob_sha1": "f08d4e70e0e61727c9132daf6d37c9a12bc23d19"
+    },
+    "nxp_5N22D_errata": {
+      "url": "https://www.nxp.com/docs/en/errata/KINETIS_5N22D.pdf",
+      "sha256": "10ff4f84299436086b9be0372df63480a8efd2c9a54dfa6430520d46fbb6bf37",
+      "git_blob_sha1": "87b016514d6c356e21170f092faf9d8ae9b9ed84"
+    }
+  },
+  "rows": [
+    {
+      "exact_icpn": "MK10DN512VLL10",
+      "material_12nc": "935319886557",
+      "identity_source": "https://www.nxp.com/products/K10_100?tab=Package_Quality_Tab",
+      "material_declaration": "https://www.nxp.com/webapp/chemical-content/MK10DN512VLL10.html",
+      "base_device": "K10DN512M10",
+      "physical_package": "LQFP100",
+      "physical_pins": 100,
+      "physical_program_flash_bytes": 524288,
+      "pinout": {
+        "swdclk": 34,
+        "swdio": 37,
+        "ezp_cs_b": 38,
+        "reset_b": 52,
+        "vdda": 22,
+        "vssa": 25,
+        "vrefh": 23,
+        "vrefl": 24,
+        "vbat": 30,
+        "vdd": [
+          8,
+          40,
+          48,
+          61,
+          75,
+          89
+        ],
+        "vss": [
+          9,
+          41,
+          49,
+          60,
+          74,
+          88
+        ]
+      },
+      "sdid_type": 256,
+      "pin_id": 8,
+      "revid": 13,
+      "bank_count": 2,
+      "fcfg1_pfsize": 11,
+      "fcfg1_nvmsize": 0,
+      "fcfg2_pflsh": 1,
+      "fcfg2_maxaddr0": 32,
+      "fcfg2_maxaddr1": 32,
+      "ram_path": "dedicated_accel_ram",
+      "window": [
+        2048,
+        524288
+      ],
+      "oem_locators": [
+        "K10P100M100SF2V2 Rev.3 package pin tables and Flash timing",
+        "K10P100M100SF2V2RM Rev.2 \u00a73.5.1.2, \u00a712.2.6/13/14, \u00a714, \u00a729.3/4",
+        "EB782 Rev.2 table 1, PCN15955 p.1/3/5"
+      ]
+    }
+  ]
+}
