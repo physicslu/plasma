@@ -422,7 +422,11 @@ def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
         bound_failure = (terminal is not None and isinstance(journal, dict)
             and journal.get("transaction_id") == terminal["coordinator_transaction_id"]
             and isinstance(failed_result, dict) and failed_result.get("coordinator_receipt") == terminal)
-        if journal is not None and journal.get("kind") == "ppu-runtime" and not bound_failure and (
+        unchanged_refusal = (previous_verified and api_record.get("error_code") == KIT_PREINSTALL_REFUSED_CODE
+            and isinstance(api_record.get("previous_coordinator_sha256"), str)
+            and _file_sha256(paths.coordinator_journal) == api_record["previous_coordinator_sha256"])
+        retained_runtime = bound_failure or unchanged_refusal
+        if journal is not None and journal.get("kind") == "ppu-runtime" and not retained_runtime and (
                 journal.get("transaction_id") != tx or journal.get("state") != "runtime_active"
                 or journal.get("release_id") != release_id
                 or journal.get("artifact_sha256") != artifact):
@@ -430,7 +434,7 @@ def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
         if api_tx is not None:
             if (not isinstance(api_tx, str) or not UPLOAD_ID_RE.fullmatch(api_tx)
                     or receipt.get("mode") != "http"
-                    or (journal.get("kind") == "ppu-runtime" and not bound_failure
+                    or (journal.get("kind") == "ppu-runtime" and not retained_runtime
                         and journal.get("api_transaction_id") != api_tx)
                     or not isinstance(api_record, dict)):
                 return view
@@ -453,7 +457,7 @@ def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
                             or not isinstance(install_result, dict)
                             or install_result.get("archive_sha256") != artifact):
                         return view
-            elif not (previous_verified or
+            elif not (retained_runtime or
                 # The API slot is shared with B2/B3 and FPGA resolution. A
                 # different, explicitly identified non-Runtime transaction
                 # does not invalidate the installed Runtime's own proof.
@@ -1985,6 +1989,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                     self.bootstrap_paths, vars(self.base_module.inspect_runtime(base_paths)), existing)
                 if previous_runtime is not None and previous_runtime.get("state") == "succeeded":
                     record["previous_runtime"] = previous_runtime
+                    record["previous_coordinator_sha256"] = _file_sha256(self.bootstrap_paths.coordinator_journal)
             _atomic_json(self.bootstrap_paths.deployment_record, record)
 
             journal_before = _file_sha256(self.bootstrap_paths.coordinator_journal)
