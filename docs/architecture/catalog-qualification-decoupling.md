@@ -740,3 +740,30 @@ Codex, engine upgrade, runtime change, unrelated IC expansion, new production
 service, broadened write permissions or safety waiver. Use ChatGPT Direct.
 No side project or extra gate. This is a design/work plan in a Draft PR;
 observed implementation results are still NOT_RUN.
+
+### Git-native implementation layout and operator path
+
+- `data/device-catalog/production/icpn-v1-manifest.json` and its locked
+  sources still own Exact manufacturer identity. Under
+  `production/accepted/<manufacturer>/<family>.json`, each entry links an
+  Exact identity digest to its accepted qualification and display. Shared
+  results and original-source bindings are grouped; no SQLite file is
+  committed. The row's source revision is retained separately from the
+  aggregate Manifest revision.
+- Original engineering evidence, the Provider's versioned locks, and raw
+  Physical Compatibility / Family Ready sources retain their current
+  authority. The ledger binds their original files, not substitute evidence
+  invented from the Product projection. Catalog visibility never grants
+  execution authorization.
+- For ordinary admission, commit the actual engineering sources and affected
+  accepted outcomes on the approved branch. From that clean checkout, run
+  `python controller/packaging/tools/control-station-runtime.py validate-catalog-delta --base-sha <trusted-base-sha>`.
+  The existing PR CI derives its base from the exact Git merge checkout.
+  Missing or ambiguous shared source ownership fails closed before a Provider
+  starts; it does not fall back to historical requalification.
+- To build the Product snapshot, run
+  `python controller/packaging/tools/control-station-runtime.py publish-catalog --output <new-output>/product.sqlite3`.
+  This reads committed Git inputs and writes the existing Product v5 format
+  atomically without loading a software qualification Provider or restoring
+  an earlier Actions artifact. A release artifact may be retained as a
+  derived deliverable; it is not the authority for the next build.

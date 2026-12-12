@@ -129,7 +129,6 @@ def export_product_snapshot(self, target: Path, *, expected_source_revision: str
     """
     from plasma_web.catalog_product_projection import project_product_display, project_product_qualification, project_product_record
     from catalog.catalog_engineering_display import prepare_product_display
-    from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
 
     if not isinstance(actor, str) or not actor.strip():
         raise DeviceCatalogIntegrityError("publisher actor required")
@@ -141,25 +140,37 @@ def export_product_snapshot(self, target: Path, *, expected_source_revision: str
     if source.revision_sha256 != expected_source_revision:
         raise DeviceCatalogIntegrityError("engineering source revision mismatch")
     self._verify_snapshot_evidence(source, strict=True)
-    registry = get_default_programming_qualification_registry()
+    manifest = default_catalog_manifest_path()
+    canonical_catalog = DeviceCatalog.from_manifest(manifest)
+    accepted = _read_accepted_results(manifest, canonical_catalog)
     rows = []
     for record in source.catalog.records:
         key = _identity(record)
         q = source.qualifications.get(key)
         if not isinstance(q, dict):
             raise DeviceCatalogIntegrityError("engineering qualification missing")
-        canonical = registry._catalog.resolve(record.vendor, record.identifier)
-        canonical_q = registry.describe(record.vendor, record.identifier) if canonical is not None else None
-        if q.get("data_only_publication") is True:
-            # Reuse full existing publication checks. Evidence remains in
-            # the engineering database/CAS, not in the resulting artifact.
-            self._validate_publication(record, q)
-        elif canonical != record or canonical_q != q:
-            raise DeviceCatalogIntegrityError("unapproved engineering qualification drift")
+        canonical = canonical_catalog.resolve(record.vendor, record.identifier)
+        entry = accepted.get(key)
+        canonical_q = entry[4] if entry is not None else None
         projected = project_product_qualification(record, q)
-        display = prepare_product_display(
-            record, q, canonical_record=canonical, canonical_qualification=canonical_q)
-        projected["product_display"] = project_product_display(record, display)
+        if q.get("data_only_publication") is True:
+            # Engineering stages retain their independent exact evidence
+            # validation above. They do not grant a runtime authorization.
+            self._validate_publication(record, q)
+            display = prepare_product_display(
+                record, q, canonical_record=canonical, canonical_qualification=canonical_q)
+            projected["product_display"] = project_product_display(record, display)
+        else:
+            expected = None if canonical_q is None else {
+                name: val for name, val in canonical_q.items() if name != "product_display"
+            }
+            if (record != canonical or entry is None or
+                    entry[2] != _accepted_identity_digest(record) or
+                    {name: val for name, val in projected.items() if name != "product_display"} != expected):
+                raise DeviceCatalogIntegrityError("unapproved engineering qualification drift")
+            # Only committed accepted information crosses the Product boundary.
+            projected = canonical_q
+            record = replace(record, catalog_revision_sha256=entry[3]["source_revision_sha256"])
         rows.append((*key, _encoded(asdict(project_product_record(record))), _encoded(projected)))
     metadata = self._metadata(source.catalog)
     return self._write_product_artifact(target, metadata, rows, actor=actor, action="PRODUCT_EXPORT")

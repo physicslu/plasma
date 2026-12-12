@@ -70,7 +70,12 @@ def test_real_production_manifest_full_records_metadata_and_search_parity(
 def test_shadow_captures_unmodified_l0_to_l3_projections_and_never_execution(
     tmp_path: Path, source_catalog: DeviceCatalog
 ) -> None:
-    registry = get_default_programming_qualification_registry()
+    from types import SimpleNamespace
+    from conftest import _accepted_describe
+    from software.python.tests.product_catalog_fixture import product_level_counts
+
+    registry = SimpleNamespace(_catalog=source_catalog, describe=_accepted_describe)
+    accepted_levels = product_level_counts()
     repo = CatalogEngineeringRepository(tmp_path / "qualified-shadow.db")
     revision = repo.import_verified_manifest(
         default_catalog_manifest_path(), qualification_registry=registry
@@ -82,10 +87,10 @@ def test_shadow_captures_unmodified_l0_to_l3_projections_and_never_execution(
     assert all(row["job_selectable"] is (row["catalog_level"] >= 2)
                for row in snapshot.qualifications.values())
     assert sum(q["catalog_level"] >= 2 for q in snapshot.qualifications.values()) == (
-        registry.summary["catalog_level_2_programmable_exact_icpns"]
+        accepted_levels["2"] + accepted_levels["3"]
     )
     assert sum(q["catalog_level"] == 3 for q in snapshot.qualifications.values()) == (
-        registry.summary["catalog_level_3_verified_exact_icpns"]
+        accepted_levels["3"]
     )
     assert snapshot.catalog.records == source_catalog.records
 

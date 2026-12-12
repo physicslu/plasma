@@ -23,7 +23,7 @@ from catalog.qualification.microchip_pic32mx_route_evidence import (
     PINNED_VERSION, PIC32MX_BASE_DEVID, SOURCE_MAP_GIT_BLOB,
     admitted_pic32mx_openocd_devid_routes,
 )
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_qualification
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -55,7 +55,6 @@ class PIC32MX893ProductionL1AdmissionTests(unittest.TestCase):
         self.assertEqual(len(rows), 893)
         self.assertEqual(len(set(r.identifier for r in rows)), 893)
         candidates = admitted_pic32mx_openocd_devid_routes(catalog)
-        qualification = get_default_programming_qualification_registry()
         promotion = get_default_catalog_promotion_framework()
         for record in rows:
             with self.subTest(icpn=record.identifier):
@@ -67,7 +66,7 @@ class PIC32MX893ProductionL1AdmissionTests(unittest.TestCase):
                 self.assertFalse(candidate["physical_programming_qualified"])
                 self.assertEqual(record.mapping_status, "no_mapping")
                 self.assertFalse(record.target_config)
-                q = qualification.describe(record.vendor, record.identifier)
+                q = product_qualification(record.vendor, record.identifier)
                 self.assertEqual(q["catalog_level"], 1)
                 self.assertEqual(q["catalog_level_state"], "PROGRAMMING_CANDIDATE")
                 self.assertEqual(q["state"], "CANDIDATE")
