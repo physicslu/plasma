@@ -1373,9 +1373,11 @@ class BundleProgrammingWorkflow:
         of re-decoding, re-hashing and re-resolving the same request.
         ``evidence``: the Active Set and Site readiness the Batch lane's
         admission read immediately before; used only for this alias / Site
-        and only while younger than ``PLAN_EVIDENCE_MAX_AGE_S``. The Platform
-        status is always read here, and the Run re-reads everything it
-        submits on (PREFLIGHT, Active Set, pre-submit readiness + Resource).
+        and only while younger than ``PLAN_EVIDENCE_MAX_AGE_S``. The initial
+        PPU Platform proof may be shared across Sites while this Batch's
+        Reservation and Controller identity remain unchanged. The Run re-reads
+        everything it submits on (PREFLIGHT, Active Set, pre-submit readiness
+        + Resource).
         """
         if preparation is None:
             parsed = self._parse_request(body)
@@ -1394,11 +1396,40 @@ class BundleProgrammingWorkflow:
         address, length = parsed["address"], parsed["length"]
         route = prepared.route
         resource, resource_sha, built, image, image_asset = prepared.resources
-        platform = self._timed_bootstrap_read(alias, self.coordinator.status, "status")
+        session = self._batch_session(alias, evidence.get("owner_id") if evidence else None)
+        proven = evidence.get("platform") if evidence else None
+        credentials = getattr(self.coordinator, "credentials", None)
+        current_pairing = credentials.public_state(alias) if credentials is not None else {}
+        # The initial PPU Platform gate authenticated this device after the
+        # Batch Reservation. Its validity ends with that exact Reservation or
+        # enrolled Controller identity; each Site and pre-submit path still
+        # checks current PPU state and the PPU atomically admits each Job.
+        if not (session is not None and evidence.get("alias") == alias
+                and isinstance(proven, dict) and proven.get("ppu_alias") == alias
+                and evidence.get("platform_reservation") == (
+                    session["reservation"]["token"], session["reservation"]["epoch"])
+                and credentials is not None
+                and all(current_pairing.get(key) == (proven.get("pairing") or {}).get(key)
+                        for key in ("device_id", "controller_generation", "controller_id"))):
+            proven = None
+        platform = (proven if proven is not None else
+                    self._timed_bootstrap_read(alias, self.coordinator.status, "status"))
         pairing = platform.get("pairing") or {}
-        if pairing.get("paired") is not True or pairing.get("device_match") is not True:
+        authentication = pairing.get("authentication")
+        if authentication == "NOT_PAIRED" and pairing.get("paired") is not True:
             raise ProgrammingError(409, "bootstrap_pairing_required",
                                    "Platform maintenance pairing is required before programming")
+        if authentication == "REJECTED":
+            raise ProgrammingError(409, "bootstrap_authentication_rejected",
+                                   "PPU rejected the enrolled Controller credential")
+        if authentication == "UNAVAILABLE":
+            raise ProgrammingError(503, "bootstrap_authentication_unavailable",
+                                   "PPU authentication could not be verified")
+        if (authentication != "PROVEN" or pairing.get("paired") is not True
+                or pairing.get("device_match") is not True
+                or pairing.get("device_authenticated") is not True):
+            raise ProgrammingError(409, "bootstrap_authentication_invalid",
+                                   "PPU authentication evidence is invalid")
         runtime = (platform.get("bootstrap") or {}).get("runtime") or {}
         if runtime.get("state") != "runtime_active":
             raise ProgrammingError(409, "ppu_runtime_not_active", "PPU Runtime is not active")
@@ -1408,7 +1439,6 @@ class BundleProgrammingWorkflow:
                  and 0 <= self.monotonic() - evidence["at"] <= PLAN_EVIDENCE_MAX_AGE_S
                  and isinstance(evidence.get("assets"), dict)
                  and isinstance(evidence.get("ready"), dict))
-        session = self._batch_session(alias, evidence.get("owner_id") if evidence else None)
         active = (evidence["assets"] if reuse else session["assets"] if session else
                   self._timed_bootstrap_read(alias, self.coordinator.assets, "assets"))
         if active.get("state") == "RECOVERY_REQUIRED":
