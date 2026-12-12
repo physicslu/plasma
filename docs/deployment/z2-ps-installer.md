@@ -352,23 +352,25 @@ The deployment result still reports `control_plane.bootstrap_service_restart_req
 
 ## OS dependency provisioning and clean ARMv7 acceptance
 
-The PYNQ Ubuntu 22.04 ARMhf base owns System Python, systemd, apt/dpkg and
-base Linux utilities. The Z2 PS kit includes the product's additional OS
-dependencies (Chrony, Python/OpenOCD shared libraries, TLS certificates and
-curl) and their resolved packages in `artifacts/os-dependencies/`, covered
-by the existing kit SHA256SUMS. The Coordinator's `OS_REQUIRED_PACKAGES`
-is the source for both collection and provisioning. Before the existing
-Python and OpenOCD installers execute, the kit backend invokes the same
-Coordinator to provision missing OS packages under its deployment lock and,
-for an installed PPU, the existing connection-held Job exclusion. Installed
-packages are reused; unrelated OS upgrades/removal are refused. APT sources
-are disabled on the PPU. Existing NTP configuration is preserved. OS
-provisioning is independent of Runtime rollback; activation verifies package
-and Chrony service readiness and records it in the existing install evidence.
+The Z2 base OS owns System Python, systemd, apt/dpkg and the existing
+runtime library prerequisites. The PS kit supplies Chrony and its resolved
+offline dependencies in `artifacts/os-dependencies/`, covered by the
+existing kit SHA256SUMS. The Coordinator's `OS_REQUIRED_PACKAGES` contains
+only Chrony. Existing Python and OpenOCD compatibility probes are unchanged.
+Before those installers execute, the kit backend provisions missing Chrony
+packages under the existing Coordinator lock and Job exclusion. The package
+architecture and APT dependency plan must be compatible; the Ubuntu CI
+codename is not a runtime admission rule. Installed packages are reused;
+unrelated OS upgrades/removal are refused. APT sources are disabled on the
+PPU. Existing NTP configuration is preserved. OS provisioning is independent
+of Runtime rollback; activation records Chrony readiness in the existing
+install evidence.
 
 Hosted CI tests the exact assembled, hash-verified kit in a fresh ARMv7
-Ubuntu 22.04 container with networking disabled. It runs the kit-local
-`plasmactl install z2-ps` path, installs actual OS/Python/OpenOCD/PPU files,
+Ubuntu 22.04 container with networking disabled, with the pre-existing
+runtime library prerequisites but without Chrony or Plasma artifacts. It
+runs the kit-local `plasmactl install z2-ps` path, installs actual
+Chrony/Python/OpenOCD/PPU files,
 checks executables, Python imports, library resolution and package/account
 state. Only systemd activation, gateway health and Bootstrap restart are
 test fixtures: Docker user-mode QEMU is not a running PYNQ kernel/systemd.

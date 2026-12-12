@@ -6,13 +6,14 @@ Admission. `SYNCED` and `CORRECTED` are time-sync outcomes, never Flash PASS.
 
 ## Existing service audit
 
-The Z2 PS Release Kit supplies Ubuntu 22.04 ARMhf Chrony and its offline
-installation dependencies alongside the required Python/OpenOCD OS libraries.
-The existing Deployment Coordinator provisions missing packages before Python
-and OpenOCD execute, under its lock and the Runtime Job exclusion, enables the
-distro service, and reuses a healthy installed service. APT must not download
+The Z2 PS Release Kit supplies ARMhf Chrony and its offline installation
+dependencies. Existing Python/OpenOCD runtime validation is unchanged.
+The Coordinator provisions only the missing Chrony package set under its
+lock and Runtime Job exclusion, enables the distro service, and reuses a
+healthy installed service. Package architecture and the actual APT dependency
+plan are checked, not the CI image's OS codename. APT must not download
 on the PPU or replace unrelated OS packages. Existing NTP configuration is
-preserved; Ubuntu's package defaults apply to a fresh installation. OS
+preserved; the package defaults apply to a fresh installation. OS
 provisioning is not rolled back with the Plasma Runtime. The local verifier
 checks client/daemon availability, active/enabled service and read-only
 tracking under the plasma account. No SWPC or Console timestamp is a source.

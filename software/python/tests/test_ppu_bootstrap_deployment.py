@@ -395,11 +395,9 @@ def test_os_provisioning_uses_only_missing_kit_packages(tmp_path, monkeypatch):
     packages.mkdir()
     for name in ("chrony", "libedit2"):
         (packages / (name + ".deb")).write_bytes(b"fixture")
-    release = tmp_path / "os-release"
-    release.write_text("VERSION_CODENAME=jammy\n")
     installed = {"libedit2"}
     calls = []
-    monkeypatch.setattr(deployment, "OS_REQUIRED_PACKAGES", ("chrony", "libedit2"))
+    assert deployment.OS_REQUIRED_PACKAGES == ("chrony",)
 
     def runner(argv, **kwargs):
         calls.append(argv)
@@ -417,8 +415,8 @@ def test_os_provisioning_uses_only_missing_kit_packages(tmp_path, monkeypatch):
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(deployment, "_chrony_ready", lambda: "chrony" in installed)
-    result = deployment._provision_os_dependencies(packages, runner=runner, os_release=release)
-    assert result == {"action": "installed", "packages": {"chrony": "1.0", "libedit2": "1.0"},
+    result = deployment._provision_os_dependencies(packages, runner=runner)
+    assert result == {"action": "installed", "packages": {"chrony": "1.0"},
                       "chrony": {"service": "active", "chronyc": "available", "synchronization": "NOT_VERIFIED"}}
     apt = [cmd for cmd in calls if cmd[0] == "apt-get"]
     assert len(apt) == 2
@@ -426,7 +424,7 @@ def test_os_provisioning_uses_only_missing_kit_packages(tmp_path, monkeypatch):
                and str(packages / "chrony.deb") in cmd
                and str(packages / "libedit2.deb") not in cmd for cmd in apt)
     calls.clear()
-    assert deployment._provision_os_dependencies(packages, runner=runner, os_release=release)["action"] == "reused"
+    assert deployment._provision_os_dependencies(packages, runner=runner)["action"] == "reused"
     assert not any(cmd[0] in {"apt-get", "systemctl"} for cmd in calls)
 
 
@@ -434,12 +432,8 @@ def test_os_provisioning_uses_only_missing_kit_packages(tmp_path, monkeypatch):
 def test_os_provisioning_refuses_missing_package_or_unrelated_removal(tmp_path, monkeypatch, missing_package):
     packages = tmp_path / "os-dependencies"
     packages.mkdir()
-    (packages / "chrony.deb").write_bytes(b"fixture")
-    release = tmp_path / "os-release"
-    release.write_text("VERSION_CODENAME=jammy\n")
+    (packages / ("libedit2.deb" if missing_package else "chrony.deb")).write_bytes(b"fixture")
     calls = []
-    monkeypatch.setattr(deployment, "OS_REQUIRED_PACKAGES",
-                        ("chrony", "libedit2") if missing_package else ("chrony",))
 
     def runner(argv, **kwargs):
         calls.append(argv)
@@ -448,7 +442,7 @@ def test_os_provisioning_refuses_missing_package_or_unrelated_removal(tmp_path, 
         elif argv[0] == "dpkg":
             output = "armhf"
         elif argv[0] == "dpkg-deb":
-            output = "chrony" if argv[-1] == "Package" else "armhf"
+            output = Path(argv[2]).stem if argv[-1] == "Package" else "armhf"
         else:
             output = "Remv plasma-unrelated"
         return SimpleNamespace(returncode=0, stdout=output, stderr="")
@@ -456,7 +450,7 @@ def test_os_provisioning_refuses_missing_package_or_unrelated_removal(tmp_path, 
     monkeypatch.setattr(deployment, "_chrony_ready", lambda: False)
     with pytest.raises(deployment.DeploymentError,
                        match="missing OS dependencies" if missing_package else "unrelated OS packages"):
-        deployment._provision_os_dependencies(packages, runner=runner, os_release=release)
+        deployment._provision_os_dependencies(packages, runner=runner)
     apt = [cmd for cmd in calls if cmd[0] == "apt-get"]
     assert len(apt) == (0 if missing_package else 1)
     assert not apt or "-s" in apt[0]

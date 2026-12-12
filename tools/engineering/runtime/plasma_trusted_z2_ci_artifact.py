@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 import re
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -30,6 +31,8 @@ KIT_NAME = re.compile(
 )
 MAX_ZIP_BYTES = 512 * 1024 * 1024
 MAX_KIT_BYTES = 512 * 1024 * 1024
+ACCEPT_IMAGE = "plasma/pynq-z2-base:3.1-60b569989161"
+ACCEPT_IMAGE_ID = "sha256:d66d26007c7150bad03ddc4c6f23dacefc412ab3ad0cde4e668911ba9e2dda57"
 
 
 class ArtifactDenied(ValueError):
@@ -226,6 +229,101 @@ def verify_download(zip_path: Path, admission: dict, destination: Path,
         "kit_path": str(artifact.resolve(strict=True)),
         "sidecar_path": str(sidecar.resolve(strict=True)),
     }
+
+
+def accept_verified_kit(*, receipt_path: Path, receipt_sha: str,
+                        source_sha: str, run_id: int, fixture_root: Path,
+                        evidence_path: Path | None, owner_prefix: list[str],
+                        executor=subprocess.run) -> dict:
+    """Use the existing verified Kit and clean-install fixture in one offline run."""
+    need(SHA256.fullmatch(receipt_sha) is not None and
+         receipt_path.is_file() and not receipt_path.is_symlink() and
+         sha256(receipt_path) == receipt_sha, "Z2_DOCKER_RECEIPT_INTEGRITY_DENIED")
+    record = read_json(receipt_path)
+    need(record.get("status") == "TRUSTED_CI_ARTIFACT_VERIFIED" and
+         record.get("source_sha") == source_sha and
+         record.get("run_id") == run_id and
+         all(type(record.get(key)) is str for key in
+             ("kit_path", "sidecar_path", "kit_sha256", "artifact_name")) and
+         SHA256.fullmatch(record["kit_sha256"]) is not None,
+         "Z2_DOCKER_ARTIFACT_SOURCE_DENIED")
+    kit = Path(record["kit_path"]).resolve(strict=True)
+    sidecar = Path(record["sidecar_path"]).resolve(strict=True)
+    need(kit.is_file() and sidecar.is_file() and
+         sha256(kit) == record["kit_sha256"] and
+         sidecar.read_text(encoding="ascii").strip() ==
+            f"{record['kit_sha256']}  {kit.name}",
+         "Z2_DOCKER_ARTIFACT_INTEGRITY_DENIED")
+    verify_kit_source(kit, sidecar, source_sha, record["artifact_name"],
+                      helper=fixture_root / "ps/bootstrap/ppu-bootstrap-kit.py")
+    fixtures = (fixture_root / "ps/bootstrap/ppu-bootstrap-kit.py",
+                fixture_root / "software/python/tests/z2_kit_clean_install.py")
+    try:
+        image = subprocess.check_output(
+            [*owner_prefix, "docker", "image", "inspect",
+             ACCEPT_IMAGE, "--format", "{{.Id}}"], text=True,
+            stderr=subprocess.DEVNULL, timeout=30).strip()
+    except (OSError, subprocess.SubprocessError):
+        raise ArtifactDenied("Z2_DOCKER_PREFLIGHT_NOT_RUN") from None
+    need(image == ACCEPT_IMAGE_ID, "Z2_DOCKER_IMAGE_DENIED")
+    mounts = ((kit, f"/input/{kit.name}"), (sidecar, f"/input/{kit.name}.sha256"),
+              (fixtures[0], "/test/ppu-bootstrap-kit.py"),
+              (fixtures[1], "/test/z2_kit_clean_install.py"))
+    need(all("," not in str(path) and ":" not in str(path)
+             for path, _ in mounts), "Z2_DOCKER_MOUNT_DENIED")
+    command = [*owner_prefix, "docker", "run", "--rm", "--network", "none",
+               "--platform", "linux/arm/v7", "--cap-add=NET_ADMIN"]
+    for path, target in mounts:
+        command += ["--mount", f"type=bind,src={path},dst={target},readonly"]
+    command += [ACCEPT_IMAGE_ID, "python3", "/test/z2_kit_clean_install.py",
+                f"/input/{kit.name}"]
+    proc = executor(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    timeout=1800, check=False)
+    reason = None
+    result = None
+    if proc.returncode != 0:
+        reason = "Z2_DOCKER_PROCESS_FAILED"
+    else:
+        try:
+            lines = proc.stdout.decode("utf-8").splitlines()
+            result = json.loads(lines[-1]) if lines else None
+        except (UnicodeError, ValueError):
+            pass
+        expected_release = record["artifact_name"].removeprefix("plasma-z2-ps-kit-")
+        if not (type(result) is dict and
+                set(result) == {"result", "scope", "release_id", "os_packages",
+                                "systemd_activation", "gateway_health",
+                                "bootstrap_restart", "time_sync", "hardware"} and
+                result.get("result") == "PASS" and
+                result.get("scope") == "ARMv7 offline kit installation/userspace" and
+                result.get("release_id") == expected_release and
+                type(result.get("os_packages")) is dict and
+                1 <= len(result["os_packages"]) <= 32 and
+                type(result["os_packages"].get("chrony")) is str and
+                all(type(name) is str and type(version) is str and
+                    re.fullmatch(r"[a-z0-9.+-]{1,64}", name) and
+                    re.fullmatch(r"[A-Za-z0-9.+:~_-]{1,128}", version)
+                    for name, version in result["os_packages"].items()) and
+                all(result.get(key) == "NOT_RUN" for key in
+                    ("systemd_activation", "gateway_health",
+                     "bootstrap_restart", "time_sync", "hardware"))):
+            reason = "Z2_DOCKER_RESULT_CONTRACT_DENIED"
+    if reason:
+        result = {"result": "FAIL", "reason": reason}
+    if evidence_path is not None:
+        evidence_path.write_text(json.dumps({
+            "exit_code": proc.returncode,
+            "stdout_sha256": hashlib.sha256(proc.stdout).hexdigest(),
+            "stderr_sha256": hashlib.sha256(proc.stderr).hexdigest(),
+            "source_sha": source_sha, "kit_sha256": record["kit_sha256"],
+            "image_id": image, "functional_result": result,
+        }, sort_keys=True) + "\n", encoding="utf-8")
+    need(reason is None, reason or "Z2_DOCKER_RESULT_CONTRACT_DENIED")
+    return {"status": "Z2_DOCKER_ACCEPTANCE_PASS",
+            "execution_identity": "owner", "kit_sha256": record["kit_sha256"],
+            "source_sha": source_sha, "artifact_run_id": run_id,
+            "image_id": image, "functional_result": result,
+            "physical_hil": "NOT_RUN"}
 
 
 def main(argv=None) -> int:

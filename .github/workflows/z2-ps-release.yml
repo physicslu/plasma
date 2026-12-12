@@ -699,18 +699,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # PYNQ owns System Python and systemd. This minimal test baseline
-          # deliberately does not install product runtime packages.
+          # Test baseline supplies the pre-existing Python/OpenOCD userspace
+          # prerequisites, not Chrony or any Plasma release artifacts.
           docker build --platform linux/arm/v7 -t plasma-z2-os-baseline - <<'DOCKER'
           FROM arm32v7/ubuntu:22.04
-          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 systemd && rm -rf /var/lib/apt/lists/*
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 systemd ca-certificates curl libssl3 libsqlite3-0 libffi8 libbz2-1.0 liblzma5 libreadline8 libncursesw6 zlib1g libuuid1 libgpiod2 libusb-1.0-0 libudev1 && rm -rf /var/lib/apt/lists/*
           DOCKER
           packages="$RUNNER_TEMP/z2-os-dependencies"
           mkdir -p "$packages"
           required="$(python -c 'import runpy; print(" ".join(runpy.run_path("ps/bootstrap/ppu-bootstrap-deployment.py")["OS_REQUIRED_PACKAGES"]))')"
           # Only the build runner resolves packages via signed Ubuntu APT metadata.
-          # Reinstall direct dependencies in download-only mode so the Kit also
-          # carries packages already provided by this minimal baseline.
+          # Collect only Chrony and its APT-resolved missing dependencies.
+          # The container image is a CI baseline, not a target OS admission rule.
           docker run --rm --platform linux/arm/v7 \
             --volume "$packages:/packages" --env REQUIRED="$required" \
             plasma-z2-os-baseline bash -euxo pipefail -c '
