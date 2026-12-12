@@ -179,6 +179,36 @@ def test_scope_or_tampered_plan_never_substitutes_for_accepted_test_evidence() -
         assert executable["proposed_ignore"] == plan.get("ignore", [])
 
 
+def test_ctd_requires_accepted_test_receipt_before_replaying_comparison(monkeypatch) -> None:
+    planner = _load("ctd_receipt_first", ROOT / "catalog/tools/catalog-family-delta.py")
+    base, head = "a" * 40, "b" * 40
+    selected = {"mode": "scoped", "unaffected_exact_count": 15,
+                "exact_affected": [["nxp", "added1"]],
+                "ignore": ["catalog/tests/test_nxp_s12xe_l1_admission.py"]}
+    observed = []
+
+    def receipt(revision):
+        observed.append(("verify receipt", revision))
+        return None
+
+    def compare(before, after, plan):
+        observed.append(("compare the actual trees", before, after))
+        assert plan is selected
+        return plan
+
+    monkeypatch.setattr(planner, "research_pytest_plan", lambda *_: selected)
+    monkeypatch.setattr(planner, "accepted_baseline", receipt)
+    monkeypatch.setattr(planner, "verified_research_plan", compare)
+    result = planner.prepare_research_plan(base, head)
+    assert observed == [("verify receipt", base)]
+    assert result["mode"] == "all" and result["ignore"] == result["product_ignore"] == []
+    assert not result.get("accepted_baseline")
+    monkeypatch.setattr(planner, "accepted_baseline", lambda _: {"merged": base})
+    result = planner.prepare_research_plan(base, head)
+    assert observed[-1] == ("compare the actual trees", base, head)
+    assert result["reuse"] == "VERIFIED" and result["ignore"] == selected["ignore"]
+
+
 def test_ctd_prepared_plan_requires_accepted_baseline_and_exact_digest(tmp_path, monkeypatch) -> None:
     import hashlib
     planner = _load("ctd_bound_planner", ROOT / "catalog/tools/catalog-family-delta.py")

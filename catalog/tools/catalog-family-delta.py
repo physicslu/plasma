@@ -1033,10 +1033,7 @@ def product_scope_proven(before, after, affected):
     return True
 
 
-def verified_research_plan(base, head):
-    result = research_pytest_plan(base, head)
-    if result["mode"] != "scoped":
-        return result
+def verified_research_plan(base, head, result):
     try:
         # The actual checked-out code/data must be the selected postimage.
         if git("rev-parse", head + "^{tree}").strip() != git("rev-parse", "HEAD^{tree}").strip():
@@ -1178,6 +1175,18 @@ def accepted_baseline(base):
         return None
 
 
+def prepare_research_plan(base, head):
+    result = research_pytest_plan(base, head)
+    accepted = accepted_baseline(base) if result["mode"] == "scoped" else None
+    if accepted is None:
+        # Projection parity cannot establish accepted test evidence. Do not
+        # qualify both trees solely to discard the proposed exclusions.
+        if result["mode"] == "scoped":
+            result = {"mode": "all", "reason": "accepted test receipt unavailable", "ignore": []}
+        return executable_pytest_plan(result)
+    return executable_pytest_plan(verified_research_plan(base, head, result), accepted)
+
+
 def prepared_executable_plan(path, base, head, checkout, expected_digest):
     """Bind executable scope to the digest emitted by the preparation step."""
     try:
@@ -1227,15 +1236,13 @@ if __name__ == "__main__":
     elif args.mode == "prepare-pytest":
         if args.plan_file is None:
             parser.error("--plan-file required")
-        result = verified_research_plan(args.base, args.head)
-        accepted = accepted_baseline(args.base) if result["mode"] == "scoped" else None
-        result = executable_pytest_plan(result, accepted)
+        result = prepare_research_plan(args.base, args.head)
         result.update(base=args.base, head=args.head, checkout=git("rev-parse", "HEAD").strip())
         args.plan_file.write_text(json.dumps(result, sort_keys=True), encoding="utf-8")
         print("CATALOG_VERIFIED_PYTEST_PLAN " + json.dumps(result, sort_keys=True), file=sys.stderr)
     elif args.mode in ("product-pytest", "research-pytest"):
         if args.plan_file is None:
-            result = executable_pytest_plan(verified_research_plan(args.base, args.head))
+            result = executable_pytest_plan({"mode": "all", "reason": "no prepared plan", "ignore": []})
         else:
             result = prepared_executable_plan(
                 args.plan_file, args.base, args.head, git("rev-parse", "HEAD").strip(),
