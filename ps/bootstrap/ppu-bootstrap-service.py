@@ -352,7 +352,9 @@ def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
         return {"schema": "plasma.ppu.runtime-deployment-state.v1",
                 "state": "recovery_required" if journal.get("state") == "recovery_required" else "running",
                 "source": "coordinator", "coordinator_transaction_id": journal["transaction_id"]}
-    if runtime.get("state") == "runtime_absent" and journal is None:
+    if runtime.get("state") == "runtime_absent" and (journal is None or (
+            isinstance(api_record, dict) and api_record.get("state") == "failed"
+            and _coordinator_safe_failure(paths, api_record["transaction_id"], None) is not None)):
         return None
     view: dict[str, Any] = {"schema": "plasma.ppu.runtime-deployment-state.v1",
                             "state": "outcome_unknown", "source": "unverified"}
@@ -402,16 +404,33 @@ def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
                 or receipt.get("release_id") != release_id
                 or receipt.get("control_plane_manifest_sha256") != manifest_sha):
             return view
-        if journal is not None and journal.get("kind") == "ppu-runtime" and (
+        api_tx = receipt.get("api_transaction_id")
+        # The failed candidate must not erase the installed Runtime's proof.
+        # Retain one pre-submission completion snapshot in the API journal,
+        # and verify the current install, manifest and resident code again.
+        prior = api_record.get("previous_runtime") if isinstance(api_record, dict) else None
+        previous_verified = (isinstance(prior, dict) and api_record.get("state") == "failed"
+            and prior.get("schema") == view["schema"] and prior.get("state") == "succeeded"
+            and prior.get("source") == ("api" if api_tx is not None else "local")
+            and prior.get("api_transaction_id") == api_tx
+            and prior.get("coordinator_transaction_id") == tx
+            and prior.get("release_id") == release_id and prior.get("artifact_sha256") == artifact
+            and prior.get("bootstrap_restart") == receipt)
+        terminal = (_coordinator_safe_failure(paths, api_record["transaction_id"], tx)
+                    if previous_verified else None)
+        failed_result = api_record.get("result") if isinstance(api_record, dict) else None
+        bound_failure = (terminal is not None and isinstance(journal, dict)
+            and journal.get("transaction_id") == terminal["coordinator_transaction_id"]
+            and isinstance(failed_result, dict) and failed_result.get("coordinator_receipt") == terminal)
+        if journal is not None and journal.get("kind") == "ppu-runtime" and not bound_failure and (
                 journal.get("transaction_id") != tx or journal.get("state") != "runtime_active"
                 or journal.get("release_id") != release_id
                 or journal.get("artifact_sha256") != artifact):
             return view
-        api_tx = receipt.get("api_transaction_id")
         if api_tx is not None:
             if (not isinstance(api_tx, str) or not UPLOAD_ID_RE.fullmatch(api_tx)
                     or receipt.get("mode") != "http"
-                    or (journal.get("kind") == "ppu-runtime"
+                    or (journal.get("kind") == "ppu-runtime" and not bound_failure
                         and journal.get("api_transaction_id") != api_tx)
                     or not isinstance(api_record, dict)):
                 return view
@@ -434,7 +453,7 @@ def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
                             or not isinstance(install_result, dict)
                             or install_result.get("archive_sha256") != artifact):
                         return view
-            elif not (
+            elif not (previous_verified or
                 # The API slot is shared with B2/B3 and FPGA resolution. A
                 # different, explicitly identified non-Runtime transaction
                 # does not invalidate the installed Runtime's own proof.
@@ -669,6 +688,25 @@ def _recover_interrupted_api_deployment(paths: ServicePaths) -> dict[str, Any] |
     record = _deployment_api_record(paths)
     if record is not None and record.get("state") in DEPLOYMENT_API_IN_FLIGHT_STATES | {"recovery_required"}:
         journal = _read_coordinator_journal(paths)
+        # Recover only an exact, durable Coordinator failure, never a stale
+        # or still-owned attempt. The caller has no live deployment worker.
+        if isinstance(journal, dict) and journal.get("kind") == "ppu-runtime":
+            try:
+                fd = os.open(paths.coordinator_lock, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+                with os.fdopen(fd, "rb") as lock_stream:
+                    info = os.fstat(lock_stream.fileno())
+                    if stat.S_ISREG(info.st_mode) and not info.st_mode & 0o077:
+                        fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        terminal = _coordinator_safe_failure(paths, record["transaction_id"], None)
+                        if terminal is not None:
+                            record.update(state="failed", updated_at_epoch_s=time.time(),
+                                          error_code=terminal["error_code"],
+                                          error=record.get("error") or "Coordinator confirmed terminal failure",
+                                          result={"coordinator_receipt": terminal})
+                            _atomic_json(paths.deployment_record, record)
+                            return record
+            except OSError:
+                pass  # No reliable locked observation: preserve the recovery fence.
         if (journal is not None and journal.get("kind") == "bundle"
                 and journal.get("api_transaction_id") == record.get("transaction_id")
                 and journal.get("asset_activation_previous") is not None
@@ -1939,6 +1977,14 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                 "error": None,
                 "result": None,
             }
+            if (self.bootstrap_paths.product_root / "install/last-install.json").is_file():
+                base_paths = self.base_module.BootstrapPaths(
+                    self.bootstrap_paths.product_root, self.bootstrap_paths.state_root,
+                    self.bootstrap_paths.machine_id_path)
+                previous_runtime = _runtime_deployment_state(
+                    self.bootstrap_paths, vars(self.base_module.inspect_runtime(base_paths)), existing)
+                if previous_runtime is not None and previous_runtime.get("state") == "succeeded":
+                    record["previous_runtime"] = previous_runtime
             _atomic_json(self.bootstrap_paths.deployment_record, record)
 
             journal_before = _file_sha256(self.bootstrap_paths.coordinator_journal)
@@ -2597,6 +2643,7 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                     payload["runtime_deployment"]
                     if payload["runtime_deployment"] is not None
                     and payload["runtime_deployment"].get("source") == "local"
+                    and not (isinstance(api_deployment, dict) and api_deployment.get("state") == "failed")
                     else api_deployment)
                 payload["bootstrap_restart"] = _restart_receipt(self.owner.bootstrap_paths)
                 # Device-local target identity (root-provisioned, never sent by a
