@@ -140,6 +140,8 @@ def _refusal(**overrides) -> str:
 
 @pytest.mark.parametrize("output,accepted", [
     (_refusal(), True),
+    (_refusal(component="os-provisioning", code="OS_PREFLIGHT_REFUSED"), True),
+    (_refusal(component="os-provisioning", mutation=True), False),
     (_refusal(mutation=True), False),
     (_refusal(component="python-runtime"), False),
     (_refusal(code="bad code"), False),
@@ -165,6 +167,8 @@ def test_kit_maps_plasmactl_exit_3_to_its_preinstall_exit(tmp_path):
 
     with pytest.raises(kit.KitPreinstallRefused, match="OPENOCD_INSTALLED_CONTENT_MISMATCH"):
         install(_refusal())
+    with pytest.raises(kit.KitPreinstallRefused, match="OS_PREFLIGHT_REFUSED"):
+        install(_refusal(component="os-provisioning", code="OS_PREFLIGHT_REFUSED"))
     for unproven in (_refusal(mutation=True), "exit 3 without a structured refusal\n"):
         with pytest.raises(kit.BootstrapKitError) as failed:
             install(unproven)
