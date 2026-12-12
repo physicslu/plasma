@@ -63,6 +63,9 @@ NATIVE_PREFLIGHT = "codex-native-install-v1"
 EXPECTED_RUNNER = "SWPC-plasma-codex"
 LOCAL_CS_OWNER_REPO = Path("/storage/projects/plasma/repo")
 LOCAL_CS_DEPLOY_WORKTREE = Path("/storage/projects/plasma/worktrees/deploy")
+OWNER_USER = "gordon"
+Z2_DOCKER_IMAGE = "plasma/pynq-z2-base:3.1-60b569989161"
+Z2_DOCKER_IMAGE_ID = "sha256:d66d26007c7150bad03ddc4c6f23dacefc412ab3ad0cde4e668911ba9e2dda57"
 TASK_ID = re.compile(r"[a-z][a-z0-9-]{2,63}\Z")
 SHA40 = re.compile(r"[a-f0-9]{40}\Z")
 SHA256 = re.compile(r"[a-f0-9]{64}\Z")
@@ -238,7 +241,8 @@ def parse_dynamic_work_order(event: object) -> dict:
                                "timeout_seconds", "project", "operation",
                                "toolchain", "board_repo_sha",
                                 "monitor_summary", "codex_execution",
-                               "codex_profile", "artifact_source", "monitor_phase", "workflow_dispatch"},
+                               "codex_profile", "artifact_source", "monitor_phase", "workflow_dispatch",
+                               "owner_operation"},
             "WORK_ORDER_FIELDS_DENIED")
     require(order["schema"] == WORK_ORDER_SCHEMA,
             "WORK_ORDER_SCHEMA_DENIED")
@@ -261,6 +265,9 @@ def parse_dynamic_work_order(event: object) -> dict:
                 "WORK_ORDER_MONITOR_PHASE_DENIED")
     path, capability, scope = (order["execution_path"],
                                order["capability"], order.get("scope"))
+    owner_operation = order.get("owner_operation")
+    require(owner_operation in (None, "z2-docker-acceptance"),
+            "WORK_ORDER_OWNER_OPERATION_DENIED")
     require(type(path) is str and path in DYNAMIC_TASKS and
             type(capability) is str,
             "WORK_ORDER_PATH_DENIED")
@@ -280,7 +287,7 @@ def parse_dynamic_work_order(event: object) -> dict:
         quick = order.get("codex_profile") == QUICK_PROFILE
         allowed = (base - {"scope"}) | optional_ref | {
             "monitor_summary", "codex_execution", "codex_profile",
-            "artifact_source", "monitor_phase"}
+            "artifact_source", "monitor_phase", "owner_operation"}
         if quick:
             allowed |= {"scope"}
         require(capability == "codex-workspace" and
@@ -301,7 +308,8 @@ def parse_dynamic_work_order(event: object) -> dict:
                     type(source["source_sha"]) is str and
                     SHA40.fullmatch(source["source_sha"]) is not None and
                     not quick and order.get("pr_number", 0) == 0 and
-                    order.get("codex_execution") == "guarded-hardware-no-sandbox",
+                    (order.get("codex_execution") == "guarded-hardware-no-sandbox"
+                     or owner_operation == "z2-docker-acceptance"),
                     "WORK_ORDER_ARTIFACT_SOURCE_DENIED")
     elif capability == "cpu-only" and "native_preflight" in order:
         # Existing Path 2 task_id and Runner. No candidate scripts, shell,
@@ -396,6 +404,18 @@ def parse_dynamic_work_order(event: object) -> dict:
                     and order["argv"][order["argv"].index("--source-sha") + 1:
                                       order["argv"].index("--source-sha") + 2] == [source["source_sha"]],
                     "PATH2_RUNTIME_ARTIFACT_SOURCE_DENIED")
+    elif capability == "owner-operation":
+        require(path == "path2-cli" and scope == "host-only" and
+                owner_operation == "z2-docker-acceptance" and
+                set(order) == base | {"owner_operation", "artifact_source"} |
+                    ({"monitor_summary"} if "monitor_summary" in order else set()),
+                "WORK_ORDER_OWNER_OPERATION_SCOPE_DENIED")
+        source = order["artifact_source"]
+        require(type(source) is dict and set(source) == {"run_id", "source_sha"} and
+                type(source["run_id"]) is int and 1 <= source["run_id"] <= 999_999_999_999_999 and
+                type(source["source_sha"]) is str and
+                SHA40.fullmatch(source["source_sha"]) is not None,
+                "WORK_ORDER_ARTIFACT_SOURCE_DENIED")
     elif capability == "vivado-host-build":
         # Admission accepts a pinned project path from trusted main or an
         # exact PR HEAD. The selected driver still proves its project contract.
@@ -429,6 +449,11 @@ def parse_dynamic_work_order(event: object) -> dict:
     else:
         require("source_sha" not in order,
                 "WORK_ORDER_MAIN_SHA_NOT_EVENT_PINNED")
+    if owner_operation:
+        require(number == 0 and "artifact_source" in order and not
+                (path == "path3-codex" and
+                 (quick or order.get("codex_execution") is not None)),
+                "OWNER_OPERATION_MAIN_ONLY")
     return order
 
 
@@ -470,6 +495,8 @@ def task_for_request(registry: object, req: dict, event: object) -> dict:
         task["codex_execution"] = order["codex_execution"]
     if "artifact_source" in order:
         task["artifact_source"] = order["artifact_source"]
+    if "owner_operation" in order:
+        task["owner_operation"] = order["owner_operation"]
     if "codex_profile" in order:
         task["codex_profile"] = order["codex_profile"]
         task["work_order_scope"] = "host-only"
@@ -628,7 +655,7 @@ def authorize(event: object, context: dict, registry: object,
         require(context.get("GITHUB_RUN_ATTEMPT") == "1", "WORKFLOW_DISPATCH_REPLAY_DENIED")
         a2_claim = {"claim_ref": (f"refs/heads/plasma-engineering-claims/{ISSUE}/"
                      f"workflow-{req['comment_id']}-{req['work_order_sha256'][:16]}-r1")}
-    if task.get("capability") in ("vivado-host-build", "operator-cli"):
+    if task.get("capability") in ("vivado-host-build", "operator-cli", "owner-operation"):
         # Owner-approved immutable PR SHA is admissible before merge.
         # verify_pr() above has already checked the live same-repo owner PR,
         # exact current HEAD and main base; do not equate merge with trust.
@@ -648,6 +675,8 @@ def authorize(event: object, context: dict, registry: object,
             monitor_stage = "Native preflight"
         elif task.get("capability") == "operator-cli":
             monitor_stage = "Guarded CLI"
+        elif task.get("capability") == "owner-operation":
+            monitor_stage = "Trusted owner operation"
         elif task.get("capability") == "vivado-host-build":
             monitor_stage = "Vivado host build"
         else:
@@ -713,7 +742,7 @@ def sync_local_cs_owner_source(owner_repo: Path, deploy_tree: Path, pinned_sha: 
     pinned = pinned_sha.encode("ascii")
 
     def git(root, args, reason, expected=None, timeout=15):
-        command = ["sudo", "-n", "-u", "gordon", "git", "-C", str(root), *args]
+        command = ["sudo", "-n", "-u", OWNER_USER, "git", "-C", str(root), *args]
         try:
             checked = executor(command, cwd=workspace_root,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -797,9 +826,137 @@ def sync_local_cs_owner_source(owner_repo: Path, deploy_tree: Path, pinned_sha: 
     require(head() == pinned, "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
 
 
+def execution_identity(task: dict, approval: dict | None) -> str:
+    """Select identity from authenticated work, not candidate code."""
+    operation = task.get("owner_operation")
+    if task.get("capability") == "operator-cli" and task.get("script") == "scripts/plasmactl":
+        argv = task.get("argv", [])
+        if len(argv) >= 2 and argv[1] == "local-control-station":
+            operation = "local-control-station"
+    if operation is None:
+        return "runner"
+    require(type(approval) is dict and
+            approval.get("work_order_sha256") == task.get("work_order_sha256") and
+            approval.get("pr_number") == 0 and
+            approval.get("pinned_sha") == approval.get("trusted_sha") and
+            approval.get("source_sha") == approval.get("pinned_sha") and
+            approval.get("execution_path") == task.get("execution_path"),
+            "OWNER_IDENTITY_APPROVAL_DENIED")
+    if operation == "local-control-station":
+        require(task.get("execution_path") == "path2-cli" and
+                task.get("capability") == "operator-cli" and
+                task.get("script") == "scripts/plasmactl" and
+                task.get("argv", [None])[0] in
+                    ("status", "verify", "deploy", "logs", "restart"),
+                "OWNER_IDENTITY_OPERATION_DENIED")
+    elif operation == "z2-docker-acceptance":
+        source = task.get("artifact_source")
+        require(task.get("capability") in ("owner-operation", "codex-workspace") and
+                (task.get("capability") != "owner-operation" or
+                 task.get("work_order_scope") == "host-only") and
+                type(source) is dict and
+                approval.get("artifact_source_sha") == source.get("source_sha") and
+                approval.get("artifact_run_id") == str(source.get("run_id")),
+                "OWNER_IDENTITY_SOURCE_DENIED")
+    else:
+        raise Denied("OWNER_IDENTITY_OPERATION_DENIED")
+    return "owner"
+
+
+def run_z2_docker_acceptance(task: dict, approval: dict, *,
+                             executor=subprocess.run) -> dict:
+    require(execution_identity(task, approval) == "owner" and
+            task.get("owner_operation") == "z2-docker-acceptance",
+            "Z2_DOCKER_OWNER_DENIED")
+    import plasma_trusted_z2_ci_artifact as artifact
+    receipt_path = Path(os.environ.get(
+        "PLASMA_Z2_KIT_VERIFIED_RECEIPT", "/nonexistent"))
+    expected_receipt_sha = os.environ.get(
+        "PLASMA_Z2_KIT_VERIFIED_RECEIPT_SHA256", "")
+    require(SHA256.fullmatch(expected_receipt_sha) is not None and
+            receipt_path.is_file() and not receipt_path.is_symlink() and
+            artifact.sha256(receipt_path) == expected_receipt_sha,
+            "Z2_DOCKER_RECEIPT_INTEGRITY_DENIED")
+    record = parse_json(receipt_path)
+    source = task["artifact_source"]
+    require(type(record) is dict and
+            record.get("status") == "TRUSTED_CI_ARTIFACT_VERIFIED" and
+            record.get("source_sha") == source["source_sha"] and
+            record.get("run_id") == source["run_id"] and
+            all(type(record.get(key)) is str for key in (
+                "kit_path", "sidecar_path", "kit_sha256", "artifact_name")) and
+            SHA256.fullmatch(record["kit_sha256"]) is not None,
+            "Z2_DOCKER_ARTIFACT_SOURCE_DENIED")
+    kit = Path(record["kit_path"]).resolve(strict=True)
+    sidecar = Path(record["sidecar_path"]).resolve(strict=True)
+    require(kit.is_file() and sidecar.is_file() and
+            artifact.sha256(kit) == record["kit_sha256"] and
+            sidecar.read_text(encoding="ascii").strip() ==
+                f"{record['kit_sha256']}  {kit.name}",
+            "Z2_DOCKER_ARTIFACT_INTEGRITY_DENIED")
+    artifact.verify_kit_source(kit, sidecar, source["source_sha"],
+                               record["artifact_name"],
+                               helper=ROOT / "ps/bootstrap/ppu-bootstrap-kit.py")
+    require(subprocess.check_output(
+        ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+        text=True).strip() == approval["trusted_sha"],
+        "Z2_DOCKER_TRUSTED_SOURCE_DENIED")
+    require(subprocess.run(
+        ["git", "-C", str(ROOT), "diff", "--quiet", "--",
+         "ps/bootstrap/ppu-bootstrap-kit.py",
+         "software/python/tests/z2_kit_clean_install.py"],
+        check=False).returncode == 0,
+        "Z2_DOCKER_TRUSTED_SOURCE_DENIED")
+    fixtures = (ROOT / "ps/bootstrap/ppu-bootstrap-kit.py",
+                ROOT / "software/python/tests/z2_kit_clean_install.py")
+    require(all(p.is_file() and not p.is_symlink() for p in fixtures),
+            "Z2_DOCKER_FIXTURE_DENIED")
+    owner_prefix = ["sudo", "-n", "-u", OWNER_USER, "/usr/bin/env", "-i",
+                    "HOME=/home/gordon", "PATH=/usr/bin:/bin"]
+    try:
+        image = subprocess.check_output(
+            [*owner_prefix, "docker", "image", "inspect",
+             Z2_DOCKER_IMAGE, "--format", "{{.Id}}"], text=True,
+            stderr=subprocess.DEVNULL, timeout=30).strip()
+    except (OSError, subprocess.SubprocessError):
+        raise Denied("Z2_DOCKER_PREFLIGHT_NOT_RUN") from None
+    require(image == Z2_DOCKER_IMAGE_ID, "Z2_DOCKER_IMAGE_DENIED")
+    mounts = ((kit, f"/input/{kit.name}"), (sidecar, f"/input/{kit.name}.sha256"),
+              (fixtures[0], "/test/ppu-bootstrap-kit.py"),
+              (fixtures[1], "/test/z2_kit_clean_install.py"))
+    require(all("," not in str(p) and ":" not in str(p) for p, _ in mounts),
+            "Z2_DOCKER_MOUNT_DENIED")
+    command = [*owner_prefix, "docker", "run", "--rm", "--network", "none",
+               "--platform", "linux/arm/v7", "--cap-add=NET_ADMIN"]
+    for path, target in mounts:
+        command += ["--mount", f"type=bind,src={path},dst={target},readonly"]
+    command += [Z2_DOCKER_IMAGE_ID, "python3", "/test/z2_kit_clean_install.py",
+                f"/input/{kit.name}"]
+    proc = executor(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    timeout=1800, check=False)
+    evidence_path = os.environ.get("PLASMA_Z2_DOCKER_EVIDENCE")
+    if evidence_path:
+        Path(evidence_path).write_text(json.dumps({
+            "exit_code": proc.returncode,
+            "stdout_sha256": hashlib.sha256(proc.stdout).hexdigest(),
+            "stderr_sha256": hashlib.sha256(proc.stderr).hexdigest(),
+            "source_sha": source["source_sha"],
+            "kit_sha256": record["kit_sha256"],
+            "image_id": image,
+        }, sort_keys=True) + "\n", encoding="utf-8")
+    require(proc.returncode == 0, "Z2_DOCKER_ACCEPTANCE_FAILED")
+    return {"status": "Z2_DOCKER_ACCEPTANCE_PASS",
+            "execution_identity": "owner", "kit_sha256": record["kit_sha256"],
+            "source_sha": source["source_sha"], "artifact_run_id": source["run_id"],
+            "image_id": image, "physical_hil": "NOT_RUN"}
+
+
 def run_task(task: dict, *, workspace: Path = ROOT,
              executor=subprocess.run, evidence_dir: Path | None = None,
              approval: dict | None = None, sandbox: bool = False) -> dict:
+    if task.get("capability") == "owner-operation":
+        require(not sandbox, "OWNER_OPERATION_SANDBOX_DENIED")
+        return run_z2_docker_acceptance(task, approval, executor=executor)
     if task.get("capability") == "vivado-host-build":
         require(type(approval) is dict and
                 approval.get("execution_capability") == "vivado-host-build" and
@@ -931,12 +1088,13 @@ def run_task(task: dict, *, workspace: Path = ROOT,
                 # an ordinary deploy as a state-replacing operation.
                 require(argv == ["deploy", "local-control-station", "--dev-fresh-state"],
                         "LOCAL_CS_OWNER_OPERATION_DENIED")
-            require(approval["pr_number"] == 0, "LOCAL_CS_OWNER_MAIN_ONLY")
+            require(execution_identity(task, approval) == "owner",
+                    "LOCAL_CS_OWNER_MAIN_ONLY")
             owner_repo = LOCAL_CS_DEPLOY_WORKTREE
             sync_local_cs_owner_source(LOCAL_CS_OWNER_REPO, owner_repo, approval["pinned_sha"],
                                        deploy=argv[0] == "deploy",
                                        workspace_root=workspace_root, executor=executor)
-            command = ["sudo", "-n", "-u", "gordon",
+            command = ["sudo", "-n", "-u", OWNER_USER,
                        "HOME=/home/gordon", "XDG_RUNTIME_DIR=/run/user/1000",
                        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
                        "/bin/bash", str(owner_repo / "scripts/plasmactl"), *argv]
@@ -1769,7 +1927,8 @@ def main() -> int:
                 task_approval = (authorize(event, os.environ, registry, pr_info=pr)
                                  if task.get("capability") in
                                     ("z2-cpu-only", "vivado-host-build",
-                                     "operator-cli")
+                                     "operator-cli", "owner-operation")
+                                    or task.get("owner_operation") is not None
                                  else None)
                 # One fixed main-only Path 2 observation. Executed by
                 # trusted main, not candidate code and NEVER by Codex.
@@ -1821,6 +1980,11 @@ def main() -> int:
                                       approval=task_approval,
                                       sandbox=task.get("capability", "cpu-only") == "cpu-only")
                     )
+                    if (args.action == "execute-codex" and
+                            task.get("owner_operation") is not None and
+                            receipt.get("status") == "EVIDENCE_READY_REVIEW_REQUIRED"):
+                        owner_result = run_z2_docker_acceptance(task, task_approval)
+                        receipt["owner_operation"] = owner_result
                 plan = {
                     **receipt, **req,
                     "task_id": req["task_id"],

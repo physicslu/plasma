@@ -31,6 +31,19 @@ Gate 1 authorizes the bounded task, source/ref/PR HEAD SHA, executor, device/res
 
 ## 3. Codex CLI, sandbox and native tools
 
+Path 3 uses the [shared Execution Identity policy](plasma-development-common.md#execution-permissions-and-evidence).
+Codex itself remains the Runner identity under `workspace-write` for an
+ordinary Work Order. A main-only Work Order may add
+`owner_operation: z2-docker-acceptance` and a trusted
+`artifact_source: {run_id, source_sha}`. After a successful Codex child,
+the trusted Dispatcher alone runs that fixed Docker acceptance as Owner
+Context using the installed sudo delegation. Trusted Actions verifies the
+release Kit before this step; the Dispatcher rechecks its bytes and source.
+The owner operation never executes Codex edits, candidate scripts or an
+unreviewed command, and it does not expose the GitHub token to Codex or the
+container. A failed Codex child prevents the owner operation. Record separate
+Codex and Docker results; no physical HIL is implied.
+
 Codex owns implementation, real execution, self-tests, failure diagnosis and repair under Gate 1. Default `--sandbox workspace-write`; only an Owner-authenticated, SHA/digest-pinned dynamic hardware Work Order with `codex_execution: guarded-hardware-no-sandbox` selects the reviewed one-shot `--sandbox danger-full-access` mode. This changes sandboxing, **not** the worker's Linux DAC/ACL, root authority, electrical safety or device ownership.
 
 Use native CLI, SSH, USB/TTY, Sigrok and project build/test tools within the approved scope. Do **not** reinstate retired JSON Host Supervisor, fixed operation adapters, LA-only launchers, per-device Stage/Profile/Probe allowlists or a separate resume layer. LA2016 and Z2 are examples, not an allowlist. Consult [Path 3 native hardware tools](plasma-path3-direct-hardware-tools.md) when relevant. The worker's actual USB/device permissions and device-specific native busy/claim checks remain mandatory.

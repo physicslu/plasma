@@ -160,7 +160,7 @@ class Path2OperatorCLI(unittest.TestCase):
         for mode, reason in (
             ("dirty", "LOCAL_CS_DEPLOY_SOURCE_DIRTY"),
             ("sudo_denied", "LOCAL_CS_OWNER_REPO_DENIED"),
-            ("pr", "LOCAL_CS_OWNER_MAIN_ONLY"),
+            ("pr", "OWNER_IDENTITY_APPROVAL_DENIED"),
             ("fresh_verify", "LOCAL_CS_OWNER_OPERATION_DENIED"),
             ("fresh_extra", "LOCAL_CS_OWNER_OPERATION_DENIED"),
         ):
@@ -465,6 +465,133 @@ class Path2OperatorCLI(unittest.TestCase):
                     task, workspace=Path(td), approval=approval,
                     executor=executor)
             executor.assert_not_called()
+
+
+class SharedExecutionIdentity(unittest.TestCase):
+    def owner_task(self, path="path2-cli"):
+        source = {"run_id": 42451604271, "source_sha": SHA}
+        order = {
+            "schema": dispatch.WORK_ORDER_SCHEMA,
+            "objective": "Run one trusted offline Z2 release kit acceptance.",
+            "acceptance": "Record Docker exit and Kit source identity without hardware.",
+            "execution_path": path,
+            "capability": "owner-operation" if path == "path2-cli" else "codex-workspace",
+            "owner_operation": "z2-docker-acceptance",
+            "artifact_source": source,
+        }
+        if path == "path2-cli":
+            order["scope"] = "host-only"
+        return admitted(order)
+
+    def test_runner_default_and_owner_bound_to_main_work_order_and_source(self):
+        task, approval = self.owner_task()
+        self.assertEqual(dispatch.execution_identity(
+            {"execution_path": "path2-cli", "capability": "cpu-only"}, None), "runner")
+        self.assertEqual(dispatch.execution_identity(task, approval), "owner")
+        self.assertEqual(dispatch.execution_identity(*self.owner_task("path3-codex")), "owner")
+        for change in ({"pr_number": 1}, {"work_order_sha256": "0" * 64},
+                       {"artifact_source_sha": "b" * 40},
+                       {"execution_path": "path3-codex"}):
+            with self.subTest(change=change), self.assertRaises(dispatch.Denied):
+                dispatch.execution_identity(task, approval | change)
+        with self.assertRaises(dispatch.Denied):
+            dispatch.execution_identity(task | {"artifact_source": {
+                "run_id": 1, "source_sha": SHA}}, approval)
+
+    def test_owner_operation_rejects_candidate_and_unreviewed_script(self):
+        task, approval = self.owner_task()
+        order = {
+            "schema": dispatch.WORK_ORDER_SCHEMA,
+            "objective": task["objective"], "acceptance": task["acceptance"],
+            "execution_path": "path2-cli", "capability": "owner-operation",
+            "scope": "host-only", "owner_operation": "z2-docker-acceptance",
+            "artifact_source": task["artifact_source"], "pr_number": 123,
+            "source_sha": "b" * 40,
+        }
+        with self.assertRaisesRegex(dispatch.Denied, "WORK_ORDER_OWNER_OPERATION_SCOPE_DENIED"):
+            dispatch.parse_dynamic_work_order(event(order))
+        with self.assertRaisesRegex(dispatch.Denied, "WORK_ORDER_OWNER_OPERATION_SCOPE_DENIED"):
+            dispatch.parse_dynamic_work_order(event(order | {
+                "pr_number": 0, "script": "scripts/experiments/example.py"}))
+        self.assertEqual(approval["execution_capability"], "owner-operation")
+
+    def test_docker_command_is_bounded_and_delegation_failure_stops(self):
+        task, approval = self.owner_task()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            kit = root / "plasma-z2-ps-kit.tar.gz"
+            kit.write_bytes(b"kit")
+            digest = dispatch.hashlib.sha256(b"kit").hexdigest()
+            sidecar = root / (kit.name + ".sha256")
+            sidecar.write_text(f"{digest}  {kit.name}\n")
+            receipt = root / "verified.json"
+            receipt.write_text(json.dumps({
+                "status": "TRUSTED_CI_ARTIFACT_VERIFIED",
+                "source_sha": SHA, "run_id": task["artifact_source"]["run_id"],
+                "artifact_name": kit.name, "kit_sha256": digest,
+                "kit_path": str(kit), "sidecar_path": str(sidecar),
+            }))
+            receipt_sha = dispatch.hashlib.sha256(receipt.read_bytes()).hexdigest()
+            process = root / "process.json"
+            executor = Mock(return_value=subprocess.CompletedProcess(
+                args=[], returncode=0, stdout=b"PASS", stderr=b""))
+            def inspected(command, **_):
+                return approval["trusted_sha"] + "\n" if command[0] == "git" else (
+                    dispatch.Z2_DOCKER_IMAGE_ID + "\n")
+            with patch.dict(dispatch.os.environ, {
+                "PLASMA_Z2_KIT_VERIFIED_RECEIPT": str(receipt),
+                "PLASMA_Z2_KIT_VERIFIED_RECEIPT_SHA256": receipt_sha,
+                "PLASMA_Z2_DOCKER_EVIDENCE": str(process),
+            }), patch("plasma_trusted_z2_ci_artifact.verify_kit_source"), \
+                 patch.object(dispatch.subprocess, "check_output",
+                              side_effect=inspected):
+                result = dispatch.run_z2_docker_acceptance(
+                    task, approval, executor=executor)
+                self.assertEqual(result["status"], "Z2_DOCKER_ACCEPTANCE_PASS")
+                cmd = executor.call_args.args[0]
+                self.assertEqual(cmd[:9], [
+                    "sudo", "-n", "-u", "gordon", "/usr/bin/env", "-i",
+                    "HOME=/home/gordon", "PATH=/usr/bin:/bin", "docker"])
+                self.assertIn("--rm", cmd)
+                self.assertIn("none", cmd)
+                self.assertIn("--cap-add=NET_ADMIN", cmd)
+                self.assertEqual(cmd.count("--mount"), 4)
+                self.assertTrue(all(cmd[i + 1].endswith(",readonly")
+                                    for i, item in enumerate(cmd) if item == "--mount"))
+                self.assertNotIn("--privileged", cmd)
+                self.assertFalse(any("SYS_TIME" in item or "docker.sock" in item
+                                     for item in cmd))
+                self.assertEqual(json.loads(process.read_text())["exit_code"], 0)
+            sidecar.write_text("0" * 64 + f"  {kit.name}\n")
+            with patch.dict(dispatch.os.environ, {
+                "PLASMA_Z2_KIT_VERIFIED_RECEIPT": str(receipt),
+                "PLASMA_Z2_KIT_VERIFIED_RECEIPT_SHA256": receipt_sha,
+            }), patch.object(dispatch.subprocess, "check_output") as inspect:
+                with self.assertRaisesRegex(dispatch.Denied,
+                                            "Z2_DOCKER_ARTIFACT_INTEGRITY_DENIED"):
+                    dispatch.run_z2_docker_acceptance(task, approval, executor=executor)
+                inspect.assert_not_called()
+            sidecar.write_text(f"{digest}  {kit.name}\n")
+            with patch.dict(dispatch.os.environ, {
+                "PLASMA_Z2_KIT_VERIFIED_RECEIPT": str(receipt),
+                "PLASMA_Z2_KIT_VERIFIED_RECEIPT_SHA256": "0" * 64,
+            }), patch.object(dispatch.subprocess, "check_output") as inspect:
+                with self.assertRaisesRegex(dispatch.Denied,
+                                            "Z2_DOCKER_RECEIPT_INTEGRITY_DENIED"):
+                    dispatch.run_z2_docker_acceptance(task, approval, executor=executor)
+                inspect.assert_not_called()
+            with patch.dict(dispatch.os.environ, {
+                "PLASMA_Z2_KIT_VERIFIED_RECEIPT": str(receipt),
+                "PLASMA_Z2_KIT_VERIFIED_RECEIPT_SHA256": receipt_sha,
+            }), patch("plasma_trusted_z2_ci_artifact.verify_kit_source"), \
+                 patch.object(dispatch.subprocess, "check_output",
+                              side_effect=lambda command, **kwargs:
+                                approval["trusted_sha"] + "\n" if command[0] == "git"
+                                else (_ for _ in ()).throw(
+                                    subprocess.CalledProcessError(1, ["sudo"]))):
+                with self.assertRaisesRegex(dispatch.Denied, "Z2_DOCKER_PREFLIGHT_NOT_RUN"):
+                    dispatch.run_z2_docker_acceptance(task, approval, executor=executor)
+                executor.assert_called_once()
 
 
 if __name__ == "__main__":
