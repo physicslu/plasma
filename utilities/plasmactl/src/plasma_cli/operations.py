@@ -169,7 +169,9 @@ def _update_observation(journal, body: dict) -> tuple[dict, int]:
         state = record.get("state")
         if state == "reconciled":
             runtime = body["bootstrap"].get("runtime_deployment")
-            if (isinstance(runtime, dict) and runtime.get("state") == "succeeded"
+            if (isinstance(runtime, dict)
+                    and runtime.get("schema") == "plasma.ppu.runtime-deployment-state.v1"
+                    and runtime.get("state") == "succeeded" and runtime.get("source") == "api"
                     and runtime.get("api_transaction_id") == record.get("transaction_id")
                     and body.get("update") is None):
                 journal.save(submission="SUCCEEDED")
