@@ -405,7 +405,7 @@ def test_os_provisioning_uses_only_missing_kit_packages(tmp_path, monkeypatch):
             output = "".join(f"{name}\tinstalled\t1.0\n" for name in installed)
             return SimpleNamespace(returncode=0, stdout=output, stderr="")
         if argv[0] == "dpkg":
-            return SimpleNamespace(returncode=0, stdout="armhf\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="armhf\n" if argv[1] == "--print-architecture" else "", stderr="")
         if argv[0] == "dpkg-deb":
             return SimpleNamespace(returncode=0, stdout=Path(argv[2]).stem if argv[-1] == "Package" else "armhf", stderr="")
         if argv[0] == "apt-get" and "-s" in argv:
@@ -456,7 +456,7 @@ def test_os_provisioning_refuses_missing_package_or_unrelated_removal(tmp_path, 
     assert not apt or "-s" in apt[0]
 
 
-@pytest.mark.parametrize("phase", ["simulate", "install", "enable"])
+@pytest.mark.parametrize("phase", ["simulate", "install", "enable", "audit"])
 def test_os_provisioning_distinguishes_preflight_and_possible_mutation(tmp_path, monkeypatch, phase):
     packages = tmp_path / "packages"
     packages.mkdir()
@@ -468,7 +468,7 @@ def test_os_provisioning_distinguishes_preflight_and_possible_mutation(tmp_path,
         if argv[0] == "dpkg-query":
             output = ""
         elif argv[0] == "dpkg":
-            output = "armhf"
+            output = "armhf" if argv[1] == "--print-architecture" else ("unconfigured package" if phase == "audit" else "")
         elif argv[0] == "dpkg-deb":
             output = "chrony" if argv[-1] == "Package" else "armhf"
         else:
@@ -534,3 +534,32 @@ def test_api_os_provisioning_journals_before_mutation_and_preserves_unknown(tmp_
             with pytest.raises(deployment.DeploymentError, match="recovery"):
                 with c._deployment_lock(resume_os=(api, str(packages))):
                     pass
+
+
+def test_runtime_activation_consumes_only_matching_verified_os_phase(tmp_path, monkeypatch):
+    class Fresh(FakeInstaller):
+        def _previous_current(self, current):
+            return None
+
+    c = _coordinator(tmp_path, Fresh())
+    api = "f" * 32
+    request = replace(_request(tmp_path), api_transaction_id=api)
+    packages = request.release_artifact.parent / "os-dependencies"
+    packages.mkdir()
+
+    def missing():
+        raise deployment.DeploymentError("OS packages missing")
+    monkeypatch.setattr(deployment, "_os_dependency_evidence", missing)
+
+    def provision(path, *, before_mutation):
+        before_mutation()
+        return {"action": "installed"}
+
+    monkeypatch.setattr(deployment, "_provision_os_dependencies", provision)
+    c.provision_os(packages, api_transaction_id=api)
+    assert c.journal.read().state == "verified"
+    result = c.execute(request)
+    assert result["result"] == "PASS"
+    assert c.journal.read().state == "runtime_active"
+    assert c.journal.read().api_transaction_id == api
+    assert c.journal.read().module is None
