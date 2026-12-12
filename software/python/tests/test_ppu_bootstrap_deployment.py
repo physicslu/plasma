@@ -405,7 +405,7 @@ def test_os_provisioning_uses_only_missing_kit_packages(tmp_path, monkeypatch):
             output = "".join(f"{name}\tinstalled\t1.0\n" for name in installed)
             return SimpleNamespace(returncode=0, stdout=output, stderr="")
         if argv[0] == "dpkg":
-            return SimpleNamespace(returncode=0, stdout="armhf\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="armhf\n" if argv[1] == "--print-architecture" else "", stderr="")
         if argv[0] == "dpkg-deb":
             return SimpleNamespace(returncode=0, stdout=Path(argv[2]).stem if argv[-1] == "Package" else "armhf", stderr="")
         if argv[0] == "apt-get" and "-s" in argv:
@@ -448,9 +448,118 @@ def test_os_provisioning_refuses_missing_package_or_unrelated_removal(tmp_path, 
         return SimpleNamespace(returncode=0, stdout=output, stderr="")
 
     monkeypatch.setattr(deployment, "_chrony_ready", lambda: False)
-    with pytest.raises(deployment.DeploymentError,
+    with pytest.raises(deployment.OSProvisioningRefused,
                        match="missing OS dependencies" if missing_package else "unrelated OS packages"):
         deployment._provision_os_dependencies(packages, runner=runner)
     apt = [cmd for cmd in calls if cmd[0] == "apt-get"]
     assert len(apt) == (0 if missing_package else 1)
     assert not apt or "-s" in apt[0]
+
+
+@pytest.mark.parametrize("phase", ["simulate", "install", "enable", "audit"])
+def test_os_provisioning_distinguishes_preflight_and_possible_mutation(tmp_path, monkeypatch, phase):
+    packages = tmp_path / "packages"
+    packages.mkdir()
+    (packages / "chrony.deb").write_bytes(b"fixture")
+    calls = []
+
+    def runner(argv, **kwargs):
+        calls.append(argv)
+        if argv[0] == "dpkg-query":
+            output = ""
+        elif argv[0] == "dpkg":
+            output = "armhf" if argv[1] == "--print-architecture" else ("unconfigured package" if phase == "audit" else "")
+        elif argv[0] == "dpkg-deb":
+            output = "chrony" if argv[-1] == "Package" else "armhf"
+        else:
+            output = ""
+        failed = ((phase == "simulate" and argv[0] == "apt-get" and "-s" in argv)
+                  or (phase == "install" and argv[0] == "apt-get" and "-s" not in argv)
+                  or (phase == "enable" and argv[0] == "systemctl"))
+        return SimpleNamespace(returncode=int(failed), stdout=output, stderr="failure" if failed else "")
+
+    monkeypatch.setattr(deployment, "_chrony_ready", lambda: False)
+    with pytest.raises(deployment.DeploymentError) as error:
+        deployment._provision_os_dependencies(packages, runner=runner)
+    assert isinstance(error.value, deployment.OSProvisioningRefused) == (phase == "simulate")
+    assert any(cmd[0] == "apt-get" and "-s" not in cmd for cmd in calls) == (phase != "simulate")
+
+
+@pytest.mark.parametrize("outcome", ["preflight", "partial", "interrupted", "ready"])
+def test_api_os_provisioning_journals_before_mutation_and_preserves_unknown(tmp_path, monkeypatch, outcome):
+    class Fresh(FakeInstaller):
+        def _previous_current(self, current):
+            return None
+
+    c = _coordinator(tmp_path, Fresh())
+    api = "f" * 32
+    packages = tmp_path / "os-dependencies"
+    packages.mkdir()
+    def missing():
+        raise deployment.DeploymentError("OS packages missing")
+    monkeypatch.setattr(deployment, "_os_dependency_evidence", missing)
+
+    def provision(path, *, before_mutation):
+        assert path == packages
+        if outcome == "preflight":
+            raise deployment.OSProvisioningRefused("simulation refused")
+        before_mutation()
+        record = c.journal.read()
+        assert record.state == "staging" and record.api_transaction_id == api
+        assert record.module == "os-provisioning"
+        if outcome == "partial":
+            raise deployment.DeploymentError("apt-get failed")
+        if outcome == "interrupted":
+            raise KeyboardInterrupt()
+        return {"action": "installed"}
+
+    monkeypatch.setattr(deployment, "_provision_os_dependencies", provision)
+    if outcome == "ready":
+        assert c.provision_os(packages, api_transaction_id=api)["action"] == "installed"
+        assert c.journal.read().state == "verified"
+        with c._deployment_lock(resume_os=(api, str(packages))):
+            pass
+        with pytest.raises(deployment.DeploymentError, match="interrupted"):
+            with c._deployment_lock(resume_os=("e" * 32, str(packages))):
+                pass
+    else:
+        expected = {"preflight": deployment.OSProvisioningRefused,
+                    "partial": deployment.DeploymentError, "interrupted": KeyboardInterrupt}[outcome]
+        with pytest.raises(expected):
+            c.provision_os(packages, api_transaction_id=api)
+        if outcome == "preflight":
+            assert c.journal.read() is None
+        else:
+            assert c.journal.read().state == ("recovery_required" if outcome == "partial" else "staging")
+            with pytest.raises(deployment.DeploymentError, match="recovery"):
+                with c._deployment_lock(resume_os=(api, str(packages))):
+                    pass
+
+
+def test_runtime_activation_consumes_only_matching_verified_os_phase(tmp_path, monkeypatch):
+    class Fresh(FakeInstaller):
+        def _previous_current(self, current):
+            return None
+
+    c = _coordinator(tmp_path, Fresh())
+    api = "f" * 32
+    request = replace(_request(tmp_path), api_transaction_id=api)
+    packages = request.release_artifact.parent / "os-dependencies"
+    packages.mkdir()
+
+    def missing():
+        raise deployment.DeploymentError("OS packages missing")
+    monkeypatch.setattr(deployment, "_os_dependency_evidence", missing)
+
+    def provision(path, *, before_mutation):
+        before_mutation()
+        return {"action": "installed"}
+
+    monkeypatch.setattr(deployment, "_provision_os_dependencies", provision)
+    c.provision_os(packages, api_transaction_id=api)
+    assert c.journal.read().state == "verified"
+    result = c.execute(request)
+    assert result["result"] == "PASS"
+    assert c.journal.read().state == "runtime_active"
+    assert c.journal.read().api_transaction_id == api
+    assert c.journal.read().module is None

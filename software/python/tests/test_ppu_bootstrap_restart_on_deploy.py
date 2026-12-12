@@ -827,3 +827,35 @@ def deploy_api_error(code):
 
 def deploy_api_unknown(code):
     return deploy_api.DeploymentOutcomeUnknown(code)
+
+
+@pytest.mark.parametrize("failure", ["preinstall", "rollback"])
+def test_failed_update_preserves_only_the_verified_previous_runtime(tmp_path, failure):
+    paths, runtime, old_record = _completion_fixture(tmp_path, source="api")
+    previous = service._runtime_deployment_state(paths, runtime, old_record)
+    assert previous["state"] == "succeeded"
+    failed = {"state": "failed", "transaction_id": "c" * 32,
+              "upload_id": "f" * 32, "previous_runtime": previous,
+              "previous_coordinator_sha256": hashlib.sha256(paths.coordinator_journal.read_bytes()).hexdigest(),
+              "error_code": "kit_preinstall_refused", "result": None}
+    if failure == "rollback":
+        _write_json(paths.coordinator_journal, {
+            "schema_version": 1, "sequence": 2, "kind": "ppu-runtime",
+            "transaction_id": "d" * 32, "api_transaction_id": "c" * 32,
+            "state": "rolled_back", "error_code": "activation_failed_rolled_back"})
+        terminal = service._coordinator_safe_failure(paths, "c" * 32, "b" * 32)
+        failed.update(error_code=terminal["error_code"], result={"coordinator_receipt": terminal})
+    assert service._runtime_deployment_state(paths, runtime, failed) == previous
+    assert service._runtime_deployment_state(paths, runtime, {**failed, "state": "recovery_required"})["state"] == "recovery_required"
+    assert service._runtime_deployment_state(paths, runtime, {**failed, "previous_runtime": None})["state"] != "succeeded"
+    if failure == "rollback":
+        assert service._runtime_deployment_state(paths, runtime, {**failed, "result": None})["state"] != "succeeded"
+        # A second safe preflight refusal must not require a new Coordinator
+        # transaction or erase the original successful runtime proof.
+        again = {**failed, "transaction_id": "e" * 32, "error_code": "kit_preinstall_refused",
+                 "result": None, "previous_coordinator_sha256": hashlib.sha256(
+                     paths.coordinator_journal.read_bytes()).hexdigest()}
+        assert service._runtime_deployment_state(paths, runtime, again) == previous
+        assert service._runtime_deployment_state(paths, runtime, {**again, "previous_coordinator_sha256": "0" * 64})["state"] != "succeeded"
+    (paths.product_root / "bootstrap/ppu-bootstrap-service.py").write_text("damaged")
+    assert service._runtime_deployment_state(paths, runtime, failed)["state"] != "succeeded"
