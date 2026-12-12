@@ -164,12 +164,24 @@ jobs:
       - name: Publish immutable product Catalog candidate on cache miss
         if: steps.catalog-cache.outputs.mode == 'MISS'
         id: catalog-build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DELTA_BASE: ${{ github.event.pull_request.base.sha }}
         shell: bash
         run: |
           set -euo pipefail
           payload="$RUNNER_TEMP/catalog-component"
           mkdir "$payload"
-          python controller/packaging/tools/control-station-runtime.py publish-catalog --output "$payload/product.sqlite3" > "$payload/product-revision.json"
+          args=()
+          pilot_source="data/device-catalog/research/stm32u3-commercial-icpn.csv"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && -n "$DELTA_BASE" ]] &&
+             [[ "$(git diff --numstat --no-renames "$DELTA_BASE" HEAD -- "$pilot_source")" == $'1\t0\t'"$pilot_source" ]]; then
+            args=(--qualification-trace "$RUNNER_TEMP/eq01-qualification-trace.json")
+          fi
+          python controller/packaging/tools/control-station-runtime.py publish-catalog --output "$payload/product.sqlite3" "${args[@]}" > "$payload/product-revision.json"
+          if [[ -f "$RUNNER_TEMP/eq01-qualification-trace.json" ]]; then
+            cat "$RUNNER_TEMP/eq01-qualification-trace.json"
+          fi
           python tools/ci/component-artifact-cache.py seal --component icpn-catalog \
             --payload "$payload" --receipt "$RUNNER_TEMP/catalog-component-receipt.json" \
             --sealed "$RUNNER_TEMP/catalog-component-sealed"
@@ -331,7 +343,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: plasma-catalog-component-evidence-${{ github.sha }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/catalog-component-receipt.json
+          path: |
+            ${{ runner.temp }}/catalog-component-receipt.json
+            ${{ runner.temp }}/eq01-qualification-trace.json
           if-no-files-found: error
           retention-days: 14
 

@@ -14,6 +14,7 @@ import importlib.metadata
 import hashlib
 import importlib.util
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -58,15 +59,24 @@ ROUTES_RELATIVE = "data/opf/programming-routes"
 _PUBLISH_CATALOG = r"""
 import json, os, sys
 from pathlib import Path
-root, python_roots, target = sys.argv[1:]
+root, python_roots, target = sys.argv[1:4]
 sys.path[:0] = json.loads(python_roots)
 os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"] = str(Path(root) / "data/device-catalog/production/icpn-v1-manifest.json")
 os.environ["PLASMA_IC_SUPPORT_ROOT"] = str(Path(root) / "data/ic-support")
 os.environ["PLASMA_RUNTIME_EVIDENCE_ROOT"] = root
 from catalog.catalog_engineering_repository import publish_product_catalog
-revision = publish_product_catalog(Path(os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"]), Path(target),
-                                   actor="engineering-publisher")
-print(json.dumps({"revision_sha256": revision}))
+if len(sys.argv) == 4:
+    revision = publish_product_catalog(Path(os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"]), Path(target),
+                                       actor="engineering-publisher")
+    print(json.dumps({"revision_sha256": revision}))
+else:
+    from catalog.catalog_engineering_repository import publish_additive_product_catalog
+    old_root, artifact, old_revision = sys.argv[4:]
+    revision, execution = publish_additive_product_catalog(
+        Path(os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"]), Path(target), actor="engineering-publisher",
+        base_manifest_path=Path(old_root) / "data/device-catalog/production/icpn-v1-manifest.json",
+        base_artifact=Path(artifact), expected_base_revision=old_revision)
+    print(json.dumps({"revision_sha256": revision, "qualification_execution": execution}))
 """
 _SELECTOR_TRACE = r"""
 import importlib, json, os, sys
@@ -270,6 +280,85 @@ def publish_catalog(repo_root: Path, target: Path) -> str:
         except (OSError, subprocess.SubprocessError, ValueError, IndexError, KeyError) as exc:
             detail = getattr(exc, "stderr", "") or ""
             raise RuntimePackagingError(f"Catalog publication failed: {detail[-1500:]}") from exc
+
+
+def publish_accepted_exact_addition(repo: Path, target: Path, report: Path) -> str:
+    """EQ-01: publish one unchanged-dependency exact addition from trusted PR base."""
+    repo, target, report = repo.resolve(), target.resolve(), report.resolve()
+    if target.exists() or report.exists():
+        raise RuntimePackagingError("refusing to overwrite EQ-01 outputs")
+
+    def rev(commit: str) -> str:
+        return subprocess.check_output(["git", "-C", str(repo), "rev-parse", commit], text=True).strip()
+
+    try:
+        if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
+            raise RuntimePackagingError("EQ-01 requires a same-repository PR checkout")
+        pr = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
+        repository = os.environ["GITHUB_REPOSITORY"]
+        head, base = rev("HEAD"), rev("HEAD^1")
+        if (head != os.environ["GITHUB_SHA"] or pr["base"]["ref"] != "main"
+                or pr["base"]["sha"] != base or pr["head"]["sha"] != rev("HEAD^2")
+                or pr["head"]["repo"]["full_name"] != repository
+                or pr["base"]["repo"]["full_name"] != repository):
+            raise RuntimePackagingError("EQ-01 PR parent, checkout or repository mismatch")
+        if subprocess.run(["git", "-C", str(repo), "diff", "--quiet", "HEAD", "--"], check=False).returncode:
+            raise RuntimePackagingError("EQ-01 requires a clean tracked checkout")
+        names = set(subprocess.check_output(
+            ["git", "-C", str(repo), "diff", "--name-only", "--no-renames", base, head], text=True
+        ).splitlines())
+        required = {
+            CATALOG_MANIFEST_RELATIVE, "data/device-catalog/research/stm32u3-commercial-icpn.csv",
+        }
+        # The pilot can change these orchestrators and their acceptance tests,
+        # but not the providers, rules, evidence, other data or product storage.
+        pilot = {
+            "catalog/catalog_engineering_repository.py", "catalog/catalog_engineering_display.py",
+            "catalog/tests/test_catalog_sqlite_repository.py", "catalog/tests/test_publisher_input_routing.py",
+            "catalog/tools/catalog-family-delta.py", "tools/ci/component-artifact-cache.py",
+            "tools/ci/merged-validation-evidence.py", ".github/workflows/python-icpn-sqlite.yml",
+            "controller/packaging/tools/control-station-runtime.py",
+            "docs/architecture/catalog-qualification-decoupling.md",
+        }
+        if not required <= names <= required | pilot:
+            raise RuntimePackagingError("EQ-01 unproved Git qualification dependency delta")
+        with tempfile.TemporaryDirectory(prefix="plasma-eq01-catalog-") as temporary:
+            temp = Path(temporary)
+            base_source = temp / "base"
+            source = temp / "candidate"
+            source.mkdir()
+            subprocess.run(["git", "-C", str(repo), "worktree", "add", "--detach", str(base_source), base],
+                           check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                payload = temp / "verified-base"
+                restored = subprocess.run(
+                    [sys.executable, str(repo / "tools/ci/component-artifact-cache.py"), "restore",
+                     "--repo", str(base_source), "--component", "icpn-catalog", "--expected-main-sha", base,
+                     "--payload", str(payload), "--receipt", str(temp / "trusted-receipt.json")],
+                    check=True, text=True, stdout=subprocess.PIPE, timeout=900,
+                )
+                if restored.stdout.strip() != "HIT":
+                    raise RuntimePackagingError("EQ-01 accepted-main Catalog artifact unavailable")
+                prev = json.loads((payload / PRODUCT_CATALOG_REVISION_FILE).read_text())["revision_sha256"]
+                _export_canonical_catalog(repo, source)
+                result = subprocess.run(
+                    [sys.executable, "-I", "-B", "-c", _PUBLISH_CATALOG, str(source),
+                     _python_source_roots(repo, research=True), str(target), str(base_source),
+                     str(payload / PRODUCT_CATALOG_FILE), prev], cwd=source, check=True, text=True,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=900,
+                )
+                published = json.loads(result.stdout.strip().splitlines()[-1])
+                trace = published["qualification_execution"]
+                with report.open("x", encoding="utf-8") as stream:
+                    json.dump({**trace, "base_sha": base, "checkout_sha": head,
+                               "candidate_product_revision": published["revision_sha256"]}, stream, sort_keys=True)
+                    stream.write("\n")
+                return published["revision_sha256"]
+            finally:
+                subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(base_source)],
+                               check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError, KeyError) as exc:
+        raise RuntimePackagingError(f"EQ-01 publication failed: {getattr(exc, 'stderr', '') or exc}") from exc
 
 
 @functools.lru_cache(maxsize=4)
@@ -737,6 +826,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     publish_parser = subparsers.add_parser("publish-catalog")
     publish_parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     publish_parser.add_argument("--output", type=Path, required=True)
+    publish_parser.add_argument("--qualification-trace", type=Path)
 
     validate_parser = subparsers.add_parser("validate")
     validate_parser.add_argument("runtime_dir", type=Path)
@@ -756,7 +846,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(runtime)
             return 0
         if args.command == "publish-catalog":
-            print(json.dumps({"revision_sha256": publish_catalog(args.repo_root, args.output)}))
+            revision = (publish_accepted_exact_addition(args.repo_root, args.output, args.qualification_trace)
+                        if args.qualification_trace is not None else publish_catalog(args.repo_root, args.output))
+            print(json.dumps({"revision_sha256": revision}))
             return 0
         if args.command == "validate":
             print(json.dumps(validate_runtime(args.runtime_dir), indent=2, sort_keys=True))

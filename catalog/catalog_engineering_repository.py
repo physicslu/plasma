@@ -1143,6 +1143,114 @@ class CatalogEngineeringRepository(CatalogSqliteShadowRepository):
     evidence_history = evidence_history
 
 
+def publish_additive_product_catalog(
+    manifest_path: Path, target: Path, *, actor: str,
+    base_manifest_path: Path, base_artifact: Path, expected_base_revision: str,
+) -> tuple[str, dict[str, Any]]:
+    """Reuse a proven Product parent for one additive mapped STM32U3 tape/reel order.
+
+    The production caller must first authenticate the parent as the exact
+    accepted-main artifact and prove the reviewed Git input boundary. A DB
+    digest validates bytes, not authority. This method independently verifies
+    those bytes and imports both committed identity manifests; it accepts
+    neither a caller-selected exact scope nor a caller-supplied qualification.
+    """
+    from catalog.catalog_engineering_display import prepare_product_display
+    from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
+    from plasma_web.catalog_product_projection import (
+        project_product_display, project_product_qualification, project_product_record,
+    )
+
+    if not isinstance(actor, str) or not actor.strip():
+        raise DeviceCatalogIntegrityError("publisher actor required")
+
+    previous = DeviceCatalog.from_manifest(base_manifest_path)
+    catalog = DeviceCatalog.from_manifest(manifest_path)
+    store = CatalogSqliteShadowRepository
+    accepted = store(base_artifact).read_product_snapshot(expected_revision=expected_base_revision)
+    previous_meta = store._metadata(previous)
+    current_meta = store._metadata(catalog)
+
+    if store._metadata(accepted.catalog) != previous_meta or any(
+        current_meta[k] != value
+        for k, value in previous_meta.items() if k != "source_revision_sha256"
+    ):
+        raise DeviceCatalogIntegrityError("additive publication Catalog metadata mismatch")
+    old = {_identity(row): row for row in previous.records}
+    existing = {_identity(row): row for row in accepted.catalog.records}
+    current = {_identity(row): row for row in catalog.records}
+    missing = set(old) - set(current)
+    added = set(current) - set(old)
+
+    def identity(record: DeviceCatalogRecord) -> DeviceCatalogRecord:
+        # The aggregate manifest stamp changes on an addition; the unchanged
+        # accepted per-row revision and its qualification remain immutable.
+        return replace(record, catalog_revision_sha256=None)
+
+    if (missing or len(added) != 1 or existing.keys() != old.keys()
+            or accepted.qualifications.keys() != old.keys()
+            or any(identity(current[key]) != identity(row)
+                   or identity(existing[key]) != identity(project_product_record(row))
+                   for key, row in old.items())):
+        raise DeviceCatalogIntegrityError("publication is not a single unchanged-base Exact addition")
+
+    new_key, = added
+    new = current[new_key]
+    # Phase 1 has evidence only for an order/packing suffix in an already
+    # mapped STM32U3 device. Do not guess a new driver, method, die or L2/L3.
+    counterpart = old.get((new_key[0], new.identifier.removesuffix("TR").casefold()))
+    authority_url = urlsplit((new.source_reference or "").split(";", 1)[0])
+    if (new.vendor != "STMicroelectronics" or new.family != "STM32U3"
+            or new.option_suffix != "TR" or not new.identifier.endswith("TR") or counterpart is None
+            or counterpart.option_suffix is not None
+            or new.mapping_status != "mapped" or new.target_config != "tcl/target/stm32u3x.cfg"
+            or urlsplit(new.source_authority or "").scheme != "https"
+            or urlsplit(new.source_authority or "").hostname not in {"st.com", "www.st.com"}
+            or authority_url.scheme != "https" or authority_url.hostname not in {"st.com", "www.st.com"}
+            or authority_url.username is not None or authority_url.password is not None
+            or any(getattr(new, name) != getattr(counterpart, name) for name in (
+                "vendor", "family", "subfamily", "base_device", "package", "pin_count", "flash_size",
+                "temperature_grade", "mapping_status", "mapping_method", "target_config",
+                "openocd_distribution", "source_authority", "catalog_origin",
+            ))
+            or accepted.qualifications[_identity(counterpart)]["catalog_level"] != 1
+            or any(accepted.qualifications[key]["catalog_level"] >= 2 for key, row in old.items()
+                   if (row.vendor, row.family) == (new.vendor, new.family))):
+        raise DeviceCatalogIntegrityError("new Exact lacks the reviewed additive mapped L1 method")
+
+    # Existing Qualification semantics, one identity, no default providers or
+    # eager old applicability checks. The packing-only route was proved above.
+    qualified_exact = []
+    q = ProgrammingQualificationRegistry(DeviceCatalog((new,), status="production"), ()).describe(
+        new.vendor, new.identifier
+    )
+    store._validate_publication(new, q)
+    if q["catalog_level"] != 1:
+        raise DeviceCatalogIntegrityError("additive publication cannot exceed mapped L1")
+    qualified_exact.append((new.vendor, new.identifier))
+
+    projected = project_product_qualification(new, q)
+    projected["product_display"] = project_product_display(new, prepare_product_display(new, q))
+    rows = []
+    for row in catalog.records:
+        key = _identity(row)
+        # This intentionally preserves the old record stamp too: active-catalog
+        # provenance changes, per-row provenance and complete L3 records do not.
+        record = project_product_record(new) if key == new_key else existing[key]
+        qualification = projected if key == new_key else accepted.qualifications[key]
+        rows.append((*key, _encoded(asdict(record)), _encoded(qualification)))
+    revision = store._write_product_artifact(target, current_meta, rows, actor=actor, action="PRODUCT_EXPORT")
+    return revision, {
+        "base_product_revision": expected_base_revision,
+        "source_revision": catalog.revision_sha256,
+        "qualified_exact": qualified_exact,
+        "qualification_calls": len(qualified_exact),
+        "qualification_distinct_exact": len(set(qualified_exact)),
+        "reused_exact": len(old),
+        "product_rows": len(rows),
+    }
+
+
 def publish_product_catalog(manifest_path: Path, target: Path, *, actor: str) -> str:
     """The Engineering Publisher: verified source manifest -> fresh Product v5 artifact.
 

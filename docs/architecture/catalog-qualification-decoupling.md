@@ -460,6 +460,11 @@ Owner Gate 1 approval, 2026-12-12: **E01–E05 only**. The pilot must add one re
 **Measured reference before implementation:** PR #1755 changed one exact qualification in the Product artifact; its K10 positive assertion loop still visited 64 keys, 63 already admitted. PR #1760 changed 31 MCX N rows; on its merged source, the unchanged K10 assertion loop visited 64 accepted keys. Cold Publisher invoked Registry projection twice per row (13,944 calls), separately from actual source qualification checks. Product reads executed no qualification. These are historical controls, not a claim that the EQ-01 acceptance passed.
 
 
+**Pilot candidate:** ST [STM32U385CGT6TR](https://estore.st.com/en/stm32u385cgt6tr-cpn.html), 1 MiB on-chip Flash, LQFP48; [manufacturer qualification listing](https://www.st.com/en/microcontrollers-microprocessors/stm32u385cg.html) lists the exact packing order Active. DS14830 §7 establishes TR as tape and reel, not a different silicon or security variant. The pinned target and explicit U375/U385 flash-driver support prove only the ordinary nonsecure main-Flash L1 route. Do not infer programming authorization. The eStore lists Coming Soon; physical stock is not claimed.
+
+Isolated Publisher + Product SQLite evidence: one exact enters qualification, no historical exact enters that qualification path, 6,972 old record and qualification payloads unchanged (including 77 L3), 6,973 output rows, no execution authorization, and real SQLite seed/install verified. This is an engineering observation from a locally regenerated immutable main snapshot, not proof that the Hosted run authenticated and used the published main artifact, or that parallel CI ceased historical replay.
+
+
 CTD-01 M03 first bounded fixture experiment: generic concurrent-reader,
 customer/official coexistence, link/rollback, local-batch management and
 Product update/recovery tests use a representative canonical-row SQLite

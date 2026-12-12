@@ -203,6 +203,8 @@ def test_ctd_prepared_plan_requires_accepted_baseline_and_exact_digest(tmp_path,
 
     path = tmp_path / "plan.json"
     bound = {**verified, "base": base, "head": head, "checkout": head}
+    monkeypatch.setattr(planner.subprocess, "run",
+                        lambda args, **kw: subprocess.CompletedProcess(args, 0))
 
     def write(plan):
         path.write_text(json.dumps(plan), encoding="utf-8")
@@ -227,3 +229,45 @@ def test_ctd_prepared_plan_requires_accepted_baseline_and_exact_digest(tmp_path,
     write(bound)
     path.write_text(json.dumps({**bound, "ignore": ["tampered.py"]}), encoding="utf-8")
     assert not planner.prepared_executable_plan(path, base, head, head, digest)["ignore"]
+
+
+def test_exact_only_reuse_needs_accepted_scope_and_sanitized_environment(tmp_path, monkeypatch) -> None:
+    import hashlib
+    planner = _load("ctd_exact_only_planner", ROOT / "catalog/tools/catalog-family-delta.py")
+    base, head = "a" * 40, "b" * 40
+    accepted = {"merged": base, "run_id": 10, "artifact_id": 12}
+    scoped = planner.executable_pytest_plan(
+        {"mode": "scoped", "unaffected_exact_count": 15, "exact_affected": [["nxp", "added1"]],
+         "ignore": [], "product_ignore": []},
+        accepted,
+    )
+    bound = {**scoped, "base": base, "head": head, "checkout": head}
+    path = tmp_path / "plan.json"
+    monkeypatch.setenv("CTD_EXACT_QUALIFICATION_SCOPE", '[["nxp","injected"]]')
+    monkeypatch.setattr(planner.subprocess, "run",
+                        lambda args, **kw: subprocess.CompletedProcess(args, 0))
+
+    def read(plan):
+        raw = json.dumps(plan).encode()
+        path.write_bytes(raw)
+        return planner.prepared_executable_plan(path, base, head, head, hashlib.sha256(raw).hexdigest())
+
+    verified = read(bound)
+    assert verified["reuse"] == "VERIFIED"
+    assert verified["ignore"] == verified["product_ignore"] == []
+    scope = planner.pytest_environment(research_plan=verified)["CTD_EXACT_QUALIFICATION_SCOPE"]
+    assert json.loads(scope) == [["nxp", "added1"]]
+    assert "CTD_EXACT_QUALIFICATION_SCOPE" not in planner.pytest_environment()
+
+    for tampered in ({**bound, "accepted_baseline": {"merged": "c" * 40}},
+                     {k: v for k, v in bound.items() if k != "accepted_baseline"},
+                     {**bound, "unaffected_exact_count": 0}):
+        fallback = read(tampered)
+        assert fallback["mode"] == "all" and fallback["reuse"].startswith("NOT_VERIFIED")
+        assert "CTD_EXACT_QUALIFICATION_SCOPE" not in planner.pytest_environment(research_plan=fallback)
+
+    monkeypatch.setattr(planner.subprocess, "run",
+                        lambda args, **kw: subprocess.CompletedProcess(args, 1))
+    fallback = read(bound)
+    assert fallback["reason"] == "dirty tracked checkout"
+    assert "CTD_EXACT_QUALIFICATION_SCOPE" not in planner.pytest_environment(research_plan=fallback)

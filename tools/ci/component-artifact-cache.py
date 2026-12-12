@@ -674,9 +674,15 @@ def promote_component(repo, inputs, output, receipt_path, destination):
     return True
 
 
-def restore(repo, inputs, output, receipt_path, repository):
+def restore(repo, inputs, output, receipt_path, repository, *, expected_main_sha=None):
     name = artifact_name(inputs["component"], key_for(inputs))
     require(re.fullmatch(r"[^/]+/[^/]+", repository), "invalid repository identity")
+    if expected_main_sha is not None:
+        # An EQ baseline is the checked-out accepted main predecessor, not
+        # merely any cached ancestor whose component input key matches.
+        require(inputs["component"] == CATALOG and SHA40.fullmatch(expected_main_sha)
+                and git(repo, "rev-parse", "HEAD").decode().strip() == expected_main_sha,
+                "accepted Catalog base must equal the exact checkout SHA")
     listing = json.loads(gh("--method", "GET", f"repos/{repository}/actions/artifacts",
                             "-f", "name=" + name, "-F", "per_page=100"))
     require(listing["total_count"] <= 100, "ambiguous component artifact inventory")
@@ -687,7 +693,8 @@ def restore(repo, inputs, output, receipt_path, repository):
         if type(run_id) is not int or run_id <= 0:
             continue
         run = json.loads(gh(f"repos/{repository}/actions/runs/{run_id}"))
-        if not trusted_run(run, repository, inputs["component"]):
+        if (not trusted_run(run, repository, inputs["component"])
+                or (expected_main_sha is not None and run["head_sha"] != expected_main_sha)):
             continue
         require(run["id"] == run_id and (item.get("workflow_run") or {}).get("head_sha") == run["head_sha"],
                 "producer run identity mismatch")
@@ -737,6 +744,8 @@ def main():
             cmd.add_argument("--receipt", type=Path, required=True)
         if name in ("seal", "promote-component"):
             cmd.add_argument("--sealed", type=Path, required=True)
+        if name == "restore":
+            cmd.add_argument("--expected-main-sha")
     args = parser.parse_args()
     try:
         if args.command == "build-console":
@@ -762,7 +771,8 @@ def main():
         if args.command == "inputs":
             print(key_for(inputs))
         elif args.command == "restore":
-            hit = restore(args.repo, inputs, args.payload, args.receipt, os.environ["GITHUB_REPOSITORY"])
+            hit = restore(args.repo, inputs, args.payload, args.receipt, os.environ["GITHUB_REPOSITORY"],
+                          expected_main_sha=args.expected_main_sha)
             print("HIT" if hit else "MISS")
         else:
             receipt = seal(args.payload, args.sealed, inputs,

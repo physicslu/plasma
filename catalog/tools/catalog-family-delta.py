@@ -1192,14 +1192,25 @@ def prepared_executable_plan(path, base, head, checkout, expected_digest):
             raise ValueError("unknown prepared pytest plan mode")
         if not reviewed_test_exclusions(result):
             raise ValueError("unreviewed or shared prepared pytest exclusion")
-        if result["ignore"] or result["product_ignore"]:
+        if result.get("reuse") == "VERIFIED" or result["ignore"] or result["product_ignore"]:
             if (result["mode"] != "scoped" or result["reuse"] != "VERIFIED"
                     or result["accepted_baseline"]["merged"] != base
                     or result.get("unaffected_exact_count", 0) <= 0):
-                raise ValueError("prepared exclusions lack accepted scope")
+                raise ValueError("prepared test reuse lacks accepted scope")
+            if subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=ROOT).returncode:
+                raise ValueError("dirty tracked checkout")
         return result
     except (ValueError, KeyError, TypeError, OSError) as exc:
         return executable_pytest_plan({"mode": "all", "reason": str(exc), "ignore": []})
+
+
+def pytest_environment(*, research_plan=None):
+    """A caller's environment cannot authorize per-exact test suppression."""
+    env = dict(os.environ)
+    env.pop("CTD_EXACT_QUALIFICATION_SCOPE", None)
+    if research_plan is not None and research_plan.get("reuse") == "VERIFIED":
+        env["CTD_EXACT_QUALIFICATION_SCOPE"] = json.dumps(research_plan["exact_affected"])
+    return env
 
 
 if __name__ == "__main__":
@@ -1229,22 +1240,17 @@ if __name__ == "__main__":
             result = prepared_executable_plan(
                 args.plan_file, args.base, args.head, git("rev-parse", "HEAD").strip(),
                 os.environ.get("CTD_PLAN_SHA256", ""))
-            if (result["ignore"] or result["product_ignore"]) and subprocess.run(
-                    ["git", "diff", "--quiet", "HEAD", "--"], cwd=ROOT).returncode:
-                result = executable_pytest_plan({"mode": "all", "reason": "dirty tracked checkout", "ignore": []})
         if args.mode == "product-pytest":
             print("CATALOG_PRODUCT_PYTEST_PLAN " + json.dumps(result, sort_keys=True), file=sys.stderr)
             subprocess.run([sys.executable, "-m", "pytest", "-q", "software/python/tests",
                             "--plasma-ci-suite=icpn-sqlite", "--durations=30",
                             *("--ignore=" + path for path in result.get("product_ignore", []))],
-                           cwd=ROOT, check=True)
+                           cwd=ROOT, env=pytest_environment(), check=True)
         else:
             print("CATALOG_RESEARCH_PYTEST_PLAN " + json.dumps(result, sort_keys=True), file=sys.stderr)
-            env = dict(os.environ)
-            if result.get("reuse") == "VERIFIED":
-                env["CTD_EXACT_QUALIFICATION_SCOPE"] = json.dumps(result["exact_affected"])
             subprocess.run([sys.executable, "-m", "pytest", "-q", "catalog/tests", "--durations=30",
-                            *("--ignore=" + path for path in result["ignore"])], cwd=ROOT, env=env, check=True)
+                            *("--ignore=" + path for path in result["ignore"])],
+                           cwd=ROOT, env=pytest_environment(research_plan=result), check=True)
     else:
         result = plan(args.base, args.head)
         print(json.dumps(result, sort_keys=True), file=sys.stderr)
