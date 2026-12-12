@@ -263,8 +263,9 @@ activate_release() {
   PLASMA_DEPLOYMENT_PROOF_ID="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
   # Required OS libraries must exist before either artifact runs its probe.
   say "provisioning verified Kit OS dependencies"
-  python3 "$deployment_tool" --installer "$ppu_installer" --product-root "$product_root" \
-    provision-os --packages "$(dirname "$release_artifact")/os-dependencies"
+  local -a os_args=(provision-os --packages "$(dirname "$release_artifact")/os-dependencies")
+  [[ -n "$api_transaction_id" ]] && os_args+=(--api-transaction-id "$api_transaction_id")
+  python3 "$deployment_tool" --installer "$ppu_installer" --product-root "$product_root" "${os_args[@]}"
   # A successful provisioning may have changed distro packages or services.
   # Never claim a subsequent refusal preceded all target mutations.
   preinstall_mutated=1
