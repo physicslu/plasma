@@ -167,6 +167,17 @@ def _update_observation(journal, body: dict) -> tuple[dict, int]:
             return dict(journal.data), EXIT_UNKNOWN
         journal.save(transaction_id=record.get("transaction_id"), deployment=record)
         state = record.get("state")
+        if state == "reconciled":
+            runtime = body["bootstrap"].get("runtime_deployment")
+            if (isinstance(runtime, dict)
+                    and runtime.get("schema") == "plasma.ppu.runtime-deployment-state.v1"
+                    and runtime.get("state") == "succeeded" and runtime.get("source") == "api"
+                    and runtime.get("api_transaction_id") == record.get("transaction_id")
+                    and body.get("update") is None):
+                journal.save(submission="SUCCEEDED")
+                return dict(journal.data), EXIT_PASS
+            journal.save(submission="OUTCOME_UNKNOWN")
+            return dict(journal.data), EXIT_UNKNOWN
         if state in ("succeeded", "admitted"):
             # Manager retains effective state=running through Bootstrap restart
             # and readiness. An active ownership fence is never terminal PASS.

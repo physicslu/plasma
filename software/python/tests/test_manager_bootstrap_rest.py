@@ -649,6 +649,18 @@ class ManagerBootstrapRestTests(unittest.TestCase):
         self.assertEqual(probe._platform_mutation_block("z2", programming=True)[0],
                          "ppu_platform_maintenance_active")
 
+    def test_manager_status_preserves_device_failure_when_runtime_completion_is_blocked(self):
+        for state in ("failed", "recovery_required"):
+            with self.subTest(state=state):
+                self.coordinator.deployment_state = state
+                self.coordinator.runtime_deployment_state = {
+                    "schema": "plasma.ppu.runtime-deployment-state.v1",
+                    "state": "recovery_required"}
+                status, body = self.request("GET", "/api/registry/z2/bootstrap")
+                self.assertEqual(status, 200)
+                self.assertEqual(body["bootstrap"]["deployment"]["state"], state)
+                self.assertNotIn("runtime_deployment_state", body["bootstrap"]["deployment"])
+
     def test_manager_status_reports_latest_local_runtime_and_bootstrap_identity(self):
         self.coordinator.paired = True
         self.coordinator.runtime_release_id = "release-2"

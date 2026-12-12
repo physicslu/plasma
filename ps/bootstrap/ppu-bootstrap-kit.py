@@ -43,7 +43,7 @@ class KitPreinstallRefused(BootstrapKitError):
 # Every other failure (exit 2) may have executed install tooling.
 EXIT_PREINSTALL_REFUSED = 3
 PREINSTALL_REFUSAL_PREFIX = "PLASMA_PREINSTALL_REFUSAL="
-PREINSTALL_REFUSAL_COMPONENTS = frozenset({"openocd-runtime"})
+PREINSTALL_REFUSAL_COMPONENTS = frozenset({"openocd-runtime", "os-provisioning"})
 
 
 def _structured_preinstall_refusal(output: str) -> dict[str, object] | None:
