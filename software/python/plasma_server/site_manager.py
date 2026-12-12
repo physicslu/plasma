@@ -1237,6 +1237,12 @@ class SiteManager:
 
     def ppu_snapshot(self) -> dict[str, Any]:
         ppu = self.config.ppu
+        # One observation of the existing admission authorities. In particular,
+        # an idle Job lease is not an idle PPU while a Batch owns the Reservation.
+        with self._execution_lock:
+            reservation = self.resource_reservation_snapshot()
+            execution = self.execution_lease_snapshot()
+            activation = self.runtime_quiesce_snapshot()
         return {
             "ppu_id": ppu.id,
             "facility_id": ppu.facility_id,
@@ -1244,9 +1250,9 @@ class SiteManager:
             "display_name": ppu.display_name,
             "site_count": self.config.site_count,
             "enabled_site_count": self.config.enabled_site_count,
-            "execution": self.execution_lease_snapshot(),
-            "resource_reservation": self.resource_reservation_snapshot(),
-            "runtime_activation": self.runtime_quiesce_snapshot(),
+            "execution": execution,
+            "resource_reservation": reservation,
+            "runtime_activation": activation,
             "capabilities": {
                 "max_supported_sites": self.config.server.max_supported_sites,
                 "operations": [
