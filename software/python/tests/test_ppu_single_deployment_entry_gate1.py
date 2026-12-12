@@ -895,19 +895,22 @@ def test_interrupted_api_closes_only_exact_unlocked_coordinator_failure(tmp_path
 
 
 @pytest.mark.parametrize("phase", ["queued", "running"])
-@pytest.mark.parametrize("changed", [True, False])
+@pytest.mark.parametrize("changed", ["journal", "current", None])
 def test_interrupted_before_worker_only_closes_unchanged_queued_record(tmp_path, phase, changed):
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap")
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", product_root=tmp_path / "opt")
     paths.state_root.mkdir()
     tx = "a" * 32
     prior = bootstrap._file_sha256(paths.coordinator_journal)
     bootstrap._atomic_json(paths.deployment_record, {
         "schema_version": 1, "state": phase, "transaction_id": tx,
-        "upload_id": "b" * 32, "previous_coordinator_sha256": prior, "result": None})
-    if changed:
+        "upload_id": "b" * 32, "previous_coordinator_sha256": prior,
+        "previous_current_target": None, "result": None})
+    if changed == "journal":
         _coordinator_record(paths, "runtime_active")
+    elif changed == "current":
+        _product_current(paths)
     result = bootstrap._recover_interrupted_api_deployment(paths)
-    assert result["state"] == ("failed" if phase == "queued" and not changed else "recovery_required")
+    assert result["state"] == ("failed" if phase == "queued" and changed is None else "recovery_required")
 
 
 @pytest.mark.parametrize("phase", ["staging", "verified", "recovery_required", "verify_failed"])
