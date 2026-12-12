@@ -97,6 +97,43 @@ def test_git_delta_rejects_unknown_engineering_input_before_provider(monkeypatch
         validate_accepted_catalog_delta(path, path, {"data/unclassified-engineering-input.json"})
 
 
+def test_withdrawal_checks_exact_source_and_preserves_other_display_rows(tmp_path) -> None:
+    from types import SimpleNamespace
+    from catalog.catalog_engineering_repository import _published_order_delta
+
+    manifest = "data/device-catalog/production/icpn-v1-manifest.json"
+    source = "data/device-catalog/research/example.csv"
+    profile = "data/ic-support/device-basic/example-device-basic-v1.json"
+    before, after = tmp_path / "old", tmp_path / "new"
+    old_display = {"manufacturer": "Example", "family": "Family", "binding_count": 2,
+                   "bindings": {"ORDER1": "A", "ORDER2": "B"}}
+    new_display = {**old_display, "binding_count": 1, "bindings": {"ORDER2": "B"}}
+    for root, rows, display in (
+        (before, "ORDER1,A\nORDER2,B\n", old_display),
+        (after, "ORDER2,B\n", new_display),
+    ):
+        (root / manifest).parent.mkdir(parents=True)
+        (root / source).parent.mkdir(parents=True)
+        (root / source).write_text("icpn,reference\n" + rows)
+        (root / profile).parent.mkdir(parents=True)
+        (root / profile).write_text(json.dumps(display))
+    key = ("example", "order1")
+    old = {key: SimpleNamespace(vendor="Example", family="Family", identifier="ORDER1",
+                                catalog_origin="../research/example.csv")}
+
+    def verify():
+        return _published_order_delta(after / manifest, before / manifest, old, {}, set(), {key},
+                                      {}, {manifest, source, profile})
+
+    assert verify() == ({manifest, source, profile}, {})
+    (after / profile).write_text(json.dumps({**new_display, "bindings": {"ORDER2": "BAD"}}))
+    with pytest.raises(DeviceCatalogIntegrityError, match="existing manufacturer display inputs changed"):
+        verify()
+    (after / source).write_text("icpn,reference\nORDER2,BAD\n")
+    with pytest.raises(DeviceCatalogIntegrityError, match="other source rows changed"):
+        verify()
+
+
 def test_direct_hil_projection_preserves_result_not_receipts() -> None:
     catalog = get_default_device_catalog()
     record = catalog.resolve("STMicroelectronics", "STM32F103C8T6")

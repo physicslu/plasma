@@ -761,6 +761,12 @@ observed implementation results are still NOT_RUN.
   The existing PR CI derives its base from the exact Git merge checkout.
   Missing or ambiguous shared source ownership fails closed before a Provider
   starts; it does not fall back to historical requalification.
+- To withdraw an Exact order, remove its row from the locked canonical source
+  and its accepted shard in the same reviewed Git change; if updating an
+  existing manufacturer display profile, remove only that order's binding.
+  The validator reports withdrawn orders separately, reuses unchanged results
+  and rejects collateral source edits or any L3 withdrawal. Keep original
+  qualification evidence in Git; this does not authorize a separate L3 change.
 - To build the Product snapshot, run
   `python controller/packaging/tools/control-station-runtime.py publish-catalog --output <new-output>/product.sqlite3`.
   This reads committed Git inputs and writes the existing Product v5 format

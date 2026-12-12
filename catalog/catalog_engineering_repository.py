@@ -1176,16 +1176,20 @@ def _read_accepted_results(path: Path, catalog: DeviceCatalog):
     return accepted
 
 
-def _published_order_additions(
-    manifest: Path, base_manifest: Path, old, current, added, previous_results, changed: set[str],
+def _published_order_delta(
+    manifest: Path, base_manifest: Path, old, current, added, removed, previous_results, changed: set[str],
 ):
-    """Prove additive manufacturer order variants without guessing a Provider."""
+    """Prove exact identity-source changes without guessing a Provider."""
     from catalog.research.manufacturer_device_basic import DEVICE_BASIC_GLOB, ManufacturerDeviceBasicResolver
     from plasma_web.catalog_product_projection import project_product_display
 
     before_root, after_root = base_manifest.parents[3], manifest.parents[3]
     peer_by_exact = {}
-    identity_sources = {}
+    additions, withdrawals = {}, {}
+    for key in removed:
+        row = old[key]
+        source = (base_manifest.parent / row.catalog_origin).resolve().relative_to(before_root).as_posix()
+        withdrawals.setdefault(source, set()).add(row.identifier)
     for key in added:
         row = current[key]
         suffix = row.option_suffix or ""
@@ -1215,18 +1219,29 @@ def _published_order_additions(
             raise DeviceCatalogIntegrityError("new Exact lacks verified manufacturer order and inherited L1 route")
         peer_by_exact[key] = (row, peer)
         source = (manifest.parent / row.catalog_origin).resolve().relative_to(after_root).as_posix()
-        identity_sources.setdefault(source, set()).add(row.identifier)
+        additions.setdefault(source, set()).add(row.identifier)
 
-    owned = {manifest.relative_to(after_root).as_posix(), *identity_sources}
+    owned = {manifest.relative_to(after_root).as_posix(), *additions, *withdrawals}
     if not owned <= changed:
-        raise DeviceCatalogIntegrityError("new Exact identity source or manifest change is not authenticated")
-    for path, exact in identity_sources.items():
-        with (before_root / path).open(encoding="utf-8", newline="") as stream:
-            before_rows = {r["icpn"]: r for r in csv.DictReader(stream, strict=True)}
-        with (after_root / path).open(encoding="utf-8", newline="") as stream:
-            after_rows = {r["icpn"]: r for r in csv.DictReader(stream, strict=True)}
-        if set(after_rows) - set(before_rows) != exact or any(after_rows.get(k) != v for k, v in before_rows.items()):
-            raise DeviceCatalogIntegrityError("existing source rows changed during additive publication")
+        raise DeviceCatalogIntegrityError("Exact identity source or manifest change is not authenticated")
+
+    def identity_rows(path):
+        if not path.exists():
+            return {}
+        with path.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream, strict=True))
+        by_exact = {row["icpn"]: row for row in rows}
+        if len(rows) != len(by_exact):
+            raise DeviceCatalogIntegrityError("duplicate Exact identity in source delta")
+        return by_exact
+
+    for path in additions.keys() | withdrawals.keys():
+        before_rows = identity_rows(before_root / path)
+        after_rows = identity_rows(after_root / path)
+        if (after_rows.keys() - before_rows.keys() != additions.get(path, set())
+                or before_rows.keys() - after_rows.keys() != withdrawals.get(path, set())
+                or any(before_rows[k] != after_rows[k] for k in before_rows.keys() & after_rows.keys())):
+            raise DeviceCatalogIntegrityError("other source rows changed during Exact publication")
 
     verified_display = {}
     for path in sorted(changed - owned):
@@ -1238,17 +1253,26 @@ def _published_order_additions(
         pairs = {row.identifier: peer.identifier for row, peer in peer_by_exact.values()
                  if (row.vendor, row.family) == (before["manufacturer"], before["family"])}
         existing = before["bindings"]
-        if (not pairs or any(key in verified_display and row.identifier in pairs
-                             for key, (row, _) in peer_by_exact.items())
-                or after["binding_count"] != before["binding_count"] + len(pairs)
-                or set(after["bindings"]) - set(existing) != set(pairs)
-                or any(peer not in existing or after["bindings"][new] != existing[peer] for new, peer in pairs.items())):
-            raise DeviceCatalogIntegrityError("new Exact independent manufacturer display binding is not equivalent")
-        after["binding_count"] -= len(pairs)
+        gone = {old[key].identifier for key in removed
+                if (old[key].vendor, old[key].family) == (before["manufacturer"], before["family"])}
+        gone &= existing.keys()
+        if (not (pairs or gone) or any(key in verified_display and row.identifier in pairs
+                                      for key, (row, _) in peer_by_exact.items())
+                or after["binding_count"] != before["binding_count"] + len(pairs) - len(gone)
+                or after["bindings"].keys() - existing.keys() != pairs.keys()
+                or existing.keys() - after["bindings"].keys() != gone
+                or any(peer not in existing or peer in gone or after["bindings"][new] != existing[peer]
+                       for new, peer in pairs.items())):
+            raise DeviceCatalogIntegrityError("Exact independent manufacturer display binding is not equivalent")
+        after["binding_count"] += len(gone) - len(pairs)
         for exact in pairs:
             del after["bindings"][exact]
+        after["bindings"].update({exact: existing[exact] for exact in gone})
         if after != before:
             raise DeviceCatalogIntegrityError("existing manufacturer display inputs changed")
+        owned.add(path)
+        if not pairs:
+            continue
         resolver = ManufacturerDeviceBasicResolver.from_file(after_root / profile)
         for key, (row, peer) in peer_by_exact.items():
             if row.identifier not in pairs:
@@ -1270,7 +1294,6 @@ def _published_order_additions(
                 raise DeviceCatalogIntegrityError("new Exact lacks reusable mapping-only display evidence")
             verified_display[key] = project_product_display(
                 row, {**display, "manufacturer_device_basic_profile": basic.to_payload()})
-        owned.add(path)
     if verified_display.keys() != added:
         raise DeviceCatalogIntegrityError("new Exact lacks an independently reviewed manufacturer display binding")
     return owned, verified_display
@@ -1290,8 +1313,13 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
     old = {_identity(row): row for row in previous.records}
     current = {_identity(row): row for row in catalog.records}
     before_results = _read_accepted_results(base_manifest, previous)
+    if old.keys() != before_results.keys():
+        raise DeviceCatalogIntegrityError("accepted base does not cover the canonical exact catalog")
+    removed = old.keys() - current.keys()
+    if any(before_results[key][4]["catalog_level"] == 3 for key in removed):
+        raise DeviceCatalogIntegrityError("L3 revision requires separately authorized revocation")
     results = _read_accepted_results(manifest, catalog)
-    if old.keys() != before_results.keys() or current.keys() != results.keys():
+    if current.keys() != results.keys():
         raise DeviceCatalogIntegrityError("accepted data does not cover the canonical exact catalog")
     for identity, entries in ((old, before_results), (current, results)):
         for key, row in identity.items():
@@ -1300,14 +1328,12 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
 
     added = current.keys() - old.keys()
     changed = {key for key in current.keys() & old.keys() if results[key] != before_results[key]}
-    removed = old.keys() - current.keys()
-    if removed:
-        raise DeviceCatalogIntegrityError("catalog removal requires reviewed revocation evidence")
     touched = set(changed_sources)
     new_display = {}
-    if added:
-        known, new_display = _published_order_additions(
-            manifest, base_manifest, old, current, added, {k: v[4] for k, v in before_results.items()}, touched)
+    if added or removed:
+        known, new_display = _published_order_delta(
+            manifest, base_manifest, old, current, added, removed,
+            {k: v[4] for k, v in before_results.items()}, touched)
         touched -= known
 
     load_scope = ()
@@ -1337,8 +1363,12 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
         raise DeviceCatalogIntegrityError("stored result changed without applicable engineering evidence")
     if any(before_results[k][4]["catalog_level"] == 3 for k in affected & old.keys()):
         raise DeviceCatalogIntegrityError("L3 revision requires separately authorized revocation")
+    report = {"qualified": [], "unchanged": len((old.keys() & current.keys()) - affected),
+              "software_provider_initializations": len(load_scope)}
+    if removed:
+        report["withdrawn"] = [[old[k].vendor, old[k].identifier] for k in sorted(removed)]
     if not (added or affected):
-        return {"qualified": [], "unchanged": len(old), "software_provider_initializations": 0}
+        return report
 
     from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
 
@@ -1357,7 +1387,6 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
             if set(binding.reviewed_exact_keys) != exact:
                 raise DeviceCatalogIntegrityError("actual Provider Exact scope differs from locked source")
             providers.append(binding)
-    validated = []
     scoped = DeviceCatalog((current[k] for k in sorted(added | affected)), status="production")
     registry = ProgrammingQualificationRegistry(scoped, tuple(providers), candidate_registries=tuple(candidates))
     for key in sorted(added | affected):
@@ -1391,9 +1420,8 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
         projected["product_display"] = expected_display
         if projected != results[key][4]:
             raise DeviceCatalogIntegrityError(f"stored qualification differs from exact source verification: {key}")
-        validated.append([row.vendor, row.identifier])
-    return {"qualified": validated, "unchanged": len(old) - len(affected),
-            "software_provider_initializations": len(load_scope)}
+        report["qualified"].append([row.vendor, row.identifier])
+    return report
 
 
 def publish_product_catalog(manifest_path: Path, target: Path, *, actor: str) -> str:
