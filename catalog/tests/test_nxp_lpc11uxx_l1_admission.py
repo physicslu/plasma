@@ -7,7 +7,7 @@ from pathlib import Path
 
 from plasma_web.device_catalog import get_default_device_catalog
 from catalog.qualification.openocd_provider_registry import get_default_openocd_provider_registry
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_qualification, product_snapshot
 
 ROOT = Path(__file__).resolve().parents[2]
 RESEARCH = ROOT / "data/device-catalog/research"
@@ -30,7 +30,7 @@ class TestNxpLpc11uxxL1Admission(unittest.TestCase):
         catalog = get_default_device_catalog()
         by_icpn = {r.identifier: r for r in catalog.records if r.vendor == "NXP" and r.family in {"LPC11UXX", "LPC11U2X"} and r.identifier != "LPC11U24FHI33/301Y"}
         self.assertEqual(set(by_icpn), set(expected))
-        registry = get_default_programming_qualification_registry()
+
         provider = get_default_openocd_provider_registry()
         for r in by_icpn.values():
             key = r.identifier
@@ -51,7 +51,7 @@ class TestNxpLpc11uxxL1Admission(unittest.TestCase):
                 self.assertTrue(route)
                 self.assertEqual(route[0]["source_commit"], PIN)
                 self.assertFalse(route[0]["executable"])
-                q = registry.describe("NXP", key)
+                q = product_qualification("NXP", key)
                 self.assertEqual(q["catalog_level"], 2)
                 self.assertTrue(q["selector_visible"])
                 self.assertTrue(q["job_selectable"])
@@ -68,7 +68,7 @@ class TestNxpLpc11uxxL1Admission(unittest.TestCase):
                 if key.startswith(("LPC11U12", "LPC11U13")):
                     self.assertIn("Rev B only", str(q["programming"]["backend_constraints"]))
         for unknown in ("LPC11UXX", "LPC11U24FBD48/301,UNVERIFIED"):
-            self.assertEqual(registry.describe("NXP", unknown)["identity_state"], "NOT_IDENTIFIED")
+            self.assertNotIn(("nxp", unknown.casefold()), product_snapshot().qualifications)
 
     def test_source_lock_and_exclusions_are_exact(self):
         from unittest.mock import patch
@@ -81,7 +81,7 @@ class TestNxpLpc11uxxL1Admission(unittest.TestCase):
         u35, = [e for e in rows if e["icpn"] == "LPC11U35FBD64/401,"]
         self.assertEqual(set(u35["part_ids"]), {"0x0001BC40", "0x0000BC40"})
         self.assertFalse(packet["execution_authorized"] or packet["hardware_programming_qualified"])
-        reg = get_default_programming_qualification_registry()
+
         descriptor = "nxp/lpc11ux.json"
         catalog = get_default_device_catalog()
 
@@ -92,7 +92,7 @@ class TestNxpLpc11uxxL1Admission(unittest.TestCase):
         provider = cohort()
         self.assertEqual(set(provider.reviewed_exact_keys), {("NXP", e["icpn"]) for e in rows})
         self.assertIsNone(provider.lookup("NXP", "LPC11U24FHI33/301Y"))
-        self.assertEqual(reg.describe("NXP", "LPC11U24FHI33/301Y")["registry_id"], "plasma-openocd-nxp-lpc11u24-legacy-5088-v1")
+        self.assertEqual(product_qualification("NXP", "LPC11U24FHI33/301Y")["registry_id"], "plasma-openocd-nxp-lpc11u24-legacy-5088-v1")
         with self.assertRaisesRegex(DeviceCatalogIntegrityError, "exact family ownership"):
             cohort(additional=())
         load = mod._strict_json

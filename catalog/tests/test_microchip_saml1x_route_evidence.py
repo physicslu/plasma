@@ -15,9 +15,7 @@ from catalog.qualification.microchip_saml1x_route_evidence import (
     admitted_saml1x_official_programming_routes,
 )
 from catalog.qualification.microchip_phase1_admission_guard import PDF_SHA
-from catalog.qualification.programming_qualification import (
-    get_default_programming_qualification_registry,
-)
+from software.python.tests.product_catalog_fixture import product_qualification, product_snapshot
 
 
 class MicrochipSAML1XOfficialL1Tests(unittest.TestCase):
@@ -26,7 +24,6 @@ class MicrochipSAML1XOfficialL1Tests(unittest.TestCase):
         rows = [r for r in catalog.records if r.vendor == "Microchip" and r.family == "SAML1X"]
         self.assertEqual(len(rows), 122)
         candidates = admitted_saml1x_official_programming_routes(catalog)
-        registry = get_default_programming_qualification_registry()
         observer = get_default_catalog_promotion_framework()
         for row in rows:
             with self.subTest(icpn=row.identifier):
@@ -36,7 +33,7 @@ class MicrochipSAML1XOfficialL1Tests(unittest.TestCase):
                 self.assertEqual(item["route_source_url"], PDF_URL)
                 self.assertEqual(item["route_source_sha256"], PDF_SHA)
                 self.assertFalse(item["executable"])
-                q = registry.describe(row.vendor, row.identifier)
+                q = product_qualification(row.vendor, row.identifier)
                 self.assertEqual(q["catalog_level"], 1)
                 self.assertEqual(q["state"], "CANDIDATE")
                 self.assertTrue(q["selector_visible"])
@@ -55,16 +52,12 @@ class MicrochipSAML1XOfficialL1Tests(unittest.TestCase):
         self.assertEqual(summary["job_selectable_exact_icpns"], 0)
 
     def test_legacy_unadmitted_research_icpns_remain_out_of_product(self):
-        registry = get_default_programming_qualification_registry()
         for suffix in (
             "ATSAML10D16A-MZTVAO", "ATSAML10E16A-MZTVAO",
             "ATSAML10E16A-MZVAO", "ATSAML11E16A-MZTVAO",
         ):
             with self.subTest(icpn=suffix):
-                q = registry.describe("Microchip", suffix)
-                self.assertEqual(q["identity_state"], "NOT_IDENTIFIED")
-                self.assertIsNone(q["catalog_level"])
-                self.assertFalse(q["selector_visible"])
+                self.assertNotIn(("microchip", suffix.casefold()), product_snapshot().qualifications)
 
     def test_official_document_source_is_versioned(self):
         self.assertEqual(DOCUMENT_REVISION, "DS60001513G")

@@ -121,21 +121,3 @@ jobs:
           python catalog/tests/test_programming_qualification.py
       - name: Validate reusable SHA-pinned Engine evidence
         run: python catalog/tools/validate-engine-qualification-evidence.py
-      - name: Report reviewed software support
-        env:
-          PYTHONPATH: software/python:controller/storage/src:software/mock/src
-        run: |
-          python - <<'PY'
-          import json
-          from catalog.qualification.openocd_software_qualification import (
-              get_default_openocd_software_qualification_registry,
-          )
-          from catalog.qualification.programming_qualification import (
-              get_default_programming_qualification_registry,
-          )
-          provider = get_default_openocd_software_qualification_registry()
-          assert provider is not None
-          registry = get_default_programming_qualification_registry()
-          print(json.dumps(registry.summary, indent=2, sort_keys=True))
-          print("ST_PROVIDER_SUPPORTED=" + ",".join(provider.supported_exact_icpns()))
-          PY

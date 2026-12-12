@@ -11,7 +11,7 @@ from catalog.qualification.nxp_kl25_qualification import (
     NxpKl25QualificationProvider,
     get_default_nxp_kl25_qualification_provider,
 )
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_qualification
 
 ROOT = Path(__file__).resolve().parents[2]
 REL = "data/device-catalog/research/nxp-kl25-current-source-review-v2.json"
@@ -41,7 +41,7 @@ class Kl25CurrentSourceReviewV2Tests(unittest.TestCase):
         self.assertEqual(raw["software_state"], "CANDIDATE")
         self.assertIsNone(raw["programming"])
         self.assertTrue(all(v["state"] == "UNKNOWN" for v in raw["operations"].values()))
-        level = get_default_programming_qualification_registry().describe(
+        level = product_qualification(
             "NXP", "MKL25Z128VLK4")
         self.assertEqual(level["catalog_level"], 2)  # separate, later source-only review
         self.assertTrue(level["job_selectable"])

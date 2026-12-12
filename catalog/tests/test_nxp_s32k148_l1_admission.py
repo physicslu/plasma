@@ -7,7 +7,7 @@ from pathlib import Path
 
 from plasma_web.device_catalog import get_default_device_catalog
 from catalog.qualification.openocd_provider_registry import get_default_openocd_provider_registry
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_qualification, product_snapshot
 
 ROOT = Path(__file__).resolve().parents[2]
 RESEARCH = ROOT / "data/device-catalog/research"
@@ -31,7 +31,7 @@ class TestNxpS32k148L1Admission(unittest.TestCase):
         catalog = get_default_device_catalog()
         by_icpn = {r.identifier: r for r in catalog.records if (r.vendor, r.family) == ("NXP", "S32K148")}
         self.assertEqual(set(by_icpn), set(expected))
-        registry = get_default_programming_qualification_registry()
+
         provider = get_default_openocd_provider_registry()
         for r in by_icpn.values():
             key = r.identifier
@@ -51,13 +51,13 @@ class TestNxpS32k148L1Admission(unittest.TestCase):
                 self.assertTrue(route)
                 self.assertEqual(route[0]["source_commit"], PIN)
                 self.assertFalse(route[0]["executable"])
-                q = registry.describe("NXP", key)
+                q = product_qualification("NXP", key)
                 self.assertEqual(q["catalog_level"], 1)
                 self.assertTrue(q["selector_visible"])
                 self.assertFalse(q["job_selectable"])
                 self.assertFalse(q["execution_authorized"])
         for unknown in ("S32K148", "FS32K148HAT0MLQT_UNVERIFIED"):
-            self.assertEqual(registry.describe("NXP", unknown)["identity_state"], "NOT_IDENTIFIED")
+            self.assertNotIn(("nxp", unknown.casefold()), product_snapshot().qualifications)
 
     def test_manifest_hashes_the_published_exact_source(self):
         source = RESEARCH / "nxp-s32k148-19-commercial-l1-v1.csv"

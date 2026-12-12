@@ -11,7 +11,7 @@ from catalog_admission_expectations import copy_verified_selector_fixture
 from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, default_catalog_manifest_path, get_default_device_catalog
 from plasma_web.legacy_device_selector import _device_search_payload
 from catalog.qualification.nxp_k10_route_evidence import PROVIDER_ID, admitted_nxp_k10_programming_routes
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_qualification, product_snapshot
 
 
 M100_100_EXACT = "MK10DN512VLL10"
@@ -22,7 +22,7 @@ class K10L1AdmissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.catalog = get_default_device_catalog()
-        cls.qual = get_default_programming_qualification_registry()
+
         manifest = default_catalog_manifest_path()
         with (manifest.parent / "../research/nxp-k10-64-commercial-l1-v1.csv").open() as source:
             cls.expected = {r["icpn"] for r in csv.DictReader(source)}
@@ -41,7 +41,7 @@ class K10L1AdmissionTests(unittest.TestCase):
         self.assertEqual(len({r.base_device for r in self.rows}), 14)
         routes = admitted_nxp_k10_programming_routes(self.catalog)
         for row in self.rows:
-            q = self.qual.describe("NXP", row.identifier)
+            q = product_qualification("NXP", row.identifier)
             e = routes.lookup(row)
             self.assertEqual(row.mapping_status, "no_mapping")
             self.assertFalse(row.target_config)
@@ -120,8 +120,8 @@ class K10L1AdmissionTests(unittest.TestCase):
         self.assertEqual(len(doc["rows"]), 15)
         self.assertTrue(doc["scope"]["flexram_ordinary_ready_required"])
         self.assertFalse(doc["execution_authorized"] or doc["physical_programming_qualified"])
-        self.assertEqual(self.qual.describe("NXP", "MK10DN128VFM5")["catalog_level"], 1)
-        self.assertNotEqual(self.qual.describe("NXP", "MK10DX128M5")["catalog_level"], 2)
+        self.assertEqual(product_qualification("NXP", "MK10DN128VFM5")["catalog_level"], 1)
+        self.assertIsNone(self.catalog.resolve("NXP", "MK10DX128M5"))
         with patch.object(mod, "_K10DX_PACKET_BLOB", "0" * 40):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "K10 M50 DX source lock drift"):
                 mod._NxpK10M50DxSourceOnlyProvider(self.catalog, root)
@@ -135,7 +135,7 @@ class K10L1AdmissionTests(unittest.TestCase):
         self.assertEqual({row["exact_icpn"] for row in doc["rows"]}, set(M100_144_KEYS))
         for exact in ("MK10DX128VLL7", "MK10DN512VLK10",
                       "MK10DN512VLK10R", "MK10DN512VMC10"):
-            self.assertEqual(self.qual.describe("NXP", exact)["catalog_level"], 1)
+            self.assertEqual(product_qualification("NXP", exact)["catalog_level"], 1)
         with patch.object(mod, "_K10144_PACKET_BLOB", "0" * 40):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "K10 M100 144 source lock drift"):
                 mod._NxpK10M100SourceOnlyProvider(self.catalog, root)
@@ -162,7 +162,8 @@ class K10L1AdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(DeviceCatalogIntegrityError, "100 exact source applicability drift"):
             mod._NxpK10M100SourceOnlyProvider(DeviceCatalog(records, status="production"), root, pin_count=100)
         for exact in ("MK10DN512ZVLL10", "MK10DN512VLK10", "MK10DN512VLK10R", "MK10DN512VMC10R"):
-            self.assertNotEqual(self.qual.describe("NXP", exact)["catalog_level"], 2)
+            q = product_snapshot().qualifications.get(("nxp", exact.casefold()), {})
+            self.assertNotEqual(q.get("catalog_level"), 2)
 
     def test_drop_duplicate_tamper_fail_closed(self):
         for records in (

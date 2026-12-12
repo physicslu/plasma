@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from catalog_admission_expectations import manifest_count
+from conftest import _accepted_describe
+from software.python.tests.product_catalog_fixture import product_qualification, product_snapshot
 
 import json
 import sqlite3
@@ -377,7 +379,7 @@ def test_l1_to_l2_uses_existing_exact_provider_applicability(tmp_path: Path, mon
     class L1Baseline:
         _catalog = catalog
         def describe(self, manufacturer, exact_icpn):
-            return l1 if (manufacturer, exact_icpn) == (record.vendor, record.identifier) else registry.describe(manufacturer, exact_icpn)
+            return l1 if (manufacturer, exact_icpn) == (record.vendor, record.identifier) else _accepted_describe(manufacturer, exact_icpn)
     repo = CatalogEngineeringRepository(tmp_path / "promote.sqlite3")
     initial = repo.import_verified_manifest(default_catalog_manifest_path(), qualification_registry=L1Baseline())
     l2 = json.loads(json.dumps(supported))
@@ -458,7 +460,7 @@ def test_rollback_rejects_cross_revision_l3_loss_without_audit(tmp_path: Path) -
     class L1Baseline:
         _catalog = catalog
         def describe(self, manufacturer, exact_icpn):
-            return l1 if (manufacturer, exact_icpn) == (record.vendor, record.identifier) else registry.describe(manufacturer, exact_icpn)
+            return l1 if (manufacturer, exact_icpn) == (record.vendor, record.identifier) else _accepted_describe(manufacturer, exact_icpn)
     repo = CatalogEngineeringRepository(tmp_path / "rollback-l3.sqlite3")
     older = repo.import_verified_manifest(default_catalog_manifest_path(), qualification_registry=L1Baseline())
     l3 = json.loads(json.dumps(supported))
@@ -1348,13 +1350,11 @@ def test_stage_identity_is_bound_to_actor_and_parent(representative_publisher_fi
 def test_product_export_is_fresh_complete_and_revision_bound(
     tmp_path: Path, monkeypatch, publisher_baseline, clone_publisher_baseline,
 ) -> None:
-    from plasma_web.catalog_product_projection import project_product_qualification, project_product_record
-
     repo = CatalogEngineeringRepository(tmp_path / "engineering.sqlite3")
     clone_publisher_baseline(repo.path)
     _, source_revision = publisher_baseline
     assert repo.read_active().revision_sha256 == source_revision
-    registry = get_default_programming_qualification_registry()
+    accepted = product_snapshot()
     target = tmp_path / "product.sqlite3"
     with pytest.raises(DeviceCatalogIntegrityError, match="source revision mismatch"):
         repo.export_product_snapshot(target, expected_source_revision="0" * 64, actor="owner")
@@ -1453,15 +1453,8 @@ def test_product_export_is_fresh_complete_and_revision_bound(
     monkeypatch.setattr(DeviceCatalog, "from_manifest", unexpected)
     monkeypatch.setattr(CatalogEngineeringRepository, "_read_evidence", unexpected)
     snapshot = artifact.read_product_snapshot(expected_revision=revision)
-    assert snapshot.catalog.records == tuple(project_product_record(r) for r in registry._catalog.records)
-    assert len(snapshot.qualifications) == snapshot.size
-    for record in snapshot.catalog.records:
-        key = (record.vendor.casefold(), record.identifier.casefold())
-        actual = dict(snapshot.qualifications[key])
-        assert "product_display" in actual
-        actual.pop("product_display")
-        assert actual == project_product_qualification(
-            record, registry.describe(record.vendor, record.identifier))
+    assert snapshot.catalog.records == accepted.catalog.records
+    assert snapshot.qualifications == accepted.qualifications
     monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(target))
     for name in ("get_default_backend_candidate_registry", "default_pinned_upstream",
                  "get_default_openocd_provider_registry", "get_default_ic_support_resolver",
@@ -1491,11 +1484,10 @@ def test_product_export_is_fresh_complete_and_revision_bound(
 
 
 def test_product_export_rejects_noncanonical_unpublished_qualification(tmp_path: Path) -> None:
-    registry = get_default_programming_qualification_registry()
     class Altered:
-        _catalog = registry._catalog
+        _catalog = get_default_device_catalog()
         def describe(self, vendor, icpn):
-            q = registry.describe(vendor, icpn)
+            q = _accepted_describe(vendor, icpn)
             if icpn == "STM32F103C8T6":
                 q["reviewed"] = False
             return q
@@ -1609,7 +1601,7 @@ def test_current_l2_batch_transaction_contract(tmp_path: Path) -> None:
         for row in catalog.records:
             if row.vendor != "STMicroelectronics" or row.identifier in excluded:
                 continue
-            q = registry.describe(row.vendor, row.identifier)
+            q = product_qualification(row.vendor, row.identifier)
             geometry = (q.get("programming") or {}).get("flash_geometry") or {}
             if q["catalog_level"] == 2 and predicate(geometry):
                 return row
@@ -1628,7 +1620,7 @@ def test_current_l2_batch_transaction_contract(tmp_path: Path) -> None:
         _catalog = catalog
 
         def describe(self, vendor, icpn):
-            q = deepcopy(registry.describe(vendor, icpn))
+            q = _accepted_describe(vendor, icpn)
             if (vendor.casefold(), icpn.casefold()) in keys:
                 q.update(state="CANDIDATE", reviewed=False, catalog_level=1,
                          catalog_level_state="PROGRAMMING_CANDIDATE", job_selectable=False,
@@ -1717,14 +1709,13 @@ def test_current_l2_batch_transaction_contract(tmp_path: Path) -> None:
 
 def test_current_stm32_held_qualification_is_not_promoted() -> None:
     """Preserve the prior exact negative probes without replaying a transaction."""
-    registry = get_default_programming_qualification_registry()
     packet = json.loads((Path(__file__).resolve().parents[2] /
         "release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json").read_text())
     held = {"STM32F100VET6", "STM32F101RBH6", "STM32F103RBH6R",
             "STM32F103RBH6RTR", "STM32F105RCT6V", "STM32F105RCT6W"}
     held.update(row["icpn"] for row in packet["blocked_candidates"])
     for icpn in held:
-        q = registry.describe("STMicroelectronics", icpn)
+        q = product_qualification("STMicroelectronics", icpn)
         assert q["catalog_level"] == 1
         assert not q["job_selectable"]
 
