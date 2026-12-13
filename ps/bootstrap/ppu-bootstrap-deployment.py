@@ -871,11 +871,10 @@ class OperationGate:
             claimed = self._write("DEPLOYMENT", reason="force" if force else "deployment",
                                   owner=owner, previous_state=state)
             runtime = runtime_admission(runtime_control_socket)
-            # Normal deployment needs a live idle Runtime; Force/local repair may
-            # proceed without a Runtime (it cannot admit anything) but never
-            # over an active or unanswerable one.
-            # DOWN (no Runtime listening) holds no lease and cannot admit a
-            # Reservation while the gate says DEPLOYMENT, so it is not a race.
+            # Dekker check after publishing DEPLOYMENT: never over an active
+            # or unanswerable Runtime. DOWN (no Runtime listening) holds no
+            # lease and cannot admit a Reservation while the gate says
+            # DEPLOYMENT, so a broken Runtime never blocks its own repair.
             if runtime["state"] not in {"IDLE", "DOWN"}:
                 self._write(state, reason=(current or {}).get("reason"),
                             owner=(current or {}).get("owner"))

@@ -498,10 +498,10 @@ class ManagerBootstrapRestTests(unittest.TestCase):
         probe = object.__new__(BootstrapPlasmaManagerHandler)
         platform = self.coordinator.status("z2")
         self.coordinator.calls.clear()
-        self.assertIsNone(probe._platform_mutation_block("z2", programming=True,
+        self.assertIsNone(probe._platform_mutation_block("z2",
                                                          platform=platform))
         BootstrapPlasmaManagerHandler.poller = FakePoller(identity_conflict=True)
-        self.assertEqual(probe._platform_mutation_block("z2", programming=True,
+        self.assertEqual(probe._platform_mutation_block("z2",
                                                         platform=platform)[0],
                          "ppu_observation_untrusted")
         self.assertFalse(any(call[0] == "status" for call in self.coordinator.calls))

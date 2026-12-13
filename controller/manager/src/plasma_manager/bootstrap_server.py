@@ -311,7 +311,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         # other existing Bootstrap HTTP surfaces on their own policy path.
         probe._fleet_item_for_alias = probe._programming_fleet_item_for_alias
         try:
-            block = cls._platform_mutation_block(probe, alias, programming=True,
+            block = cls._platform_mutation_block(probe, alias,
                                                  evidence=evidence, platform=platform)
         except (BootstrapManagerError, PPUHTTPError) as exc:
             return TARGET_STATE_UNAVAILABLE, f"PPU_PLATFORM_STATE_UNREADABLE_{type(exc).__name__}"
@@ -319,7 +319,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             return SHARED_CONTROL_FAILURE, f"PLATFORM_AUTHORITY_UNJUDGEABLE_{type(exc).__name__}"
         return None if block is None else (TARGET_NOT_READY, block[0].upper())
 
-    def _platform_mutation_block(self, alias: str, *, programming: bool = True,
+    def _platform_mutation_block(self, alias: str, *,
                                  evidence: dict[str, Any] | None = None,
                                  platform: dict[str, Any] | None = None) -> tuple[str, str] | None:
         """Programming admission at the Platform layer: an authenticated PPU
