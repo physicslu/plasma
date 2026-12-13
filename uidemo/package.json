@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "node scripts/prepare-ui.mjs && vite",
-    "build": "node scripts/prepare-ui.mjs && node scripts/check-catalog.mjs && tsc --noEmit && vite build",
+    "build": "bash scripts/build.sh",
     "preview": "vite preview",
     "test": "bash scripts/check-core.sh",
     "e2e": "playwright test"
