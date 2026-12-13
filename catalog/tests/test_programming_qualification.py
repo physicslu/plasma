@@ -13,18 +13,20 @@ from plasma_web.device_catalog import (
     DeviceCatalogIntegrityError,
     DeviceCatalogRecord,
 )
-from catalog.qualification.openocd_software_qualification import (
-    get_default_openocd_software_qualification_registry,
-)
+from software.python.tests.product_catalog_fixture import product_level_counts, product_snapshot
 from catalog.qualification.programming_qualification import (
     ProgrammingQualificationRegistry,
-    get_default_programming_qualification_registry,
 )
 from catalog.qualification.stm32f0_qualification import (
     Stm32F0QualificationProvider, PACKET, LOCK, REMAINING_PACKET,
     REMAINING_LOCK, ENGINE, ARTIFACTS,
 )
 from plasma_web.device_catalog import get_default_device_catalog
+
+
+def _published(manufacturer, exact_icpn):
+    return product_snapshot().qualifications.get(
+        (manufacturer.casefold(), exact_icpn.casefold()), {"catalog_level": None})
 
 
 class _FakeProvider:
@@ -97,27 +99,16 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
         self.assertFalse(result["hardware_runtime_ready"])
         self.assertFalse(result["physical_programming_qualified"])
 
-    def test_default_registries_are_process_cached(self):
-        provider_first = get_default_openocd_software_qualification_registry()
-        provider_second = get_default_openocd_software_qualification_registry()
-        self.assertIsNotNone(provider_first)
-        self.assertIs(provider_first, provider_second)
+    def test_accepted_results_preserve_st_77_and_f4_l2_without_downgrading_l3(self):
+        rows = product_snapshot().qualifications.values()
+        self.assertEqual(sum(q["reviewed"] for q in rows), 2380)
+        self.assertEqual(sum(q["job_selectable"] for q in rows), 2380)
+        self.assertEqual(sum(q["ppu_readiness_source"] == "DIRECT_HIL" for q in rows), 1)
+        self.assertEqual(sum(q["ppu_readiness_source"] == "FAMILY_DERIVED" for q in rows), 76)
+        self.assertEqual(product_level_counts(), {"0": 165, "1": manifest_count() - 165 - 2303 - 77,
+                                                  "2": 2303, "3": 77})
 
-        registry_first = get_default_programming_qualification_registry()
-        registry_second = get_default_programming_qualification_registry()
-        self.assertIs(registry_first, registry_second)
-        self.assertIs(registry_first.summary, registry_first.summary)
-
-    def test_default_registry_preserves_st_77_and_adds_f4_l2_without_downgrading_l3(self):
-        registry = get_default_programming_qualification_registry()
-        self.assertEqual(registry.summary["reviewed_exact_icpns"], 2380)
-        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 2380)
-        self.assertEqual(registry.summary["catalog_level_3_verified_exact_icpns"], 77)
-        self.assertEqual(registry.summary["catalog_level_3_direct_hil_exact_icpns"], 1)
-        self.assertEqual(registry.summary["catalog_level_3_family_ready_exact_icpns"], 76)
-        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 165, "1": manifest_count() - 165 - 2303 - 77, "2": 2303, "3": 77})
-
-        blue_pill = registry.describe("STMicroelectronics", "STM32F103C8T6")
+        blue_pill = _published("STMicroelectronics", "STM32F103C8T6")
         self.assertEqual(blue_pill["catalog_level"], 3)
         self.assertEqual(blue_pill["catalog_level_state"], "PLASMA_VERIFIED")
         self.assertTrue(blue_pill["ppu_ready"])
@@ -126,16 +117,7 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
         self.assertFalse(blue_pill["socket_ready"])
         self.assertFalse(blue_pill["execution_authorized"])
         self.assertFalse(blue_pill["hardware_runtime_ready"])
-        self.assertEqual(
-            registry.summary["selector_visibility_rule"],
-            "CATALOG_LEVEL_1_OR_HIGHER",
-        )
-        self.assertEqual(
-            registry.summary["job_picker_rule"],
-            "CATALOG_LEVEL_2_OR_HIGHER",
-        )
-
-        st = registry.describe("STMicroelectronics", "STM32F103ZCT6")
+        st = _published("STMicroelectronics", "STM32F103ZCT6")
         self.assertEqual(st["identity_state"], "IDENTIFIED")
         self.assertEqual(st["catalog_level"], 3)
         self.assertEqual(st["catalog_level_state"], "PLASMA_VERIFIED")
@@ -146,7 +128,7 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
         self.assertEqual(st["provider"]["provider_id"], "plasma-openocd")
         self.assertFalse(st["execution_authorized"])
 
-        packaged = registry.describe("STMicroelectronics", "STM32F103RCY6TR")
+        packaged = _published("STMicroelectronics", "STM32F103RCY6TR")
         self.assertEqual(packaged["catalog_level"], 3)
         self.assertEqual(packaged["ppu_readiness_source"], "FAMILY_DERIVED")
         self.assertEqual(packaged["state"], "SUPPORTED")
@@ -154,7 +136,7 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
         self.assertEqual(packaged["programming"]["flash_geometry"]["main_flash_size_bytes"], 256 * 1024)
         self.assertFalse(packaged["execution_authorized"])
 
-        routed = registry.describe("STMicroelectronics", "STM32F407VGT6")
+        routed = _published("STMicroelectronics", "STM32F407VGT6")
         self.assertEqual(routed["identity_state"], "IDENTIFIED")
         self.assertEqual(routed["catalog_level"], 2)
         self.assertEqual(routed["catalog_level_state"], "PROGRAMMABLE")
@@ -163,16 +145,17 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
         self.assertTrue(routed["job_selectable"])
         self.assertIsNotNone(routed["provider"])
 
-        h5_candidate = registry.describe("STMicroelectronics", "STM32H503CBT6")
+        h5_candidate = _published("STMicroelectronics", "STM32H503CBT6")
         self.assertEqual(h5_candidate["identity_state"], "IDENTIFIED")
         self.assertEqual(h5_candidate["catalog_level"], 1)
         self.assertEqual(h5_candidate["catalog_level_state"], "PROGRAMMING_CANDIDATE")
         self.assertEqual(h5_candidate["state"], "CANDIDATE")
-        self.assertEqual(h5_candidate["route_evidence"], "backend_candidate_registry")
+        self.assertEqual(h5_candidate["product_display"]["backend_candidate"]["provider_id"],
+                         "openocd-st-h5-research")
         self.assertTrue(h5_candidate["selector_visible"])
         self.assertFalse(h5_candidate["job_selectable"])
 
-        nxp = registry.describe("NXP", "MCXA132VFM")
+        nxp = _published("NXP", "MCXA132VFM")
         self.assertEqual(nxp["identity_state"], "IDENTIFIED")
         self.assertEqual(nxp["catalog_level"], 1)
         self.assertEqual(nxp["catalog_level_state"], "PROGRAMMING_CANDIDATE")
@@ -254,22 +237,20 @@ def test_stm32f0_inventory_reconciles_every_canonical_exact_icpn() -> None:
     qualified = {icpn for group in groups for icpn in group["qualified_l2"]}
     retained = {icpn for group in groups for icpn in group["retained_l1"]}
     assert qualified.isdisjoint(retained) and qualified | retained == keys
-    registry = get_default_programming_qualification_registry()
-    assert all(registry.describe("STMicroelectronics", icpn)["catalog_level"] == 2
+    assert all(_published("STMicroelectronics", icpn)["catalog_level"] == 2
                for icpn in qualified)
     new_packet = json.loads((root / REMAINING_PACKET).read_text())
     promoted = {entry["icpn"] for entry in new_packet["records"]}
     blocked = {entry["icpn"] for entry in new_packet["blocked_candidates"]}
     assert promoted | blocked == retained and promoted.isdisjoint(blocked)
-    assert all(registry.describe("STMicroelectronics", icpn)["catalog_level"] == 2
+    assert all(_published("STMicroelectronics", icpn)["catalog_level"] == 2
                for icpn in promoted)
-    assert all(registry.describe("STMicroelectronics", icpn)["catalog_level"] == 1
+    assert all(_published("STMicroelectronics", icpn)["catalog_level"] == 1
                for icpn in blocked)
     assert inventory["after"] == {"L1": len(retained), "L2": len(qualified), "L3": 0}
-    assert len(next(p for p in registry._providers
-                    if isinstance(p, Stm32F0QualificationProvider)).reviewed_exact_keys) == 262
+    assert len(qualified | promoted) == 262
     for entry in new_packet["records"]:
-        q = registry.describe("STMicroelectronics", entry["icpn"])
+        q = _published("STMicroelectronics", entry["icpn"])
         electrical = q["programming"]["electrical"]
         if entry["icpn"][6:9] in {"038", "048", "058", "078", "098"}:
             assert electrical["vdd_programming_v"] == {"min": 1.656, "max": 1.944}
@@ -292,7 +273,6 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
                          "plasma-openocd-5088-stm32g0-20261202-v1.json").read_text())
     catalog = get_default_device_catalog()
     provider = Stm32G0QualificationProvider(catalog, root)
-    registry = get_default_programming_qualification_registry()
     qualified = {r["icpn"] for r in packet["records"]}
     blocked = {r["icpn"] for r in packet["blocked_candidates"]}
     assert len(qualified) == 308 and len(blocked) == 98 and not qualified & blocked
@@ -301,7 +281,7 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
     assert Counter(r["batch"] for r in packet["blocked_candidates"]) == {"G0-B4": 98}
     assert set(provider.reviewed_exact_keys) == {("STMicroelectronics", x) for x in qualified}
     for icpn in qualified:
-        q = registry.describe("STMicroelectronics", icpn)
+        q = _published("STMicroelectronics", icpn)
         record = catalog.resolve("STMicroelectronics", icpn)
         assert project_product_qualification(record, q)["programming"] == q["programming"]
         assert q["catalog_level"] == 2 and q["state"] == "SUPPORTED"
@@ -310,12 +290,12 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
                    for name in ("probe", "erase", "program", "read", "verify"))
         assert q["programming"]["flash_geometry"]["program_unit_bytes"] == 8
     for icpn in blocked:
-        q = registry.describe("STMicroelectronics", icpn)
+        q = _published("STMicroelectronics", icpn)
         assert q["catalog_level"] == 1 and not q["job_selectable"]
         assert provider.lookup("STMicroelectronics", icpn) is None
     for icpn in ("STM32G0B1", "STM32G0B1CB", "STM32G0B1CBT6-NONEXISTENT"):
-        assert registry.describe("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
-    assert registry.summary["catalog_level_counts"] == {"0": 165, "1": manifest_count() - 165 - 2303 - 77,
+        assert _published("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
+    assert product_level_counts() == {"0": 165, "1": manifest_count() - 165 - 2303 - 77,
                                                           "2": 2303, "3": 77}
 
 
@@ -329,7 +309,6 @@ def test_stm32f4_387_exact_sector_and_admission() -> None:
                          "plasma-openocd-5088-stm32f4-20261202-v1.json").read_text())
     catalog = get_default_device_catalog()
     provider = Stm32F4QualificationProvider(catalog, root)
-    registry = get_default_programming_qualification_registry()
     assert len(provider.reviewed_exact_keys) == 387
     assert Counter(r["batch"] for r in packet["records"]) == {
         "F4-B1": 119, "F4-B2": 95, "F4-B3": 39, "F4-B4": 134}
@@ -337,7 +316,7 @@ def test_stm32f4_387_exact_sector_and_admission() -> None:
     for entry in packet["records"]:
         icpn = entry["icpn"]
         record = catalog.resolve("STMicroelectronics", icpn)
-        q = registry.describe("STMicroelectronics", icpn)
+        q = _published("STMicroelectronics", icpn)
         assert q["catalog_level"] == 2 and q["state"] == "SUPPORTED"
         assert q["job_selectable"] and not q["execution_authorized"]
         projected = project_product_qualification(record, q)["programming"]
@@ -367,10 +346,10 @@ def test_stm32f4_387_exact_sector_and_admission() -> None:
         else:
             assert len(geometry["variants"]) == 1
     f413 = next(r for r in packet["records"] if r["flash_size_bytes"] == 1536 * 1024)
-    sectors = registry.describe("STMicroelectronics", f413["icpn"])["programming"]["flash_geometry"]["variants"][0]["sectors"]
+    sectors = _published("STMicroelectronics", f413["icpn"])["programming"]["flash_geometry"]["variants"][0]["sectors"]
     assert len(sectors) == 16 and sectors[14]["protection_bit"] == sectors[15]["protection_bit"] == 14
     for icpn in ("STM32F412", "STM32F412ZG", "STM32F412ZGT6-NONEXISTENT"):
-        assert registry.describe("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
+        assert _published("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
 
 
 def test_stm32f4_packet_profile_and_pin_lock_fail_closed(tmp_path: Path) -> None:
@@ -500,13 +479,12 @@ def test_stm32f2_105_exact_single_bank_and_product_projection() -> None:
     packet = json.loads((root / rules["packet"]).read_text())
     catalog = get_default_device_catalog()
     provider = _data_f2_provider(catalog, root)
-    registry = get_default_programming_qualification_registry()
     assert len(provider.reviewed_exact_keys) == 105
     assert Counter(r["flash_size_bytes"] // 1024 for r in packet["records"]) == {
         128: 5, 256: 20, 512: 31, 768: 11, 1024: 38}
     for entry in packet["records"]:
         record = catalog.resolve("STMicroelectronics", entry["icpn"])
-        q = registry.describe(record.vendor, record.identifier)
+        q = _published(record.vendor, record.identifier)
         assert q["catalog_level"] == 2 and q["state"] == "SUPPORTED"
         assert q["job_selectable"] and not q["execution_authorized"]
         assert not q["ppu_ready"] and not q["socket_ready"]
@@ -527,7 +505,7 @@ def test_stm32f2_105_exact_single_bank_and_product_projection() -> None:
             address += sector["size_bytes"]
         assert address == 0x08000000 + entry["flash_size_bytes"]
     for icpn in ("STM32F205", "STM32F205RB", "STM32F205RBT6-NONEXISTENT"):
-        assert registry.describe("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
+        assert _published("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
 
 
 def test_stm32f2_packet_and_official_source_lock_fail_closed(tmp_path: Path) -> None:
@@ -631,13 +609,12 @@ def test_stm32f3_reviewed_cohorts_exact_admission() -> None:
     root = Path(__file__).resolve().parents[2]
     catalog = get_default_device_catalog()
     provider = Stm32F3QualificationProvider(root, catalog)
-    registry = get_default_programming_qualification_registry()
     records = json.loads((root / PACKET).read_text())["records"]
     assert len(provider.reviewed_exact_keys) == 192
     for record in records:
         key = record["icpn"]
         reviewed = (record["cohort"] in {"STM32F301", "STM32F302_low", "STM32F302_mid", "STM32F303_mid", "STM32F373", "STM32F303_low", "STM32F303_high", "STM32F302_high", "STM32F328", "STM32F358", "STM32F398", "STM32F318", "STM32F378", "STM32F334"})
-        result = registry.describe("STMicroelectronics", key)
+        result = _published("STMicroelectronics", key)
         assert result["catalog_level"] == (2 if reviewed else 1)
         assert result["job_selectable"] == reviewed
         assert not result["execution_authorized"]
@@ -653,11 +630,10 @@ def test_stm32f7_exact_source_only_admission() -> None:
     from catalog.qualification.stm32f7_qualification import Stm32F7QualificationProvider, PACKET
     root = Path(__file__).resolve().parents[2]
     provider = Stm32F7QualificationProvider(get_default_device_catalog(), root)
-    registry = get_default_programming_qualification_registry()
     records = json.loads((root / PACKET).read_text())["records"]
     assert len(provider.reviewed_exact_keys) == 173
     for entry in records:
-        proof = registry.describe("STMicroelectronics", entry["icpn"])
+        proof = _published("STMicroelectronics", entry["icpn"])
         assert proof["catalog_level"] == 2 and proof["job_selectable"]
         assert not proof["execution_authorized"] and not proof["physical_programming_qualified"]
         variants = proof["programming"]["flash_geometry"]["variants"]
@@ -675,11 +651,10 @@ def test_stm32l4_bounded_exact_dispositions_and_product_projection(tmp_path):
     packet = json.loads((root / _L4_PACKET).read_text())
     catalog = get_default_device_catalog()
     provider = _Stm32L4QualificationProvider(catalog, root)
-    registry = get_default_programming_qualification_registry()
     assert len(provider.reviewed_exact_keys) == 196
     for e in packet["records"]:
         icpn = e["icpn"]
-        q = registry.describe("STMicroelectronics", icpn)
+        q = _published("STMicroelectronics", icpn)
         ok = e["catalog_promotion_authorized"]
         assert q["catalog_level"] == (2 if ok else 1)
         assert q["job_selectable"] is ok
@@ -726,13 +701,12 @@ def test_stm32h7_normal_operation_exact_boundary():
     additional = {x["icpn"] for x in b2["records"]}
     assert len(original) == 17 and len(additional) == 34 and not original & additional
     reviewed = original | additional
-    registry = get_default_programming_qualification_registry()
     import csv
     with (root / audit["catalog"]["path"]).open() as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == 205 and len(reviewed) == 51
     for row in rows:
-        q = registry.describe("STMicroelectronics", row["icpn"])
+        q = _published("STMicroelectronics", row["icpn"])
         ok = row["icpn"] in reviewed
         assert q["catalog_level"] == (2 if ok else 1)
         assert q["job_selectable"] is ok

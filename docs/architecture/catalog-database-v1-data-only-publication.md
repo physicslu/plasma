@@ -125,8 +125,11 @@ Add staging/import, deterministic validators, local edit/create, atomic publish/
 
 IC Management uses the existing Manager-owned repository and the same Stage/Publish/Rollback methods. The Console BFF accepts same-origin management writes in managed mode and injects `PLASMA_CATALOG_PUBLISH_TOKEN` from its server environment; Manager requires the matching token and `PLASMA_CATALOG_SQLITE_DB` before any write. The browser cannot supply publisher authority. Provision the token independently to both host services before enabling management. `GET /api/catalog/management` lists local records, evidence and revision/audit history; `GET /search` searches official records with Level and source; `POST /validate` previews a local batch, `POST /local` writes it atomically, `POST /validate-official` previews an official batch, and `POST /stage`, `/publish`, `/rollback` invoke the existing official Publisher. The local overlay is never promoted to official qualification and has no Job admission authority.
 
-The Manager-owned SQLite file is selected with `--db`. Initial migration imports the
-verified manifest with `--with-qualification`. Subsequent JSON change sets contain
+The Manager-owned SQLite file is selected with `--db`. For current Product v5
+provisioning, seed a new database from the verified Product artifact; do not
+run an Engineering Manifest import on a Product database. See
+[Git-native Catalog publication](catalog-qualification-decoupling.md#git-native-implementation-layout-and-operator-path).
+For the independent Engineering staging operations below, JSON change sets contain
 `[{"record": <DeviceCatalogRecord fields>, "qualification": <projection fields>}]`.
 The publisher stages against the active digest, checks every exact identity and
 source-backed route, then publishes the complete snapshot in one SQLite transaction.
