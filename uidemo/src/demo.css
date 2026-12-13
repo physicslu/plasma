@@ -1,0 +1,4 @@
+:root{--font-sans:Inter,ui-sans-serif,system-ui,sans-serif;--font-mono:ui-monospace,monospace}
+.factorySiteLed[data-state="waiting"] i{background:#f59e0b}
+.factorySiteLedCard.state-waiting{border-color:#efc36a}
+.factoryConsoleNotice b{color:#9a3412}
