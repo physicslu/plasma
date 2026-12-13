@@ -149,28 +149,25 @@ their corresponding persistent user-state / ProgramData Catalog path, with
 `PLASMA_CATALOG_SQLITE_DB` as an explicit override. Provision data separately.
 
 Initial provisioning is an **offline, owner-authorized data operation**, not
-a Selector read fallback. In a clean, trusted offline environment, with the
-manifest, IC Support and source/evidence roots configured for the SAME
-verified Catalog revision, use the existing publisher CLI to create a
-qualified database in a **new** destination:
+a Selector read fallback. Use the Product Catalog and trusted revision from
+the verified package. For an approved standalone build, create the same
+artifact from the protected Git checkout with
+`controller/packaging/tools/control-station-runtime.py publish-catalog`;
+historical CI artifacts are not required. Seed only a **new** destination:
 
 ```bash
 python3 -m plasma_web.catalog_sqlite_repository \
   --db /trusted/manager-state/catalog.sqlite3 \
-  --manifest /trusted/data/device-catalog/production/icpn-v1-manifest.json \
-  --with-qualification
+  --seed-product /trusted/package/product.sqlite3 \
+  --expected-product-revision <verified-product-revision> --actor <publisher>
 ```
 
 Verify the complete qualification count, active revision, L0 exclusion and
-customer search through the Manager endpoint before changing a running
-deployment. **Do not invoke this initial importer against an existing
-published SQLite database** simply because the software version changed.
-Later Catalog revisions are published through the versioned, transactional
-SQLite Publisher; keep source Manifest, manufacturer evidence and qualification
-import tools as offline acquisition/provenance inputs. Do not mistake the
-legacy source-dependent *optional display metadata* for Canonical Catalog
-identity or an admission authority. Selector availability does not decide
-already-admitted PPU Jobs.
+customer search before activation. For an existing database, use the
+transactional Product installer with the expected active parent, not a
+fresh seed or a raw Manifest import. Git holds the accepted exact facts and
+source evidence; Product SQLite does not add execution permission. Selector
+availability does not decide already-admitted PPU Jobs.
 
 **Customer-owned IC preservation is a hard upgrade invariant.**
 Local Exact ICPNs and custom Profiles reside in

@@ -1,6 +1,6 @@
 """Exact identity and bounded source-only L2; not an OpenOCD execution test."""
 import csv
-from catalog_admission_expectations import qualification_rows, nxp_lpc111x_initial_l2_keys, nxp_lpc111x_l2_keys
+from catalog_admission_expectations import nxp_lpc111x_initial_l2_keys, nxp_lpc111x_l2_keys
 import hashlib
 import json
 import unittest
@@ -8,7 +8,7 @@ from pathlib import Path
 
 from plasma_web.device_catalog import get_default_device_catalog
 from catalog.qualification.openocd_provider_registry import get_default_openocd_provider_registry
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_qualification, product_snapshot
 
 ROOT = Path(__file__).resolve().parents[2]
 RESEARCH = ROOT / "data/device-catalog/research"
@@ -31,9 +31,9 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
         catalog = get_default_device_catalog()
         by_icpn = {r.identifier: r for r in catalog.records if (r.vendor, r.family) == ("NXP", "LPC111X")}
         self.assertEqual(set(by_icpn), set(expected))
-        registry = get_default_programming_qualification_registry()
+
         provider = get_default_openocd_provider_registry()
-        for r in qualification_rows(by_icpn.values()):
+        for r in by_icpn.values():
             key = r.identifier
             with self.subTest(icpn=key):
                 e = expected[key]
@@ -51,14 +51,14 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
                 self.assertTrue(route)
                 self.assertEqual(route[0]["source_commit"], PIN)
                 self.assertFalse(route[0]["executable"])
-                q = registry.describe("NXP", key)
+                q = product_qualification("NXP", key)
                 expected_level = 2 if key in nxp_lpc111x_l2_keys() else 1
                 self.assertEqual(q["catalog_level"], expected_level)
                 self.assertTrue(q["selector_visible"])
                 self.assertIs(q["job_selectable"], expected_level == 2)
                 self.assertFalse(q["execution_authorized"])
         for unknown in ("LPC1114", "LPC1112FBD48/101,UNVERIFIED"):
-            self.assertEqual(registry.describe("NXP", unknown)["identity_state"], "NOT_IDENTIFIED")
+            self.assertNotIn(("nxp", unknown.casefold()), product_snapshot().qualifications)
 
     def test_l2_review_retains_exact_cohorts_fail_closed(self):
         review = json.loads((RESEARCH / "nxp-lpc111x-47-l2-review-v1.json").read_bytes())
@@ -73,7 +73,7 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
         self.assertFalse(review["physical_programming_qualified"])
         self.assertEqual(set(review["blockers"]), {f"B{i:02}" for i in range(1, 8)})
         self.assertTrue(review["blockers"]["B05"].startswith("BLOCKED:"))
-        registry = get_default_programming_qualification_registry()
+
         counts = {}
         for row in review["rows"]:
             expected = source_rows[row["icpn"]]
@@ -85,7 +85,7 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
                 counts[row["flash_kib"]] = counts.get(row["flash_kib"], 0) + 1
                 self.assertIn("B05", row["blockers"])
             self.assertEqual(row["disposition"], "RETAIN_L1")
-            q = registry.describe("NXP", row["icpn"])
+            q = product_qualification("NXP", row["icpn"])
             promoted = row["icpn"] in nxp_lpc111x_l2_keys()
             self.assertEqual(q["catalog_level"], 2 if promoted else 1)
             self.assertIs(q["job_selectable"], promoted)
@@ -112,7 +112,7 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
         self.assertEqual(set(review["reviewed_exact_keys"]), nxp_lpc111x_initial_l2_keys())
         self.assertFalse(review["execution_authorized"])
         self.assertFalse(review["physical_programming_qualified"])
-        registry = get_default_programming_qualification_registry()
+
         for row in review["rows"]:
             self.assertEqual(row["part_ids"], expected[row["icpn"]]["part_ids"])
             self.assertEqual(row["official_id_match"], row["official_register_part_ids"] == row["part_ids"])
@@ -120,7 +120,7 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
             self.assertEqual(row["disposition"], "SUPPORTED_SOURCE_ONLY" if historical else "RETAIN_L1")
             self.assertIs(bool(row["l2_gaps"]), not historical)
             promoted = row["icpn"] in nxp_lpc111x_l2_keys()
-            q = registry.describe("NXP", row["icpn"])
+            q = product_qualification("NXP", row["icpn"])
             self.assertEqual(q["catalog_level"], 2 if promoted else 1)
             self.assertIs(q["job_selectable"], promoted)
             self.assertFalse(q["execution_authorized"])
@@ -145,10 +145,10 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
         supp = nxp_lpc111x_l2_keys() - nxp_lpc111x_initial_l2_keys()
         self.assertEqual({r["icpn"] for r in delta["rows"]}, supp)
         self.assertEqual((delta["promoted"], delta["xl_retained"]), (3, 34))
-        registry = get_default_programming_qualification_registry()
+
         for row in delta["rows"]:
             with self.subTest(icpn=row["icpn"]):
-                e = registry.describe("NXP", row["icpn"])
+                e = product_qualification("NXP", row["icpn"])
                 self.assertEqual(e["catalog_level"], 2)
                 self.assertTrue(e["job_selectable"])
                 self.assertFalse(e["execution_authorized"] or e["installed_runtime_attested"])
@@ -160,7 +160,7 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
                 self.assertIn("CMD54", str(e["programming"]["backend_constraints"]))
         for row in delta["xl_rows"]:
             self.assertEqual(row["disposition"], "RETAIN_L1_ROM1")
-            e = registry.describe("NXP", row["icpn"])
+            e = product_qualification("NXP", row["icpn"])
             self.assertEqual(e["catalog_level"], 1)
             self.assertFalse(e["job_selectable"])
         read = Path.read_bytes

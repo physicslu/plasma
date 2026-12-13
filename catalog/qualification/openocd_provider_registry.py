@@ -140,6 +140,16 @@ def _base_provider(row: DeviceCatalogRecord, *, provider_id: str,
     }
 
 
+def mapped_source_description(row: DeviceCatalogRecord, upstream: dict[str, Any]) -> dict[str, Any]:
+    """Project the existing mapping-only provider for one Exact order."""
+    return _base_provider(
+        row, provider_id=PROVIDER_ID, distribution="openocd-org/openocd",
+        source_repository=upstream["source_repository"], commit=upstream["source_commit"],
+        source_version=upstream["source_version"], release_runtime_id=upstream["pinned_release_runtime_id"],
+        mapping_status="mapped", target_config=row.target_config, driver=None, software_evidence=[],
+    )
+
+
 class OpenOCDProviderRegistry:
     """Many-to-one capable source binding; never consumed by Job/Batch execution."""
 
@@ -152,6 +162,8 @@ class OpenOCDProviderRegistry:
                  and catalog.records == canonical.records,
                  "requires matching canonical Production Catalog")
         upstream, gap = load_source_authorities(root)
+        upstream = {**upstream, "source_version": upstream["version"],
+                    "pinned_release_runtime_id": upstream["runtime_id"]}
         fork = gap["candidate_st_fork"]
         _require(fork["commit"] == ST_COMMIT, "ST research fork source authority changed")
         h5 = _h5_build_evidence(root, fork)
@@ -164,16 +176,7 @@ class OpenOCDProviderRegistry:
             _require(key not in self._routes, f"duplicate Production ICPN {key}")
             entries = []
             if row.mapping_status == "mapped":
-                entries.append(_base_provider(
-                    row, provider_id=PROVIDER_ID,
-                    distribution="openocd-org/openocd",
-                    source_repository=upstream["source_repository"],
-                    commit=upstream["source_commit"],
-                    source_version=upstream["version"],
-                    release_runtime_id=upstream["runtime_id"],
-                    mapping_status="mapped", target_config=row.target_config,
-                    driver=None, software_evidence=[],
-                ))
+                entries.append(mapped_source_description(row, upstream))
                 cnt["mapped"] += 1
             else:
                 candidate = candidates.lookup(row)

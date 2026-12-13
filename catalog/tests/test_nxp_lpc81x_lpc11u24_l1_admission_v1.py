@@ -15,12 +15,12 @@ import unittest
 from pathlib import Path
 
 from catalog.qualification.catalog_promotion_framework import (
-    CatalogPromotionFramework, EVIDENCE_CATALOG_MAPPED_ROUTE,
+    get_default_catalog_promotion_framework, EVIDENCE_CATALOG_MAPPED_ROUTE,
     MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED,
     EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER, PLASMA_VERIFIED_CONFIGURATION_MISSING,
 )
 from plasma_web.device_catalog import get_default_device_catalog
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_qualification
 
 ROOT = Path(__file__).resolve().parents[2]
 RESEARCH = ROOT / "data/device-catalog/research"
@@ -84,7 +84,6 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
         cls.wave = json.loads(locked("nxp-openocd-source-first-wave4-v1.json"))
         cls.lock = json.loads(locked("nxp-openocd-reverse-target-lock-v1.json"))
         cls.catalog = get_default_device_catalog()
-        cls.registry = get_default_programming_qualification_registry()
 
     def test_exact_material_source_to_ordering_base_not_prefix_guess(self) -> None:
         self.assertEqual(set(self.published), set(EXPECTED))
@@ -132,13 +131,13 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
 
     def test_exact_lpc81x_l2_without_hardware_execution(self) -> None:
         self.assertEqual(sum(r.vendor == "NXP" for r in self.catalog.records), manifest_count("NXP"))
-        framework = CatalogPromotionFramework(self.catalog, self.registry)
+        framework = get_default_catalog_promotion_framework()
         for icpn in EXPECTED:
             record = self.catalog.resolve("NXP", icpn)
             self.assertIsNotNone(record)
             self.assertEqual(record.identity_state, "IDENTIFIED")
             self.assertEqual([r.identifier for r in self.catalog.search(icpn)], [icpn])
-            qual = self.registry.describe("NXP", icpn)
+            qual = product_qualification("NXP", icpn)
             promoted = icpn != "LPC812M101JTB16X"
             self.assertEqual(qual["catalog_level"], 2 if promoted else 1)
             self.assertEqual(qual["catalog_level_state"], "PROGRAMMABLE" if promoted else "PROGRAMMING_CANDIDATE")
@@ -195,7 +194,7 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
                          ["LPC812M101JTB16X"])
         self.assertIn("FLASHCFG", " ".join(packet["constraints"]))
         self.assertIn("2 ms", " ".join(packet["constraints"]))
-        self.assertEqual(self.registry.describe("NXP", "LPC812M101JTB16X")["catalog_level"], 1)
+        self.assertEqual(product_qualification("NXP", "LPC812M101JTB16X")["catalog_level"], 1)
         with TemporaryDirectory(prefix="dq-exact-review-") as directory:
             isolated = Path(directory)
             for rel in (desc_path, rules["packet"], rules["ordering_review"],
@@ -234,7 +233,7 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
         from catalog.qualification import programming_qualification as mod
         from plasma_web.device_catalog import DeviceCatalogIntegrityError
 
-        self.assertNotEqual(self.registry.describe("NXP", "LPC11U24FHI33/301").get("catalog_level"), 2)
+        self.assertIsNone(get_default_device_catalog().resolve("NXP", "LPC11U24FHI33/301"))
         with patch.object(mod, "_LPC_U24_BLOB", "0" * 40):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "LPC11U24 source lock drift"):
                 mod._NxpLpc11u24LegacySourceOnlyProvider(self.catalog, ROOT)
@@ -247,8 +246,8 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
         self.assertIsNone(self.catalog.resolve("NXP", "LPC11U24FHI33_301Y"))
         self.assertIsNone(self.catalog.resolve("NXP", "LPC811M001JDH16"))
         self.assertIsNone(self.catalog.resolve("NXP", "LPC812M101JD20FP"))
-        self.assertTrue(self.registry.describe("NXP", exact)["job_selectable"])
-        self.assertFalse(self.registry.describe("NXP", exact)["execution_authorized"])
+        self.assertTrue(product_qualification("NXP", exact)["job_selectable"])
+        self.assertFalse(product_qualification("NXP", exact)["execution_authorized"])
         original = locked("nxp-lpc11u24-1-commercial-l1-v1.csv")
         modified = original.replace(b"935297186518", b"935297186519", 1)
         self.assertNotEqual(original, modified)

@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 
 from copy import deepcopy
-from functools import cached_property, lru_cache
+from functools import cached_property, lru_cache, partial
 from typing import Any, Protocol
 
 from catalog.qualification.backend_candidate_registry import BackendCandidateRegistry, get_default_backend_candidate_registry
@@ -39,7 +39,7 @@ from catalog.qualification.stm32g4_qualification import get_default_stm32g4_qual
 from catalog.qualification.microchip_saml1x_route_evidence import admitted_saml1x_official_programming_routes
 from catalog.qualification.microchip_pic32mx_route_evidence import admitted_pic32mx_openocd_devid_routes
 from catalog.qualification.nxp_mcxa_route_evidence import admitted_nxp_mcxa_official_programming_routes
-from catalog.qualification.nxp_mcxn_route_evidence import admitted_nxp_mcxn_official_programming_routes
+from catalog.qualification import nxp_mcxn_route_evidence
 from catalog.qualification.nxp_s12xe_route_evidence import admitted_nxp_s12xe_programming_routes
 from catalog.qualification.nxp_s12g_route_evidence import admitted_nxp_s12g_programming_routes
 from catalog.qualification.nxp_mpc5604b_route_evidence import admitted_nxp_mpc5604b_programming_routes
@@ -938,29 +938,53 @@ _K10100_LOCK = "plasma-openocd-nxp-k10-m100-100-5088-v1"
 _K10100_EXACT = "MK10DN512VLL10"
 
 
+def _k10_m100_source_inputs(root: Path, pin_count: int):
+    _require(pin_count in (100, 144), "K10 M100 unreviewed pin count")
+    if pin_count == 144:
+        packet_path, packet_blob, registry_id, pin_id = _K10144_PACKET, _K10144_PACKET_BLOB, _K10144_LOCK, 10
+        allowed_packages, exact_count = {"LQFP144", "LBGA144"}, 6
+    else:
+        packet_path, packet_blob, registry_id, pin_id = _K10100_PACKET, _K10100_PACKET_BLOB, _K10100_LOCK, 8
+        allowed_packages, exact_count = {"LQFP100"}, 1
+    def locked(path, expected):
+        raw = (root / path).read_bytes()
+        actual = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+        _require(actual == expected, f"K10 M100 {pin_count} source lock drift: " + path)
+        return raw
+
+    p = json.loads(locked(packet_path, packet_blob))
+    locks = p["repo_locks"]
+    prior = {r["icpn"]: r for r in csv.DictReader(locked(
+        _K10144_PRIOR, locks[_K10144_PRIOR]).decode().splitlines())}
+    engine = json.loads(locked(_L4_ENGINE, locks[_L4_ENGINE]))["upstream"]
+    artifacts = json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))["artifacts"]
+    keys = {k for k, r in prior.items() if r["series"] == "Kinetis K10 100 MHz" and r["pin_count"] == str(pin_count)}
+    if pin_count == 100:
+        _require(keys == {_K10100_EXACT}, "K10 M100 100 exact scope drift")
+    _require(len(prior) == 64 and len(keys) == len(p["rows"]) == len({e["material_12nc"] for e in p["rows"]}) == exact_count
+             and {e["exact_icpn"] for e in p["rows"]} == keys, f"K10 M100 {pin_count} exact cohort drift")
+    return p, prior, engine, artifacts, registry_id, pin_id, allowed_packages, keys
+
+
+def _k10_m100_qualification_sources(root: Path | None):
+    """Registered Exact owners used by both full and selective publication."""
+    from plasma_web.runtime_evidence_root import source_files_available
+
+    for packet, pins in ((_K10144_PACKET, 144), (_K10100_PACKET, 100)):
+        paths = (packet, _K10144_PRIOR, _L4_ENGINE, _L4_ARTIFACTS)
+        if source_files_available(root, paths):
+            yield paths, pins
+
+
+def _k10_m100_qualification_exact(root: Path, pins: int):
+    return frozenset(("NXP", key) for key in _k10_m100_source_inputs(root, pins)[-1])
+
+
 class _NxpK10M100SourceOnlyProvider:
     """P-Flash only; exact 5N22D M100 cohorts with independent package evidence."""
 
     def __init__(self, catalog: DeviceCatalog, root: Path, *, pin_count: int = 144):
-        _require(pin_count in (100, 144), "K10 M100 unreviewed pin count")
-        if pin_count == 144:
-            packet_path, packet_blob, registry_id, pin_id = _K10144_PACKET, _K10144_PACKET_BLOB, _K10144_LOCK, 10
-            allowed_packages, exact_count = {"LQFP144", "LBGA144"}, 6
-        else:
-            packet_path, packet_blob, registry_id, pin_id = _K10100_PACKET, _K10100_PACKET_BLOB, _K10100_LOCK, 8
-            allowed_packages, exact_count = {"LQFP100"}, 1
-        def locked(path, expected):
-            raw = (root / path).read_bytes()
-            actual = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
-            _require(actual == expected, f"K10 M100 {pin_count} source lock drift: " + path)
-            return raw
-
-        p = json.loads(locked(packet_path, packet_blob))
-        locks = p["repo_locks"]
-        prior = {r["icpn"]: r for r in csv.DictReader(locked(
-            _K10144_PRIOR, locks[_K10144_PRIOR]).decode().splitlines())}
-        engine = json.loads(locked(_L4_ENGINE, locks[_L4_ENGINE]))["upstream"]
-        artifacts = json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))["artifacts"]
+        p, prior, engine, artifacts, registry_id, pin_id, allowed_packages, _ = _k10_m100_source_inputs(root, pin_count)
         _require(p["schema"] == f"plasma.nxp.kinetis-k10-m100-{pin_count}.source-only.v1"
                  and p["status"] == "REVIEWED_SOURCE_ONLY" and p["registry_id"] == registry_id
                  and p["source_commit"] == engine["commit"] == _L4_SOURCE
@@ -979,11 +1003,6 @@ class _NxpK10M100SourceOnlyProvider:
         self._provider = {"provider_id": "plasma-openocd", "version": engine["version"],
                           "source_commit": _L4_SOURCE, "runtime_id": artifacts["x86_64"]["engine_id"],
                           "target_config": p["target_config"], "flash_driver": "kinetis"}
-        keys = {k for k, r in prior.items() if r["series"] == "Kinetis K10 100 MHz" and r["pin_count"] == str(pin_count)}
-        if pin_count == 100:
-            _require(keys == {_K10100_EXACT}, "K10 M100 100 exact scope drift")
-        _require(len(prior) == 64 and len(keys) == len(p["rows"]) == len({e["material_12nc"] for e in p["rows"]}) == exact_count
-                 and {e["exact_icpn"] for e in p["rows"]} == keys, f"K10 M100 {pin_count} exact cohort drift")
         for e in p["rows"]:
             k = e["exact_icpn"]
             b = prior[k]
@@ -1331,6 +1350,22 @@ class ProgrammingQualificationRegistry:
         }
 
 
+
+def qualification_source_bindings(catalog: DeviceCatalog, root: Path | None):
+    """Existing standalone source owners, memberships, and their unchanged loaders."""
+    for paths, pins in _k10_m100_qualification_sources(root):
+        yield ((*paths, "catalog/qualification/programming_qualification.py"),
+               partial(_k10_m100_qualification_exact, root, pins),
+               partial(_NxpK10M100SourceOnlyProvider,
+                       catalog, root, pin_count=pins), False)
+
+    def official_exact():
+        return frozenset((r.vendor, r.identifier) for r in nxp_mcxn_route_evidence.qualification_rows(catalog))
+
+    yield (("catalog/qualification/nxp_mcxn_route_evidence.py", "catalog/qualification/programming_qualification.py"),
+           official_exact, partial(nxp_mcxn_route_evidence.admitted_nxp_mcxn_official_programming_routes, catalog), True)
+
+
 @lru_cache(maxsize=1)
 def get_default_programming_qualification_registry() -> ProgrammingQualificationRegistry:
     catalog = get_default_device_catalog()
@@ -1382,12 +1417,9 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
     if source_files_available(root, (_K10DX_PACKET, _K10DX_PRIOR, _L4_ENGINE, _L4_ARTIFACTS)):
         assert root is not None
         providers.append(_NxpK10M50DxSourceOnlyProvider(catalog, root))
-    if source_files_available(root, (_K10144_PACKET, _K10144_PRIOR, _L4_ENGINE, _L4_ARTIFACTS)):
-        assert root is not None
-        providers.append(_NxpK10M100SourceOnlyProvider(catalog, root))
-    if source_files_available(root, (_K10100_PACKET, _K10144_PRIOR, _L4_ENGINE, _L4_ARTIFACTS)):
-        assert root is not None
-        providers.append(_NxpK10M100SourceOnlyProvider(catalog, root, pin_count=100))
+    source_routes = []
+    for _, _, load, candidate in qualification_source_bindings(catalog, root):
+        (source_routes if candidate else providers).append(load())
     return ProgrammingQualificationRegistry(
         catalog,
         tuple(providers),
@@ -1396,7 +1428,7 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
             admitted_saml1x_official_programming_routes(catalog),
             admitted_pic32mx_openocd_devid_routes(catalog),
             admitted_nxp_mcxa_official_programming_routes(catalog),
-            admitted_nxp_mcxn_official_programming_routes(catalog),
+            *source_routes,
             admitted_nxp_s12xe_programming_routes(catalog),
             admitted_nxp_s12g_programming_routes(catalog),
             admitted_nxp_mpc5604b_programming_routes(catalog),

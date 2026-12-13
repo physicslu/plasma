@@ -69,9 +69,8 @@ class STM32F103LowDensityCandidateGate1Test(unittest.TestCase):
         self.mutated(["source", "evidence", "programming_manual"], "sha256", "0" * 64)
 
     def test_projection_binds_all_exact_geometries_and_execution_boundary(self):
-        from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+        from software.python.tests.product_catalog_fixture import product_qualification
         registry = get_default_openocd_software_qualification_registry()
-        canonical = get_default_programming_qualification_registry()
         for row in self.original["app"]["records"]:
             with self.subTest(icpn=row["icpn"]):
                 result = registry.describe("STMicroelectronics", row["icpn"])
@@ -82,7 +81,7 @@ class STM32F103LowDensityCandidateGate1Test(unittest.TestCase):
                 self.assertEqual(geometry["program_unit_bytes"], 2)
                 self.assertEqual(geometry["erase_unit_bytes"], 1024)
                 self.assertTrue(all(v["state"] == "SUPPORTED" for v in result["operations"].values()))
-                projected = canonical.describe("STMicroelectronics", row["icpn"])
+                projected = product_qualification("STMicroelectronics", row["icpn"])
                 self.assertEqual(projected["catalog_level"], 2)
                 self.assertTrue(projected["job_selectable"])
                 self.assertFalse(projected["execution_authorized"])
