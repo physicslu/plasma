@@ -23,7 +23,7 @@ def export(db, out, commit):
             seen.add(key)
             if level==0: continue
             row={'vendor':vendor,'icpn':icpn,'qualification_level':level,'job_selectable':level>=2}
-            for field in ('family','subfamily','package','pin_count','flash_size','base_device'):
+            for field in ('family','subfamily','package','pin_count','flash_size','base_device','mapping_status'):
                 v=r.get(field)
                 if v is not None and not isinstance(v,str): raise ValueError('unexpected public field type: '+field)
                 row[field]=v

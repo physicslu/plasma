@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),{createHash}=require('node:crypto');
 const {validateManifest,verifyShard,searchRows,StaticCatalog}=require('../build/catalog.js');
-const base={vendor:'Fixture',family:'Family',subfamily:null,package:'QFN',pin_count:'32',flash_size:'64 KiB',base_device:null};
+const base={vendor:'Fixture',family:'Family',subfamily:null,package:'QFN',pin_count:'32',flash_size:'64 KiB',base_device:null,mapping_status:null};
 const rows=[{...base,icpn:'FIX-1',qualification_level:1,job_selectable:false},{...base,icpn:'FIX-2',qualification_level:2,job_selectable:true}];
 function fixture(data=rows){const bytes=Buffer.from(JSON.stringify(data)),shard={vendor:'Fixture',file:'1234567890abcdef.json',count:data.length,sha256:createHash('sha256').update(bytes).digest('hex')};return {bytes,shard,manifest:{source_commit:'b'.repeat(40),catalog_revision:'a'.repeat(64),public_count:data.length,level_counts:{1:1,2:1,3:0},shards:[shard]}};}
 test('valid manifest and exact/partial search with qualification filtering',async()=>{const f=fixture();assert.deepEqual(validateManifest(f.manifest),f.manifest);const rs=await verifyShard(f.bytes,f.shard);assert.equal(searchRows(rs,'fix').length,2);assert.equal(searchRows(rs,'FIX-1',true).length,0);assert.equal(searchRows(rs,'qfn',true)[0].icpn,'FIX-2');});

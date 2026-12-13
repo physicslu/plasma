@@ -1,5 +1,5 @@
 // Public static catalog only. No Manager, BFF or qualification authority.
-export type Row = {vendor:string;icpn:string;qualification_level:1|2|3;job_selectable:boolean;family:string|null;subfamily:string|null;package:string|null;pin_count:string|null;flash_size:string|null;base_device:string|null};
+export type Row = {vendor:string;icpn:string;qualification_level:1|2|3;job_selectable:boolean;family:string|null;subfamily:string|null;package:string|null;pin_count:string|null;flash_size:string|null;base_device:string|null;mapping_status:string|null};
 export type Shard = {vendor:string;file:string;count:number;sha256:string};
 export type Manifest = {source_commit:string;catalog_revision:string;public_count:number;level_counts:Record<'1'|'2'|'3',number>;shards:Shard[]};
 const hex=(v:unknown,n:number):v is string=>typeof v==='string'&&v.length===n&&/^[a-f0-9]+$/.test(v);
@@ -17,13 +17,13 @@ export async function verifyShard(bytes:Uint8Array, shard:Shard):Promise<Row[]> 
   if(digest!==shard.sha256)throw Error('CATALOG_DIGEST_MISMATCH');
   const rows:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
   if(!Array.isArray(rows)||rows.length!==shard.count)throw Error('CATALOG_COUNT_MISMATCH');
-  const keys=new Set<string>();const fields=['family','subfamily','package','pin_count','flash_size','base_device'] as const;
+  const keys=new Set<string>();const fields=['family','subfamily','package','pin_count','flash_size','base_device','mapping_status'] as const;
   for(const r of rows as Row[]){if(!r||r.vendor!==shard.vendor||!nonempty(r.icpn)||![1,2,3].includes(r.qualification_level)||r.job_selectable!==(r.qualification_level>=2)||fields.some(k=>r[k]!==null&&typeof r[k]!=='string')||keys.has(r.icpn.toLowerCase()))throw Error('INVALID_CATALOG_ROW');keys.add(r.icpn.toLowerCase());}
   return rows as Row[];
 }
 export function searchRows(rows:readonly Row[],query:string,jobOnly=false):Row[]{const q=query.trim().toLowerCase();return rows.filter(r=>(!jobOnly||r.job_selectable)&&[r.icpn,r.vendor,r.family,r.subfamily,r.package,r.base_device].some(v=>v?.toLowerCase().includes(q)));}
 export class StaticCatalog {
-  constructor(private base:string='./catalog/',private request:typeof fetch=fetch){}
+  constructor(private base:string='./catalog/',private request:typeof fetch=(input,init)=>globalThis.fetch(input,init)){}
   async manifest():Promise<Manifest>{const res=await this.request(this.base+'manifest.json');if(!res.ok)throw Error('CATALOG_UNAVAILABLE');return validateManifest(await res.json());}
   async vendor(manifest:Manifest,vendor:string):Promise<Row[]>{const s=validateManifest(manifest).shards.find(s=>s.vendor===vendor);if(!s)throw Error('UNKNOWN_VENDOR');const res=await this.request(this.base+s.file);if(!res.ok)throw Error('CATALOG_UNAVAILABLE');return verifyShard(new Uint8Array(await res.arrayBuffer()),s);}
 }
