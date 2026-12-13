@@ -8,15 +8,15 @@
 
 本批次新增 `plasma_web/runtime_evidence_root.py`：
 
-1. **Full Render / 明確根目錄**：`PLASMA_RUNTIME_EVIDENCE_ROOT=/abs/path/to/checkout`；在啟動前完成受鎖定的 H5+C5 362 件 Candidate Registry、Provider Registry（OpenOCD upstream 4176、H5 190、C5 172）及 Upstream source-reference 校驗；缺任何必要檔案直接 fail-closed，不可自動回傳空陣列。
+1. **完整來源 checkout / 明確根目錄**：`PLASMA_RUNTIME_EVIDENCE_ROOT=/abs/path/to/checkout`；在啟動前完成受鎖定的 H5+C5 362 件 Candidate Registry、Provider Registry（OpenOCD upstream 4176、H5 190、C5 172）及 Upstream source-reference 校驗；缺任何必要檔案直接 fail-closed，不可自動回傳空陣列。
 2. **標準 Source checkout**：沒有環境設定時，只在 `PLASMA_DEVICE_CATALOG_MANIFEST` 對應的 canonical `data/device-catalog/production/icpn-v1-manifest.json` 確實存在時定位 checkout；沒有使用 site-packages `__file__`。任意移動 manifest 不會再猜測相對第幾層。
 3. **Slim PPU**：如未宣告 `PLASMA_RUNTIME_EVIDENCE_ROOT` 且完全缺少一組可選研究來源，保持既有無候選 metadata 行為；**但部分來源存在／來源內容不符 SHA 驗證時一律 fail-closed**。僅允許合法省略，不會自行製造後端或宣稱支援燒錄。
-4. **Render Startup Smoke**：保留原有 ST `STM32F103C8T6`、NXP `NXP`／`MCXA132VFM` 的檢查；新增 `STM32H503CBT6` 與 `STM32C531CBT6` 的 Source Candidate／Source Reference／Provider metadata 分離驗證，並要求這兩筆的 `mapping_status=no_mapping`、`executable=false` 等安全條件。
+4. **離線封裝與 Selector 驗收**：保留原有 ST `STM32F103C8T6`、NXP `NXP`／`MCXA132VFM` 的檢查；新增 `STM32H503CBT6` 與 `STM32C531CBT6` 的 Source Candidate／Source Reference／Provider metadata 分離驗證，並要求這兩筆的 `mapping_status=no_mapping`、`executable=false` 等安全條件。
 5. **非 editable CI**：`python -m pip install software/python`，確認套件確實由 `site-packages` 執行，回歸驗證 H5/C5 共 362 個候選、NXP 224 顆查詢維持正常、Provider 不具 executable/HIL 權限；另涵蓋 explicit missing、partial missing、slim no-evidence 的負測試。
 
 ## 稽核門檻
 
-| 資料領域 | Full Render | Slim PPU |
+| 資料領域 | 完整來源 checkout | Slim PPU |
 |---|---|---|
 | Production ICPN Manifest | 明確指定、SHA/row 檢查；不在本 PR 更動 | 使用既有部署契約 |
 | IC Support | `PLASMA_IC_SUPPORT_ROOT`；不在本 PR 更動 | 使用既有部署契約 |
@@ -37,8 +37,7 @@ python -m unittest discover -s software/python/tests -p 'test_runtime_openocd_ev
 python -m unittest discover -s software/python/tests -p 'test_icpn_backend_candidate_registry_v1.py' -v
 python -m unittest discover -s software/python/tests -p 'test_openocd_versioned_provider_registry_v1.py' -v
 python -m unittest discover -s software/python/tests -p 'test_icpn_backend_source_reference_v1.py' -v
-python -m unittest discover -s software/python/tests -p 'test_nxp_render_evidence_root_v1.py' -v
-bash -n scripts/render-start.sh
+python -m unittest discover -s catalog/tests -p 'test_runtime_openocd_evidence_root_v1.py' -v
 ```
 
-**合併門檻：** 主線無衝突、相關 CI 全部通過、使用者明確合併批准；Render 生產部署仍須獨立核准。KL25 execution lock 與更廣泛的 Data Root 標準化屬後續 B/C 批次，不應混入。
+**合併門檻：** 主線無衝突、相關 CI 全部通過、使用者明確合併批准；任何部署仍須獨立核准。KL25 execution lock 與更廣泛的 Data Root 標準化屬後續 B/C 批次，不應混入。

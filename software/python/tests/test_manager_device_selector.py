@@ -203,6 +203,12 @@ def test_packaged_manager_serves_selector_from_its_own_catalog(tmp_path: Path):
             status, body = _get(port, f"/api/devices/search?q={query}&limit=5")
             assert status == 200 and body["results"], (query, body)
             assert body["results"][0]["vendor"] == vendor, (query, body["results"][0]["vendor"])
+        for exact, level in (("MCXA185VLH", 1), ("K32L2A31VLH1A", 1), ("MKL25Z128VLK4", 2)):
+            status, body = _get(port, f"/api/devices/search?q={exact}&limit=1")
+            assert status == 200 and body["results"][0]["icpn"] == exact
+            assert body["results"][0]["catalog_level"] == level
+        status, body = _get(port, "/api/devices/search?q=MCXE245VLH&limit=1")
+        assert status == 200 and body["total_count"] == 0 and not body["results"]
     finally:
         process.terminate()
         process.wait(timeout=10)

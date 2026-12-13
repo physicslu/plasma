@@ -18,13 +18,11 @@ def test_inventory_counts_original_and_relocated_paths_equivalently(monkeypatch)
         "software/python/plasma_manager/persistence.py": "controller/manager/src/plasma_manager/persistence.py",
         "software/web/app/page.tsx": "controller/web/app/page.tsx",
         "software/web/app/api/manager/manager-bff.ts": "controller/bff/src/manager-bff.ts",
-        "software/web/app/public-demo-session.ts": "controller/bff/src/public-demo-session.ts",
         "software/web/tests/example.test.mjs": "controller/integration/tests/example.test.mjs",
         "software/web/tests/mock.test.mjs": "demo/tests/mock.test.mjs",
         "scripts/control-station-runtime.py": "controller/packaging/tools/control-station-runtime.py",
         "scripts/control-station-wheelhouse.py": "controller/utilities/install/control-station-wheelhouse.py",
         "packaging/macos/run-manager.sh": "controller/packaging/macos/run-manager.sh",
-        "scripts/render-start.sh": "demo/tools/render-start.sh",
     }
     trees = {"old": set(pairs), "new": set(pairs.values())}
 

@@ -13,12 +13,12 @@ Port numbers are profile defaults, not one global topology. A port is meaningful
 | `9900` | Plasma Server | PPU-local/private | Plasma Protocol v3.3 / `PLASMA33` |
 | `18080` | Full Plasma Gateway | profile-specific PPU interface | Web REST v3; full managed-control surface |
 | `18081` | real `z2-ps` Bootstrap | trusted/private recovery boundary | factory/recovery Bootstrap v1; legacy SWPC host diagnostics ingress retired |
-| `18180` | Plasma Manager general/package/Render default | loopback | Manager contract v1 |
+| `18180` | Plasma Manager general/package default | loopback | Manager contract v1 |
 | `18190` | Linux `local-control-station` Console/BFF | loopback | same-origin Control Station UI/BFF |
 | `18280` | Linux `local-control-station` Manager override | loopback | Manager contract v1 |
 | `5173` | integration/development Vite runtime | development profile only | development/demo Web runtime; not a production PPU service |
 
-`18180` and `18280` are therefore **not competing canonical Manager ports**. `18180` is the Manager default used by generic/package and Render-oriented paths; `local-control-station` deliberately overrides its Manager to `18280` so its Console/BFF can own `18190` without colliding with an integration-host Manager.
+`18180` and `18280` are therefore **not competing canonical Manager ports**. `18180` is the Manager default used by generic and packaged Control Station paths; `local-control-station` deliberately overrides its Manager to `18280` so its Console/BFF can own `18190` without colliding with an integration-host Manager.
 
 `18081` is now a Bootstrap/recovery identity only for explicit real Z2 profiles. The former SWPC host `127.0.0.1:18081` restricted diagnostics/status ingress was retired by Issue #549 and must remain unused. On a real `z2-ps` appliance, `:18081` remains the independent Bootstrap/recovery service. Manager derives a Bootstrap endpoint from the registered Gateway host only for the explicitly selected Z2 deployment path; an arbitrary host `:18081` must not be treated as Bootstrap.
 
@@ -27,7 +27,6 @@ Port numbers are profile defaults, not one global topology. A port is meaningful
 | Profile / lane | Console/BFF | Manager | Plasma Gateway | Additional ingress | Notes |
 |---|---|---|---|---|---|
 | `integration` | development runtime, normally `5173` | optional `127.0.0.1:18180` | `:18080` | none by default | SWPC development/integration ownership |
-| Render `plasma-demo` | public Render `$PORT` | `127.0.0.1:18180` | eight dedicated Mock loopback endpoints in `127.0.80.0/24` | none | single-service public Mock composition |
 | packaged macOS / Windows Control Station | package Console default `:18000` | `127.0.0.1:18180` | configured remote PPU | none | platform packaging default; product contract remains shared |
 | `local-control-station` | `127.0.0.1:18190` | `127.0.0.1:18280` | configured PPU endpoint | none | Linux user-systemd reference; loopback-only local services |
 | `swpc-z2like` PPU | separate Control Station | separate Control Station | `127.0.0.1:18080` full local Gateway | none | x86_64 engineering surrogate only; host `18081` retired |

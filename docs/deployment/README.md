@@ -26,9 +26,6 @@
 - Linux local Control Station: [Local Control Station Reference Deployment](local-control-station.md).
 - SWPC configured Mock Programming: [SWPC Z2-like Configured Mock Programming](swpc-z2like-configured-mock-programming.md).
 - Web runtime/HMR lifecycle rules: [Web Runtime Deployment Hygiene](web-runtime-hygiene.md).
-- Single-service public Mock deployment: [Render Free Public Mock Demo](render-free-public-demo.md).
-- Public API smoke acceptance: [Render Public Smoke Acceptance](render-public-smoke.md).
-- Public browser acceptance: [Render Public Browser Acceptance](render-public-browser.md).
 
 The `plasmactl` profile router is now part of the current deployment contract. Legacy commands without an explicit profile remain integration-host commands for backward compatibility; profile-aware commands select separate Control Station, surrogate-PPU, or Real Z2 PS backends. Do not infer that integration-host behavior applies to every profile.
 
@@ -46,15 +43,15 @@ This gate explicitly does **not** close concrete production `SiteSafetyControl`,
 
 Deployment, restart, service mutation, public routing changes and rollback are protected operations. Documentation and tests do not authorize executing them; follow the repository Two-Gate Model and the approved plan for the exact environment and action.
 
+## Render deployment retired from the repository (RD-01–RD-05)
 
-## Proposed Render deployment retirement (RD-01–RD-05; Gate 1 plan)
+Render is no longer a supported deployment target. The repository no longer includes
+its deployment commands, Blueprint, public visitor mode, or CI against that service.
+This decision does not stop, redeploy, or change any existing cloud service or secrets.
+The original Gate 1 plan and the pre-retirement evidence remain in Git history.
 
-Owner direction: Render is no longer a deployment target; remove its code rather than preserving a manual public-service acceptance route. This proposed plan is separate from merged #1762 and the Git-native Catalog architecture. The existing Render service/account is outside the repository removal scope. No deployment, service restart/suspension/deletion, secret mutation, hardware operation, or merge is authorized by this plan. No Codex; use ChatGPT Direct. Gate 1 approval is required before implementation and Gate 2 for the exact merge-ready HEAD.
-
-- **RD-01 — Inventory current consumers and establish baseline.** Starting from main `126cb68bc81174e8c62812641a5fb1f77de98a91`, reconcile tracked Render-specific entry points, workflow paths/steps, test imports, runtime configuration/env branches, ownership manifests, documentation and packaging callers. Inspect actual uses, not substring matches (generic HTML rendering is unrelated). Initial inventory: three dedicated workflows, render.yaml, four build/start scripts, public smoke/browser tooling, Render-specific runtime and Selector tests. Shared callers include mock-cd.yml, control-station-runtime.yml, python-tests.yml, openocd-runtime-evidence-root-v1.yml, .github/component-ownership.json, scripts/tests/test-ci-domain-boundaries.py and source LOC diagnostics. Distinguish live product dependencies from historical evidence. Record actual LOC/files/CI baseline without creating an additional registry or audit framework.
-- **RD-02 — Delete Render deployment implementation and CI.** Remove render.yaml, scripts/render-{build,start}.sh, demo/tools/render-{build,start}.sh, Render public smoke/browser and dedicated Render NXP installed-package workflow. Remove exclusively Render smoke scripts/config/specs/tests and obsolete provider-specific env/config/build identity branches after checking callers. Remove Render-specific runtime harness rather than relocating it as a renamed deployment path. Delete obsolete references and triggers in retained shared workflows. Keep no manual Render workflow, deployment alias, fallback, public endpoint dependency, or compatibility bridge.
-- **RD-03 — Preserve current product contracts.** Retain generic Control Station/Manager/BFF, local and SWPC deployments, PPU/Z2, standalone PMode Mock, 8x8 Mock, installed package and offline Selector, runtime evidence-root, pinned OpenOCD, source-root isolation, readiness/ownership/authentication and negative safety checks. If Render-specific tests contain unique still-required product assertions, retain only those assertions in existing canonical tests using current local/offline fixtures; do not create a new framework or recreate the deleted Render harness. Do not change Catalog levels, accepted qualification shards, original evidence, L3/Family Ready, execution permissions, release schema or engine. No unrelated post-merge regression-retirement work.
-- **RD-04 — Remove active documentation/config references.** Remove the three Render deployment guides from active documentation, update deployment README and current architecture/ownership/CI docs, build/diagnostic inventories and test references. Preserve genuine historical evidence as historical, with no active code dependency; no requirement to scrub Git history or delete audit evidence. No new docs except an evidenced gap; retain this decision in the existing deployment README and replace the proposed status when implemented.
-- **RD-05 — Actual acceptance.** Verify zero active Render-specific deployment entrypoints, workflows/jobs, public endpoint calls or mandatory environment/config dependencies; no dangling paths or active guide links. Record retained shared checks with concrete justification. Run normal applicable exact-HEAD CI, including canonical Control Station clean-extraction/packaging, Mock/Selector and installed-wheel evidence-root checks, Repository Contracts/CI ownership, and applicable safety regressions. Demonstrate cold Git-only Catalog publication with zero qualification, unchanged 6,972 identities / 77 L3 and all accepted results (reconcile latest main baseline before testing); no network call to the retired Render service and no historical Artifact dependency for qualification. Report before/after LOC, deleted paths, remaining justified references (historical or unrelated rendering), CI timings and any genuinely unverified item. No new workflows/frameworks, no weakening safety tests, no new Gate. Resolve ordinary in-scope failures and stop at Gate 2 READY or concrete material blocker. Keep Draft; wait for explicit exact-HEAD merge approval.
-
-This is a proposed bounded Gate 1 plan only; no Render implementation has been deleted yet and all implementation/acceptance results are NOT_RUN. The existing live Render service and credentials are not modified. The previous #1762 decoupling is historical; the desired endpoint is removal of all active Render deployment support, not merely skipping public smoke on PRs.
+Supported local and SWPC Control Station entry points, PPU/Z2 deployments, and
+the standalone and 8×8 Mock runtimes are unchanged. The existing local Mock,
+installed-wheel evidence-root, packaged Manager Selector, and clean-extraction tests
+own the applicable checks. The Product Publisher still projects already-accepted
+Git Catalog results without running software qualification.
