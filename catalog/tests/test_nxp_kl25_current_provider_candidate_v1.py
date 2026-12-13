@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from catalog.qualification.catalog_promotion_framework import (
-    CatalogPromotionFramework, EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER,
+    get_default_catalog_promotion_framework, EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER,
     PLASMA_VERIFIED_CONFIGURATION_MISSING,
 )
 from plasma_web.device_catalog import DeviceCatalogIntegrityError, get_default_device_catalog
@@ -17,7 +17,7 @@ from catalog.qualification.nxp_kl25_qualification import (
     BLOCKERS, ICPN, NxpKl25QualificationProvider, _read_locked,
     get_default_nxp_kl25_qualification_provider, get_default_nxp_kl25_source_only_provider,
 )
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_level_counts, product_qualification
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -43,10 +43,9 @@ class NxpKl25CurrentProviderCandidateTests(unittest.TestCase):
         self.assertIsNone(provider.lookup("STMicroelectronics", ICPN))
 
     def test_canonical_level_and_job_execution_remain_fail_closed(self) -> None:
-        registry = get_default_programming_qualification_registry()
-        self.assertEqual(registry.summary["reviewed_exact_icpns"], 2380)
-        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 2380)
-        row = registry.describe("NXP", ICPN)
+        levels = product_level_counts()
+        self.assertEqual(levels["2"] + levels["3"], 2380)
+        row = product_qualification("NXP", ICPN)
         self.assertEqual(row["state"], "SUPPORTED")
         self.assertTrue(row["reviewed"])
         self.assertEqual(row["catalog_level"], 2)
@@ -58,7 +57,7 @@ class NxpKl25CurrentProviderCandidateTests(unittest.TestCase):
         self.assertFalse(row["hardware_runtime_ready"])
         self.assertFalse(row["physical_programming_qualified"])
 
-        framework = CatalogPromotionFramework(get_default_device_catalog(), registry)
+        framework = get_default_catalog_promotion_framework()
         obs = framework.observe(get_default_device_catalog().resolve("NXP", ICPN))
         self.assertEqual(obs["promotion_evidence_class"], EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER)
         self.assertEqual(obs["promotion_blocker"], PLASMA_VERIFIED_CONFIGURATION_MISSING)
@@ -104,12 +103,11 @@ class NxpKl25CurrentProviderCandidateTests(unittest.TestCase):
     def test_only_twelve_exact_kl25_variants_have_the_bounded_profile(self) -> None:
         provider = get_default_nxp_kl25_source_only_provider()
         self.assertIsNotNone(provider)
-        registry = get_default_programming_qualification_registry()
         self.assertEqual(len(provider.reviewed_exact_keys), 12)
         for family_suffix in ("VFM4", "VFT4", "VLH4", "VLK4"):
             for flash_kib in (32, 64, 128):
                 icpn = "MKL25Z" + str(flash_kib) + family_suffix
-                qualified = registry.describe("NXP", icpn)
+                qualified = product_qualification("NXP", icpn)
                 with self.subTest(icpn=icpn):
                     self.assertEqual(qualified["catalog_level"], 2)
                     self.assertTrue(qualified["job_selectable"])

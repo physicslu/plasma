@@ -1,6 +1,6 @@
 """Cross-Manufacturer Catalog promotion coverage and blocker framework.
 
-This module is an observer over the canonical ProgrammingQualificationRegistry.
+This module observes the accepted qualification results committed in the Catalog.
 It never promotes an ICPN, changes Product visibility, or grants execution.
 Its purpose is to make L0/L1/L2/L3 coverage and the next blocked promotion edge
 measurable with one vendor-neutral vocabulary.
@@ -11,17 +11,15 @@ import argparse
 import json
 from collections import Counter
 from functools import cached_property, lru_cache
+from types import SimpleNamespace
 from typing import Any
 
 from plasma_web.device_catalog import (
     DeviceCatalog,
     DeviceCatalogIntegrityError,
     DeviceCatalogRecord,
+    default_catalog_manifest_path,
     get_default_device_catalog,
-)
-from catalog.qualification.programming_qualification import (
-    ProgrammingQualificationRegistry,
-    get_default_programming_qualification_registry,
 )
 
 
@@ -103,17 +101,17 @@ class CatalogPromotionFramework:
     def __init__(
         self,
         catalog: DeviceCatalog,
-        qualification: ProgrammingQualificationRegistry,
+        qualification,
     ) -> None:
         self._catalog = catalog
-        self._qualification = qualification
+        self._describe = qualification.describe
 
     def observe(self, record: DeviceCatalogRecord) -> dict[str, Any]:
         _require(
             record.identity_state == "IDENTIFIED" and record.icpn is not None,
             f"promotion observation requires one IDENTIFIED exact ICPN: {record.identifier}",
         )
-        qualification = self._qualification.describe(record.vendor, record.identifier)
+        qualification = self._describe(record.vendor, record.identifier)
         level = qualification.get("catalog_level")
         _require(
             isinstance(level, int) and level in {0, 1, 2, 3},
@@ -314,7 +312,7 @@ class CatalogPromotionFramework:
         return {
             "schema_version": "1.0.0",
             "framework": "ADR-0002-cross-manufacturer-promotion",
-            "authority": "ProgrammingQualificationRegistry",
+            "authority": "GitAcceptedCatalog",
             "catalog_id": self._catalog.catalog_id,
             "catalog_version": self._catalog.catalog_version,
             "catalog_revision_sha256": self._catalog.revision_sha256,
@@ -333,10 +331,25 @@ class CatalogPromotionFramework:
 
 @lru_cache(maxsize=1)
 def get_default_catalog_promotion_framework() -> CatalogPromotionFramework:
-    return CatalogPromotionFramework(
-        get_default_device_catalog(),
-        get_default_programming_qualification_registry(),
-    )
+    from catalog.catalog_engineering_repository import _accepted_identity_digest, _read_accepted_results
+
+    catalog = get_default_device_catalog()
+    accepted = _read_accepted_results(default_catalog_manifest_path(), catalog)
+    _require(len(accepted) == catalog.size, "accepted qualification coverage mismatch")
+
+    def describe(vendor, icpn):
+        row = catalog.resolve(vendor, icpn)
+        entry = accepted.get((vendor.casefold(), icpn.casefold()))
+        _require(row is not None and entry is not None and
+                 entry[:3] == (row.identifier, row.family.casefold(), _accepted_identity_digest(row)),
+                 f"accepted qualification missing or stale: {vendor}/{icpn}")
+        result = entry[4]
+        if result.get("state") == "CANDIDATE" and not result.get("reviewed"):
+            _require("@" in entry[3]["binding"], f"accepted candidate route evidence missing: {vendor}/{icpn}")
+            return {**result, "route_evidence": "backend_candidate_registry"}
+        return result
+
+    return CatalogPromotionFramework(catalog, SimpleNamespace(describe=describe))
 
 
 def main(argv: list[str] | None = None) -> int:

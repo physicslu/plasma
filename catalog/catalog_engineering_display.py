@@ -162,7 +162,9 @@ def prepare_product_display(
             and canonical_qualification is not None
             and not canonical_qualification.get("data_only_publication")
             and replace(record, catalog_revision_sha256=canonical_record.catalog_revision_sha256) == canonical_record):
-        previous = prepare_product_display(canonical_record, canonical_qualification)
+        previous = canonical_qualification.get("product_display")
+        if previous is None:
+            previous = prepare_product_display(canonical_record, canonical_qualification)
         # These are manufacturer identity and electrical baseline facts, not
         # the Provider/operation approval for the newly published revision.
         independent = ("manufacturer_device_basic_profile",

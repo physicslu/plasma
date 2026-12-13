@@ -1,0 +1,59 @@
+name: UIDEMO validation
+on:
+  pull_request:
+    paths:
+      - 'uidemo/**'
+      - '.github/workflows/uidemo.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: uidemo-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  uidemo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+        working-directory: uidemo
+      - run: npm test
+        working-directory: uidemo
+      - run: python -m pip install -e './software/python[dev]'
+      - name: Restore or publish existing Product artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          payload="$RUNNER_TEMP/uidemo-product"
+          mode="$(python tools/ci/component-artifact-cache.py restore --component icpn-catalog --payload "$payload" --receipt "$RUNNER_TEMP/uidemo-receipt.json")"
+          if [[ "$mode" == MISS ]]; then
+            mkdir -p "$payload"
+            python controller/packaging/tools/control-station-runtime.py publish-catalog --output "$payload/product.sqlite3" > "$payload/product-revision.json"
+          elif [[ "$mode" != HIT ]]; then
+            exit 1
+          fi
+          python uidemo/tools/publish_catalog.py "$payload/product.sqlite3" "$payload/product-revision.json" uidemo/public/catalog --commit "$(git rev-parse HEAD)"
+      - run: npm run build
+        working-directory: uidemo
+      - run: npx playwright install --with-deps chromium
+        working-directory: uidemo
+      - run: npm run e2e
+        working-directory: uidemo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uidemo-static-preview
+          path: uidemo/dist
+          if-no-files-found: error

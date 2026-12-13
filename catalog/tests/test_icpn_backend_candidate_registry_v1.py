@@ -14,14 +14,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from catalog.qualification import backend_candidate_registry as registry
-from catalog.catalog_engineering_repository import publish_product_catalog
-from plasma_web.device_catalog import default_catalog_manifest_path
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
 from plasma_web.device_catalog import (
     DeviceCatalog, DeviceCatalogIntegrityError, get_default_device_catalog,
 )
 from plasma_web.legacy_device_selector import _device_search_payload
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_level_counts, seed_product_catalog
 
 
 class BackendCandidateRegistryTests(unittest.TestCase):
@@ -33,7 +30,7 @@ class BackendCandidateRegistryTests(unittest.TestCase):
         cls._sqlite_temporary = tempfile.TemporaryDirectory(prefix="plasma-selector-regression-")
         cls.addClassCleanup(cls._sqlite_temporary.cleanup)
         database = Path(cls._sqlite_temporary.name) / "catalog.sqlite3"
-        publish_product_catalog(default_catalog_manifest_path(), database, actor="catalog-test")
+        seed_product_catalog(database, actor="catalog-test")
         cls._sqlite_environment = patch.dict(os.environ, {"PLASMA_CATALOG_SQLITE_DB": str(database)})
         cls._sqlite_environment.start()
         cls.addClassCleanup(cls._sqlite_environment.stop)
@@ -132,10 +129,8 @@ class BackendCandidateRegistryTests(unittest.TestCase):
                                    (c5, "STM32C531CBT3TR"),
                                    (f1, "STM32F103C8T6")):
             self.assertTrue(payload["ok"])
-            expected_size = sum(
-                get_default_programming_qualification_registry().summary["catalog_level_counts"][str(level)]
-                for level in (1, 2, 3)
-            )
+            counts = product_level_counts()
+            expected_size = sum(counts[str(level)] for level in (1, 2, 3))
             self.assertEqual(payload["catalog_size"], expected_size)
             self.assertGreaterEqual(payload["count"], 1)
             self.assertEqual(payload["results"][0]["icpn"], requested)
@@ -147,11 +142,8 @@ class BackendCandidateRegistryTests(unittest.TestCase):
             self.assertEqual(result["programming_qualification"]["state"], "CANDIDATE")
             # The Product projection omits route provenance; it stays engineering-side.
             self.assertNotIn("route_evidence", result["programming_qualification"])
-            self.assertEqual(
-                get_default_programming_qualification_registry().describe(
-                    result["vendor"], result["icpn"])["route_evidence"],
-                "backend_candidate_registry",
-            )
+            # Independently check the raw source authority without requalifying it.
+            self.assertIsNotNone(self.registry.lookup(self.exact(result["icpn"])))
             self.assertEqual(result["backend"]["mapping_status"], "no_mapping")
             self.assertFalse(result["backend"]["target_config"])
             self.assertEqual(result["backend_candidate"]["status"], "research_only")

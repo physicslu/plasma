@@ -13,7 +13,7 @@ export function validateManifest(value:unknown):Manifest {
   if(sum!==m.public_count||Object.values(m.level_counts).reduce((a,b)=>a+b,0)!==sum)throw Error('CATALOG_COUNT_MISMATCH');return m;
 }
 export async function verifyShard(bytes:Uint8Array, shard:Shard):Promise<Row[]> {
-  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new Uint8Array(bytes).buffer)),x=>x.toString(16).padStart(2,'0')).join('');
   if(digest!==shard.sha256)throw Error('CATALOG_DIGEST_MISMATCH');
   const rows:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
   if(!Array.isArray(rows)||rows.length!==shard.count)throw Error('CATALOG_COUNT_MISMATCH');

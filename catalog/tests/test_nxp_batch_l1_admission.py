@@ -4,9 +4,9 @@ Exact cohort tests independently check original evidence and route boundaries.
 This check covers the union and the net-new identity count, not an executor.
 """
 import unittest
-from catalog_admission_expectations import nxp_lpc111x_l2_keys, qualification_rows
+from catalog_admission_expectations import nxp_lpc111x_l2_keys
 from plasma_web.device_catalog import get_default_device_catalog
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_qualification
 
 COHORTS = {
     "S12G": 159,
@@ -34,15 +34,15 @@ COHORTS = {
 class NxpBatchL1AdmissionTests(unittest.TestCase):
     def test_exact_cohort_union_and_no_execution(self):
         catalog = get_default_device_catalog()
-        registry = get_default_programming_qualification_registry()
+
         rows = [r for r in catalog.records if r.vendor == "NXP" and r.family in COHORTS]
         for family, count in COHORTS.items():
             self.assertEqual(sum(r.family == family for r in rows), count, family)
         self.assertEqual(len(rows), 787)
         self.assertEqual(len({r.identifier for r in rows}), 787)
         self.assertEqual(sum(r.identifier == "LPC11U24FHI33/301Y" for r in rows), 1)
-        for row in qualification_rows(rows):
-            q = registry.describe("NXP", row.identifier)
+        for row in rows:
+            q = product_qualification("NXP", row.identifier)
             promoted = (
                 (row.family == "LPC111X" and row.identifier in nxp_lpc111x_l2_keys())
                 or row.family in {"LPC11UXX", "LPC11U2X", "S32K144", "S32K146"}
@@ -62,7 +62,7 @@ class NxpBatchL1AdmissionTests(unittest.TestCase):
         from collections import Counter
         from pathlib import Path
         from catalog_admission_expectations import nxp_lpc111x_initial_l2_keys
-        from catalog.qualification.catalog_promotion_framework import CatalogPromotionFramework
+        from catalog.qualification.catalog_promotion_framework import get_default_catalog_promotion_framework
 
         research = Path(__file__).resolve().parents[2] / "data/device-catalog/research"
         packets = (
@@ -100,13 +100,13 @@ class NxpBatchL1AdmissionTests(unittest.TestCase):
         self.assertEqual(len(new_l1), 15)
         self.assertFalse(new_l1 & (initial | promoted | later))
         catalog = get_default_device_catalog()
-        registry = get_default_programming_qualification_registry()
+
         actual = set()
         counts = Counter()
         for row in catalog.records:
             if row.vendor != "NXP":
                 continue
-            q = registry.describe("NXP", row.identifier)
+            q = product_qualification("NXP", row.identifier)
             counts[q["catalog_level"]] += 1
             if q["catalog_level"] == 2:
                 actual.add(row.identifier)
@@ -116,7 +116,7 @@ class NxpBatchL1AdmissionTests(unittest.TestCase):
                 self.assertEqual(q["catalog_level"], 1 if row.identifier in new_l1 else 2)
         self.assertEqual(actual, initial | promoted | later)
         self.assertEqual(counts, {0: 62, 1: 1107, 2: 159})
-        report = CatalogPromotionFramework(catalog, registry).report
+        report = get_default_catalog_promotion_framework().report
         self.assertEqual(report["catalog_level_counts"]["3"], 77)
 
 if __name__ == "__main__":
