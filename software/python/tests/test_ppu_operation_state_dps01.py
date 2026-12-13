@@ -276,6 +276,27 @@ def test_t05_normal_deployment_deployment_booting_idle(tmp_path):
     assert ppu_operation_state.state(paths) == "IDLE"       # via BOOTING + POST PASS
 
 
+def test_t05_post_after_success_judges_the_finished_record_not_the_in_flight_journal(tmp_path):
+    """A succeeded deployment re-POSTs before its terminal record is published:
+    the Journal check must see that record, or every success ends in RECOVERY."""
+    server, paths = _bootstrap(tmp_path)
+    server.post_runner = None
+    judged = []
+
+    def post(finished=None):
+        judged.append(finished)
+        state = (finished or {}).get("state", "running")
+        return {"result": "PASS" if state == "succeeded" else "FAIL",
+                "failed": [] if state == "succeeded" else ["deployment_journal"]}
+
+    server.power_on_self_test = post
+    ppu_operation_state.publish(paths)
+    owner = server.admit_operation()
+    server._finish_deployment({"state": "succeeded"}, owner["id"])
+    assert judged == [{"state": "succeeded"}]
+    assert ppu_operation_state.state(paths) == "IDLE"
+
+
 def test_t08_interrupted_deployment_is_recovery_then_recoverable(tmp_path):
     server, paths = _bootstrap(tmp_path)
     ppu_operation_state.publish(paths)

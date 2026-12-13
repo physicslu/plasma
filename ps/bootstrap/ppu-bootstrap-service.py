@@ -1679,7 +1679,8 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                 if receipt.get("state") != "scheduled":   # a restarted Bootstrap runs POST
                     # Restarted services may still be starting: the monitor
                     # keeps retrying POST until the BOOTING timeout.
-                    self.run_post_transition(expect="BOOTING", starting=True)
+                    self.run_post_transition(expect="BOOTING", starting=True,
+                                             finished=record)
         else:
             self.operation_gate.transition("RECOVERY", owner_id=owner_id,
                                            reason="deployment " + str(record.get("state")))
@@ -1706,12 +1707,14 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             "post": self.last_post,
         }
 
-    def power_on_self_test(self) -> dict[str, Any]:
+    def power_on_self_test(self, finished: dict[str, Any] | None = None) -> dict[str, Any]:
         """M2 POST: aggregate the EXISTING checks into one result.
 
         Host observation only: PASS never claims FPGA, Site electrical or
         SAFE_OFF qualification. Every check distinguishes PASS, FAIL, ABSENT
         and UNKNOWN; a required check passes only on positive evidence.
+        ``finished``: the terminal API record being published by
+        ``_finish_deployment`` (the journal still holds its in-flight copy).
         """
         paths = self.bootstrap_paths
         checks: list[dict[str, Any]] = []
@@ -1721,7 +1724,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
 
         # Deployment Journal: no in-flight or unresolved transaction.
         try:
-            record = _deployment_api_record(paths)
+            record = finished or _deployment_api_record(paths)
             unresolved = (record is not None and record["state"]
                           in DEPLOYMENT_API_IN_FLIGHT_STATES | {"recovery_required"})
             check("deployment_journal", "FAIL" if unresolved or self._bootstrap_recovery_required()
@@ -1791,14 +1794,16 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         return {"schema": POST_SCHEMA, "result": "FAIL" if failed else "PASS",
                 "failed": failed, "checks": checks, "observed_at_epoch_s": time.time()}
 
-    def run_post_transition(self, *, expect: str, starting: bool = False) -> dict[str, Any] | None:
+    def run_post_transition(self, *, expect: str, starting: bool = False,
+                            finished: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """BOOTING/RECOVERY + POST: PASS -> IDLE (RECOVERY passes via BOOTING);
         FAIL or an exception -> RECOVERY. Only from the expected state.
         ``starting``: within the BOOTING timeout a failure of only the
         still-starting services keeps BOOTING (retried next step)."""
         with self.post_lock:
             try:
-                post = dict((self.post_runner or self.power_on_self_test)())
+                post = dict(self.post_runner() if self.post_runner
+                            else self.power_on_self_test(finished))
             except Exception as exc:  # noqa: BLE001 - POST timeout/crash is FAIL
                 post = {"schema": POST_SCHEMA, "result": "FAIL",
                         "failed": ["post_execution"], "detail": f"{type(exc).__name__}: {exc}"}
