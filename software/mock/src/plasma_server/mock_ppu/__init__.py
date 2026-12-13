@@ -116,6 +116,8 @@ class MockPPUSpec:
             "config": root / "ppu.yaml",
             "product": root / "product",
             "state": root / "state",
+            # The PPU Operation State the Mock Bootstrap publishes (DPS-01).
+            "operation_state": root / "state" / "operation-state.json",
             "runtime_dir": sockets / "rt",
             "runtime_socket": sockets / "rt" / "control.sock",
             "admission_socket": sockets / "adm.sock",
@@ -168,6 +170,17 @@ def runtime_config(spec: MockPPUSpec) -> dict[str, Any]:
     }
 
 
+def _installer_contracts(control_plane: Path) -> dict[str, str]:
+    """The Release contracts the installed Z2 installer accepts (read, not copied)."""
+    import ast
+    tree = ast.parse((control_plane / "ppu-z2-installer.py").read_text(encoding="utf-8"))
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and getattr(node.targets[0], "id", None) == "EXPECTED_CONTRACTS"):
+            return ast.literal_eval(node.value)
+    raise MockPPUError("control plane installer declares no Release contracts")
+
+
 def provision(spec: MockPPUSpec) -> dict[str, Path]:
     """The files a factory provisions on a PPU, under the Mock's private root.
 
@@ -192,9 +205,13 @@ def provision(spec: MockPPUSpec) -> dict[str, Path]:
     _write_private_json(paths["install_policy"], B3_INSTALL_POLICY)
     release = paths["product"] / "releases" / f"0.2.1-{MOCK_RELEASE_SHA[:12]}"
     release.mkdir(parents=True, exist_ok=True)
+    # The identity a real PPU Release carries, so the Bootstrap POST (DPS-01)
+    # judges the Mock's software identity with the same release check.
     (release / "release.json").write_text(json.dumps({
-        "role": "ppu", "target": "linux-armv7l", "product_version": "0.2.1",
-        "git_sha": MOCK_RELEASE_SHA}) + "\n", encoding="utf-8")
+        "schema_version": 1, "product": "plasma", "role": "ppu", "platform": "linux",
+        "architecture": "armv7l", "target": "linux-armv7l", "archive_format": "tar.gz",
+        "contracts": _installer_contracts(spec.control_plane), "layout": {"runtime": "runtime"},
+        "product_version": "0.2.1", "git_sha": MOCK_RELEASE_SHA}) + "\n", encoding="utf-8")
     current = paths["product"] / "current"
     if not current.is_symlink():
         current.symlink_to(release)
@@ -212,6 +229,7 @@ def runtime_command(spec: MockPPUSpec) -> list[str]:
         "--runtime-control-socket", str(paths["runtime_socket"]),
         "--mock-asset-set-product-root", str(paths["product"]),
         "--mock-asset-set-control-plane", str(spec.control_plane),
+        "--operation-state", str(paths["operation_state"]),
     ]
 
 

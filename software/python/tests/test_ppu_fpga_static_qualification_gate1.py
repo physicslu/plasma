@@ -15,6 +15,7 @@ from .test_ppu_bundle_v3_packages_contract import ROOT, TARGET, bundle_v3, contr
 from .test_ppu_package_receive_admission_pr1 import TOKEN, client, loopback  # noqa: F401
 from .bootstrap_request_auth_fixture import signed_call
 from .ppu_controller_fixture import current_credential, seed_controller
+from . import ppu_operation_state
 
 qualification = load("ppu_fpga_static_qualification_test", "ppu_fpga_qualification.py")
 bootstrap = load("ppu_fpga_static_qualification_service", "ppu-bootstrap-service.py")
@@ -267,6 +268,7 @@ def _b3_server(tmp_path):
     paths.bundle_install_policy.chmod(0o600)
     srv = object.__new__(bootstrap.BootstrapHTTPServer)
     srv.bootstrap_paths = paths
+    ppu_operation_state.idle(srv)
     srv.mutation_lock = threading.RLock()
     srv.deployment_thread = None
     calls = []

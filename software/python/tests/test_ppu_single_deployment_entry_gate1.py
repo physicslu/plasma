@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 from .ppu_control_plane_fixture import control_plane_or_script
+from . import ppu_operation_state
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -182,6 +183,7 @@ def test_bootstrap_api_rejects_coordinator_recovery_before_queueing(tmp_path: Pa
     upload.meta.write_text('{"state":"committed"}', encoding="utf-8")
     server = object.__new__(bootstrap.BootstrapHTTPServer)
     server.bootstrap_paths = paths
+    ppu_operation_state.idle(server)
     server.deployment_thread = None
     server.mutation_lock = threading.RLock()
     request = {"upload_id": upload_id, "gateway_host": "127.0.0.1",
@@ -273,6 +275,7 @@ def test_host_only_reconciliation_rejects_missing_or_untrusted_evidence(tmp_path
 def _host_only_server(paths, runner):
     server = object.__new__(bootstrap.BootstrapHTTPServer)
     server.bootstrap_paths = paths
+    ppu_operation_state.idle(server)
     server.deployment_thread = None
     server.mutation_lock = threading.RLock()
     server.deployment_runner = runner
@@ -366,6 +369,15 @@ def test_api_worker_requires_recovery_on_unreconciled_result(tmp_path: Path, fai
     assert completed["state"] == "recovery_required"
     assert completed["error_code"] == "coordinator_result_unreconciled"
     assert completed["result"] is None
+    # DPS-01: the unresolved outcome put the PPU in RECOVERY ...
+    assert ppu_operation_state.state(paths) == "RECOVERY"
+    with pytest.raises(bootstrap.BootstrapServiceError, match="OPERATION_STATE_RECOVERY"):
+        server.start_deployment({
+            "upload_id": "a" * 32, "gateway_host": "127.0.0.1",
+            "ppu_id": "ppu-01", "facility_id": "lab", "display_name": "PPU",
+        })
+    # ... and the durable record still fences a normal deployment by itself.
+    ppu_operation_state.publish(paths)
     with pytest.raises(bootstrap.BootstrapServiceError, match="requires explicit recovery"):
         server.start_deployment({
             "upload_id": "a" * 32, "gateway_host": "127.0.0.1",

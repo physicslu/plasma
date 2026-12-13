@@ -240,35 +240,47 @@ def test_launcher_resolves_existing_hil_harness():
 
 @pytest.fixture
 def remote_update(tmp_path, monkeypatch):
-    from plasma_cli import api
+    """DPS-01: the CLI signs straight to the PPU Bootstrap through the
+    Controller library; the fake stands at that library's (status, payload)
+    boundary, so the CLI's own refused/unknown mapping is exercised."""
     import base64
     import hashlib
     kit = tmp_path / "kit.tar.gz"
     kit.write_bytes(b"qualified component bytes")
     digest = hashlib.sha256(kit.read_bytes()).hexdigest()
+    config = tmp_path / "manager.yaml"
     upload_id, tx = "a" * 32, "b" * 32
     calls, chunks, now = [], bytearray(), [0.0]
     record = {"transaction_id": tx, "upload_id": upload_id, "state": "succeeded"}
     control = {"lose_chunk": False, "lose_deploy": False, "lose_activate": False,
-               "owner": False,
+               "operation_state": "IDLE", "authentication": "PROVEN", "refuse": None,
                "chunk_malformed": False, "state": "succeeded", "wrong_transaction": False}
-    def call(url, method, route, body=None, **kwargs):
-        calls.append((method, route, body))
-        if method == "GET":
+
+    class Coordinator:
+        def status(self, alias):
+            calls.append(("GET", "status", None))
             observed = dict(record, state=control["state"])
             if control["wrong_transaction"]:
                 observed["transaction_id"] = "c" * 32
-            result = {"ok": True, "ppu_alias": "z2", "bootstrap": {"deployment": observed}}
+            result = {"ok": True, "ppu_alias": alias,
+                      "pairing": {"authentication": control["authentication"]},
+                      "bootstrap": {"deployment": observed,
+                                    "operation": {"operation_state": control["operation_state"]}}}
             if "runtime_deployment" in control:
                 result["bootstrap"]["runtime_deployment"] = control["runtime_deployment"]
-            if control["owner"]:
-                result["update"] = {"state": "DEPLOYING", "upload_id": upload_id}
             return result
-        if route.endswith("/uploads"):
-            return {"ok": True, "upload": {"upload_id": upload_id}}
-        if route.endswith("/chunks"):
+
+        def create_upload(self, alias, body):
+            calls.append(("POST", "uploads", body))
+            if control["refuse"] is not None:
+                return 409, {"ok": False, "error": "operation_state_refused",
+                             "code": control["refuse"]}
+            return 201, {"ok": True, "upload": {"upload_id": upload_id}}
+
+        def append_chunk(self, alias, upload, body):
+            calls.append(("POST", "chunks", body))
             raw = base64.b64decode(body["data_base64"])
-            assert hashlib.sha256(raw).hexdigest() == body["sha256"]
+            assert upload == upload_id and hashlib.sha256(raw).hexdigest() == body["sha256"]
             if body["offset"] == len(chunks):
                 chunks.extend(raw)
             else:
@@ -276,57 +288,89 @@ def remote_update(tmp_path, monkeypatch):
                 assert bytes(chunks[body["offset"]:]) == raw
             if control["lose_chunk"]:
                 control["lose_chunk"] = False
-                raise api.ManagerUnknown("lost chunk answer", retryable_chunk=True)
-            return {"ok": True, "upload": {"upload_id": upload_id,
-                        "received_bytes": 999 if control["chunk_malformed"] else len(chunks)}}
-        if route.endswith("/commit"):
-            assert body == {"action": "commit"}
-            return {"ok": True, "upload": {"upload_id": upload_id, "state": "committed", "sha256": digest}}
-        if control["lose_deploy"]:
-            raise api.ManagerUnknown("deployment accepted but response lost")
-        if control["lose_activate"] and body.get("mode") == "activate":
-            raise api.ManagerUnknown("activation accepted but response lost")
-        if body.get("kind") == "bundle" and "admission_transaction_id" not in body:
-            return {"ok": True, "deployment": dict(record, state="admitted", result={
-                "stage": "package_admission_only", "install_qualified": False, "owner_authorized": True,
-                "plan": {"kind": "bundle", "execution_permitted": False, "archive_sha256": digest,
-                         "owner_authorization": {"status": "OWNER_AUTHORIZED", "action": "bundle.admit",
-                                                 "subject_sha256": digest}}})}
-        if body.get("mode") == "activate":
-            record["transaction_id"] = "c" * 32
-        return {"ok": True, "deployment": dict(record, state="queued")}
-    monkeypatch.setattr(api, "manager_call", call)
+                raise OSError("lost chunk answer")
+            return 200, {"ok": True, "upload": {"upload_id": upload_id,
+                         "received_bytes": 999 if control["chunk_malformed"] else len(chunks)}}
+
+        def commit_upload(self, alias, upload):
+            calls.append(("POST", "commit", None))
+            return 200, {"ok": True, "upload": {"upload_id": upload_id, "state": "committed",
+                                                "sha256": digest}}
+
+        def start_deployment(self, alias, body):
+            calls.append(("POST", "deployments", body))
+            if control["lose_deploy"]:
+                raise OSError("deployment accepted but response lost")
+            if control["lose_activate"] and body.get("mode") == "activate":
+                raise OSError("activation accepted but response lost")
+            if body.get("kind") == "bundle" and "admission_transaction_id" not in body:
+                return 200, {"ok": True, "deployment": dict(record, state="admitted", result={
+                    "stage": "package_admission_only", "install_qualified": False, "owner_authorized": True,
+                    "plan": {"kind": "bundle", "execution_permitted": False, "archive_sha256": digest,
+                             "owner_authorization": {"status": "OWNER_AUTHORIZED", "action": "bundle.admit",
+                                                     "subject_sha256": digest}}})}
+            if body.get("mode") == "activate":
+                record["transaction_id"] = "c" * 32
+            return 202, {"ok": True, "deployment": dict(record, state="queued")}
+
+    def bound(self, manager_config, alias, *, timeout=30.0):
+        assert Path(manager_config) == config.resolve()
+        self.alias, self.coordinator = alias, Coordinator()
+    monkeypatch.setattr(operations.PPUBootstrap, "__init__", bound)
+
     def submit(**kwargs):
         options = dict(wait_timeout=6, clock=lambda: now[0],
                        sleep=lambda seconds: now.__setitem__(0, now[0] + seconds))
         options.update(kwargs)
-        return operations.ppu_submit("http://manager.test", "z2", kit, digest,
+        return operations.ppu_submit(config, "z2", kit, digest,
                                       tmp_path / "update.json", **options)
     return submit, calls, control, tmp_path, kit, digest
 
 
-def test_remote_update_uses_console_routes_and_no_update_identity(remote_update):
+def _posts(calls, action):
+    return [body for method, name, body in calls if method == "POST" and name == action]
+
+
+def test_remote_update_goes_straight_to_bootstrap(remote_update):
     submit, calls, _, directory, kit, digest = remote_update
     receipt, code = submit()
     assert code == 0 and receipt["submission"] == "SUCCEEDED"
-    assert receipt["deployment_post_count"] == 1
-    assert [route for method, route, _ in calls if method == "POST"] == [
-        "/api/registry/z2/bootstrap/uploads", "/api/registry/z2/bootstrap/uploads/" + "a"*32 + "/chunks",
-        "/api/registry/z2/bootstrap/uploads/" + "a"*32 + "/commit", "/api/registry/z2/bootstrap/deployments"]
-    assert calls[-2][2] == {"upload_id": "a"*32}
-    assert not any("inventory" in route for _, route, _ in calls)
+    assert receipt["deployment_post_count"] == 1 and receipt["operation_state"] == "IDLE"
+    assert [name for method, name, _ in calls if method == "POST"] == [
+        "uploads", "chunks", "commit", "deployments"]
+    assert _posts(calls, "deployments") == [{"upload_id": "a"*32}]
+    assert _posts(calls, "uploads") == [{"size": kit.stat().st_size, "sha256": digest}]
     with pytest.raises(Exception, match="journal already exists"):
         submit()
-    assert len([r for _, r, _ in calls if r.endswith("/deployments")]) == 1
+    assert len(_posts(calls, "deployments")) == 1
+
+
+def test_remote_force_update_carries_explicit_force_on_upload_and_deployment(remote_update):
+    submit, calls, control, _, _, _ = remote_update
+    receipt, code = submit(force=True)
+    assert code == 0 and receipt["force"] is True
+    assert _posts(calls, "uploads")[0]["force"] is True
+    assert _posts(calls, "deployments") == [{"upload_id": "a"*32, "force": True}]
+    with pytest.raises(Exception, match="Runtime Kit only"):
+        submit(kind="bundle", force=True)
+
+
+def test_remote_update_operation_state_refusal_is_not_accepted(remote_update):
+    submit, calls, control, _, _, _ = remote_update
+    control["refuse"] = "PROGRAMMING_ACTIVE"
+    receipt, code = submit()
+    assert code == 4 and receipt["submission"] == "REFUSED"
+    assert "PROGRAMMING_ACTIVE" in receipt["reason"]
+    assert _posts(calls, "deployments") == []
 
 
 def test_remote_update_exact_last_chunk_replay_only(remote_update):
     submit, calls, control, _, _, _ = remote_update
     control["lose_chunk"] = True
     assert submit()[1] == 0
-    chunks = [body for _, route, body in calls if route.endswith("/chunks")]
+    chunks = _posts(calls, "chunks")
     assert len(chunks) == 2 and chunks[0] == chunks[1]
-    assert len([r for _, r, _ in calls if r.endswith("/deployments")]) == 1
+    assert len(_posts(calls, "deployments")) == 1
 
 
 def test_remote_update_lost_deployment_response_reconciles_read_only(remote_update):
@@ -338,23 +382,32 @@ def test_remote_update_lost_deployment_response_reconciles_read_only(remote_upda
     recovered, code = operations.ppu_reconcile(directory / "update.json")
     assert code == 0 and recovered["transaction_id"] == "b"*32
     assert all(method == "GET" for method, _, _ in calls[before:])
-    assert len([r for _, r, _ in calls if r.endswith("/deployments")]) == 1
+    assert len(_posts(calls, "deployments")) == 1
 
 
-def test_remote_update_does_not_pass_while_owner_retains_restart_readiness(remote_update):
+def test_remote_update_passes_only_when_the_ppu_operation_state_settles(remote_update):
     submit, _, control, directory, _, _ = remote_update
-    control["owner"] = True
+    control["operation_state"] = "BOOTING"     # success recorded, POST not yet passed
     receipt, code = submit()
     assert code == 3 and receipt["reason"] == "OBSERVATION_TIMEOUT"
-    control["owner"] = False
+    control["operation_state"] = "RECOVERY"    # POST failed after the deployment
+    assert operations.ppu_reconcile(directory / "update.json")[1] == 1
+    control["operation_state"] = "IDLE"
     assert operations.ppu_reconcile(directory / "update.json")[1] == 0
+
+
+def test_remote_update_unproven_status_is_never_completion(remote_update):
+    submit, _, control, _, _, _ = remote_update
+    control["authentication"] = "UNAVAILABLE"
+    receipt, code = submit()
+    assert code == 3 and receipt["reason"] == "OBSERVATION_TIMEOUT"
 
 
 def test_remote_update_malformed_chunk_does_not_commit_or_activate(remote_update):
     submit, calls, control, _, _, _ = remote_update
     control["chunk_malformed"] = True
     assert submit()[1] == 3
-    assert not any(route.endswith(("/commit", "/deployments")) for _, route, _ in calls)
+    assert not _posts(calls, "commit") and not _posts(calls, "deployments")
 
 
 def test_remote_update_cannot_replace_transaction_identity(remote_update):
@@ -362,8 +415,8 @@ def test_remote_update_cannot_replace_transaction_identity(remote_update):
     assert submit(no_wait=True)[1] == 5
     control["wrong_transaction"] = True
     assert operations.ppu_reconcile(directory / "update.json")[1] == 3
-    with pytest.raises(Exception, match="Manager differs"):
-        operations.ppu_reconcile(directory / "update.json", manager_url="http://other.test")
+    with pytest.raises(Exception, match="controller differs"):
+        operations.ppu_reconcile(directory / "update.json", manager_config=directory / "other.yaml")
 
 
 def test_remote_update_reconcile_rejects_corrupt_journal_without_network(remote_update):
@@ -391,7 +444,7 @@ def test_remote_bundle_reuses_existing_owner_authorized_b2_b3_contract(remote_up
     submit, calls, _, _, _, _ = remote_update
     receipt, code = submit(kind="bundle")
     assert code == 0 and receipt["admission_transaction_id"] == "b"*32
-    deployments = [body for _, route, body in calls if route.endswith("/deployments")]
+    deployments = _posts(calls, "deployments")
     assert len(deployments) == 2
     assert deployments[1] == {**deployments[0], "admission_transaction_id": "b"*32,
                               "mode": "activate", "fpga_load": False}
@@ -401,7 +454,7 @@ def test_remote_bundle_admission_never_activates(remote_update):
     submit, calls, _, _, _, _ = remote_update
     receipt, code = submit(kind="bundle", admit_only=True)
     assert code == 0 and receipt["submission"] == "ADMITTED"
-    assert len([r for _, r, _ in calls if r.endswith("/deployments")]) == 1
+    assert len(_posts(calls, "deployments")) == 1
 
 
 def test_remote_bundle_unknown_activation_cannot_reuse_admission_receipt(remote_update):
@@ -409,29 +462,38 @@ def test_remote_bundle_unknown_activation_cannot_reuse_admission_receipt(remote_
     control["lose_activate"] = True
     assert submit(kind="bundle")[1] == 3
     assert operations.ppu_reconcile(directory / "update.json")[1] == 3
-    assert len([r for _, r, _ in calls if r.endswith("/deployments")]) == 2
+    assert len(_posts(calls, "deployments")) == 2
 
 
-def test_remote_cli_commands_use_manager_without_backend(remote_update, capsys):
-    _, _, _, directory, kit, digest = remote_update
-    assert main(["ppu", "update", "--manager-url", "http://manager.test", "--ppu", "z2",
+def test_remote_cli_commands_need_no_manager_service(remote_update, capsys, monkeypatch):
+    _, calls, _, directory, kit, digest = remote_update
+    config = directory / "manager.yaml"
+    assert main(["ppu", "update", "--manager-config", str(config), "--ppu", "z2", "--force",
                  "--kit", str(kit), "--sha256", digest, "--journal", str(directory / "cli.json")]) == 0
     assert json.loads(capsys.readouterr().out)["submission"] == "SUCCEEDED"
+    assert _posts(calls, "deployments")[-1]["force"] is True
+    monkeypatch.setenv(operations.MANAGER_CONFIG_ENV, str(config))
     assert main(["ppu", "reconcile", "--journal", str(directory / "cli.json")]) == 0
     assert json.loads(capsys.readouterr().out)["transaction_id"] == "b"*32
+    assert main(["ppu", "status", "--ppu", "z2"]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["bootstrap"]["operation"]["operation_state"] == "IDLE"
 
 
-@pytest.mark.parametrize("proof,owner,expected", [
-    ("b" * 32, False, 0), ("c" * 32, False, 3), ("b" * 32, True, 3), (None, False, 3)])
-def test_remote_reconciled_update_requires_matching_complete_runtime(remote_update, proof, owner, expected):
+@pytest.mark.parametrize("proof,operation_state,expected", [
+    ("b" * 32, "IDLE", 0), ("c" * 32, "IDLE", 3), ("b" * 32, "BOOTING", 5), (None, "IDLE", 3)])
+def test_remote_reconciled_update_requires_matching_complete_runtime(remote_update, proof,
+                                                                     operation_state, expected):
     submit, calls, control, directory, _, _ = remote_update
     assert submit(no_wait=True)[1] == 5
     control["state"] = "reconciled"
-    control["owner"] = owner
+    control["operation_state"] = operation_state
     if proof is not None:
         control["runtime_deployment"] = {"schema": "plasma.ppu.runtime-deployment-state.v1",
             "state": "succeeded", "source": "api", "api_transaction_id": proof}
     before = len(calls)
     assert operations.ppu_reconcile(directory / "update.json")[1] == expected
     assert all(method == "GET" for method, _, _ in calls[before:])
-    assert len([r for _, r, _ in calls if r.endswith("/deployments")]) == 1
+    assert len(_posts(calls, "deployments")) == 1
+
+

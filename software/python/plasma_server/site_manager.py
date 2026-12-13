@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 from plasma_core.config import PlasmaConfig, SiteConfig
@@ -131,6 +132,9 @@ class SiteManager:
         self._reservation: dict[str, Any] | None = self._load_reservation()
         self._delegated_package_jobs: set[str] = set()
         self._runtime_quiesce = RuntimeQuiesceGate()
+        # DPS-01: Bootstrap's published PPU Operation State (None: no Bootstrap
+        # authority wired, e.g. an in-process host test Runtime).
+        self.operation_state_path: Path | None = None
         self._time_sync = ChronyTimeSync()
         # Production Stage C wiring supplies the root Site Worker status.
         self._site_worker_status_reader: Callable[[], dict[str, Any]] | None = None
@@ -650,6 +654,14 @@ class SiteManager:
                                                  + current["state"], current)
                 if self._runtime_quiesce.active():
                     raise PlasmaError(ErrorCode.PPU_BUSY, "PPU Resource Reservation unavailable")
+                # Start Programming = IDLE -> PROGRAMMING, read under this lock.
+                # A deployment publishes DEPLOYMENT before it observes this
+                # lock, so exactly one of the two is admitted.
+                operation_state = self._operation_state()
+                if operation_state != "IDLE":
+                    raise PlasmaError(
+                        ErrorCode.PPU_BUSY, "PPU operation state is " + operation_state,
+                        recoverable=True, context={"operation_state": operation_state})
                 lease = self._execution_lease
                 if lease is not None and (lease.owner_kind, lease.owner_id) != ("rest_client", owner_id):
                     raise PlasmaError(ErrorCode.PPU_BUSY, "PPU has another execution owner")
@@ -719,6 +731,18 @@ class SiteManager:
                     "generation": current["generation"],
                     "resource_set_sha256": current["resource_set_sha256"],
                     "ttl_s": RESERVATION_TTL_S}
+
+    def _operation_state(self) -> str:
+        """Only called under _execution_lock. Absent/unreadable is not IDLE."""
+        path = self.operation_state_path
+        if path is None:
+            return "IDLE"
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return "BOOTING"
+        state = record.get("operation_state") if isinstance(record, dict) else None
+        return state if state in {"BOOTING", "IDLE", "DEPLOYMENT", "RECOVERY"} else "BOOTING"
 
     def recover_resource_reservation(self, recovery_id: str) -> dict[str, Any]:
         """Explicit local recovery (Runtime control socket only, never HTTP).
@@ -1237,6 +1261,12 @@ class SiteManager:
 
     def ppu_snapshot(self) -> dict[str, Any]:
         ppu = self.config.ppu
+        # One observation of the existing admission authorities. In particular,
+        # an idle Job lease is not an idle PPU while a Batch owns the Reservation.
+        with self._execution_lock:
+            reservation = self.resource_reservation_snapshot()
+            execution = self.execution_lease_snapshot()
+            activation = self.runtime_quiesce_snapshot()
         return {
             "ppu_id": ppu.id,
             "facility_id": ppu.facility_id,
@@ -1244,9 +1274,9 @@ class SiteManager:
             "display_name": ppu.display_name,
             "site_count": self.config.site_count,
             "enabled_site_count": self.config.enabled_site_count,
-            "execution": self.execution_lease_snapshot(),
-            "resource_reservation": self.resource_reservation_snapshot(),
-            "runtime_activation": self.runtime_quiesce_snapshot(),
+            "execution": execution,
+            "resource_reservation": reservation,
+            "runtime_activation": activation,
             "capabilities": {
                 "max_supported_sites": self.config.server.max_supported_sites,
                 "operations": [

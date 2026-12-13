@@ -52,7 +52,8 @@ async def run_runtimes(specs: tuple[MockPPUSpec, ...]) -> None:
         for spec in specs:
             paths = spec.paths()
             tasks.create_task(_run(paths["config"], paths["runtime_socket"],
-                                   mock_asset_set=(paths["product"], spec.control_plane)))
+                                   mock_asset_set=(paths["product"], spec.control_plane),
+                                   operation_state=paths["operation_state"]))
 
 
 def run_threads(calls: list[tuple[str, Callable[[], None]]]) -> None:

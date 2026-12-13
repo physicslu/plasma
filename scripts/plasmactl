@@ -31,4 +31,9 @@ export PLASMA_CLI_BACKEND_DIR="$backend_root"
 # Never write bytecode into a verified, hash-pinned kit or release tree.
 export PYTHONDONTWRITEBYTECODE=1
 export PLASMACTL_WRAPPER="$wrapper_path"
+# `plasmactl ppu` signs to the PPU Bootstrap with the controller's own Bootstrap
+# library (DPS-01); a checkout provides it beside the CLI, an installed
+# controller provides it on its own Python path.
+controller_root="$repo_root/controller/manager/src"
+[[ -d "$controller_root/plasma_manager" ]] && utility_root="$utility_root:$controller_root"
 PYTHONPATH="$utility_root${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m plasma_cli.main "$@"

@@ -192,18 +192,11 @@ class LaggingFleet:
 
 
 class Rig:
-    def __init__(self, tmp_path, sites, *, legacy_gate=False, lag_s=2.0, **ppu):
+    def __init__(self, tmp_path, sites, *, lag_s=2.0, **ppu):
         self.done, self.errors = threading.Event(), []
         handler = type("Handler", (BootstrapPlasmaManagerHandler,), {})
         self.handler = handler
         gate = handler.platform_gate_reason
-        if legacy_gate:
-            # The pre-change programming gate: the maintenance block, PPU-wide.
-            def gate(alias, handler=handler):
-                probe = object.__new__(handler)
-                probe._fleet_item_for_alias = probe._programming_fleet_item_for_alias
-                block = handler._platform_mutation_block(probe, alias)
-                return None if block is None else ("TARGET_NOT_READY", block[0].upper())
         self.batches, self.workflow, gateways, coordinators = rig(
             tmp_path, sites=sites, spawn_batch=self.spawn, platform_gate=gate)
         self.ppu = AuthoritativePPU(gateways["z2"], sites, **ppu)
@@ -408,32 +401,31 @@ def test_t5_ppu_lease_refuses_a_foreign_post_while_a_batch_holds_it(tmp_path):
 
 # ------------------------------------------------------------------------ T6
 
-def _probe(r, programming):
+def _probe(r):
     probe = object.__new__(r.handler)
     probe._fleet_item_for_alias = probe._programming_fleet_item_for_alias
-    return r.handler._platform_mutation_block(probe, "z2", programming=programming)
+    return r.handler._platform_mutation_block(probe, "z2")
 
 
-def test_t6_platform_maintenance_still_requires_the_whole_ppu_idle(tmp_path):
+def test_t6_programming_admission_is_site_level_not_ppu_wide(tmp_path):
+    """DPS-01: Deployment exclusion is the PPU Bootstrap's atomic Operation
+    State admission; the Manager keeps no PPU-wide maintenance gate."""
     r = Rig(tmp_path, (1, 2), lag_s=0.0)
     r.ppu.hold.add(1)
     r.start((1,), repeat=1)
     r.until(lambda: r.posted(1) == 1, "Site 1 active")
-    assert _probe(r, programming=False)[0] == "ppu_busy"       # maintenance: unchanged
-    assert _probe(r, programming=True) is None                 # programming: Site-level
+    assert _probe(r) is None                                   # peer Site admissible
     r.fleet.observation = "stale"
-    assert _probe(r, programming=False)[0] == "ppu_busy"
-    r.finish()
-    r.until(lambda: not r.ppu._running(), "idle")
-    assert _probe(r, programming=False)[0] == "ppu_idle_state_unproven"
+    assert _probe(r)[0] == "ppu_observation_untrusted"
     r.fleet.observation = "current"
-    assert _probe(r, programming=False) is None
+    r.finish()
 
 
 @pytest.mark.parametrize("state, reason", [
-    ({"deployment": {"state": "recovery_required"}}, "ADMISSION_PPU_RECOVERY_REQUIRED"),
-    ({"runtime": {"state": "recovery_required"}}, "ADMISSION_PPU_RECOVERY_REQUIRED"),
-    ({"runtime": {"state": "runtime_activating"}}, "ADMISSION_PPU_PLATFORM_STATE_INVALID"),
+    ({"operation": {"operation_state": "RECOVERY"}}, "ADMISSION_PPU_RECOVERY_REQUIRED"),
+    ({"operation": {"operation_state": "DEPLOYMENT"}}, "ADMISSION_PPU_PLATFORM_MAINTENANCE_ACTIVE"),
+    ({"operation": {"operation_state": "BOOTING"}}, "ADMISSION_PPU_PLATFORM_MAINTENANCE_ACTIVE"),
+    ({"operation": None}, "ADMISSION_PPU_PLATFORM_STATE_INVALID"),
 ])
 def test_t6_platform_state_still_blocks_programming(tmp_path, state, reason):
     r = Rig(tmp_path, (1, 2))
@@ -535,16 +527,9 @@ def test_t8_unsafe_site_is_not_released_and_peer_keeps_cycling(tmp_path):
 
 # ------------------------------------------------- Host-only latency measurement
 
-def _measure(tmp_path, monkeypatch, *, legacy_gate, sites=(1, 2), repeat=4, job_s=0.15,
-             release_s=0.05, lag_s=0.3):
-    r = Rig(tmp_path, sites, legacy_gate=legacy_gate, lag_s=lag_s,
-            job_s=job_s, release_s=release_s)
+def _measure(tmp_path, *, sites=(1, 2), repeat=4, job_s=0.15, release_s=0.05, lag_s=0.3):
+    r = Rig(tmp_path, sites, lag_s=lag_s, job_s=job_s, release_s=release_s)
     r.batches.release_wait_s = 30.0
-    if legacy_gate:
-        # Reproduce #1503 exactly: PPU-wide gate + PPU_BUSY waited out.
-        import plasma_manager.programming_batch as module
-        monkeypatch.setattr(module, "RELEASE_PENDING_REASONS",
-                            frozenset({"SITE_NOT_READY_OR_BUSY", "PPU_BUSY"}))
     began = time.monotonic()
     r.start(sites, repeat=repeat, replace_ic_before_next_cycle=False)
     batch = r.finish(wait=60)
@@ -572,7 +557,7 @@ def _measure(tmp_path, monkeypatch, *, legacy_gate, sites=(1, 2), repeat=4, job_
                                - max(a["posted"], b["posted"]))
     lat = [x["dispatch_latency_s"] for x in rows]
     return batch, {
-        "gate": "legacy_ppu_wide" if legacy_gate else "site_level",
+        "gate": "site_level",
         "sites": len(sites), "cycles_per_site": repeat, "job_s": job_s,
         "release_s": release_s, "fleet_lag_s": lag_s, "wall_s": round(wall, 3),
         "dispatch_latency_max_s": round(max(lat), 3),
@@ -582,9 +567,8 @@ def _measure(tmp_path, monkeypatch, *, legacy_gate, sites=(1, 2), repeat=4, job_
                          for k, v in row.items()} for row in rows]}
 
 
-def test_host_latency_split_site_level_vs_legacy_ppu_wide(tmp_path, monkeypatch):
-    layered, after = _measure(tmp_path / "after", monkeypatch, legacy_gate=False)
-    legacy, before = _measure(tmp_path / "before", monkeypatch, legacy_gate=True)
+def test_host_latency_split_site_level(tmp_path):
+    layered, after = _measure(tmp_path / "after")
     assert layered["outcome"] == "PASS" and layered["cycles"]["pass"] == 8
     # Every next Cycle waited only for its own Site's release (one 0.5 s
     # re-check at most), never for the peer Site or the fleet lag.
@@ -593,9 +577,6 @@ def test_host_latency_split_site_level_vs_legacy_ppu_wide(tmp_path, monkeypatch)
         assert row["released_to_admission_s"] is not None
         assert row["released_to_admission_s"] < RELEASE_RECHECK_S + 1.0 + 0.25
     assert after["cross_site_overlap_s"] > 0.5 * 4 * 0.15
-    # The legacy (#1503) path completes too, only later: measured, not tuned.
-    assert legacy["outcome"] == "PASS"
     out = os.environ.get("PLASMA_SITE_ADMISSION_METRICS")
     if out:
-        Path(out).write_text(json.dumps({"after": after, "before": before,
-                                         "before_outcome": legacy["outcome"]}, indent=1) + "\n")
+        Path(out).write_text(json.dumps({"after": after}, indent=1) + "\n")

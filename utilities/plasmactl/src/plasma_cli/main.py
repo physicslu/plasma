@@ -236,12 +236,21 @@ def build_parser() -> argparse.ArgumentParser:
     _manager(stop)
     stop.add_argument("--batch-id", required=True)
 
-    ppu = subs.add_parser("ppu", help="remote Update/Bundle through the Console's Manager API")
+    ppu = subs.add_parser("ppu", help="remote Update/Bundle directly to the PPU Bootstrap")
     actions = ppu.add_subparsers(dest="ppu_command", required=True, metavar="ACTION")
+
+    def _controller(command, timeout: float = 30.0) -> None:
+        command.add_argument("--manager-config", type=Path, default=None,
+                             help="controller configuration holding the PPU registry and enrolled "
+                                  f"credential (default: ${operations.MANAGER_CONFIG_ENV}); "
+                                  "the Manager service need not run")
+        command.add_argument("--timeout", type=float, default=timeout,
+                             help="per-request timeout in seconds")
+
     for name in ("update", "bundle"):
         command = actions.add_parser(name, help="upload once and observe the exact deployment transaction")
-        _manager(command, 30.0)
-        command.add_argument("--ppu", required=True, help="registered Manager PPU alias")
+        _controller(command)
+        command.add_argument("--ppu", required=True, help="registered PPU alias")
         command.add_argument("--kit" if name == "update" else "--bundle", type=Path,
                              required=name == "bundle", help="exact full PS Kit archive" if name == "update"
                              else "exact Bundle v3 archive")
@@ -253,15 +262,19 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--source-sha", help="exact trusted producer source when using delivered Kit")
             for field in ("ppu-id", "facility-id", "display-name"):
                 command.add_argument("--" + field, help="first install only; existing Update identity is authoritative")
+            command.add_argument("--force", action="store_true",
+                                 help="Force Deployment: repair a PPU in RECOVERY (Runtime may be absent "
+                                      "or broken); same engine, authentication and integrity checks")
         else:
             command.add_argument("--admit-only", action="store_true", help="B2 admission without activation")
             command.add_argument("--fpga-load", action="store_true", help="explicit Bundle FPGA load request")
-    status = actions.add_parser("status", help="read-only Manager Bootstrap/Update status")
-    _manager(status, 30.0)
+    status = actions.add_parser("status", help="read-only PPU Bootstrap and Operation State")
+    _controller(status)
     status.add_argument("--ppu", required=True)
     reconcile = actions.add_parser("reconcile", help="read-only correlation of an unknown Update/Bundle outcome")
     reconcile.add_argument("--journal", type=Path, required=True)
-    reconcile.add_argument("--manager-url", default=None, help="must match the submission journal when supplied")
+    reconcile.add_argument("--manager-config", type=Path, default=None,
+                           help="must match the submission journal when supplied")
     reconcile.add_argument("--timeout", type=float, default=30.0)
 
     deploy = subs.add_parser("deploy", help="deploy PROFILE via its backend, or 'deploy status'")
@@ -352,23 +365,26 @@ def _program(args: argparse.Namespace) -> int:
 
 def _ppu(args: argparse.Namespace) -> int:
     if args.ppu_command == "status":
-        _emit(operations.ppu_status(args.manager_url, args.ppu, timeout=args.timeout))
+        _emit(operations.ppu_status(operations.manager_config_path(args.manager_config),
+                                    args.ppu, timeout=args.timeout))
         return EXIT_PASS
     if args.ppu_command == "reconcile":
         response, code = operations.ppu_reconcile(args.journal, timeout=args.timeout,
-                                                 manager_url=args.manager_url)
+                                                 manager_config=args.manager_config)
     else:
         update = args.ppu_command == "update"
         identity = ({key: getattr(args, key) for key in ("ppu_id", "facility_id", "display_name")}
                     if update else {})
         identity = {key: value for key, value in identity.items() if value is not None}
         response, code = operations.ppu_submit(
-            args.manager_url, args.ppu, args.kit if update else args.bundle, args.sha256,
+            operations.manager_config_path(args.manager_config), args.ppu,
+            args.kit if update else args.bundle, args.sha256,
             args.journal, kind="ppu-runtime" if update else "bundle", timeout=args.timeout,
             wait_timeout=args.wait_timeout, no_wait=args.no_wait,
             source_sha=args.source_sha if update else None, first_install=identity,
             admit_only=False if update else args.admit_only,
-            fpga_load=False if update else args.fpga_load)
+            fpga_load=False if update else args.fpga_load,
+            force=args.force if update else False)
     _emit(response)
     return code
 

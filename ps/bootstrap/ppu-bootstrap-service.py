@@ -24,6 +24,7 @@ import argparse
 import base64
 import binascii
 import fcntl
+import functools
 import hashlib
 import hmac
 import http.client
@@ -155,6 +156,10 @@ class ServicePaths:
     @property
     def restart_receipt(self) -> Path:
         return self.state_root / "bootstrap-restart-receipt.json"
+
+    @property
+    def operation_state(self) -> Path:
+        return _operation_module().operation_state_path(self.state_root)
 
 
 @dataclass(frozen=True)
@@ -769,6 +774,65 @@ def _recover_interrupted_api_deployment(paths: ServicePaths) -> dict[str, Any] |
 
 def _controller_module() -> ModuleType:
     return _load_script(Path(__file__).with_name("ppu_controller.py"), "plasma_ppu_controller")
+
+
+def _operation_module() -> ModuleType:
+    """The PPU Operation State gate lives in the one Coordinator module, so the
+    Bootstrap API and the device-local Coordinator share one implementation."""
+    return _cached_script(Path(__file__).with_name("ppu-bootstrap-deployment.py"),
+                          "plasma_ppu_operation_state")
+
+
+def _readiness_module() -> ModuleType:
+    """Existing read-only Gateway/G13 readiness (installed beside the Bootstrap;
+    ``ps/utilities/install`` in a source checkout)."""
+    here = Path(__file__).resolve()
+    for path in (here.with_name("ppu_runtime_local_readiness.py"),
+                 here.parents[1] / "utilities/install/ppu_runtime_local_readiness.py"):
+        if path.is_file():
+            return _cached_script(path, "plasma_ppu_runtime_local_readiness")
+    raise BootstrapServiceError("runtime local readiness check is not installed")
+
+
+# DPS-01 Operation State timing. Upload ownership without a running worker
+# expires (no PPU-wide permanent DEPLOYMENT); RECOVERY retries POST.
+OPERATION_MONITOR_INTERVAL_S = 2.0
+DEPLOYMENT_IDLE_EXPIRY_S = 120.0
+DEPLOYMENT_MAX_EXPIRY_S = 1800.0
+RECOVERY_POST_RETRY_S = 30.0
+# BOOTING waits this long for services that are still starting (POST TIMEOUT
+# -> RECOVERY); a definite POST failure goes to RECOVERY at once.
+BOOTING_TIMEOUT_S = 180.0
+POST_STARTING_CHECKS = frozenset({"service_readiness", "runtime_admission"})
+POST_SCHEMA = "plasma.ppu.post.v1"
+
+
+class OperationStateRefused(BootstrapServiceError):
+    """The PPU Operation State refused the request; nothing was changed."""
+
+    def __init__(self, code: str, detail: Any = None) -> None:
+        super().__init__(code)
+        self.code, self.detail = code, detail
+
+
+def _record_kind(record: Mapping[str, Any]) -> str:
+    if record.get("kind") == FPGA_RESOLVE_KIND:
+        return FPGA_RESOLVE_KIND
+    if "mode" in record or "admission_transaction_id" in record:
+        return "bundle"
+    return "ppu-runtime"
+
+
+def _supersede_api_record(paths: ServicePaths, record: Mapping[str, Any]) -> dict[str, Any]:
+    """Force over an unresolved Runtime API record: the exact record is kept
+    verbatim as evidence; it is never cleared, edited or replayed."""
+    root = paths.state_root / "deployment-superseded"
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target = root / f"api-{record['transaction_id']}.json"
+    if not target.exists():
+        _atomic_json(target, record)
+    return {"transaction_id": record["transaction_id"], "state": record["state"],
+            "error_code": record.get("error_code"), "evidence": str(target)}
 
 
 def current_controller_credential(paths: ServicePaths) -> str:
@@ -1461,6 +1525,29 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         self.reconcile_crash_at: str | None = None   # Host-test crash injection only
         super().__init__(address, BootstrapHandler)
 
+    # DPS-01: the single PPU Operation State authority. Resolved lazily from
+    # the bound paths so every construction of this server shares one gate.
+    post_runner: Callable[[], dict[str, Any]] | None = None
+    last_post: dict[str, Any] | None = None
+    last_runtime: dict[str, Any] | None = None
+    _last_recovery_post = 0.0
+
+    @functools.cached_property
+    def operations(self) -> ModuleType:
+        return _operation_module()
+
+    @functools.cached_property
+    def operation_gate(self) -> Any:
+        return self.operations.OperationGate(self.bootstrap_paths.operation_state)
+
+    @functools.cached_property
+    def post_lock(self) -> threading.Lock:
+        return threading.Lock()
+
+    @functools.cached_property
+    def monitor_stop(self) -> threading.Event:
+        return threading.Event()
+
     def _reconcile_point(self, name: str) -> None:
         if name not in RECONCILE_CRASH_POINTS:
             raise ValueError(name)
@@ -1470,7 +1557,8 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
     # -- LOM-P2A-2 safety observation (read-only; never modifies records)
     def _safety_probe(self) -> Any:
         paths = self.bootstrap_paths
-        return self.controller_module.PPUSafetyProbe(
+        module = getattr(self, "controller_module", None) or _controller_module()
+        return module.PPUSafetyProbe(
             seal_dir=paths.seal_dir, runtime_control_socket=paths.runtime_control_socket,
             reload_fence=paths.reload_fence, bootstrap_active=self._bootstrap_active,
             bootstrap_unknown=self._bootstrap_unknown,
@@ -1506,7 +1594,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             return True
         return journal is not None and journal.get("state") not in COORDINATOR_SAFE_RESTART_STATES
 
-    def _start_worker(self, worker: Callable[[], None]) -> None:
+    def _start_worker(self, worker: Callable[[], None], owner_id: str) -> None:
         """Run a deployment worker holding the restart fence shared until its
         terminal record is written. The admitting request already holds it, so
         the restart guard cannot slip in between admission and this hold."""
@@ -1516,7 +1604,13 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             try:
                 worker()
             finally:
-                _release_restart_fence(fence)
+                # A worker that died before its terminal transition never
+                # leaves DEPLOYMENT held: unresolved is RECOVERY, not IDLE.
+                try:
+                    self.operation_gate.transition("RECOVERY", reason="deployment worker ended",
+                                                   owner_id=owner_id)
+                finally:
+                    _release_restart_fence(fence)
 
         self.deployment_thread = threading.Thread(target=held, name="plasma-bootstrap-deploy",
                                                   daemon=True)
@@ -1525,6 +1619,264 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         except BaseException:
             _release_restart_fence(fence)
             raise
+
+    # -- DPS-01 PPU Operation State --------------------------------------------
+    def _deployment_safety_blockers(self) -> list[str]:
+        """Existing safety observation: no FPGA reload or Bootstrap transaction
+        may be in progress. Seals and OUTCOME_UNKNOWN stay as they are (a
+        software repair never clears them)."""
+        probe = self._safety_probe()
+        blockers = [op for op in probe.active_operations()
+                    if not op.startswith("site-job:")]   # the Runtime admission decides those
+        if probe._reload_fence_held() is None:
+            blockers.append("FPGA_RELOAD_FENCE_UNKNOWN")
+        return blockers
+
+    def admit_operation(self, *, upload_id: str | None = None, force: bool = False,
+                        kind: str = "api") -> dict[str, Any]:
+        """Atomically take the PPU for a deployment, or continue the DEPLOYMENT
+        this Bootstrap already holds for the same upload. Caller holds
+        ``mutation_lock``."""
+        if self.deployment_thread is not None and self.deployment_thread.is_alive():
+            raise OperationStateRefused("DEPLOYMENT_RUNNING", self.operation_status())
+        current = self.operation_gate.read()
+        held = (current or {}).get("owner") or {}
+        if (upload_id is not None and current and current["operation_state"] == "DEPLOYMENT"
+                and held.get("upload_id") == upload_id and held.get("pid") == os.getpid()):
+            if force and held.get("force") is not True:
+                raise OperationStateRefused("FORCE_NOT_ADMITTED_FOR_UPLOAD")
+            self.operation_gate.progress(held["id"])
+            return held
+        owner = self.operations.operation_owner(kind, uuid.uuid4().hex, force=force)
+        if upload_id is not None:
+            owner["upload_id"] = upload_id
+        try:
+            self.operation_gate.claim_deployment(
+                owner, runtime_control_socket=self.bootstrap_paths.runtime_control_socket,
+                safety=self._deployment_safety_blockers)
+        except self.operations.OperationRefused as exc:
+            raise OperationStateRefused(exc.code, exc.detail) from None
+        return owner
+
+    def require_upload_owner(self, upload_id: str) -> dict[str, Any]:
+        current = self.operation_gate.read()
+        owner = (current or {}).get("owner") or {}
+        if not (current and current["operation_state"] == "DEPLOYMENT"
+                and owner.get("upload_id") == upload_id and owner.get("pid") == os.getpid()):
+            raise OperationStateRefused("UPLOAD_NOT_OWNED_BY_DEPLOYMENT", {
+                "operation_state": current["operation_state"] if current else "BOOTING"})
+        self.operation_gate.progress(owner["id"])
+        return owner
+
+    def _finish_deployment(self, record: dict[str, Any], owner_id: str) -> None:
+        """DEPLOYMENT + success -> BOOTING (-> POST); failure -> RECOVERY. The
+        state is settled before the terminal record is published, so a client
+        that sees ``succeeded`` already sees the rechecked PPU."""
+        if record.get("state") == "succeeded":
+            if self.operation_gate.transition("BOOTING", reason="deployment succeeded",
+                                              owner_id=owner_id) is not None:
+                receipt = _restart_receipt(self.bootstrap_paths) or {}
+                if receipt.get("state") != "scheduled":   # a restarted Bootstrap runs POST
+                    # Restarted services may still be starting: the monitor
+                    # keeps retrying POST until the BOOTING timeout.
+                    self.run_post_transition(expect="BOOTING", starting=True,
+                                             finished=record)
+        else:
+            self.operation_gate.transition("RECOVERY", owner_id=owner_id,
+                                           reason="deployment " + str(record.get("state")))
+        _atomic_json(self.bootstrap_paths.deployment_record, record)
+
+    def operation_status(self) -> dict[str, Any]:
+        """The one external ``operation_state``. PROGRAMMING is IDLE while the
+        Runtime holds its Reservation or execution lease (cached observation;
+        admission itself never relies on it)."""
+        record = self.operation_gate.read()
+        state = record["operation_state"] if record else "BOOTING"
+        runtime = self.last_runtime or {}
+        if state == "IDLE" and runtime.get("state") == "BUSY":
+            state = "PROGRAMMING"
+        owner = (record or {}).get("owner") or {}
+        return {
+            "schema": self.operations.OPERATION_STATE_SCHEMA,
+            "operation_state": state,
+            "reason": (record or {}).get("reason"),
+            "since_epoch_s": (record or {}).get("since_epoch_s"),
+            "deployment": ({"kind": owner.get("kind"), "force": owner.get("force") is True,
+                            "upload_id": owner.get("upload_id")} if state == "DEPLOYMENT" else None),
+            "runtime_admission": self.last_runtime,
+            "post": self.last_post,
+        }
+
+    def power_on_self_test(self, finished: dict[str, Any] | None = None) -> dict[str, Any]:
+        """M2 POST: aggregate the EXISTING checks into one result.
+
+        Host observation only: PASS never claims FPGA, Site electrical or
+        SAFE_OFF qualification. Every check distinguishes PASS, FAIL, ABSENT
+        and UNKNOWN; a required check passes only on positive evidence.
+        ``finished``: the terminal API record being published by
+        ``_finish_deployment`` (the journal still holds its in-flight copy).
+        """
+        paths = self.bootstrap_paths
+        checks: list[dict[str, Any]] = []
+
+        def check(name: str, result: str, detail: Any = None, *, required: bool = True) -> None:
+            checks.append({"check": name, "result": result, "required": required, "detail": detail})
+
+        # Deployment Journal: no in-flight or unresolved transaction.
+        try:
+            record = finished or _deployment_api_record(paths)
+            unresolved = (record is not None and record["state"]
+                          in DEPLOYMENT_API_IN_FLIGHT_STATES | {"recovery_required"})
+            check("deployment_journal", "FAIL" if unresolved or self._bootstrap_recovery_required()
+                  else "PASS", {"api_state": (record or {}).get("state"),
+                                "coordinator_safe": not self._bootstrap_recovery_required()})
+        except BootstrapServiceError as exc:
+            check("deployment_journal", "UNKNOWN", str(exc))
+        # Software Identity / Integrity, Programming Engine and FPGA status
+        # from the one Coordinator inventory (no second registry).
+        try:
+            target = _trusted_package_target(paths)
+        except (BootstrapServiceError, OSError, ValueError):
+            target = None
+        inventory = _platform_inventory(paths, target, None)
+        components = {item.get("id"): item for item in inventory.get("components") or []
+                      if isinstance(item, dict)}
+        release = components.get("runtime-release") or {}
+        check("software_identity",
+              "ABSENT" if not release.get("installed")
+              else "FAIL" if release.get("integrity") == "FAILED" else "PASS",
+              {"release": release.get("version"), "integrity": release.get("integrity")})
+        plane = components.get("bootstrap-control-plane") or {}
+        check("control_plane_integrity", "FAIL" if plane.get("integrity") == "FAILED" else
+              "PASS" if plane.get("integrity") == "VERIFIED" else "NOT_VERIFIED",
+              plane.get("detail"), required=plane.get("integrity") == "FAILED")
+        engine = components.get("openocd-engine") or {}
+        check("programming_engine", "PASS" if engine.get("integrity") == "VERIFIED"
+              else "ABSENT" if not engine.get("installed") else "FAIL",
+              engine.get("detail") or engine.get("version"), required=False)
+        fpga = next((item for item in components.values()
+                     if str(item.get("id", "")).startswith("fpga")
+                     and "loaded_image" in item), {})
+        check("fpga_status", "NOT_VERIFIED", {"loaded_image": fpga.get("loaded_image"),
+                                              "physical": "NOT_RUN"}, required=False)
+        for item in inventory.get("compatibility") or []:
+            if item.get("check") in {"site_worker_protocol", "site_adapter_driver_abi"}:
+                check(item["check"], item.get("result", "UNKNOWN"), item.get("detail"))
+        # Previous Job / Reservation through the Runtime's own admission lock.
+        runtime = self.operations.runtime_admission(paths.runtime_control_socket)
+        self.last_runtime = runtime
+        check("runtime_admission", {"IDLE": "PASS", "BUSY": "PASS", "DOWN": "ABSENT"}.get(
+            runtime["state"], "FAIL"), runtime)
+        # Service readiness + Controller Authentication readiness (G13 bound
+        # to this Bootstrap identity) - the existing read-only GET checker.
+        host, port = self.server_address[:2]
+        local = "127.0.0.1" if host in ("0.0.0.0", "") else host   # same device, same address
+        try:
+            readiness = _readiness_module().check(
+                f"http://{local}:{paths.gateway_port}", f"http://{local}:{port}", timeout_s=5.0)
+            check("service_readiness", "PASS", readiness.get("g13"))
+        except Exception as exc:  # noqa: BLE001 - any failure is not readiness
+            check("service_readiness", "FAIL", f"{type(exc).__name__}: {str(exc)[:200]}")
+        controller_state = self.engine.public_status(
+            self.controller_module.boot_clock()).get("controller_state")
+        check("controller_authentication",
+              "PASS" if controller_state in {"NORMAL", "RECOVERY_ONLY"}
+              else "ABSENT" if controller_state == "UNENROLLED" else "FAIL",
+              controller_state, required=controller_state not in {"UNENROLLED"})
+        # Site Hardware Safety: existing seals and unknown observations.
+        probe = self._safety_probe()
+        seals, blockers = probe.seals(), probe.extra_blockers()
+        check("site_safety", "FAIL" if seals or blockers else "PASS",
+              {"sealed_sites": seals, "blockers": blockers,
+               "electrical_safe_off": "NOT_CLAIMED_HOST_OBSERVATION"})
+        failed = [item["check"] for item in checks
+                  if item["required"] and item["result"] != "PASS"]
+        return {"schema": POST_SCHEMA, "result": "FAIL" if failed else "PASS",
+                "failed": failed, "checks": checks, "observed_at_epoch_s": time.time()}
+
+    def run_post_transition(self, *, expect: str, starting: bool = False,
+                            finished: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """BOOTING/RECOVERY + POST: PASS -> IDLE (RECOVERY passes via BOOTING);
+        FAIL or an exception -> RECOVERY. Only from the expected state.
+        ``starting``: within the BOOTING timeout a failure of only the
+        still-starting services keeps BOOTING (retried next step)."""
+        with self.post_lock:
+            try:
+                post = dict(self.post_runner() if self.post_runner
+                            else self.power_on_self_test(finished))
+            except Exception as exc:  # noqa: BLE001 - POST timeout/crash is FAIL
+                post = {"schema": POST_SCHEMA, "result": "FAIL",
+                        "failed": ["post_execution"], "detail": f"{type(exc).__name__}: {exc}"}
+            self.last_post = post
+            passed = post.get("result") == "PASS"
+            if (not passed and starting and expect == "BOOTING"
+                    and set(post.get("failed") or ["post_execution"]) <= POST_STARTING_CHECKS):
+                return None
+            if expect == "RECOVERY":
+                if not passed or self.operation_gate.transition(
+                        "BOOTING", reason="automatic recovery", expect="RECOVERY") is None:
+                    return None
+                expect = "BOOTING"
+            return self.operation_gate.transition(
+                "IDLE" if passed else "RECOVERY", expect=expect,
+                reason="POST PASS" if passed else "POST FAIL: " + ",".join(post.get("failed") or []))
+
+    def reconcile_operation_state(self) -> None:
+        """One monitor step: bound every non-IDLE state; never assume SAFE_OFF."""
+        gate, record = self.operation_gate, self.operation_gate.read()
+        state = record["operation_state"] if record else "BOOTING"
+        runtime = self.operations.runtime_admission(self.bootstrap_paths.runtime_control_socket)
+        self.last_runtime = runtime
+        now = time.time()
+        if state == "BOOTING":
+            # A scheduled Bootstrap restart re-enters BOOTING itself; neither
+            # it nor a slow start may hold BOOTING past the timeout.
+            starting = now - ((record or {}).get("since_epoch_s") or now) < BOOTING_TIMEOUT_S
+            if not starting or (_restart_receipt(self.bootstrap_paths) or {}).get("state") != "scheduled":
+                self.run_post_transition(expect="BOOTING", starting=starting)
+        elif state == "IDLE":
+            seals = self._safety_probe().seals()
+            if runtime["state"] != "IDLE" and runtime["state"] != "BUSY" or seals:
+                gate.transition("RECOVERY", expect="IDLE", reason=(
+                    "sealed Sites" if seals else "Runtime admission " + runtime["state"]))
+        elif state == "DEPLOYMENT":
+            owner = (record or {}).get("owner") or {}
+            ours = owner.get("pid") == os.getpid() and self.operations.owner_alive(owner)
+            if not self.operations.owner_alive(owner):
+                gate.transition("RECOVERY", owner_id=owner.get("id"),
+                                reason="deployment owner process ended")
+            elif ours and not (self.deployment_thread is not None and self.deployment_thread.is_alive()):
+                # Upload or B2 admission without a running transaction: nothing
+                # executed, so expiry rechecks (BOOTING) instead of RECOVERY.
+                progress = (record or {}).get("progress_epoch_s") or 0
+                since = (record or {}).get("since_epoch_s") or 0
+                if now - progress >= DEPLOYMENT_IDLE_EXPIRY_S or now - since >= DEPLOYMENT_MAX_EXPIRY_S:
+                    with self.mutation_lock:
+                        if not (self.deployment_thread is not None and self.deployment_thread.is_alive()):
+                            gate.transition("BOOTING", owner_id=owner.get("id"),
+                                            reason="deployment ownership expired without execution")
+        elif state == "RECOVERY" and now - self._last_recovery_post >= RECOVERY_POST_RETRY_S:
+            self._last_recovery_post = now
+            self.run_post_transition(expect="RECOVERY")
+
+    def start_operation_monitor(self) -> None:
+        """POWER ON -> BOOTING, rebuilt from durable evidence (not a stale
+        flag); a live device-local repair keeps its DEPLOYMENT."""
+        gate = self.operation_gate
+        with gate.locked():
+            current = gate.read()
+            if not (current and current["operation_state"] == "DEPLOYMENT"
+                    and self.operations.owner_alive(current.get("owner"))):
+                gate._write("BOOTING", reason="bootstrap start")
+
+        def loop() -> None:
+            while not self.monitor_stop.wait(OPERATION_MONITOR_INTERVAL_S):
+                try:
+                    self.reconcile_operation_state()
+                except Exception as exc:  # noqa: BLE001 - keep the authority alive
+                    sys.stderr.write(f"plasma-bootstrap operation monitor: {type(exc).__name__}: {exc}\n")
+
+        threading.Thread(target=loop, name="plasma-operation-state", daemon=True).start()
 
     def prune_stale_uploads(self) -> list[str]:
         """Upload retention before a new upload; never blocks the upload.
@@ -1570,6 +1922,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         self.button_watcher.start()
 
     def server_close(self) -> None:
+        self.monitor_stop.set()
         if self.admission_server is not None:
             self.admission_server.shutdown()
             self.admission_server.server_close()
@@ -1608,67 +1961,76 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         with self.mutation_lock:
             if self.deployment_thread is not None and self.deployment_thread.is_alive():
                 raise BootstrapServiceError("another deployment is already running")
-            previous = _deployment_api_record(self.bootstrap_paths)
-            if previous is not None and previous["state"] in DEPLOYMENT_API_IN_FLIGHT_STATES | {"recovery_required"}:
-                raise BootstrapServiceError("previous deployment not safe for package admission")
-            _admit_coordinator_journal(self.bootstrap_paths)
-            upload = _upload_paths(self.bootstrap_paths, upload_id)
-            meta = _read_json(upload.meta)
-            if (meta.get("state") != "committed"
-                    or meta.get("upload_id") != upload_id
-                    or type(meta.get("sha256")) is not str
-                    or not HEX64_RE.fullmatch(meta["sha256"])):
-                raise BootstrapServiceError("PACKAGE_UPLOAD_NOT_COMMITTED")
-            owner = _owner_operation(
-                self.bootstrap_paths, body["authorization"], action="bundle.admit",
-                subject_sha256=meta["sha256"], transaction_id=upload_id,
-            )
-            target = _trusted_package_target(self.bootstrap_paths)
-            # Bundle v3 verification and qualification have ONE domain
-            # owner. The API only supplies trusted upload/owner context.
-            deployment = _load_script(
-                Path(__file__).with_name("ppu-bootstrap-deployment.py"),
-                "plasma_ppu_b2_deployment_engine",
-            )
+            # B2 is non-executing: it is admitted like any deployment step and
+            # gives the PPU back unchanged. B3 is admitted again on its own.
+            owner = self.admit_operation(upload_id=upload_id)
             try:
-                plan = deployment.DeploymentCoordinator.qualify_bundle_v3_admission(
-                    upload.committed, expected_sha256=meta["sha256"],
-                    target_profile=target,
-                )
-            except (deployment.BundleV3AdmissionVerificationDenied,
-                    deployment.BundleV3AdmissionQualificationDenied) as exc:
-                raise BootstrapServiceError(str(exc)) from exc
-            fpga_qualification = plan["fpga_qualification"]
-            if plan["archive_sha256"] != owner["subject_sha256"]:
-                raise BootstrapServiceError("OWNER_AUTHORIZATION_SUBJECT_MISMATCH")
-            plan["owner_authorization"] = owner
-            transaction_id = uuid.uuid4().hex
-            now = time.time()
-            record = {
-                "schema_version": 1,
-                "transaction_id": transaction_id,
-                "state": "admitted",
-                "upload_id": upload_id,
-                "started_at_epoch_s": now,
-                "updated_at_epoch_s": now,
-                "error_code": None,
-                "error": None,
-                "result": {
-                    "result": "PASS",
-                    "stage": "package_admission_only",
-                    "owner_authorized": True,
-                    "fpga_static_qualification": (
-                        "NOT_APPLICABLE" if fpga_qualification is None
-                        else fpga_qualification["result"]),
-                    # B2 PASS is NOT execution, FPGA load or Identity readback.
-                    "fpga_loaded": False,
-                    "identity_readback": "NOT_RUN",
-                    "install_qualified": False,
-                    "plan": plan,
-                },
-            }
-            _atomic_json(self.bootstrap_paths.deployment_record, record)
-            return record
+                return self._admit_package_locked(body, upload_id)
+            finally:
+                self.operation_gate.release(owner["id"])
+
+    def _admit_package_locked(self, body: Mapping[str, Any], upload_id: str) -> dict[str, Any]:
+        previous = _deployment_api_record(self.bootstrap_paths)
+        if previous is not None and previous["state"] in DEPLOYMENT_API_IN_FLIGHT_STATES | {"recovery_required"}:
+            raise BootstrapServiceError("previous deployment not safe for package admission")
+        _admit_coordinator_journal(self.bootstrap_paths)
+        upload = _upload_paths(self.bootstrap_paths, upload_id)
+        meta = _read_json(upload.meta)
+        if (meta.get("state") != "committed"
+                or meta.get("upload_id") != upload_id
+                or type(meta.get("sha256")) is not str
+                or not HEX64_RE.fullmatch(meta["sha256"])):
+            raise BootstrapServiceError("PACKAGE_UPLOAD_NOT_COMMITTED")
+        owner = _owner_operation(
+            self.bootstrap_paths, body["authorization"], action="bundle.admit",
+            subject_sha256=meta["sha256"], transaction_id=upload_id,
+        )
+        target = _trusted_package_target(self.bootstrap_paths)
+        # Bundle v3 verification and qualification have ONE domain
+        # owner. The API only supplies trusted upload/owner context.
+        deployment = _load_script(
+            Path(__file__).with_name("ppu-bootstrap-deployment.py"),
+            "plasma_ppu_b2_deployment_engine",
+        )
+        try:
+            plan = deployment.DeploymentCoordinator.qualify_bundle_v3_admission(
+                upload.committed, expected_sha256=meta["sha256"],
+                target_profile=target,
+            )
+        except (deployment.BundleV3AdmissionVerificationDenied,
+                deployment.BundleV3AdmissionQualificationDenied) as exc:
+            raise BootstrapServiceError(str(exc)) from exc
+        fpga_qualification = plan["fpga_qualification"]
+        if plan["archive_sha256"] != owner["subject_sha256"]:
+            raise BootstrapServiceError("OWNER_AUTHORIZATION_SUBJECT_MISMATCH")
+        plan["owner_authorization"] = owner
+        transaction_id = uuid.uuid4().hex
+        now = time.time()
+        record = {
+            "schema_version": 1,
+            "transaction_id": transaction_id,
+            "state": "admitted",
+            "upload_id": upload_id,
+            "started_at_epoch_s": now,
+            "updated_at_epoch_s": now,
+            "error_code": None,
+            "error": None,
+            "result": {
+                "result": "PASS",
+                "stage": "package_admission_only",
+                "owner_authorized": True,
+                "fpga_static_qualification": (
+                    "NOT_APPLICABLE" if fpga_qualification is None
+                    else fpga_qualification["result"]),
+                # B2 PASS is NOT execution, FPGA load or Identity readback.
+                "fpga_loaded": False,
+                "identity_readback": "NOT_RUN",
+                "install_qualified": False,
+                "plan": plan,
+            },
+        }
+        _atomic_json(self.bootstrap_paths.deployment_record, record)
+        return record
 
     def start_bundle_install(self, body: Mapping[str, Any]) -> dict[str, Any]:
         """B3 only for the CURRENT B2 admission and a fresh owner install action."""
@@ -1686,134 +2048,143 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         with self.mutation_lock:
             if self.deployment_thread is not None and self.deployment_thread.is_alive():
                 raise BootstrapServiceError("B3_DEPLOYMENT_ALREADY_RUNNING")
-            earlier = _deployment_api_record(self.bootstrap_paths)
-            if (earlier is None or earlier.get("state") != "admitted"
-                    or earlier.get("upload_id") != upload_id):
-                raise BootstrapServiceError("B3_MATCHING_B2_ADMISSION_REQUIRED")
-            admitted_at = earlier.get("started_at_epoch_s")
-            age = time.time() - admitted_at if type(admitted_at) in (int, float) else -1
-            if not 0 <= age <= B2_ADMISSION_TTL_S:
-                raise BootstrapServiceError("B3_B2_ADMISSION_EXPIRED")
-            result = earlier.get("result")
-            plan = result.get("plan") if type(result) is dict else None
-            policy = _trusted_b3_install_policy(self.bootstrap_paths)
-            trusted_target = _trusted_package_target(self.bootstrap_paths)
-            if (type(plan) is not dict
-                    or result.get("stage") != "package_admission_only"
-                    or plan.get("bundle_schema") != "plasma.ppu.bundle.v3"
-                    or plan.get("kind") != "bundle"
-                    or type(plan.get("archive_sha256")) is not str
-                    or not HEX64_RE.fullmatch(plan["archive_sha256"])
-                    or type(plan.get("packages")) is not list
-                    or not plan["packages"]
-                    or plan.get("target") != trusted_target
-                    or plan.get("requested_actions") != policy["actions"]
-                    or result.get("owner_authorized") is not True
-                    or type(plan.get("owner_authorization")) is not dict
-                    or plan["owner_authorization"].get("subject_sha256") != plan["archive_sha256"]):
-                raise BootstrapServiceError("B3_ADMISSION_NOT_QUALIFIED")
-            upload = _upload_paths(self.bootstrap_paths, upload_id)
-            metadata = _read_json(upload.meta)
-            if (metadata.get("state") != "committed"
-                    or metadata.get("upload_id") != upload_id
-                    or metadata.get("sha256") != plan["archive_sha256"]
-                    or not upload.committed.is_file()
-                    or upload.committed.is_symlink()
-                    or _sha256(upload.committed) != plan["archive_sha256"]):
-                raise BootstrapServiceError("B3_UPLOADED_ARCHIVE_CHANGED")
-            # A fresh, B3-specific owner authorization bound to THIS device,
-            # these exact bytes and the CURRENT B2 transaction. The B2 receipt
-            # is never accepted as install authority.
-            owner = _owner_operation(
-                self.bootstrap_paths, body["authorization"],
-                action=("bundle.activate-fpga-load" if fpga_load else
-                        "bundle.activate" if mode == "activate" else "bundle.install"),
-                subject_sha256=plan["archive_sha256"],
-                transaction_id=earlier["transaction_id"],
-            )
-            deployment = _load_script(
-                Path(__file__).with_name("ppu-bootstrap-deployment.py"),
-                "plasma_ppu_b3_deployment_engine",
-            )
+            owner = self.admit_operation(upload_id=upload_id)
             try:
-                reverified_plan = deployment.DeploymentCoordinator.qualify_bundle_v3_admission(
-                    upload.committed, expected_sha256=plan["archive_sha256"],
-                    target_profile=trusted_target,
-                )
-            except deployment.BundleV3AdmissionVerificationDenied as exc:
-                raise BootstrapServiceError("B3_BUNDLE_REVERIFY_DENIED") from exc
-            except deployment.BundleV3AdmissionQualificationDenied as exc:
-                raise BootstrapServiceError("B3_FPGA_QUALIFICATION_DENIED") from exc
-            # Re-qualification must match B2 for the exact uploaded archive.
-            if ("fpga_qualification" not in plan or
-                    plan["fpga_qualification"] != reverified_plan["fpga_qualification"]):
-                raise BootstrapServiceError("B3_FPGA_QUALIFICATION_CHANGED")
-            has_fpga_image = any(
-                type(item) is dict and item.get("kind") == "fpga-image"
-                for item in plan["packages"])
-            if fpga_load and not has_fpga_image:
-                raise BootstrapServiceError("B3_FPGA_LOAD_REQUIRES_FPGA_IMAGE")
-            if mode == "activate" and has_fpga_image and not fpga_load:
-                raise BootstrapServiceError("B3_FPGA_ACTIVATION_REQUIRES_EXPLICIT_LOAD")
-            if mode not in policy["modes"]:
-                raise BootstrapServiceError("B3_MODE_POLICY_DENIED")
-            previous_coordinator = _admit_coordinator_journal(self.bootstrap_paths)
-            transaction_id = uuid.uuid4().hex
-            record = {
-                "schema_version": 1, "transaction_id": transaction_id,
-                "state": "queued", "upload_id": upload_id,
-                "started_at_epoch_s": time.time(),
-                "updated_at_epoch_s": time.time(),
-                "error_code": None, "error": None, "result": None,
-                "mode": mode, "fpga_load": fpga_load,
-                "admission_transaction_id": earlier["transaction_id"],
-                "owner_authorization": owner,
-            }
+                return self._start_bundle_install_locked(body, owner, upload_id, fpga_load, mode)
+            except BaseException:
+                self.operation_gate.release(owner["id"])
+                raise
+
+    def _start_bundle_install_locked(self, body: Mapping[str, Any], owner_record: Mapping[str, Any],
+                                     upload_id: str, fpga_load: bool, mode: str) -> dict[str, Any]:
+        earlier = _deployment_api_record(self.bootstrap_paths)
+        if (earlier is None or earlier.get("state") != "admitted"
+                or earlier.get("upload_id") != upload_id):
+            raise BootstrapServiceError("B3_MATCHING_B2_ADMISSION_REQUIRED")
+        admitted_at = earlier.get("started_at_epoch_s")
+        age = time.time() - admitted_at if type(admitted_at) in (int, float) else -1
+        if not 0 <= age <= B2_ADMISSION_TTL_S:
+            raise BootstrapServiceError("B3_B2_ADMISSION_EXPIRED")
+        result = earlier.get("result")
+        plan = result.get("plan") if type(result) is dict else None
+        policy = _trusted_b3_install_policy(self.bootstrap_paths)
+        trusted_target = _trusted_package_target(self.bootstrap_paths)
+        if (type(plan) is not dict
+                or result.get("stage") != "package_admission_only"
+                or plan.get("bundle_schema") != "plasma.ppu.bundle.v3"
+                or plan.get("kind") != "bundle"
+                or type(plan.get("archive_sha256")) is not str
+                or not HEX64_RE.fullmatch(plan["archive_sha256"])
+                or type(plan.get("packages")) is not list
+                or not plan["packages"]
+                or plan.get("target") != trusted_target
+                or plan.get("requested_actions") != policy["actions"]
+                or result.get("owner_authorized") is not True
+                or type(plan.get("owner_authorization")) is not dict
+                or plan["owner_authorization"].get("subject_sha256") != plan["archive_sha256"]):
+            raise BootstrapServiceError("B3_ADMISSION_NOT_QUALIFIED")
+        upload = _upload_paths(self.bootstrap_paths, upload_id)
+        metadata = _read_json(upload.meta)
+        if (metadata.get("state") != "committed"
+                or metadata.get("upload_id") != upload_id
+                or metadata.get("sha256") != plan["archive_sha256"]
+                or not upload.committed.is_file()
+                or upload.committed.is_symlink()
+                or _sha256(upload.committed) != plan["archive_sha256"]):
+            raise BootstrapServiceError("B3_UPLOADED_ARCHIVE_CHANGED")
+        # A fresh, B3-specific owner authorization bound to THIS device,
+        # these exact bytes and the CURRENT B2 transaction. The B2 receipt
+        # is never accepted as install authority.
+        owner = _owner_operation(
+            self.bootstrap_paths, body["authorization"],
+            action=("bundle.activate-fpga-load" if fpga_load else
+                    "bundle.activate" if mode == "activate" else "bundle.install"),
+            subject_sha256=plan["archive_sha256"],
+            transaction_id=earlier["transaction_id"],
+        )
+        deployment = _load_script(
+            Path(__file__).with_name("ppu-bootstrap-deployment.py"),
+            "plasma_ppu_b3_deployment_engine",
+        )
+        try:
+            reverified_plan = deployment.DeploymentCoordinator.qualify_bundle_v3_admission(
+                upload.committed, expected_sha256=plan["archive_sha256"],
+                target_profile=trusted_target,
+            )
+        except deployment.BundleV3AdmissionVerificationDenied as exc:
+            raise BootstrapServiceError("B3_BUNDLE_REVERIFY_DENIED") from exc
+        except deployment.BundleV3AdmissionQualificationDenied as exc:
+            raise BootstrapServiceError("B3_FPGA_QUALIFICATION_DENIED") from exc
+        # Re-qualification must match B2 for the exact uploaded archive.
+        if ("fpga_qualification" not in plan or
+                plan["fpga_qualification"] != reverified_plan["fpga_qualification"]):
+            raise BootstrapServiceError("B3_FPGA_QUALIFICATION_CHANGED")
+        has_fpga_image = any(
+            type(item) is dict and item.get("kind") == "fpga-image"
+            for item in plan["packages"])
+        if fpga_load and not has_fpga_image:
+            raise BootstrapServiceError("B3_FPGA_LOAD_REQUIRES_FPGA_IMAGE")
+        if mode == "activate" and has_fpga_image and not fpga_load:
+            raise BootstrapServiceError("B3_FPGA_ACTIVATION_REQUIRES_EXPLICIT_LOAD")
+        if mode not in policy["modes"]:
+            raise BootstrapServiceError("B3_MODE_POLICY_DENIED")
+        previous_coordinator = _admit_coordinator_journal(self.bootstrap_paths)
+        transaction_id = uuid.uuid4().hex
+        record = {
+            "schema_version": 1, "transaction_id": transaction_id,
+            "state": "queued", "upload_id": upload_id,
+            "started_at_epoch_s": time.time(),
+            "updated_at_epoch_s": time.time(),
+            "error_code": None, "error": None, "result": None,
+            "mode": mode, "fpga_load": fpga_load,
+            "admission_transaction_id": earlier["transaction_id"],
+            "owner_authorization": owner,
+        }
+        _atomic_json(self.bootstrap_paths.deployment_record, record)
+        previous_id = previous_coordinator["transaction_id"] if previous_coordinator else None
+
+        def worker() -> None:
+            record["state"] = "running"
+            record["updated_at_epoch_s"] = time.time()
             _atomic_json(self.bootstrap_paths.deployment_record, record)
-            previous_id = previous_coordinator["transaction_id"] if previous_coordinator else None
-
-            def worker() -> None:
-                record["state"] = "running"
-                record["updated_at_epoch_s"] = time.time()
-                _atomic_json(self.bootstrap_paths.deployment_record, record)
-                try:
-                    runner = getattr(self, "bundle_install_runner", run_bundle_install_subprocess)
-                    evidence = dict(runner(
-                        self.bootstrap_paths, upload_id,
-                        {"api_transaction_id": transaction_id,
-                         "archive_sha256": plan["archive_sha256"],
-                         "target": dict(trusted_target),
-                         "mode": mode, "fpga_load": fpga_load},
-                    ))
-                    correlation = _reconcile_b3_install_result(
-                        self.bootstrap_paths, api_transaction_id=transaction_id,
-                        previous_coordinator_id=previous_id,
-                        runner_result=evidence, fpga_load=fpga_load,
-                        mode=mode,
-                    )
-                except Exception as exc:
-                    known = _b3_known_failure(
-                        self.bootstrap_paths, api_transaction_id=transaction_id,
-                        previous_coordinator_id=previous_id,
-                    )
-                    if known is not None:
-                        record["state"] = "failed"
-                        record["error_code"] = known["error_code"]
-                        record["error"] = known["coordinator_state"]
-                        record["result"] = {"result": "FAIL", "coordinator_receipt": known}
-                    else:
-                        record["state"] = "recovery_required"
-                        record["error_code"] = "b3_install_outcome_unreconciled"
-                        record["error"] = type(exc).__name__
-                        record["result"] = None
+            try:
+                runner = getattr(self, "bundle_install_runner", run_bundle_install_subprocess)
+                evidence = dict(runner(
+                    self.bootstrap_paths, upload_id,
+                    {"api_transaction_id": transaction_id,
+                     "archive_sha256": plan["archive_sha256"],
+                     "target": dict(trusted_target),
+                     "mode": mode, "fpga_load": fpga_load},
+                ))
+                correlation = _reconcile_b3_install_result(
+                    self.bootstrap_paths, api_transaction_id=transaction_id,
+                    previous_coordinator_id=previous_id,
+                    runner_result=evidence, fpga_load=fpga_load,
+                    mode=mode,
+                )
+            except Exception as exc:
+                known = _b3_known_failure(
+                    self.bootstrap_paths, api_transaction_id=transaction_id,
+                    previous_coordinator_id=previous_id,
+                )
+                if known is not None:
+                    record["state"] = "failed"
+                    record["error_code"] = known["error_code"]
+                    record["error"] = known["coordinator_state"]
+                    record["result"] = {"result": "FAIL", "coordinator_receipt": known}
                 else:
-                    record["state"] = "succeeded"
-                    record["result"] = {**evidence, "coordinator_receipt": correlation}
-                record["updated_at_epoch_s"] = time.time()
-                _atomic_json(self.bootstrap_paths.deployment_record, record)
+                    record["state"] = "recovery_required"
+                    record["error_code"] = "b3_install_outcome_unreconciled"
+                    record["error"] = type(exc).__name__
+                    record["result"] = None
+            else:
+                record["state"] = "succeeded"
+                record["result"] = {**evidence, "coordinator_receipt": correlation}
+            record["updated_at_epoch_s"] = time.time()
+            self._finish_deployment(record, owner_record["id"])
 
-            self._start_worker(worker)
-            return record
+        self._start_worker(worker, owner_record["id"])
+        return record
 
     def plan_job_fpga(self, body: Mapping[str, Any]) -> dict[str, Any]:
         """ADR-0004 PLAN: the Coordinator's read-only resolution for one Job.
@@ -1862,95 +2233,104 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         with self.mutation_lock:
             if self.deployment_thread is not None and self.deployment_thread.is_alive():
                 raise BootstrapServiceError("FPGA_RESOLVE_DEPLOYMENT_RUNNING")
-            earlier = _deployment_api_record(self.bootstrap_paths)
-            if (earlier is None or earlier.get("kind") != FPGA_RESOLVE_KIND
-                    or earlier.get("state") != "fpga_planned"
-                    or earlier.get("transaction_id") != plan_tx):
-                raise BootstrapServiceError("FPGA_RESOLVE_MATCHING_PLAN_REQUIRED")
-            planned_at = earlier.get("started_at_epoch_s")
-            age = time.time() - planned_at if type(planned_at) in (int, float) else -1
-            if not 0 <= age <= B2_ADMISSION_TTL_S:
-                raise BootstrapServiceError("FPGA_RESOLVE_PLAN_EXPIRED")
-            result = earlier.get("result")
-            plan = result.get("plan") if type(result) is dict else None
-            if (type(plan) is not dict or result.get("stage") != "fpga_resolution_plan"
-                    or plan.get("decision") != "switch"
-                    or type(plan.get("asset_set_sha256")) is not str
-                    or not HEX64_RE.fullmatch(plan["asset_set_sha256"])):
-                raise BootstrapServiceError("FPGA_RESOLVE_PLAN_NOT_QUALIFIED")
-            requirement = _fpga_requirement(plan.get("requirement"))
-            # A fresh owner authorization bound to THIS device, the planned
-            # Library Set and the CURRENT plan transaction.
-            owner = _owner_operation(
-                self.bootstrap_paths, body["authorization"],
-                action="bundle.activate-fpga-load",
-                subject_sha256=plan["asset_set_sha256"], transaction_id=plan_tx,
-            )
-            # The same generic device B3 enablement the Root bundle-load needs.
-            _trusted_b3_install_policy(self.bootstrap_paths)
-            trusted_target = _trusted_package_target(self.bootstrap_paths)
-            previous_coordinator = _admit_coordinator_journal(self.bootstrap_paths)
-            previous_id = previous_coordinator["transaction_id"] if previous_coordinator else None
-            transaction_id = uuid.uuid4().hex
-            now = time.time()
-            record = {
-                "schema_version": 1, "transaction_id": transaction_id,
-                "kind": FPGA_RESOLVE_KIND, "state": "queued", "upload_id": None,
-                "started_at_epoch_s": now, "updated_at_epoch_s": now,
-                "error_code": None, "error": None, "result": None,
-                "plan_transaction_id": plan_tx, "plan": plan,
-                "owner_authorization": owner,
-            }
+            operation = self.admit_operation(kind="fpga")
+            try:
+                return self._start_fpga_resolve_locked(body, plan_tx, operation)
+            except BaseException:
+                self.operation_gate.release(operation["id"])
+                raise
+
+    def _start_fpga_resolve_locked(self, body: Mapping[str, Any], plan_tx: str,
+                                   operation: Mapping[str, Any]) -> dict[str, Any]:
+        earlier = _deployment_api_record(self.bootstrap_paths)
+        if (earlier is None or earlier.get("kind") != FPGA_RESOLVE_KIND
+                or earlier.get("state") != "fpga_planned"
+                or earlier.get("transaction_id") != plan_tx):
+            raise BootstrapServiceError("FPGA_RESOLVE_MATCHING_PLAN_REQUIRED")
+        planned_at = earlier.get("started_at_epoch_s")
+        age = time.time() - planned_at if type(planned_at) in (int, float) else -1
+        if not 0 <= age <= B2_ADMISSION_TTL_S:
+            raise BootstrapServiceError("FPGA_RESOLVE_PLAN_EXPIRED")
+        result = earlier.get("result")
+        plan = result.get("plan") if type(result) is dict else None
+        if (type(plan) is not dict or result.get("stage") != "fpga_resolution_plan"
+                or plan.get("decision") != "switch"
+                or type(plan.get("asset_set_sha256")) is not str
+                or not HEX64_RE.fullmatch(plan["asset_set_sha256"])):
+            raise BootstrapServiceError("FPGA_RESOLVE_PLAN_NOT_QUALIFIED")
+        requirement = _fpga_requirement(plan.get("requirement"))
+        # A fresh owner authorization bound to THIS device, the planned
+        # Library Set and the CURRENT plan transaction.
+        owner = _owner_operation(
+            self.bootstrap_paths, body["authorization"],
+            action="bundle.activate-fpga-load",
+            subject_sha256=plan["asset_set_sha256"], transaction_id=plan_tx,
+        )
+        # The same generic device B3 enablement the Root bundle-load needs.
+        _trusted_b3_install_policy(self.bootstrap_paths)
+        trusted_target = _trusted_package_target(self.bootstrap_paths)
+        previous_coordinator = _admit_coordinator_journal(self.bootstrap_paths)
+        previous_id = previous_coordinator["transaction_id"] if previous_coordinator else None
+        transaction_id = uuid.uuid4().hex
+        now = time.time()
+        record = {
+            "schema_version": 1, "transaction_id": transaction_id,
+            "kind": FPGA_RESOLVE_KIND, "state": "queued", "upload_id": None,
+            "started_at_epoch_s": now, "updated_at_epoch_s": now,
+            "error_code": None, "error": None, "result": None,
+            "plan_transaction_id": plan_tx, "plan": plan,
+            "owner_authorization": owner,
+        }
+        _atomic_json(self.bootstrap_paths.deployment_record, record)
+
+        journal_before = _file_sha256(self.bootstrap_paths.coordinator_journal)
+
+        def worker() -> None:
+            record["state"] = "running"
+            record["updated_at_epoch_s"] = time.time()
             _atomic_json(self.bootstrap_paths.deployment_record, record)
-
-            journal_before = _file_sha256(self.bootstrap_paths.coordinator_journal)
-
-            def worker() -> None:
-                record["state"] = "running"
-                record["updated_at_epoch_s"] = time.time()
-                _atomic_json(self.bootstrap_paths.deployment_record, record)
-                try:
-                    runner = getattr(self, "fpga_resolve_runner", run_fpga_resolve_subprocess)
-                    evidence = dict(runner(self.bootstrap_paths, {
-                        "requirement": requirement, "target": dict(trusted_target),
-                        "switch_to": plan["asset_set_sha256"],
-                        "api_transaction_id": transaction_id}))
-                    correlation = _reconcile_fpga_resolve_result(
-                        self.bootstrap_paths, api_transaction_id=transaction_id,
-                        previous_coordinator_id=previous_id, runner_result=evidence,
-                        asset_set_sha256=plan["asset_set_sha256"])
-                except Exception as exc:
-                    known = _b3_known_failure(
-                        self.bootstrap_paths, api_transaction_id=transaction_id,
-                        previous_coordinator_id=previous_id, kind=FPGA_RESOLVE_KIND,
-                        states=FPGA_RESOLVE_KNOWN_FAILURE_STATES)
-                    if known is not None:
-                        record["state"] = "failed"
-                        record["error_code"] = known["error_code"]
-                        record["error"] = known["coordinator_state"]
-                        record["result"] = {"result": "FAIL", "coordinator_receipt": known}
-                    elif (isinstance(exc, BootstrapServiceError)
-                          and _file_sha256(self.bootstrap_paths.coordinator_journal) == journal_before):
-                        # The switch exited (no timeout) without ever journaling
-                        # ``received``: the Root load runs only after it, so the
-                        # PL was provably not touched (e.g. deployment.lock busy).
-                        record["state"] = "failed"
-                        record["error_code"] = "fpga_resolve_not_executed"
-                        record["error"] = str(exc)
-                        record["result"] = None
-                    else:
-                        record["state"] = "recovery_required"
-                        record["error_code"] = "fpga_resolve_outcome_unreconciled"
-                        record["error"] = type(exc).__name__
-                        record["result"] = None
+            try:
+                runner = getattr(self, "fpga_resolve_runner", run_fpga_resolve_subprocess)
+                evidence = dict(runner(self.bootstrap_paths, {
+                    "requirement": requirement, "target": dict(trusted_target),
+                    "switch_to": plan["asset_set_sha256"],
+                    "api_transaction_id": transaction_id}))
+                correlation = _reconcile_fpga_resolve_result(
+                    self.bootstrap_paths, api_transaction_id=transaction_id,
+                    previous_coordinator_id=previous_id, runner_result=evidence,
+                    asset_set_sha256=plan["asset_set_sha256"])
+            except Exception as exc:
+                known = _b3_known_failure(
+                    self.bootstrap_paths, api_transaction_id=transaction_id,
+                    previous_coordinator_id=previous_id, kind=FPGA_RESOLVE_KIND,
+                    states=FPGA_RESOLVE_KNOWN_FAILURE_STATES)
+                if known is not None:
+                    record["state"] = "failed"
+                    record["error_code"] = known["error_code"]
+                    record["error"] = known["coordinator_state"]
+                    record["result"] = {"result": "FAIL", "coordinator_receipt": known}
+                elif (isinstance(exc, BootstrapServiceError)
+                      and _file_sha256(self.bootstrap_paths.coordinator_journal) == journal_before):
+                    # The switch exited (no timeout) without ever journaling
+                    # ``received``: the Root load runs only after it, so the
+                    # PL was provably not touched (e.g. deployment.lock busy).
+                    record["state"] = "failed"
+                    record["error_code"] = "fpga_resolve_not_executed"
+                    record["error"] = str(exc)
+                    record["result"] = None
                 else:
-                    record["state"] = "succeeded"
-                    record["result"] = {**evidence, "coordinator_receipt": correlation}
-                record["updated_at_epoch_s"] = time.time()
-                _atomic_json(self.bootstrap_paths.deployment_record, record)
+                    record["state"] = "recovery_required"
+                    record["error_code"] = "fpga_resolve_outcome_unreconciled"
+                    record["error"] = type(exc).__name__
+                    record["result"] = None
+            else:
+                record["state"] = "succeeded"
+                record["result"] = {**evidence, "coordinator_receipt": correlation}
+            record["updated_at_epoch_s"] = time.time()
+            self._finish_deployment(record, operation["id"])
 
-            self._start_worker(worker)
-            return record
+        self._start_worker(worker, operation["id"])
+        return record
 
     def start_deployment(self, body: Mapping[str, Any]) -> dict[str, Any]:
         if type(body) is dict and body.get("kind") == FPGA_RESOLVE_KIND:
@@ -1961,7 +2341,10 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             if "fpga_load" in body or "mode" in body:
                 return self.start_bundle_install(body)
             return self.admit_package(body)
-        request = _deployment_request(body)
+        force = type(body) is dict and body.get("force") is True
+        if type(body) is dict and "force" in body and not force:
+            raise BootstrapServiceError("force must be true when present")
+        request = _deployment_request({key: value for key, value in body.items() if key != "force"})
         if ((self.bootstrap_paths.product_root / "install/last-install.json").is_file()
                 and {"ppu_id", "facility_id", "display_name"}.intersection(request)):
             raise BootstrapServiceError("Update uses existing PPU identity; first-install fields are refused")
@@ -1973,103 +2356,124 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         with self.mutation_lock:
             if self.deployment_thread is not None and self.deployment_thread.is_alive():
                 raise BootstrapServiceError("another deployment is already running")
-            existing = _deployment_api_record(self.bootstrap_paths)
-            if existing is not None and existing["state"] in DEPLOYMENT_API_IN_FLIGHT_STATES:
-                existing = _recover_interrupted_api_deployment(self.bootstrap_paths)
-            if existing is not None and existing["state"] == "recovery_required":
+            owner = self.admit_operation(upload_id=upload_id, force=force)
+            try:
+                return self._start_runtime_deployment_locked(owner, request, upload_id, force)
+            except BaseException:
+                self.operation_gate.release(owner["id"])
+                raise
+
+    def _start_runtime_deployment_locked(self, owner: Mapping[str, Any], request: Mapping[str, Any],
+                                         upload_id: str, force: bool) -> dict[str, Any]:
+        existing = _deployment_api_record(self.bootstrap_paths)
+        if existing is not None and existing["state"] in DEPLOYMENT_API_IN_FLIGHT_STATES:
+            existing = _recover_interrupted_api_deployment(self.bootstrap_paths)
+        superseded = None
+        if existing is not None and existing["state"] == "recovery_required":
+            # DPS-01 Force repairs an unresolved Runtime transaction with a
+            # NEW verified transaction; the old record is kept verbatim.
+            # An unresolved Bundle/FPGA (possible PL write) stays fenced.
+            if not (force and _record_kind(existing) == "ppu-runtime"):
                 raise BootstrapServiceError(
                     "previous deployment requires explicit recovery before another deployment"
                 )
-            previous_coordinator = _admit_coordinator_journal(self.bootstrap_paths)
-            transaction_id = uuid.uuid4().hex
-            record = {
-                "schema_version": 1,
-                "transaction_id": transaction_id,
-                "state": "queued",
-                "upload_id": upload_id,
-                "started_at_epoch_s": time.time(),
-                "updated_at_epoch_s": time.time(),
-                "error_code": None,
-                "error": None,
-                "result": None,
-            }
-            journal_before = _file_sha256(self.bootstrap_paths.coordinator_journal)
-            current_before = _current_release_target(self.bootstrap_paths)
-            record["previous_coordinator_sha256"] = journal_before
-            record["previous_current_target"] = current_before
-            if (self.bootstrap_paths.product_root / "install/last-install.json").is_file():
-                base_paths = self.base_module.BootstrapPaths(
-                    self.bootstrap_paths.product_root, self.bootstrap_paths.state_root,
-                    self.bootstrap_paths.machine_id_path)
-                previous_runtime = _runtime_deployment_state(
-                    self.bootstrap_paths, vars(self.base_module.inspect_runtime(base_paths)), existing)
-                if (previous_runtime is not None and previous_runtime.get("state") == "succeeded"
-                        and _file_sha256(self.bootstrap_paths.coordinator_journal) == journal_before
-                        and _current_release_target(self.bootstrap_paths) == current_before):
-                    record["previous_runtime"] = previous_runtime
+            superseded = _supersede_api_record(self.bootstrap_paths, existing)
+        # Force: the Coordinator re-decides the shared journal under its
+        # own lock (it may supersede only a Runtime transaction).
+        previous_coordinator = (_read_coordinator_journal(self.bootstrap_paths) if force
+                                else _admit_coordinator_journal(self.bootstrap_paths))
+        transaction_id = uuid.uuid4().hex
+        record = {
+            "schema_version": 1,
+            "transaction_id": transaction_id,
+            "state": "queued",
+            "upload_id": upload_id,
+            "started_at_epoch_s": time.time(),
+            "updated_at_epoch_s": time.time(),
+            "error_code": None,
+            "error": None,
+            "result": None,
+            "force": force,
+        }
+        if superseded is not None:
+            record["superseded_deployment"] = superseded
+        journal_before = _file_sha256(self.bootstrap_paths.coordinator_journal)
+        current_before = _current_release_target(self.bootstrap_paths)
+        record["previous_coordinator_sha256"] = journal_before
+        record["previous_current_target"] = current_before
+        if (self.bootstrap_paths.product_root / "install/last-install.json").is_file():
+            base_paths = self.base_module.BootstrapPaths(
+                self.bootstrap_paths.product_root, self.bootstrap_paths.state_root,
+                self.bootstrap_paths.machine_id_path)
+            previous_runtime = _runtime_deployment_state(
+                self.bootstrap_paths, vars(self.base_module.inspect_runtime(base_paths)), existing)
+            if (previous_runtime is not None and previous_runtime.get("state") == "succeeded"
+                    and _file_sha256(self.bootstrap_paths.coordinator_journal) == journal_before
+                    and _current_release_target(self.bootstrap_paths) == current_before):
+                record["previous_runtime"] = previous_runtime
+        _atomic_json(self.bootstrap_paths.deployment_record, record)
+
+        def worker() -> None:
+            record["state"] = "running"
+            record["updated_at_epoch_s"] = time.time()
             _atomic_json(self.bootstrap_paths.deployment_record, record)
+            try:
+                # The public request is strictly normalized before this
+                # internal correlation ID is added; clients cannot choose it.
+                internal_request = {**request, "api_transaction_id": transaction_id}
+                result = dict(self.deployment_runner(self.bootstrap_paths, upload_id, internal_request))
+                receipt = _reconcile_runtime_result(
+                    self.bootstrap_paths,
+                    api_transaction_id=transaction_id,
+                    previous_coordinator_id=(
+                        previous_coordinator["transaction_id"] if previous_coordinator else None
+                    ),
+                    runner_result=result,
+                )
+            except DeploymentNotExecuted as exc:
+                # Verification refusal: proven not executed only when the
+                # Coordinator journal and the current release are unchanged.
+                unchanged = (
+                    _file_sha256(self.bootstrap_paths.coordinator_journal) == journal_before
+                    and _current_release_target(self.bootstrap_paths) == current_before
+                )
+                record["state"] = "failed" if unchanged else "recovery_required"
+                record["error_code"] = (KIT_PREINSTALL_REFUSED_CODE if unchanged
+                                        else "coordinator_result_unreconciled")
+                record["error"] = str(exc)
+                record["result"] = None
+            except Exception as exc:
+                # A failed/ambiguous runner may already have activated a
+                # release. Do not make this transaction retryable without
+                # an authoritative matching Coordinator receipt.
+                terminal = _coordinator_safe_failure(
+                    self.bootstrap_paths, transaction_id,
+                    previous_coordinator["transaction_id"] if previous_coordinator else None)
+                record["state"] = "failed" if terminal else "recovery_required"
+                record["error_code"] = (terminal["error_code"] if terminal
+                                        else "coordinator_result_unreconciled")
+                if terminal is None:
+                    try:
+                        os_journal = _read_coordinator_journal(self.bootstrap_paths)
+                    except BootstrapServiceError:
+                        os_journal = None
+                    if (isinstance(os_journal, dict) and os_journal.get("kind") == "ppu-runtime"
+                            and os_journal.get("module") == "os-provisioning"
+                            and os_journal.get("api_transaction_id") == transaction_id
+                            and os_journal.get("state") in {"staging", "verified", "recovery_required"}):
+                        record["error_code"] = ("os_provisioning_mutation_unverified"
+                                                if os_journal["state"] != "verified"
+                                                else "post_os_provisioning_unreconciled")
+                record["error"] = str(exc)
+                record["result"] = ({"coordinator_receipt": terminal} if terminal else None)
+            else:
+                record["state"] = "succeeded"
+                record["result"] = {**result, "coordinator_receipt": receipt}
+            record["updated_at_epoch_s"] = time.time()
+            self._finish_deployment(record, owner["id"])
 
-            def worker() -> None:
-                record["state"] = "running"
-                record["updated_at_epoch_s"] = time.time()
-                _atomic_json(self.bootstrap_paths.deployment_record, record)
-                try:
-                    # The public request is strictly normalized before this
-                    # internal correlation ID is added; clients cannot choose it.
-                    internal_request = {**request, "api_transaction_id": transaction_id}
-                    result = dict(self.deployment_runner(self.bootstrap_paths, upload_id, internal_request))
-                    receipt = _reconcile_runtime_result(
-                        self.bootstrap_paths,
-                        api_transaction_id=transaction_id,
-                        previous_coordinator_id=(
-                            previous_coordinator["transaction_id"] if previous_coordinator else None
-                        ),
-                        runner_result=result,
-                    )
-                except DeploymentNotExecuted as exc:
-                    # Verification refusal: proven not executed only when the
-                    # Coordinator journal and the current release are unchanged.
-                    unchanged = (
-                        _file_sha256(self.bootstrap_paths.coordinator_journal) == journal_before
-                        and _current_release_target(self.bootstrap_paths) == current_before
-                    )
-                    record["state"] = "failed" if unchanged else "recovery_required"
-                    record["error_code"] = (KIT_PREINSTALL_REFUSED_CODE if unchanged
-                                            else "coordinator_result_unreconciled")
-                    record["error"] = str(exc)
-                    record["result"] = None
-                except Exception as exc:
-                    # A failed/ambiguous runner may already have activated a
-                    # release. Do not make this transaction retryable without
-                    # an authoritative matching Coordinator receipt.
-                    terminal = _coordinator_safe_failure(
-                        self.bootstrap_paths, transaction_id,
-                        previous_coordinator["transaction_id"] if previous_coordinator else None)
-                    record["state"] = "failed" if terminal else "recovery_required"
-                    record["error_code"] = (terminal["error_code"] if terminal
-                                            else "coordinator_result_unreconciled")
-                    if terminal is None:
-                        try:
-                            os_journal = _read_coordinator_journal(self.bootstrap_paths)
-                        except BootstrapServiceError:
-                            os_journal = None
-                        if (isinstance(os_journal, dict) and os_journal.get("kind") == "ppu-runtime"
-                                and os_journal.get("module") == "os-provisioning"
-                                and os_journal.get("api_transaction_id") == transaction_id
-                                and os_journal.get("state") in {"staging", "verified", "recovery_required"}):
-                            record["error_code"] = ("os_provisioning_mutation_unverified"
-                                                    if os_journal["state"] != "verified"
-                                                    else "post_os_provisioning_unreconciled")
-                    record["error"] = str(exc)
-                    record["result"] = ({"coordinator_receipt": terminal} if terminal else None)
-                else:
-                    record["state"] = "succeeded"
-                    record["result"] = {**result, "coordinator_receipt": receipt}
-                record["updated_at_epoch_s"] = time.time()
-                _atomic_json(self.bootstrap_paths.deployment_record, record)
-
-            self._start_worker(worker)
-            return record
+        self._start_worker(worker, owner["id"])
+        return record
 
 
 # --- P0: explicit reconciliation of a Runtime deployment that DID activate ----
@@ -2495,11 +2899,24 @@ class BootstrapHandler(BaseHTTPRequestHandler):
         return True, raw
 
     def _post_operation(self, path: str, raw: bytes | None) -> str:
-        """Every authenticated POST maps to exactly one operation class."""
-        if path == "/v1/uploads" or re.fullmatch(r"/v1/uploads/[0-9a-f]{32}/(chunks|commit)", path):
-            return "bundle.upload"
+        """Every authenticated POST maps to exactly one operation class.
+
+        DPS-01: an explicit Force (RECOVERY -> DEPLOYMENT repair of the PPU
+        Runtime) is its own recovery class, so a RECOVERY_ONLY controller can
+        repair software without being granted every normal write.
+        """
+        if path == "/v1/uploads":
+            return ("runtime.force_deploy" if self._body(raw or b"").get("force") is True
+                    else "bundle.upload")
+        match = re.fullmatch(r"/v1/uploads/([0-9a-f]{32})/(chunks|commit)", path)
+        if match:
+            owner = (self.owner.operation_gate.read() or {}).get("owner") or {}
+            return ("runtime.force_deploy" if owner.get("upload_id") == match.group(1)
+                    and owner.get("force") is True else "bundle.upload")
         if path == "/v1/deployments":
             body = self._body(raw or b"")
+            if body.get("force") is True:
+                return "runtime.force_deploy"
             if body.get("kind") == "bundle":
                 if "fpga_load" in body or "mode" in body:
                     return "fpga.load" if body.get("fpga_load") is True else "bundle.install"
@@ -2677,6 +3094,8 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                     and not (isinstance(api_deployment, dict) and api_deployment.get("state") == "failed")
                     else api_deployment)
                 payload["bootstrap_restart"] = _restart_receipt(self.owner.bootstrap_paths)
+                # DPS-01: the one authoritative PPU Operation State.
+                payload["operation"] = self.owner.operation_status()
                 # Device-local target identity (root-provisioned, never sent by a
                 # client). An authenticated read is MACed, so the Manager can
                 # classify this PPU (Mock vs Physical) from it; null if absent.
@@ -2719,7 +3138,8 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                      "runtime_deployment": _runtime_deployment_state(
                          self.owner.bootstrap_paths,
                          vars(self.owner.base_module.inspect_runtime(base_paths)), api_deployment),
-                     "bootstrap_restart": _restart_receipt(self.owner.bootstrap_paths)},
+                     "bootstrap_restart": _restart_receipt(self.owner.bootstrap_paths),
+                     "operation": self.owner.operation_status()},
                 )
             except BootstrapServiceError as exc:
                 self._json(
@@ -2781,14 +3201,26 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                 return
             with self.owner.mutation_lock:
                 if path == "/v1/uploads":
-                    self.owner.prune_stale_uploads()
-                    upload = create_upload(
-                        self.owner.bootstrap_paths,
-                        size=body.get("size"),
-                        sha256=body.get("sha256"),
-                    )
+                    if set(body) - {"size", "sha256", "force"} or body.get("force", True) is not True:
+                        raise BootstrapServiceError("upload request fields are invalid")
+                    # DPS-01: the upload starts the DEPLOYMENT operation.
+                    owner = self.owner.admit_operation(force=body.get("force") is True)
+                    try:
+                        self.owner.prune_stale_uploads()
+                        upload = create_upload(
+                            self.owner.bootstrap_paths,
+                            size=body.get("size"),
+                            sha256=body.get("sha256"),
+                        )
+                    except BaseException:
+                        self.owner.operation_gate.release(owner["id"])
+                        raise
+                    self.owner.operation_gate.bind(owner["id"], upload_id=upload["upload_id"])
                     self._json(HTTPStatus.CREATED, {"ok": True, "upload": upload})
                     return
+                match = re.fullmatch(r"/v1/uploads/([0-9a-f]{32})/(chunks|commit)", path)
+                if match:
+                    self.owner.require_upload_owner(match.group(1))
                 match = re.fullmatch(r"/v1/uploads/([0-9a-f]{32})/chunks", path)
                 if match:
                     upload = append_chunk(
@@ -2813,6 +3245,10 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                 self._json(status, {"ok": True, "deployment": record})
                 return
             self._json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "not_found"})
+        except OperationStateRefused as exc:
+            self._json(HTTPStatus.CONFLICT, {
+                "ok": False, "error": "operation_state_refused", "code": exc.code,
+                "detail": exc.detail, "operation": self.owner.operation_status()})
         except BootstrapServiceError as exc:
             self._json(
                 HTTPStatus.CONFLICT,
@@ -2919,6 +3355,7 @@ def create_server(args: argparse.Namespace) -> BootstrapHTTPServer:
     try:
         _record_running_code(paths)
         server.start_controller_services()
+        server.start_operation_monitor()
         if args.mock_enrollment_ticket_file is not None:
             arm_mock_enrollment_ticket(server, args.mock_enrollment_ticket_file)
     except BaseException:

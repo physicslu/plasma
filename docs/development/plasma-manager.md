@@ -7,6 +7,7 @@
 - SWPC hosts Web/Controller/BFF; PPU/Z2 PS hosts the embedded programming runtime. Do not move live OpenOCD to SWPC.
 - Preserve canonical one-based Site identity, Protocol v3.3 and Web REST v3 unless an approved change replaces the contract and all dependents together.
 - Manager is bounded managed PPU routing, not an assumed universal scheduler. Inspect actual endpoints, process ownership and ports before edits.
+- PPU deployment is not Manager-owned (DPS-01). The PPU Bootstrap owns the one `operation_state` and admits, owns and completes every deployment; the Manager's Bootstrap upload/deployment routes are a stateless signed transport for the Console, and Manager admission only reads `operation_state` (programming admission and Registration changes are refused unless it is IDLE or PROGRAMMING). Do not reintroduce a Manager update lease, update lock, deployment relay ownership or completion check. Contract: [PPU Deployment — Start Here](../deployment/ppu-deployment-start-here.md).
 - Changes to PPU-facing API also load [Embedded](plasma-embedded.md); changes to Web-facing API also load [Web](plasma-web.md).
 - Update callers, tests, fixtures and documentation in the same change under Replace-by-Default.
 

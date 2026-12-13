@@ -211,7 +211,12 @@ class RuntimeControlServer:
                 elif operation == "status":
                     if set(request) != {"operation"}:
                         raise RuntimeControlError("status request fields are invalid")
-                    result = self.manager.runtime_quiesce_snapshot()
+                    # Bootstrap POST/admission observation uses the same local
+                    # snapshot as Gateway status, not a second Runtime state.
+                    snapshot = self.manager.ppu_snapshot()
+                    result = {**snapshot["runtime_activation"],
+                              "execution": snapshot["execution"],
+                              "resource_reservation": snapshot["resource_reservation"]}
                 elif operation == "execution_lease":
                     # Read-only C-1 lease snapshot for the local Site Worker
                     # (Stage C-3) to confirm a Package Action Job holds it.
