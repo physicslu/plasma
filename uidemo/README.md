@@ -1,5 +1,5 @@
 # PDE-01 Public UI Demo
-Browser-only simulation in a separate build. No product changes, hardware, runtime, database, or deployment. Uses the existing product OperatorPanel, ProgrammingJobPanel, BatchSummary, ICPickerField, useICSelection and CSS, copied at build time; all execution is local to each browser. Product navigation, complete profile/receipt/manual-repeat UI, exact screenshot parity and full interaction parity remain open for Draft review.
+Browser-only simulation in a separate build. No product changes, hardware, runtime, database, or deployment. Uses the existing product OperatorPanel, ProgrammingJobPanel, BatchSummary, ICPickerField, useICSelection, ThemeSwitch, MockRuntimeSettingsPanel, OperatorLogPanel and CSS, copied at build time; all execution is local to each browser. Scope is the public PMode operator page; product navigation, real programming profiles/receipts and backend or hardware qualification are deliberately not simulated. Local manual repeat, retry, stop threshold, timing, settings, and log history are interactive. Pixel-exact comparison with a deployed production page is not claimed.
 ## Build (from repo root)
 Use Node >=22.13 and Python 3.12. Install existing product Python package for Catalog publication only. Restore the approved Product artifact or use its existing Publisher.
 ```sh

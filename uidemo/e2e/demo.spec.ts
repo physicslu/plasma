@@ -21,3 +21,37 @@ test('original IC picker searches full verified catalog and L1 cannot start',asy
  await select(l2);await expect(page.locator('[data-programming-job-action="start"]')).toBeEnabled();
 });
 test('abort and reset',async({page})=>{await page.goto('/');await page.getByLabel('Repeat Count').fill('10');await page.getByRole('button',{name:'START',exact:false}).first().click();await page.getByTestId('confirm-programming-start').click();await page.getByRole('button',{name:'ABORT'}).click();await expect(page.locator('[data-site-state="cancelled"]')).toHaveCount(64);await page.getByRole('button',{name:'RESET DEMO'}).click();await expect(page.locator('[data-site-state="ready"]')).toHaveCount(64)});
+
+test('manual repeat requires per-site replacement; other sites remain waiting',async({page})=>{
+ await page.goto('/');await page.getByLabel('Repeat Count').fill('2');
+ await page.locator('[data-programming-job-action="start"]').click();await page.getByTestId('confirm-programming-start').click();
+ await expect(page.locator('[data-site-state="waiting"]')).toHaveCount(64);
+ await expect(page.locator('[data-programming-job-action="start"]')).toBeDisabled();
+ await page.getByLabel('PPU 1 Site 1 IC replaced',{exact:true}).check();
+ await page.locator('[data-programming-job-action="start"]').click();
+ await expect(page.locator('[data-production-ppu="1"] [data-production-site="1"]')).toHaveAttribute('data-site-state','success');
+ await expect(page.locator('[data-site-state="waiting"]')).toHaveCount(63);
+ await page.locator('[data-programming-job-action="abort"]').click();
+ await expect(page.locator('[data-site-state="cancelled"]')).toHaveCount(63);
+});
+test('product Mock Settings applies deterministic fault injection; log history local',async({page})=>{
+ await page.goto('/');await page.getByLabel('Program error rate percent').fill('100');
+ await page.getByRole('button',{name:'Apply Settings',exact:true}).click();
+ await expect(page.locator('.settingsRevisionBadge')).toContainText('REV 2');
+ await page.getByLabel('Site Retry Limit').fill('1');
+ await page.locator('[data-programming-job-action="start"]').click();await page.getByTestId('confirm-programming-start').click();
+ await expect(page.locator('[data-site-state="faulted"]')).toHaveCount(64);
+ await expect(page.getByLabel('Production batch log')).toContainText('FAIL 64');
+ await page.getByRole('button',{name:'歷史',exact:true}).click();
+ await page.getByRole('button',{name:'載入歷史',exact:true}).click();
+ await expect(page.getByLabel('Production batch log')).toContainText('FAIL 64');
+});
+test('original theme and responsive layout',async({page},info)=>{
+ await page.goto('/');await page.getByRole('button',{name:'Dark',exact:true}).click();
+ await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
+ await page.getByRole('button',{name:'Light',exact:true}).click();
+ await page.screenshot({path:info.outputPath('uidemo-desktop.png'),fullPage:true});
+ await page.setViewportSize({width:390,height:844});
+ await expect(page.locator('[data-production-site]')).toHaveCount(64);
+ await page.screenshot({path:info.outputPath('uidemo-mobile.png'),fullPage:true});
+});
