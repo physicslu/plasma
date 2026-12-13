@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from functools import partial
 
+from catalog.qualification.nxp_manufacturer_device_evidence import EVIDENCE_RELATIVE_PATH
+
 from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError
 from catalog.qualification.route_evidence_admission import AdmittedRouteCandidateRegistry, RouteEvidence
 
@@ -118,7 +120,7 @@ def admitted_nxp_k32l2_programming_routes(catalog: DeviceCatalog) -> AdmittedRou
 
 def qualification_source_bindings(catalog: DeviceCatalog):
     yield (("data/device-catalog/research/NXP_K32L2_16_PEMICRO_L1.md",
-            "catalog/qualification/nxp_k32l2_route_evidence.py",
+            EVIDENCE_RELATIVE_PATH.as_posix(), "catalog/qualification/nxp_k32l2_route_evidence.py",
             "catalog/qualification/programming_qualification.py"),
            lambda: frozenset((r.vendor, r.identifier) for r in qualification_rows(catalog)),
            partial(admitted_nxp_k32l2_programming_routes, catalog), True)
