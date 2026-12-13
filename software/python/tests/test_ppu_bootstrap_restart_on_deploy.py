@@ -607,13 +607,18 @@ def test_deployment_worker_holds_the_fence_until_its_record_is_written(tmp_path)
         started.set()
         release.wait(5)
 
-    owner = SimpleNamespace(bootstrap_paths=paths, deployment_thread=None)
-    service.BootstrapHTTPServer._start_worker(owner, worker)
+    ended = []
+    owner = SimpleNamespace(bootstrap_paths=paths, deployment_thread=None,
+                            operation_gate=SimpleNamespace(
+                                transition=lambda state, **kw: ended.append((state, kw["owner_id"]))))
+    service.BootstrapHTTPServer._start_worker(owner, worker, "owner-1")
     started.wait(5)
     assert not _can_take(paths.restart_fence)       # guard cannot slip in mid-transaction
     release.set()
     owner.deployment_thread.join(5)
     assert _can_take(paths.restart_fence)
+    # DPS-01: a worker never leaves its own DEPLOYMENT held when it ends.
+    assert ended == [("RECOVERY", "owner-1")]
 
 
 def test_request_in_flight_makes_the_guard_wait_not_restart(tmp_path):

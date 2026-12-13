@@ -65,7 +65,8 @@ class FakeCoordinator:
                                         "device_authenticated": verdict == "PROVEN",
                                         "authentication": verdict},
                 "bootstrap": {"runtime": {"state": "runtime_active"},
-                              "deployment": self.deployment}}
+                              "deployment": self.deployment,
+                              "operation": {"operation_state": "IDLE"}}}
 
     def assets(self, alias):
         self.calls.append("assets")

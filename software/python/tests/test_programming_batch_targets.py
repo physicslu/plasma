@@ -1160,24 +1160,26 @@ def test_batch_keeps_authentication_unavailable_failure_domain(tmp_path):
     assert gateways["z2"].posts == []
 
 
-def test_shared_platform_proof_still_checks_update_owner(tmp_path):
+def test_shared_platform_proof_still_rechecks_operation_state(tmp_path):
+    # DPS-01: a deployment admitted by the PPU after the shared proof was read
+    # still blocks every unit of that PPU on its own re-evaluation.
     holder = {}
 
     def gate(alias, *, evidence=None, platform=None):
-        if holder and holder["workflow"].gate.update_owner(alias) is not None:
-            return ("TARGET_NOT_READY", "PPU_PLATFORM_UPDATE_OWNED")
+        if holder.get("deploying"):
+            return ("TARGET_NOT_READY", "PPU_PLATFORM_MAINTENANCE_ACTIVE")
         if evidence is not None:
             evidence["platform"] = holder["coordinator"].status(alias)
-            holder["workflow"].gate.update_owner = lambda _alias: object()
+            holder["deploying"] = True
         return None
 
     batches, workflow, gateways, coordinators = rig(
         tmp_path, sites=(2, 3), platform_gate=gate, platform_gate_evidence=gate)
-    holder.update(workflow=workflow, coordinator=coordinators["z2"])
+    holder.update(coordinator=coordinators["z2"])
     started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)]))
     units = batches.status_batch(started["batch"]["batch_id"])["batch"]["units"]
     assert all(u["outcome"] == "BLOCKED" and
-               u["reason"].endswith("PPU_PLATFORM_UPDATE_OWNED") for u in units)
+               u["reason"].endswith("PPU_PLATFORM_MAINTENANCE_ACTIVE") for u in units)
     assert gateways["z2"].posts == []
 
 

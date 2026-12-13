@@ -945,7 +945,9 @@ class ManagerBootstrapCoordinator:
                 )
             return status, response
 
-        allowed = {"upload_id"}
+        # ``force`` (DPS-01): an explicit RECOVERY -> DEPLOYMENT repair the
+        # PPU admits only from RECOVERY under its own safety checks.
+        allowed = {"upload_id", "force"}
         runtime = _payload.get("runtime")
         if isinstance(runtime, dict) and runtime.get("state") == "runtime_absent":
             allowed |= {"ppu_id", "facility_id", "display_name"}

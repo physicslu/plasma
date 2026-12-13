@@ -13,6 +13,7 @@ from .test_ppu_generic_package_host_only_gate1 import load, package, SAMPLES, TA
 from .ppu_owner_authorization_fixture import machine_id_file
 from .bootstrap_request_auth_fixture import AuthenticatedFakePPU, http_transport
 from .ppu_controller_fixture import seed_controller
+from . import ppu_operation_state
 
 service = load("ppu_package_receive_service_pr1", "ppu-bootstrap-service.py")
 base = load("ppu_package_receive_base_pr1", "ppu-bootstrap.py")
@@ -34,10 +35,12 @@ def loopback(tmp_path: Path):
         machine_id_path=machine_id_file(tmp_path),
     )
     seed_controller(paths.state_root, TOKEN)
+    ppu_operation_state.publish(paths)
     server = service.BootstrapHTTPServer(
         ("127.0.0.1", 0), paths=paths, base_module=base,
         deployment_runner=lambda *_: pytest.fail("unexpected deployment runner"),
     )
+    ppu_operation_state.idle(server)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
 

@@ -2,9 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observeManagerEvents } from "../manager-events";
-import type { FleetPPUView, FleetWebPayload } from "../fleet/fleet-contract";
 import {
-  getManagerFleet,
   getManagerRegistry,
   type ManagerRegistryEntry,
   type ManagerRegistryPayload,
@@ -12,32 +10,8 @@ import {
 import PpuRuntimeDeployment from "./ppu-runtime-deployment";
 import BundleProgramming from "./bundle-programming";
 
-const ACTIVE_SITE_STATES = new Set(["queued", "submitting", "running", "stopping", "erase", "program", "verify", "read"]);
-
-function fleetForEntry(entry: ManagerRegistryEntry, fleet: FleetWebPayload | null): FleetPPUView | null {
-  if (!entry.alias || !fleet) return null;
-  return fleet.ppus.find(item => item.alias === entry.alias) ?? null;
-}
-
-function activeExecution(view: FleetPPUView | null): boolean {
-  if (!view) return false;
-  return view.topology.sites.some(site => Boolean(site.current_job_id) || ACTIVE_SITE_STATES.has(site.state.toLowerCase()));
-}
-
-function trustedIdleObservation(view: FleetPPUView | null): boolean {
-  if (!view || activeExecution(view)) return false;
-  return (
-    view.observation.state === "current"
-    && view.transport_state === "reachable"
-    && !view.identity_conflict
-    && !view.degraded
-    && view.topology.source === "current"
-  );
-}
-
 export default function PpuRuntimeDeploymentPage() {
   const [registry, setRegistry] = useState<ManagerRegistryPayload | null>(null);
-  const [fleet, setFleet] = useState<FleetWebPayload | null>(null);
   const [selectedAlias, setSelectedAlias] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -47,9 +21,9 @@ export default function PpuRuntimeDeploymentPage() {
     if (readInFlight.current) return readInFlight.current;
     if (!quiet) setLoading(true);
     const read = (async () => {
-      const [registryResult, fleetResult] = await Promise.allSettled([
-        getManagerRegistry(), getManagerFleet(),
-      ]);
+      // DPS-01: deployment admission is the PPU's own Operation State, read
+      // with its status below; no fleet idle observation is consulted here.
+      const [registryResult] = await Promise.allSettled([getManagerRegistry()]);
       if (registryResult.status === "fulfilled") {
         const nextRegistry = registryResult.value;
         setRegistry(nextRegistry);
@@ -58,10 +32,7 @@ export default function PpuRuntimeDeploymentPage() {
           return current && aliases.includes(current) ? current : aliases[0] ?? "";
         });
       }
-      // A failed read cannot keep granting trusted idle from an old snapshot.
-      setFleet(fleetResult.status === "fulfilled" && registryResult.status === "fulfilled" ? fleetResult.value : null);
-      const failure = registryResult.status === "rejected" ? registryResult.reason
-        : fleetResult.status === "rejected" ? fleetResult.reason : null;
+      const failure = registryResult.status === "rejected" ? registryResult.reason : null;
       setError(failure ? (failure instanceof Error ? failure.message : "Manager observation unavailable") : null);
       if (!quiet) setLoading(false);
     })();
@@ -92,9 +63,6 @@ export default function PpuRuntimeDeploymentPage() {
     () => registry?.ppus.find(entry => entry.alias === selectedAlias) ?? null,
     [registry, selectedAlias],
   );
-  const selectedFleet = selectedEntry ? fleetForEntry(selectedEntry, fleet) : null;
-  const busy = activeExecution(selectedFleet);
-  const trustedIdle = trustedIdleObservation(selectedFleet);
 
   return (
     <section className="ppuSiteConfiguration" aria-label="PPU Platform Release Workspace">
@@ -139,8 +107,6 @@ export default function PpuRuntimeDeploymentPage() {
         <PpuRuntimeDeployment
           key={selectedEntry.alias ?? selectedEntry.endpoint}
           entry={selectedEntry}
-          hasActiveExecution={busy}
-          hasTrustedIdleObservation={trustedIdle}
           onRegistryChanged={() => refresh(true)}
         />
       ) : (

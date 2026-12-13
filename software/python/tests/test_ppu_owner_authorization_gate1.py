@@ -25,6 +25,7 @@ from .test_ppu_package_receive_admission_pr1 import TOKEN, loopback  # noqa: F40
 from .bootstrap_request_auth_fixture import signed_call
 from .ppu_controller_fixture import clear_controller
 from .ppu_control_plane_fixture import control_plane_or_script
+from . import ppu_operation_state
 
 ROOT = Path(__file__).resolve().parents[3]
 # Load the Manager issuer by path: the factory Bootstrap CI job installs only
@@ -333,7 +334,9 @@ def test_b3_replay_after_success_and_running_job_denied(tmp_path):
     finally:
         gate.set()
         srv.deployment_thread.join(timeout=10)
-    # The one-shot authorization cannot be replayed: B2 is no longer current.
+    # The one-shot authorization cannot be replayed: B2 is no longer current
+    # (judged on its own, not only by the RECOVERY that unverified result left).
+    ppu_operation_state.publish(paths)
     with pytest.raises(bootstrap.BootstrapServiceError, match="B3_MATCHING_B2_ADMISSION_REQUIRED"):
         srv.start_deployment(body)
     assert len(calls) == 1

@@ -57,19 +57,27 @@ test("Platform missing Bootstrap route is classified narrowly as unsupported cap
   assert.doesNotMatch(deployment, /setError\([^\n]*Not Supported/);
 });
 
-test("Platform Release update is registration-independent while preserving idle, recovery, and artifact-integrity gates", async () => {
-  const deployment = await source(files.deployment);
+test("Platform Release update follows the PPU Operation State, with Force Deployment only from RECOVERY", async () => {
+  const [deployment, api] = await Promise.all([source(files.deployment), source(files.api)]);
+  // DPS-01: the PPU Bootstrap owns admission; the Console mirrors operation_state.
+  assert.match(deployment, /bootstrap\?\.operation\?\.operation_state/);
+  assert.match(deployment, /const operationIdle = operationState === "IDLE"/);
+  assert.match(deployment, /const forceDeployment = operationState === "RECOVERY"/);
+  assert.match(deployment, /\(operationIdle \|\| forceDeployment\)/);
+  assert.match(deployment, /createManagerPpuBootstrapUpload\(alias, kit\.size, expected, force\)/);
+  assert.match(deployment, /force: true as const/);
+  assert.match(deployment, /"Force Deployment" : "Update"}/);
+  assert.match(api, /force \? \{ size, sha256, force: true \} : \{ size, sha256 \}/);
+  // No Console-side fleet idle proxy or Manager ownership remains.
+  assert.doesNotMatch(deployment, /hasTrustedIdleObservation|hasActiveExecution/);
   assert.match(deployment, /runtime\?\.state === "runtime_absent"/);
-  assert.match(deployment, /runtime\?\.state === "runtime_active" && hasTrustedIdleObservation/);
   assert.doesNotMatch(deployment, /entry\.lifecycle === "pending"/);
   assert.doesNotMatch(deployment, /entry\.lifecycle === "disabled"/);
   assert.doesNotMatch(deployment, /entry\.lifecycle === "commissioned"/);
-  assert.match(deployment, /Programming Registration does not control this Platform gate/);
+  assert.match(deployment, /Seals, unresolved outcomes and hardware safety are never cleared by it/);
   assert.match(deployment, /recovery_required/);
-  assert.match(deployment, /hasActiveExecution/);
   assert.match(deployment, /parseSha256Sidecar/);
   assert.match(deployment, /sha256Hex/);
-  assert.match(deployment, /"Update"}/);
   assert.match(deployment, /including its release-owned control plane/);
   assert.match(deployment, /Programming Logic, including FPGA bitstreams and ICPN-selected Python logic, is a separate lifecycle/);
   assert.doesNotMatch(deployment, /gateway_host/);
@@ -152,11 +160,11 @@ test("Platform observation keeps operation errors and last transaction separate 
   assert.match(deployment, /canEnroll = Boolean\(alias && status && !deploymentInFlight/);
 });
 
-test("Platform continuously observes Fleet and invalidates stale idle on failed reads", async () => {
+test("Platform keeps observing the registry and never derives deployment admission from Fleet", async () => {
   const page = await source(files.deploymentPage);
   assert.match(page, /observeManagerEvents\(\["fleet"\], 2500/);
   assert.match(page, /if \(readInFlight\.current\) return readInFlight\.current/);
-  assert.match(page, /setFleet\(fleetResult\.status === "fulfilled" && registryResult\.status === "fulfilled" \? fleetResult\.value : null\)/);
+  assert.doesNotMatch(page, /getManagerFleet|trustedIdleObservation|activeExecution/);
   assert.match(page, /controller\.abort\(\)/);
 });
 

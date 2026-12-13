@@ -38,6 +38,9 @@ REQUIRED_SCRIPTS = (
     "ppu_asset_execution.py",
     "ppu_privileged_source.py",
     "ppu-privileged-source-install.py",
+    # DPS-01 POST reuses the existing Runtime local readiness check beside
+    # the Bootstrap (the same file the Kit tool runs).
+    "ppu_runtime_local_readiness.py",
     # Stage C control plane (code only; units are rendered, not installed here).
     "ppu_package_launcher.py",
     "ppu_package_entry.py",
