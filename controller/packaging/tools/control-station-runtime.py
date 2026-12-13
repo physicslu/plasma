@@ -272,6 +272,37 @@ def publish_catalog(repo_root: Path, target: Path) -> str:
             raise RuntimePackagingError(f"Catalog publication failed: {detail[-1500:]}") from exc
 
 
+def _added_qualification_binding(before: bytes, after: bytes) -> str | None:
+    """Find an append-only binding to a new module; all prior code must match."""
+    import ast
+
+    previous, current = ast.parse(before), ast.parse(after)
+    name = "qualification_source_bindings"
+    old = next((n for n in previous.body if isinstance(n, ast.FunctionDef) and n.name == name), None)
+    new = next((n for n in current.body if isinstance(n, ast.FunctionDef) and n.name == name), None)
+    if old is None or new is None or len(new.body) != len(old.body) + 2:
+        return None
+    imp, extension = new.body[-2:]
+    if (not isinstance(imp, ast.ImportFrom) or imp.level != 0 or len(imp.names) != 1
+            or imp.names[0].name != name or not imp.names[0].asname):
+        return None
+    prefix, _, module = (imp.module or "").rpartition(".")
+    alias = imp.names[0].asname
+    if prefix != "catalog.qualification" or alias == "catalog" or any(
+        isinstance(node, (ast.Name, ast.arg)) and (getattr(node, "id", None) == alias
+                                                 or getattr(node, "arg", None) == alias)
+        for node in ast.walk(old)
+    ):
+        return None
+    expected = ast.parse(f"def binding(catalog):\n    yield from {alias}(catalog)").body[0].body[0]
+    if ast.dump(extension) != ast.dump(expected):
+        return None
+    del new.body[-2:]
+    if ast.dump(previous) != ast.dump(current):
+        return None
+    return f"catalog/qualification/{module}.py"
+
+
 def validate_catalog_delta(repo_root: Path, base_sha: str) -> dict[str, object]:
     """Validate the actual committed Catalog delta, independently of packaging."""
     import re
@@ -293,6 +324,14 @@ def validate_catalog_delta(repo_root: Path, base_sha: str) -> dict[str, object]:
         paths = git("diff", "--name-only", "-z", "--no-renames", base_sha, "HEAD", "--", *watched)
         accepted_root = (Path(CATALOG_MANIFEST_RELATIVE).parent / "accepted").as_posix() + "/"
         changed = [p for p in paths.decode().split("\0") if p and not p.startswith(accepted_root)]
+        factory = "catalog/qualification/programming_qualification.py"
+        if factory in changed:
+            module = _added_qualification_binding(
+                git("show", f"{base_sha}:{factory}"), git("show", f"HEAD:{factory}"))
+            if module in changed and git("diff", "--diff-filter=A", "--name-only", base_sha, "HEAD", "--", module).strip():
+                # The original factory is unchanged except for a new additive
+                # binding. Its new module and evidence still go through Exact validation.
+                changed.remove(factory)
         with tempfile.TemporaryDirectory(prefix="plasma-catalog-delta-") as temporary:
             before, after = (Path(temporary) / name for name in ("base", "candidate"))
             before.mkdir()

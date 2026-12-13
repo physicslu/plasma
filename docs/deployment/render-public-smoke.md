@@ -10,11 +10,11 @@ https://plasma-6zz7.onrender.com
 
 ## Why this is separate from source CI
 
-The Render service deploys only after repository CI succeeds. A smoke test that waits for that new deployment must therefore not be a required push check for the same commit, otherwise deployment and acceptance can deadlock.
+The public service is deployed separately. Its live readiness or current revision is not evidence about an un-deployed PR; gating that PR on the public service can block a valid change or give it a false pass. A smoke check waiting for a new deployment also must not gate the deployment itself.
 
 The workflow `.github/workflows/render-public-smoke.yml` is intentionally available through:
 
-- `pull_request` only when the smoke/deployment files themselves change; this observes the currently deployed public service and does not claim the PR branch is already deployed;
+- `pull_request` runs only the source checks on the smoke/deployment files when they change. It does not contact Render. Local Mock CD, installed-package Selector and offline packaging checks still test the candidate;
 - `workflow_dispatch` for post-deploy acceptance. A manual run on `main` defaults the expected deployed commit to the selected `main` SHA; an explicit full SHA may also be supplied.
 
 It does **not** run on every `main` push.
@@ -25,14 +25,12 @@ Render Free may spin the service down after inactivity. The smoke test therefore
 
 1. sends an initial request to wake the service;
 2. polls for up to 150 seconds;
-3. when an expected commit is supplied, waits until `/deployment.json` reports that exact `RENDER_GIT_COMMIT`;
-4. for a pinned post-deployment run, requires readiness through the product managed path:
+3. waits until `/deployment.json` reports the exact expected `RENDER_GIT_COMMIT`;
+4. requires readiness through the product managed path:
 
 ```text
 /api/manager/ppu/api/health/ready
 ```
-
-5. for an unpinned pull-request observation only, it remains compatible with the previously deployed direct-Gateway readiness path until the PR itself is deployed.
 
 A DNS failure, TLS failure, continued lack of readiness, wrong deployed commit, or inability to reach the managed PPU path is a failure.
 
@@ -83,7 +81,7 @@ The Job is deliberately small and targets only simulated memory in the public Mo
 
 ## Run manually
 
-In GitHub Actions, choose **Render Public Smoke Acceptance** -> **Run workflow** on `main`.
+In GitHub Actions, choose **Render source and public smoke acceptance** -> **Run workflow** on `main`.
 
 Leave `expected_commit` blank to require the selected `main` SHA, or provide a specific full Git commit SHA when validating a known deployment.
 

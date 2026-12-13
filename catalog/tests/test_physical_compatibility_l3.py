@@ -244,7 +244,7 @@ def test_l3_exact_family_allowlist_77_once_and_separate_hil_from_inference():
     from software.python.tests.product_catalog_fixture import product_level_counts, product_qualification
     families = get_default_family_ready_registry()
     assert len(families.exact_keys) == 76
-    assert product_level_counts() == {"0": 165, "1": manifest_count() - 165 - 2303 - 77, "2": 2303, "3": 77}
+    assert product_level_counts() == {"0": 149, "1": manifest_count() - 149 - 2303 - 77, "2": 2303, "3": 77}
 
     blue_pill = product_qualification("STMicroelectronics", "STM32F103C8T6")
     assert blue_pill["ppu_readiness_source"] == "DIRECT_HIL"

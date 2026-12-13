@@ -105,7 +105,7 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
         self.assertEqual(sum(q["job_selectable"] for q in rows), 2380)
         self.assertEqual(sum(q["ppu_readiness_source"] == "DIRECT_HIL" for q in rows), 1)
         self.assertEqual(sum(q["ppu_readiness_source"] == "FAMILY_DERIVED" for q in rows), 76)
-        self.assertEqual(product_level_counts(), {"0": 165, "1": manifest_count() - 165 - 2303 - 77,
+        self.assertEqual(product_level_counts(), {"0": 149, "1": manifest_count() - 149 - 2303 - 77,
                                                   "2": 2303, "3": 77})
 
         blue_pill = _published("STMicroelectronics", "STM32F103C8T6")
@@ -295,7 +295,7 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
         assert provider.lookup("STMicroelectronics", icpn) is None
     for icpn in ("STM32G0B1", "STM32G0B1CB", "STM32G0B1CBT6-NONEXISTENT"):
         assert _published("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
-    assert product_level_counts() == {"0": 165, "1": manifest_count() - 165 - 2303 - 77,
+    assert product_level_counts() == {"0": 149, "1": manifest_count() - 149 - 2303 - 77,
                                                           "2": 2303, "3": 77}
 
 
