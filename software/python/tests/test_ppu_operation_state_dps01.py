@@ -1,0 +1,414 @@
+"""DPS-01 Host-only acceptance: one PPU Operation State, atomic admission.
+
+The Bootstrap side is the real Bootstrap service/Coordinator code; the Runtime
+side is the real SiteManager behind the real Runtime control socket. Nothing
+here touches Z2, SD card, FPGA or Site electrical state: those acceptance
+items are NOT_RUN by design (T15/T17 physical parts).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from plasma_core.errors import ErrorCode, PlasmaError
+
+from . import ppu_operation_state
+from .ppu_control_plane_fixture import control_plane_or_script
+from .test_runtime_activation import _m3_job, _m3_manager
+
+
+def _load(name: str, file_name: str):
+    spec = importlib.util.spec_from_file_location(name, control_plane_or_script(file_name))
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+service = _load("dps01_bootstrap_service", "ppu-bootstrap-service.py")
+coordinator = _load("dps01_bootstrap_deployment", "ppu-bootstrap-deployment.py")
+controller = _load("dps01_ppu_controller", "ppu_controller.py")
+
+
+def _bootstrap(tmp_path: Path, *, runtime_socket: Path | None = None, post=None):
+    paths = service.ServicePaths(
+        state_root=tmp_path / "state", seal_dir=tmp_path / "seals",
+        reload_fence=tmp_path / "mmio.lock",
+        runtime_control_socket=runtime_socket or tmp_path / "no-runtime.sock")
+    server = object.__new__(service.BootstrapHTTPServer)
+    server.bootstrap_paths = paths
+    server.deployment_thread = None
+    server.mutation_lock = threading.RLock()
+    server.post_runner = post or ppu_operation_state.passing_post
+    return server, paths
+
+
+def _post(result="PASS", failed=()):
+    return lambda: {"schema": "plasma.ppu.post.v1", "result": result, "failed": list(failed)}
+
+
+@contextmanager
+def _runtime(tmp_path: Path, gate: Path, sites=(1, 2)):
+    """The real Runtime admission authority and control socket, on its own loop."""
+    manager, identity, expected = _m3_manager(tmp_path, sites=sites)
+    manager.operation_state_path = gate
+    from plasma_server.runtime_control import RuntimeControlServer
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    control = RuntimeControlServer(manager, tmp_path / "rt.sock")
+    run = lambda coro: asyncio.run_coroutine_threadsafe(coro, loop).result(10)  # noqa: E731
+    run(manager.start())
+    run(control.start())
+    try:
+        yield SimpleNamespace(manager=manager, identity=identity, expected=expected,
+                              socket=tmp_path / "rt.sock", run=run, loop=loop)
+    finally:
+        run(control.close())
+        run(manager.shutdown())
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(5)
+
+
+def _acquire(rt, owner="batch-1"):
+    return rt.manager.resource_reservation("acquire", owner_id=owner, expected=rt.expected)
+
+
+def _release(rt, reservation, owner="batch-1"):
+    return rt.manager.resource_reservation("release", owner_id=owner, token=reservation["token"])
+
+
+# --- T01 / T02 / T12: BOOTING and POST -------------------------------------------
+
+def test_t01_boot_post_pass_reaches_idle(tmp_path):
+    server, paths = _bootstrap(tmp_path)
+    server.monitor_stop.set()                  # rebuild only; no background loop
+    server.start_operation_monitor()
+    assert ppu_operation_state.state(paths) == "BOOTING"
+    server.reconcile_operation_state()
+    assert ppu_operation_state.state(paths) == "IDLE"
+
+
+@pytest.mark.parametrize("post", [_post("FAIL", ["software_identity"]),
+                                  lambda: (_ for _ in ()).throw(TimeoutError("post"))])
+def test_t02_post_fail_or_crash_is_recovery(tmp_path, post):
+    server, paths = _bootstrap(tmp_path, post=post)
+    ppu_operation_state.publish(paths, "BOOTING")
+    server.reconcile_operation_state()
+    assert ppu_operation_state.state(paths) == "RECOVERY"
+
+
+def test_t02_starting_services_wait_until_the_booting_timeout(tmp_path):
+    server, paths = _bootstrap(tmp_path, post=_post("FAIL", ["service_readiness"]))
+    ppu_operation_state.publish(paths, "BOOTING")
+    server.reconcile_operation_state()
+    assert ppu_operation_state.state(paths) == "BOOTING"        # still starting
+    record = json.loads(paths.operation_state.read_text())
+    record["since_epoch_s"] -= service.BOOTING_TIMEOUT_S + 1
+    paths.operation_state.write_text(json.dumps(record))
+    server.reconcile_operation_state()
+    assert ppu_operation_state.state(paths) == "RECOVERY"       # POST TIMEOUT
+
+
+def test_t02_scheduled_restart_cannot_hold_booting_forever(tmp_path, monkeypatch):
+    server, paths = _bootstrap(tmp_path, post=_post("FAIL", ["software_identity"]))
+    ppu_operation_state.publish(paths, "BOOTING")
+    monkeypatch.setattr(service, "_restart_receipt", lambda _paths: {"state": "scheduled"})
+    server.reconcile_operation_state()
+    assert ppu_operation_state.state(paths) == "BOOTING"      # the restart re-enters BOOTING
+    record = json.loads(paths.operation_state.read_text())
+    record["since_epoch_s"] -= service.BOOTING_TIMEOUT_S + 1
+    paths.operation_state.write_text(json.dumps(record))
+    server.reconcile_operation_state()
+    assert ppu_operation_state.state(paths) == "RECOVERY"
+
+
+def test_t12_bootstrap_restart_rebuilds_state_from_evidence(tmp_path):
+    server, paths = _bootstrap(tmp_path)
+    server.monitor_stop.set()
+    gate = coordinator.OperationGate(paths.operation_state)
+    paths.operation_state.parent.mkdir(parents=True)
+    # A DEPLOYMENT held by a process that no longer exists is not kept.
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    gate._write("DEPLOYMENT", reason="test", owner={
+        "kind": "api", "id": "gone", "pid": dead.pid, "process_start": "1"})
+    server.start_operation_monitor()
+    assert ppu_operation_state.state(paths) == "BOOTING"
+    # A live device-local repair keeps its DEPLOYMENT across a Bootstrap restart.
+    owner = coordinator.operation_owner("local", "rescue", force=True)
+    gate._write("DEPLOYMENT", reason="local", owner=owner)
+    server.start_operation_monitor()
+    assert ppu_operation_state.state(paths) == "DEPLOYMENT"
+    # An unreadable gate is never IDLE for the Runtime.
+    paths.operation_state.write_text("{")
+    assert gate.state() == "BOOTING"
+
+
+# --- T03 / T04 / T06 / T07 / T13 / T18: mutual exclusion with the real Runtime ----
+
+def test_t03_t13_programming_holds_through_idle_gaps_and_returns_to_idle(tmp_path):
+    server, paths = _bootstrap(tmp_path, runtime_socket=tmp_path / "rt.sock")
+    ppu_operation_state.publish(paths)
+    with _runtime(tmp_path, paths.operation_state) as rt:
+        reservation = _acquire(rt)
+        server.reconcile_operation_state()
+        assert server.operation_status()["operation_state"] == "PROGRAMMING"
+        # T13: no Job is running between two Jobs of the Batch - still not IDLE.
+        assert rt.manager.execution_lease_snapshot()["active_job_count"] == 0
+        with pytest.raises(service.OperationStateRefused) as refused:
+            server.admit_operation()
+        assert refused.value.code == "PROGRAMMING_ACTIVE"
+        assert ppu_operation_state.state(paths) == "IDLE"   # refusal reverted the claim
+        _release(rt, reservation)
+        server.reconcile_operation_state()
+        assert server.operation_status()["operation_state"] == "IDLE"
+
+
+def test_t04_upload_during_programming_is_refused_before_any_effect(tmp_path):
+    server, paths = _bootstrap(tmp_path, runtime_socket=tmp_path / "rt.sock")
+    ppu_operation_state.publish(paths)
+    with _runtime(tmp_path, paths.operation_state) as rt:
+        _acquire(rt)
+        with pytest.raises(service.OperationStateRefused) as refused:
+            server.admit_operation(force=False)
+        assert refused.value.code == "PROGRAMMING_ACTIVE"
+        assert not paths.uploads_root.exists() or not any(paths.uploads_root.iterdir())
+
+
+def test_t06_programming_during_deployment_is_refused(tmp_path):
+    server, paths = _bootstrap(tmp_path, runtime_socket=tmp_path / "rt.sock")
+    ppu_operation_state.publish(paths)
+    with _runtime(tmp_path, paths.operation_state) as rt:
+        owner = server.admit_operation()
+        assert ppu_operation_state.state(paths) == "DEPLOYMENT"
+        with pytest.raises(PlasmaError) as busy:
+            _acquire(rt)
+        assert busy.value.code is ErrorCode.PPU_BUSY
+        assert busy.value.context["operation_state"] == "DEPLOYMENT"
+        server.operation_gate.release(owner["id"])
+        assert _acquire(rt)["state"] == "ACTIVE"
+
+
+def test_t07_simultaneous_programming_and_deployment_admit_exactly_one(tmp_path):
+    server, paths = _bootstrap(tmp_path, runtime_socket=tmp_path / "rt.sock")
+    ppu_operation_state.publish(paths)
+    outcomes = {"both": 0, "deployment": 0, "programming": 0, "neither": 0}
+    with _runtime(tmp_path, paths.operation_state) as rt:
+        for _ in range(60):
+            start, results = threading.Barrier(2), {}
+
+            def deploy():
+                start.wait()
+                try:
+                    results["deployment"] = server.admit_operation()
+                except service.OperationStateRefused:
+                    results["deployment"] = None
+
+            def program():
+                start.wait()
+                try:
+                    results["programming"] = _acquire(rt)
+                except PlasmaError:
+                    results["programming"] = None
+
+            threads = [threading.Thread(target=deploy), threading.Thread(target=program)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(10)
+            won = (results["deployment"] is not None, results["programming"] is not None)
+            outcomes[{(True, True): "both", (True, False): "deployment",
+                      (False, True): "programming", (False, False): "neither"}[won]] += 1
+            if results["deployment"] is not None:
+                server.operation_gate.release(results["deployment"]["id"])
+            if results["programming"] is not None:
+                _release(rt, results["programming"])
+            assert ppu_operation_state.state(paths) == "IDLE"
+    assert outcomes["both"] == 0, outcomes
+    assert outcomes["deployment"] + outcomes["programming"] + outcomes["neither"] == 60
+
+
+def test_t18_all_sites_of_one_reservation_still_run_in_parallel(tmp_path):
+    paths = SimpleNamespace(operation_state=ppu_operation_state.publish(tmp_path / "gate"))
+    with _runtime(tmp_path, paths.operation_state, sites=tuple(range(1, 9))) as rt:
+        token = _acquire(rt)["token"]
+
+        async def batch():
+            futures = [rt.manager.enqueue(_m3_job(rt.identity, site, token=token))
+                       for site in range(1, 9)]
+            assert rt.manager.execution_lease_snapshot()["active_job_count"] == 8
+            return await asyncio.gather(*futures)
+
+        results = rt.run(batch())
+        assert {result.state.value for result in results} == {"success"}
+
+
+# --- T05 / T08 / T14: deployment lifecycle, interruption and bounded ownership ----
+
+def test_t05_normal_deployment_deployment_booting_idle(tmp_path):
+    from .test_ppu_single_deployment_entry_gate1 import (
+        _active_runtime_journal, _host_only_server, _submit_host_only_runtime, bootstrap)
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap")
+    seen = []
+
+    def runner(paths, upload_id, request):
+        seen.append(ppu_operation_state.state(paths))
+        _active_runtime_journal(paths, api_id=request["api_transaction_id"])
+        return {"result": "PASS", "kit_release_id": "0.4.0-abcdef123456"}
+
+    server = _host_only_server(paths, runner)
+    _initial, completed = _submit_host_only_runtime(server, paths)
+    assert seen == ["DEPLOYMENT"] and completed["state"] == "succeeded"
+    assert ppu_operation_state.state(paths) == "IDLE"       # via BOOTING + POST PASS
+
+
+def test_t08_interrupted_deployment_is_recovery_then_recoverable(tmp_path):
+    server, paths = _bootstrap(tmp_path)
+    ppu_operation_state.publish(paths)
+    owner = server.admit_operation()
+    crashed = threading.Event()
+
+    def worker():
+        crashed.set()
+        raise RuntimeError("process crash inside the transaction")
+
+    server._start_worker(worker, owner["id"])
+    server.deployment_thread.join(5)
+    assert crashed.is_set() and ppu_operation_state.state(paths) == "RECOVERY"
+    server._last_recovery_post = 0.0
+    server.reconcile_operation_state()                     # automatic recovery: POST PASS
+    assert ppu_operation_state.state(paths) == "IDLE"
+
+
+def test_t14_bounded_ownership_never_permanently_locks(tmp_path):
+    server, paths = _bootstrap(tmp_path)
+    ppu_operation_state.publish(paths)
+    owner = server.admit_operation(upload_id="a" * 32)
+    record = json.loads(paths.operation_state.read_text())
+    record["progress_epoch_s"] -= service.DEPLOYMENT_IDLE_EXPIRY_S + 1
+    paths.operation_state.write_text(json.dumps(record))
+    server.reconcile_operation_state()
+    # Nothing executed: expiry rechecks the PPU (BOOTING + POST) instead of trusting it.
+    assert ppu_operation_state.state(paths) == "BOOTING"
+    server.reconcile_operation_state()
+    assert ppu_operation_state.state(paths) == "IDLE"
+    assert server.operation_gate.release(owner["id"]) is None   # stale owner changes nothing
+
+
+@pytest.mark.parametrize("runtime_state", ["UNKNOWN", "RECOVERY_REQUIRED"])
+def test_t14_unknown_or_unresolved_runtime_never_bypasses_admission(tmp_path, monkeypatch, runtime_state):
+    server, paths = _bootstrap(tmp_path)
+    ppu_operation_state.publish(paths)
+    monkeypatch.setattr(server.operations, "runtime_admission",
+                        lambda _socket: {"state": runtime_state})
+    with pytest.raises(service.OperationStateRefused) as refused:
+        server.admit_operation()
+    assert refused.value.code == "RUNTIME_ADMISSION_" + runtime_state
+    assert ppu_operation_state.state(paths) == "IDLE"
+    server.reconcile_operation_state()                     # IDLE that cannot be observed
+    assert ppu_operation_state.state(paths) == "RECOVERY"
+    with pytest.raises(service.OperationStateRefused):     # even Force needs a safe Runtime
+        server.admit_operation(force=True)
+
+
+# --- T09 / T11 / T16: Force Deployment and authorization ---------------------------
+
+def test_t09_t11_force_deployment_from_recovery_with_runtime_and_gateway_down(tmp_path):
+    post = _post("FAIL", ["runtime_admission", "service_readiness"])
+    server, paths = _bootstrap(tmp_path, post=post)        # no Runtime, no Gateway
+    ppu_operation_state.publish(paths, "BOOTING")
+    record = json.loads(paths.operation_state.read_text())
+    record["since_epoch_s"] -= service.BOOTING_TIMEOUT_S + 1
+    paths.operation_state.write_text(json.dumps(record))
+    server.reconcile_operation_state()
+    assert ppu_operation_state.state(paths) == "RECOVERY"
+    with pytest.raises(service.OperationStateRefused) as normal:
+        server.admit_operation()
+    assert normal.value.code == "OPERATION_STATE_RECOVERY"
+    owner = server.admit_operation(force=True)
+    assert owner["force"] is True and ppu_operation_state.state(paths) == "DEPLOYMENT"
+    # Force is not admitted from IDLE: it is a repair, not a second path.
+    server.operation_gate.release(owner["id"])
+    ppu_operation_state.publish(paths)
+    with pytest.raises(service.OperationStateRefused):
+        server.admit_operation(force=True)
+
+
+def test_t16_force_is_a_named_recovery_action_not_open_writes():
+    assert "runtime.force_deploy" in controller.RECOVERY_ACTIONS
+    assert "runtime.deploy" not in controller.RECOVERY_ACTIONS
+    assert "deployment.start" not in controller.RECOVERY_ACTIONS
+
+
+# --- T15 / T17 / T19 ---------------------------------------------------------------
+
+def test_t15_local_rescue_claims_the_same_gate_without_any_plasma_service(tmp_path):
+    gate = coordinator.OperationGate(tmp_path / "operation-state.json")
+    gate._write("RECOVERY", reason="POST FAIL")
+    owner = coordinator.operation_owner("local", "rescue")
+    claimed = gate.claim_deployment(owner, runtime_control_socket=tmp_path / "absent.sock",
+                                    local=True)
+    assert claimed["owner"]["force"] is True and gate.state() == "DEPLOYMENT"
+    # A second engineer cannot take it while the first process lives.
+    with pytest.raises(coordinator.OperationRefused):
+        gate.claim_deployment(coordinator.operation_owner("local", "second"),
+                              runtime_control_socket=tmp_path / "absent.sock", local=True)
+    # A dead holder (crashed rescue) never locks out the next one.
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    gate._write("DEPLOYMENT", reason="crashed", owner={"kind": "local", "id": "x",
+                                                       "pid": dead.pid, "process_start": "1"})
+    assert gate.claim_deployment(coordinator.operation_owner("local", "next"),
+                                 runtime_control_socket=tmp_path / "absent.sock",
+                                 local=True)["operation_state"] == "DEPLOYMENT"
+    # Physical SSH, SD card and electrical rescue: NOT_RUN (Host-only).
+
+
+def test_t17_sealed_site_is_recovery_and_never_cleared(tmp_path):
+    server, paths = _bootstrap(tmp_path, runtime_socket=tmp_path / "rt.sock")
+    ppu_operation_state.publish(paths)
+    seal = paths.seal_dir / "site1.sealed"
+    seal.parent.mkdir(parents=True)
+    seal.write_text("SAFE_OFF_UNCONFIRMED\n")
+    with _runtime(tmp_path, paths.operation_state) as rt:
+        assert server._safety_probe().seals() == [1]
+        server.reconcile_operation_state()
+        assert ppu_operation_state.state(paths) == "RECOVERY"
+        with pytest.raises(PlasmaError):                    # no programming admission
+            _acquire(rt)
+        server._last_recovery_post = 0.0
+        server.post_runner = server.power_on_self_test     # the real POST still sees the seal
+        server.server_address = ("127.0.0.1", 9)
+        server.controller_module = controller
+        server.engine = SimpleNamespace(public_status=lambda _clock: {"controller_state": "UNENROLLED"})
+        server.reconcile_operation_state()
+        assert ppu_operation_state.state(paths) == "RECOVERY"
+        assert "site_safety" in server.last_post["failed"], server.last_post.get("detail")
+    assert seal.exists()                                  # never cleared by a state change
+
+
+def test_t19_each_ppu_has_its_own_state_and_failure(tmp_path):
+    a, paths_a = _bootstrap(tmp_path / "a")
+    b, paths_b = _bootstrap(tmp_path / "b")
+    ppu_operation_state.publish(paths_a)
+    ppu_operation_state.publish(paths_b)
+    held = a.admit_operation()
+    assert ppu_operation_state.state(paths_a) == "DEPLOYMENT"
+    assert b.admit_operation()["id"] != held["id"]
+    b._finish_deployment({"state": "failed"}, b.operation_gate.read()["owner"]["id"])
+    assert ppu_operation_state.state(paths_b) == "RECOVERY"
+    assert ppu_operation_state.state(paths_a) == "DEPLOYMENT"

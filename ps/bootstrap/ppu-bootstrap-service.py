@@ -800,6 +800,10 @@ OPERATION_MONITOR_INTERVAL_S = 2.0
 DEPLOYMENT_IDLE_EXPIRY_S = 120.0
 DEPLOYMENT_MAX_EXPIRY_S = 1800.0
 RECOVERY_POST_RETRY_S = 30.0
+# BOOTING waits this long for services that are still starting (POST TIMEOUT
+# -> RECOVERY); a definite POST failure goes to RECOVERY at once.
+BOOTING_TIMEOUT_S = 180.0
+POST_STARTING_CHECKS = frozenset({"service_readiness", "runtime_admission"})
 POST_SCHEMA = "plasma.ppu.post.v1"
 
 
@@ -1673,7 +1677,9 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                                               owner_id=owner_id) is not None:
                 receipt = _restart_receipt(self.bootstrap_paths) or {}
                 if receipt.get("state") != "scheduled":   # a restarted Bootstrap runs POST
-                    self.run_post_transition(expect="BOOTING")
+                    # Restarted services may still be starting: the monitor
+                    # keeps retrying POST until the BOOTING timeout.
+                    self.run_post_transition(expect="BOOTING", starting=True)
         else:
             self.operation_gate.transition("RECOVERY", owner_id=owner_id,
                                            reason="deployment " + str(record.get("state")))
@@ -1761,11 +1767,10 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         # Service readiness + Controller Authentication readiness (G13 bound
         # to this Bootstrap identity) - the existing read-only GET checker.
         host, port = self.server_address[:2]
+        local = "127.0.0.1" if host in ("0.0.0.0", "") else host   # same device, same address
         try:
             readiness = _readiness_module().check(
-                f"http://127.0.0.1:{paths.gateway_port}",
-                f"http://{'127.0.0.1' if host in ('0.0.0.0', '') else host}:{port}",
-                timeout_s=5.0)
+                f"http://{local}:{paths.gateway_port}", f"http://{local}:{port}", timeout_s=5.0)
             check("service_readiness", "PASS", readiness.get("g13"))
         except Exception as exc:  # noqa: BLE001 - any failure is not readiness
             check("service_readiness", "FAIL", f"{type(exc).__name__}: {str(exc)[:200]}")
@@ -1786,9 +1791,11 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         return {"schema": POST_SCHEMA, "result": "FAIL" if failed else "PASS",
                 "failed": failed, "checks": checks, "observed_at_epoch_s": time.time()}
 
-    def run_post_transition(self, *, expect: str) -> dict[str, Any] | None:
+    def run_post_transition(self, *, expect: str, starting: bool = False) -> dict[str, Any] | None:
         """BOOTING/RECOVERY + POST: PASS -> IDLE (RECOVERY passes via BOOTING);
-        FAIL or an exception -> RECOVERY. Only from the expected state."""
+        FAIL or an exception -> RECOVERY. Only from the expected state.
+        ``starting``: within the BOOTING timeout a failure of only the
+        still-starting services keeps BOOTING (retried next step)."""
         with self.post_lock:
             try:
                 post = dict((self.post_runner or self.power_on_self_test)())
@@ -1797,6 +1804,9 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                         "failed": ["post_execution"], "detail": f"{type(exc).__name__}: {exc}"}
             self.last_post = post
             passed = post.get("result") == "PASS"
+            if (not passed and starting and expect == "BOOTING"
+                    and set(post.get("failed") or ["post_execution"]) <= POST_STARTING_CHECKS):
+                return None
             if expect == "RECOVERY":
                 if not passed or self.operation_gate.transition(
                         "BOOTING", reason="automatic recovery", expect="RECOVERY") is None:
@@ -1814,8 +1824,11 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         self.last_runtime = runtime
         now = time.time()
         if state == "BOOTING":
-            if (_restart_receipt(self.bootstrap_paths) or {}).get("state") != "scheduled":
-                self.run_post_transition(expect="BOOTING")
+            # A scheduled Bootstrap restart re-enters BOOTING itself; neither
+            # it nor a slow start may hold BOOTING past the timeout.
+            starting = now - ((record or {}).get("since_epoch_s") or now) < BOOTING_TIMEOUT_S
+            if not starting or (_restart_receipt(self.bootstrap_paths) or {}).get("state") != "scheduled":
+                self.run_post_transition(expect="BOOTING", starting=starting)
         elif state == "IDLE":
             seals = self._safety_probe().seals()
             if runtime["state"] != "IDLE" and runtime["state"] != "BUSY" or seals:

@@ -27,8 +27,6 @@ const CHUNK_BYTES = 1024 * 1024;
 
 type Props = {
   entry: ManagerRegistryEntry;
-  hasActiveExecution: boolean;
-  hasTrustedIdleObservation: boolean;
   // Re-read the authoritative Manager registry after Register.
   onRegistryChanged?: () => Promise<void> | void;
 };
@@ -46,8 +44,6 @@ function platformReleaseIdentity(status: ManagerBootstrapStatus | null): string 
 
 export default function PpuRuntimeDeployment({
   entry,
-  hasActiveExecution,
-  hasTrustedIdleObservation,
   onRegistryChanged,
 }: Props) {
   const alias = entry.alias ?? "";
@@ -142,9 +138,13 @@ export default function PpuRuntimeDeployment({
   const observedDeployment = status ? deployment : lastDeployment;
   const reconnecting = status === null && statusError !== null;
   const deploymentInFlight = deployment?.state === "queued" || deployment?.state === "running";
-  const recoveryRequired = runtime?.state === "recovery_required" || deployment?.state === "recovery_required";
+  // DPS-01: the PPU's own Operation State decides; the Console only mirrors
+  // it (the PPU admits every deployment atomically and may still refuse).
+  const operationState = authenticatedIdentity ? bootstrap?.operation?.operation_state ?? null : null;
+  const operationIdle = operationState === "IDLE";
+  const forceDeployment = operationState === "RECOVERY";
+  const recoveryRequired = forceDeployment || deployment?.state === "recovery_required";
   const firstInstall = runtime?.state === "runtime_absent";
-  const maintenanceReady = firstInstall || (runtime?.state === "runtime_active" && hasTrustedIdleObservation);
   const canEnroll = Boolean(alias && status && !deploymentInFlight && busy === null);
   const canClaimTicket = Boolean(canEnroll && /^[0-9a-f]{64}$/.test(engineeringTicket.trim()));
   const canLoopback = Boolean(
@@ -156,23 +156,20 @@ export default function PpuRuntimeDeployment({
   );
   const canDeploy = Boolean(
     alias
-    && maintenanceReady
+    && (operationIdle || forceDeployment)
     && pairing?.paired
     && pairing.device_match
     && bootstrap?.capabilities.runtime_deployment
     && kit
     && !pendingSubmission
     && (!firstInstall || (ppuId.trim() && facilityId.trim() && displayName.trim()))
-    && !hasActiveExecution
-    && !recoveryRequired
     && busy === null
     && deployment?.state !== "queued"
     && deployment?.state !== "running",
   );
   const canAdmitBundle = Boolean(
     alias && bundleFile && bundleFile.size > 0 && bundleFile.size <= 32 * 1024 * 1024
-    && pairing?.paired && pairing.device_match && maintenanceReady
-    && !hasActiveExecution && !recoveryRequired && busy === null
+    && pairing?.paired && pairing.device_match && operationIdle && busy === null
     && deployment?.state !== "queued" && deployment?.state !== "running",
   );
   const canInstallBundle = Boolean(
@@ -180,7 +177,7 @@ export default function PpuRuntimeDeployment({
     && deployment?.state === "admitted" && deployment?.upload_id === admitted.uploadId
     && deployment?.transaction_id === admitted.admissionTransactionId
     && pairing?.paired && pairing.device_match
-    && !hasActiveExecution && !recoveryRequired && busy === null,
+    && operationIdle && busy === null,
   );
   const b3Result = observedDeployment?.result && typeof observedDeployment.result === "object"
     ? observedDeployment.result as Record<string, unknown> : null;
@@ -295,7 +292,8 @@ export default function PpuRuntimeDeployment({
       const expected = sidecar ? parseSha256Sidecar(await sidecar.text(), kit.name) : wholeDigest;
       if (wholeDigest !== expected) throw new Error("Selected PPU Platform Release package SHA-256 does not match its sidecar");
 
-      const created = await createManagerPpuBootstrapUpload(alias, kit.size, expected);
+      const force = forceDeployment;
+      const created = await createManagerPpuBootstrapUpload(alias, kit.size, expected, force);
       let offset = 0;
       while (offset < kit.size) {
         const bytes = new Uint8Array(await kit.slice(offset, Math.min(offset + CHUNK_BYTES, kit.size)).arrayBuffer());
@@ -311,6 +309,7 @@ export default function PpuRuntimeDeployment({
           upload_id: created.upload.upload_id,
           ...(firstInstall ? { ppu_id: ppuId.trim(), facility_id: facilityId.trim(),
             display_name: displayName.trim() } : {}),
+          ...(force ? { force: true as const } : {}),
         });
       } catch (reason) {
         // The PPU may have accepted it: reconcile from its record, never resend.
@@ -427,9 +426,9 @@ export default function PpuRuntimeDeployment({
           <span>{notice}</span>
         </div>
       )}
-      {hasActiveExecution && <p className="ppuRegistryMessage warning" role="status">Platform Release update is blocked while this PPU has active Site execution.</p>}
-      {runtime?.state === "runtime_active" && !hasTrustedIdleObservation && <p className="ppuRegistryMessage warning" role="status">Normal Platform maintenance requires a current trusted idle PPU observation. Programming Registration does not control this Platform gate. If Runtime health cannot be observed, use the explicit recovery procedure.</p>}
-      {recoveryRequired && <p className="ppuRegistryMessage error" role="alert">Recovery required. Normal Platform Release update remains blocked until the interrupted or unsafe PPU state is explicitly recovered.</p>}
+      {operationState && <p className="ppuRegistryMessage" data-operation-state={operationState} role="status">PPU Operation State: <strong>{operationState}</strong>{bootstrap?.operation?.reason ? ` (${bootstrap.operation.reason})` : ""}</p>}
+      {(operationState === "PROGRAMMING" || operationState === "DEPLOYMENT" || operationState === "BOOTING") && <p className="ppuRegistryMessage warning" role="status">Platform Release update waits until this PPU is IDLE.</p>}
+      {forceDeployment && <p className="ppuRegistryMessage error" role="alert">PPU is in RECOVERY. Update performs an explicit Force Deployment: the same verified installer repairs the Runtime even if it is absent or broken. Seals, unresolved outcomes and hardware safety are never cleared by it.</p>}
 
       <section className="ppuPlatformSection" aria-labelledby="platform-summary-heading">
         <header className="ppuPlatformSectionHeader">
@@ -552,7 +551,7 @@ export default function PpuRuntimeDeployment({
             <input type="file" disabled={busy !== null} onChange={event => setKit(event.target.files?.[0] ?? null)} />
           </label>
           <button className="operatorButton ppuPlatformDeployButton" data-variant="primary" type="button" disabled={!canDeploy} onClick={() => void deploy()}>
-            {busy === "deploy" ? `Updating${uploadProgress == null ? "" : ` ${uploadProgress}%`}` : "Update"}
+            {busy === "deploy" ? `Updating${uploadProgress == null ? "" : ` ${uploadProgress}%`}` : forceDeployment ? "Force Deployment" : "Update"}
           </button>
         </div>
         {pendingSubmission && <p className="ppuRegistryMessage warning" role="status">Submission outcome UNKNOWN for upload {pendingSubmission.uploadId}. Update stays blocked until the PPU deployment record resolves it.</p>}

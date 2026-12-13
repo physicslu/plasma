@@ -2,7 +2,7 @@
 
 **Canonical Package naming:** [Bundle → Packages → Files](../architecture/ppu-canonical-bundle-packages.md). Bundle v3 (`packages`, `payload/packages`) is the only accepted wire format; Bundle v2 `components` and Package v1 are retired.
 
-**Start here for PPU deployment:** [PPU Deployment — Start Here](ppu-deployment-start-here.md) defines the normal Manager API → Bootstrap API → Coordinator route (Console or `plasmactl ppu update` / `bundle`) and the separate, explicitly authorized device-local factory/maintenance/recovery entry. There is no automatic SSH or Local CLI fallback after API failure.
+**Start here for PPU deployment:** [PPU Deployment — Start Here](ppu-deployment-start-here.md) defines the PPU `operation_state` and the normal Bootstrap API → Coordinator route (Console through its BFF/Manager signed transport, or `plasmactl ppu update` / `bundle` directly) and the separate, explicitly authorized device-local factory/maintenance/recovery entry. There is no automatic SSH or Local CLI fallback after API failure.
 
 `scripts/plasmactl` is the profile-aware operator entry point for integration-host, local Control Station, SWPC Z2-like surrogate, and Real Z2 PS-only deployment roles. Profile-specific backends preserve separate ownership and qualification boundaries; a common CLI does not make those roles interchangeable.
 
