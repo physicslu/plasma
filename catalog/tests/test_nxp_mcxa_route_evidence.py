@@ -9,7 +9,7 @@ from catalog.qualification.nxp_mcxa_route_evidence import (
     A18X_RM_SHA256, A18X_RM_URL, COHORT_SHA256, PROCESSORS_SHA256, WORKFLOW_SHA256,
     admitted_nxp_mcxa_official_programming_routes,
 )
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_qualification
 
 
 class McxaRouteEvidenceTests(unittest.TestCase):
@@ -19,7 +19,7 @@ class McxaRouteEvidenceTests(unittest.TestCase):
 
     def test_existing_routes_and_eight_exact_a18_orders_are_l1_only(self) -> None:
         routes = admitted_nxp_mcxa_official_programming_routes(self.catalog)
-        registry = get_default_programming_qualification_registry()
+
         mcxa = [r for r in self.catalog.records
                 if r.vendor == "NXP" and r.family == "MCX" and r.identifier.startswith("MCXA")]
         a18 = {"MCXA185VLH", "MCXA185VLL", "MCXA185VLQ", "MCXA185VPN",
@@ -41,7 +41,7 @@ class McxaRouteEvidenceTests(unittest.TestCase):
             else:
                 self.assertEqual(evidence["route_source_sha256"], WORKFLOW_SHA256)
                 self.assertEqual(evidence["applicability"], "VERIFIED_FAMILY")
-            q = registry.describe("NXP", row.identifier)
+            q = product_qualification("NXP", row.identifier)
             self.assertEqual(q["catalog_level"], 1)
             self.assertEqual(q["state"], "CANDIDATE")
             self.assertTrue(q["selector_visible"])
@@ -49,7 +49,7 @@ class McxaRouteEvidenceTests(unittest.TestCase):
             self.assertFalse(q["execution_authorized"])
             self.assertFalse(q["hardware_runtime_ready"])
         self.assertEqual(seen, a18)
-        self.assertEqual(registry.describe("NXP", "MCXE245VLH")["catalog_level"], 0)
+        self.assertEqual(product_qualification("NXP", "MCXE245VLH")["catalog_level"], 0)
 
     def test_source_and_cohort_tampering_fail_closed(self) -> None:
         base = list(self.catalog.records)

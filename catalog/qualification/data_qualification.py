@@ -11,6 +11,7 @@ import io
 import json
 from collections import Counter
 from copy import deepcopy
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -149,7 +150,7 @@ def lpc_iap_programming(entry, data, profile_id, geometry_prefix, *, supplement=
     }
 
 
-def _rom_iap_noinit(catalog, root, vendor, family, rules):
+def _rom_iap_noinit(catalog, root, vendor, family, rules, *, only=None):
     packet = locked_json(root, rules["packet"], rules["packet_blob"])
     original = locked_json(root, rules["ordering_review"], rules["ordering_review_blob"])
     inputs = packet["engine_input_locks"]
@@ -190,9 +191,13 @@ def _rom_iap_noinit(catalog, root, vendor, family, rules):
              and packet["promoted"] == len(non_xl) - len(rules["exact_hold"])
              and packet["xl_excluded"] == len(source) - len(non_xl),
              "LPC111x exact cohort boundary")
+    _require([e["icpn"] for e in rows if e["icpn"] not in rules["exact_hold"]] == packet["reviewed_exact_keys"],
+             "LPC111x reviewed exact set drift")
     entries = {}
     for e in rows:
         key = e["icpn"]
+        if only is not None and (vendor, key) not in only:
+            continue
         _require((vendor, key) not in entries, "duplicate LPC IAP claim")
         base = source[key]
         row = catalog.resolve(vendor, key)
@@ -217,9 +222,6 @@ def _rom_iap_noinit(catalog, root, vendor, family, rules):
                  and e["flash_kib"] in (8, 16, 24, 32) and e["sram_kib"] in (2, 4, 8),
                  "LPC111x bounded exact applicability: " + key)
         entries[(vendor, key)] = e
-    _require(len(entries) == packet["promoted"]
-             and list(entries) == [(vendor, k) for k in packet["reviewed_exact_keys"]],
-             "LPC111x reviewed exact count drift")
     # Preserve the original #1705 qualification and NoInit inputs.
     supplement_keys = set()
     if "supplement" in rules:
@@ -241,6 +243,8 @@ def _rom_iap_noinit(catalog, root, vendor, family, rules):
                  "LPC111x XL remains L1")
         for e in delta["rows"]:
             key = e["icpn"]
+            if only is not None and (vendor, key) not in only:
+                continue
             exact = catalog.resolve(vendor, key)
             parent = source[key]
             sram = e["working_sram"]
@@ -271,7 +275,8 @@ def _rom_iap_noinit(catalog, root, vendor, family, rules):
                      "LPC111x supplement exact applicability: " + key)
             entries[(vendor, key)] = e
             supplement_keys.add(key)
-        _require(supplement_keys == set(rules["exact_hold"]), "LPC111x supplemental exact set")
+        _require({e["icpn"] for e in delta["rows"]} == set(rules["exact_hold"]),
+                 "LPC111x supplemental exact set")
     provider = {"provider_id": "plasma-openocd", "version": engine["version"],
                       "source_commit": rules["source_commit"], "runtime_id": artifacts["x86_64"]["engine_id"],
                       "target_config": rules["target_config"], "flash_driver": rules["flash_driver"]}
@@ -281,7 +286,7 @@ def _rom_iap_noinit(catalog, root, vendor, family, rules):
     return rules["source_lock_id"], provider, programming
 
 
-def _locked_single_bank_profile(catalog, root, vendor, family, rules):
+def _locked_single_bank_profile(catalog, root, vendor, family, rules, *, only=None):
     packet_path, lock_path, catalog_path = (rules[key] for key in ("packet", "lock", "catalog"))
     pin_common = {route: tuple(pins) for route, pins in rules["pin_common"].items()}
     sizes = rules["sizes"]
@@ -381,6 +386,8 @@ def _locked_single_bank_profile(catalog, root, vendor, family, rules):
     records = {}
     for entry in packet["records"]:
         icpn = entry["icpn"]
+        if only is not None and (vendor, icpn) not in only:
+            continue
         row = catalog.resolve(vendor, icpn)
         source = inventory[icpn]
         group = packet["device_classes"][entry["device_class"]]
@@ -466,7 +473,7 @@ def _iap_binding(engine, artifact, rules):
             "target_config": rules["target_config"], "flash_driver": "lpc2000"}
 
 
-def _rom_iap_table(catalog, root, vendor, families, rules, packet):
+def _rom_iap_table(catalog, root, vendor, families, rules, packet, *, only=None):
     """Existing locked-table evidence, projected with the same exact IAP contract."""
     locks = packet["repo_locks"]
     ordering, manufacturer = rules["ordering_review"], rules["manufacturer_review"]
@@ -500,7 +507,10 @@ def _rom_iap_table(catalog, root, vendor, families, rules, packet):
                           "swd_probe_level_must_match_supply": True},
             "blocked_operations": packet["excluded"], "constraints": packet["constraints"]}
     programming = {}
+    _require(len(rows) - len(held) == rules["reviewed_count"], "exact IAP table reviewed count")
     for key, row in rows.items():
+        if only is not None and (vendor, key) not in only:
+            continue
         base, original = prior[key], origin[key]
         part = _exact_iap_part(catalog, vendor, families, rules["target_config"], row, base)
         _require(part.base_device == original["manufacturer_base"] and part.package == original["package"]
@@ -524,15 +534,14 @@ def _rom_iap_table(catalog, root, vendor, families, rules, packet):
             data, rules["programming_profile_id"], rules["geometry_prefix"],
             start=scope["start"], sector=scope["erase_unit_bytes"], transfer=scope["program_transfer_bytes"],
             geometry_suffix=rules["geometry_suffix"])
-    _require(len(programming) == rules["reviewed_count"], "exact IAP table reviewed count")
     return rules["source_lock_id"], _iap_binding(engine, artifact, rules), programming
 
 
-def _rom_iap_exact(catalog, root, vendor, families, rules):
+def _rom_iap_exact(catalog, root, vendor, families, rules, *, only=None):
     """Project either explicitly recognized locked exact IAP evidence encoding."""
     packet = locked_json(root, rules["packet"], rules["packet_blob"])
     if _exact_encoding(rules) == "repo_locked_tables":
-        return _rom_iap_table(catalog, root, vendor, families, rules, packet)
+        return _rom_iap_table(catalog, root, vendor, families, rules, packet, only=only)
     prior = locked_json(root, rules["ordering_review"], rules["ordering_review_blob"])
     engine = load_json(root, ENGINE)["upstream"]
     artifact = load_json(root, ARTIFACTS)["artifacts"]
@@ -563,6 +572,8 @@ def _rom_iap_exact(catalog, root, vendor, families, rules):
             "constraints": packet["constraints"]}
     for e in rows:
         key = e["icpn"]
+        if only is not None and (vendor, key) not in only:
+            continue
         parent = source[key]
         part = _exact_iap_part(catalog, vendor, allowed, rules["target_config"], e, parent)
         rev, excluded, ram = rules["subfamilies"][e["subfamily"]]
@@ -662,7 +673,10 @@ def qualification_entries(read, canonical):
 
 def qualification_dependency_owners(read, canonical):
     """Return checked family-local edges; shared Engine/profile paths stay full."""
-    claims, shared = {}, {ENGINE, ARTIFACTS, ENGINE_RECEIPT}
+    # The registry factory is also a dependency of checked standalone bindings;
+    # those declarations cannot claim its changes for just their own members.
+    claims, shared = {}, {ENGINE, ARTIFACTS, ENGINE_RECEIPT,
+                         "catalog/qualification/programming_qualification.py"}
     for owners, descriptor, rules, method, paths in qualification_entries(read, canonical):
         packet_raw = read(paths["packet"])
         packet = _strict_json(packet_raw)
@@ -696,10 +710,134 @@ def qualification_dependency_owners(read, canonical):
     return edges | {path: ("shared", ()) for path in shared}
 
 
-def _provider(catalog, root, owners, rules, method):
+
+def _qualification_cohort_inputs(root, entry):
+    """Separate checked Exact rows from method-wide inputs, not from their locks."""
+    _, _, rules, method, inputs = entry
+    shared = {k: v for k, v in rules.items() if k not in
+              {"packet_blob", "ordering_review_blob", "supplement_blob", "cohort_size", "reviewed_count"}}
+    shared["documents"], rows = {}, {}
+    for role, path in inputs.items():
+        blob = (root / path).read_bytes()
+        if Path(path).suffix == ".csv":
+            document = {"rows": list(csv.DictReader(io.StringIO(blob.decode("utf-8"))))}
+        else:
+            document = _strict_json(blob)
+        for table in ("rows", "records", "xl_rows"):
+            if table not in document:
+                continue
+            for key, row in exact_index(document.pop(table)).items():
+                rows.setdefault(key, {})[role, table] = row
+        # These references are authenticated by qualification_dependency_owners.
+        # Rebinding unchanged exact rows does not alter common engineering inputs.
+        if "repo_locks" in document:
+            document["repo_locks"] = {k: v for k, v in document["repo_locks"].items()
+                                      if k not in inputs.values()}
+        if method is _locked_single_bank_profile and role == "lock":
+            document.pop("qualification_packet")
+        shared["documents"][role] = document
+    return shared, rows
+
+
+def affected_source_qualification(before, after, previous, catalog, changed_paths, prior_standalone, *,
+                                 identity_changes=(), identity_sources=()):
+    """Resolve both locked cohorts before loading only the affected Provider Exact rows."""
+    selection, refreshed = [], {}
+    changed_paths = set(changed_paths)
+    from catalog.qualification.programming_qualification import qualification_source_bindings
+    standalone = tuple(qualification_source_bindings(catalog, after))
+
+    def snapshot(root, identity):
+        read = lambda path: (root / path).read_bytes()
+        canonical = {(p.vendor, p.family) for p in identity.records
+                     if p.production_admitted and p.identity_state == "IDENTIFIED"}
+        return (qualification_dependency_owners(read, canonical),
+                {entry[1]: entry for entry in qualification_entries(read, canonical)})
+
+    old_edges, prior = snapshot(before, previous)
+    new_edges, current = snapshot(after, catalog)
+    known = {path for path in old_edges.keys() | new_edges.keys()
+             if all(edges.get(path, ("",))[0] != "shared" for edges in (old_edges, new_edges))}
+    for paths, *_ in standalone:
+        known.update(path for path in paths if all(edges.get(path, ("",))[0] != "shared"
+                                                  for edges in (old_edges, new_edges)))
+    index = MANIFEST.as_posix()
+    _require(changed_paths <= known | ({index} if prior != current else set()),
+             "unproved Exact ownership for a changed qualification input")
+    touched = changed_paths | (set(identity_sources) & known)
+    consumed = {index} if index in changed_paths else set()
+
+    def member_keys(identity, entry, rows):
+        owners, _, _, method, _ = entry
+        claimed = set()
+        for key, evidence in rows.items():
+            # Only the packet or admitted supplement owns qualification scope.
+            if not any(role in ("packet", "supplement") and field != "xl_rows"
+                       for role, field in evidence):
+                continue
+            exact = identity.resolve(owners[0][0], key)
+            _require(exact is not None and (exact.vendor, exact.family) in owners
+                     and exact.identity_state == "IDENTIFIED" and exact.production_admitted,
+                     "qualification dependency lacks canonical exact identity")
+            claimed.add((exact.vendor, exact.identifier))
+        _require(bool(claimed), "qualification dependency has no provable Exact cohort")
+        return claimed
+
+    claimed = set()
+    for descriptor in sorted(prior.keys() | current.keys()):
+        old_entry, entry = prior.get(descriptor), current.get(descriptor)
+        paths = {descriptor}
+        for e in (old_entry, entry):
+            if e:
+                paths.update(e[4].values())
+        owned_identity = {key for key in identity_changes if (part := catalog.resolve(*key))
+                          and entry and (part.vendor, part.family) in entry[0]}
+        if old_entry == entry and not (touched & paths or owned_identity):
+            continue
+        consumed.update(paths & touched)
+        before_common, before_rows = _qualification_cohort_inputs(before, old_entry) if old_entry else (None, {})
+        after_common, after_rows = _qualification_cohort_inputs(after, entry) if entry else (None, {})
+        old_exact = member_keys(previous, old_entry, before_rows) if old_entry else set()
+        new_exact = member_keys(catalog, entry, after_rows) if entry else set()
+        # Read the real union from both locked sources: removed/held orders are
+        # verified as non-L2; method-wide changes invalidate their documented cohort.
+        _require(not claimed.intersection(new_exact), "overlapping qualification dependency claims")
+        claimed.update(new_exact)
+        union = old_exact | new_exact
+        shared = (old_entry is None or entry is None or old_entry[3] is not entry[3]
+                  or before_common != after_common)
+        different = {key for key in union if before_rows.get(key[1]) != after_rows.get(key[1])}
+        actual = union if shared else different | (union & owned_identity) | (old_exact ^ new_exact)
+        actual = {key for key in actual if catalog.resolve(*key) is not None}
+        dependencies = paths | {ENGINE, ARTIFACTS}
+        for key in (old_exact & new_exact) - actual:
+            refreshed.setdefault(key, set()).update(touched & paths)
+        if actual:
+            provider = (partial(_provider, catalog, after, entry[0], entry[2], entry[3],
+                                only=actual & new_exact) if actual & new_exact else None)
+            selection.append((actual, provider, False, dependencies))
+
+    previous_members = {tuple(paths): {tuple(exact) for exact in keys} for paths, keys in prior_standalone}
+    for paths, members, load, candidate in standalone:
+        if changed_paths.intersection(paths):
+            consumed.update(changed_paths.intersection(paths))
+            exact = members()
+            prior_exact = previous_members.pop(tuple(sorted(paths)), None)
+            # Keep standalone adapters' independent exact proof; shared
+            # selection changes require an explicit verified baseline.
+            new_source = paths[0] in changed_paths and not (before / paths[0]).is_file()
+            _require(prior_exact == exact or (prior_exact is None and new_source),
+                     "previous and current Provider Exact ownership do not match")
+            selection.append((exact, load, candidate, tuple(paths)))
+    _require(not previous_members, "missing previous Provider Exact ownership")
+    _require(changed_paths <= consumed, "unproved changed qualification input")
+    return tuple(selection), refreshed
+
+
+def _provider(catalog, root, owners, rules, method, *, only=None):
     vendor, family = owners[0]
     target = tuple(f for _, f in owners) if method is _rom_iap_exact else family
-    return GenericQualificationProvider(*method(catalog, root, vendor, target, rules))
+    return GenericQualificationProvider(*method(catalog, root, vendor, target, rules, only=only))
 
 
 def load_qualification_family(catalog: DeviceCatalog, root: Path, vendor, family, descriptor, *, additional=()):

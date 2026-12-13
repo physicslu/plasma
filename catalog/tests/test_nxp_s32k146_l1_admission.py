@@ -6,9 +6,8 @@ import unittest
 from pathlib import Path
 
 from plasma_web.device_catalog import get_default_device_catalog
-from catalog_admission_expectations import qualification_rows
 from catalog.qualification.openocd_provider_registry import get_default_openocd_provider_registry
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_qualification, product_snapshot
 
 ROOT = Path(__file__).resolve().parents[2]
 RESEARCH = ROOT / "data/device-catalog/research"
@@ -30,9 +29,9 @@ class TestNxpS32k146L1Admission(unittest.TestCase):
         catalog = get_default_device_catalog()
         by_icpn = {r.identifier: r for r in catalog.records if (r.vendor, r.family) == ("NXP", "S32K146")}
         self.assertEqual(set(by_icpn), set(expected))
-        registry = get_default_programming_qualification_registry()
+
         provider = get_default_openocd_provider_registry()
-        for r in qualification_rows(by_icpn.values()):
+        for r in by_icpn.values():
             key = r.identifier
             with self.subTest(icpn=key):
                 e = expected[key]
@@ -50,7 +49,7 @@ class TestNxpS32k146L1Admission(unittest.TestCase):
                 self.assertTrue(route)
                 self.assertEqual(route[0]["source_commit"], PIN)
                 self.assertFalse(route[0]["executable"])
-                q = registry.describe("NXP", key)
+                q = product_qualification("NXP", key)
                 self.assertEqual(q["catalog_level"], 2)
                 self.assertTrue(q["selector_visible"])
                 self.assertTrue(q["job_selectable"])
@@ -73,7 +72,7 @@ class TestNxpS32k146L1Admission(unittest.TestCase):
                 self.assertEqual(sectors[-1]["address"], "0x000FF000")
                 self.assertIn("reset-default 24 MHz", programming["blocked_operations"])
         for unknown in ("S32K146", "FS32K146HAT0MLHT_UNVERIFIED"):
-            self.assertEqual(registry.describe("NXP", unknown)["identity_state"], "NOT_IDENTIFIED")
+            self.assertNotIn(("nxp", unknown.casefold()), product_snapshot().qualifications)
 
     def test_sim_sdid_package_field_matches_nxp_register_table(self):
         packet = json.loads((RESEARCH / "nxp-s32k146-22-l2-source-only-v1.json").read_bytes())
@@ -88,10 +87,9 @@ class TestNxpS32k146L1Admission(unittest.TestCase):
         from catalog.qualification import programming_qualification as mod
         from plasma_web.device_catalog import DeviceCatalogIntegrityError
 
-        reg = get_default_programming_qualification_registry()
         unrelated, *_ = [r for r in get_default_device_catalog().records
                          if (r.vendor, r.family) == ("NXP", "S32K148")]
-        self.assertEqual(reg.describe("NXP", unrelated.identifier)["catalog_level"], 1)
+        self.assertEqual(product_qualification("NXP", unrelated.identifier)["catalog_level"], 1)
         with patch.object(mod, "_S32K146_BLOB", "0" * 40):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "S32K146 source lock drift"):
                 mod._NxpS32k146SourceOnlyProvider(get_default_device_catalog(), ROOT)

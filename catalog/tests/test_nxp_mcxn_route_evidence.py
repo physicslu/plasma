@@ -8,13 +8,13 @@ from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError
 from catalog.qualification.nxp_mcxn_route_evidence import (
     WORKFLOW_SHA256, WORKFLOW_URL, admitted_nxp_mcxn_official_programming_routes,
 )
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_qualification
 
 
 def test_reviewed_mcxn_cohort_exposes_only_l1_routes():
     cat = get_default_device_catalog()
     routes = admitted_nxp_mcxn_official_programming_routes(cat)
-    registry = get_default_programming_qualification_registry()
+
     rows = [r for r in cat.records if r.vendor == "NXP" and r.identifier.startswith("MCXN")]
     assert Counter(r.identifier[4:6] for r in rows) == {
         "23": 6, "24": 3, "52": 4, "53": 6, "54": 6, "94": 6,
@@ -27,7 +27,7 @@ def test_reviewed_mcxn_cohort_exposes_only_l1_routes():
         assert route["applicability"] == "VERIFIED_FAMILY"
         assert "ROM ISP over UART" in route["applicability_source"]
         assert route["executable"] is False
-        q = registry.describe("NXP", row.identifier)
+        q = product_qualification("NXP", row.identifier)
         assert q["catalog_level"] == 1 and q["state"] == "CANDIDATE"
         assert q["selector_visible"] is True
         assert q["job_selectable"] is q["execution_authorized"] is q["hardware_runtime_ready"] is False

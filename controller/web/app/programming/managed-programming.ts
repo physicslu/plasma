@@ -213,7 +213,16 @@ export function platformAvailability(status: ManagerBootstrapStatus | null, erro
     return blocked("platform-unknown", "PLATFORM UNKNOWN",
       error ?? "The PPU Platform (Bootstrap) status has not been read yet.");
   }
-  if (status.pairing.paired !== true || status.pairing.device_match !== true) {
+  if (status.pairing.authentication === "UNAVAILABLE") {
+    return blocked("platform-unknown", "AUTHENTICATION UNAVAILABLE",
+      "The PPU authentication status could not be verified. Check its connection and try again.");
+  }
+  if (status.pairing.authentication === "REJECTED") {
+    return blocked("unauthorized", "CREDENTIAL REJECTED",
+      "The PPU rejected this Manager's Controller credential. Complete Local Owner Enrollment in PPU → Platform.");
+  }
+  if (status.pairing.authentication !== "PROVEN" || status.pairing.paired !== true
+      || status.pairing.device_match !== true || status.pairing.device_authenticated !== true) {
     return blocked("unauthorized", "NOT AUTHORIZED",
       "This Manager holds no valid Controller credential for this PPU. Complete Local Owner Enrollment in "
       + "PPU → Platform; nothing is enrolled or rotated automatically.");
@@ -1033,6 +1042,9 @@ export function runStageLabel(run: ProgrammingRun): string {
 const BLOCK_GUIDANCE: Record<string, string> = {
   ppu_not_enabled: "The PPU is not commissioned; complete Validate & Enable in PPU → Registration.",
   bootstrap_pairing_required: "This Manager holds no valid Controller credential for this PPU (PPU → Platform → Local Owner Enrollment).",
+  bootstrap_authentication_rejected: "The PPU rejected this Manager's Controller credential. Complete Local Owner Enrollment in PPU → Platform.",
+  bootstrap_authentication_unavailable: "The PPU authentication status could not be verified. Check its connection and try again.",
+  bootstrap_authentication_invalid: "The PPU authentication evidence is invalid. Programming was blocked.",
   ppu_runtime_not_active: "The PPU Runtime is not active.",
   ppu_recovery_required: "The PPU Active Asset Set requires explicit recovery (PPU → Platform).",
   programming_route_not_found: "No Programming Route declares this IC on this Site.",

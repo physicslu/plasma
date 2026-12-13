@@ -259,6 +259,8 @@ def remote_update(tmp_path, monkeypatch):
             if control["wrong_transaction"]:
                 observed["transaction_id"] = "c" * 32
             result = {"ok": True, "ppu_alias": "z2", "bootstrap": {"deployment": observed}}
+            if "runtime_deployment" in control:
+                result["bootstrap"]["runtime_deployment"] = control["runtime_deployment"]
             if control["owner"]:
                 result["update"] = {"state": "DEPLOYING", "upload_id": upload_id}
             return result
@@ -417,3 +419,19 @@ def test_remote_cli_commands_use_manager_without_backend(remote_update, capsys):
     assert json.loads(capsys.readouterr().out)["submission"] == "SUCCEEDED"
     assert main(["ppu", "reconcile", "--journal", str(directory / "cli.json")]) == 0
     assert json.loads(capsys.readouterr().out)["transaction_id"] == "b"*32
+
+
+@pytest.mark.parametrize("proof,owner,expected", [
+    ("b" * 32, False, 0), ("c" * 32, False, 3), ("b" * 32, True, 3), (None, False, 3)])
+def test_remote_reconciled_update_requires_matching_complete_runtime(remote_update, proof, owner, expected):
+    submit, calls, control, directory, _, _ = remote_update
+    assert submit(no_wait=True)[1] == 5
+    control["state"] = "reconciled"
+    control["owner"] = owner
+    if proof is not None:
+        control["runtime_deployment"] = {"schema": "plasma.ppu.runtime-deployment-state.v1",
+            "state": "succeeded", "source": "api", "api_transaction_id": proof}
+    before = len(calls)
+    assert operations.ppu_reconcile(directory / "update.json")[1] == expected
+    assert all(method == "GET" for method, _, _ in calls[before:])
+    assert len([r for _, r, _ in calls if r.endswith("/deployments")]) == 1

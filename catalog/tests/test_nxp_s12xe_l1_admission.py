@@ -6,18 +6,17 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from catalog_admission_expectations import qualification_rows, copy_verified_selector_fixture
+from catalog_admission_expectations import copy_verified_selector_fixture
 from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, default_catalog_manifest_path, get_default_device_catalog
 from plasma_web.legacy_device_selector import _device_search_payload
 from catalog.qualification.nxp_s12xe_route_evidence import PROVIDER_ID, admitted_nxp_s12xe_programming_routes
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_qualification
 
 
 class S12XEL1AdmissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.catalog = get_default_device_catalog()
-        cls.qual = get_default_programming_qualification_registry()
         manifest = default_catalog_manifest_path()
         with (manifest.parent / "../research/nxp-s12xe-286-commercial-l1-v1.csv").open() as source:
             cls.expected = {r["icpn"] for r in csv.DictReader(source)}
@@ -35,8 +34,8 @@ class S12XEL1AdmissionTests(unittest.TestCase):
         self.assertEqual({r.identifier for r in self.rows}, self.expected)
         self.assertEqual(len({r.base_device for r in self.rows}), 11)
         routes = admitted_nxp_s12xe_programming_routes(self.catalog)
-        for row in qualification_rows(self.rows):
-            q = self.qual.describe("NXP", row.identifier)
+        for row in self.rows:
+            q = product_qualification("NXP", row.identifier)
             e = routes.lookup(row)
             self.assertEqual(row.mapping_status, "no_mapping")
             self.assertFalse(row.target_config)

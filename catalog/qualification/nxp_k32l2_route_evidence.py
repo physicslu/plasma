@@ -1,6 +1,8 @@
 """PEmicro source evidence for the sixteen existing Canonical NXP K32L2 orders."""
 from __future__ import annotations
 
+from functools import partial
+
 from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError
 from catalog.qualification.route_evidence_admission import AdmittedRouteCandidateRegistry, RouteEvidence
 
@@ -69,8 +71,12 @@ _ALGORITHMS = {
 }
 
 
+def qualification_rows(catalog: DeviceCatalog):
+    return tuple(r for r in catalog.records if (r.vendor, r.family) == ("NXP", "K32L2"))
+
+
 def admitted_nxp_k32l2_programming_routes(catalog: DeviceCatalog) -> AdmittedRouteCandidateRegistry:
-    rows = [r for r in catalog.records if (r.vendor, r.family) == ("NXP", "K32L2")]
+    rows = qualification_rows(catalog)
     if not rows:
         return AdmittedRouteCandidateRegistry(catalog, ())
     if len(rows) != len(_ORDERS) or {r.identifier for r in rows} != _ORDERS.keys():
@@ -108,3 +114,11 @@ def admitted_nxp_k32l2_programming_routes(catalog: DeviceCatalog) -> AdmittedRou
             ),
         ))
     return AdmittedRouteCandidateRegistry(catalog, tuple(reviewed))
+
+
+def qualification_source_bindings(catalog: DeviceCatalog):
+    yield (("data/device-catalog/research/NXP_K32L2_16_PEMICRO_L1.md",
+            "catalog/qualification/nxp_k32l2_route_evidence.py",
+            "catalog/qualification/programming_qualification.py"),
+           lambda: frozenset((r.vendor, r.identifier) for r in qualification_rows(catalog)),
+           partial(admitted_nxp_k32l2_programming_routes, catalog), True)

@@ -156,6 +156,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 cls.programming_batches = ProgrammingBatchCoordinator(
                     workflow, journal_path=journal,
                     platform_gate=cls.platform_gate_reason,
+                    platform_gate_evidence=cls.platform_gate_reason,
                     shared_control_gate=cls.shared_control_gate,
                     invalidations=getattr(cls.poller, "invalidations", None))
             return cls.programming_batches
@@ -358,7 +359,9 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         return None
 
     @classmethod
-    def platform_gate_reason(cls, alias: str) -> tuple[str, str] | None:
+    def platform_gate_reason(cls, alias: str, *,
+                             evidence: dict[str, Any] | None = None,
+                             platform: dict[str, Any] | None = None) -> tuple[str, str] | None:
         """The same gate, classified by failure domain, for a non-request caller.
 
         The Batch coordinator re-evaluates this immediately before it operates
@@ -393,15 +396,18 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         # other existing Bootstrap HTTP surfaces on their own policy path.
         probe._fleet_item_for_alias = probe._programming_fleet_item_for_alias
         try:
-            block = cls._platform_mutation_block(probe, alias, programming=True)
+            block = cls._platform_mutation_block(probe, alias, programming=True,
+                                                 evidence=evidence, platform=platform)
         except (BootstrapManagerError, PPUHTTPError) as exc:
             return TARGET_STATE_UNAVAILABLE, f"PPU_PLATFORM_STATE_UNREADABLE_{type(exc).__name__}"
         except Exception as exc:
             return SHARED_CONTROL_FAILURE, f"PLATFORM_AUTHORITY_UNJUDGEABLE_{type(exc).__name__}"
         return None if block is None else (TARGET_NOT_READY, block[0].upper())
 
-    def _platform_mutation_block(self, alias: str, *,
-                                 programming: bool = False, update_owner: bool = False) -> tuple[str, str] | None:
+    def _platform_mutation_block(self, alias: str, *, programming: bool = False,
+                                 update_owner: bool = False,
+                                 evidence: dict[str, Any] | None = None,
+                                 platform: dict[str, Any] | None = None) -> tuple[str, str] | None:
         # Platform maintenance authorization is independent from programming
         # Registration. Registration controls managed Site/programming admission;
         # this gate instead proves the PPU is safe to mutate at the Platform layer.
@@ -412,7 +418,10 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         if not programming and self._alias_has_active_execution(alias):
             return ("ppu_busy",
                     "active PPU Jobs must finish or be cancelled before Platform maintenance")
-        platform = self._bootstrap().status(alias)
+        if (not programming or platform is None or platform.get("ppu_alias") != alias):
+            platform = self._bootstrap().status(alias)
+        if evidence is not None:
+            evidence["platform"] = platform
         bootstrap = platform.get("bootstrap")
         if (isinstance(bootstrap, dict) and isinstance(bootstrap.get("runtime_deployment"), dict)
                 and bootstrap["runtime_deployment"].get("state") == "succeeded"
@@ -575,19 +584,23 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             payload = self._bootstrap().status(alias)
             platform = payload.get("bootstrap")
             pending = self._runtime_completion_block(platform)
-            if pending is not None and isinstance(platform.get("deployment"), dict):
-                record = platform["deployment"]
-                platform["deployment"] = {**record, "runtime_deployment_state": "succeeded", "state": "running"}
+            record = platform.get("deployment") if isinstance(platform, dict) else None
             if owner is not None:
                 payload["update"] = {"state": owner.phase, "upload_id": owner.upload_id,
                                      "next_offset": owner.next_offset}
-                # The Coordinator may be done while Bootstrap's resident code
-                # still awaits restart/readiness. The complete Update is not.
-                platform = payload.get("bootstrap")
-                record = platform.get("deployment") if isinstance(platform, dict) else None
-                if isinstance(record, dict) and record.get("upload_id") == owner.upload_id and record.get("state") == "succeeded":
-                    platform["deployment"] = {**record, "runtime_deployment_state": "succeeded",
-                        "state": "recovery_required" if owner.phase == "RECOVERY_REQUIRED" else "running"}
+            matching_owner = (owner is not None and isinstance(record, dict)
+                              and record.get("upload_id") == owner.upload_id)
+            if (isinstance(record, dict) and record.get("state") == "succeeded"
+                    and (pending is not None or matching_owner)):
+                # Keep device-authored failures intact. Only a successful
+                # activation can still be awaiting restart/readiness.
+                completion = base_server.runtime_update_completion({**record,
+                    "bootstrap_restart": platform.get("bootstrap_restart")})
+                blocked = (completion in {"RECOVERY_REQUIRED", "OUTCOME_UNKNOWN"}
+                           or (pending is not None and completion == "COMPLETED")
+                           or (matching_owner and owner.phase in {"RECOVERY_REQUIRED", "OUTCOME_UNKNOWN"}))
+                platform["deployment"] = {**record,
+                    "state": "recovery_required" if blocked else "running"}
         except Exception as exc:
             self._bootstrap_error(exc)
             return

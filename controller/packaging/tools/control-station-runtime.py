@@ -225,12 +225,12 @@ def _export_canonical_catalog(repo_root: Path, destination: Path) -> None:
     _export_committed_trees(repo_root, destination, CATALOG_TREES)
 
 
-def _export_committed_trees(repo_root: Path, destination: Path, trees: Sequence[str]) -> None:
+def _export_committed_trees(repo_root: Path, destination: Path, trees: Sequence[str], *, ref: str = "HEAD") -> None:
     try:
         archive = subprocess.run(
             # No EOL conversion: archive output must be the raw committed blobs.
             ["git", "-C", str(repo_root), "-c", "core.autocrlf=false", "-c", "core.eol=lf",
-             "archive", "--format=tar", "HEAD", "--", *trees],
+             "archive", "--format=tar", ref, "--", *trees],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=300,
         ).stdout
     except (OSError, subprocess.SubprocessError) as exc:
@@ -270,6 +270,91 @@ def publish_catalog(repo_root: Path, target: Path) -> str:
         except (OSError, subprocess.SubprocessError, ValueError, IndexError, KeyError) as exc:
             detail = getattr(exc, "stderr", "") or ""
             raise RuntimePackagingError(f"Catalog publication failed: {detail[-1500:]}") from exc
+
+
+def _added_qualification_binding(before: bytes, after: bytes) -> str | None:
+    """Find an append-only binding to a new module; all prior code must match."""
+    import ast
+
+    previous, current = ast.parse(before), ast.parse(after)
+    name = "qualification_source_bindings"
+    old = next((n for n in previous.body if isinstance(n, ast.FunctionDef) and n.name == name), None)
+    new = next((n for n in current.body if isinstance(n, ast.FunctionDef) and n.name == name), None)
+    if old is None or new is None or len(new.body) != len(old.body) + 2:
+        return None
+    imp, extension = new.body[-2:]
+    if (not isinstance(imp, ast.ImportFrom) or imp.level != 0 or len(imp.names) != 1
+            or imp.names[0].name != name or not imp.names[0].asname):
+        return None
+    prefix, _, module = (imp.module or "").rpartition(".")
+    alias = imp.names[0].asname
+    if prefix != "catalog.qualification" or alias == "catalog" or any(
+        isinstance(node, (ast.Name, ast.arg)) and (getattr(node, "id", None) == alias
+                                                 or getattr(node, "arg", None) == alias)
+        for node in ast.walk(old)
+    ):
+        return None
+    expected = ast.parse(f"def binding(catalog):\n    yield from {alias}(catalog)").body[0].body[0]
+    if ast.dump(extension) != ast.dump(expected):
+        return None
+    del new.body[-2:]
+    if ast.dump(previous) != ast.dump(current):
+        return None
+    return f"catalog/qualification/{module}.py"
+
+
+def validate_catalog_delta(repo_root: Path, base_sha: str) -> dict[str, object]:
+    """Validate the actual committed Catalog delta, independently of packaging."""
+    import re
+
+    repo_root = repo_root.resolve()
+    if not re.fullmatch(r"[0-9a-f]{40}", base_sha):
+        raise RuntimePackagingError("Catalog delta requires an exact trusted Git base SHA")
+
+    def git(*args: str) -> bytes:
+        return subprocess.check_output(
+            ["git", "--no-replace-objects", "-C", str(repo_root), *args], timeout=60)
+
+    try:
+        git("merge-base", "--is-ancestor", base_sha, "HEAD")
+        if git("status", "--porcelain", "--untracked-files=normal"):
+            raise RuntimePackagingError("Catalog verifier requires a clean Git checkout")
+        watched = (*CATALOG_TREES, "catalog/qualification", "catalog/catalog_engineering_display.py",
+                   "software/python/plasma_web/device_catalog.py")
+        paths = git("diff", "--name-only", "-z", "--no-renames", base_sha, "HEAD", "--", *watched)
+        accepted_root = (Path(CATALOG_MANIFEST_RELATIVE).parent / "accepted").as_posix() + "/"
+        changed = [p for p in paths.decode().split("\0") if p and not p.startswith(accepted_root)]
+        factory = "catalog/qualification/programming_qualification.py"
+        if factory in changed:
+            module = _added_qualification_binding(
+                git("show", f"{base_sha}:{factory}"), git("show", f"HEAD:{factory}"))
+            if module in changed and git("diff", "--diff-filter=A", "--name-only", base_sha, "HEAD", "--", module).strip():
+                # The original factory is unchanged except for a new additive
+                # binding. Its new module and evidence still go through Exact validation.
+                changed.remove(factory)
+        with tempfile.TemporaryDirectory(prefix="plasma-catalog-delta-") as temporary:
+            before, after = (Path(temporary) / name for name in ("base", "candidate"))
+            before.mkdir()
+            after.mkdir()
+            _export_committed_trees(repo_root, before, CATALOG_TREES, ref=base_sha)
+            _export_canonical_catalog(repo_root, after)
+            code = """
+import json, sys
+from pathlib import Path
+roots, before, after, changed = sys.argv[1:]
+sys.path[:0] = json.loads(roots)
+from catalog.catalog_engineering_repository import validate_accepted_catalog_delta
+print(json.dumps(validate_accepted_catalog_delta(Path(before), Path(after), set(json.loads(changed)))))
+"""
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", "-c", code, _python_source_roots(repo_root, research=True),
+                 str(before / CATALOG_MANIFEST_RELATIVE), str(after / CATALOG_MANIFEST_RELATIVE), json.dumps(changed)],
+                cwd=after, capture_output=True, text=True, timeout=900, check=True,
+            )
+            return json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise RuntimePackagingError("Catalog delta verification failed: " +
+                                    ((getattr(exc, "stderr", "") or str(exc))[-1500:])) from exc
 
 
 @functools.lru_cache(maxsize=4)
@@ -738,6 +823,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     publish_parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     publish_parser.add_argument("--output", type=Path, required=True)
 
+    delta_parser = subparsers.add_parser("validate-catalog-delta")
+    delta_parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
+    delta_parser.add_argument("--base-sha", required=True)
+
     validate_parser = subparsers.add_parser("validate")
     validate_parser.add_argument("runtime_dir", type=Path)
 
@@ -757,6 +846,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.command == "publish-catalog":
             print(json.dumps({"revision_sha256": publish_catalog(args.repo_root, args.output)}))
+            return 0
+        if args.command == "validate-catalog-delta":
+            print(json.dumps(validate_catalog_delta(args.repo_root, args.base_sha), sort_keys=True))
             return 0
         if args.command == "validate":
             print(json.dumps(validate_runtime(args.runtime_dir), indent=2, sort_keys=True))

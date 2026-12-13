@@ -4,15 +4,15 @@ from dataclasses import replace
 import pytest
 
 from catalog.qualification.nxp_k32l2_route_evidence import admitted_nxp_k32l2_programming_routes
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
 from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, get_default_device_catalog
 
 
 def test_k32l2_exact_pflash_routes_are_candidates_only():
     catalog = get_default_device_catalog()
     candidates = admitted_nxp_k32l2_programming_routes(catalog)
-    registry = get_default_programming_qualification_registry()
     rows = [r for r in catalog.records if r.vendor == "NXP" and r.family == "K32L2"]
+    registry = ProgrammingQualificationRegistry(DeviceCatalog(rows, status="production"), (), candidate_registries=(candidates,))
     assert Counter(r.identifier[:8] for r in rows) == {
         "K32L2A31": 2, "K32L2A41": 2, "K32L2B11": 4, "K32L2B21": 4, "K32L2B31": 4,
     }
@@ -35,7 +35,7 @@ def test_k32l2_exact_pflash_routes_are_candidates_only():
         assert not q["physical_programming_qualified"]
         assert row.mapping_status == "no_mapping"
     assert len(route_hashes) == 16
-    assert registry.describe("NXP", "MCXE245VLH")["catalog_level"] == 0
+    assert candidates.lookup(catalog.resolve("NXP", "MCXE245VLH")) is None
 
 
 def test_k32l2_altered_exact_identity_or_route_fails_closed():

@@ -569,3 +569,216 @@ CTD/CBO routing for affected dependencies and conservative fallback; the class
 alone grants no test exclusion. A descriptive PR title may use `[ICPN][FAMILY]`,
 `[ICPN][NEW FAMILY]` or `[ICPN][NEW ALGO]`. DQ migration of existing qualifications
 is not a new ICPN admission or a level promotion.
+
+
+## GC-01–06 — Git-native Catalog Architecture Simplification (2026-12-12, proposed)
+
+**Owner direction:** accepted IC data belongs in the formal Git Catalog. Add or
+update accepted Exact ICPNs as ordinary data changes. Build the Product SQLite
+when packaging, not when deciding whether historical IC qualification is valid.
+The purpose is to remove unnecessary engineering work, not to optimize another
+layer of CI. This section is the bounded implementation plan; its Draft PR is
+not Gate 2 approval or permission to deploy. Implementation follows the existing
+Gate 1 contract; a material scope change requires revised Gate 1, not additional
+approval gates.
+
+### Fixed objective and architecture
+
+```text
+Research / official Evidence -> affected Exact Qualification
+    -> reviewed Git data (identity + accepted result + locked evidence)
+    -> protected main -> existing Publisher / Package Build
+    -> Product SQLite v5 -> Controller-side consumers
+```
+
+Git is the durable authoritative source for accepted engineering facts. A
+qualification outcome is accepted data, not an ephemeral CI cache entry.
+Keep the existing Production Manifest and exact identity sources; retain
+Research evidence, reviewed Family descriptors, existing Profile/Geometry and
+Evidence Lock definitions. Add only the missing durable accepted qualification
+representation, reusing existing fields/validators. Do not confuse current
+data-driven method descriptors with accepted outcomes. Use Manufacturer + Exact
+ICPN as the unique key; reference shared profiles/evidence instead of copying
+large identical payloads. Prefer reviewable, deterministic manufacturer/family
+text records (JSON/CSV) within the existing Catalog hierarchy. Choose exact file
+layout after GC-01; no parallel authoritative store, duplicate identity
+inventory, new Registry, planner, framework, database service or permanent
+compatibility layer. Do not commit SQLite binaries as the canonical database.
+
+Daily operation: absent key -> insert after evidence validation; identical
+record -> no-op; existing key -> validate changed fields and actual dependencies,
+then replace the accepted result; conflicting/unproved change -> reject the
+affected publication. Authorized correction, downgrade or removal must be
+possible without silently granting execution or discarding L3 protection.
+Ordinary data-only batches use the existing PR/review process; no per-IC owner
+gate and no new approval stage. Changes to shared algorithms/Engine/evidence
+must update, requalify or explicitly revoke the materially affected results
+before they can be consumed. Do not infer applicability solely from a Family
+name or CFG existence. Git history records prior accepted values.
+
+### Baseline and reuse
+
+Planning baseline: main `abf98fb17561415ee760f6b4228c5432ab3f2fe4`
+(#1768); Production Manifest contains 57 sources / 6,972 rows. Prior accepted
+snapshot reports 77 L3; verify this and the full accepted projection against
+the actual baseline at implementation. [#1763](https://github.com/physicslu/plasma/pull/1763)
+remains an unmerged Draft (remote HEAD
+`ab14940b50412878c5bef443308378ffce7cb325` at planning time); R04 remains
+BLOCKED under that design. Reuse the reported 38 targeted and 6,934 dependency
+proofs only after checking their exact input/evidence bindings; local work
+not pushed is not hosted CI acceptance. Do not rerun them merely to create
+new receipts. Reuse relevant security, projection and SQLite transaction fixes.
+Do not merge #1763 as a prerequisite or automatically cherry-pick its entire
+implementation. Coordinate with the owner before abandoning or changing its
+branch. See [CI postmortem #1769](https://github.com/physicslu/plasma/issues/1769).
+
+The baseline Product SQLite is a redacted projection, not complete engineering
+authority. A one-time conversion must bind each accepted result to its
+trusted provenance and original evidence; recover full engineering fields
+from accepted sources where needed. Do not invent absent evidence, derive
+L2/L3 from a projected level alone or re-stamp unchanged records. Any gap must
+be identified precisely; reuse valid evidence and fill only actual gaps.
+If an essential source is unavailable, retain the last valid product and
+report the bounded gap; never fabricate acceptance. No general full-catalog
+requalification merely to perform conversion.
+
+### Bounded implementation sequence (one integrated Draft PR)
+
+| ID | Work | Required result |
+| --- | --- | --- |
+| GC-01 | Inventory existing identity, qualification, profile and evidence formats; trace all actual Publisher and downstream CI entrances; measure baseline source/test/CI LOC. | Identify precise reuse/deletion targets, accepted data format and migration inputs. No additional architecture report loops. |
+| GC-02 | One-time accepted-results conversion to Git using verified baseline and original locked evidence. | All baseline exact identities, qualifications, display and provenance reconcile, including 77 L3; no unsupported promotion. Durable evidence independent of expiring Actions artifacts. |
+| GC-03 | Reuse existing qualification validators for add/update/no-op and corrections. Validate actual data delta against trusted base and affected shared dependencies before Provider initialization. | New/changed Exact qualification only; reject forged level, conflicting identity, invalid evidence or unauthorized L3 changes. No per-manufacturer hardcoded pilot. |
+| GC-04 | Simplify the existing Publisher and package integration to read accepted Git data, perform integrity/reference checks, project and write SQLite. | Clean checkout with no historic CI Catalog artifact produces a complete Product v5 snapshot, zero Provider qualification during export. |
+| GC-05 | Run normal applicable hosted CI and end-to-end acceptance, not special scope injection. | Real measured new/old qualification calls, cold build, update, no-op, changed shared dependency and negative cases; actual consumers pass. |
+| GC-06 | Delete superseded code, scripts, paths and tests; preserve unique current safety and transaction contracts. | No parallel legacy publication path. Report production/test/CI/tool/docs additions, deletions and net LOC plus data size separately; final exact-HEAD CI and existing Gate 2 preflight. |
+
+GC-01 is part of execution, not an extra owner gate. Follow the sequence
+without repeatedly seeking permission for in-scope work after Gate 1.
+Keep a concise checklist and actual evidence in this PR; do not redirect
+the work to unrelated NXP expansion, general CI optimization or another
+architecture project. Stop only at the existing Gate 2 boundary or a concrete
+unresolvable blocker. Report the precise blocker and least-burdensome safe
+resolution rather than reopening settled decisions.
+
+### Changes and deletion disposition
+
+- Reuse `catalog/catalog_engineering_repository.py` validation, existing
+  Qualification/Provider logic, evidence sources and Product projection.
+  Simplify `publish_product_catalog()` and `export_product_snapshot()` so
+  the daily package build does not create a temporary engineering DB to
+  requalify accepted records or call the default full Registry. Review
+  `publish_staged()` / manifest import and remove only superseded publication
+  paths; preserve any independent live responsibility.
+- Reuse `controller/storage/src/plasma_web/catalog_sqlite_repository/` v5
+  writer/readback, integrity, atomic no-overwrite publication and existing
+  installation admission. Preserve direct L3 configurations, Family Ready
+  anchor, Provider/Engine/Profile applicability, execution denial and
+  independent runtime admission; do not change Controller/Manager/Web/PPU
+  contracts, local profiles, packaging ABI or product schema without a
+  demonstrated necessity and revised scope.
+- Inspect `controller/packaging/tools/control-station-runtime.py`,
+  `tools/ci/component-artifact-cache.py`, `catalog/tools/catalog-family-delta.py`,
+  actual workflow callers and test fixtures. Remove prior-Artifact/Receipt
+  chaining as a prerequisite for accepted qualification, obsolete
+  CTD/exact-scope test machinery, duplicated Publisher invocations and
+  routine historical positive requalification once replaced. Retain real
+  software cache, release provenance, data integrity, route locks and
+  relevant current/negative CI. Build Key remains a build input fingerprint,
+  not qualification validity. No permanent path exemption list.
+- Review the #1768 one-time dependency query and its test/CI registration;
+  remove when demonstrably superseded. Keep existing data-driven method
+  descriptors and original source evidence. Do not delete hardware evidence
+  or L3 anchors, weaken raw source/lock checks or use file names as proof
+  of unchanged applicability. Retain actual affected-dependency validation;
+  a pure projection or reporting change is not a qualification change.
+- DELETE -> SIMPLIFY -> REUSE -> REPLACE -> ADD. Target net production-logic
+  reduction, not a fabricated LOC quota. New framework/Registry/planner/
+  database service = 0; default no new workflow and no new implementation
+  files unless an evidenced gap requires one. Do not add dual paths for
+  backward compatibility. A standalone Catalog package is not required for
+  this change; keep the existing package/installation interface.
+
+### Definition of done — functional evidence, not CI proxies
+
+1. On a clean checkout of the accepted Git data, without restoring any
+   historical Catalog Artifact, run the real package Publisher. All exact
+   data, profiles, display and L3 anchors match the accepted logical
+   snapshot; preserve per-record provenance. SQLite bytes need not be
+   identical if audit metadata differs. Registry/Provider qualification
+   executions during publication = 0, including subprocesses.
+2. Use a real one-Exact additive case (e.g. the #1763 U3 candidate, if still
+   absent and evidence valid). Independently observe new distinct Exact
+   qualified = 1, unaffected old distinct = 0, cumulative unaffected old
+   calls = 0, reuse = 100% of unaffected accepted results. Count actual
+   constructor/applicability/qualification paths, not post-init filters or
+   planned sets. Repeated validation of the same new IC must be reported
+   separately; minimize redundant work. No pilot name or count in logic.
+3. Exercise a real existing-record update/level promotion with its evidence,
+   identical reimport (no qualification), and a bounded shared dependency
+   change (only genuinely affected qualifications). Unknown impacts fail
+   closed; unrelated unchanged results remain accepted. Distinguish
+   qualification from reading, hashing and validating stored data.
+4. Reject duplicate/ambiguous identity, forged result or evidence, invalid
+   reference, unauthorized L3 or execution claim, missing Family Ready
+   anchor, stale concurrent approval and incomplete/corrupt SQLite. Data
+   integrity and actual safety checks are not expendable optimization.
+5. Normal applicable exact-HEAD CI on the full integrated path passes;
+   no injected test filters masking Provider startup, no historical artifact
+   dependency for Catalog data, no claims based solely on Cache HIT,
+   isolated fixture or workflow count. Report real new/old/cumulative counts,
+   qualified scope, reuse, export result, LOC and concrete deletions.
+6. Document final source-of-truth layout and everyday add/update commands
+   in this existing architecture document. Remove superseded temporary
+   migration/diagnostic mechanisms. Gate 2 READY only after full applicable
+   acceptance and current rulesets/review/mergeability checks. R04's
+   underlying dependency is eliminated only after independent cold-build
+   proof, not by renaming or declaring it closed.
+
+**Exclusions:** no merge without specific Gate 2; no deployment, hardware,
+Codex, engine upgrade, runtime change, unrelated IC expansion, new production
+service, broadened write permissions or safety waiver. Use ChatGPT Direct.
+No side project or extra gate. This is a design/work plan in a Draft PR;
+observed implementation results are still NOT_RUN.
+
+### Git-native implementation layout and operator path
+
+- `data/device-catalog/production/icpn-v1-manifest.json` and its locked
+  sources still own Exact manufacturer identity. Under
+  `production/accepted/<manufacturer>/<family>.json`, each entry links an
+  Exact identity digest to its accepted qualification and display. Shared
+  results and original-source bindings are grouped; no SQLite file is
+  committed. The row's source revision is retained separately from the
+  aggregate Manifest revision.
+- Original engineering evidence, the Provider's versioned locks, and raw
+  Physical Compatibility / Family Ready sources retain their current
+  authority. The ledger binds their original files, not substitute evidence
+  invented from the Product projection. Catalog visibility never grants
+  execution authorization.
+- For ordinary admission, commit the actual engineering sources and affected
+  accepted outcomes on the approved branch. From that clean checkout, run
+  `python controller/packaging/tools/control-station-runtime.py validate-catalog-delta --base-sha <trusted-base-sha>`.
+  The existing PR CI derives its base from the exact Git merge checkout.
+  The canonical CSV/manifest and original source links establish Exact identity,
+  independent of suffix or other orders' levels. A new manifest entry can
+  reference an existing, hash-verified original source without rewriting it. Identity alone admits L0.
+  For L1, reuse a documented base route or cite the independent version-pinned
+  applicable route; L2 requires the existing method/Provider's exact reviewed
+  result, and L3 still requires separately authorized physical evidence.
+  Reconcile both sides of a method's locked cohort: only newly bound orders,
+  row-local input changes, or orders affected by changed shared engineering data
+  go through qualification. Unchanged results can refresh a verified file lock
+  without recreating their qualification. Ambiguous or unproved ownership fails
+  closed, never by replaying the historical Catalog.
+- To withdraw an Exact order, remove its row from the locked canonical source
+  and its accepted shard in the same reviewed Git change; if updating an
+  existing manufacturer display profile, remove only that order's binding.
+  The validator reports withdrawn orders separately, reuses unchanged results
+  and rejects collateral source edits or any L3 withdrawal. Keep original
+  qualification evidence in Git; this does not authorize a separate L3 change.
+- To build the Product snapshot, run
+  `python controller/packaging/tools/control-station-runtime.py publish-catalog --output <new-output>/product.sqlite3`.
+  This reads committed Git inputs and writes the existing Product v5 format
+  atomically without loading a software qualification Provider or restoring
+  an earlier Actions artifact. A release artifact may be retained as a
+  derived deliverable; it is not the authority for the next build.

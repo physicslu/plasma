@@ -15,12 +15,12 @@ import unittest
 from pathlib import Path
 
 from catalog.qualification.catalog_promotion_framework import (
-    CatalogPromotionFramework,
+    get_default_catalog_promotion_framework,
     EVIDENCE_CATALOG_MAPPED_ROUTE,
     MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED,
 )
 from plasma_web.device_catalog import DeviceCatalog, get_default_device_catalog
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_qualification
 
 ROOT = Path(__file__).resolve().parents[2]
 RESEARCH = ROOT / "data/device-catalog/research"
@@ -76,7 +76,6 @@ class NxpLpc11U6xL1AdmissionTests(unittest.TestCase):
         cls.lock = json.loads(_read_locked("nxp-openocd-reverse-target-lock-v1.json"))
         cls.published = _csv(_read_locked("nxp-lpc11u6x-8-commercial-l1-v1.csv"))
         cls.catalog = get_default_device_catalog()
-        cls.registry = get_default_programming_qualification_registry()
 
     def test_exact_material_base_and_12nc_not_inferred_from_prefix(self) -> None:
         self.assertEqual(set(self.published), set(EXPECTED))
@@ -130,12 +129,12 @@ class NxpLpc11U6xL1AdmissionTests(unittest.TestCase):
 
     def test_canonical_qualification_and_selector_are_fail_closed(self) -> None:
         self.assertEqual(len([r for r in self.catalog.records if r.vendor == "NXP"]), manifest_count("NXP"))
-        framework = CatalogPromotionFramework(self.catalog, self.registry)
+        framework = get_default_catalog_promotion_framework()
         for icpn in EXPECTED:
             record = self.catalog.resolve("NXP", icpn)
             self.assertIsNotNone(record)
             self.assertEqual(record.identity_state, "IDENTIFIED")
-            q = self.registry.describe("NXP", icpn)
+            q = product_qualification("NXP", icpn)
             self.assertEqual(q["catalog_level"], 1)
             self.assertEqual(q["catalog_level_state"], "PROGRAMMING_CANDIDATE")
             self.assertNotEqual(q["state"], "SUPPORTED")

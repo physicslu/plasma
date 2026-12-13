@@ -8,27 +8,23 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from catalog.catalog_engineering_repository import publish_product_catalog
-from plasma_web.device_catalog import default_catalog_manifest_path
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
 from plasma_web.device_catalog import DeviceCatalogIntegrityError, get_default_device_catalog
 from plasma_web.legacy_device_selector import _device_search_payload
 from catalog.catalog_engineering_display import _microchip_ic_information
 from catalog.qualification.microchip_upstream_openocd_evidence import microchip_upstream_openocd_evidence
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
+from software.python.tests.product_catalog_fixture import product_qualification, seed_product_catalog
 
 
 class ICSelectorEvidenceConsistencyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.catalog = get_default_device_catalog()
-        cls.qualification = get_default_programming_qualification_registry()
         cls.microchip = [r for r in cls.catalog.records if r.vendor == "Microchip"]
         # Offline test fixture: runtime Selector always consumes a qualified SQLite revision.
         cls._sqlite_temporary = tempfile.TemporaryDirectory(prefix="plasma-selector-regression-")
         cls.addClassCleanup(cls._sqlite_temporary.cleanup)
         database = Path(cls._sqlite_temporary.name) / "catalog.sqlite3"
-        publish_product_catalog(default_catalog_manifest_path(), database, actor="catalog-test")
+        seed_product_catalog(database, actor="catalog-test")
         cls._sqlite_environment = patch.dict(os.environ, {"PLASMA_CATALOG_SQLITE_DB": str(database)})
         cls._sqlite_environment.start()
         cls.addClassCleanup(cls._sqlite_environment.stop)
@@ -40,7 +36,7 @@ class ICSelectorEvidenceConsistencyTests(unittest.TestCase):
         for row in self.microchip:
             with self.subTest(icpn=row.icpn):
                 evidence = microchip_upstream_openocd_evidence(row)
-                q = self.qualification.describe("Microchip", row.icpn)
+                q = product_qualification("Microchip", row.icpn)
                 self.assertEqual(row.mapping_status, "no_mapping")
                 self.assertFalse(row.target_config)
                 self.assertEqual(q["catalog_level"], 1)
@@ -70,7 +66,7 @@ class ICSelectorEvidenceConsistencyTests(unittest.TestCase):
             next(r for r in self.microchip if r.family == "SAML1X"),
         )
         for row in samples:
-            q = self.qualification.describe("Microchip", row.icpn)
+            q = product_qualification("Microchip", row.icpn)
             info = _microchip_ic_information(row, q)
             self.assertEqual(info["catalog_level"], q["catalog_level"])
             self.assertEqual(info["programming_state"], q["state"])
@@ -98,8 +94,6 @@ class ICSelectorEvidenceConsistencyTests(unittest.TestCase):
         for vendor in ("STMicroelectronics", "NXP"):
             row = next(r for r in self.catalog.records if r.vendor == vendor)
             self.assertIsNone(microchip_upstream_openocd_evidence(row))
-            q = self.qualification.describe(row.vendor, row.icpn or row.identifier)
-            self.assertEqual(q["catalog_level"], q["catalog_level"])
 
     def test_modified_source_devid_or_binding_fail_closed(self):
         row = next(r for r in self.microchip if r.family == "PIC32MX")
