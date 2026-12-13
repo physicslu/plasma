@@ -81,7 +81,11 @@ class NXPInstalledWheelDataRootTests(unittest.TestCase):
         self.assertEqual(a18["total_count"], 1)
         self.assertEqual(a18["results"][0]["catalog_level"], 1)
         self.assertFalse(a18["results"][0]["job_selectable"])
-        self.assertEqual(_device_search_payload("K32L2A31VLH1A", limit=1)["total_count"], 0)
+        k32 = _device_search_payload("K32L2A31VLH1A", limit=1)
+        self.assertEqual(k32["total_count"], 1)
+        self.assertEqual(k32["results"][0]["catalog_level"], 1)
+        self.assertFalse(k32["results"][0]["job_selectable"])
+        self.assertEqual(_device_search_payload("MCXE245VLH", limit=1)["total_count"], 0)
 
 
 if __name__ == "__main__":

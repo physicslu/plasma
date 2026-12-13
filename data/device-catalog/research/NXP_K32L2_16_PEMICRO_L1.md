@@ -1,0 +1,30 @@
+# NXP K32L2: 16 exact L1 P-Flash candidates
+
+Existing Canonical K32L2 family, route-evidence admission only. No new production
+identities, OpenOCD mapping, Driver, Programming Qualification Provider, or execution rights.
+
+- [NXP K32 L2 Package/Quality](https://www.nxp.com/products/K32-L2?tab=Package_Quality_Tab) binds all 16 exact orders to 16 distinct 12NC values (archived HTML SHA-256 `f795e2e2e28cc310104eae95505753e6c7ab22c1d2c1a4f7337ce953ce0bd07f`). NXP [PCN 202009023I](https://www.nxp.com/pcn/202009023I) independently records the same 12NCs for the 12 L2B orders (HTML SHA-256 `ef4e191a4463b33903c88503aa1c0736b790c64e246259ab07df21b0927a1ae5`). Existing original exact identity hashes remain unchanged.
+- NXP [AN12779](https://www.nxp.com/docs/en/application-note/AN12779.pdf), Table 1, corroborates the five device groups, package ranges and 64–512 KiB internal Flash capacities (PDF SHA-256 `bab644a85be4c30932638782091d14044fce16da841d1f2014691b9aaca640a2`).
+- PEmicro's individual Exact pages directly name the internal P-Flash algorithm. The route is **PEmicro Cyclone via SWD to ordinary internal P-Flash**. It does not qualify the PEmicro implementation inside PLASMA, other memory/security/configuration operations, or physical hardware. The pages disclose an algorithm name, not a verified executable algorithm binary/version.
+- Unified OpenOCD remains pinned to `5088db4c9154ca833c6d558381074b33672e127a`. Current K32L2 rows have no linked OpenOCD mapping or accepted Provider. The pinned Kinetis source does not identify K32L2A/B; the generic KL configuration is not proof of that support. No L2 admission.
+
+| Exact ICPN / PEmicro applicability | NXP 12NC | Package / pins | Internal P-Flash | PEmicro algorithm | Archived exact route source SHA-256 |
+|---|---:|---|---:|---|---|
+| [K32L2A31VLH1A](https://www.pemicro.com/arm/device_support/NXP_Kinetis/K32L2Axx/K32L2A31/K32L2A31VLH1A/index.cfm) | 935394388557 | LQFP64 / 64 | 256 KiB | `nxp_k32l2a31_1x32x64k_pflash.arp` | `c68e6e407ce7eae7fc34d2b9455159506611595f30ea9c0aa5ab65c55ccf348c` |
+| [K32L2A31VLL1A](https://www.pemicro.com/arm/device_support/NXP_Kinetis/K32L2Axx/K32L2A31/K32L2A31VLL1A/index.cfm) | 935394389557 | LQFP100 / 100 | 256 KiB | `nxp_k32l2a31_1x32x64k_pflash.arp` | `c41802697c4578f79dd5815300d367697f99814c326a2c671ce6322c3b7e4b35` |
+| [K32L2A41VLH1A](https://www.pemicro.com/arm/device_support/NXP_Kinetis/K32L2Axx/K32L2A41/K32L2A41VLH1A/index.cfm) | 935394391557 | LQFP64 / 64 | 512 KiB | `nxp_k32l2a41_1x32x128k_pflash.arp` | `35546e1b1bbb2b521cbbe2de2c4ee70bcaa080e48f1fd43e652ed386e89b7d76` |
+| [K32L2A41VLL1A](https://www.pemicro.com/arm/device_support/NXP_Kinetis/K32L2Axx/K32L2A41/K32L2A41VLL1A/index.cfm) | 935394392557 | LQFP100 / 100 | 512 KiB | `nxp_k32l2a41_1x32x128k_pflash.arp` | `feb5d86e90806dd35b296d869596519f008e8bbf155a9112016327b30664701b` |
+| [K32L2B11VFM0A](https://www.pemicro.com/arm/device_support/NXP_Kinetis/K32L2Bxx/K32L2B11/K32L2B11VFM0A/index.cfm) | 935392832557 | HUQFN32 / 32 | 64 KiB | `nxp_k32l2b11_1x32x16k_pflash.arp` | `204696e7dbe66bd4ee8be040e2f5e3466a525c9fa65eb3c8f5c61dbe8277968d` |
+| [K32L2B11VFT0A](https://www.pemicro.com/arm/device_support/NXP_Kinetis/K32L2Bxx/K32L2B11/K32L2B11VFT0A/index.cfm) | 935392744557 | HUQFN48 / 48 | 64 KiB | `nxp_k32l2b11_1x32x16k_pflash.arp` | `56b77fcd067822fe61bbb4280058b09ee2eac00008ec7596c2ea765b0686cf53` |
+| [K32L2B11VLH0A](https://www.pemicro.com/arm/device_support/NXP_Kinetis/K32L2Bxx/K32L2B11/K32L2B11VLH0A/index.cfm) | 935392833557 | LQFP64 / 64 | 64 KiB | `nxp_k32l2b11_1x32x16k_pflash.arp` | `17f68821912ffbbe43a87d540e68a5ef4e244e572a3951c4fd234a9717e4ee7f` |
+| [K32L2B11VMP0A](https://www.pemicro.com/arm/device_support/NXP_Kinetis/K32L2Bxx/K32L2B11/K32L2B11VMP0A/index.cfm) | 935392834557 | LFBGA64 / 64 | 64 KiB | `nxp_k32l2b11_1x32x16k_pflash.arp` | `f28c8f82756f666599e934a814c9dcc125273da655781af555817e4be86b07b3` |
+| [K32L2B21VFM0A](https://www.pemicro.com/arm/device_support/NXP_Kinetis/K32L2Bxx/K32L2B21/K32L2B21VFM0A/index.cfm) | 935392835557 | HUQFN32 / 32 | 128 KiB | `nxp_k32l2b21_1x32x32k_pflash.arp` | `e2f8d48334f5332ec5f916196fc1e4bc5a69d2ba9195336730123c21263335f3` |
+| [K32L2B21VFT0A](https://www.pemicro.com/arm/device_support/NXP_Kinetis/K32L2Bxx/K32L2B21/K32L2B21VFT0A/index.cfm) | 935392836557 | HUQFN48 / 48 | 128 KiB | `nxp_k32l2b21_1x32x32k_pflash.arp` | `c377958c63dce50ee74a1e8a01830f5c3f17e64f3817d21174d3c867c27a8373` |
+| [K32L2B21VLH0A](https://www.pemicro.com/arm/device_support/NXP_Kinetis/K32L2Bxx/K32L2B21/K32L2B21VLH0A/index.cfm) | 935392837557 | LQFP64 / 64 | 128 KiB | `nxp_k32l2b21_1x32x32k_pflash.arp` | `dccbf549c78cad5fd47d057a53ba9e2923f4acd3ea7ecd99c155cccbab822ac5` |
+| [K32L2B21VMP0A](https://www.pemicro.com/arm/device_support/NXP_Kinetis/K32L2Bxx/K32L2B21/K32L2B21VMP0A/index.cfm) | 935392838557 | LFBGA64 / 64 | 128 KiB | `nxp_k32l2b21_1x32x32k_pflash.arp` | `f1a99cc6745a7afafb4f97b1931eaa19b272410bed350f499eea43e2436a36d8` |
+| [K32L2B31VFM0A](https://www.pemicro.com/arm/device_support/NXP_Kinetis/K32L2Bxx/K32L2B31/K32L2B31VFM0A/index.cfm) | 935392745557 | HUQFN32 / 32 | 256 KiB | `nxp_k32l2b31_1x32x64k_pflash.arp` | `3a387db4b774ffa8be8e43f15dc18e3e1dc765d9236ee61608cc6e07b33132e0` |
+| [K32L2B31VFT0A](https://www.pemicro.com/arm/device_support/NXP_Kinetis/K32L2Bxx/K32L2B31/K32L2B31VFT0A/index.cfm) | 935392746557 | HUQFN48 / 48 | 256 KiB | `nxp_k32l2b31_1x32x64k_pflash.arp` | `67fdc4114a1f9753190595d1c48d8d622af206ca3dbb7b56c2ebe165a023e866` |
+| [K32L2B31VLH0A](https://www.pemicro.com/arm/device_support/NXP_Kinetis/K32L2Bxx/K32L2B31/K32L2B31VLH0A/index.cfm) | 935392747557 | LQFP64 / 64 | 256 KiB | `nxp_k32l2b31_1x32x64k_pflash.arp` | `6ca297df22fb213b0fb94b561aa28355d132ad3985e45f21a6961f2d5eafce2e` |
+| [K32L2B31VMP0A](https://www.pemicro.com/arm/device_support/NXP_Kinetis/K32L2Bxx/K32L2B31/K32L2B31VMP0A/index.cfm) | 935392748557 | LFBGA64 / 64 | 256 KiB | `nxp_k32l2b31_1x32x64k_pflash.arp` | `428584b3decb6aa9725244c4b8f91a449cfb084486505086d68f0a6df5c96f4b` |
+
+Tape-and-reel variants not already in the Canonical registry are outside this batch.

@@ -1365,6 +1365,10 @@ def qualification_source_bindings(catalog: DeviceCatalog, root: Path | None):
     yield (("catalog/qualification/nxp_mcxn_route_evidence.py", "catalog/qualification/programming_qualification.py"),
            official_exact, partial(nxp_mcxn_route_evidence.admitted_nxp_mcxn_official_programming_routes, catalog), True)
 
+    from catalog.qualification.nxp_k32l2_route_evidence import qualification_source_bindings as k32l2_bindings
+
+    yield from k32l2_bindings(catalog)
+
 
 @lru_cache(maxsize=1)
 def get_default_programming_qualification_registry() -> ProgrammingQualificationRegistry:

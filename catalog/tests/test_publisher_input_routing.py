@@ -112,3 +112,18 @@ def test_promotion_report_and_research_test_ownership_do_not_duplicate() -> None
             assert _routes(owner, pattern), (event, pattern)
         for test in (ROOT / "catalog/tests").glob("test_nxp_*_l1_admission*.py"):
             assert _routes(owner, test.relative_to(ROOT).as_posix())
+
+
+def test_catalog_delta_accepts_only_an_additive_binding() -> None:
+    runtime = _load("qual_binding_runtime", ROOT / "controller/packaging/tools/control-station-runtime.py")
+    old = b"def qualification_source_bindings(catalog):\n    yield existing(catalog)\n"
+    new = old + (
+        b"    from catalog.qualification.next_route import qualification_source_bindings as next_binding\n"
+        b"    yield from next_binding(catalog)\n"
+    )
+    check = runtime._added_qualification_binding
+    assert check(old, new) == "catalog/qualification/next_route.py"
+    assert check(old, new.replace(b"existing(catalog)", b"different(catalog)")) is None
+    assert check(old, new.replace(b"as next_binding", b"as existing").replace(b"from next_binding", b"from existing")) is None
+    assert check(old, new + b"\ndef changed_common_rule(): pass\n") is None
+    assert check(old, new.replace(b"yield from next_binding(catalog)", b"yield from next_binding(another)")) is None
