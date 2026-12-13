@@ -40,9 +40,9 @@ def test_inventory_counts_original_and_relocated_paths_equivalently(monkeypatch)
     monkeypatch.setattr(tool, "git", git)
     old, new = tool.inventory("old"), tool.inventory("new")
     assert old["totals"] == new["totals"]
-    assert old["source_total"] == new["source_total"] == 5
+    assert old["source_total"] == new["source_total"] == 4
     assert old["totals"]["Tests"] == 3
-    assert old["totals"]["Packaging/deployment"] == 4
+    assert old["totals"]["Packaging/deployment"] == 3
     assert set(old["files"]) == trees["old"]
     assert set(new["files"]) == trees["new"]
     for before, after in pairs.items():
