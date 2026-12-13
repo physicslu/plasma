@@ -26,6 +26,7 @@ from .test_ppu_bundle_v3_packages_contract import (
 from .test_ppu_bundle_v3_smoke_execution_gate1 import (
     build_smoke, run_fixture,
 )
+from . import ppu_operation_state
 
 installer = load("ppu_b3_z2_installer_gate1", "ppu-z2-installer.py")
 bootstrap = load("ppu_b3_bootstrap_service_gate1", "ppu-bootstrap-service.py")
@@ -152,6 +153,7 @@ def test_bootstrap_b2_admission_then_b3_requires_exact_factory_policy(tmp_path):
 
     srv = object.__new__(bootstrap.BootstrapHTTPServer)
     srv.bootstrap_paths = paths
+    ppu_operation_state.idle(srv)
     srv.mutation_lock = threading.RLock()
     srv.deployment_thread = None
 

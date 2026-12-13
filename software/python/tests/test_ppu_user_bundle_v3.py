@@ -26,6 +26,7 @@ from .ppu_owner_authorization_fixture import (
 )
 from .ppu_fpga_qualification_fixture import synthetic_image
 from .ppu_control_plane_fixture import control_plane_or_script, staged_control_plane
+from . import ppu_operation_state
 
 ROOT = Path(__file__).resolve().parents[3]
 TARGET = {"platform": "linux-armv7", "board": "pynq-z2", "fpga_part": "xc7z020clg400-1"}
@@ -69,6 +70,7 @@ class UserBundleTests(unittest.TestCase):
         provision_owner(self.paths)  # synthetic credential only
         self.server = object.__new__(bootstrap.BootstrapHTTPServer)
         self.server.bootstrap_paths = self.paths
+        ppu_operation_state.idle(self.server)
         self.server.mutation_lock = threading.RLock()
         self.server.deployment_thread = None
         self.co = engine.DeploymentCoordinator(

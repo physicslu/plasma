@@ -121,6 +121,10 @@ class DeploymentPaths:
     def engine_selection_journal(self) -> Path:
         return self.bootstrap_state_root / ENGINE_SELECTION_JOURNAL_NAME
 
+    @property
+    def operation_state(self) -> Path:
+        return operation_state_path(self.bootstrap_state_root)
+
 
 @dataclass(frozen=True)
 class DeploymentRequest:
@@ -606,6 +610,38 @@ RUNTIME_CONTROL_SOCKET = Path("/run/plasma-server/control.sock")
 RUNTIME_RESTART_QUIESCE_TTL_S = 60
 
 
+def _runtime_control_call(path: Path | None, request: Mapping[str, Any]) -> Any:
+    """One request on the Runtime's private control socket (trusted node only).
+
+    Self-contained on purpose: the Runtime upgrade runs this module from the
+    Z2 PS kit ``scripts/`` directory, which ships no sibling helper modules.
+    It leaves no open connection, so it cannot stall the Runtime's graceful
+    shutdown (Python >= 3.12.1 Server.wait_closed()). ``FileNotFoundError`` /
+    ``ConnectionRefusedError`` mean no Runtime listens.
+    """
+    path = RUNTIME_CONTROL_SOCKET if path is None else path
+    if (not isinstance(path, Path) or not path.is_absolute()
+            or path.is_symlink() or path.parent.is_symlink()):
+        raise _RuntimeQuiesceDenied("RUNTIME_CONTROL_SOCKET_UNTRUSTED")
+    node = path.stat()
+    directory = path.parent.stat()
+    if (not stat.S_ISSOCK(node.st_mode) or node.st_mode & 0o077
+            or not stat.S_ISDIR(directory.st_mode) or directory.st_mode & 0o022
+            or node.st_uid != directory.st_uid):
+        raise _RuntimeQuiesceDenied("RUNTIME_CONTROL_SOCKET_UNTRUSTED")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as control:
+        control.settimeout(5)
+        control.connect(str(path))
+        control.sendall(json.dumps(dict(request)).encode() + b"\n")
+        buffer = bytearray()
+        while b"\n" not in buffer:
+            chunk = control.recv(4096)
+            if not chunk or len(buffer) + len(chunk) > 65536:
+                raise ValueError("runtime control reply is invalid")
+            buffer.extend(chunk)
+        return json.loads(bytes(buffer).split(b"\n", 1)[0])
+
+
 def quiesce_runtime_for_restart(
     socket_path: Path | None = None,
     ttl_s: int = RUNTIME_RESTART_QUIESCE_TTL_S,
@@ -613,42 +649,20 @@ def quiesce_runtime_for_restart(
 ) -> dict[str, Any]:
     """Acquire the running Runtime's bounded TTL quiesce before an upgrade restart.
 
-    Self-contained on purpose: the Runtime upgrade runs this module from the
-    Z2 PS kit ``scripts/`` directory, which ships no sibling helper modules.
     Same gate as the runtime-activation helper: refused while any execution
     lease exists; blocks new Job/Package admission until the TTL expires or
-    the process restarts. It leaves no open connection, so it cannot stall the
-    Runtime's graceful shutdown (Python >= 3.12.1 Server.wait_closed()).
+    the process restarts.
     """
-    path = RUNTIME_CONTROL_SOCKET if socket_path is None else socket_path
-    if (not isinstance(path, Path) or not path.is_absolute()
-            or path.is_symlink() or path.parent.is_symlink()):
-        raise _RuntimeQuiesceDenied("RUNTIME_CONTROL_SOCKET_UNTRUSTED")
+    request = ({"operation": "quiesce", "ttl_s": ttl_s} if release_token is None
+               else {"operation": "release", "token": release_token})
     try:
-        node = path.stat()
-        directory = path.parent.stat()
-    except OSError as exc:
+        record = _runtime_control_call(socket_path, request)
+    except _RuntimeQuiesceDenied:
+        raise
+    except (FileNotFoundError, ConnectionRefusedError) as exc:
         raise _RuntimeQuiesceDenied("RUNTIME_CONTROL_SOCKET_UNAVAILABLE") from exc
-    if (not stat.S_ISSOCK(node.st_mode) or node.st_mode & 0o077
-            or not stat.S_ISDIR(directory.st_mode) or directory.st_mode & 0o022
-            or node.st_uid != directory.st_uid):
-        raise _RuntimeQuiesceDenied("RUNTIME_CONTROL_SOCKET_UNTRUSTED")
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as control:
-        control.settimeout(5)
-        try:
-            control.connect(str(path))
-            request = ({"operation": "quiesce", "ttl_s": ttl_s} if release_token is None
-                       else {"operation": "release", "token": release_token})
-            control.sendall(json.dumps(request).encode() + b"\n")
-            buffer = bytearray()
-            while b"\n" not in buffer:
-                chunk = control.recv(4096)
-                if not chunk or len(buffer) + len(chunk) > 8192:
-                    raise _RuntimeQuiesceDenied("RUNTIME_RESTART_QUIESCE_REPLY_INVALID")
-                buffer.extend(chunk)
-            record = json.loads(bytes(buffer).split(b"\n", 1)[0])
-        except (OSError, ValueError, UnicodeDecodeError) as exc:
-            raise _RuntimeQuiesceDenied("RUNTIME_RESTART_QUIESCE_TRANSPORT_UNAVAILABLE") from exc
+    except (OSError, ValueError, UnicodeDecodeError) as exc:
+        raise _RuntimeQuiesceDenied("RUNTIME_RESTART_QUIESCE_TRANSPORT_UNAVAILABLE") from exc
     if (not isinstance(record, dict) or record.get("ok") is not True
             or not isinstance(record.get("result"), dict)
             or (release_token is None and (record["result"].get("ttl_s") != ttl_s
@@ -658,6 +672,218 @@ def quiesce_runtime_for_restart(
             message = str(record["error"].get("message") or "")[:200]
         raise _RuntimeQuiesceDenied("RUNTIME_RESTART_QUIESCE_NOT_GRANTED" + (f": {message}" if message else ""))
     return dict(record["result"])
+
+
+# --- DPS-01: the PPU Operation State ------------------------------------------
+#
+# Bootstrap is the single PPU-wide Operation State authority. The published
+# gate holds BOOTING, IDLE, DEPLOYMENT or RECOVERY; PROGRAMMING is IDLE while
+# the Runtime holds its existing Batch Resource Reservation or execution lease
+# (the Runtime keeps Site/Job/Reservation ownership). The Runtime admits a new
+# Reservation only while the gate reads IDLE, under its _execution_lock; a
+# deployment publishes DEPLOYMENT first and then observes the Runtime under
+# that same lock. Either order leaves exactly one winner, across processes.
+# The gate is a projection of the durable deployment records and the Runtime
+# Reservation, not a second journal: Bootstrap rebuilds it at every start, and
+# tmpfs clears it on reboot (absent = not IDLE: fail closed).
+
+OPERATION_STATE_SCHEMA = "plasma.ppu.operation-state.v1"
+OPERATION_STATES = ("BOOTING", "IDLE", "PROGRAMMING", "DEPLOYMENT", "RECOVERY")
+GATE_STATES = frozenset({"BOOTING", "IDLE", "DEPLOYMENT", "RECOVERY"})
+OPERATION_STATE_PATH = Path("/run/plasma-bootstrap/operation-state.json")
+PRODUCTION_BOOTSTRAP_STATE_ROOT = Path("/var/lib/plasma-bootstrap")
+
+
+def operation_state_path(bootstrap_state_root: Path) -> Path:
+    """The production gate lives on tmpfs where the Runtime can read it; a
+    non-production state root (host tests, labs) keeps it beside its state."""
+    return (OPERATION_STATE_PATH if bootstrap_state_root == PRODUCTION_BOOTSTRAP_STATE_ROOT
+            else bootstrap_state_root / "operation-state.json")
+
+
+class OperationRefused(DeploymentError):
+    """The PPU Operation State does not admit the requested operation."""
+
+    def __init__(self, code: str, detail: Any = None) -> None:
+        super().__init__(code if detail is None else f"{code}: {detail}")
+        self.code, self.detail = code, detail
+
+
+def runtime_admission(socket_path: Path | None) -> dict[str, Any]:
+    """One coherent Runtime observation: Reservation, execution lease and
+    quiesce under the Runtime's _execution_lock (``status`` operation).
+
+    DOWN: no Runtime listens (it cannot admit anything). UNKNOWN: it answered
+    unusably or timed out - never proof of idleness or SAFE_OFF.
+    """
+    try:
+        reply = _runtime_control_call(socket_path, {"operation": "status"})
+    except (FileNotFoundError, ConnectionRefusedError):
+        return {"state": "DOWN"}
+    except (_RuntimeQuiesceDenied, OSError, ValueError, UnicodeDecodeError) as exc:
+        return {"state": "UNKNOWN", "detail": type(exc).__name__}
+    result = reply.get("result") if isinstance(reply, dict) and reply.get("ok") is True else None
+    execution = result.get("execution") if isinstance(result, dict) else None
+    reservation = result.get("resource_reservation") if isinstance(result, dict) else None
+    if (not isinstance(execution, dict) or type(execution.get("busy")) is not bool
+            or not isinstance(reservation, dict) or not isinstance(reservation.get("state"), str)
+            or type(result.get("active")) is not bool):
+        return {"state": "UNKNOWN", "detail": "status reply is invalid"}
+    observed = {"resource_reservation": reservation["state"], "execution_busy": execution["busy"],
+                "quiesce_active": result["active"]}
+    if reservation["state"] == "RECOVERY_REQUIRED":
+        return {"state": "RECOVERY_REQUIRED", **observed}
+    busy = execution["busy"] or reservation["state"] != "NONE" or result["active"]
+    return {"state": "BUSY" if busy else "IDLE", **observed}
+
+
+def _process_start(pid: int) -> str | None:
+    try:
+        stat_line = Path(f"/proc/{pid}/stat").read_text(encoding="ascii", errors="replace")
+    except OSError:
+        return None
+    return stat_line.rsplit(")", 1)[-1].split()[19]
+
+
+def operation_owner(kind: str, owner_id: str, *, force: bool = False) -> dict[str, Any]:
+    pid = os.getpid()
+    return {"kind": kind, "id": owner_id, "force": force, "pid": pid,
+            "process_start": _process_start(pid)}
+
+
+def owner_alive(owner: Mapping[str, Any] | None) -> bool:
+    if not isinstance(owner, Mapping) or type(owner.get("pid")) is not int:
+        return False
+    start = _process_start(owner["pid"])
+    return start is not None and start == owner.get("process_start")
+
+
+class OperationGate:
+    """Read-modify-write of the published gate under one short flock."""
+
+    def __init__(self, path: Path, *, clock: Callable[[], float] = time.time) -> None:
+        self.path, self.clock = path, clock
+
+    @contextmanager
+    def locked(self):
+        self.path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        fd = os.open(self.path.with_name(self.path.name + ".lock"),
+                     os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+
+    def read(self) -> dict[str, Any] | None:
+        try:
+            record = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if (not isinstance(record, dict) or record.get("schema") != OPERATION_STATE_SCHEMA
+                or record.get("operation_state") not in GATE_STATES):
+            return None
+        return record
+
+    def state(self) -> str:
+        record = self.read()
+        return record["operation_state"] if record else "BOOTING"
+
+    def _write(self, state: str, *, reason: str | None, owner: Mapping[str, Any] | None = None,
+               **extra: Any) -> dict[str, Any]:
+        now = self.clock()
+        record = {"schema": OPERATION_STATE_SCHEMA, "operation_state": state, "reason": reason,
+                  "owner": dict(owner) if owner else None, "since_epoch_s": now,
+                  "progress_epoch_s": now, **extra}
+        _write_private_atomic(self.path, json.dumps(record, sort_keys=True).encode(), 0o644)
+        return record
+
+    @staticmethod
+    def _owned(current: Mapping[str, Any] | None, owner_id: str) -> bool:
+        return bool(current and current["operation_state"] == "DEPLOYMENT"
+                    and (current.get("owner") or {}).get("id") == owner_id)
+
+    def transition(self, state: str, *, reason: str | None, owner_id: str | None = None,
+                   expect: str | None = None, **extra: Any) -> dict[str, Any] | None:
+        """Leave the current state. With ``owner_id`` only the DEPLOYMENT that
+        owner holds is left, with ``expect`` only that state: a stale or
+        foreign finisher changes nothing (returns None)."""
+        if state not in GATE_STATES:
+            raise ValueError(state)
+        with self.locked():
+            current = self.read()
+            if owner_id is not None and not self._owned(current, owner_id):
+                return None
+            if expect is not None and (current["operation_state"] if current else "BOOTING") != expect:
+                return None
+            return self._write(state, reason=reason, **extra)
+
+    def release(self, owner_id: str) -> dict[str, Any] | None:
+        """Undo a claim that did nothing: back to the state it was taken from."""
+        with self.locked():
+            current = self.read()
+            if not self._owned(current, owner_id):
+                return None
+            return self._write(current.get("previous_state") or "BOOTING",
+                               reason="deployment not started")
+
+    def bind(self, owner_id: str, **fields: Any) -> bool:
+        """Record owner facts (upload id) and progress on the held DEPLOYMENT."""
+        with self.locked():
+            current = self.read()
+            if not self._owned(current, owner_id):
+                return False
+            current["owner"].update(fields)
+            current["progress_epoch_s"] = self.clock()
+            _write_private_atomic(self.path, json.dumps(current, sort_keys=True).encode(), 0o644)
+            return True
+
+    def progress(self, owner_id: str) -> bool:
+        return self.bind(owner_id)
+
+    def claim_deployment(self, owner: Mapping[str, Any], *, runtime_control_socket: Path | None,
+                         local: bool = False,
+                         safety: Callable[[], list[str]] | None = None) -> dict[str, Any]:
+        """IDLE -> DEPLOYMENT, or RECOVERY -> DEPLOYMENT for an authorized Force.
+
+        ``local`` is the explicit engineer's device-local Coordinator (SSH
+        rescue): it may also start from BOOTING, and from a DEPLOYMENT whose
+        owning process no longer exists, so no dead owner locks software out.
+        Programming exclusion and SAFE_OFF evidence are never relaxed.
+        """
+        force = bool(owner.get("force"))
+        with self.locked():
+            current = self.read()
+            state = current["operation_state"] if current else "BOOTING"
+            allowed = {"RECOVERY"} if force else {"IDLE"}
+            if local:
+                allowed = {"IDLE", "RECOVERY", "BOOTING"}
+                if state == "DEPLOYMENT" and not owner_alive((current or {}).get("owner")):
+                    allowed.add("DEPLOYMENT")
+            if state not in allowed:
+                raise OperationRefused("OPERATION_STATE_" + state, {
+                    "operation_state": state, "force_required": state == "RECOVERY"})
+            blockers = list(safety()) if safety is not None else []
+            if blockers:
+                raise OperationRefused("DEPLOYMENT_SAFETY_BLOCKED", blockers)
+            if local and state != "IDLE":
+                owner, force = {**owner, "force": True}, True
+            claimed = self._write("DEPLOYMENT", reason="force" if force else "deployment",
+                                  owner=owner, previous_state=state)
+            runtime = runtime_admission(runtime_control_socket)
+            # Normal deployment needs a live idle Runtime; Force/local repair may
+            # proceed without a Runtime (it cannot admit anything) but never
+            # over an active or unanswerable one.
+            # DOWN (no Runtime listening) holds no lease and cannot admit a
+            # Reservation while the gate says DEPLOYMENT, so it is not a race.
+            if runtime["state"] not in {"IDLE", "DOWN"}:
+                self._write(state, reason=(current or {}).get("reason"),
+                            owner=(current or {}).get("owner"))
+                raise OperationRefused(
+                    "PROGRAMMING_ACTIVE" if runtime["state"] == "BUSY"
+                    else "RUNTIME_ADMISSION_" + runtime["state"], runtime)
+            claimed["runtime_admission"] = runtime
+            return claimed
 
 
 # Provision only Chrony and its resolved dependencies. Existing Python and
@@ -1177,6 +1403,17 @@ class DeploymentCoordinator:
             else:
                 if restored is not None:
                     engine_note = "; previous engine selection restored"
+        if previous.kind == "ppu-runtime" and self._force_repair_authorized():
+            # DPS-01 Force / device-local repair: a NEW full-copy transaction
+            # re-proves the release; the unresolved one is archived verbatim,
+            # never cleared, edited or replayed. Bundle/Asset journals (a
+            # possible PL write) are never superseded here.
+            archive = self.paths.bootstrap_state_root / "deployment-superseded"
+            archive.mkdir(mode=0o700, parents=True, exist_ok=True)
+            target = archive / f"coordinator-{previous.transaction_id}.json"
+            if not target.exists():
+                _write_private_atomic(target, json.dumps(asdict(previous), sort_keys=True).encode(), 0o600)
+            return
         if previous.state == "recovery_required":
             raise DeploymentError(
                 "previous deployment requires recovery before another transaction may start"
@@ -1196,6 +1433,14 @@ class DeploymentCoordinator:
         raise DeploymentError(
             f"previous deployment transaction was interrupted in state {interrupted_state}; recovery is required"
         )
+
+    def _force_repair_authorized(self) -> bool:
+        """Only the held DEPLOYMENT of an explicit Force (or a device-local
+        repair from a non-IDLE state) may supersede an unresolved Runtime."""
+        record = OperationGate(self.paths.operation_state).read()
+        owner = (record or {}).get("owner") or {}
+        return bool(record and record["operation_state"] == "DEPLOYMENT"
+                    and owner.get("force") is True and owner_alive(owner))
 
     @contextmanager
     def _deployment_lock(self, *, recover_assets: bool = False,
@@ -3266,6 +3511,33 @@ def main(argv: Sequence[str] | None = None) -> int:
         log_root=args.log_root,
         systemd_root=args.systemd_root,
     )
+    local = (args.command in {"deploy", "provision-os"} and not args.api_transaction_id) or (
+        args.command == "resolve-fpga" and args.switch_to is not None and not args.api_transaction_id)
+    if not local:
+        return _main_locked(args, paths)
+    # DPS-01: the explicit device-local Coordinator (factory, maintenance, SSH
+    # rescue) takes the same PPU Operation State gate as the Bootstrap API. It
+    # needs no PLASMA service: no Bootstrap, Runtime or Gateway must run.
+    gate = OperationGate(paths.operation_state)
+    owner = operation_owner("local", "local-" + uuid.uuid4().hex)
+    try:
+        gate.claim_deployment(owner, runtime_control_socket=args.runtime_control_socket, local=True)
+    except OperationRefused as exc:
+        print(f"ppu-bootstrap-deployment: operation refused: {exc}", file=sys.stderr)
+        return 2
+    code = 2
+    try:
+        code = _main_locked(args, paths)
+    finally:
+        # Success rechecks the PPU (BOOTING; the Bootstrap POST decides IDLE);
+        # anything else is RECOVERY. Never IDLE without a POST.
+        gate.transition("BOOTING" if code == 0 else "RECOVERY",
+                        reason="local deployment " + ("succeeded" if code == 0 else "failed"),
+                        owner_id=owner["id"])
+    return code
+
+
+def _main_locked(args: argparse.Namespace, paths: DeploymentPaths) -> int:
     if args.command == "restart-bootstrap":
         receipt = BootstrapRestart(paths).guard(
             coordinator_transaction_id=args.coordinator_transaction_id,

@@ -208,9 +208,6 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             raise exc
         self._json(status, {"ok": False, "error": {"code": code, "message": str(exc)}})
 
-    def _trusted_idle_observation(self, alias: str) -> bool:
-        return self._trusted_observation(alias) and not self._alias_has_active_execution(alias)
-
     def _trusted_observation(self, alias: str) -> bool:
         """The fleet observation is current and of the right PPU. Says nothing
         about Site activity, so it is the part a programming admission keeps."""
@@ -227,112 +224,31 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         )
 
     @staticmethod
-    def _runtime_completion_block(bootstrap):
-        if not isinstance(bootstrap, dict):
+    def _operation_block(bootstrap: Any) -> tuple[str, str] | None:
+        """DPS-01: the PPU Bootstrap is the one Operation State authority and
+        admits Deployment and Programming atomically. The Manager only reads
+        that state for an early, explainable refusal; it owns no deployment."""
+        operation = bootstrap.get("operation") if isinstance(bootstrap, dict) else None
+        state = operation.get("operation_state") if isinstance(operation, dict) else None
+        if state in {"IDLE", "PROGRAMMING"}:
             return None
-        runtime_state = bootstrap.get("runtime_deployment")
-        if isinstance(runtime_state, dict):
-            if runtime_state.get("schema") != "plasma.ppu.runtime-deployment-state.v1":
-                return "ppu_platform_maintenance_active", "PPU Runtime deployment state is untrusted"
-            if runtime_state.get("state") != "succeeded":
-                return "ppu_platform_maintenance_active", "PPU Runtime deployment is not verified complete"
-            runtime = bootstrap.get("runtime")
-            bootstrap_software = bootstrap.get("bootstrap")
-            if (not isinstance(runtime, dict) or runtime.get("state") != "runtime_active"
-                    or runtime.get("release_id") != runtime_state.get("release_id")
-                    or not isinstance(bootstrap_software, dict)
-                    or bootstrap_software.get("installed_software_release_id") != runtime_state.get("release_id")
-                    or bootstrap_software.get("running_software_release_id") != runtime_state.get("release_id")
-                    or runtime_state.get("source") not in {"api", "local"}
-                    or not isinstance(runtime_state.get("coordinator_transaction_id"), str)):
-                return "ppu_platform_maintenance_active", "PPU Runtime identity contradicts deployment evidence"
-            # Local completion may be the display record, but never replaces
-            # the actual B3 transaction for its independent admission check.
-            record = bootstrap.get("api_deployment", bootstrap.get("deployment"))
-            if not isinstance(record, dict) or record.get("mode") not in {"stage_only", "activate"}:
-                return None
-        else:
-            record = bootstrap.get("deployment")
-        if not isinstance(record, dict) or record.get("state") != "succeeded":
-            return None
-        if record.get("kind") == "fpga-resolve":
-            return None
-        # The canonical B3 API record has no kind field. Its exact mode and
-        # correlated Coordinator receipt distinguish it from Runtime Update;
-        # a successful Bundle does not schedule a Bootstrap restart.
-        result = record.get("result")
-        receipt = result.get("coordinator_receipt") if isinstance(result, dict) else None
-        mode, fpga_load = record.get("mode"), record.get("fpga_load")
-        expected = {
-            ("stage_only", False): ("bundle_staged_only", "bundle_installed"),
-            ("activate", False): ("bundle_install_and_activate", "asset_set_active"),
-            ("activate", True): ("bundle_install_and_fpga_load", "fpga_loaded"),
-        }.get((mode, fpga_load)) if isinstance(mode, str) and type(fpga_load) is bool else None
-        tx = record.get("transaction_id")
-        if (record.get("kind") is None and expected is not None
-                and isinstance(result, dict) and result.get("result") == "PASS"
-                and result.get("mode") == mode and result.get("stage") == expected[0]
-                and isinstance(receipt, dict) and receipt.get("coordinator_state") == expected[1]
-                and isinstance(tx, str) and UPLOAD_ID_RE.fullmatch(tx)
-                and receipt.get("api_transaction_id") == tx
-                and isinstance(receipt.get("coordinator_transaction_id"), str)
-                and receipt["coordinator_transaction_id"]):
-            return None
-        completion = base_server.runtime_update_completion({**record,
-            "bootstrap_restart": bootstrap.get("bootstrap_restart")})
-        if completion != "COMPLETED":
-            return "ppu_platform_maintenance_active", f"Update completion is {completion}; Bootstrap readiness is not proven"
-        return None
+        if state in {"BOOTING", "DEPLOYMENT"}:
+            return "ppu_platform_maintenance_active", f"PPU operation state is {state}"
+        if state == "RECOVERY":
+            return "ppu_recovery_required", "PPU operation state is RECOVERY"
+        return "ppu_platform_state_invalid", "PPU operation state is unavailable"
 
     def _platform_write_block(self, alias: str) -> tuple[str, str] | None:
-        if self._update_owner(alias) is not None:
-            return "ppu_platform_update_owned", "an Update transaction owns this PPU"
-        # Programming Registration remains independent, but managed writes must
-        # not race a Platform deployment. Bootstrap deployment API state is
-        # durable on the PPU, so this also survives a Manager restart.
+        # Registry lifecycle and managed writes must not race a deployment.
         try:
             platform = self._bootstrap().status(alias)
         except Exception:
             # Bootstrap availability is not a normal programming prerequisite.
-            # The process-local operation gate still closes the launch race;
-            # ordinary Runtime writes are allowed when no durable state can be
-            # observed here.
             return None
         bootstrap = platform.get("bootstrap")
         if not isinstance(bootstrap, dict):
             return None
-        completion = self._runtime_completion_block(bootstrap)
-        if completion is not None:
-            return completion
-        deployment = bootstrap.get("deployment")
-        deployment_state = deployment.get("state") if isinstance(deployment, dict) else None
-        runtime = bootstrap.get("runtime")
-        runtime_state = runtime.get("state") if isinstance(runtime, dict) else None
-        if deployment_state in {"queued", "running"}:
-            return (
-                "ppu_platform_maintenance_active",
-                "Platform deployment is active; managed PPU writes are temporarily blocked",
-            )
-        if deployment_state == "recovery_required" or runtime_state == "recovery_required":
-            return (
-                "ppu_platform_recovery_required",
-                "Platform recovery is required before managed PPU writes may resume",
-            )
-        return None
-
-    def _bootstrap_mutation_allowed(self, alias: str, *, update_owner: bool = False) -> bool:
-        """The Platform gate as an HTTP answer: writes the refusal it decides."""
-        try:
-            block = self._platform_mutation_block(alias, update_owner=update_owner)
-        except Exception as exc:
-            self._bootstrap_error(exc)
-            return False
-        if block is None:
-            return True
-        code, message = block
-        self._json(HTTPStatus.CONFLICT,
-                   {"ok": False, "error": {"code": code, "message": message}})
-        return False
+        return self._operation_block(bootstrap)
 
     def _programming_fleet_item_for_alias(self, alias):
         with shared_boundary("FLEET_CACHE_READ"):
@@ -378,8 +294,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         per Site from the PPU's own live state (``target_block``) and finally
         by the PPU's atomic lease at Job admission. A 2 s fleet snapshot of a
         peer Site's activity is never a reason to hold a released Site.
-        Platform maintenance (``_bootstrap_mutation_allowed``) still requires
-        the whole PPU idle.
+        Deployment exclusion is the PPU's own atomic Operation State admission.
 
         Those three ARE the shared control. If any of them is missing, this
         gate cannot be executed at all, and that is not one PPU's problem: it
@@ -404,65 +319,26 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             return SHARED_CONTROL_FAILURE, f"PLATFORM_AUTHORITY_UNJUDGEABLE_{type(exc).__name__}"
         return None if block is None else (TARGET_NOT_READY, block[0].upper())
 
-    def _platform_mutation_block(self, alias: str, *, programming: bool = False,
-                                 update_owner: bool = False,
+    def _platform_mutation_block(self, alias: str, *, programming: bool = True,
                                  evidence: dict[str, Any] | None = None,
                                  platform: dict[str, Any] | None = None) -> tuple[str, str] | None:
-        # Platform maintenance authorization is independent from programming
-        # Registration. Registration controls managed Site/programming admission;
-        # this gate instead proves the PPU is safe to mutate at the Platform layer.
-        # ``programming``: the same Platform states and observation trust, minus
-        # the PPU-wide "no Site active" condition, which only maintenance needs.
-        if not update_owner and self._update_owner(alias) is not None:
-            return "ppu_platform_update_owned", "an Update transaction owns this PPU"
-        if not programming and self._alias_has_active_execution(alias):
-            return ("ppu_busy",
-                    "active PPU Jobs must finish or be cancelled before Platform maintenance")
-        if (not programming or platform is None or platform.get("ppu_alias") != alias):
+        """Programming admission at the Platform layer: an authenticated PPU
+        whose one Operation State admits programming, with a current trusted
+        observation. The Runtime still refuses atomically unless IDLE."""
+        if platform is None or platform.get("ppu_alias") != alias:
             platform = self._bootstrap().status(alias)
         if evidence is not None:
             evidence["platform"] = platform
-        bootstrap = platform.get("bootstrap")
-        if (isinstance(bootstrap, dict) and isinstance(bootstrap.get("runtime_deployment"), dict)
-                and bootstrap["runtime_deployment"].get("state") == "succeeded"
-                and not (isinstance(platform.get("pairing"), dict)
-                         and platform["pairing"].get("device_authenticated") is True)):
-            return "ppu_platform_maintenance_active", "PPU Runtime deployment completion is not authenticated"
-        completion = self._runtime_completion_block(bootstrap)
-        if completion is not None:
-            return completion
-        runtime = bootstrap.get("runtime") if isinstance(bootstrap, dict) else None
-        deployment = bootstrap.get("deployment") if isinstance(bootstrap, dict) else None
-        runtime_state = runtime.get("state") if isinstance(runtime, dict) else None
-        deployment_state = deployment.get("state") if isinstance(deployment, dict) else None
-
-        if deployment_state in {"queued", "running"}:
-            return "ppu_platform_maintenance_active", "a durable Platform deployment is active"
-        if runtime_state == "recovery_required" or deployment_state == "recovery_required":
-            return ("ppu_recovery_required",
-                    "explicit Platform recovery is required before normal Runtime maintenance")
-
-        # A factory/first-install target has no Runtime whose idle state can be
-        # observed yet. Pairing/authentication remains enforced by the Bootstrap
-        # coordinator before any mutation reaches the device.
-        if runtime_state == "runtime_absent":
-            return None
-
-        if runtime_state == "runtime_active":
-            if programming:
-                if not self._trusted_observation(alias):
-                    return ("ppu_observation_untrusted",
-                            "a current trusted PPU observation is required for programming admission")
-                return None
-            if not self._trusted_idle_observation(alias):
-                return ("ppu_idle_state_unproven",
-                        "a current trusted idle PPU observation is required for normal Runtime "
-                        "maintenance; programming Registration state does not lower this "
-                        "Platform safety gate")
-            return None
-
-        return ("ppu_platform_state_invalid",
-                f"Runtime state {runtime_state!r} is not eligible for normal Platform maintenance")
+        if not (isinstance(platform.get("pairing"), dict)
+                and platform["pairing"].get("device_authenticated") is True):
+            return "ppu_platform_state_invalid", "PPU operation state is not authenticated"
+        block = self._operation_block(platform.get("bootstrap"))
+        if block is not None:
+            return block
+        if not self._trusted_observation(alias):
+            return ("ppu_observation_untrusted",
+                    "a current trusted PPU observation is required for programming admission")
+        return None
 
     def _retired_programming_route(self, action: str) -> bool:
         """The alias-scoped Batch and start routes retired in PR-C (ADR 5.8),
@@ -580,27 +456,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             )
             return
         try:
-            owner = self._update_owner(alias)
             payload = self._bootstrap().status(alias)
-            platform = payload.get("bootstrap")
-            pending = self._runtime_completion_block(platform)
-            record = platform.get("deployment") if isinstance(platform, dict) else None
-            if owner is not None:
-                payload["update"] = {"state": owner.phase, "upload_id": owner.upload_id,
-                                     "next_offset": owner.next_offset}
-            matching_owner = (owner is not None and isinstance(record, dict)
-                              and record.get("upload_id") == owner.upload_id)
-            if (isinstance(record, dict) and record.get("state") == "succeeded"
-                    and (pending is not None or matching_owner)):
-                # Keep device-authored failures intact. Only a successful
-                # activation can still be awaiting restart/readiness.
-                completion = base_server.runtime_update_completion({**record,
-                    "bootstrap_restart": platform.get("bootstrap_restart")})
-                blocked = (completion in {"RECOVERY_REQUIRED", "OUTCOME_UNKNOWN"}
-                           or (pending is not None and completion == "COMPLETED")
-                           or (matching_owner and owner.phase in {"RECOVERY_REQUIRED", "OUTCOME_UNKNOWN"}))
-                platform["deployment"] = {**record,
-                    "state": "recovery_required" if blocked else "running"}
         except Exception as exc:
             self._bootstrap_error(exc)
             return
@@ -752,168 +608,6 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             }
         self._json(status, payload)
 
-    def _refresh_platform_owner(self, alias: str) -> None:
-        self._update_owner(alias)
-
-    def _update_owner(self, alias: str):
-        gate = self._operation_gate()
-        owner = gate.update_owner(alias)
-        if owner is not None and owner.phase in {
-                "ABORTING", "DEPLOYING", "OUTCOME_UNKNOWN", "RECOVERY_REQUIRED"}:
-            try:
-                record = self._bootstrap().deployment_record(alias)
-            except Exception:
-                # Neither disconnect nor observation timeout is an unlock.
-                gate.change_update(alias, phase="OUTCOME_UNKNOWN")
-            else:
-                gate.observe_update(alias, record)
-            owner = gate.update_owner(alias)
-        return owner
-
-    def _update_error(self, code: str, message: str) -> None:
-        self._json(HTTPStatus.CONFLICT, {"ok": False, "error": {
-            "code": code, "message": message}})
-
-    def _update_post(self, alias: str, action: str, body: dict) -> bool:
-        """The existing gate owns upload through the final paired-device result."""
-        match = re.fullmatch(r"uploads/([0-9a-f]{32})/(chunks|commit)", action)
-        if action != "uploads" and action != "deployments" and match is None:
-            return False
-        coordinator, gate = self._bootstrap(), self._operation_gate()
-        owner = self._update_owner(alias)
-        if action == "uploads":
-            size, digest = body.get("size"), body.get("sha256")
-            if (set(body) != {"size", "sha256"} or type(size) is not int
-                    or not 1 <= size <= 512 * 1024 * 1024 or not isinstance(digest, str)
-                    or re.fullmatch(r"[0-9a-f]{64}", digest) is None):
-                raise ValueError("upload requires bounded size and SHA-256")
-            if not gate.try_begin_update(alias, size, digest):
-                self._update_error("ppu_update_owned", "a PPU Update or managed write already owns this device")
-                return True
-            try:
-                workflow = type(self).programming_workflow
-                if workflow is not None:
-                    with workflow._lock:
-                        if (workflow._active_run(alias) is not None
-                                or any(key[1] == alias for key in workflow._batch_resources)):
-                            gate.release_update(alias)
-                            self._update_error("ppu_busy", "an admitted Programming Batch owns this PPU")
-                            return True
-                if not self._bootstrap_mutation_allowed(alias, update_owner=True):
-                    gate.release_update(alias)
-                    return True
-                status, payload = coordinator.create_upload(alias, body)
-                upload = payload.get("upload")
-                upload_id = upload.get("upload_id") if isinstance(upload, dict) else None
-                if status == 201 and payload.get("ok") is True and isinstance(upload_id, str) and UPLOAD_ID_RE.fullmatch(upload_id):
-                    gate.change_update(alias, upload_id=upload_id, phase="UPLOADING")
-                elif 400 <= status < 500:
-                    gate.release_update(alias)
-                else:
-                    gate.change_update(alias, phase="ABORTING")
-                self._json(status, payload)
-                return True
-            except Exception:
-                gate.change_update(alias, phase="ABORTING")
-                raise
-            finally:
-                gate.end_platform_launch(alias)
-        # Non-upload Platform operations still use the existing launch path.
-        if action == "deployments" and owner is None and body.get("kind") not in {None, "ppu-runtime"}:
-            return False
-        upload_id = match.group(1) if match is not None else body.get("upload_id")
-        if owner is None:
-            self._update_error("ppu_update_ownership_absent", "create a new upload; chunks are never adopted after Manager restart")
-            return True
-        if owner.upload_id != upload_id:
-            self._update_error("ppu_update_owned", "upload_id does not own this PPU Update")
-            return True
-        if not gate.try_begin_platform_launch(alias, owner_upload_id=upload_id):
-            self._update_error("ppu_control_plane_busy", "another Update request or managed write is in progress")
-            return True
-        try:
-            operation = match.group(2) if match is not None else "deployments"
-            if operation == "commit" and body == {"action": "abort"}:
-                if owner.submitted is not None:
-                    self._update_error("ppu_update_outcome_unknown", "deployment was submitted; reconcile without resending")
-                else:
-                    gate.change_update(alias, phase="ABORTING")
-                    self._json(HTTPStatus.ACCEPTED, {"ok": True, "update": {"state": "ABORTING"}})
-                return True
-            expected = "COMMITTED" if operation == "deployments" else "UPLOADING"
-            if owner.phase != expected:
-                self._update_error("ppu_update_phase_invalid", f"Update is {owner.phase}; expected {expected}")
-                return True
-            if operation == "chunks":
-                if self._alias_has_active_execution(alias):
-                    gate.change_update(alias, phase="ABORTING")
-                    self._update_error("ppu_busy", "active PPU Job conflicts with Update")
-                    return True
-                offset, digest = body.get("offset"), body.get("sha256")
-                try:
-                    data = base64.b64decode(body.get("data_base64", "").encode("ascii"), validate=True)
-                except (ValueError, AttributeError, UnicodeEncodeError) as exc:
-                    raise ValueError("invalid chunk data_base64") from exc
-                if (set(body) != {"offset", "sha256", "data_base64"} or type(offset) is not int
-                        or not data or len(data) > 1024 * 1024
-                        or offset + len(data) > owner.size or offset < 0
-                        or digest != hashlib.sha256(data).hexdigest()
-                        or not (offset == owner.next_offset or
-                                (offset == owner.last_offset and digest == owner.last_sha256))):
-                    raise ValueError("invalid chunk offset, bounds or SHA-256")
-                # No Inventory here: owner, local busy, generation challenge,
-                # request/response MAC and PPU fsync/offset/digest checks remain.
-                status, payload = coordinator.append_chunk(alias, upload_id, body)
-                upload = payload.get("upload")
-                if status == 200 and payload.get("ok") is True:
-                    if not isinstance(upload, dict) or upload.get("received_bytes") != offset + len(data):
-                        raise BootstrapManagerError("chunk receipt offset does not match submitted bytes")
-                    gate.update_progress(alias, offset=offset, size=len(data), sha256=digest,
-                                         replayed=upload.get("replayed") is True)
-            elif operation == "commit":
-                if body != {"action": "commit"}:
-                    raise ValueError("upload commit requires action=commit or action=abort")
-                if owner.next_offset != owner.size:
-                    raise ValueError("upload is incomplete")
-                if not self._bootstrap_mutation_allowed(alias, update_owner=True):
-                    return True
-                gate.change_update(alias, phase="COMMITTING")
-                status, payload = coordinator.commit_upload(alias, upload_id)
-                upload = payload.get("upload")
-                if (status == 200 and payload.get("ok") is True and isinstance(upload, dict)
-                        and upload.get("state") == "committed" and upload.get("sha256") == owner.sha256):
-                    gate.change_update(alias, phase="COMMITTED")
-                else:
-                    gate.change_update(alias, phase="ABORTING")
-            else:
-                if not self._bootstrap_mutation_allowed(alias, update_owner=True):
-                    return True
-                gate.change_update(alias, phase="DEPLOY_SUBMITTING", submitted=gate._clock())
-                try:
-                    status, payload = coordinator.start_deployment(alias, body)
-                except Exception:
-                    gate.change_update(alias, phase="OUTCOME_UNKNOWN")
-                    raise
-                record = payload.get("deployment")
-                if (status in {200, 202} and payload.get("ok") is True
-                        and isinstance(record, dict) and record.get("upload_id") == upload_id):
-                    if record.get("state") == "admitted" and body.get("kind") == "bundle":
-                        gate.release_update(alias)  # B1 admission performs no activation.
-                    elif (record.get("state") in {"queued", "running"}
-                          and isinstance(record.get("transaction_id"), str)
-                          and UPLOAD_ID_RE.fullmatch(record["transaction_id"])):
-                        gate.change_update(alias, phase="DEPLOYING", transaction_id=record["transaction_id"])
-                    else:
-                        gate.change_update(alias, phase="OUTCOME_UNKNOWN")
-                else:
-                    # Even a rejection is reconciled read-only: the response
-                    # may follow an already accepted mutation or replay.
-                    gate.change_update(alias, phase="OUTCOME_UNKNOWN")
-            self._json(status, payload)
-            return True
-        finally:
-            gate.end_platform_launch(alias)
-
     def _bootstrap_post(self, alias: str, action: str) -> None:
         coordinator = self._bootstrap()
         try:
@@ -934,29 +628,16 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 return
             if action == "deployment/reconcile":
                 # P0: explicit close of one already-activated Runtime transaction.
-                # Exclusive with every other Manager-launched PPU write.
+                # The PPU re-proves everything under its own locks.
                 entry = self._resolve_ppu_alias(alias)
                 if entry is None:
                     self._json(HTTPStatus.NOT_FOUND, {"ok": False, "error": {
                         "code": "ppu_not_found", "message": "configured PPU alias was not found"}})
                     return
-                gate = self._operation_gate()
-                if not gate.try_begin_platform_launch(alias, recovery=True):
-                    self._json(HTTPStatus.CONFLICT, {"ok": False, "error": {
-                        "code": "ppu_control_plane_busy",
-                        "message": "another managed PPU write or Platform launch is in progress"}})
-                    return
-                try:
-                    if self._alias_has_active_execution(alias):
-                        self._json(HTTPStatus.CONFLICT, {"ok": False, "error": {
-                            "code": "ppu_busy", "message": "active PPU Jobs must finish first"}})
-                        return
-                    status, payload = coordinator.reconcile_runtime_deployment(
-                        alias, body, self._ppu_client(alias, entry.endpoint))
-                    self._json(status, payload)
-                    return
-                finally:
-                    gate.end_platform_launch(alias)
+                status, payload = coordinator.reconcile_runtime_deployment(
+                    alias, body, self._ppu_client(alias, entry.endpoint))
+                self._json(status, payload)
+                return
             if self._retired_programming_route(action):
                 return
             ack_match = PROGRAMMING_ACK_RE.fullmatch(action)
@@ -971,38 +652,26 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             if action == "openocd-control-plane":
                 self._platform_openocd_control_plane(alias, body)
                 return
-            if self._update_post(alias, action, body):
+            # DPS-01 Deployment: the authenticated transport to the PPU
+            # Bootstrap, which alone admits (Operation State), owns and
+            # completes it. No Manager ownership, lock or completion check.
+            upload = re.fullmatch(r"uploads/([0-9a-f]{32})/(chunks|commit)", action)
+            if action == "uploads":
+                status, payload = coordinator.create_upload(alias, body)
+            elif upload is not None and upload.group(2) == "chunks":
+                status, payload = coordinator.append_chunk(alias, upload.group(1), body)
+            elif upload is not None:
+                if body != {"action": "commit"}:
+                    raise ValueError("upload commit requires action=commit")
+                status, payload = coordinator.commit_upload(alias, upload.group(1))
+            elif action == "deployments":
+                status, payload = coordinator.start_deployment(alias, body)
+            else:
+                status = None
+            if status is not None:
+                self._json(status, payload)
                 return
-            if action == "deployments":
-                gate = self._operation_gate()
-                if not gate.try_begin_platform_launch(alias):
-                    self._json(
-                        HTTPStatus.CONFLICT,
-                        {
-                            "ok": False,
-                            "error": {
-                                "code": "ppu_control_plane_busy",
-                                "message": (
-                                    "a managed PPU write or another Platform deployment launch "
-                                    "is already in progress"
-                                ),
-                            },
-                        },
-                    )
-                    return
-                try:
-                    if not self._bootstrap_mutation_allowed(alias):
-                        return
-                    status, payload = coordinator.start_deployment(alias, body)
-                    self._json(status, payload)
-                    return
-                finally:
-                    gate.end_platform_launch(alias)
         except Exception as exc:
-            if isinstance(exc, ControllerReplacedError):
-                owner = self._operation_gate().update_owner(alias)
-                if owner is not None:
-                    self._operation_gate().change_update(alias, phase="OUTCOME_UNKNOWN" if owner.submitted is not None else "ABORTING")
             self._bootstrap_error(exc)
             return
         self._json(
