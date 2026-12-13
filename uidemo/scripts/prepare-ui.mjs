@@ -33,3 +33,10 @@ for(const [a,b] of [
 writeFileSync(settings,ui);
 const logs=resolve(out,'operator-ui/operator-log-panel.tsx');
 writeFileSync(logs,readFileSync(logs,'utf8').replaceAll('Controller history (UTC)','Browser history (UTC)').replaceAll('Controller production history is unavailable','Browser demo history is unavailable'));
+
+// Preserve the product component's literal theme type under the standalone strict TS config.
+const theme=resolve(out,'theme-switch.tsx');
+const themeUI=readFileSync(theme,'utf8');
+const themeNeedle='useSyncExternalStore(subscribeTheme, readTheme, () => "light")';
+if(!themeUI.includes(themeNeedle))throw new Error('Product ThemeSwitch signature changed');
+writeFileSync(theme,themeUI.replace(themeNeedle,'useSyncExternalStore<Theme>(subscribeTheme, readTheme, () => "light")'));
