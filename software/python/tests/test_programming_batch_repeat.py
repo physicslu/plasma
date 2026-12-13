@@ -941,12 +941,28 @@ def test_torn_history_line_keeps_a_stable_cursor(tmp_path):
     restarted = reload(s)
     with restarted._lock:
         restarted._ledger_append_locked(s.batch_id, {"type": "probe", "batch_id": s.batch_id})
+        restarted._persist_locked()
     live = restarted.cycle_records(s.batch_id, 0, 100)
     # A torn line was never committed: it is not a record and takes no seq.
     assert [r["seq"] for r in live["records"]] == [0, 1, 2, 3] and live["total"] == 4
     assert live["records"][-1]["type"] == "probe"
     again = reload(s).cycle_records(s.batch_id, 0, 100)
     assert again["records"] == live["records"] and again["total"] == 4
+
+
+def test_settled_cycle_history_and_batch_state_share_one_durable_group(tmp_path):
+    s = Session(tmp_path, repeat=1)
+    assert s.done()["outcome"] == "PASS"
+    log = s.batches.production_log
+    records = [json.loads(line) for path in log.directory.glob("*.jsonl")
+               for line in path.read_text().splitlines()]
+    cycle = next(record for record in records
+                 if record.get("kind") == "ledger"
+                 and record.get("data", {}).get("type") == "cycle")
+    group = cycle["group"]
+    assert any(record.get("kind") == "unit" and record.get("group") == group
+               for record in records)
+    assert reload(s).cycle_records(s.batch_id)["records"][0]["outcome"] == "PASS"
 
 
 def test_sse_reconnect_resumes_durable_cycle_cursor_without_resend(tmp_path):
