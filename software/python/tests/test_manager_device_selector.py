@@ -67,7 +67,7 @@ def test_manager_serves_device_search_in_process(manager_port):
     assert body["scope"] == "customer_ic_selector"
     assert body["results"][0]["icpn"] == "STM32F103C8T6"
     assert body["results"][0]["selected_profile"]["icpn"] == "STM32F103C8T6"
-    status, body = _get(manager_port, "/api/devices/search?q=K32L2A31VLH1A&limit=1")
+    status, body = _get(manager_port, "/api/devices/search?q=MCXE245VLH&limit=1")
     assert status == 200 and body["total_count"] == 0  # Level 0 stays internal
 
 
