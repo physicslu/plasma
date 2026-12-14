@@ -147,6 +147,14 @@ def test_new_candidate_binding_requires_actual_blob_and_exact_scope(tmp_path) ->
     source.write_bytes(b'{"different":true}')
     assert not _candidate_binding_matches_source(binding, {path}, {path}, tmp_path)
 
+    # Catalog export omits Python modules. Hash the installed package resource.
+    from importlib.resources import files
+    name = "nxp_mcxn_route_evidence.py"
+    path = f"catalog/qualification/{name}"
+    digest = _git_blob_sha(files("catalog.qualification").joinpath(name).read_bytes())
+    assert _candidate_binding_matches_source(f"{path}@{digest}", {path}, {path}, tmp_path)
+    assert not _candidate_binding_matches_source(f"{path}@{'0' * 40}", {path}, {path}, tmp_path)
+
 
 def test_git_delta_allows_real_order_without_peer_but_requires_source_and_route() -> None:
     from catalog.catalog_engineering_repository import _validate_exact_identity_source

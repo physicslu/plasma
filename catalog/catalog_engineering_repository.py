@@ -1253,7 +1253,8 @@ def _candidate_binding_matches_source(binding, verified, changed_sources, root):
     source = root / path
     if not source.is_file() and Path(path).parent == Path("catalog/qualification") and Path(path).suffix == ".py":
         # Engineering modules are not copied into the exported Catalog tree.
-        source = Path(__file__).resolve().parents[1] / path
+        from importlib.resources import files
+        source = files("catalog.qualification").joinpath(Path(path).name)
     return source.is_file() and _git_blob_sha(source.read_bytes()) == digest
 
 
