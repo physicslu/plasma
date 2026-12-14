@@ -270,7 +270,7 @@ This is a local, read-only qualification check of the already installed surrogat
 
 Managed access is a separate deployment role: Local Control Station uses the full configured Gateway. The x86 surrogate has no public restricted ingress.
 
-It does **not** prove the Render/Manager managed path, ARMv7/PYNQ behavior, PL/FPGA, Site electrical behavior, or real IC programming.
+It does **not** prove the separately deployed Manager path, ARMv7/PYNQ behavior, PL/FPGA, Site electrical behavior, or real IC programming.
 
 ### Status
 
@@ -434,4 +434,4 @@ It validates Manager/Fleet observation. It is not a substitute for `verify local
 
 ### Managed Mock fleet
 
-The Linux local-control-station default provisions eight distinct mock PPU aliases (`mock-ppu-01` through `mock-ppu-08`), each with eight Sites and isolated Runtime/Bootstrap state. The existing first PPU identity is retained. The Manager owns one Batch and its per-Site runs; Mock Settings use the fleet's shared profile and are snapshotted at Batch admission. `/fleet/mock` offers a Mock-only default ICPN (`STM32F103C8T6`), a generated 64 KiB image (configurable in 64 KiB increments up to 1 MiB), and selected enabled Mock Sites, but does not automatically START. Physical PMode remains explicit-target/image only. All results are simulated, never HIL acceptance. Render qualification additionally requires its existing 512 MiB memory guard.
+The Linux local-control-station default provisions eight distinct mock PPU aliases (`mock-ppu-01` through `mock-ppu-08`), each with eight Sites and isolated Runtime/Bootstrap state. The existing first PPU identity is retained. The Manager owns one Batch and its per-Site runs; Mock Settings use the fleet's shared profile and are snapshotted at Batch admission. `/fleet/mock` offers a Mock-only default ICPN (`STM32F103C8T6`), a generated 64 KiB image (configurable in 64 KiB increments up to 1 MiB), and selected enabled Mock Sites, but does not automatically START. Physical PMode remains explicit-target/image only. All results are simulated, never HIL acceptance.

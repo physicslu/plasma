@@ -12,7 +12,7 @@
 | Console BFF (`software/web/app/api/manager/manager-bff.ts`) | relays to **Manager** `/api/devices/search` | Manager; no change |
 | Manager managed-PPU relay allow-list | Selector removed (PR-C2) | no change |
 | PPU programming ingresses (`plasmactl-*-managed-ingress`) | `/api/devices/search` excluded (PR-C2) | comment updated |
-| Render (`scripts/render-start.sh`, public smoke) | probes the **Manager** port / `/api/manager/devices/search` | no change |
+| Packaged Controller Selector | probes the **Manager** port / `/api/devices/search` from a clean local package | retain |
 | Packaged PPU (`ppu.pyz`) | Selector module excluded (`CATALOG_ONLY_MODULES`) ⇒ 503 | route deleted ⇒ 404 |
 | Host tests (21 Catalog projection tests) | spun up `PlasmaWebHandler` only to query the Selector | retargeted to the real `PlasmaManagerHandler` |
 

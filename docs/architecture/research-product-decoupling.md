@@ -180,7 +180,7 @@ provenance and is not rewritten.
 | `software/python/tests/test_nxp_mpc5607b_l1_admission.py` | `catalog/tests/test_nxp_mpc5607b_l1_admission.py` |
 | `software/python/tests/test_nxp_mpc5746c_l1_admission.py` | `catalog/tests/test_nxp_mpc5746c_l1_admission.py` |
 | `software/python/tests/test_nxp_mpc5748g_l1_admission.py` | `catalog/tests/test_nxp_mpc5748g_l1_admission.py` |
-| `software/python/tests/test_nxp_render_evidence_root_v1.py` | `catalog/tests/test_nxp_render_evidence_root_v1.py` |
+| Installed-wheel NXP evidence-root and Selector | `catalog/tests/test_runtime_openocd_evidence_root_v1.py` |
 | `software/python/tests/test_nxp_s12g_l1_admission.py` | `catalog/tests/test_nxp_s12g_l1_admission.py` |
 | `software/python/tests/test_nxp_s12p_l1_admission.py` | `catalog/tests/test_nxp_s12p_l1_admission.py` |
 | `software/python/tests/test_nxp_s12xe_l1_admission.py` | `catalog/tests/test_nxp_s12xe_l1_admission.py` |

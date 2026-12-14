@@ -773,3 +773,34 @@ test("PUI-03 EMode physical-only selection and submission preserve class and rec
   assert.match(emode, /setChosenSiteIds\(\[\]\);\s*setSelectedAlias\(next\)/);
   assert.doesNotMatch(page, /MockRuntimeSettingsPanel|mockLabel|settingsSection/);
 });
+
+test("standalone Mock PMode entry reuses Factory Console and advertises simulated evidence", async () => {
+  const page = await readFile(new URL("../app/fleet/mock/page.tsx", import.meta.url), "utf8");
+  const consoleSource = await readFile(new URL("../app/fleet/factory-console-v2.tsx", import.meta.url), "utf8");
+  assert.match(page, /<FactoryConsoleV2 mockOnly/);
+  assert.match(consoleSource, /const requiredPpuClass = mockOnly \? "mock" : "physical"/);
+  assert.match(consoleSource, /factoryTopologyForClass\(topology, requiredPpuClass\)/);
+  assert.match(consoleSource, /MOCK RESULT · Simulation only/);
+});
+
+test("Factory PPU scope uses the enrolled class, removes empty Facilities and rejects unknown", async () => {
+  const source = await readFile(new URL("../app/fleet/managed-factory-backend.ts", import.meta.url), "utf8");
+  const body = source.slice(source.indexOf("export function factoryTopologyForClass("), source.indexOf("/** Factory catalog keyed"));
+  const js = ts.transpileModule(body, { compilerOptions: { module: ts.ModuleKind.ES2022 } }).outputText;
+  const { factoryTopologyForClass } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+  const physical = { alias: "mock-looking-name", ppuClass: "physical" };
+  const mock = { alias: "physical-looking-name", ppuClass: "mock" };
+  const unknown = { alias: "unknown", ppuClass: "unknown" };
+  const topology = { ppus: [physical, mock, unknown], facilities: [
+    { facilityId: "mixed", ppus: [physical, mock] },
+    { facilityId: "unclassified", ppus: [unknown] },
+  ], observedAt: "now" };
+  for (const [kind, expected] of [["physical", physical], ["mock", mock]]) {
+    const selected = factoryTopologyForClass(topology, kind);
+    assert.deepEqual(selected.ppus, [expected]);
+    assert.deepEqual(selected.facilities, [{ facilityId: "mixed", ppus: [expected] }]);
+    assert.equal(selected.observedAt, "now");
+  }
+  assert.equal(topology.ppus.length, 3);
+  assert.equal(topology.facilities.length, 2);
+});

@@ -6,7 +6,7 @@
 
 ## 一、第一性原理與 Root Ownership
 
-已安裝 Python package 的 `__file__` 只告訴我們**程式檔位於哪個安裝目錄**，並未提供資料部署在哪裡的保證。`site-packages`、wheel 路徑、Docker/Render checkout、APP bundle、Windows/MSI 與 ARMv7 PPU 的 runtime data layout 本質上無關。
+已安裝 Python package 的 `__file__` 只告訴我們**程式檔位於哪個安裝目錄**，並未提供資料部署在哪裡的保證。`site-packages`、wheel 路徑、Docker/checkout、APP bundle、Windows/MSI 與 ARMv7 PPU 的 runtime data layout 本質上無關。
 
 **Root locator、evidence integrity、execution admission 是三個不同的控制面，不能互相替代。**
 
@@ -14,7 +14,7 @@
 |---|---|---|
 | Production Device Catalog | `PLASMA_DEVICE_CATALOG_MANIFEST` | `plasma_web.device_catalog`；原始 Manifest／hash／exact 行數原本即檢查 |
 | IC Support Profiles、Backend Lock | `PLASMA_IC_SUPPORT_ROOT` | `catalog.research.ic_support`（`plasma_interfaces.kl25_openocd_plan` 已於 S5 刪除） |
-| Full Render OpenOCD / H5/C5 Research Evidence | `PLASMA_RUNTIME_EVIDENCE_ROOT` | `plasma_web.runtime_evidence_root` 與三個 source-only provider/candidate loader |
+| Full OpenOCD / H5/C5 Research Evidence | `PLASMA_RUNTIME_EVIDENCE_ROOT` | `plasma_web.runtime_evidence_root` 與三個 source-only provider/candidate loader |
 | NXP Manufacturer evidence | 目前使用 Production Manifest 在 canonical layout 下的父層位置，#873 已修 | `catalog.qualification.nxp_manufacturer_device_evidence`；目前 canonical layout 之外需另做 explicit root 版本化，不能宣稱支援任意 Manifest 佈局 |
 | Wheel 內的唯讀模板／內建資源 | `importlib.resources.files(package)` | 僅限真正隨 wheel 發布的程式資源，不得假冒 repo 外部 research data |
 
@@ -44,7 +44,7 @@ python tools/ci/runtime-data-root-contract.py
 ## 四、Merge / Deployment Gate
 
 - 所有被納入 CI 的 Python 程式碼必須通過 AST Contract Check、現有 pytest / product contract。
-- Render 的 Full Runtime 不能將來源證據缺失默默呈現為 unsupported；Slim PPU 可以合法省略 optional research files，但不能影響 required Catalog/IC Support。
+- 完整來源 Runtime 不能將來源證據缺失默默呈現為 unsupported；Slim PPU 可以合法省略 optional research files，但不能影響 required Catalog/IC Support。
 - 所有外部資料仍維持 immutable SHA/source 及 Programming Admission 分離；不會因資料可見而新增可燒錄資格。
 - 此批次只實作 Repository 內可驗證的靜態 CI 規範，**不變更任何已經上線的 Runtime 讀取程式碼**，不合併 PR #875 或 #872，也不部署 Render、PPU、SWPC。
 - PR 必須全數 CI PASS、確認最新 main 與 mergeability，再經 owner 明確批准後合併。任何部署都另行批准。

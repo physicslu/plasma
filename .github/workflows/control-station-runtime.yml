@@ -98,29 +98,17 @@ jobs:
           assert cache.tree_records(warm) == cache.tree_records(cold)
           assert json.loads((warm / "console-build-provenance.json").read_bytes())["gitSha"] == os.environ["GITHUB_SHA"]
           print("Console cold/warm exact bytes and original Build SHA PASS")
-          # Run the existing Render and clean-extract release acceptance on
+          # Run existing clean-extract release acceptance on
           # the restored bytes, not only on the original cold-build directory.
           cold.rename(root / "console-cold-fixture")
           warm.rename(cold)
           PY
-      - name: Run Render managed-demo runtime acceptance
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python controller/utilities/install/control-station-wheelhouse.py stage-source --project software/python --output "$RUNNER_TEMP/render-product-source"
-          python -m venv "$RUNNER_TEMP/render-product-venv"
-          py="$RUNNER_TEMP/render-product-venv/bin/python"
-          "$py" -m pip install "$RUNNER_TEMP/render-product-source[controller]"
-          "$py" -I -c 'import importlib.util; assert importlib.util.find_spec("catalog") is None'
-          "$py" scripts/tests/test-render-runtime.py
       - name: Run runtime packaging regression tests
         run: >-
           python -m pytest -q
           software/python/tests/test_control_station_runtime.py
           software/python/tests/test_control_station_release.py
           software/python/tests/test_product_release.py
-          software/python/tests/test_render_deployment.py
           software/python/tests/test_macos_control_station_installer.py
           software/python/tests/test_windows_control_station_installer.py
           controller/manager/tests/test_manager_registry_deployment_seeds.py
