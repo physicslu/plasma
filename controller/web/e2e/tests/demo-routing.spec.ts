@@ -111,3 +111,18 @@ test("demo landing content follows locale switching", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW", { timeout: 300 });
   await expect(page.getByRole("heading", { name: "選擇產品模式" })).toBeVisible({ timeout: 300 });
 });
+
+test("technology overview is bilingual and keeps the existing product entry", async ({ page }) => {
+  await page.goto("/demo");
+  const overview = page.getByRole("region", { name: "PLASMA", exact: true });
+  await expect(overview).toBeVisible();
+  await expect(overview.getByRole("heading", { name: "OPP", exact: true })).toBeVisible();
+  await expect(overview.getByRole("heading", { name: "OPF", exact: true })).toBeVisible();
+  await expect(overview.getByRole("heading", { name: "工程成果與驗證邊界" })).toBeVisible();
+  await expect(overview.getByRole("link", { name: "直接前往產品操作 ↓" })).toHaveAttribute("href", "#product-modes");
+  await expect(page.locator("a.demoCard")).toHaveCount(6);
+  await expect(page.locator("a.demoCard").last()).toHaveAttribute("href", "/fleet/mock");
+  await page.getByRole("button", { name: "EN", exact: true }).click();
+  await expect(overview.getByRole("heading", { name: "Engineering evidence and qualification" })).toBeVisible();
+  await expect(overview.getByRole("heading", { name: "System architecture" })).toBeVisible();
+});
