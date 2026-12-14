@@ -793,7 +793,13 @@ def _resource_readiness(gateway_host: str, opener) -> dict[str, object]:
             "programming_qualification": "NOT_RUN"}
 
 
-def _health_ready(gateway_host: str, *, deadline_s: float = 30.0) -> dict[str, object]:
+# Physical Z2: the Gateway starts from ppu.pyz (no bytecode cache) and its cold
+# start measured 26-36 s after activation (DPS-02 D4). Bounded well inside the
+# Bootstrap BOOTING timeout (180 s).
+GATEWAY_READINESS_DEADLINE_S = 90.0
+
+
+def _health_ready(gateway_host: str, *, deadline_s: float = GATEWAY_READINESS_DEADLINE_S) -> dict[str, object]:
     """Probe the local Z2 Gateway without inheriting HTTP proxy settings."""
     url = f"http://{gateway_host}:18080/api/health/ready"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
