@@ -262,6 +262,9 @@ def _extract_safe(artifact: Path, destination: Path) -> Path:
             with source, target.open("wb") as output:
                 shutil.copyfileobj(source, output)
             target.chmod(member.mode & 0o777)
+            # The stdlib .pyc headers record their source mtimes; without them every
+            # service recompiles the stdlib on each start (read-only tree, DPS-04 P1).
+            os.utime(target, (member.mtime, member.mtime))
     return destination / ROOT_NAME
 
 

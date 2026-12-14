@@ -118,13 +118,19 @@ def manager_fleet(url: str, *, timeout: float = 5.0) -> dict:
     return body
 
 
-def manager_batch(url: str, batch_id: str, *, timeout: float = 5.0) -> dict:
+def manager_batch(url: str, batch_id: str, *, timeout: float = 5.0,
+                  observation: bool = False) -> dict:
     """Observe an existing Manager Batch; never issue Start or POST."""
     require_id(batch_id, "Batch ID")
-    body = manager_call(url, "GET", "/api/programming/batches/" + batch_id, timeout=timeout)
+    route = "/api/programming/batches/" + batch_id
+    if observation:
+        route += "?view=observation"
+    body = manager_call(url, "GET", route, timeout=timeout)
     batch = body.get("batch")
     if not isinstance(batch, dict) or batch.get("batch_id") != batch_id:
         raise FleetError("Manager Batch identity or response contract mismatch")
+    if (batch.get("view") == "observation") != observation:
+        raise FleetError("Manager Batch observation/detail contract mismatch")
     return batch
 
 
