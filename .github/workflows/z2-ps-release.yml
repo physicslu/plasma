@@ -431,10 +431,13 @@ jobs:
           bash scripts/plasmactl help >/dev/null
           python -m pip install pytest
           PYTHONPATH=utilities/plasmactl/src python -m pytest -q utilities/plasmactl/tests
+          # The pin identity test runs in "Enforce the pinned build identity", after
+          # the candidate upload, so a changed recipe yields a reviewable CI candidate.
           python -m pytest -q \
             software/python/tests/test_z2_python_runtime_artifact.py \
             software/python/tests/test_z2_ps_release_cache_contract.py \
-            software/python/tests/test_z2_bootstrap_deployment_call_graph.py
+            software/python/tests/test_z2_bootstrap_deployment_call_graph.py \
+            --deselect software/python/tests/test_z2_ps_release_cache_contract.py::test_formal_artifact_is_pinned_by_bytes_and_build_identity
 
       - name: Check the pinned build identity
         id: pin
@@ -562,6 +565,9 @@ jobs:
             ${{ runner.temp }}/z2-python-artifact/plasma-python-${{ env.Z2_PYTHON_VERSION }}-linux-armv7l.tar.gz.sha256
           if-no-files-found: error
           retention-days: 14
+
+      - name: Enforce the pinned build identity
+        run: python -m pytest -q software/python/tests/test_z2_ps_release_cache_contract.py::test_formal_artifact_is_pinned_by_bytes_and_build_identity
 
       - name: Refuse an unpinned compile as a release input
         if: steps.pin.outputs.pin_matches != 'true'

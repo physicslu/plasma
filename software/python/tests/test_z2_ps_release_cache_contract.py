@@ -42,8 +42,52 @@ def test_formal_artifact_is_pinned_by_bytes_and_build_identity() -> None:
     assert re.fullmatch(r"[1-9][0-9]+", env_pin("Z2_PYTHON_PRODUCER_RUN"))
     assert re.fullmatch(r"[0-9a-f]{40}", env_pin("Z2_PYTHON_PRODUCER_SHA"))
     assert env_pin("Z2_PYTHON_RELEASE_TAG").endswith(env_pin("Z2_PYTHON_ARTIFACT_SHA256")[:12])
-    # A recipe edit without a re-pin fails here before CI compiles anything.
+    # A recipe edit without a re-pin fails here (and in the Python job right after
+    # its reviewable candidate upload: test_unpinned_candidate_is_uploaded_then_refused).
     assert env_pin("Z2_PYTHON_BUILD_RECIPE_SHA256") == hashlib.sha256(BUILD_RECIPE.read_bytes()).hexdigest()
+
+
+def test_unpinned_candidate_is_uploaded_then_refused() -> None:
+    """DPS-03 R1: CI builds a reviewable candidate, then the job fails; never a Kit/cache/release input."""
+    job = python_job()
+    early = step("Prove clean-PYNQ bootstrap compatibility")
+    assert early.count("--deselect") == 1
+    assert "--deselect software/python/tests/test_z2_ps_release_cache_contract.py::" \
+        "test_formal_artifact_is_pinned_by_bytes_and_build_identity" in early
+    enforce = step("Enforce the pinned build identity")
+    assert enforce.strip() == ("run: python -m pytest -q software/python/tests/test_z2_ps_release_cache_contract.py"
+                               "::test_formal_artifact_is_pinned_by_bytes_and_build_identity")
+    order = [job.index(f"      - name: {name}\n") for name in (
+        "Verify Python artifact without executing ARM code on x86 host",
+        "Install Python artifact on fresh Ubuntu 22.04 ARMv7 userspace",
+        "Upload qualified Plasma Python runtime candidate",
+        "Enforce the pinned build identity",
+        "Refuse an unpinned compile as a release input")]
+    assert order == sorted(order)
+    assert "continue-on-error" not in workflow_text()
+    assert "if: always()" not in job
+    kit = workflow_text().split("\n  z2-ps-kit:\n", 1)[1].split("\n    steps:\n", 1)[0]
+    assert "z2-python-runtime" in kit.split("needs:", 1)[1].split("\n", 1)[0]
+
+
+def test_identity_gate_rejects_unpinned_recipe_and_wrong_artifact_or_tree(tmp_path, monkeypatch) -> None:
+    """Negative: a changed recipe, a wrong archive SHA-256 or a wrong tree identity fail the gate."""
+    import pytest
+
+    module = __import__(__name__, fromlist=["_"])
+    test_formal_artifact_is_pinned_by_bytes_and_build_identity()  # the pinned state passes
+    text = workflow_text()
+    for name in ("Z2_PYTHON_ARTIFACT_SHA256", "Z2_PYTHON_TREE_SHA256SUMS"):
+        wrong = text.replace(f'{name}: "{env_pin(name)}"', f'{name}: "{"0" * 64}"')
+        monkeypatch.setattr(module, "workflow_text", lambda wrong=wrong: wrong)
+        with pytest.raises(AssertionError):
+            test_formal_artifact_is_pinned_by_bytes_and_build_identity()
+    monkeypatch.setattr(module, "workflow_text", lambda: text)
+    edited = tmp_path / "recipe.sh"
+    edited.write_bytes(BUILD_RECIPE.read_bytes() + b"# unpinned edit\n")
+    monkeypatch.setattr(module, "BUILD_RECIPE", edited)
+    with pytest.raises(AssertionError):
+        test_formal_artifact_is_pinned_by_bytes_and_build_identity()
 
 
 def test_only_build_inputs_select_a_compile() -> None:
