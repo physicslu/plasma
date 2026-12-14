@@ -69,8 +69,8 @@ for(const width of [1440,390]){
    await expect(page.locator('html')).toHaveAttribute('lang',zh?'zh-TW':'en-US');
    await expect(profile).toHaveText(zh?'燒錄 Profile · 僅供展示 · NO_RESET（模擬）':'Programming Profile · Demo only · NO_RESET (simulated)');
    await expect(picker.locator('input')).toHaveAttribute('placeholder',zh?'預設模擬目標（可另選料號）':'Synthetic demo target (optional override)');
-   await expect(page.locator('[data-programming-job-action="start"]')).toHaveText(zh?'開始燒錄':'START PROGRAMMING');
-   await expect(page.locator('[data-programming-job-action="abort"]')).toHaveText(zh?'中止':'ABORT');
+   await expect(page.locator('[data-programming-job-action="start"]')).toHaveText(zh?'▶ 開始燒錄':'▶ START PROGRAMMING');
+   await expect(page.locator('[data-programming-job-action="abort"]')).toHaveText(zh?'■ 中止':'■ ABORT');
    const p=(await profile.boundingBox())!,i=(await picker.boundingBox())!,l=(await label.boundingBox())!,f=(await field.boundingBox())!;
    expect(Math.abs(p.x-i.x)).toBeLessThanOrEqual(2);
    expect(p.y).toBeGreaterThanOrEqual(i.y+i.height-1);
