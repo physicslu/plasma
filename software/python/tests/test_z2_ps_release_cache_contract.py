@@ -74,9 +74,16 @@ def test_identity_gate_rejects_unpinned_recipe_and_wrong_artifact_or_tree(tmp_pa
     """Negative: a changed recipe, a wrong archive SHA-256 or a wrong tree identity fail the gate."""
     import pytest
 
+    import hashlib
+
     module = __import__(__name__, fromlist=["_"])
-    test_formal_artifact_is_pinned_by_bytes_and_build_identity()  # the pinned state passes
-    text = workflow_text()
+    # A self-consistent baseline (recipe pin = recipe bytes) passes, whatever the live pin state.
+    live = workflow_text()
+    recipe_pin = env_pin("Z2_PYTHON_BUILD_RECIPE_SHA256")
+    text = live.replace(f'Z2_PYTHON_BUILD_RECIPE_SHA256: "{recipe_pin}"',
+                        f'Z2_PYTHON_BUILD_RECIPE_SHA256: "{hashlib.sha256(BUILD_RECIPE.read_bytes()).hexdigest()}"')
+    monkeypatch.setattr(module, "workflow_text", lambda: text)
+    test_formal_artifact_is_pinned_by_bytes_and_build_identity()
     for name in ("Z2_PYTHON_ARTIFACT_SHA256", "Z2_PYTHON_TREE_SHA256SUMS"):
         wrong = text.replace(f'{name}: "{env_pin(name)}"', f'{name}: "{"0" * 64}"')
         monkeypatch.setattr(module, "workflow_text", lambda wrong=wrong: wrong)
