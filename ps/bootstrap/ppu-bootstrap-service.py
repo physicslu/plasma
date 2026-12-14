@@ -1801,6 +1801,11 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         ``starting``: within the BOOTING timeout a failure of only the
         still-starting services keeps BOOTING (retried next step)."""
         with self.post_lock:
+            record = self.operation_gate.read()
+            if (record["operation_state"] if record else "BOOTING") != expect:
+                # Another POST already moved the state (a monitor step queued behind
+                # a deployment's own POST): a stale POST is neither run nor published.
+                return None
             try:
                 post = dict(self.post_runner() if self.post_runner
                             else self.power_on_self_test(finished))

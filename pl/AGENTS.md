@@ -14,7 +14,7 @@ Read these documents before changing FPGA/PL behavior:
 
 ## Physical SWD path selection
 
-The retired `z2-swd-gpio` and `z2-swd03-axi` image builds must never be selected for Blue Pill PoC or interpreted as real target DPIDR. Retained shared Identity/Board Files helpers and synthetic RTL are for dependent host-only tests. Follow root `AGENTS.md` and `docs/development/swd-legacy-path-retirement.md` for current Z2 PS-local OpenOCD + WordPort + PL SWD.
+The retired `z2-swd-gpio` and `z2-swd03-axi` image builds must never be selected for Blue Pill PoC or interpreted as real target DPIDR. Retained shared Identity/Board Files helpers and synthetic RTL are for dependent host-only tests. Follow root `AGENTS.md` and the [current physical SWD contract](../docs/development/swd-legacy-path-retirement.md) for PS-local OpenOCD with `plasma_swd` and the paired PL ABI-v5 image; WordPort is for comparison only.
 
 ## New FPGA Project and SWPC build standard (ADR-0004)
 

@@ -433,3 +433,25 @@ def test_t19_each_ppu_has_its_own_state_and_failure(tmp_path):
     b._finish_deployment({"state": "failed"}, b.operation_gate.read()["owner"]["id"])
     assert ppu_operation_state.state(paths_b) == "RECOVERY"
     assert ppu_operation_state.state(paths_a) == "DEPLOYMENT"
+
+
+def test_dps02_stale_post_queued_behind_a_transition_is_neither_run_nor_published(tmp_path):
+    """Physical DPS-02 D5: a monitor POST (expect BOOTING) queued behind the
+    deployment's own POST read the in-flight Journal, its transition was refused,
+    yet it overwrote last_post: status showed IDLE "POST PASS" with a FAIL POST."""
+    server, paths = _bootstrap(tmp_path)
+    ppu_operation_state.publish(paths, "BOOTING")
+    server.reconcile_operation_state()
+    assert ppu_operation_state.state(paths) == "IDLE"
+    published = server.last_post
+    assert published["result"] == "PASS"
+    stale = []
+    server.post_runner = lambda: stale.append(1) or {"result": "FAIL", "failed": ["deployment_journal"]}
+    assert server.run_post_transition(expect="BOOTING", starting=True) is None
+    assert stale == [] and server.last_post is published
+    assert ppu_operation_state.state(paths) == "IDLE"
+    # The same POST for the current state still runs and is published.
+    ppu_operation_state.publish(paths, "BOOTING")
+    server.run_post_transition(expect="BOOTING")
+    assert stale == [1] and server.last_post["failed"] == ["deployment_journal"]
+    assert ppu_operation_state.state(paths) == "RECOVERY"
