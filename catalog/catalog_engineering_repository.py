@@ -1244,11 +1244,11 @@ _CATALOG_CI_CONSUMERS = frozenset({
 })
 
 
-def _candidate_binding_matches_source(binding, verified, changed_sources, root):
+def _candidate_binding_matches_source(binding, owner, changed_sources, root):
     from plasma_web.device_catalog import _git_blob_sha
 
     path, sep, digest = binding.partition("@")
-    if not sep or path not in verified or path not in changed_sources:
+    if not sep or path != owner or path not in changed_sources:
         return False
     source = root / path
     if not source.is_file() and Path(path).parent == Path("catalog/qualification") and Path(path).suffix == ".py":
@@ -1259,7 +1259,7 @@ def _candidate_binding_matches_source(binding, verified, changed_sources, root):
 
 
 def _validate_exact_identity_source(row, previous, authority_hosts, known_routes, engine,
-                                    *, verified_candidate=False):
+                                    *, mcp_identity=None):
     """Reuse reviewed canonical identity provenance; it cannot grant L2."""
     def url(value):
         try:
@@ -1279,20 +1279,27 @@ def _validate_exact_identity_source(row, previous, authority_hosts, known_routes
     exact = re.compile(r"(?<![a-z0-9])" + re.escape(row.identifier.casefold()) + r"(?![a-z0-9])")
     direct = any(any(link.hostname == host or link.hostname.endswith("." + host) for host in trusted_hosts)
                  and exact.search(unquote(link.path + "?" + link.query).casefold()) for link in links)
-    if not direct and verified_candidate and row.vendor == "Microchip":
-        # A scoped candidate loader has already validated the locked MCP response.
-        # The ordering endpoint can name the base rather than each packing suffix.
+    if mcp_identity is not None:
+        # A valid route binding is not proof of manufacturer identity. The
+        # original MCP index, not the candidate CSV, owns the complete tuple.
         reference = row.source_reference or ""
+        part, base_part, digest = (
+            re.findall(r"(?:^|[;\s])" + field + r"=([^;\s]+)", reference)
+            for field in ("partNumber", "basePartNumber", "original_response_sha256"))
+        if not (
+            row.vendor == mcp_identity.get("manufacturer") == "Microchip"
+            and part == [row.identifier] == [mcp_identity.get("icpn")]
+            and row.base_device and base_part == [row.base_device] == [mcp_identity.get("base_device")]
+            and mcp_identity.get("phase1_identity_status") == "IDENTIFIED"
+            and mcp_identity.get("source_scope") == "official_mcp_search_products_exact_partNumber_row"
+            and mcp_identity.get("official_material_source_uri") == "https://api.microchip.com/mcp/resources"
+            and len(digest) == 1 and digest[0] in mcp_identity["original_mcp_response_sha256_refs"].split("|")
+        ):
+            raise DeviceCatalogIntegrityError("MCP candidate identity differs from the original locked Exact record")
+        # The trusted product URL can identify the base instead of each packing suffix.
         base = re.compile(r"(?<![a-z0-9])" + re.escape(row.base_device.casefold()) + r"(?![a-z0-9])")
-        direct = (
-            bool(row.base_device)
-            and all(re.search(r"(?:^|[;\s])" + field + r"=" + value + r"(?=$|[;\s])", reference)
-                    for field, value in (("partNumber", re.escape(row.identifier)),
-                                         ("basePartNumber", re.escape(row.base_device)),
-                                         ("original_response_sha256", "[0-9a-f]{64}")))
-            and any(link.hostname in {"www.microchip.com", "ww1.microchip.com"}
-                    and base.search(unquote(link.path + "?" + link.query).casefold()) for link in links)
-        )
+        direct = direct or any(link.hostname in {"www.microchip.com", "ww1.microchip.com"}
+                               and base.search(unquote(link.path + "?" + link.query).casefold()) for link in links)
     # An existing verified identity can keep its locked origin when correcting
     # URL-independent metadata; a changed identity/route still needs its own source.
     retained = previous is not None and all(
@@ -1485,7 +1492,7 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
     from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
 
     providers, candidates = [], []
-    dependency_paths = {}
+    dependency_paths, candidate_owners = {}, {}
     for exact, load, candidate, paths in load_scope:
         for vendor, icpn in exact:
             key = (vendor.casefold(), icpn.casefold())
@@ -1497,13 +1504,17 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
         binding = load()
         if candidate:
             candidates.append(binding)
+            for vendor, icpn in exact:
+                key = (vendor.casefold(), icpn.casefold())
+                if key in current and binding.lookup(current[key]) is not None:
+                    candidate_owners[key] = paths[0]  # The first path is the standalone route owner.
         else:
             if not set(binding.reviewed_exact_keys) <= exact:
                 raise DeviceCatalogIntegrityError("actual Provider Exact scope differs from locked source")
             providers.append(binding)
     scoped = DeviceCatalog((current[k] for k in sorted(added | affected)), status="production")
     registry = ProgrammingQualificationRegistry(scoped, tuple(providers), candidate_registries=tuple(candidates))
-    nxp_display = None
+    nxp_display, mcp_identities = None, None
     for key in sorted(added | affected):
         row = current[key]
         q = registry.describe(row.vendor, row.identifier)
@@ -1539,7 +1550,7 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
                     raise DeviceCatalogIntegrityError("stored candidate binding differs from verified route evidence")
             if not old_proof and q["catalog_level"] == 1 and q.get("route_evidence") == "backend_candidate_registry":
                 new_candidate = (not proof["data"] and _candidate_binding_matches_source(
-                    proof["binding"], verified, changed_sources, new_root))
+                    proof["binding"], candidate_owners.get(key), changed_sources, new_root))
                 if not new_candidate:
                     raise DeviceCatalogIntegrityError("stored candidate binding differs from verified route evidence")
             if (not old_proof and not new_candidate and (proof["data"] or proof["binding"])
@@ -1567,9 +1578,18 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
             # Manufacturer/route applicability. Simpler L0/L1 inputs must
             # independently prove their own official identity and route.
             if q["catalog_level"] < 2:
+                mcp_identity = None
+                if new_candidate and row.vendor == "Microchip":
+                    if mcp_identities is None:
+                        from catalog.qualification.data_qualification import locked_csv
+                        from catalog.qualification.microchip_phase1_admission_guard import PIC32_SOURCE_INDEX_BLOB
+                        mcp_identities = locked_csv(
+                            old_root, "data/device-catalog/research/microchip-phase1-remaining2441-exact-identity-v1.csv",
+                            PIC32_SOURCE_INDEX_BLOB)
+                    mcp_identity = mcp_identities.get(row.identifier, {})
                 _validate_exact_identity_source(
                     row, old.get(key), authority_hosts[row.vendor] or fallback_hosts[row.vendor],
-                    known_routes, engine, verified_candidate=new_candidate)
+                    known_routes, engine, mcp_identity=mcp_identity)
             from catalog.qualification.backend_source_reference import backend_source_reference
             from catalog.qualification.openocd_provider_registry import mapped_source_description
             from catalog.research.manufacturer_device_basic import _registry_for_root
