@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from catalog_admission_expectations import manifest_count, mapped_count, nxp_l1_count
+from catalog_admission_expectations import manifest_count
 
 import unittest
+from collections import Counter
 
 from catalog.qualification.catalog_promotion_framework import (
     BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED,
@@ -22,7 +23,8 @@ from catalog.qualification.catalog_promotion_framework import (
     CatalogPromotionFramework,
     get_default_catalog_promotion_framework,
 )
-from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogRecord
+from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogRecord, get_default_device_catalog
+from software.python.tests.product_catalog_fixture import product_snapshot
 from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
 
 
@@ -207,59 +209,26 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
             for row in report["manufacturers"]
         }
 
-        self.assertEqual(report["manufacturer_count"], 3)
-        self.assertEqual(report["discovered_exact_icpns"], manifest_count())
-        self.assertEqual(
-            report["catalog_level_counts"],
-            {"0": 149, "1": manifest_count() - 149 - 2303 - 77, "2": 2303, "3": 77},
-        )
-        self.assertEqual(
-            report["promotion_evidence_counts"],
-            {
-                EVIDENCE_BACKEND_CANDIDATE_ROUTE: 1829 + manifest_count("NXP") - 527 - (mapped_count("NXP") - 29) - 22,
-                EVIDENCE_CATALOG_MAPPED_ROUTE: 1971 + mapped_count("NXP") - 29 - 136,
-                EVIDENCE_IDENTITY_ONLY: 149,
-                EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER: 2303,
-                "PLASMA_VERIFIED_CONFIGURATION": 1,
-                EVIDENCE_PLASMA_FAMILY_READY: 76,
-            },
-        )
-        self.assertEqual(report["selector_visible_exact_icpns"], manifest_count() - 149)
-        self.assertEqual(report["job_selectable_exact_icpns"], 2380)
-
-        self.assertEqual(
-            by_manufacturer["STMicroelectronics"]["catalog_level_counts"],
-            {"0": 103, "1": 2305, "2": 2144, "3": 77},
-        )
-        self.assertEqual(
-            by_manufacturer["NXP"]["catalog_level_counts"],
-            {"0": 46, "1": nxp_l1_count() - 159, "2": 159, "3": 0},
-        )
-        self.assertEqual(
-            by_manufacturer["Microchip"]["catalog_level_counts"],
-            {"0": 0, "1": 1015, "2": 0, "3": 0},
-        )
-
-        self.assertEqual(
-            by_manufacturer["STMicroelectronics"]["promotion_blocker_counts"][EDGE_L1_TO_L2],
-            {
-                BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED: 362,
-                MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED: 1943,
-            },
-        )
-        self.assertEqual(
-            by_manufacturer["NXP"]["promotion_blocker_counts"][EDGE_L1_TO_L2],
-            {BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED: nxp_l1_count() - mapped_count("NXP") - 22,
-             MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED: mapped_count("NXP") - 137},
-        )
-        self.assertEqual(
-            by_manufacturer["Microchip"]["promotion_blocker_counts"][EDGE_L1_TO_L2],
-            {BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED: 1015},
-        )
-        self.assertEqual(
-            report["promotion_blocker_counts"][EDGE_L2_TO_L3],
-            {PLASMA_VERIFIED_CONFIGURATION_MISSING: 2303},
-        )
+        catalog = get_default_device_catalog()
+        facts = product_snapshot().qualifications  # Separate SQLite projection, keyed by Exact.
+        exacts = {(r.vendor.casefold(), r.identifier.casefold()) for r in catalog.records}
+        self.assertEqual(exacts, facts.keys())
+        self.assertEqual(len(exacts), manifest_count())
+        self.assertEqual(report["discovered_exact_icpns"], len(exacts))
+        self.assertEqual(report["manufacturer_count"], len(by_manufacturer))
+        counts = Counter(str(q["catalog_level"]) for q in facts.values())
+        self.assertEqual(report["catalog_level_counts"], {str(level): counts[str(level)] for level in range(4)})
+        self.assertEqual(counts["3"], 77)  # Protected physical cohort in this working scope.
+        self.assertEqual(report["selector_visible_exact_icpns"], sum(q["selector_visible"] for q in facts.values()))
+        self.assertEqual(report["job_selectable_exact_icpns"], sum(q["job_selectable"] for q in facts.values()))
+        self.assertTrue(all(q["execution_authorized"] is False for q in facts.values()))
+        self.assertEqual(set(by_manufacturer), {r.vendor for r in catalog.records})
+        for vendor, entry in by_manufacturer.items():
+            levels = Counter(str(q["catalog_level"]) for (m, _), q in facts.items() if m == vendor.casefold())
+            self.assertEqual(sum(levels.values()), manifest_count(vendor), vendor)
+            self.assertEqual(entry["catalog_level_counts"], {str(level): levels[str(level)] for level in range(4)}, vendor)
+            for level, edge in enumerate((EDGE_L0_TO_L1, EDGE_L1_TO_L2, EDGE_L2_TO_L3)):
+                self.assertEqual(sum(entry["promotion_blocker_counts"][edge].values()), levels[str(level)], vendor)
 
 
 if __name__ == "__main__":

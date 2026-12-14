@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import unittest
 from pathlib import Path
 
@@ -25,32 +26,30 @@ class STPhase1InformationBaselineTests(unittest.TestCase):
     def test_reconciles_full_production_and_field_denominators(self):
         records, summary = self.records, self.summary
 
-        self.assertEqual(len(records), 4629)
-        self.assertEqual(summary["exact_icpn_count"], 4629)
-        self.assertEqual(summary["existing_source_backed_basic_bindings"], 1622)
+        sources = json.loads(MODULE.MANIFEST.read_bytes())["sources"]
+        total = sum(s["row_count"] for s in sources if s["manufacturer"] == "STMicroelectronics")
+        canonical = {r["icpn"]: r for r in MODULE.load_production_st_rows()}
+        bindings = set(MODULE.load_basic_bindings())
+        self.assertEqual({r["icpn"] for r in records}, canonical.keys())
+        self.assertEqual(len(records), total)
+        self.assertEqual(summary["exact_icpn_count"], total)
+        self.assertEqual(summary["existing_source_backed_basic_bindings"], len(bindings))
         self.assertEqual(summary["legacy_m1_blocked_exact_icpns"], 3007)
-
         for field in MODULE.FIELDS:
             states = summary["field_coverage"][field]
             self.assertEqual(set(states), set(MODULE.STATES))
-            self.assertEqual(sum(states.values()), 4629)
-
-        # Existing M1 evidence becomes field-level evidence, not a package gate.
-        self.assertEqual(summary["field_coverage"]["ram"]["VERIFIED"], 1622)
-        self.assertEqual(summary["field_coverage"]["working_vdd"]["VERIFIED"], 1622)
-        self.assertEqual(summary["field_coverage"]["ram"]["UNKNOWN"], 3007)
-        self.assertEqual(summary["field_coverage"]["working_vdd"]["UNKNOWN"], 3007)
-
-        # Exact Production values remain independently available. Manufacturer/ICPN are
-        # exact-admitted identity; the remaining catalog fields preserve the source row's
-        # authority quality instead of upgrading every historical source to VERIFIED.
+            self.assertEqual(sum(states.values()), total)
+        for field in ("ram", "working_vdd"):
+            verified = {r["icpn"] for r in records if r["fields"][field]["state"] == "VERIFIED"}
+            self.assertEqual(verified, bindings)
+            self.assertEqual(summary["field_coverage"][field]["UNKNOWN"], total - len(bindings))
         for field in ("manufacturer", "icpn"):
-            self.assertEqual(summary["field_coverage"][field]["VERIFIED"], 4629)
-        for field in ("base_device", "package", "pin_count", "flash", "temperature"):
-            states = summary["field_coverage"][field]
-            self.assertEqual(states["VERIFIED"] + states["PARTIAL"], 4629)
-            self.assertEqual(states["UNKNOWN"], 0)
-            self.assertEqual(states["CONFLICT"], 0)
+            self.assertEqual(summary["field_coverage"][field]["VERIFIED"], total)
+        for field, column in {"base_device": "base_device", "package": "package", "pin_count": "pin_count",
+                              "flash": "flash_size", "temperature": "temperature_grade"}.items():
+            unknown = {r["icpn"] for r in records if r["fields"][field]["state"] == "UNKNOWN"}
+            self.assertEqual(unknown, {k for k, row in canonical.items() if not row[column].strip()})
+            self.assertEqual(summary["field_coverage"][field]["CONFLICT"], 0)
 
     def test_preserves_known_fields_when_other_fields_are_unknown(self):
         f407 = exact(self.records, "STM32F407VGT6")

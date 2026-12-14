@@ -5,7 +5,7 @@ remain explicitly unarchived.
 """
 from __future__ import annotations
 
-from catalog_admission_expectations import manifest_count, nxp_l1_count
+from catalog_admission_expectations import accepted_l2_count, manifest_count, nxp_l1_count
 
 import csv
 import hashlib
@@ -174,9 +174,10 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
                              if promoted else MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED)
             self.assertTrue(observed["selector_visible"])
         nxp = next(r for r in framework.report["manufacturers"] if r["manufacturer"] == "NXP")
-        self.assertEqual(nxp["catalog_level_counts"], {"0": 46, "1": nxp_l1_count() - 159, "2": 159, "3": 0})
+        l2 = accepted_l2_count("NXP")
+        self.assertEqual(nxp["catalog_level_counts"], {"0": 46, "1": nxp_l1_count() - l2, "2": l2, "3": 0})
         self.assertEqual(nxp["selector_visible_exact_icpns"], nxp_l1_count())
-        self.assertEqual(nxp["job_selectable_exact_icpns"], 159)
+        self.assertEqual(nxp["job_selectable_exact_icpns"], l2)
 
     def test_source_only_guard_and_conflicting_exact_part_id(self):
         from tempfile import TemporaryDirectory

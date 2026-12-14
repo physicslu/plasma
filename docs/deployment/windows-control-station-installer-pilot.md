@@ -177,3 +177,15 @@ is not automatically removed. Native process-crash/lock and recovery tests do
 not establish full sudden-power-loss namespace durability on every Windows
 filesystem/storage configuration; that remains NOT_VERIFIED. Do not claim POSIX
 directory-fsync equivalence or real programming qualification from MSI CI.
+
+
+The Windows Production Log compares the open writer and the path opened for
+metadata without following the final reparse point, using the same descriptor
+metadata API for both. This avoids comparing CPython's path-stat creation time
+against its descriptor-stat NT change time. Identity, link count, file length,
+timestamps, and missing or replaced HEAD still fail closed.
+
+The MSI smoke also serves the packaged `/fleet/mock` page and assets and runs
+Erase, Program, Verify and Read with the installed Mock Python provider. The
+separate standalone Mock PPU / PS process launcher remains POSIX-only. This
+smoke is not a managed remote Mock PPU, browser-driven Job or hardware test.

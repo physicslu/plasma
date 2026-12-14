@@ -19,7 +19,9 @@ class ICSelectorEvidenceConsistencyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.catalog = get_default_device_catalog()
-        cls.microchip = [r for r in cls.catalog.records if r.vendor == "Microchip"]
+        # This source-only contract belongs to the two frozen Gate-A cohorts.
+        cls.microchip = [r for r in cls.catalog.records if r.vendor == "Microchip"
+                         and r.family in {"PIC32MX", "SAML1X"}]
         # Offline test fixture: runtime Selector always consumes a qualified SQLite revision.
         cls._sqlite_temporary = tempfile.TemporaryDirectory(prefix="plasma-selector-regression-")
         cls.addClassCleanup(cls._sqlite_temporary.cleanup)
@@ -29,7 +31,7 @@ class ICSelectorEvidenceConsistencyTests(unittest.TestCase):
         cls._sqlite_environment.start()
         cls.addClassCleanup(cls._sqlite_environment.stop)
 
-    def test_all_1015_read_only_upstream_evidence_and_job_denied(self):
+    def test_frozen_gate_a_upstream_evidence_and_job_denied(self):
         self.assertEqual(len(self.microchip), 1015)
         self.assertEqual(sum(r.family == "PIC32MX" for r in self.microchip), 893)
         self.assertEqual(sum(r.family == "SAML1X" for r in self.microchip), 122)

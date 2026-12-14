@@ -122,6 +122,43 @@ def _move_write_through(source: Path, destination: Path, *, replace: bool) -> No
         raise ctypes.WinError(ctypes.get_last_error())
 
 
+def _stat_named_file(path: Path) -> os.stat_result:
+    if os.name != "nt":
+        return os.stat(path, follow_symlinks=False)
+
+    # CPython 3.12's path stat on Windows reports creation time as ctime,
+    # while fstat reports NT change time. Open only metadata, without following
+    # a reparse point, then use fstat for both the name and the write handle.
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    create.restype = wintypes.HANDLE
+    # FILE_READ_ATTRIBUTES, share read/write/delete, OPEN_EXISTING,
+    # FILE_FLAG_OPEN_REPARSE_POINT. No content access or share-mode changes
+    # to the journal's write handle.
+    handle = create(str(path), 0x80, 0x7, None, 3, 0x00200000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | _BINARY)
+    except OSError:
+        close = kernel.CloseHandle
+        close.argtypes = (wintypes.HANDLE,)
+        close.restype = wintypes.BOOL
+        close(handle)
+        raise
+    try:
+        info = os.fstat(fd)
+        # Do not accept an object without a stable file identity, a directory,
+        # or a final-component reparse point as the journal or HEAD.
+        if not info.st_ino or info.st_file_attributes & (0x10 | 0x400):
+            raise OSError(f"not an identifiable ordinary file: {path}")
+        return info
+    finally:
+        os.close(fd)
+
+
 def _publish_file(source: Path, destination: Path, *, replace: bool = True) -> None:
     if os.name == "nt":
         _move_write_through(source, destination, replace=replace)
@@ -771,8 +808,7 @@ class ProductionLog:
                 raise OSError("no active production log")
             fd_stat = os.fstat(self._fd)
             stamp = self._file_stamp(fd_stat)
-            named = self._file_stamp(os.stat(self.directory / self._file,
-                                             follow_symlinks=False))
+            named = self._file_stamp(_stat_named_file(self.directory / self._file))
             if (stamp != named or fd_stat.st_nlink != 1
                     or fd_stat.st_size != expected_size
                     or (unchanged and stamp != self._active_stamp)):
@@ -799,8 +835,7 @@ class ProductionLog:
 
     def _check_head(self) -> None:
         try:
-            if self._file_stamp(os.stat(self.directory / HEAD_NAME,
-                                         follow_symlinks=False)) != self._head_stamp:
+            if self._file_stamp(_stat_named_file(self.directory / HEAD_NAME)) != self._head_stamp:
                 raise OSError("HEAD was changed or replaced")
         except OSError as exc:
             self._failure = "PRODUCTION_LOG_HEAD_CHANGED"
@@ -1232,8 +1267,7 @@ class ProductionLog:
                 _atomic_write(self.directory / HEAD_NAME, _dumps(
                     {"schema": SCHEMA, "checkpoint_file": name,
                      "updated_at": self.clock().isoformat()}) + b"\n")
-                self._head_stamp = self._file_stamp(os.stat(
-                    self.directory / HEAD_NAME, follow_symlinks=False))
+                self._head_stamp = self._file_stamp(_stat_named_file(self.directory / HEAD_NAME))
                 self.verify_durable()
             except (OSError, ProductionLogError) as exc:
                 self._state = state

@@ -161,6 +161,21 @@ def test_external_deletion_of_head_or_recovery_file_fails_closed(tmp_path):
     assert caught.value.code == "PRODUCTION_LOG_FILE_MISSING"
 
 
+@pytest.mark.skipif(os.name != "nt", reason="native Windows file metadata")
+def test_windows_named_and_open_journal_stamp_match_after_append(tmp_path):
+    path = tmp_path / "journal.jsonl"
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_EXCL | os.O_BINARY
+    with os.fdopen(os.open(path, flags, 0o600), "wb") as handle:
+        first = pl.ProductionLog._file_stamp(pl._stat_named_file(path))
+        handle.write(b'{"seq":1}\n')
+        handle.flush()
+        os.fsync(handle.fileno())
+        current = pl.ProductionLog._file_stamp(os.fstat(handle.fileno()))
+        assert current == pl.ProductionLog._file_stamp(pl._stat_named_file(path))
+        assert current[:2] == first[:2] and current[1] != 0
+        assert current[2] == len(b'{"seq":1}\n') and current[-1] == 1
+
+
 @pytest.mark.parametrize("damage", ["unlink", "replace", "same_inode", "head"])
 def test_live_external_log_damage_blocks_new_work_and_ack(tmp_path, damage):
     log = opened(tmp_path)
@@ -207,14 +222,17 @@ def test_live_unlink_during_fsync_never_publishes_commit(tmp_path, monkeypatch):
     active = log_files(log.directory)[-1]
     old_state = log.entities("run")
     real_fsync = os.fsync
+    deletion_denied = False
 
     def unlink_then_fsync(fd):
+        nonlocal deletion_denied
         try:
             active.unlink()
         except PermissionError:
             if os.name != "nt":
                 raise
             # The OS prevented deletion; simulate no storage mutation.
+            deletion_denied = True
             real_fsync(fd)
             return
         real_fsync(fd)  # valid fd even after its directory entry disappeared
@@ -230,7 +248,7 @@ def test_live_unlink_during_fsync_never_publishes_commit(tmp_path, monkeypatch):
                 assert exc.code == "PRODUCTION_LOG_ACTIVE_FILE_CHANGED"
                 assert log.entities("run") == old_state
                 return
-            assert active.exists()
+            assert deletion_denied and active.exists()
             assert log.entities("run")["r1"]["outcome"] == "PASS"
             log.verify_durable()
             return

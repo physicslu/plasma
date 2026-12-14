@@ -25,24 +25,30 @@ class C5ExactLoaderMatrixTests(unittest.TestCase):
         self.assertEqual(len(self.records), len(self.by_icpn))
         self.assertEqual(len(self.records), 172)
         self.assertEqual(self.summary["production_c5_exact_icpns"], 172)
-        self.assertEqual(self.summary["production_exact_st_icpns"], 4629)
         self.assertEqual(self.summary["production_exact_metadata_missing"], 0)
         self.assertEqual(self.summary["candidate_loader_group_count"], 3)
 
     def test_unrelated_catalog_growth_does_not_change_c5_records(self) -> None:
-        manifest = json.loads(m.MANIFEST.read_text(encoding="utf-8"))
-        foreign = next(s for s in manifest["sources"] if s["manufacturer"] == "NXP")
-        foreign["row_count"] += 1
         read_text = m.Path.read_text
-        def with_foreign_growth(path, *args, **kwargs):
-            if path == m.MANIFEST:
-                return json.dumps(manifest)
-            return read_text(path, *args, **kwargs)
-        with patch.object(m.Path, "read_text", with_foreign_growth):
-            records, summary, raw = m.audit()
-        self.assertEqual(records, self.records)
-        self.assertEqual(summary, self.summary)
-        self.assertEqual(raw, self.jsonl)
+        for manufacturer, st_delta in (("NXP", 0), ("STMicroelectronics", 1)):
+            with self.subTest(manufacturer=manufacturer):
+                manifest = json.loads(read_text(m.MANIFEST, encoding="utf-8"))
+                foreign = next(s for s in manifest["sources"]
+                               if s["manufacturer"] == manufacturer and s["family"] != "STM32C5")
+                foreign["row_count"] += 1
+
+                def with_unrelated_growth(path, *args, **kwargs):
+                    if path == m.MANIFEST:
+                        return json.dumps(manifest)
+                    return read_text(path, *args, **kwargs)
+
+                with patch.object(m.Path, "read_text", with_unrelated_growth):
+                    records, summary, raw = m.audit()
+                self.assertEqual(records, self.records)
+                self.assertEqual(raw, self.jsonl)
+                self.assertEqual(summary, self.summary | {
+                    "production_exact_st_icpns": self.summary["production_exact_st_icpns"] + st_delta,
+                })
 
     def test_three_loader_groups_and_139_33_exact_dfp_partition(self) -> None:
         self.assertEqual(self.summary["candidate_group_counts"], {

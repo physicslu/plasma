@@ -411,8 +411,9 @@ def test_console_component_cache_uses_distinct_isolated_npm_configs(tmp_path: Pa
     assert env["PLASMA_COMPONENT_CACHE_BUILD"] == "1"
     # Run the real npm config resolver when the test runner provides Node.
     # The Linux integrated packaging workflow always executes this probe.
-    if shutil.which("npm"):
-        subprocess.run(["npm", "--version"], cwd=home, env=env,
+    npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+    if npm:
+        subprocess.run([npm, "--version"], cwd=home, env=env,
                        check=True, capture_output=True, timeout=30)
 
 

@@ -18,7 +18,6 @@ the PPU control-plane scripts (``--control-plane``).
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import os
 import signal
@@ -393,6 +392,12 @@ class Stack:
         self._lock_fd: int | None = None
 
     def _acquire_root(self) -> None:
+        # The standalone POSIX process launcher is not run by a Windows
+        # Controller. Wheel validation can import its shared Mock metadata.
+        if os.name == "nt":
+            raise MockPPUError("the standalone Mock PPU process launcher requires POSIX")
+        import fcntl
+
         root = self.spec.root
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd = os.open(self.spec.paths()["lock"], os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)

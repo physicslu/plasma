@@ -1,9 +1,7 @@
-"""Test-only expected aggregate counts from independently admitted source descriptors.
-
-Frozen L0/L2/L3 and family-specific expectations remain explicit in their tests.
-An additive L1 admission changes the population, not the protected qualifications.
-"""
+"""Test-only aggregate expectations from the canonical sources and accepted Git ledger."""
 import json
+from collections import Counter
+from functools import lru_cache
 
 from plasma_web.device_catalog import default_catalog_manifest_path, get_default_device_catalog
 
@@ -15,6 +13,25 @@ def manifest_count(vendor=None):
 def mapped_count(vendor=None):
     return sum(r.mapping_status == "mapped" for r in get_default_device_catalog().records
                if vendor is None or r.vendor == vendor)
+
+
+@lru_cache(maxsize=1)
+def _accepted_l2_counts():
+    from catalog.catalog_engineering_repository import _read_accepted_results
+
+    catalog = get_default_device_catalog()
+    accepted = _read_accepted_results(default_catalog_manifest_path(), catalog)
+    return Counter(
+        (row.vendor, row.mapping_status == "mapped")
+        for row in catalog.records
+        if accepted[(row.vendor.casefold(), row.identifier.casefold())][4]["catalog_level"] == 2
+    )
+
+
+def accepted_l2_count(vendor=None, *, mapped=None):
+    """Check live totals against accepted Exact results, not the SQLite projection."""
+    return sum(count for (owner, is_mapped), count in _accepted_l2_counts().items()
+               if (vendor is None or owner == vendor) and (mapped is None or is_mapped == mapped))
 
 
 def nxp_l1_count():

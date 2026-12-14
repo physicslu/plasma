@@ -111,8 +111,9 @@ def _console_asset_paths(html: str) -> tuple[str, ...]:
     return tuple(sorted({match.group(1) for match in _ASSET_REF_RE.finditer(html)}))
 
 
-def _assert_console_static_assets() -> None:
-    root_url = f"http://127.0.0.1:{CONSOLE_PORT}/"
+def _assert_console_static_assets(route: str = "/",
+                                  marker: str = 'data-route-marker="Choose a Demo"') -> None:
+    root_url = f"http://127.0.0.1:{CONSOLE_PORT}{route}"
     try:
         with _DIRECT_HTTP.open(Request(root_url, headers={"Accept": "text/html"}), timeout=2) as response:
             status = int(response.status)
@@ -127,8 +128,8 @@ def _assert_console_static_assets() -> None:
     except (LookupError, UnicodeDecodeError) as exc:
         raise InstallerAcceptanceError(f"Console HTML could not be decoded as {charset}: {exc}") from exc
 
-    if 'data-route-marker="Choose a Demo"' not in html:
-        raise InstallerAcceptanceError("Console root did not resolve to the Control Station product entry")
+    if marker not in html:
+        raise InstallerAcceptanceError(f"Console route {route} did not render its packaged marker")
     if "SITE MATRIX" in html or "PPU CONTROL" in html:
         raise InstallerAcceptanceError("Console root still exposes the retired Single PPU Programming UI")
 
@@ -158,6 +159,31 @@ def _assert_console_static_assets() -> None:
             raise InstallerAcceptanceError(
                 f"Console static asset is not servable: {asset}: status={asset_status} bytes={len(payload)}"
             )
+
+
+def _assert_packaged_mock(venv_python: Path) -> None:
+    # Scope: the installed Console route and portable Mock provider. The
+    # standalone Mock PPU / PS supervisor still runs separately on POSIX.
+    _assert_console_static_assets("/fleet/mock", 'data-mock-only="true"')
+    probe = r'''import asyncio, tempfile
+from plasma_core.mock_image_store import SharedImageStore
+from plasma_interfaces import MockInterface
+
+async def run(root):
+    mock = MockInterface(flash_size=4096, progress_steps=1, image_store=SharedImageStore(root))
+    image = bytes(range(256))
+    await mock.erase()
+    await mock.program(image)
+    await mock.verify(image)
+    assert await mock.read(0, len(image)) == image
+    await mock.erase()
+    assert await mock.read(0, len(image)) == bytes([255]) * len(image)
+
+with tempfile.TemporaryDirectory(prefix="plasma-msi-mock-") as root:
+    asyncio.run(run(root))
+'''
+    _run([str(venv_python), "-I", "-B", "-c", probe], timeout=20)
+    print("Windows installer /fleet/mock assets and installed Mock provider E/P/V/Read: PASS", flush=True)
 
 
 def _assert_clean_install_managed_routing() -> None:
@@ -408,6 +434,7 @@ def run_acceptance(msi: Path) -> None:
     _assert_os_offline(release)
     _assert_console_static_assets()
     _assert_clean_install_managed_routing()
+    _assert_packaged_mock(venv_python)
     print("Windows installer self-contained runtime binding: PASS", flush=True)
     print("Windows installer initial SCM launch: PASS", flush=True)
     print("Windows installer Control Station product entry and static assets: PASS", flush=True)
