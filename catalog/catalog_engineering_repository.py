@@ -1239,6 +1239,7 @@ def _canonical_input_delta(base_manifest, manifest, old, current, changed):
 _CATALOG_CI_CONSUMERS = frozenset({
     "data/device-catalog/research/adr0002_st_phase1_information_v1.py",
     "data/device-catalog/research/test_adr0002_st_phase1_information_v1.py",
+    "data/device-catalog/research/test_validate_st_c5_exact_loader_matrix_v1.py",
     "data/ic-support/coverage_inventory.py",
     "data/ic-support/test_coverage_inventory.py",
 })

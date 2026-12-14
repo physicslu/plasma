@@ -332,6 +332,13 @@ def install_verified_kit(
         raise BootstrapKitError(f"kit deployment did not produce trustworthy install evidence: {exc}") from exc
     if not isinstance(evidence, dict) or evidence.get("result") != "PASS":
         raise BootstrapKitError("kit deployment evidence is not PASS")
+    phases = None  # Coordinator phase timings (evidence only, DPS-03 R5)
+    for line in (completed.stdout or "").splitlines():
+        if line.startswith("plasma-deployment-phases "):
+            try:
+                phases = json.loads(line.split(" ", 1)[1])
+            except ValueError:
+                phases = None
     if evidence.get("release_id") != kit.release_id:
         raise BootstrapKitError("installed release identity does not match the verified kit")
     return {
@@ -341,6 +348,7 @@ def install_verified_kit(
         "kit_release_id": kit.release_id,
         "kit_sha256": kit.kit_sha256,
         "install_evidence": evidence,
+        "phase_durations_ms": phases if isinstance(phases, dict) else None,
         "publisher_authenticity": "not_yet_qualified",
         "fpga_update": False,
     }

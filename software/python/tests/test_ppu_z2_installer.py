@@ -528,8 +528,11 @@ def test_upgrade_restarts_running_services_and_migrates_legacy_empty_sites(
 
     calls = _run_install(tmp_path, monkeypatch, paths)
 
-    enable = calls.index(("enable", "--now", "plasma-web.service"))
+    # DPS-03 R3: an upgrade enables without --now, so the one restart starts the pair once.
+    enable = calls.index(("enable", "plasma-web.service"))
+    assert calls[enable - 1] == ("enable", "plasma-server.service")
     assert calls[enable + 1] == ("restart", "plasma-server.service", "plasma-web.service")
+    assert not [call for call in calls if call[0] == "enable" and "--now" in call]
     migrated = (paths.config_root / "ppu.yaml").read_text(encoding="utf-8")
     assert "sites: []" not in migrated
     assert 'id: "kept-id"' in migrated  # identity preserved, not re-rendered
