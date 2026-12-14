@@ -58,6 +58,9 @@ test("SSE session is read-only; real TCP relay streams and cancels", { timeout: 
     assert.equal(issueManagerEventsSession(new Request(url, {
       method: "POST", headers: { Origin: origin, Authorization: "Bearer wrong" },
     })).status, 401);
+    assert.equal(issueManagerEventsSession(new Request(url, {
+      method: "POST", headers: { Origin: origin },
+    })).status, 401);
     const session = issueManagerEventsSession(new Request(url, {
       method: "POST", headers: { Origin: origin, Authorization: "Bearer " + "r".repeat(40) },
     }));

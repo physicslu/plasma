@@ -477,17 +477,12 @@ Gateway/Manager import runtime settings. Their physical ownership migration
 is not completed by the Projection move. No schema or execution behavior
 change is authorized; actual candidate CI and artifact evidence are required.
 
-### RAO-5A — Demo deployment test ownership
+### RAO-5A — Local Mock acceptance ownership
 
-The existing Mock CD workflow owns the two Render build/start source-contract
-checks in `demo/tests/render-deployment.test.mjs`. These dependency-free Node
-checks execute before the Mock stack setup. The product BFF deployment identity
-check remains in the Web suite. A change to the Demo-only test routes to Mock CD,
-not Web, Mock Browser, Python PS, ICPN SQLite or PPU/Bootstrap release. Changes to
-actual Render build/start sources retain the existing local Mock runtime and
-Python validation paths. No product behavior, acceptance criterion, workflow
-count or component cache policy changes are implied. Full migration-wide PR
-fanout is not a measurement of steady-state CI savings.
+Mock CD and Mock Browser continue to exercise the candidate on isolated local
+processes. The packaged Manager Selector and offline Controller release
+checks remain in their existing workflows. Retired public-service checks do
+not gate repository acceptance.
 
 ### RAO-5A — Product Mock dependency closure
 
@@ -503,7 +498,7 @@ inspection establishes these dependency edges:
   Gateway dependencies, not only browser Demo helpers.
 - `mock_ppu.py` is the installed launcher and `mock_fleet_role.py` imports its
   provisioning/command contract; the launcher invokes the shared-role module.
-  The Render and acceptance harnesses consume this product launcher.
+  The local acceptance harness consumes this product launcher.
 
 The existing PPU zipapp and Controller staging contain the eleven current Mock
 modules, whereas the Demo harness and deployment scripts are not PPU payload
@@ -582,7 +577,7 @@ an immutable schema-v5 product snapshot. Its conservative input inventory
 reuses the publisher's committed data/evidence export and all Python package
 sources. Existing Catalog tests still run before candidate publication. The
 snapshot verifier reads the artifact against its trusted revision and never
-updates a Manager database. Controller/Render consumer integration and the
+updates a Manager database. Controller consumer integration and the
 Wheelhouse, Console and PL contracts remain in progress.
 
 ### CBO-1D — owner-approved CI deduplication (follow-on to CBO-1C)
@@ -702,7 +697,7 @@ Catalog consumer: the existing manual Control Station Linux packaging job
 can resolve a verified exact-input snapshot before entering its isolated
 loopback namespace, then supply the artifact and revision to the canonical
 runtime packager. On miss it retains canonical publication. macOS/Windows
-and Render/SWPC live preparation are unchanged; no cross-platform cache
+and SWPC live preparation are unchanged; no cross-platform cache
 compatibility or live deployment claim. The ICPN workflow also exercises
 local cold-to-warm restore of actual product snapshot bytes on a miss.
 
@@ -758,7 +753,7 @@ continues to use the current release source. The Console tooltip labels
 the original ID as Console Build ID rather than implying that it is the
 current Controller release ID. No bundle rewriting. The same existing
 runtime packaging and offline smoke run on a hit or miss. Other platforms,
-Render, SWPC and Worker builds keep their existing behavior. Actual
+SWPC and Worker builds keep their existing behavior. Actual
 manual packaging cold/warm, size bounds and toolchain qualification
 remain to be observed; the source test alone is not runtime acceptance.
 
@@ -785,7 +780,7 @@ qualification of changes to the narrowly enumerated packaging recipes
 and component helper. No main push trigger or new workflow; ordinary
 Web, Manager and ICPN source/data changes do not trigger this packaging
 matrix. On Console cold miss the real sealed payload is restored, compared
-byte for byte, and used for the existing Render runtime and clean-extract
+byte for byte, and used for the existing offline smoke and clean-extract
 Controller release acceptance. Linux Controller packaging also consumes
 the existing verified C05 dependency/complete-wheelhouse artifacts or
 uses the canonical locked build on a miss. The Catalog consumer uses a
@@ -793,7 +788,7 @@ trusted HIT or an isolated canonical publisher/restore fixture on MISS,
 then supplies the actual snapshot/revision pair to the current release
 assembler. Only the designated component producers may publish trusted
 cache artifacts; the secondary packaging consumer and PR cannot do so.
-Manual macOS/Windows acceptance, Render/SWPC live deployment, actual
+Manual macOS/Windows acceptance, SWPC live deployment, actual
 trusted-main HIT and future CBO-1D publication promotion remain separate.
 
 ### RAO M2 — PS source roots, relocated tools and D01–D12 shadow projection

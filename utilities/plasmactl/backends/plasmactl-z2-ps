@@ -307,7 +307,8 @@ import urllib.request
 
 url = sys.argv[1]
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-deadline = time.monotonic() + 30.0
+# Same bound as the installer activation check (Z2 Gateway cold start 26-36 s).
+deadline = time.monotonic() + 90.0
 last = "no response"
 while time.monotonic() < deadline:
     try:

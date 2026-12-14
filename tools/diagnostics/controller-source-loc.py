@@ -37,8 +37,6 @@ def controller_path(path):
     if path.startswith(WEB + "app/api/manager/") and PurePosixPath(path).name in {
             "bootstrap-bff.ts", "manager-bff.ts", "maintenance-capability.mjs"}:
         return BFF + PurePosixPath(path).name
-    if path == WEB + "app/public-demo-session.ts":
-        return BFF + "public-demo-session.ts"
     if path.startswith("packaging/"):
         return "controller/" + path
     return path
@@ -184,15 +182,14 @@ def inventory(ref):
         elif path.startswith(PY + "tests/"):
             source = git("show", sha + ":" + path)
             if "plasma_manager" not in source and not re.search(
-                    r"test_(?:control_station|manager_|programming_batch|bundle_programming|render_|macos_control_station|windows_control_station)", path):
+                    r"test_(?:control_station|manager_|programming_batch|bundle_programming|macos_control_station|windows_control_station)", path):
                 continue
             layer = "Tests"
             sources[path] = source
         elif (logical.startswith((WEB + "build/", WEB + "scripts/", "controller/packaging/",
                                   "controller/utilities/install/"))
               or re.fullmatch(r"controller/web/(?:vite|next|drizzle|postcss|eslint)\.config\..+", logical)
-              or logical in {"demo/tools/render-build.sh", "demo/tools/render-start.sh"}
-              or re.fullmatch(r"scripts/(?:control-station[^/]*|(?:macos|windows)-control-station[^/]*|render-(?:build|start)|plasma_cs_deploy_preflight|product-release)\.[^/]+", path)
+              or re.fullmatch(r"scripts/(?:control-station[^/]*|(?:macos|windows)-control-station[^/]*|plasma_cs_deploy_preflight|product-release)\.[^/]+", path)
               # RAO M2 moved the Controller acceptance tools; count both locations across history.
               or re.fullmatch(r"tools/qualification/(?:control-station[^/]*|(?:macos|windows)-control-station[^/]*)\.[^/]+", path)
               or path == "utilities/plasmactl/backends/plasmactl-local-control-station"):
