@@ -70,3 +70,10 @@
   .demoOverviewHero, .demoOverviewGrid, .demoArchitecture { grid-template-columns: 1fr; }
   .demoOverviewBrand { max-width: 480px; }
 }
+
+.demoVideoFrame { aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #0c111f; margin: 12px 0; }
+.demoVideoFrame iframe, .demoVideoPlay { display: block; width: 100%; height: 100%; border: 0; }
+.demoVideoPlay { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: radial-gradient(ellipse at center, #231d38, #0c111f 70%); color: #eef2fc; font: inherit; font-weight: 700; cursor: pointer; }
+.demoVideoPlay span { display: grid; place-items: center; width: 64px; height: 64px; padding-left: 4px; border: 1px solid #b69afa; border-radius: 50%; color: #b69afa; font-size: 26px; }
+.demoVideoPlay:hover span, .demoVideoPlay:focus-visible span { background: #231d38; color: #fff; }
+.demoVideoPlay:focus-visible { outline: 2px solid #b69afa; outline-offset: -4px; }
