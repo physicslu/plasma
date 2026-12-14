@@ -563,3 +563,166 @@ def test_runtime_activation_consumes_only_matching_verified_os_phase(tmp_path, m
     assert c.journal.read().state == "runtime_active"
     assert c.journal.read().api_transaction_id == api
     assert c.journal.read().module is None
+
+
+# --- DPS-02 D2: Force / SSH rescue with the Runtime DOWN (Coordinator execution) ---
+#
+# T09/T15 proved only admission. These drive the real Coordinator through
+# provision_os() and execute()/_execute_locked(): the Runtime lease/quiesce is
+# skipped only under this process's live Force DEPLOYMENT gate, with no Runtime
+# listening AND the hardware observed quiet. Everything else keeps the
+# Runtime-owned lease/quiesce (and #1282's refusal when it is absent).
+
+def _hardware(tmp_path, monkeypatch, *, openocd=False):
+    seals, records = tmp_path / "hw" / "seals", tmp_path / "hw" / "swd"
+    seals.mkdir(parents=True)
+    records.mkdir()
+    monkeypatch.setattr(deployment, "SITE_SEAL_DIR", seals)
+    monkeypatch.setattr(deployment, "SITE_ADMISSION_RECORD_DIR", records)
+    monkeypatch.setattr(deployment, "FPGA_RELOAD_FENCE", tmp_path / "hw" / "plasma-mmio.lock")
+    monkeypatch.setattr(deployment, "_openocd_running", lambda: openocd)
+    monkeypatch.setattr(deployment, "RUNTIME_CONTROL_SOCKET", tmp_path / "absent" / "control.sock")
+    return seals, records
+
+
+def _gate(tmp_path, *, route="api", force=True, alive=True):
+    gate = deployment.OperationGate(_paths(tmp_path).operation_state)
+    gate.path.parent.mkdir(parents=True, exist_ok=True)
+    if route == "local":     # SSH rescue: the device-local claim from BOOTING/RECOVERY
+        gate._write("RECOVERY", reason="POST FAIL")
+        return gate.claim_deployment(deployment.operation_owner("local", "rescue"),
+                                     runtime_control_socket=tmp_path / "absent" / "control.sock",
+                                     local=True)
+    owner = deployment.operation_owner("api", "force", force=force)
+    if not alive:
+        owner = {**owner, "process_start": "0"}
+    return gate._write("DEPLOYMENT", reason="force" if force else "deployment", owner=owner)
+
+
+def _refusing_quiesce(installer, message="RUNTIME_CONTROL_SOCKET_UNAVAILABLE"):
+    def quiesce():
+        installer.calls.append("quiesce")
+        raise RuntimeError(message)
+    return quiesce
+
+
+@pytest.mark.parametrize("route", ["api", "local"])
+def test_dps02_force_with_runtime_down_executes_without_runtime_quiesce(tmp_path, monkeypatch, route):
+    _hardware(tmp_path, monkeypatch)
+    assert _gate(tmp_path, route=route)["owner"]["force"] is True
+    installer = FakeInstaller()
+    result = _coordinator(tmp_path, installer, runtime_restart_quiesce=_refusing_quiesce(installer)
+                          ).execute(_request(tmp_path))
+    assert result["result"] == "PASS"
+    assert "quiesce" not in installer.calls and "activate" in installer.calls
+
+
+@pytest.mark.parametrize("blocker", ["seal", "admission_record", "openocd", "openocd_unknown",
+                                     "fence_held"])
+def test_dps02_runtime_down_is_not_safe_off_without_quiet_hardware(tmp_path, monkeypatch, blocker):
+    import fcntl
+    seals, records = _hardware(tmp_path, monkeypatch,
+                               openocd={"openocd": True, "openocd_unknown": None}.get(blocker, False))
+    if blocker == "seal":
+        (seals / "site1.sealed").write_text("{}")
+    if blocker == "admission_record":
+        (records / "swd-site2-admission").write_text("")
+    if blocker == "fence_held":
+        fence = deployment.FPGA_RELOAD_FENCE.open("w")
+        fcntl.flock(fence.fileno(), fcntl.LOCK_EX)
+    _gate(tmp_path)
+    installer = FakeInstaller()
+    with pytest.raises(deployment.DeploymentError, match="HARDWARE_NOT_PROVEN_QUIET"):
+        _coordinator(tmp_path, installer).execute(_request(tmp_path))
+    assert "activate" not in installer.calls and "quiesce" not in installer.calls
+    journal = json.loads(_paths(tmp_path).journal.read_text(encoding="utf-8"))
+    assert (journal["state"], journal["error_code"]) == ("verify_failed", "runtime_quiesce_denied")
+    if blocker == "seal":
+        assert (seals / "site1.sealed").exists()     # a software repair never clears a seal
+
+
+@pytest.mark.parametrize("gate", ["none", "normal", "dead_owner"])
+def test_dps02_runtime_down_without_live_force_gate_keeps_quiesce_refusal(tmp_path, monkeypatch, gate):
+    _hardware(tmp_path, monkeypatch)
+    if gate != "none":
+        _gate(tmp_path, force=gate != "normal", alive=gate != "dead_owner")
+    installer = FakeInstaller()
+    with pytest.raises(deployment.DeploymentError, match="runtime upgrade quiesce denied"):
+        _coordinator(tmp_path, installer, runtime_restart_quiesce=_refusing_quiesce(installer)
+                     ).execute(_request(tmp_path))
+    assert "quiesce" in installer.calls and "activate" not in installer.calls
+
+
+@pytest.mark.parametrize("reply", ["busy", "unknown"])
+def test_dps02_force_never_skips_the_lease_of_a_listening_runtime(tmp_path, monkeypatch, reply):
+    import socket
+    import threading
+    _hardware(tmp_path, monkeypatch)
+    sock_dir = tmp_path / "rt"
+    sock_dir.mkdir(mode=0o755)
+    path = sock_dir / "c.sock"
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(str(path))
+    path.chmod(0o600)
+    server.listen(4)
+    body = (b'{"ok":true,"result":{"active":false,"execution":{"busy":true},'
+            b'"resource_reservation":{"state":"NONE"}}}\n' if reply == "busy" else b'{"ok":false}\n')
+
+    def serve():
+        while True:
+            try:
+                conn, _ = server.accept()
+            except OSError:
+                return
+            with conn:
+                conn.recv(4096)
+                conn.sendall(body)
+    threading.Thread(target=serve, daemon=True).start()
+    monkeypatch.setattr(deployment, "RUNTIME_CONTROL_SOCKET", path)
+    assert deployment.runtime_admission(None)["state"] == reply.upper()
+    _gate(tmp_path)
+    installer = FakeInstaller()
+    try:
+        with pytest.raises(deployment.DeploymentError, match="runtime upgrade quiesce denied"):
+            _coordinator(tmp_path, installer, runtime_restart_quiesce=_refusing_quiesce(
+                installer, "RUNTIME_RESTART_QUIESCE_NOT_GRANTED")).execute(_request(tmp_path))
+    finally:
+        server.close()
+    assert "quiesce" in installer.calls and "activate" not in installer.calls
+
+
+@pytest.mark.parametrize("case", ["force_quiet", "force_sealed", "no_force"])
+def test_dps02_provision_os_runtime_asset_lease_under_force(tmp_path, monkeypatch, case):
+    seals, _ = _hardware(tmp_path, monkeypatch)
+    if case == "force_sealed":
+        (seals / "site1.sealed").write_text("{}")
+    if case != "no_force":
+        _gate(tmp_path)
+    leases, provisioned = [], []
+
+    def lease():
+        leases.append("lease")
+        raise deployment.DeploymentError("ASSET_SET_CONTROL_SOCKET_UNAVAILABLE")
+
+    def missing():
+        raise deployment.DeploymentError("OS packages missing")
+
+    def provision(path, *, before_mutation):
+        provisioned.append(path)
+        return {"action": "installed"}
+
+    monkeypatch.setattr(deployment, "_os_dependency_evidence", missing)
+    monkeypatch.setattr(deployment, "_provision_os_dependencies", provision)
+    installer = FakeInstaller()     # previous release installed: an upgrade
+    coordinator = deployment.DeploymentCoordinator(paths=_paths(tmp_path), installer=installer,
+                                                   quiescence_lease=lease)
+    packages = tmp_path / "os-dependencies"
+    packages.mkdir()
+    if case == "force_quiet":
+        assert coordinator.provision_os(packages)["action"] == "installed"
+        assert leases == [] and provisioned == [packages.resolve()]
+        return
+    with pytest.raises(deployment.DeploymentError,
+                       match="HARDWARE_NOT_PROVEN_QUIET" if case == "force_sealed" else "SOCKET_UNAVAILABLE"):
+        coordinator.provision_os(packages)
+    assert provisioned == [] and leases == ([] if case == "force_sealed" else ["lease"])

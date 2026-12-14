@@ -61,6 +61,57 @@ def test_quiesce_gate_and_job_reservation_share_authoritative_lock(tmp_path: Pat
     asyncio.run(scenario())
 
 
+def test_local_status_reuses_runtime_admission_snapshot(tmp_path: Path) -> None:
+    """DPS-01: an idle Job lease does not mean a reserved PPU is idle."""
+    import json
+
+    async def scenario() -> None:
+        manager, _identity, expected = _m3_manager(tmp_path)
+        control = RuntimeControlServer(manager, tmp_path / "control.sock")
+        await manager.start()
+        await control.start()
+        try:
+            async def status():
+                reader, writer = await asyncio.open_unix_connection(str(control.socket_path))
+                try:
+                    writer.write(b'{"operation":"status"}\n')
+                    await writer.drain()
+                    reply = json.loads(await reader.readline())
+                    assert reply["ok"] is True
+                    return reply["result"]
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
+
+            idle = await status()
+            assert idle["execution"]["busy"] is False
+            assert idle["resource_reservation"]["state"] == "NONE"
+            assert idle["active"] is False
+
+            reservation = manager.resource_reservation(
+                "acquire", owner_id="batch-1", expected=expected)
+            reserved = await status()
+            assert reserved["execution"]["busy"] is False
+            assert reserved["resource_reservation"]["state"] == "ACTIVE"
+            assert "token" not in reserved["resource_reservation"]
+            assert reserved["resource_reservation"]["owner_id"] == "batch-1"
+            manager.resource_reservation(
+                "release", owner_id="batch-1", token=reservation["token"])
+
+            lease = manager.acquire_runtime_quiesce(60)
+            maintenance = await status()
+            assert maintenance["active"] is True
+            assert maintenance["execution"]["busy"] is False
+            assert maintenance["resource_reservation"]["state"] == "NONE"
+            assert "token" not in maintenance
+            manager.release_runtime_quiesce(lease["token"])
+        finally:
+            await control.close()
+            await manager.shutdown()
+
+    asyncio.run(scenario())
+
+
 def test_quiesce_is_bounded_and_expires(tmp_path: Path) -> None:
     manager = SiteManager(config(tmp_path))
     manager.acquire_runtime_quiesce(2)

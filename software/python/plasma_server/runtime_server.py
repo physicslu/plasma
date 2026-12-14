@@ -14,8 +14,12 @@ from .server import PlasmaServer
 
 async def _run(config_path: Path, control_socket: Path | None,
                package_actions_config: Path | None = None,
-               mock_asset_set: tuple[Path, Path] | None = None) -> None:
+               mock_asset_set: tuple[Path, Path] | None = None,
+               operation_state: Path | None = None) -> None:
     server = PlasmaServer(load_config(config_path))
+    # DPS-01: the Bootstrap-published PPU Operation State admits a new Batch
+    # Reservation only while IDLE (fail closed when absent or unreadable).
+    server.manager.operation_state_path = operation_state
     package_actions = None
     if mock_asset_set is not None:
         if control_socket is None or package_actions_config is not None:
@@ -52,6 +56,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Plasma multi-site programming server")
     parser.add_argument("--config", type=Path, default=Path("config/plasma.yaml"))
     parser.add_argument("--runtime-control-socket", type=Path)
+    parser.add_argument("--operation-state", type=Path,
+                        help="Bootstrap-published PPU Operation State gate (DPS-01)")
     parser.add_argument("--package-actions-config", type=Path,
                         help="Stage C plasma.ppu.package-actions-config.v1 (default: disabled)")
     # Mock PPU only (U10): every Site must be a Mock Site. The Active Set comes
@@ -74,9 +80,10 @@ def main() -> None:
     if package_actions is None and os.environ.get("PLASMA_PACKAGE_ACTIONS_CONFIG"):
         package_actions = Path(os.environ["PLASMA_PACKAGE_ACTIONS_CONFIG"])
     try:
-        run = (_run(args.config, args.runtime_control_socket, package_actions)
+        extra = {} if args.operation_state is None else {"operation_state": args.operation_state}
+        run = (_run(args.config, args.runtime_control_socket, package_actions, **extra)
                if mock_asset_set is None else
-               _run(args.config, args.runtime_control_socket, package_actions, mock_asset_set))
+               _run(args.config, args.runtime_control_socket, package_actions, mock_asset_set, **extra))
         asyncio.run(run)
     except KeyboardInterrupt:
         pass

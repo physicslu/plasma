@@ -1,6 +1,6 @@
 # Render public browser acceptance
 
-This acceptance layer uses Chromium from a GitHub-hosted runner against the already-deployed public Render Plasma demo. It complements the HTTP-only `Render Public Smoke Acceptance` by validating real browser layout and UI readiness behavior.
+This acceptance layer uses Chromium from a GitHub-hosted runner against the already-deployed public Render Plasma demo. It complements the HTTP-only deployed-service smoke in `Render source and public smoke acceptance` by validating real browser layout and UI readiness behavior.
 
 Public target:
 

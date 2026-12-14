@@ -1444,6 +1444,7 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
             providers.append(binding)
     scoped = DeviceCatalog((current[k] for k in sorted(added | affected)), status="production")
     registry = ProgrammingQualificationRegistry(scoped, tuple(providers), candidate_registries=tuple(candidates))
+    nxp_display = None
     for key in sorted(added | affected):
         row = current[key]
         q = registry.describe(row.vendor, row.identifier)
@@ -1470,12 +1471,32 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
             else:
                 CatalogSqliteShadowRepository._validate_publication(row, q)
             verified = dependency_paths.get(key, set())
+            promoted_route = (prior_q.get("catalog_level") == 0 and q["catalog_level"] == 1
+                              and q.get("route_evidence") == "backend_candidate_registry")
+            if promoted_route:
+                path, sep, digest = proof["binding"].partition("@")
+                if not sep or path not in verified or proof["data"].get(path) != digest:
+                    raise DeviceCatalogIntegrityError("stored candidate binding differs from verified route evidence")
             if (not old_proof and (proof["data"] or proof["binding"])
                     or old_proof and (set(proof["data"]) - set(old_proof["data"])) - verified
                     or prior_q.get("catalog_level", 0) >= 2 and (not verified or proof["binding"])
-                    or old_proof and prior_q["catalog_level"] < 2 and proof["binding"] != old_proof["binding"]):
+                    or old_proof and prior_q["catalog_level"] < 2 and not promoted_route
+                    and proof["binding"] != old_proof["binding"]):
                 raise DeviceCatalogIntegrityError("unproved lower-level source evidence change")
         expected_display = prior_q.get("product_display")
+        if (prior_q.get("catalog_level") == 0 and q["catalog_level"] == 1
+                and q.get("route_evidence") == "backend_candidate_registry" and row.vendor == "NXP"):
+            # A newly visible Exact also exposes its independent manufacturer evidence.
+            from catalog.qualification.nxp_manufacturer_device_evidence import (
+                EVIDENCE_RELATIVE_PATH, EXPECTED_FAMILIES, NXPManufacturerDeviceEvidence,
+            )
+            if row.family in EXPECTED_FAMILIES:
+                if nxp_display is None:
+                    nxp_display = NXPManufacturerDeviceEvidence.from_file(new_root / EVIDENCE_RELATIVE_PATH)
+                from plasma_web.catalog_product_projection import project_product_display
+                expected_display = project_product_display(row, {
+                    **(expected_display or {}), "nxp_manufacturer_device_profile": nxp_display.resolve_exact(row),
+                })
         if key in changed_exact:
             # A validated exact Provider result already proves its locked
             # Manufacturer/route applicability. Simpler L0/L1 inputs must

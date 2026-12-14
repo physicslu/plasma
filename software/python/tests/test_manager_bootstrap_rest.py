@@ -64,6 +64,8 @@ class FakeBootstrapCoordinator:
         self.record_available = True
         self.runtime_deployment_state = None
         self.display_deployment = None
+        self.operation_state = "IDLE"
+        self.refusal = None
 
     def status(self, alias: str):
         self.calls.append(("status", alias, None))
@@ -83,6 +85,8 @@ class FakeBootstrapCoordinator:
                     "api_transaction_id": "b" * 32, "release_id": "release-1",
                     "coordinator_transaction_id": "c" * 32},
                 "capabilities": {"runtime_deployment": True, "fpga_update": False},
+                "operation": {"schema": "plasma.ppu.operation-state.v1",
+                              "operation_state": self.operation_state},
                 "deployment": (
                     self.display_deployment if self.display_deployment is not None
                     else self.deployment_record(alias)
@@ -113,6 +117,8 @@ class FakeBootstrapCoordinator:
 
     def create_upload(self, alias: str, body):
         self.calls.append(("create_upload", alias, dict(body)))
+        if self.refusal is not None:
+            return 409, self.refusal
         self.upload_digest = body["sha256"]
         return 201, {"ok": True, "upload": {"upload_id": "a" * 32}}
 
@@ -126,6 +132,8 @@ class FakeBootstrapCoordinator:
 
     def start_deployment(self, alias: str, body):
         self.calls.append(("start_deployment", alias, dict(body)))
+        if self.refusal is not None:
+            return 409, self.refusal
         self.deployment_state = "queued"
         return 202, {"ok": True, "deployment": {"state": "queued", "upload_id": body["upload_id"], "transaction_id": "b" * 32}}
 
@@ -380,287 +388,123 @@ class ManagerBootstrapRestTests(unittest.TestCase):
         self.assertEqual(payload["error"]["code"], "invalid_request")
         self.assertEqual(FakeRuntimeClient.calls, [])
 
-    def test_runtime_absent_first_install_does_not_require_programming_registration_or_fleet_idle(self) -> None:
-        self.coordinator.runtime_state = "runtime_absent"
-        BootstrapPlasmaManagerHandler.poller = FakePoller(include_ppu=False)
-        status, payload = self.request("POST", "/api/registry/z2/bootstrap/uploads", {"size": 3, "sha256": "0" * 64})
-        self.assertEqual(status, 201)
-        self.assertTrue(payload["ok"])
-        self.assertEqual(self.coordinator.calls[-1][0], "create_upload")
-
-    def test_runtime_active_requires_current_trusted_idle_independent_of_registration(self) -> None:
-        cases = [
-            FakePoller(include_ppu=False),
-            FakePoller(observation_state="stale"),
-            FakePoller(gateway_live=False),
-            FakePoller(identity_conflict=True),
-            FakePoller(errors=["gateway_unreachable"]),
-            FakePoller(active=True),
-        ]
-        for lifecycle in ("pending", "commissioned", "disabled"):
-            if lifecycle == "commissioned":
-                self.registry.set_lifecycle("z2", "commissioned")
-            elif lifecycle == "disabled":
-                if self.registry.record_by_alias("z2").lifecycle != "commissioned":
-                    self.registry.set_lifecycle("z2", "commissioned")
-                self.registry.set_lifecycle("z2", "disabled")
-            else:
-                # Each subtest needs pending; reset through a fresh registry record.
-                self.registry.remove("z2")
-                self.registry.add(alias="z2", endpoint="http://192.168.2.99:18080")
-            for poller in cases:
-                with self.subTest(lifecycle=lifecycle, poller=poller.__dict__):
-                    BootstrapPlasmaManagerHandler.poller = poller
-                    before = len(self.coordinator.calls)
-                    status, payload = self.request("POST", "/api/registry/z2/bootstrap/uploads", {"size": 3, "sha256": "0" * 64})
-                    self.assertEqual(status, 409)
-                    self.assertIn(payload["error"]["code"], {"ppu_idle_state_unproven", "ppu_busy"})
-                    self.assertNotIn("create_upload", [call[0] for call in self.coordinator.calls[before:]])
-
-    def test_commissioned_ppu_with_current_trusted_idle_observation_can_upgrade(self) -> None:
-        self.registry.set_lifecycle("z2", "commissioned")
-        BootstrapPlasmaManagerHandler.poller = FakePoller()
-        status, payload = self.request("POST", "/api/registry/z2/bootstrap/uploads", {"size": 3, "sha256": "0" * 64})
-        self.assertEqual(status, 201)
-        self.assertTrue(payload["ok"])
-        self.assertEqual(self.coordinator.calls[-1][0], "create_upload")
-
-    def test_disabled_ppu_with_current_trusted_idle_observation_can_upgrade(self) -> None:
-        self.registry.set_lifecycle("z2", "commissioned")
-        self.registry.set_lifecycle("z2", "disabled")
-        BootstrapPlasmaManagerHandler.poller = FakePoller()
-        status, payload = self.request("POST", "/api/registry/z2/bootstrap/uploads", {"size": 3, "sha256": "0" * 64})
-        self.assertEqual(status, 201)
-        self.assertTrue(payload["ok"])
-        self.assertEqual(self.coordinator.calls[-1][0], "create_upload")
-
-    def test_recovery_required_blocks_platform_mutation_independent_of_registration(self) -> None:
-        for lifecycle in ("pending", "commissioned"):
-            if lifecycle == "commissioned":
-                self.registry.set_lifecycle("z2", "commissioned")
-            self.coordinator.runtime_state = "recovery_required"
-            status, payload = self.request("POST", "/api/registry/z2/bootstrap/uploads", {"size": 3, "sha256": "0" * 64})
-            self.assertEqual(status, 409)
-            self.assertEqual(payload["error"]["code"], "ppu_recovery_required")
-            self.coordinator.runtime_state = "runtime_active"
-
-    def test_explicit_upload_commit_and_deployment_routes(self) -> None:
-        status, _ = self.request("POST", "/api/registry/z2/bootstrap/uploads", {"size": 3, "sha256": "0" * 64})
-        self.assertEqual(status, 201)
-        upload_id = "a" * 32
-        status, _ = self.request("POST", f"/api/registry/z2/bootstrap/uploads/{upload_id}/chunks", {"offset": 0, "data_base64": "YWJj", "sha256": hashlib.sha256(b"abc").hexdigest()})
-        self.assertEqual(status, 200)
-        status, _ = self.request("POST", f"/api/registry/z2/bootstrap/uploads/{upload_id}/commit", {"action": "commit"})
-        self.assertEqual(status, 200)
-        status, payload = self.request("POST", "/api/registry/z2/bootstrap/deployments", {
-            "upload_id": upload_id,
-        })
-        self.assertEqual(status, 202)
-        self.assertEqual(payload["deployment"]["state"], "queued")
-
-    def test_platform_deployment_launch_is_serialized_against_managed_write(self) -> None:
-        gate = BootstrapPlasmaManagerHandler.operation_gate
-        self.assertTrue(gate.try_begin_managed_write("z2"))
-        try:
-            status, payload = self.request(
-                "POST",
-                "/api/registry/z2/bootstrap/deployments",
-                {
-                    "upload_id": "a" * 32,
-                },
-            )
-        finally:
-            gate.end_managed_write("z2")
-        self.assertEqual(status, 409)
-        self.assertEqual(payload["error"]["code"], "ppu_update_ownership_absent")
-        self.assertNotIn("start_deployment", [call[0] for call in self.coordinator.calls])
-
-    def test_durable_platform_deployment_state_blocks_registration_changes_until_terminal(self) -> None:
+    def test_deployment_routes_are_a_stateless_signed_transport(self) -> None:
+        # DPS-01: the PPU Bootstrap admits, owns and completes a deployment.
+        # The Manager forwards each step and holds no ownership, lock or lease.
         self.registry.set_lifecycle("z2", "commissioned")
         self.prepare_upload()
-        status, payload = self.request(
-            "POST",
-            "/api/registry/z2/bootstrap/deployments",
-            {
-                "upload_id": "a" * 32,
-            },
-        )
+        status, payload = self.request("POST", "/api/registry/z2/bootstrap/deployments",
+                                       {"upload_id": "a" * 32})
         self.assertEqual(status, 202)
         self.assertEqual(payload["deployment"]["state"], "queued")
+        self.assertEqual([call[0] for call in self.coordinator.calls if call[0] != "status"],
+                         ["create_upload", "append_chunk", "commit_upload", "start_deployment"])
+        gate = BootstrapPlasmaManagerHandler.operation_gate
+        self.assertTrue(gate.try_begin_platform_launch("z2"))
+        gate.end_platform_launch("z2")
 
-        status, payload = self.request(
-            "PATCH",
-            "/api/registry/z2",
-            {"lifecycle": "disabled"},
-        )
-        self.assertEqual(status, 409)
-        self.assertEqual(payload["error"]["code"], "ppu_platform_maintenance_starting")
-        self.assertEqual(self.registry.record_by_alias("z2").lifecycle, "commissioned")
+    def test_upload_needs_no_manager_fleet_or_registration_proof(self) -> None:
+        # Fleet observation, registration and Site activity are not deployment
+        # admission any more: the PPU decides atomically from its own state.
+        for poller in (FakePoller(include_ppu=False), FakePoller(active=True),
+                       FakePoller(observation_state="stale")):
+            with self.subTest(poller=poller.__dict__):
+                BootstrapPlasmaManagerHandler.poller = poller
+                status, _ = self.request("POST", "/api/registry/z2/bootstrap/uploads",
+                                         {"size": 3, "sha256": "0" * 64})
+                self.assertEqual(status, 201)
 
-        self.coordinator.deployment_state = "succeeded"
-        status, payload = self.request(
-            "PATCH",
-            "/api/registry/z2",
-            {"lifecycle": "disabled"},
-        )
+    def test_ppu_operation_state_refusal_is_relayed_without_retry(self) -> None:
+        refusal = {"ok": False, "error": "operation_state_refused", "code": "PROGRAMMING_ACTIVE",
+                   "operation": {"operation_state": "PROGRAMMING"}}
+        self.coordinator.refusal = refusal
+        status, payload = self.request("POST", "/api/registry/z2/bootstrap/uploads",
+                                       {"size": 3, "sha256": "0" * 64})
+        self.assertEqual((status, payload), (409, refusal))
+        status, payload = self.request("POST", "/api/registry/z2/bootstrap/deployments",
+                                       {"upload_id": "a" * 32})
+        self.assertEqual((status, payload), (409, refusal))
+        self.assertEqual(len([c for c in self.coordinator.calls if c[0] == "start_deployment"]), 1)
+
+    def test_force_deployment_request_is_forwarded_verbatim(self) -> None:
+        self.coordinator.operation_state = "RECOVERY"
+        status, _ = self.request("POST", "/api/registry/z2/bootstrap/uploads",
+                                 {"size": 3, "sha256": "0" * 64, "force": True})
+        self.assertEqual(status, 201)
+        self.assertEqual(self.coordinator.calls[-1],
+                         ("create_upload", "z2", {"size": 3, "sha256": "0" * 64, "force": True}))
+        status, _ = self.request("POST", "/api/registry/z2/bootstrap/deployments",
+                                 {"upload_id": "a" * 32, "force": True})
+        self.assertEqual(status, 202)
+        self.assertEqual(self.coordinator.calls[-1][2], {"upload_id": "a" * 32, "force": True})
+
+    def test_manager_restart_does_not_orphan_an_upload(self) -> None:
+        self.prepare_upload(commit=False)
+        BootstrapPlasmaManagerHandler.operation_gate = PPUOperationGate()  # Manager restart
+        status, _ = self.request("POST", "/api/registry/z2/bootstrap/uploads/" + "a" * 32 + "/commit",
+                                 {"action": "commit"})
+        self.assertEqual(status, 200)
+
+    def test_commit_accepts_only_commit(self) -> None:
+        status, payload = self.request("POST", "/api/registry/z2/bootstrap/uploads/" + "a" * 32 + "/commit",
+                                       {"action": "abort"})
+        self.assertEqual(status, 400)
+        self.assertNotIn("commit_upload", [call[0] for call in self.coordinator.calls])
+
+    def test_operation_state_blocks_registration_changes_until_idle(self) -> None:
+        self.registry.set_lifecycle("z2", "commissioned")
+        for state, code in (("DEPLOYMENT", "ppu_platform_maintenance_active"),
+                            ("BOOTING", "ppu_platform_maintenance_active"),
+                            ("RECOVERY", "ppu_recovery_required")):
+            with self.subTest(state=state):
+                self.coordinator.operation_state = state
+                status, payload = self.request("PATCH", "/api/registry/z2", {"lifecycle": "disabled"})
+                self.assertEqual(status, 409)
+                self.assertEqual(payload["error"]["code"], code)
+                self.assertEqual(self.registry.record_by_alias("z2").lifecycle, "commissioned")
+        self.coordinator.operation_state = "IDLE"
+        status, payload = self.request("PATCH", "/api/registry/z2", {"lifecycle": "disabled"})
         self.assertEqual(status, 200)
         self.assertEqual(payload["entry"]["lifecycle"], "disabled")
 
-    def test_active_execution_blocks_pending_mutations(self) -> None:
+    def test_programming_admission_reads_the_ppu_operation_state(self) -> None:
+        self.coordinator.paired = True
+        probe = object.__new__(BootstrapPlasmaManagerHandler)
+        for state, expected in (("IDLE", None), ("PROGRAMMING", None),
+                                ("BOOTING", "ppu_platform_maintenance_active"),
+                                ("DEPLOYMENT", "ppu_platform_maintenance_active"),
+                                ("RECOVERY", "ppu_recovery_required"),
+                                (None, "ppu_platform_state_invalid")):
+            with self.subTest(state=state):
+                self.coordinator.operation_state = state
+                block = probe._platform_mutation_block("z2")
+                self.assertEqual(block if block is None else block[0], expected)
+        self.coordinator.operation_state = "IDLE"
+        self.coordinator.paired = False  # an unauthenticated state proves nothing
+        self.assertEqual(probe._platform_mutation_block("z2")[0], "ppu_platform_state_invalid")
+
+    def test_active_execution_does_not_block_platform_status_or_loopback(self) -> None:
         BootstrapPlasmaManagerHandler.poller = FakePoller(active=True)
-        status, payload = self.request("POST", "/api/registry/z2/bootstrap/uploads", {"size": 1, "sha256": "0" * 64})
-        self.assertEqual(status, 409)
-        self.assertEqual(payload["error"]["code"], "ppu_busy")
+        status, _ = self.request("GET", "/api/registry/z2/bootstrap")
+        self.assertEqual(status, 200)
 
     def test_unknown_bootstrap_route_fails_closed(self) -> None:
         status, payload = self.request("POST", "/api/registry/z2/bootstrap/shell", {"command": "id"})
         self.assertEqual(status, 404)
         self.assertEqual(payload["error"]["code"], "bootstrap_route_not_allowed")
 
-    def test_chunks_never_fetch_inventory_and_duplicate_does_not_extend_lease(self):
-        tick = [0.0]
-        gate = PPUOperationGate(clock=lambda: tick[0])
-        BootstrapPlasmaManagerHandler.operation_gate = gate
-        self.prepare_upload(commit=False)
-        tick[0] = 100
-        before = len([c for c in self.coordinator.calls if c[0] == "status"])
-        digest = hashlib.sha256(b"abc").hexdigest()
-        status, _ = self.request("POST", "/api/registry/z2/bootstrap/uploads/" + "a" * 32 + "/chunks",
-                                 {"offset": 0, "data_base64": "YWJj", "sha256": digest})
-        self.assertEqual(status, 200)
-        self.assertEqual(len([c for c in self.coordinator.calls if c[0] == "status"]), before)
-        self.assertEqual(gate.update_owner("z2").progress, 0)
-        self.assertFalse(gate.try_begin_managed_write("z2"))
-        self.assertFalse(gate.try_begin_platform_launch("z2"))
-        tick[0] = 121
-        # Observation polls do not renew the lease; timeout obtains one MACed
-        # deployment record and proves no Runtime mutation before releasing.
-        status, _ = self.request("GET", "/api/registry/z2/bootstrap")
-        self.assertEqual(status, 200)
-        self.assertIsNone(gate.update_owner("z2"))
-
-    def test_invalid_chunks_do_not_renew_and_expired_disconnected_owner_stays_fenced(self):
-        tick = [0.0]
-        gate = PPUOperationGate(clock=lambda: tick[0])
-        BootstrapPlasmaManagerHandler.operation_gate = gate
-        self.prepare_upload(commit=False)
-        tick[0] = 119
-        for bad in ({"offset": 1, "data_base64": "YWJj", "sha256": hashlib.sha256(b"abc").hexdigest()},
-                    {"offset": 0, "data_base64": "YWJj", "sha256": "0" * 64}):
-            status, _ = self.request("POST", "/api/registry/z2/bootstrap/uploads/" + "a" * 32 + "/chunks", bad)
-            self.assertEqual(status, 400)
-        self.coordinator.record_available = False
-        tick[0] = 121
-        status, payload = self.request("POST", "/api/registry/z2/bootstrap/uploads", {"size": 3, "sha256": "0" * 64})
-        self.assertEqual(status, 409)
-        self.assertEqual(payload["error"]["code"], "ppu_update_owned")
-        self.assertEqual(gate.update_owner("z2").phase, "OUTCOME_UNKNOWN")
-        self.assertFalse(gate.try_begin_managed_write("z2"))
-        self.coordinator.record_available = True
-        self.request("GET", "/api/registry/z2/bootstrap")
-        self.assertIsNone(gate.update_owner("z2"))
-
-    def test_abort_requires_device_evidence_and_never_aborts_submitted_deployment(self):
-        self.prepare_upload(commit=False)
-        self.coordinator.record_available = False
-        path = "/api/registry/z2/bootstrap/uploads/" + "a" * 32 + "/commit"
-        self.assertEqual(self.request("POST", path, {"action": "abort"})[0], 202)
-        self.request("GET", "/api/registry/z2/bootstrap")
-        self.assertIsNotNone(BootstrapPlasmaManagerHandler.operation_gate.update_owner("z2"))
-        self.coordinator.record_available = True
-        self.request("GET", "/api/registry/z2/bootstrap")
-        self.prepare_upload()
-        self.assertEqual(self.request("POST", "/api/registry/z2/bootstrap/deployments", {"upload_id": "a" * 32})[0], 202)
-        self.assertEqual(self.request("POST", path, {"action": "abort"})[0], 409)
-        self.assertIsNotNone(BootstrapPlasmaManagerHandler.operation_gate.update_owner("z2"))
-
-    def test_deployment_unknown_is_never_resubmitted_or_released_by_deadline(self):
-        tick = [0.0]
-        gate = PPUOperationGate(clock=lambda: tick[0])
-        BootstrapPlasmaManagerHandler.operation_gate = gate
-        self.prepare_upload()
-        original = self.coordinator.start_deployment
-        def lost(alias, body):
-            original(alias, body)
-            raise OSError("response lost after acceptance")
-        # Model a translated transport failure, as the authenticated client does.
-        from plasma_manager.bootstrap import BootstrapManagerError
-        def failed(alias, body):
-            try:
-                return lost(alias, body)
-            except OSError as exc:
-                raise BootstrapManagerError(str(exc)) from exc
-        self.coordinator.start_deployment = failed
-        path = "/api/registry/z2/bootstrap/deployments"
-        self.assertEqual(self.request("POST", path, {"upload_id": "a" * 32})[0], 409)
-        tick[0] = 2000
-        self.assertEqual(self.request("POST", path, {"upload_id": "a" * 32})[0], 409)
-        self.assertEqual(len([c for c in self.coordinator.calls if c[0] == "start_deployment"]), 1)
-        self.assertFalse(gate.try_begin_managed_write("z2"))
-        self.coordinator.deployment_state = "recovery_required"
-        self.request("GET", "/api/registry/z2/bootstrap")
-        self.assertEqual(gate.update_owner("z2").phase, "RECOVERY_REQUIRED")
-        self.coordinator.deployment_state = "failed"
-        self.request("GET", "/api/registry/z2/bootstrap")
-        self.assertIsNone(gate.update_owner("z2"))
-
-    def test_success_waits_for_correlated_bootstrap_restart_and_readiness(self):
-        self.prepare_upload()
-        self.assertEqual(self.request("POST", "/api/registry/z2/bootstrap/deployments", {"upload_id": "a" * 32})[0], 202)
-        self.coordinator.deployment_state = "succeeded"
-        self.coordinator.restart_state = "scheduled"
-        self.request("GET", "/api/registry/z2/bootstrap")
-        gate = BootstrapPlasmaManagerHandler.operation_gate
-        self.assertIsNotNone(gate.update_owner("z2"))
-        self.assertFalse(gate.try_begin_managed_write("z2"))
-        self.coordinator.restart_state = "restarted"
-        self.request("GET", "/api/registry/z2/bootstrap")
-        self.assertIsNone(gate.update_owner("z2"))
-        self.assertTrue(gate.try_begin_managed_write("z2"))
-        gate.end_managed_write("z2")
-
-    def test_ownerless_chunks_after_manager_restart_fail_closed(self):
-        self.prepare_upload(commit=False)
-        BootstrapPlasmaManagerHandler.operation_gate = PPUOperationGate()
-        status, payload = self.request("POST", "/api/registry/z2/bootstrap/uploads/" + "a" * 32 + "/chunks",
-                                      {"offset": 0, "data_base64": "YWJj", "sha256": hashlib.sha256(b"abc").hexdigest()})
-        self.assertEqual(status, 409)
-        self.assertEqual(payload["error"]["code"], "ppu_update_ownership_absent")
-
-    def test_manager_restart_durable_deployment_blocks_programming(self):
-        self.coordinator.deployment_state = "running"
-        probe = object.__new__(BootstrapPlasmaManagerHandler)
-        self.assertEqual(probe._platform_mutation_block("z2", programming=True)[0],
-                         "ppu_platform_maintenance_active")
-
     def test_reused_platform_proof_rechecks_current_fleet_identity(self):
         self.coordinator.paired = True
         probe = object.__new__(BootstrapPlasmaManagerHandler)
         platform = self.coordinator.status("z2")
         self.coordinator.calls.clear()
-        self.assertIsNone(probe._platform_mutation_block("z2", programming=True,
+        self.assertIsNone(probe._platform_mutation_block("z2",
                                                          platform=platform))
         BootstrapPlasmaManagerHandler.poller = FakePoller(identity_conflict=True)
-        self.assertEqual(probe._platform_mutation_block("z2", programming=True,
+        self.assertEqual(probe._platform_mutation_block("z2",
                                                         platform=platform)[0],
                          "ppu_observation_untrusted")
         self.assertFalse(any(call[0] == "status" for call in self.coordinator.calls))
-
-    def test_verified_local_completion_admits_after_manager_restart_only_with_maced_identity(self):
-        self.coordinator.deployment_state = "succeeded"  # historical API result
-        self.coordinator.runtime_release_id = "release-2"
-        self.coordinator.runtime_deployment_state = {
-            "schema": "plasma.ppu.runtime-deployment-state.v1", "state": "succeeded",
-            "source": "local", "coordinator_transaction_id": "d" * 32,
-            "release_id": "release-2", "artifact_sha256": "e" * 64}
-        probe = object.__new__(BootstrapPlasmaManagerHandler)
-        self.coordinator.paired = True
-        self.assertIsNone(probe._platform_mutation_block("z2", programming=True))
-        BootstrapPlasmaManagerHandler.operation_gate = PPUOperationGate()  # Manager restart
-        self.assertIsNone(probe._platform_mutation_block("z2", programming=True))
-        self.coordinator.paired = False
-        self.assertEqual(probe._platform_mutation_block("z2", programming=True)[0],
-                         "ppu_platform_maintenance_active")
 
     def test_manager_status_preserves_device_failure_when_runtime_completion_is_blocked(self):
         for state in ("failed", "recovery_required"):
@@ -691,158 +535,6 @@ class ManagerBootstrapRestTests(unittest.TestCase):
         self.assertEqual(observed["bootstrap"]["installed_software_release_id"], "release-2")
         self.assertEqual(observed["bootstrap"]["running_software_release_id"], "release-2")
 
-
-class RuntimeCompletionClassificationTests(unittest.TestCase):
-    def test_latest_local_completion_overrides_historical_api_success_for_admission(self):
-        historical = {"state": "succeeded", "kind": "ppu-runtime",
-                      "transaction_id": "a" * 32, "result": {"result": "PASS"}}
-        bootstrap = {"deployment": historical,
-                     "bootstrap": {"installed_software_release_id": "V2",
-                                   "running_software_release_id": "V2"},
-                     "runtime": {"state": "runtime_active", "release_id": "V2"},
-                     "runtime_deployment": {
-                         "schema": "plasma.ppu.runtime-deployment-state.v1",
-                         "state": "succeeded", "source": "local",
-                         "coordinator_transaction_id": "b" * 32,
-                         "release_id": "V2", "artifact_sha256": "d" * 64}}
-        check = BootstrapPlasmaManagerHandler._runtime_completion_block
-        self.assertIsNone(check(bootstrap))
-        bootstrap["runtime"]["release_id"] = "V1"
-        self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
-        bootstrap["runtime"]["release_id"] = "V2"
-        bootstrap["bootstrap"]["running_software_release_id"] = "V1"
-        self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
-        bootstrap["bootstrap"]["running_software_release_id"] = "V2"
-        for state in ("running", "outcome_unknown", "recovery_required"):
-            with self.subTest(state=state):
-                bootstrap["runtime_deployment"]["state"] = state
-                self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
-
-    def test_local_display_never_masks_independent_bundle_receipt(self):
-        runtime = {"schema": "plasma.ppu.runtime-deployment-state.v1",
-                   "state": "succeeded", "source": "local",
-                   "coordinator_transaction_id": "d" * 32, "release_id": "V2"}
-        record = {"state": "succeeded", "transaction_id": "a" * 32,
-                  "mode": "activate", "fpga_load": False,
-                  "result": {"result": "PASS", "mode": "activate",
-                             "stage": "bundle_install_and_activate",
-                             "coordinator_receipt": {"api_transaction_id": "a" * 32,
-                                 "coordinator_transaction_id": "b" * 32,
-                                 "coordinator_state": "asset_set_active"}}}
-        bootstrap = {"deployment": runtime, "api_deployment": record,
-                     "runtime_deployment": runtime,
-                     "runtime": {"state": "runtime_active", "release_id": "V2"},
-                     "bootstrap": {"installed_software_release_id": "V2",
-                                   "running_software_release_id": "V2"}}
-        check = BootstrapPlasmaManagerHandler._runtime_completion_block
-        self.assertIsNone(check(bootstrap))
-        record["result"]["coordinator_receipt"]["api_transaction_id"] = "c" * 32
-        self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
-
-    def test_correlated_bundle_success_needs_no_bootstrap_restart(self):
-        for mode, fpga_load, stage, state in (
-                ("stage_only", False, "bundle_staged_only", "bundle_installed"),
-                ("activate", False, "bundle_install_and_activate", "asset_set_active"),
-                ("activate", True, "bundle_install_and_fpga_load", "fpga_loaded")):
-            with self.subTest(mode=mode, fpga_load=fpga_load):
-                record = {
-                    "state": "succeeded", "transaction_id": "a" * 32,
-                    "mode": mode, "fpga_load": fpga_load,
-                    "result": {"result": "PASS", "mode": mode, "stage": stage,
-                               "coordinator_receipt": {"api_transaction_id": "a" * 32,
-                                   "coordinator_transaction_id": "b" * 32,
-                                   "coordinator_state": state}},
-                }
-                bootstrap = {"deployment": record, "bootstrap_restart": None}
-                check = BootstrapPlasmaManagerHandler._runtime_completion_block
-                self.assertIsNone(check(bootstrap))
-                # A mismatched or incomplete receipt is not proven Bundle success.
-                receipt = record["result"]["coordinator_receipt"]
-                receipt["api_transaction_id"] = "c" * 32
-                self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
-                receipt["api_transaction_id"] = "a" * 32
-                receipt["coordinator_state"] = "runtime_active"
-                self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
-                receipt["coordinator_state"] = state
-                record["kind"] = "ppu-runtime"
-                self.assertEqual(check(bootstrap)[0], "ppu_platform_maintenance_active")
-
-
-class UpdateLeaseTests(unittest.TestCase):
-    def setUp(self):
-        self.tick = [0.0]
-        self.gate = PPUOperationGate(clock=lambda: self.tick[0])
-        self.assertTrue(self.gate.try_begin_update("ppu", 2048, "d" * 64))
-        self.gate.change_update("ppu", upload_id="a" * 32, phase="UPLOADING")
-        self.gate.end_platform_launch("ppu")
-
-    def test_progress_renews_idle_but_never_maximum_lifetime(self):
-        for offset in range(20):
-            self.tick[0] = offset * 100
-            if offset < 18:
-                self.assertEqual(self.gate.update_owner("ppu").phase, "UPLOADING")
-                self.gate.update_progress("ppu", offset=offset, size=1, sha256="b" * 64)
-            else:
-                self.assertEqual(self.gate.update_owner("ppu").phase, "ABORTING")
-        self.assertFalse(self.gate.try_begin_update("ppu", 1, "e" * 64))
-
-    def test_lost_chunk_response_replay_advances_offset_without_renewal(self):
-        self.tick[0] = 100
-        self.gate.update_progress("ppu", offset=0, size=10, sha256="b" * 64, replayed=True)
-        owner = self.gate.update_owner("ppu")
-        self.assertEqual((owner.next_offset, owner.progress), (10, 0))
-
-    def test_terminal_api_lease_releases_after_verified_newer_local_runtime(self):
-        self.gate.change_update("ppu", phase="DEPLOYING", submitted=1.0,
-                                transaction_id="b" * 32)
-        record = {"state": "succeeded", "upload_id": "a" * 32,
-                  "transaction_id": "b" * 32,
-                  "result": {"result": "PASS", "kit_release_id": "V1",
-                             "install_evidence": {"result": "PASS", "release_id": "V1"},
-                             "coordinator_receipt": {"api_transaction_id": "b" * 32,
-                                                     "coordinator_transaction_id": "c" * 32}},
-                  "bootstrap_restart": {"state": "restarted", "api_transaction_id": None,
-                                        "coordinator_transaction_id": "d" * 32,
-                                        "release_id": "V2"},
-                  "runtime_deployment": {"schema": "plasma.ppu.runtime-deployment-state.v1",
-                                         "state": "running", "source": "local",
-                                         "api_transaction_id": None,
-                                         "coordinator_transaction_id": "d" * 32}}
-        self.gate.observe_update("ppu", record)
-        self.assertEqual(self.gate.update_owner("ppu").phase, "OUTCOME_UNKNOWN")
-        record["runtime_deployment"]["state"] = "succeeded"
-        self.gate.observe_update("ppu", record)
-        self.assertIsNone(self.gate.update_owner("ppu"))
-
-    def test_all_conflicting_operations_block_and_other_ppu_remains_independent(self):
-        self.assertFalse(self.gate.try_begin_managed_write("ppu"))
-        self.assertFalse(self.gate.try_begin_platform_launch("ppu"))
-        self.assertFalse(self.gate.try_begin_platform_launch("ppu", owner_upload_id="b" * 32))
-        self.assertTrue(self.gate.try_begin_platform_launch("other"))
-        self.gate.end_platform_launch("other")
-        self.assertTrue(self.gate.try_begin_platform_launch("ppu", owner_upload_id="a" * 32))
-        self.assertFalse(self.gate.try_begin_platform_launch("ppu", owner_upload_id="a" * 32))
-        self.gate.end_platform_launch("ppu")
-
-    def test_expiration_does_not_release_without_explicit_remote_observation(self):
-        self.tick[0] = 121
-        self.assertEqual(self.gate.update_owner("ppu").phase, "ABORTING")
-        self.gate.observe_update("ppu", {"state": "running"})
-        self.assertIsNotNone(self.gate.update_owner("ppu"))
-        self.gate.observe_update("ppu", None)
-        self.assertIsNone(self.gate.update_owner("ppu"))
-
-    def test_deployment_deadline_and_mismatched_transaction_remain_fenced(self):
-        self.gate.change_update("ppu", phase="DEPLOYING", submitted=0, transaction_id="c" * 32)
-        self.tick[0] = 901
-        self.assertEqual(self.gate.update_owner("ppu").phase, "OUTCOME_UNKNOWN")
-        self.gate.observe_update("ppu", {"state": "failed", "upload_id": "a" * 32, "transaction_id": "d" * 32})
-        self.assertFalse(self.gate.try_begin_managed_write("ppu"))
-        self.assertFalse(self.gate.try_begin_platform_launch("ppu"))
-        self.assertTrue(self.gate.try_begin_platform_launch("ppu", recovery=True))
-        self.gate.end_platform_launch("ppu")
-        self.gate.observe_update("ppu", {"state": "failed", "upload_id": "a" * 32, "transaction_id": "c" * 32})
-        self.assertIsNone(self.gate.update_owner("ppu"))
 
 
 if __name__ == "__main__":

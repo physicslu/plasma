@@ -98,7 +98,18 @@ export type ManagerBootstrapStatus = {
     };
     deployment: BootstrapDeploymentRecord | null;
     inventory?: PlatformInventory | null;
+    // DPS-01: the one PPU Operation State, owned by the PPU Bootstrap.
+    operation?: PpuOperationStatus;
   };
+};
+
+export type PpuOperationState = "BOOTING" | "IDLE" | "PROGRAMMING" | "DEPLOYMENT" | "RECOVERY";
+
+export type PpuOperationStatus = {
+  schema: string;
+  operation_state: PpuOperationState;
+  reason: string | null;
+  deployment: { kind: string | null; force: boolean; upload_id: string | null } | null;
 };
 
 export type PlatformPsLoopbackPayload = {
@@ -246,10 +257,12 @@ export function createManagerPpuBootstrapUpload(
   alias: string,
   size: number,
   sha256: string,
+  force = false,
 ): Promise<UploadPayload> {
+  // ``force``: an explicit Force Deployment the PPU admits only from RECOVERY.
   return jsonRequest<UploadPayload>(`${root(alias)}/uploads`, {
     method: "POST",
-    body: JSON.stringify({ size, sha256 }),
+    body: JSON.stringify(force ? { size, sha256, force: true } : { size, sha256 }),
   });
 }
 
@@ -366,7 +379,7 @@ export function installManagerPpuBundle(
 
 export function startManagerPpuBootstrapDeployment(
   alias: string,
-  input: { upload_id: string; ppu_id?: string; facility_id?: string; display_name?: string },
+  input: { upload_id: string; ppu_id?: string; facility_id?: string; display_name?: string; force?: true },
 ): Promise<DeploymentPayload> {
   return jsonRequest<DeploymentPayload>(`${root(alias)}/deployments`, {
     method: "POST",

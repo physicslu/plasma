@@ -339,6 +339,7 @@ jobs:
             ps/bootstrap/ppu-bootstrap-installer.py \
             scripts/ppu_unified_deployment.py \
             ps/utilities/install/ppu-z2-installer.py \
+            ps/utilities/install/ppu_runtime_local_readiness.py \
             scripts/ppu_asset_set.py \
             scripts/ppu_owner_authorization.py \
             scripts/ppu_bootstrap_request_auth.py \

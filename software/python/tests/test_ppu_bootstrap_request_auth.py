@@ -36,6 +36,7 @@ from plasma_manager.verified_bootstrap import VerifiedManagerBootstrapCoordinato
 
 from .ppu_controller_fixture import clear_controller, seed_controller
 from .ppu_control_plane_fixture import control_plane_or_script, staged_control_plane
+from . import ppu_operation_state
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -150,7 +151,9 @@ def ppu(tmp_path: Path):
         kit_tool=staged_control_plane() / "ppu-bootstrap-kit.py",
     )
     seed_controller(paths.state_root, TOKEN)
+    ppu_operation_state.publish(paths)
     server = service.BootstrapHTTPServer(("127.0.0.1", 0), paths=paths, base_module=bootstrap)
+    ppu_operation_state.idle(server)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:

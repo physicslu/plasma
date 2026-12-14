@@ -111,9 +111,12 @@ NORMAL_WRITES = frozenset({
     "fpga.load", "site.job.submit", "site.settings.write", "site.activation",
     "site.job.cancel", "ppu.settings.write", "engineering.write",
 })
+# ``runtime.force_deploy`` (DPS-01): the explicit RECOVERY -> DEPLOYMENT repair
+# of PPU software through the one Coordinator. It is admitted by the PPU
+# Operation State and its safety checks, never a grant of normal writes.
 RECOVERY_ACTIONS = frozenset({
     "status.read", "site.diagnose", "site.recover", "outcome.reconcile",
-    "recovery.complete", "deployment.reconcile",
+    "recovery.complete", "deployment.reconcile", "runtime.force_deploy",
 })
 RECONCILIATION_DECISIONS = frozenset({
     "CONFIRMED_NOT_EXECUTED", "CONFIRMED_EXECUTED_VERIFIED", "CONFIRMED_FAILED",

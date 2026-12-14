@@ -38,7 +38,7 @@ sha256sum -c plasma-ppu-bootstrap-*.tar.gz.sha256
 tar -xzf plasma-ppu-bootstrap-*.tar.gz
 cd plasma-ppu-bootstrap-*/
 
-sudo /usr/bin/python3 ps/bootstrap/ppu-bootstrap-installer.py \
+sudo /usr/bin/python3 scripts/ppu-bootstrap-installer.py \
   --source-root "$PWD/scripts" \
   --host <Z2_LAN_IP> \
   --enable-now
@@ -89,10 +89,10 @@ Expected state: `bootstrap.state=bootstrap_ready`, `runtime.state=runtime_absent
 A cloneable factory image is produced from the **same** factory Bootstrap bundle, factory Root provisioner and verified PS Kit; there is no second installer. On a PYNQ Embedded Linux root filesystem staged on the build host (as root):
 
 ```bash
-python3 ps/bootstrap/ppu-bootstrap-installer.py --source-root "$PWD/scripts" \
+python3 scripts/ppu-bootstrap-installer.py --source-root "$PWD/scripts" \
   --image-root <staging-rootfs> --factory-board pynq-z2 --host 192.168.2.99 \
   --kit plasma-z2-ps-kit-<release-id>.tar.gz --kit-sidecar plasma-z2-ps-kit-<release-id>.tar.gz.sha256
-python3 ps/bootstrap/ppu-bootstrap-installer.py --verify-image <staging-rootfs>
+python3 scripts/ppu-bootstrap-installer.py --verify-image <staging-rootfs>
 ```
 
 The build verifies the Kit with the existing kit verifier, writes the Bootstrap file set, the factory Root/target profile and the units, stages the Kit under `/opt/plasma/factory/`, empties `/etc/machine-id` and enables only the oneshot `plasma-factory-first-boot.service`. Identical inputs give an identical content manifest (fixed umask, no bytecode, no clock). It **refuses** (never deletes) any other device's state: Bootstrap/controller/enrollment state, a Runtime, Site seals, Root journal contents, SSH host keys, a populated D-Bus machine ID or an SD enrollment ticket. `--host` is the factory default address; network commissioning changes it later.
@@ -109,6 +109,14 @@ The Platform page has two primary operations; enrollment tickets, PS Loop Test, 
 - **Update** = one `plasma-z2-ps-kit-*.tar.gz`. The browser digest binds every chunk and the commit; a producer `.sha256` sidecar is optional and still checked when supplied (SHA-256 is integrity, not publisher authenticity). The Coordinator reuses identical components, repairs a damaged same-release tree and changes only differing ones (`component_plan` in the result). Accepted is not Successful: the PPU deployment record is authoritative. If the submit response is lost the Console shows **UNKNOWN** and blocks resubmission until that record shows the upload accepted or, after it settles idle, not accepted.
 
 ## Single-Z2 R&D refresh (current development route)
+
+This applies only to a Z2 whose Bootstrap is **not yet managed by full-copy
+deployment** (no `/opt/plasma/bootstrap/control-plane.json`). Once that file
+exists the factory installer refuses with `BOOTSTRAP_MANAGED_BY_FULL_COPY_DEPLOYMENT`;
+the Bootstrap is then updated only by deploying the Runtime Kit of the same commit
+(see [PPU Deployment — Start Here](ppu-deployment-start-here.md), including the first
+DPS-01 deployment onto a pre-DPS-01 Runtime). The installer is
+`scripts/ppu-bootstrap-installer.py` inside the extracted factory bundle.
 
 This is the preferred approach while Plasma has **one development Z2**. Do not
 add a legacy-kit adapter to `plasmactl-z2-ps` just to support the September 2026
@@ -134,7 +142,7 @@ sudo apt-get install -y --no-install-recommends libgpiod2
 sha256sum -c plasma-ppu-bootstrap-*.tar.gz.sha256
 tar -xzf plasma-ppu-bootstrap-*.tar.gz
 cd plasma-ppu-bootstrap-*/
-sudo /usr/bin/python3 ps/bootstrap/ppu-bootstrap-installer.py \
+sudo /usr/bin/python3 scripts/ppu-bootstrap-installer.py \
   --source-root "$PWD/scripts" \
   --host <Z2_HOST> \
   --enable-now

@@ -14,6 +14,7 @@ import pytest
 
 from .ppu_owner_authorization_fixture import admit_body
 from .ppu_control_plane_fixture import control_plane_or_script, staged_control_plane
+from . import ppu_operation_state
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -315,10 +316,12 @@ def test_factory_installed_service_can_admit_package_without_installing(tmp_path
         kit_tool=install_root / "ppu-bootstrap-kit.py",
     )
     uid, digest = _factory_python_upload(installed_service, paths, tmp_path)
+    ppu_operation_state.publish(paths)
     server = installed_service.BootstrapHTTPServer(
         ("127.0.0.1", 0), paths=paths, base_module=object(),
         deployment_runner=lambda *_: pytest.fail("runtime deployment must not execute"),
     )
+    ppu_operation_state.idle(server)
     try:
         # Paired owner admits their own Bundle: no per-Bundle pre-approval.
         result = server.admit_package(admit_body(paths, "bundle", uid))
@@ -368,10 +371,12 @@ def test_factory_admission_without_device_owned_target_is_denied(tmp_path: Path)
         machine_id_path=_machine_id(tmp_path),
     )
     uid, _ = _factory_python_upload(installed_service, paths, tmp_path)
+    ppu_operation_state.publish(paths)
     server = installed_service.BootstrapHTTPServer(
         ("127.0.0.1", 0), paths=paths, base_module=object(),
         deployment_runner=lambda *_: pytest.fail("runtime deployment must not execute"),
     )
+    ppu_operation_state.idle(server)
     try:
         with pytest.raises(installed_service.BootstrapServiceError,
                            match="PACKAGE_TARGET_PROFILE_UNAVAILABLE"):

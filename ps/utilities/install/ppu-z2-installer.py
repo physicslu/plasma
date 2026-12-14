@@ -1576,6 +1576,9 @@ def _require_target_baseline() -> None:
 
 
 SERVER_CONTROL_SOCKET = Path("/run/plasma-server/control.sock")
+# DPS-01: the PPU Operation State the Bootstrap publishes (tmpfs, read-only to
+# the Runtime). The Runtime admits a new Batch Reservation only while IDLE.
+OPERATION_STATE_GATE = "/run/plasma-bootstrap/operation-state.json"
 RUNTIME_ACTIVATION_SOCKET = Path("/run/plasma-runtime-activation/helper.sock")
 RUNTIME_ACTIVATION_SERVICE = "plasma-runtime-activation.service"
 
@@ -1627,7 +1630,8 @@ def render_systemd_units(*, paths, python_runtime, gateway_host: str) -> dict[st
     )
     server = server.replace(
         f" server --config {paths.config_root / 'ppu.yaml'}",
-        f" server --config {paths.config_root / 'ppu.yaml'} --runtime-control-socket {SERVER_CONTROL_SOCKET}",
+        f" server --config {paths.config_root / 'ppu.yaml'} --runtime-control-socket {SERVER_CONTROL_SOCKET}"
+        f" --operation-state {OPERATION_STATE_GATE}",
         1,
     )
 

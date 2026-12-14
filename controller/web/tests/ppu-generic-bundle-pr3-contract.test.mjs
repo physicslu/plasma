@@ -40,7 +40,7 @@ test("PR3 Console Bundle uses the existing BFF/Manager Bootstrap API, never a ne
   assert.doesNotMatch(ui, /fetch\("http:\/\/192\.168\./);
 });
 
-test("PR3 preserves single Manager deployment operation gate and PPU internal ownership", async () => {
+test("PR3 deployment is owned by the PPU; the Manager is a stateless signed transport (DPS-01)", async () => {
   const [manager, server, api, ui] = await Promise.all([
     read("manager"), read("server"), read("api"), read("ui"),
   ]);
@@ -51,8 +51,7 @@ test("PR3 preserves single Manager deployment operation gate and PPU internal ow
   assert.match(manager, /owner_authorized/);
   assert.match(manager, /issue_bundle_operation/);
   assert.doesNotMatch(manager, /LOCAL_APPROVED|approved_bundle_sha256/);
-  assert.match(server, /gate.try_begin_platform_launch\(alias\)/);
-  assert.match(server, /_bootstrap_mutation_allowed\(alias\)/);
+  assert.doesNotMatch(server, /_bootstrap_mutation_allowed|_update_owner|_runtime_completion_block/);
   assert.match(server, /coordinator.start_deployment\(alias, body\)/);
   assert.match(api, /export function startManagerPpuBootstrapDeployment/);
   assert.match(ui, /"Update"}/);
