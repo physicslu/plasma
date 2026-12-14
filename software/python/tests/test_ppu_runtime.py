@@ -95,7 +95,7 @@ def test_runtime_validator_rejects_missing_opf_contract(tmp_path: Path) -> None:
     damaged = tmp_path / "damaged.pyz"
     with zipfile.ZipFile(app) as source, zipfile.ZipFile(damaged, "w") as dest:
         for item in source.infolist():
-            if item.filename not in {"plasma_opf/__init__.py", "plasma_opf/contract.py"}:
+            if item.filename.removesuffix("c") not in {"plasma_opf/__init__.py", "plasma_opf/contract.py"}:
                 dest.writestr(item, source.read(item.filename))
     damaged.replace(app)
     result = subprocess.run(
@@ -535,3 +535,42 @@ def test_runtime_rejects_non_arm_pin_router_library(tmp_path):
     library.write_bytes(b"not-an-arm-elf")
     with pytest.raises(runtime.PPURuntimePackagingError, match="PIN_ROUTER_ARM_ELF_INVALID"):
         runtime.validate_runtime(output)
+
+
+def test_zipapp_ships_reproducible_checked_hash_bytecode_for_the_pinned_python(tmp_path: Path) -> None:
+    """DPS-03 R4: magic, source consistency, reproducibility and actual bytecode loading."""
+    import zipfile
+
+    if sys.version_info[:2] != runtime.BYTECODE_PYTHON:
+        with pytest.raises(runtime.PPURuntimePackagingError, match="pinned Python"):
+            runtime.build_runtime(repo_root=ROOT, output_dir=tmp_path / "refused")
+        return
+    workflow = (ROOT / ".github/workflows/z2-ps-release.yml").read_text(encoding="utf-8")
+    assert 'Z2_PYTHON_VERSION: "3.12.' in workflow  # the bytecode target is the pinned interpreter
+    builds = []
+    for name in ("a", "b"):
+        runtime.build_runtime(repo_root=ROOT, output_dir=tmp_path / name)
+        with zipfile.ZipFile(tmp_path / name / "ppu" / "ppu.pyz") as archive:
+            builds.append({n: archive.read(n) for n in archive.namelist() if n.endswith(".pyc")})
+    assert builds[0] == builds[1] and "plasma_web/gateway_phase3.pyc" in builds[0]
+    assert {blob[:4] for blob in builds[0].values()} == {runtime.BYTECODE_MAGIC}
+    app = tmp_path / "a" / "ppu" / "ppu.pyz"
+    probe = ("import sys; sys.path.insert(0, sys.argv[1]); import plasma_web.gateway_phase3 as m; "
+             "print(m.main.__code__.co_filename)")
+    loaded = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", probe, str(app)],
+                            cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    # dfile name proves the code object came from the shipped .pyc, not a source compile.
+    assert loaded.returncode == 0 and loaded.stdout.strip() == "plasma_web/gateway_phase3.py", loaded.stderr
+    stale = tmp_path / "stale.pyz"
+    with zipfile.ZipFile(app) as source, zipfile.ZipFile(stale, "w") as dest:
+        for item in source.infolist():
+            data = source.read(item.filename)
+            if item.filename == "plasma_web/gateway_phase3.py":
+                data += b"\n# edited after compile\n"
+            dest.writestr(item, data)
+    loaded = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", probe, str(stale)],
+                            cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert loaded.returncode == 0 and loaded.stdout.strip().endswith("stale.pyz/plasma_web/gateway_phase3.py")
+    stale.replace(app)
+    with pytest.raises(runtime.PPURuntimePackagingError, match="does not match its source"):
+        runtime.validate_runtime(tmp_path / "a")
