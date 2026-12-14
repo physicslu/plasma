@@ -184,6 +184,36 @@ def test_installed_tree_is_bound_to_the_verified_input_and_reused_unchanged(tmp_
     assert not list(product.glob("python/*.damaged-*"))
 
 
+@pytest.mark.parametrize("path", ["installed", "repaired"])
+def test_installed_stdlib_bytecode_stays_valid_for_its_source(tmp_path, monkeypatch, path):
+    """DPS-04 P1: member mtimes survive extraction, so a timestamp .pyc built with
+    the artifact still validates on the read-only installed tree."""
+    import py_compile
+    import struct
+
+    prefix = _fake_prefix(tmp_path / "out")
+    source = prefix / "lib" / "python3.12" / "os.py"
+    os.utime(source, (1_700_000_000, 1_700_000_000))
+    py_compile.compile(str(source), cfile=importlib.util.cache_from_source(str(source)),
+                       invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP, doraise=True)
+    monkeypatch.setattr(MODULE, "_probe_python", lambda _path: _arm_probe())
+    monkeypatch.setattr(MODULE, "_require_target", lambda: None)
+    built = MODULE.build_artifact(python_root=prefix, output_dir=tmp_path / "dist",
+                                  source_ref="cpython-v3.12.13")
+    artifact, sidecar = Path(str(built["artifact"])), Path(str(built["sidecar"]))
+    product = tmp_path / "product"
+    _install(artifact, sidecar, product)
+    target = product / "python" / "3.12.13"
+    if path == "repaired":
+        _damage(target, "extra")
+        assert _install(artifact, sidecar, product, in_use=False)["tree"]["action"] == "repaired"
+    installed = target / "lib" / "python3.12" / "os.py"
+    header = Path(importlib.util.cache_from_source(str(installed))).read_bytes()[:16]
+    flags, mtime, size = struct.unpack("<III", header[4:16])
+    assert flags == 0 and (mtime, size) == (int(installed.stat().st_mtime), installed.stat().st_size)
+    assert mtime == 1_700_000_000
+
+
 def _damage(target: Path, kind: str) -> None:
     lib = target / "lib/python3.12"
     if kind == "missing":
