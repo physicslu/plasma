@@ -97,9 +97,16 @@ class NxpBatchL1AdmissionTests(unittest.TestCase):
         self.assertFalse(initial & promoted)
         with (research / "nxp-mpc5747c-15-commercial-l1-v1.csv").open(newline="") as source:
             new_l1 = {row["icpn"] for row in csv.DictReader(source)}
-        self.assertEqual(len(new_l1), 15)
+        self.assertEqual(len(new_l1), 15)  # Historical #1741 L1 batch, unchanged.
+        with (research / "nxp-8-lpc82x-official-phase1-observations-v1.csv").open(newline="") as source:
+            lpc82x_l1 = {row["icpn"] for row in csv.DictReader(source)}
+        self.assertEqual(len(lpc82x_l1), 8)
+        self.assertFalse(new_l1 & lpc82x_l1)
+        new_l1 |= lpc82x_l1
         self.assertFalse(new_l1 & (initial | promoted | later))
         catalog = get_default_device_catalog()
+        self.assertEqual({row.identifier for row in catalog.records
+                          if row.vendor == "NXP" and row.family == "LPC82X"}, lpc82x_l1)
 
         actual = set()
         counts = Counter()
@@ -115,7 +122,7 @@ class NxpBatchL1AdmissionTests(unittest.TestCase):
                 self.assertFalse(q["physical_programming_qualified"], row.identifier)
                 self.assertEqual(q["catalog_level"], 1 if row.identifier in new_l1 else 2)
         self.assertEqual(actual, initial | promoted | later)
-        self.assertEqual(counts, {0: 46, 1: 1123, 2: 159})
+        self.assertEqual(counts, {0: 46, 1: 1123 + len(lpc82x_l1), 2: 159})
         report = get_default_catalog_promotion_framework().report
         self.assertEqual(report["catalog_level_counts"]["3"], 77)
 
