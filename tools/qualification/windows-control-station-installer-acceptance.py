@@ -581,7 +581,18 @@ def run_acceptance(msi: Path, *, mock_browser_tests: Path | None = None) -> None
     if (program_data / "config" / "manager.yaml").read_text(encoding="utf-8") != mutable_config:
         raise InstallerAcceptanceError("uninstall mutated persistent Manager configuration")
     print("Windows installer basic uninstall with mutable config preservation: PASS", flush=True)
-    shutil.rmtree(program_data, ignore_errors=True)
+    if mock_browser_tests is not None:
+        # Keep the completed native phase, including its private enrollment and
+        # durable Batch evidence. The genuine pinned legacy fixture must not
+        # be asked to load credentials it never supported on Windows.
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            retained = program_data.with_name("Plasma-native-smoke-retained")
+            if retained.exists() or program_data.is_symlink():
+                raise InstallerAcceptanceError("native acceptance state archive already exists or is untrusted")
+            program_data.rename(retained)  # Same volume; no credential reads or deletion.
+            print(f"Completed native acceptance state retained at {retained}", flush=True)
+    else:
+        shutil.rmtree(program_data, ignore_errors=True)
 
 
 
@@ -647,6 +658,18 @@ def run_upgrade_acceptance(msi: Path, previous: Path, candidate_sha: str, failur
     mutable = Path(os.environ["ProgramData"]) / "Plasma"
     if mutable.exists() or any((program_files / "Plasma/releases").glob("*/windows-installer.json")):
         raise InstallerAcceptanceError("upgrade acceptance requires the clean disposable host after native smoke")
+    retained = mutable.with_name("Plasma-native-smoke-retained")
+    if retained.exists():
+        if os.environ.get("GITHUB_ACTIONS") != "true" or retained.is_symlink():
+            raise InstallerAcceptanceError("native/legacy fixture state isolation requires the disposable CI host")
+        _assert_managed_mock_uninstalled(program_files / "Plasma" / "releases", 18080)
+        # Carry forward only the public registry, byte for byte. The native
+        # PPU identity, credentials and Production Log stay untouched in the
+        # completed phase; no legacy reader, conversion or data reset ships.
+        registry = (retained / "state/manager-registry.json").read_bytes()
+        (mutable / "state").mkdir(parents=True)
+        (mutable / "state/manager-registry.json").write_bytes(registry)
+        print("Legacy fixture uses separate state with the exact retained public registry", flush=True)
     _write_smoke_config(mutable)
     def install(artifact: Path) -> None:
         log = artifact.with_suffix(".upgrade-install.log")

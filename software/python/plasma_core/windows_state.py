@@ -130,7 +130,7 @@ def open_private(path: Path, flags: int, mode: int = 0o600) -> int:
     create.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, c.c_void_p, w.DWORD, w.DWORD, w.HANDLE]
     create.restype = w.HANDLE
     access = 0x80000000 | (0x40000000 if flags & (os.O_WRONLY | os.O_RDWR) else 0)
-    disposition = 2 if flags & os.O_TRUNC else 4 if flags & os.O_CREAT else 3
+    disposition = 4 if flags & os.O_CREAT else 3
     if flags & os.O_EXCL:
         disposition = 1  # CREATE_NEW
     descriptor = c.c_void_p()
@@ -157,6 +157,9 @@ def open_private(path: Path, flags: int, mode: int = 0o600) -> int:
         raise
     try:
         validate_fd(fd)
+        # An untrusted existing file must be rejected before any truncation.
+        if flags & os.O_TRUNC:
+            os.ftruncate(fd, 0)
     except BaseException:
         os.close(fd)
         raise

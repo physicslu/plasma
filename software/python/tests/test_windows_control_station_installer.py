@@ -507,6 +507,7 @@ def test_native_mock_state_rejects_foreign_acl_reparse_and_competing_writer(tmp_
     state.protect_new_directory(root)
     lock = root / "writer.lock"
     fd = state.open_private(lock, os.O_RDWR | os.O_CREAT)
+    os.write(fd, b"protected-state")
     try:
         state.flock(fd, state.LOCK_EX | state.LOCK_NB)
         code = """
@@ -533,6 +534,9 @@ finally:
                     str(lock), "/grant", "*S-1-1-0:F"], check=True, capture_output=True, timeout=10)
     with pytest.raises(OSError, match="outside its service identity"):
         state.open_private(lock, os.O_RDONLY)
+    with pytest.raises(OSError, match="outside its service identity"):
+        state.open_private(lock, os.O_WRONLY | os.O_TRUNC)
+    assert lock.read_bytes() == b"protected-state"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires the native Windows Mock PPU stack")
@@ -552,6 +556,7 @@ def test_native_mock_stack_starts_canonical_runtime_bootstrap_and_authenticated_
         launcher = subprocess.Popen([
             sys.executable, "-m", "plasma_server.mock_ppu", "serve", "--root", str(tmp_path / "device"),
             "--control-plane", str(plane), "--sites", "1", "--log-dir", str(logs),
+            "--mock-runtime-profile", str(tmp_path / "settings.yaml"),
         ], stdout=output, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 45
@@ -565,6 +570,10 @@ def test_native_mock_stack_starts_canonical_runtime_bootstrap_and_authenticated_
                     if status["operation"]["operation_state"] == "IDLE":
                         assert challenge
                         assert status["target"]["platform"] == "mock"
+                        with urlopen("http://127.0.0.1:18080/api/mock/runtime", timeout=2) as response:
+                            settings = json.load(response)
+                        assert settings["ok"] is True
+                        assert settings["mock_runtime"]["enabled"] is True
                         break
                 except (OSError, KeyError):
                     pass

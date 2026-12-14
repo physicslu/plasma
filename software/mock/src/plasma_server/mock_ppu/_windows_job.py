@@ -136,6 +136,7 @@ def run_with_manager(main, *, root, control_plane, config) -> None:
         child = subprocess.Popen([
             sys.executable, "-I", "-B", "-m", "plasma_server.mock_ppu", "serve",
             "--root", str(root), "--control-plane", str(control_plane), "--sites", "1",
+            "--mock-runtime-profile", str(Path(root).parent / "state" / "mock-runtime-profile.yaml"),
             "--manager-url", f"http://{host}:{port}", "--log-dir", str(Path(root).parent / "mock-logs"),
         ], env=dict(os.environ, PLASMA_MOCK_PARENT_JOB=job_name, PYTHONUNBUFFERED="1"))
 
