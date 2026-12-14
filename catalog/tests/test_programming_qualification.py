@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from catalog_admission_expectations import manifest_count
+from catalog_admission_expectations import accepted_l2_count, manifest_count
 
 import unittest
 import json
@@ -101,12 +101,13 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
 
     def test_accepted_results_preserve_st_77_and_f4_l2_without_downgrading_l3(self):
         rows = product_snapshot().qualifications.values()
-        self.assertEqual(sum(q["reviewed"] for q in rows), 2380)
-        self.assertEqual(sum(q["job_selectable"] for q in rows), 2380)
+        l2 = accepted_l2_count()
+        self.assertEqual(sum(q["reviewed"] for q in rows), l2 + 77)
+        self.assertEqual(sum(q["job_selectable"] for q in rows), l2 + 77)
         self.assertEqual(sum(q["ppu_readiness_source"] == "DIRECT_HIL" for q in rows), 1)
         self.assertEqual(sum(q["ppu_readiness_source"] == "FAMILY_DERIVED" for q in rows), 76)
-        self.assertEqual(product_level_counts(), {"0": 149, "1": manifest_count() - 149 - 2303 - 77,
-                                                  "2": 2303, "3": 77})
+        self.assertEqual(product_level_counts(), {"0": 149, "1": manifest_count() - 149 - l2 - 77,
+                                                  "2": l2, "3": 77})
 
         blue_pill = _published("STMicroelectronics", "STM32F103C8T6")
         self.assertEqual(blue_pill["catalog_level"], 3)
@@ -295,8 +296,9 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
         assert provider.lookup("STMicroelectronics", icpn) is None
     for icpn in ("STM32G0B1", "STM32G0B1CB", "STM32G0B1CBT6-NONEXISTENT"):
         assert _published("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
-    assert product_level_counts() == {"0": 149, "1": manifest_count() - 149 - 2303 - 77,
-                                                          "2": 2303, "3": 77}
+    l2 = accepted_l2_count()
+    assert product_level_counts() == {"0": 149, "1": manifest_count() - 149 - l2 - 77,
+                                                          "2": l2, "3": 77}
 
 
 def test_stm32f4_387_exact_sector_and_admission() -> None:
