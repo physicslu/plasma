@@ -437,7 +437,7 @@ jobs:
             software/python/tests/test_z2_python_runtime_artifact.py \
             software/python/tests/test_z2_ps_release_cache_contract.py \
             software/python/tests/test_z2_bootstrap_deployment_call_graph.py \
-            --deselect software/python/tests/test_z2_ps_release_cache_contract.py::test_formal_artifact_is_pinned_by_bytes_and_build_identity
+            -k "not test_formal_artifact_is_pinned_by_bytes_and_build_identity"
 
       - name: Check the pinned build identity
         id: pin

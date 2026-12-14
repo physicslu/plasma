@@ -51,9 +51,8 @@ def test_unpinned_candidate_is_uploaded_then_refused() -> None:
     """DPS-03 R1: CI builds a reviewable candidate, then the job fails; never a Kit/cache/release input."""
     job = python_job()
     early = step("Prove clean-PYNQ bootstrap compatibility")
-    assert early.count("--deselect") == 1
-    assert "--deselect software/python/tests/test_z2_ps_release_cache_contract.py::" \
-        "test_formal_artifact_is_pinned_by_bytes_and_build_identity" in early
+    assert early.count(" -k ") == 1 and "--deselect" not in early
+    assert '-k "not test_formal_artifact_is_pinned_by_bytes_and_build_identity"' in early
     enforce = step("Enforce the pinned build identity")
     assert enforce.strip() == ("run: python -m pytest -q software/python/tests/test_z2_ps_release_cache_contract.py"
                                "::test_formal_artifact_is_pinned_by_bytes_and_build_identity")
