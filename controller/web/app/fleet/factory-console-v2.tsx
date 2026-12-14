@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { enablePublicMockEvents, getManagerEventsStatus, managerEventRevision, managerTopicRevision, observeManagerEvents, subscribeManagerEventsStatus, waitForManagerEvents } from "../manager-events";
+import { getManagerEventsStatus, managerEventRevision, managerTopicRevision, observeManagerEvents, subscribeManagerEventsStatus, waitForManagerEvents } from "../manager-events";
 import type { BatchReadinessCode } from "../batch-readiness";
 import { beginBatchExecutionActivity, notifyBatchExecutionActivityChanged } from "../batch-execution-activity";
 import type { DeviceSearchResult } from "../device-catalog-api";
@@ -303,14 +303,6 @@ function ppuState(sites: SiteRuntime[]): SiteRunState | "partial" {
 
 export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null }: { mockOnly?: boolean; mockSettings?: MockRuntimeSettings | null }) {
   const { t } = useI18n();
-  useEffect(() => {
-    if (!mockOnly) return;
-    void fetch("/api/manager/ppu", { cache: "no-store" }).then(async response => {
-      if (response.ok && (await response.json()).public_mock_demo === true) {
-        await enablePublicMockEvents();
-      }
-    }).catch(() => { /* REST reconciliation remains authoritative. */ });
-  }, [mockOnly]);
   const liveUpdates = useSyncExternalStore(subscribeManagerEventsStatus, getManagerEventsStatus, () => "polling" as const);
   const text = Object.fromEntries(copyKeys.map(key => [key, t(`pmode.${key}`)])) as Record<typeof copyKeys[number], string>;
   const {

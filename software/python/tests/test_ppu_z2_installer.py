@@ -906,3 +906,63 @@ def test_fresh_activation_reports_started_services_instead_of_reuse(tmp_path, mo
     assert set(evidence["activation"]["started"]) == {
         *installer.STAGE_C_SERVICES, "plasma-server.service", "plasma-web.service",
         installer.RUNTIME_ACTIVATION_SERVICE}
+
+
+class _ColdStartGateway:
+    """Fake Gateway on a fake clock: connection refused until ``ready_at_s``."""
+
+    def __init__(self, ready_at_s: float) -> None:
+        self.now = 0.0
+        self.ready_at_s = ready_at_s
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+    def open(self, url: str, timeout: float):
+        import io
+        import urllib.error
+
+        if self.now < self.ready_at_s:
+            raise urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+        payload = ({"ok": True, "gateway": "alive", "execution": "ready"} if url.endswith("/api/health/ready")
+                   else {"ppu": {"active_resources": {"state": "VERIFIED"}}})
+        response = io.BytesIO(json.dumps(payload).encode("utf-8"))
+        response.status = 200
+        return response
+
+
+def _cold_start(monkeypatch: pytest.MonkeyPatch, ready_at_s: float) -> _ColdStartGateway:
+    gateway = _ColdStartGateway(ready_at_s)
+    monkeypatch.setattr(installer.time, "monotonic", gateway.monotonic)
+    monkeypatch.setattr(installer.time, "sleep", gateway.sleep)
+    monkeypatch.setattr(installer.urllib.request, "build_opener", lambda *handlers: gateway)
+    return gateway
+
+
+# DPS-02 D4: physical Z2 Gateway cold start after activation measured 26.2-36.2 s
+# (ppu.pyz, no bytecode cache); the 30 s probe rolled back a healthy release.
+@pytest.mark.parametrize("ready_at_s", [32.6, 36.2, 60.0])
+def test_dps02_activation_readiness_waits_for_measured_z2_gateway_cold_start(
+    monkeypatch: pytest.MonkeyPatch, ready_at_s: float,
+) -> None:
+    _cold_start(monkeypatch, ready_at_s)
+    ready = installer._health_ready("192.168.2.99")
+    assert ready["execution"] == "ready"
+    assert ready["installation_resources"]["resolver"] == "WIRED"
+
+
+def test_dps02_activation_readiness_stays_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    gateway = _cold_start(monkeypatch, ready_at_s=float("inf"))
+    with pytest.raises(installer.Z2InstallerError, match="readiness deadline exceeded"):
+        installer._health_ready("192.168.2.99")
+    assert installer.GATEWAY_READINESS_DEADLINE_S <= gateway.now < installer.GATEWAY_READINESS_DEADLINE_S + 3
+    # Well inside the Bootstrap BOOTING timeout, so a failed activation still ends in RECOVERY.
+    assert installer.GATEWAY_READINESS_DEADLINE_S < 180.0
+
+
+def test_dps02_kit_verify_readiness_uses_the_same_bound() -> None:
+    backend = (ROOT / "utilities" / "plasmactl" / "backends" / "plasmactl-z2-ps").read_text(encoding="utf-8")
+    assert f"deadline = time.monotonic() + {installer.GATEWAY_READINESS_DEADLINE_S}\n" in backend

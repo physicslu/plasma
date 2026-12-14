@@ -216,7 +216,7 @@ def direct(path, ownership, bound):
         labels.add("WEB")
     if path.startswith("pl/"):
         labels.update(("PL","PS_PL_ABI"))
-    if physical.startswith(("controller/packaging/","controller/utilities/")) or path in ("release/product.json","render.yaml"):
+    if physical.startswith(("controller/packaging/","controller/utilities/")) or path == "release/product.json":
         labels.add("DEPLOYMENT")
     if physical.startswith("ps/"):
         # PS control plane (RAO M2-01): installed on the PPU by Bootstrap.
