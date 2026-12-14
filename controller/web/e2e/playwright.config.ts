@@ -3,6 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "./tests",
   testIgnore: [
+    "installed-mock-batch.spec.ts",
     "mock-cd-runtime.spec.ts",
     "engineering-programming-asset-cache-runtime.spec.ts",
     "production-multi-ppu-runtime.spec.ts",

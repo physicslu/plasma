@@ -260,11 +260,11 @@ export async function enableControllerLiveUpdates(page: Page) {
 }
 
 /** Real Mock CD uses the dedicated Mock Demo, never the physical EMode surface. */
-export async function openMockProgramming(page: Page, alias: string, siteIds: readonly number[], operations: Operation[], image?: { name: string; mimeType: string; buffer: Buffer }) {
+export async function selectMockProductionSites(page: Page, alias: string, siteIds: readonly number[], expectedPpus: number) {
   await page.goto("/fleet/mock");
   const workspace = page.locator('main[data-mock-only="true"]');
   await expect(workspace).toBeVisible();
-  await expect(workspace.locator(".productionTreePpu")).toHaveCount(2, { timeout: 30_000 });
+  await expect(workspace.locator(".productionTreePpu")).toHaveCount(expectedPpus, { timeout: 30_000 });
   // Wait for the default or restored committed Production Set before editing.
   await expect(workspace.locator("[data-production-ppu]").first()).toBeVisible({ timeout: 30_000 });
   await page.evaluate(() => document.querySelectorAll("details").forEach(item => { item.open = true; }));
@@ -275,6 +275,11 @@ export async function openMockProgramming(page: Page, alias: string, siteIds: re
   }
   await workspace.getByRole("button", { name: "SET PRODUCTION SITES", exact: true }).click();
   await expect(workspace.locator(`[data-production-ppu="${alias}"]`)).toBeVisible();
+  return workspace;
+}
+
+export async function openMockProgramming(page: Page, alias: string, siteIds: readonly number[], operations: Operation[], image?: { name: string; mimeType: string; buffer: Buffer }) {
+  const workspace = await selectMockProductionSites(page, alias, siteIds, 2);
   await expandProgrammingSettings(page);
   const job = programmingJob(page, "production");
   await job.getByLabel("Target IC").fill(managed.icpn);

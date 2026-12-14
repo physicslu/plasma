@@ -5,6 +5,7 @@ const artifactRoot = "../../../artifacts/mock-cd-browser";
 export default defineConfig({
   testDir: "./tests",
   testMatch: [
+    "installed-mock-batch.spec.ts",
     "mock-cd-runtime.spec.ts",
     "engineering-programming-asset-cache-runtime.spec.ts",
     "production-multi-ppu-runtime.spec.ts",
