@@ -163,3 +163,17 @@ A passing workflow supports Windows x86_64 common runtime, MSI construction, Pro
 It does **not** prove code signing, trusted publisher distribution, upgrade/rollback migration, a real operator workstation, Manager→real Z2, PS↔PL, or real IC programming.
 
 Release Identity v2 improves provenance and field traceability; it is not publisher-authenticity evidence.
+
+## Production Log on native Windows (WCF-01)
+
+The Manager uses a nonblocking byte-range lock on its existing .lock file,
+explicit binary descriptors for JSONL offsets, OS free-space reporting, file
+flush before commit publication, and same-volume Win32 MoveFileExW write-through
+for checkpoint names, HEAD/settings replacement and closed-log retirement.
+Unix retains flock and its directory fsync path. Closed-log retirement does not
+permit deletion of active or recovery-protected logs. An interrupted Windows
+retirement may leave a hidden .deleted file; it is not an admitted log file and
+is not automatically removed. Native process-crash/lock and recovery tests do
+not establish full sudden-power-loss namespace durability on every Windows
+filesystem/storage configuration; that remains NOT_VERIFIED. Do not claim POSIX
+directory-fsync equivalence or real programming qualification from MSI CI.

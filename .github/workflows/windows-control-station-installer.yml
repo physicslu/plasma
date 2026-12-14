@@ -91,6 +91,7 @@ jobs:
           python -m pytest -q
           software/python/tests/test_windows_control_station_installer.py
           software/python/tests/test_control_station_runtime.py
+          software/python/tests/test_manager_journal_serialization.py
       - name: Build and verify Windows Common Release Format input
         shell: pwsh
         run: |

@@ -29,16 +29,25 @@ from __future__ import annotations
 import collections
 import copy
 import errno
-import fcntl
 import hashlib
 import json
 import os
 import re
+import shutil
 import threading
 import weakref
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping
+
+if os.name == "nt":
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+else:
+    import fcntl
+
+_BINARY = getattr(os, "O_BINARY", 0)
 
 SCHEMA = "plasma.manager.production-log.v1"
 DIRECTORY_NAME = "production-log"
@@ -77,8 +86,7 @@ class ProductionLogError(RuntimeError):
 
 
 def _statvfs_free(path: Path) -> int:
-    stat = os.statvfs(path)
-    return stat.f_bavail * stat.f_frsize
+    return shutil.disk_usage(path).free
 
 
 def _utcnow() -> datetime:
@@ -103,16 +111,53 @@ def _fsync_directory(path: Path) -> None:
         os.close(fd)
 
 
+def _move_write_through(source: Path, destination: Path, *, replace: bool) -> None:
+    # Windows has no portable directory fsync. Use its native same-volume
+    # write-through rename for namespace publication, never a copy fallback.
+    move = ctypes.WinDLL("kernel32", use_last_error=True).MoveFileExW
+    move.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD)
+    move.restype = wintypes.BOOL
+    flags = 0x8 | (0x1 if replace else 0)  # WRITE_THROUGH | REPLACE_EXISTING
+    if not move(str(source), str(destination), flags):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _publish_file(source: Path, destination: Path, *, replace: bool = True) -> None:
+    if os.name == "nt":
+        _move_write_through(source, destination, replace=replace)
+    else:
+        os.replace(source, destination)
+        _fsync_directory(destination.parent)
+
+
+def _create_checkpoint_file(path: Path) -> None:
+    if os.name != "nt":
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_APPEND, 0o600)
+        os.close(fd)
+        return
+    # Publish the new name without replacing a collision. The actual
+    # checkpoint is subsequently appended and flushed before publishing HEAD.
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _BINARY, 0o600)
+    try:
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        _publish_file(temporary, path, replace=False)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def _atomic_write(path: Path, data: bytes) -> None:
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
-        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _BINARY, 0o600)
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        _fsync_directory(path.parent)
+        _publish_file(temporary, path)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
@@ -591,9 +636,13 @@ class ProductionLog:
 
     # ------------------------------------------------------------ lifecycle
     def _acquire_directory_lock(self) -> None:
-        fd = os.open(self.directory / LOCK_NAME, os.O_RDWR | os.O_CREAT, 0o600)
+        fd = os.open(self.directory / LOCK_NAME, os.O_RDWR | os.O_CREAT | _BINARY, 0o600)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if os.name == "nt":
+                # Byte zero is locked even when the lock file is empty.
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             os.close(fd)
             raise ProductionLogError(
@@ -1130,11 +1179,9 @@ class ProductionLog:
             if newest is not None and file_order(name) <= file_order(newest):
                 continue
             try:
-                fd = os.open(self.directory / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL
-                             | os.O_APPEND, 0o600)
+                _create_checkpoint_file(self.directory / name)
             except FileExistsError:
                 continue
-            os.close(fd)
             return name
         raise ProductionLogError("PRODUCTION_LOG_NAME_EXHAUSTED", stamp)
 
@@ -1168,7 +1215,7 @@ class ProductionLog:
                 self.verify_durable()
             try:
                 name = self._next_name()
-                fd = os.open(self.directory / name, os.O_WRONLY | os.O_APPEND)
+                fd = os.open(self.directory / name, os.O_WRONLY | os.O_APPEND | _BINARY)
             except OSError as exc:
                 self._failure = f"PRODUCTION_LOG_ROTATION_{type(exc).__name__}"
                 raise ProductionLogError(self._failure, str(exc)) from exc
@@ -1180,7 +1227,8 @@ class ProductionLog:
             self._state = {}
             try:
                 self._write(self._frame(records, self.clock()))
-                _fsync_directory(self.directory)
+                if os.name != "nt":
+                    _fsync_directory(self.directory)
                 _atomic_write(self.directory / HEAD_NAME, _dumps(
                     {"schema": SCHEMA, "checkpoint_file": name,
                      "updated_at": self.clock().isoformat()}) + b"\n")
@@ -1286,8 +1334,15 @@ class ProductionLog:
             if state != "CLOSED":
                 raise ProductionLogError("PRODUCTION_LOG_FILE_PROTECTED", f"{name}: {reason}")
             size = path.stat().st_size
-            path.unlink()
-            _fsync_directory(self.directory)
+            if os.name == "nt":
+                # Remove the canonical closed-file name via a write-through
+                # rename before unlinking; no recovery file may reach here.
+                retired = path.with_name(f".{path.name}.{os.getpid()}.deleted")
+                _publish_file(path, retired, replace=False)
+                retired.unlink()
+            else:
+                path.unlink()
+                _fsync_directory(self.directory)
             self._refs_cache.pop(name, None)
             self._commit([self._notice("USR", "WARN", f"LOG FILE DELETED · {name} · {size} B",
                                        file=name, size=size)])

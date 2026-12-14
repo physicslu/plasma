@@ -9,6 +9,8 @@ from __future__ import annotations
 import errno
 import json
 import os
+import subprocess
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -165,12 +167,22 @@ def test_live_external_log_damage_blocks_new_work_and_ack(tmp_path, damage):
     log.sync({"run": {"r1": run("r1")}})
     active = log_files(log.directory)[-1]
     old_state = log.entities("run")
-    if damage == "unlink":
-        active.unlink()
-    elif damage == "replace":
-        replacement = active.with_suffix(".replacement")
-        replacement.write_bytes(active.read_bytes())
-        os.replace(replacement, active)
+    if damage in ("unlink", "replace"):
+        try:
+            if damage == "unlink":
+                active.unlink()
+            else:
+                replacement = active.with_suffix(".replacement")
+                replacement.write_bytes(active.read_bytes())
+                os.replace(replacement, active)
+        except PermissionError:
+            if os.name != "nt":
+                raise
+            # Windows may deny removal/replacement of the live descriptor.
+            # Prove the original file is still authoritative, not a false PASS.
+            log.verify_durable()
+            assert log.entities("run") == old_state
+            return
     elif damage == "same_inode":
         # Change the timestamp deterministically without changing length.
         st = active.stat()
@@ -197,11 +209,31 @@ def test_live_unlink_during_fsync_never_publishes_commit(tmp_path, monkeypatch):
     real_fsync = os.fsync
 
     def unlink_then_fsync(fd):
-        active.unlink()
+        try:
+            active.unlink()
+        except PermissionError:
+            if os.name != "nt":
+                raise
+            # The OS prevented deletion; simulate no storage mutation.
+            real_fsync(fd)
+            return
         real_fsync(fd)  # valid fd even after its directory entry disappeared
 
     with monkeypatch.context() as patch:
         patch.setattr(pl.os, "fsync", unlink_then_fsync)
+        if os.name == "nt":
+            # A denied unlink is a protected commit; if the OS permits the
+            # unlink, the production log must still detect it and refuse.
+            try:
+                log.sync({"run": {"r1": run("r1", outcome="PASS")}})
+            except pl.ProductionLogError as exc:
+                assert exc.code == "PRODUCTION_LOG_ACTIVE_FILE_CHANGED"
+                assert log.entities("run") == old_state
+                return
+            assert active.exists()
+            assert log.entities("run")["r1"]["outcome"] == "PASS"
+            log.verify_durable()
+            return
         with pytest.raises(pl.ProductionLogError) as caught:
             log.sync({"run": {"r1": run("r1", outcome="PASS")}})
     assert caught.value.code == "PRODUCTION_LOG_ACTIVE_FILE_CHANGED"
@@ -501,19 +533,32 @@ def test_console_history_pages_survive_rotation_restart_and_clock_rollback(tmp_p
 
 # ------------------------------------------------- ownership / migration
 def test_one_writer_per_directory(tmp_path):
-    import fcntl
     first = opened(tmp_path)
     second = opened(tmp_path)                                       # in-process restart
     with pytest.raises(pl.ProductionLogError) as caught:
         first.sync({"run": {"r1": run("r1")}})
     assert caught.value.code == "PRODUCTION_LOG_SUPERSEDED"
     second.sync({"run": {"r1": run("r1")}})
-    fd = os.open(second.directory / pl.LOCK_NAME, os.O_RDWR)
-    try:
-        with pytest.raises(OSError):                                # another process is refused
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    finally:
-        os.close(fd)
+    # Real cross-process contention on each native platform (not an
+    # in-process flock simulation). Closing the writer must release ownership.
+    code = """
+import sys
+from pathlib import Path
+from plasma_manager.production_log import ProductionLog, ProductionLogError
+try:
+    log = ProductionLog(Path(sys.argv[1]))
+except ProductionLogError as exc:
+    print(exc.code)
+    raise SystemExit(9)
+log.close()
+"""
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(str(p) for p in sys.path if p)}
+    args = [sys.executable, "-c", code, str(second.directory)]
+    denied = subprocess.run(args, env=env, capture_output=True, text=True, timeout=30)
+    assert denied.returncode == 9 and denied.stdout.strip() == "PRODUCTION_LOG_LOCKED", denied.stderr
+    second.close()
+    acquired = subprocess.run(args, env=env, capture_output=True, text=True, timeout=30)
+    assert acquired.returncode == 0, acquired.stderr
 
 
 def log_snapshot(root: Path) -> dict[str, bytes]:
@@ -622,8 +667,14 @@ def test_transaction_evidence_keeps_one_job_binding_and_reads_back_whole(tmp_pat
 
 def test_an_unreferenced_log_releases_its_descriptors(tmp_path):
     import gc
-    before = len(os.listdir("/proc/self/fd"))
+    # The /proc descriptor count is Linux-specific; every platform must
+    # nevertheless release ownership after garbage collection.
+    before = len(os.listdir("/proc/self/fd")) if sys.platform.startswith("linux") else None
     for index in range(50):
         pl.ProductionLog(tmp_path / str(index) / "production-log")
     gc.collect()
-    assert len(os.listdir("/proc/self/fd")) - before <= 2
+    if before is not None:
+        assert len(os.listdir("/proc/self/fd")) - before <= 2
+    for index in range(50):
+        log = pl.ProductionLog(tmp_path / str(index) / "production-log")
+        log.close()
