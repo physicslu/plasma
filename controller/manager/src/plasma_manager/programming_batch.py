@@ -474,8 +474,8 @@ class ProgrammingBatchCoordinator:
         #: renamed out of the way. The v2 writer keeps its own file.
         #: Cycle History when no journal file is configured (Host tests).
         self._memory_ledger: dict[str, list[dict[str, Any]]] = {}
-        #: History records of a load or migration, committed together with
-        #: the working set they explain (one atomic production-log commit).
+        #: History records staged with their Batch working-set update for
+        #: one atomic production-log commit.
         self._staged_ledger: list[tuple[str, dict[str, Any]]] = []
         #: The unified Controller production log (PERF-04-01), shared with
         #: the workflow: Batches, Cycle History and Production History.
@@ -686,8 +686,11 @@ class ProgrammingBatchCoordinator:
                 "next_offset": offset + len(page), "records": page}
 
     def _ledger_append_locked(self, batch_id: str, record: Mapping[str, Any]) -> None:
-        """Durably append one Cycle History record BEFORE the working set
-        reflects it. It is the Production History record too (one copy)."""
+        """Stage Cycle History for the caller's immediate Batch persistence.
+
+        The same record is Production History (one copy). The caller holds
+        the Batch lock through its working-set change and durable commit.
+        """
         try:
             if self.production_log is None:
                 self._memory_ledger.setdefault(batch_id, []).append(dict(record))

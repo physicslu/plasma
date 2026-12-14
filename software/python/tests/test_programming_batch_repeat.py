@@ -1036,6 +1036,7 @@ def test_daily_controller_archive_survives_batch_and_ppu_history_loss(tmp_path, 
     restarted.production_log.clock = lambda: datetime.fromisoformat(stamp["now"])
     with restarted._lock:
         restarted._ledger_append_locked(s.batch_id, {"type": "probe", "batch_id": s.batch_id})
+        restarted._persist_locked()
     assert restarted.controller_history("2026-12-06") == first
     assert restarted.controller_history("2026-12-07")["total"] == 1
     assert any(e["message"].startswith("PROBE") for e in restarted.production_log.console()["events"])
