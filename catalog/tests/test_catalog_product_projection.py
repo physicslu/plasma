@@ -97,6 +97,57 @@ def test_git_delta_rejects_unknown_engineering_input_before_provider(monkeypatch
         validate_accepted_catalog_delta(path, path, {"data/unclassified-engineering-input.json"})
 
 
+def test_git_delta_ci_consumers_reuse_existing_results(monkeypatch) -> None:
+    from catalog.catalog_engineering_repository import _CATALOG_CI_CONSUMERS
+    from catalog.qualification import programming_qualification
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("CI consumers must not initialize qualification")
+
+    monkeypatch.setattr(programming_qualification, "ProgrammingQualificationRegistry", forbidden)
+    path = default_catalog_manifest_path()
+    assert validate_accepted_catalog_delta(path, path, _CATALOG_CI_CONSUMERS) == {
+        "qualified": [], "unchanged": get_default_device_catalog().size,
+        "software_provider_initializations": 0,
+    }
+
+
+def test_consumer_cannot_disguise_a_claimed_qualification_input(monkeypatch) -> None:
+    from catalog.qualification import programming_qualification
+
+    module = "data/ic-support/coverage_inventory.py"
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Unproved dependencies must stop before provider loading")
+    # A claimed global input cannot proceed through the consumer-only path.
+    import catalog.qualification.data_qualification as data
+    original = data.qualification_dependency_owners
+    def with_claim(*args):
+        return {**original(*args), module: ("shared", ())}
+    monkeypatch.setattr(data, "qualification_dependency_owners", with_claim)
+    monkeypatch.setattr(programming_qualification, "ProgrammingQualificationRegistry", forbidden)
+    path = default_catalog_manifest_path()
+    with pytest.raises(DeviceCatalogIntegrityError, match="unproved Exact ownership"):
+        validate_accepted_catalog_delta(path, path, {module})
+
+
+def test_new_candidate_binding_requires_actual_blob_and_exact_scope(tmp_path) -> None:
+    from catalog.catalog_engineering_repository import _candidate_binding_matches_source
+    from plasma_web.device_catalog import _git_blob_sha
+
+    path = "data/catalog-route.json"
+    (tmp_path / path).parent.mkdir()
+    source = tmp_path / path
+    source.write_bytes(b'{}')
+    sha = _git_blob_sha(source.read_bytes())
+    binding = f"{path}@{sha}"
+    assert _candidate_binding_matches_source(binding, {path}, {path}, tmp_path)
+    assert not _candidate_binding_matches_source(binding, set(), {path}, tmp_path)
+    assert not _candidate_binding_matches_source(binding, {path}, set(), tmp_path)
+    assert not _candidate_binding_matches_source(f"{path}@{'0' * 40}", {path}, {path}, tmp_path)
+    source.write_bytes(b'{"different":true}')
+    assert not _candidate_binding_matches_source(binding, {path}, {path}, tmp_path)
+
+
 def test_git_delta_allows_real_order_without_peer_but_requires_source_and_route() -> None:
     from catalog.catalog_engineering_repository import _validate_exact_identity_source
 

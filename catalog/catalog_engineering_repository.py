@@ -1234,7 +1234,31 @@ def _canonical_input_delta(base_manifest, manifest, old, current, changed):
     return owned, changed_exact, withdrawn
 
 
-def _validate_exact_identity_source(row, previous, authority_hosts, known_routes, engine):
+# These existing CI consumers read Catalog evidence; they do not own it.
+# A path that is claimed as an input on either side is still verified.
+_CATALOG_CI_CONSUMERS = frozenset({
+    "data/device-catalog/research/adr0002_st_phase1_information_v1.py",
+    "data/device-catalog/research/test_adr0002_st_phase1_information_v1.py",
+    "data/ic-support/coverage_inventory.py",
+    "data/ic-support/test_coverage_inventory.py",
+})
+
+
+def _candidate_binding_matches_source(binding, verified, changed_sources, root):
+    from plasma_web.device_catalog import _git_blob_sha
+
+    path, sep, digest = binding.partition("@")
+    if not sep or path not in verified or path not in changed_sources:
+        return False
+    source = root / path
+    if not source.is_file() and Path(path).parent == Path("catalog/qualification") and Path(path).suffix == ".py":
+        # Engineering modules are not copied into the exported Catalog tree.
+        source = Path(__file__).resolve().parents[1] / path
+    return source.is_file() and _git_blob_sha(source.read_bytes()) == digest
+
+
+def _validate_exact_identity_source(row, previous, authority_hosts, known_routes, engine,
+                                    *, verified_candidate=False):
     """Reuse reviewed canonical identity provenance; it cannot grant L2."""
     def url(value):
         try:
@@ -1254,6 +1278,20 @@ def _validate_exact_identity_source(row, previous, authority_hosts, known_routes
     exact = re.compile(r"(?<![a-z0-9])" + re.escape(row.identifier.casefold()) + r"(?![a-z0-9])")
     direct = any(any(link.hostname == host or link.hostname.endswith("." + host) for host in trusted_hosts)
                  and exact.search(unquote(link.path + "?" + link.query).casefold()) for link in links)
+    if not direct and verified_candidate and row.vendor == "Microchip":
+        # A scoped candidate loader has already validated the locked MCP response.
+        # The ordering endpoint can name the base rather than each packing suffix.
+        reference = row.source_reference or ""
+        base = re.compile(r"(?<![a-z0-9])" + re.escape(row.base_device.casefold()) + r"(?![a-z0-9])")
+        direct = (
+            bool(row.base_device)
+            and all(re.search(r"(?:^|[;\s])" + field + r"=" + value + r"(?=$|[;\s])", reference)
+                    for field, value in (("partNumber", re.escape(row.identifier)),
+                                         ("basePartNumber", re.escape(row.base_device)),
+                                         ("original_response_sha256", "[0-9a-f]{64}")))
+            and any(link.hostname in {"www.microchip.com", "ww1.microchip.com"}
+                    and base.search(unquote(link.path + "?" + link.query).casefold()) for link in links)
+        )
     # An existing verified identity can keep its locked origin when correcting
     # URL-independent metadata; a changed identity/route still needs its own source.
     retained = previous is not None and all(
@@ -1381,11 +1419,31 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
                         fallback_hosts[row.vendor].add(parsed.hostname.removeprefix("www."))
     load_scope, refreshed = (), {}
     if touched or changed_exact:
-        from catalog.qualification.data_qualification import affected_source_qualification
+        from catalog.qualification.data_qualification import affected_source_qualification, qualification_dependency_owners
         from catalog.qualification.programming_qualification import qualification_source_bindings
 
+        standalone = tuple(qualification_source_bindings(catalog, new_root))
+        ci_consumers = touched & _CATALOG_CI_CONSUMERS
+        if ci_consumers:
+            # Test/report status does not override a manifest, receipt or
+            # engineering dependency on either side of the Delta.
+            for entries in (before_results, results):
+                for entry in entries.values():
+                    proof = entry[3]
+                    ci_consumers.difference_update(proof["data"])
+                    ci_consumers.discard(proof["binding"].partition("@")[0])
+            for root, manifest_path, identity in ((old_root, base_manifest, previous), (new_root, manifest, catalog)):
+                for item in json.loads(manifest_path.read_bytes())["sources"]:
+                    source = (manifest_path.parent / item["path"]).resolve()
+                    ci_consumers.discard(source.relative_to(root).as_posix())
+                owners = {(r.vendor, r.family) for r in identity.records if r.identity_state == "IDENTIFIED"}
+                ci_consumers.difference_update(
+                    qualification_dependency_owners(lambda path: (root / path).read_bytes(), owners))
+            for paths, *_ in (*standalone, *qualification_source_bindings(previous, old_root)):
+                ci_consumers.difference_update(paths)
+            touched -= ci_consumers
         prior = []
-        for paths, _, _, _ in qualification_source_bindings(catalog, new_root):
+        for paths, _, _, _ in standalone:
             if not touched.intersection(paths):
                 continue
             # Use the predecessor's actual accepted binding, not the current
@@ -1453,8 +1511,9 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
         stamp = row.catalog_revision_sha256 if key in added else old_proof["source_revision_sha256"]
         if proof["source_revision_sha256"] != stamp:
             raise DeviceCatalogIntegrityError("Exact source revision stamp mismatch")
+        new_candidate = False
         if q["catalog_level"] >= 2:
-            permitted = dependency_paths[key]
+            permitted = dependency_paths.get(key, set())
             prior_files = set(old_proof.get("data", ()))
             current_files = set(proof["data"])
             matched = (current_files & permitted) - {"release/plasma-openocd-engine.json",
@@ -1477,7 +1536,12 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
                 path, sep, digest = proof["binding"].partition("@")
                 if not sep or path not in verified or proof["data"].get(path) != digest:
                     raise DeviceCatalogIntegrityError("stored candidate binding differs from verified route evidence")
-            if (not old_proof and (proof["data"] or proof["binding"])
+            if not old_proof and q["catalog_level"] == 1 and q.get("route_evidence") == "backend_candidate_registry":
+                new_candidate = (not proof["data"] and _candidate_binding_matches_source(
+                    proof["binding"], verified, changed_sources, new_root))
+                if not new_candidate:
+                    raise DeviceCatalogIntegrityError("stored candidate binding differs from verified route evidence")
+            if (not old_proof and not new_candidate and (proof["data"] or proof["binding"])
                     or old_proof and (set(proof["data"]) - set(old_proof["data"])) - verified
                     or prior_q.get("catalog_level", 0) >= 2 and (not verified or proof["binding"])
                     or old_proof and prior_q["catalog_level"] < 2 and not promoted_route
@@ -1504,7 +1568,7 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
             if q["catalog_level"] < 2:
                 _validate_exact_identity_source(
                     row, old.get(key), authority_hosts[row.vendor] or fallback_hosts[row.vendor],
-                    known_routes, engine)
+                    known_routes, engine, verified_candidate=new_candidate)
             from catalog.qualification.backend_source_reference import backend_source_reference
             from catalog.qualification.openocd_provider_registry import mapped_source_description
             from catalog.research.manufacturer_device_basic import _registry_for_root
@@ -1532,6 +1596,9 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
                 display["backend_providers"] = [mapped_source_description(row, engine)]
             display.setdefault("backend_providers", [])
             expected_display = project_product_display(row, display)
+            if new_candidate:
+                from catalog.catalog_engineering_display import prepare_product_display
+                expected_display = project_product_display(row, prepare_product_display(row, q))
         projected = project_product_qualification(row, q)
         projected["product_display"] = expected_display
         if projected != results[key][4]:

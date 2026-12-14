@@ -41,9 +41,9 @@ class VersionedProviderRegistryTests(unittest.TestCase):
     def describe(self, part):
         return self.provider.describe("STMicroelectronics", part)
 
-    def test_all_4629_exact_icpns_and_independent_states(self):
+    def test_current_exact_icpns_and_independent_states(self):
         self.assertEqual(self.catalog.size, manifest_count())
-        self.assertEqual(sum(row.vendor == "STMicroelectronics" for row in self.catalog.records), 4629)
+        self.assertEqual(sum(row.vendor == "STMicroelectronics" for row in self.catalog.records), manifest_count("STMicroelectronics"))
         self.assertEqual(sum(row.vendor == "NXP" and row.family == "KL25" for row in self.catalog.records), 12)
         self.assertEqual(sum(row.vendor == "NXP" and row.family == "MCX" and row.mapping_status == "no_mapping" for row in self.catalog.records),196)
         self.assertEqual(sum(row.vendor == "NXP" and row.family == "K32L2" and row.mapping_status == "no_mapping" for row in self.catalog.records),16)
@@ -70,8 +70,9 @@ class VersionedProviderRegistryTests(unittest.TestCase):
                 self.assertEqual(binding["qualified_hardware_operations"], [])
         self.assertEqual(no_provider, manifest_count() - mapped_count() - 362)
         microchip = [r for r in self.catalog.records if r.vendor == "Microchip"]
-        self.assertEqual(len(microchip), 1015)
-        self.assertTrue(all(not self.provider.describe(r.vendor, r.identifier) for r in microchip))
+        self.assertEqual(len(microchip), manifest_count("Microchip"))
+        self.assertTrue(all(not self.provider.describe(r.vendor, r.identifier)
+                            for r in microchip if r.family in {"SAML1X", "PIC32MX"}))
         self.assertEqual(per_family[("STM32H5", "candidate")], 190)
         self.assertEqual(per_family[("STM32C5", "candidate")], 172)
 
