@@ -126,3 +126,25 @@ test("technology overview is bilingual and keeps the existing product entry", as
   await expect(overview.getByRole("heading", { name: "Engineering evidence and qualification" })).toBeVisible();
   await expect(overview.getByRole("heading", { name: "System architecture" })).toBeVisible();
 });
+
+test("V2.1 video is opt-in, responsive, and uses only the approved video", async ({ page }) => {
+  const embed = "https://www.youtube-nocookie.com/embed/SRXUREXNMAI?autoplay=1";
+  await page.route("https://www.youtube-nocookie.com/**", route =>
+    route.fulfill({ status: 200, contentType: "text/html", body: "<html><body>Local test fixture</body></html>" })
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/demo");
+  const panel = page.locator(".demoVideoPanel");
+  await expect(panel.getByRole("heading", { name: "PLASMA Technology Overview V2.1" })).toBeVisible();
+  await expect(panel.locator("iframe")).toHaveCount(0);
+  await expect(panel.getByRole("link", { name: "在 YouTube 觀看 V2.1 ↗" })).toHaveAttribute("href", "https://youtu.be/SRXUREXNMAI");
+  await expect(page.locator('a[href*="AcAnuNKzspY"], iframe[src*="AcAnuNKzspY"]')).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "播放技術介紹影片" })).toBeVisible();
+  const box = await panel.locator(".demoVideoFrame").boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.width).toBeLessThanOrEqual(390);
+  expect(Math.abs(box!.width / box!.height - 16 / 9)).toBeLessThan(0.05);
+  await panel.getByRole("button", { name: "播放技術介紹影片" }).click();
+  await expect(panel.locator("iframe")).toHaveAttribute("src", embed);
+  await expect(page.locator("a.demoCard")).toHaveCount(6);
+});
