@@ -832,8 +832,14 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         batch_match = CANONICAL_BATCH_RE.fullmatch(parsed.path)
         if batch_match is not None:
             batch_id = batch_match.group(1)
+            view = parse_qs(parsed.query, keep_blank_values=True).get("view", ["detail"])
+            if view not in (["detail"], ["observation"]):
+                self._json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": {
+                    "code": "invalid_request", "message": "view must be detail or observation"}})
+                return
             self._programming_call(
-                lambda: (HTTPStatus.OK, self._batches().status_batch(batch_id)))
+                lambda: (HTTPStatus.OK, self._batches().status_batch(
+                    batch_id, observation=view == ["observation"])))
             return
         if parsed.path == "/api/programming/history":
             query = parse_qs(parsed.query)

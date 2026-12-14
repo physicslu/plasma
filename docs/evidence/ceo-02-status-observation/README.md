@@ -86,10 +86,11 @@ CLI adoption and missed/stale-event evaluation are not yet accepted.
   copying and socket emission attribution incomplete.
 - S02: principal payload fields and current consumers identified; lifecycle
   attribution and safe projection design incomplete.
-- S03: experiments now release the Batch lock while waiting for the workflow
-  owner, select a Run before projecting its dictionary, and omit JSON formatting
-  whitespace. Matched benefit is pending; no required payload field was removed.
-- S04: CLI polling changes NOT_RUN; existing authoritative behavior retained.
+- S03: FIFO handoff, direct Job progress projection, select-before-copy Run
+  lookup, compact JSON and a bounded observation view are under measurement.
+- S04: CLI polls the observation view and requires full detail before returning
+  a terminal, operator-wait or deadline result. Submission and reconciliation
+  remain unchanged. Matched acceptance is pending.
 - S05: existing mechanism inspected; executable acceptance pending.
 - S06: existing Batch coordinator/targets/lanes/repeat, CLI program and Manager
   invalidation suites: **323 passed, 1 skipped**, one pytest configuration
@@ -120,13 +121,22 @@ PR #1779 was checked while open, then merged at
 no CEO-01 branch was modified. The final comparison starts from this baseline.
 Earlier comparisons remain historical and cannot prove a delta against #1779.
 
-The Status experiment retains coordinator -> workflow acquisition order and
-reads the Batch again after waiting without the coordinator lock. It builds
-the response only with both owners locked. The regression holds workflow busy,
-allows a concurrent Batch writer to finish, then verifies the resulting snapshot
-includes that write. A second regression rejects projection of unrelated Runs
-when an attempt is looked up by plan ID. Neither path adds persistence, cache,
-timeout, retry or compatibility state.
+The initial experiment released the coordinator lock while waiting for workflow
+and retried acquisition. It was rejected: three old-baseline probe pairs had
+3 baseline versus 8 candidate timeouts; three actual-CLI pairs after #1779 had
+2 baseline versus 3 candidate CLI observation failures. All Jobs reconciled PASS.
+Successful-read p95 alone hid these failures. That acquisition loop and its
+obsolete regression were removed; the original joint snapshot lock order is
+restored. No timeout or retry limit was increased.
+
+The current experiment replaces coordinator RLock barging with reentrant FIFO
+handoff. Each release wakes only the next waiter; interrupted waiters cannot
+strand their successor. Persistence and Cycle settlement keep their original
+critical sections and durable barriers. Progress reads select the current Run
+under workflow ownership and read its Job directly, avoiding full Run copying.
+The observation view omits repeated detail that the CLI does not consume while
+waiting; full receipts, Runs and Cycle History remain on authoritative detail
+routes. CLI observation/detail mismatches fail closed without fallback or resend.
 
 Before synchronization with #1779, the affected suite passed **325 tests,
 1 skipped** in 247.45 seconds. Compact JSON passed the existing **10 ASGI
@@ -137,6 +147,22 @@ one Start and one Batch POST, CLI exit 0; Manager Batch Time 7.519929 seconds.
 It verifies the harness, not a matched performance improvement. The final
 64-Site 0.15-core comparison uses actual CLI submission and polling, retains
 CLI errors and journals, and reconciles read-only after any observation failure.
-Three matched pairs are running. Initial baseline sample: 64/64 PASS, CLI exit 0,
+Those three pairs are complete and rejected as described above. Initial baseline sample: 64/64 PASS, CLI exit 0,
 GET p95 6.903778 s, maximum 9.701299 s, zero CLI GET failures, Batch Time
 90.200055 s. This single sample is not final acceptance.
+
+The current candidate pilot (64 Sites, 0.15 core/512 MiB) completed 64/64 PASS,
+64 Mock safe-off receipts, all reservations NONE and CLI exit 0. It observed
+54 status reads with zero failures, p95 3.999832 s and maximum 7.796810 s.
+Actual status socket bytes: 11,755 sent to Manager, 1,290,047 received from
+Manager, including HTTP headers; response bodies totaled 1,279,948 bytes.
+Scope is CLI status GETs, excluding POST, PPU transport and read-only recovery.
+Manager Batch Time 83.484538 s and Manager CPU 4.03 s are single-sample
+observations, not reproducible improvement claims. Full matched acceptance,
+the 32/48-Site cases and one-core comparator remain outstanding.
+
+Current affected local suites: **402 passed, 1 skipped** in 249.24 seconds;
+separate view mismatch and interrupted-waiter regressions also pass. The
+environment reports a Starlette/httpx deprecation warning. Main advanced to
+`6e5611239574baa88e00223f7aaa03862c3b4720` with a Catalog CI-consumer allowlist
+and C5 test-only delta; Manager/CLI/PPU benchmark source is unchanged from #1779.

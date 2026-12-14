@@ -36,6 +36,7 @@ class FakeManager:
         self.polls_until_finished = 1
         self.never_finish = False
         self.lock = threading.Lock()
+        self.gets = []
 
     # -- model ---------------------------------------------------------------
     def admit(self, body: dict) -> dict:
@@ -123,12 +124,21 @@ def make_handler(manager: FakeManager):
 
         def do_GET(self):  # noqa: N802
             with manager.lock:
-                if m := re.fullmatch(r"/api/programming/batches/([0-9a-f]{32})", self.path):
+                manager.gets.append(self.path)
+                if m := re.fullmatch(r"/api/programming/batches/([0-9a-f]{32})(?:\?view=observation)?", self.path):
                     batch = manager.batches.get(m.group(1))
                     if batch is None:
                         return self.refuse(404, "programming_batch_not_found")
                     manager.advance(batch)
-                    return self.reply(200, {"ok": True, "batch": manager.view(batch)})
+                    view = manager.view(batch)
+                    if self.path.endswith("?view=observation"):
+                        view = json.loads(json.dumps(view))
+                        view["view"] = "observation"
+                        view.pop("attempts", None)
+                        view.pop("current_run", None)
+                        for unit in view["units"]:
+                            unit.pop("attempts", None)
+                    return self.reply(200, {"ok": True, "batch": view})
                 if m := re.fullmatch(r"/api/programming/starts/([0-9a-f]{32})", self.path):
                     if manager.fault == "reconcile_down":
                         return self.reply(503, {"ok": False})
@@ -226,6 +236,18 @@ def test_multi_ppu_multi_site_pass_uses_one_start_and_one_batch(manager, tmp_pat
     assert journal["submission"] == "ACCEPTED" and journal["batch_post_count"] == 1
     assert journal["source"]["sha256"] == hashlib.sha256(image.read_bytes()).hexdigest()
     assert "image_base64" not in json.dumps(journal)  # never the payload
+
+
+def test_watch_uses_observation_then_authoritative_detail(manager, tmp_path, image, capsys):
+    manager.polls_until_finished = 2
+    assert submit(manager, tmp_path, image) == programming.EXIT_PASS
+    result = output(capsys)
+    path = "/api/programming/batches/" + result["batch_id"]
+    reads = [route for route in manager.gets if route.startswith(path)]
+    assert len(reads) > 1 and all(route == path + "?view=observation" for route in reads[:-1])
+    assert reads[-1] == path
+    assert result["batch"]["sites"][0]["attempts"]
+    assert manager.count("/api/programming/batches") == 1
 
 
 @pytest.mark.parametrize(("outcomes", "expected", "code"), [

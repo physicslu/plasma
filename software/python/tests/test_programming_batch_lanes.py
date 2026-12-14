@@ -17,55 +17,93 @@ from .test_manager_journal_serialization import store_journal, stored_journal
 WAIT = 10
 
 
-def test_status_wait_for_workflow_does_not_block_batch_writer():
-    from types import SimpleNamespace
+def test_queued_batch_reader_is_not_overtaken_by_later_writers():
+    from plasma_manager.programming_batch import _BatchLock
 
-    waiting = threading.Event()
+    lock = _BatchLock()
+    observed = []
 
-    class WorkflowLock:
-        def __init__(self):
-            self.lock = threading.RLock()
+    def enter(label):
+        with lock:
+            observed.append(label)
 
-        def acquire(self, blocking=True):
-            acquired = self.lock.acquire(blocking=False)
-            if not acquired:
-                waiting.set()
-                if blocking:
-                    return self.lock.acquire()
-            return acquired
-
-        def release(self):
-            self.lock.release()
-
-        def __enter__(self):
-            self.acquire()
-
-        def __exit__(self, *exc):
-            self.release()
-
-    batches = object.__new__(ProgrammingBatchCoordinator)
-    batches._lock = threading.RLock()
-    batches.workflow = SimpleNamespace(_lock=WorkflowLock(), _runs={})
-    batches._batches = {"test": {"batch_id": "test", "units": [], "state": "running"}}
-    answers = []
-    with batches.workflow._lock:
-        reader = threading.Thread(target=lambda: answers.append(batches.status_batch("test")))
+    with lock:
+        with lock:
+            pass  # settlement and persistence may reenter on the same thread
+        reader = threading.Thread(target=enter, args=("reader",))
         reader.start()
-        assert waiting.wait(WAIT), "reader never waited for the held workflow lock"
-        acquired = batches._lock.acquire(timeout=1)
-        assert acquired, "Status GET retained the Batch lock while waiting"
+        deadline = time.monotonic() + WAIT
+        while True:
+            with lock._mutex:
+                if lock._waiters:
+                    break
+            assert time.monotonic() < deadline, "reader never queued"
+            time.sleep(0.001)
+        writers = [threading.Thread(target=enter, args=(index,)) for index in range(64)]
+        for writer in writers:
+            writer.start()
+    for thread in [reader, *writers]:
+        thread.join(WAIT)
+        assert not thread.is_alive()
+    assert observed[0] == "reader"
+    assert len(observed) == 65
+
+
+def test_interrupted_batch_waiter_does_not_strand_next_owner(monkeypatch):
+    from types import SimpleNamespace
+    from plasma_manager import programming_batch as module
+
+    lock = module._BatchLock()
+    observed = []
+    native_event = threading.Event
+
+    class InterruptedEvent(native_event):
+        def wait(self, timeout=None):
+            super().wait(timeout)
+            raise InterruptedError("injected waiter interruption")
+
+    created = []
+
+    def event():
+        value = InterruptedEvent() if not created else native_event()
+        created.append(value)
+        return value
+
+    def enter(label):
         try:
-            batches._batches["test"]["state"] = "finished"
-            assert not answers, "snapshot returned without the workflow owner"
-        finally:
-            batches._lock.release()
-    reader.join(WAIT)
-    assert not reader.is_alive()
-    assert answers[0]["batch"]["state"] == "finished"
+            with lock:
+                observed.append(label)
+        except InterruptedError:
+            observed.append("interrupted")
+
+    threads = [threading.Thread(target=enter, args=(label,)) for label in ("first", "second")]
+    with lock, monkeypatch.context() as patch:
+        patch.setattr(module, "threading", SimpleNamespace(get_ident=threading.get_ident, Event=event))
+        for count, thread in enumerate(threads, 1):
+            thread.start()
+            deadline = time.monotonic() + WAIT
+            while True:
+                with lock._mutex:
+                    if len(lock._waiters) == count:
+                        break
+                assert time.monotonic() < deadline, "waiter never queued"
+                time.sleep(0.001)
+    for thread in threads:
+        thread.join(WAIT)
+        assert not thread.is_alive()
+    assert observed == ["interrupted", "second"]
+    with lock:
+        assert not lock._waiters
 
 
 def test_plan_lookup_does_not_project_unrelated_runs():
     from types import SimpleNamespace
+
+    projections = []
+
+    def selected_projection():
+        projections.append("selected")
+        return {"run_id": "selected"}
 
     def unrelated_projection():
         raise AssertionError("an unrelated Run was projected")
@@ -74,11 +112,15 @@ def test_plan_lookup_does_not_project_unrelated_runs():
     batches.workflow = SimpleNamespace(_lock=threading.RLock(), _runs={
         "unrelated": SimpleNamespace(alias="ppu", plan={"plan_id": "other"},
                                      as_dict=unrelated_projection),
-        "selected": SimpleNamespace(alias="ppu", plan={"plan_id": "wanted"},
-                                    as_dict=lambda: {"run_id": "selected"}),
+        "selected": SimpleNamespace(alias="ppu", site=1, run_id="selected",
+                                    plan={"plan_id": "wanted"}, job={"job_id": "job"},
+                                    as_dict=selected_projection),
     })
     assert batches._run_of("ppu", {"plan_id": "wanted"}) == {"run_id": "selected"}
     assert batches._run_of("other-ppu", {"plan_id": "wanted"}) is None
+    assert batches._unit_progress({"ppu_alias": "ppu", "site_id": 1,
+                                   "attempts": [{"attempt": 1, "plan_id": "wanted"}]})["job_id"] == "job"
+    assert projections == ["selected"], "progress must not copy a full Run"
 
 
 class EventGateway(MultiplexGateway):
@@ -338,6 +380,28 @@ def test_every_running_site_reports_its_own_progress(tmp_path, count):
     finally:
         batch = h.finish()
         assert [u["outcome"] for u in batch["units"]] == ["PASS"] * count
+
+
+def test_observation_keeps_counters_and_identity_without_mutating_receipts(tmp_path):
+    h = Harness(tmp_path, tuple(range(1, 9)))
+    h.start()
+    full = h.finish()
+    batch_id = full["batch_id"]
+    before = json.dumps(h.batches._batches[batch_id], sort_keys=True)
+    observed = h.batches.status_batch(batch_id, observation=True)["batch"]
+    assert observed["view"] == "observation"
+    assert observed["counts"] == full["counts"] and observed["cycles"] == full["cycles"]
+    for detail, unit in zip(full["units"], observed["units"]):
+        for key in ("ppu_alias", "site_id", "status", "outcome"):
+            assert unit[key] == detail[key]
+        if detail["progress"] is not None:
+            assert unit["progress"] == {k: v for k, v in detail["progress"].items()
+                                        if k != "stage_events"}
+        assert detail["attempts"] and detail["cycle"]["last"]["receipt"]
+        assert "attempts" not in unit and "last" not in unit["cycle"]
+    assert len(json.dumps(observed)) < len(json.dumps(full)) / 2
+    assert json.dumps(h.batches._batches[batch_id], sort_keys=True) == before
+    assert h.batches.status_batch(batch_id)["batch"] == full
 
 
 @pytest.mark.parametrize("peer_final", ["success", "failed"])

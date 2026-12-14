@@ -388,13 +388,13 @@ def watch(url: str, batch_id: str, *, wait_timeout: float, interval: float = 1.0
     deadline = clock() + wait_timeout
     last = None
     while True:
-        batch = manager_batch(url, batch_id, timeout=timeout)
+        batch = manager_batch(url, batch_id, timeout=timeout, observation=True)
         line = _progress_line(batch)
         if progress and line != last:
             print(line, file=sys.stderr, flush=True)
             last = line
         if batch.get("state") == "finished" or awaiting_units(batch) or clock() >= deadline:
-            return batch
+            return manager_batch(url, batch_id, timeout=timeout)
         sleep(interval)
 
 

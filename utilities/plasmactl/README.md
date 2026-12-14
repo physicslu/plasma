@@ -41,6 +41,12 @@ scripts/plasmactl help                           # checkout: also deployment pro
 | `bootstrap-sites swpc-z2like` | retained engineering backend | backend-owned |
 | `hil programming …` | retained SWPC Blue Pill A/B + USB CDC harness `tools/engineering/diagnostics/plasma_engineering_hil.py` (checkout tool next to the launcher, not a backend) | Manager Batch only with `--execute` |
 
+While waiting, the CLI reads Batch `?view=observation` for current Site/Job
+identity, progress and Cycle counters. Before returning a terminal result,
+operator wait or wait deadline, it reads the full Batch detail. Receipt and
+reconciliation commands retain authoritative detail reads. A view mismatch is
+an observation error, never permission to resend the Batch.
+
 `logs` exists for `integration`, `local-control-station` and `z2-ps`;
 `restart` for `integration` and `local-control-station`. `restart z2-ps` is
 deliberately absent: the Deployment Coordinator owns quiescence and Root Guard.
