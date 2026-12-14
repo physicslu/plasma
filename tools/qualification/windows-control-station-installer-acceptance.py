@@ -256,7 +256,9 @@ def _assert_managed_mock_batch(node: Path, e2e: Path) -> int:
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
         errors="replace", check=False, timeout=240,
     )
-    print(result.stdout.rstrip(), flush=True)
+    # Playwright emits Unicode even when a redirected Windows console uses cp1252.
+    output_encoding = sys.stdout.encoding or "utf-8"
+    print(result.stdout.rstrip().encode(output_encoding, "backslashreplace").decode(output_encoding), flush=True)
     proofs = re.findall(r"Installed Control Station Mock Batch: (\{[^\r\n]+\})", result.stdout)
     if result.returncode or len(proofs) != 1:
         raise InstallerAcceptanceError("installed Windows Browser Batch did not return one passing proof")
