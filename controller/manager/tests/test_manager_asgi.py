@@ -39,6 +39,30 @@ def test_manager_health_uses_existing_contract():
         assert response.headers["content-type"] == "application/json; charset=utf-8"
 
 
+def test_batch_observation_selection_and_invalid_views():
+    selected = []
+
+    class Batches:
+        def status_batch(self, batch_id, *, observation=False):
+            selected.append(observation)
+            return {"ok": True, "batch": {"batch_id": batch_id}}
+
+    class RequestType(BootstrapManagerRequest):
+        def _batches(self):
+            return Batches()
+
+    path = "/api/programming/batches/" + "a" * 32
+    with TestClient(create_app(RequestType)) as client:
+        assert client.get(path).status_code == 200
+        assert client.get(path + "?view=observation").status_code == 200
+        assert selected == [False, True]
+        for query in ("view=", "view=unknown", "view=detail&view=observation"):
+            reply = client.get(path + "?" + query)
+            assert reply.status_code == 400
+            assert reply.json()["error"]["code"] == "invalid_request"
+        assert selected == [False, True]
+
+
 def test_unknown_mutations_preserve_read_only_contract():
     with TestClient(create_app(BootstrapManagerRequest)) as client:
         for method in ("POST", "PUT", "PATCH", "DELETE"):
