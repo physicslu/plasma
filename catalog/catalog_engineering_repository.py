@@ -1246,14 +1246,33 @@ def _validate_exact_identity_source(row, previous, authority_hosts, known_routes
         return None
 
     authority = url(row.source_authority or "")
-    trusted_hosts = authority_hosts or ({authority.hostname} if authority else set())
+    # A trusted manufacturer document host (e.g. ww1.<vendor>.com) also
+    # vouches for the same registrable domain's product host; it never
+    # vouches for a different registrable domain.
+    trusted_hosts = {".".join(host.split(".")[-2:])
+                     for host in (authority_hosts or
+                                  ({authority.hostname} if authority else set()))}
     links = [item for value in re.findall(r"https://[^;|\s]+", row.source_reference or "")
              if (item := url(value)) is not None]
     if authority:
         links.append(authority)
     exact = re.compile(r"(?<![a-z0-9])" + re.escape(row.identifier.casefold()) + r"(?![a-z0-9])")
+    # Manufacturer exact-ordering APIs bind partNumber/basePartNumber and the
+    # original response digest in the source reference; a trusted product
+    # link naming that same base device then identifies the exact order code
+    # without inventing a per-suffix product URL.
+    reference = row.source_reference or ""
+    base_bound = bool(row.base_device
+                      and f"partNumber={row.identifier}" in reference
+                      and f"basePartNumber={row.base_device}" in reference
+                      and re.search(r"original_response_sha256=[0-9a-f]{64}", reference))
+    base = (re.compile(r"(?<![a-z0-9])" + re.escape(row.base_device.casefold()) + r"(?![a-z0-9])")
+            if base_bound else None)
     direct = any(any(link.hostname == host or link.hostname.endswith("." + host) for host in trusted_hosts)
-                 and exact.search(unquote(link.path + "?" + link.query).casefold()) for link in links)
+                 and (exact.search(unquote(link.path + "?" + link.query).casefold())
+                      or (base is not None
+                          and base.search(unquote(link.path + "?" + link.query).casefold())))
+                 for link in links)
     # An existing verified identity can keep its locked origin when correcting
     # URL-independent metadata; a changed identity/route still needs its own source.
     retained = previous is not None and all(
@@ -1477,7 +1496,22 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
                 path, sep, digest = proof["binding"].partition("@")
                 if not sep or path not in verified or proof["data"].get(path) != digest:
                     raise DeviceCatalogIntegrityError("stored candidate binding differs from verified route evidence")
-            if (not old_proof and (proof["data"] or proof["binding"])
+            # A brand-new Exact admitted directly at L1 carries the same
+            # candidate binding the promotion framework requires, but only
+            # when this delta independently verified that exact route source:
+            # the binding path is in the verified dependency scope, is itself
+            # part of this change, and carries a Git blob digest. The route
+            # loader above executed that source against the full catalog.
+            # No data payload is accepted for a new Exact.
+            new_candidate = False
+            if not old_proof and q["catalog_level"] == 1 \
+                    and q.get("route_evidence") == "backend_candidate_registry" \
+                    and not proof["data"]:
+                path, sep, digest = proof["binding"].partition("@")
+                new_candidate = bool(sep and path in verified
+                                     and path in changed_sources
+                                     and re.fullmatch(r"[0-9a-f]{40}", digest))
+            if (not old_proof and not new_candidate and (proof["data"] or proof["binding"])
                     or old_proof and (set(proof["data"]) - set(old_proof["data"])) - verified
                     or prior_q.get("catalog_level", 0) >= 2 and (not verified or proof["binding"])
                     or old_proof and prior_q["catalog_level"] < 2 and not promoted_route
@@ -1532,6 +1566,13 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
                 display["backend_providers"] = [mapped_source_description(row, engine)]
             display.setdefault("backend_providers", [])
             expected_display = project_product_display(row, display)
+            if key not in old and q["catalog_level"] >= 1:
+                # A brand-new Exact has no prior display to retain; its full
+                # display must be reproducible from the current reviewed
+                # display inputs, exactly as publication prepares it.
+                from catalog.catalog_engineering_display import prepare_product_display
+                expected_display = project_product_display(
+                    row, prepare_product_display(row, q))
         projected = project_product_qualification(row, q)
         projected["product_display"] = expected_display
         if projected != results[key][4]:

@@ -60,9 +60,9 @@ class BackendProvenanceAuditV1Tests(unittest.TestCase):
             self.assertEqual(row["production_binding"]["target_config"], record.target_config or None)
         self.assertTrue(all(row["physical_programming_qualified"] is False for row in nxp))
         microchip = [row for row in self.rows if row["manufacturer"] == "Microchip"]
-        self.assertEqual(len(microchip), 1015)
+        self.assertEqual(len(microchip), 1681)
         self.assertEqual(Counter(row["family"] for row in microchip),
-                         {"SAML1X": 122, "PIC32MX": 893})
+                         {"SAML1X": 122, "PIC32MX": 893, "SAMC": 429, "SAMD": 208, "SAMR": 29})
         self.assertTrue(all(row["mapping_status"] == "no_mapping"
                             and row["production_binding"]["target_config"] is None
                             and row["physical_programming_qualified"] is False

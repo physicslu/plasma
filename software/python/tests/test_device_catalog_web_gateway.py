@@ -541,7 +541,7 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
         # never loads it. Actual Runtime operation capabilities are separate.
         catalog = get_default_device_catalog()
         rows = [r for r in catalog.records if r.vendor == "Microchip"]
-        self.assertEqual(len(rows), 1015)
+        self.assertEqual(len(rows), 1681)
         for row in rows:
             with self.subTest(icpn=row.identifier):
                 # The Job `target` is an exact-target CLAIM, accepted
@@ -658,7 +658,7 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
                 self.assertFalse(q["execution_authorized"])
                 self.assertFalse(q["physical_programming_qualified"])
         # Verify actual customer-facing gateway and L2 isolation for a bounded
-        # sample. Job rejection of all 1015 Microchip codes is a separate test.
+        # sample. Job rejection of all 1681 Microchip codes is a separate test.
         for code in (rows[0].identifier, rows[len(rows) // 2].identifier,
                      rows[-1].identifier):
             status, payload = self.request(

@@ -29,10 +29,13 @@ class ICSelectorEvidenceConsistencyTests(unittest.TestCase):
         cls._sqlite_environment.start()
         cls.addClassCleanup(cls._sqlite_environment.stop)
 
-    def test_all_1015_read_only_upstream_evidence_and_job_denied(self):
-        self.assertEqual(len(self.microchip), 1015)
+    def test_all_1681_read_only_upstream_evidence_and_job_denied(self):
+        self.assertEqual(len(self.microchip), 1681)
         self.assertEqual(sum(r.family == "PIC32MX" for r in self.microchip), 893)
         self.assertEqual(sum(r.family == "SAML1X" for r in self.microchip), 122)
+        self.assertEqual(sum(r.family == "SAMC" for r in self.microchip), 429)
+        self.assertEqual(sum(r.family == "SAMD" for r in self.microchip), 208)
+        self.assertEqual(sum(r.family == "SAMR" for r in self.microchip), 29)
         for row in self.microchip:
             with self.subTest(icpn=row.icpn):
                 evidence = microchip_upstream_openocd_evidence(row)
@@ -54,6 +57,10 @@ class ICSelectorEvidenceConsistencyTests(unittest.TestCase):
                     self.assertEqual(evidence["target_cfg"]["path"], "tcl/target/pic32mx.cfg")
                     self.assertEqual(evidence["flash_driver"]["path"], "src/flash/nor/pic32mx.c")
                     self.assertEqual(evidence["device_id"]["kind"], "DEVID")
+                elif row.family in ("SAMC", "SAMD", "SAMR"):
+                    self.assertEqual(evidence["target_cfg"]["path"], "tcl/target/at91samdXX.cfg")
+                    self.assertEqual(evidence["flash_driver"]["path"], "src/flash/nor/at91samd.c")
+                    self.assertEqual(evidence["device_id"]["kind"], "DID_DEVSEL")
                 else:
                     self.assertEqual(evidence["target_cfg"]["path"], "tcl/target/atsaml1x.cfg")
                     self.assertIsNone(evidence["flash_driver"])

@@ -216,7 +216,7 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         self.assertEqual(
             report["promotion_evidence_counts"],
             {
-                EVIDENCE_BACKEND_CANDIDATE_ROUTE: 1829 + manifest_count("NXP") - 527 - (mapped_count("NXP") - 29) - 22,
+                EVIDENCE_BACKEND_CANDIDATE_ROUTE: 2495 + manifest_count("NXP") - 527 - (mapped_count("NXP") - 29) - 22,
                 EVIDENCE_CATALOG_MAPPED_ROUTE: 1971 + mapped_count("NXP") - 29 - 136,
                 EVIDENCE_IDENTITY_ONLY: 149,
                 EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER: 2303,
@@ -237,7 +237,7 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         )
         self.assertEqual(
             by_manufacturer["Microchip"]["catalog_level_counts"],
-            {"0": 0, "1": 1015, "2": 0, "3": 0},
+            {"0": 0, "1": 1681, "2": 0, "3": 0},
         )
 
         self.assertEqual(
@@ -254,7 +254,7 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         )
         self.assertEqual(
             by_manufacturer["Microchip"]["promotion_blocker_counts"][EDGE_L1_TO_L2],
-            {BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED: 1015},
+            {BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED: 1681},
         )
         self.assertEqual(
             report["promotion_blocker_counts"][EDGE_L2_TO_L3],

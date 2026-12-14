@@ -70,7 +70,7 @@ class VersionedProviderRegistryTests(unittest.TestCase):
                 self.assertEqual(binding["qualified_hardware_operations"], [])
         self.assertEqual(no_provider, manifest_count() - mapped_count() - 362)
         microchip = [r for r in self.catalog.records if r.vendor == "Microchip"]
-        self.assertEqual(len(microchip), 1015)
+        self.assertEqual(len(microchip), 1681)
         self.assertTrue(all(not self.provider.describe(r.vendor, r.identifier) for r in microchip))
         self.assertEqual(per_family[("STM32H5", "candidate")], 190)
         self.assertEqual(per_family[("STM32C5", "candidate")], 172)
