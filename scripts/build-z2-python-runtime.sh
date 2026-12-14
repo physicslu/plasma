@@ -38,12 +38,24 @@ docker run --rm \
     cd /tmp/python-src
     ./configure \
       --prefix="/opt/plasma/python/${PYTHON_VERSION}" \
-      --with-ensurepip=install
+      --with-ensurepip=no
     make -j2
     make altinstall
     minor="${PYTHON_VERSION%.*}"
-    ln -s "python${minor}" "/opt/plasma/python/${PYTHON_VERSION}/bin/python3"
-    "/opt/plasma/python/${PYTHON_VERSION}/bin/python3" -c \
+    root="/opt/plasma/python/${PYTHON_VERSION}"
+    lib="$root/lib/python${minor}"
+    # DPS-03 R1: the PPU runs this tree, it never builds, tests or edits with it.
+    # Drop the CPython test suite, static libraries, -O/-OO bytecode, GUI/IDE and
+    # 2to3/pip tooling and test-only extensions; strip debug info. The stdlib,
+    # lib-dynload extensions, headers and plain bytecode stay.
+    rm -rf "$lib/test" "$lib/idlelib" "$lib/tkinter" "$lib/turtledemo" "$lib/lib2to3" \
+      "$lib/ensurepip" "$root/bin/idle${minor}" "$root/bin/2to3-${minor}"
+    rm -f "$root/lib/libpython${minor}.a" "$lib/config-${minor}-arm-linux-gnueabihf/libpython${minor}.a" \
+      "$lib"/lib-dynload/_test*.so "$lib"/lib-dynload/_xxtestfuzz*.so
+    find "$lib" -name "*.opt-[12].pyc" -delete
+    strip --strip-unneeded "$root/bin/python${minor}" "$lib"/lib-dynload/*.so
+    ln -s "python${minor}" "$root/bin/python3"
+    "$root/bin/python3" -c \
       "import ssl,sqlite3,urllib.request; print(ssl.OPENSSL_VERSION, sqlite3.sqlite_version)"
     "/opt/plasma/python/${PYTHON_VERSION}/bin/python3" \
       /repo/scripts/z2-python-runtime.py build \
