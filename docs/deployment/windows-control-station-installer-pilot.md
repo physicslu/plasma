@@ -185,7 +185,30 @@ metadata API for both. This avoids comparing CPython's path-stat creation time
 against its descriptor-stat NT change time. Identity, link count, file length,
 timestamps, and missing or replaced HEAD still fail closed.
 
-The MSI smoke also serves the packaged `/fleet/mock` page and assets and runs
-Erase, Program, Verify and Read with the installed Mock Python provider. The
-separate standalone Mock PPU / PS process launcher remains POSIX-only. This
-smoke is not a managed remote Mock PPU, browser-driven Job or hardware test.
+The Windows MSI starts one local built-in Mock PPU with one Site alongside
+its Manager. This is the installed default, not a product-wide capacity limit.
+No WSL or manual external launcher is required. The existing Mock launcher
+starts the canonical Runtime, Bootstrap and Gateway; the Manager uses its real
+registry, enrollment, authenticated requests and programming Batch flow.
+`/fleet/mock` therefore consumes actual Manager inventory rather than a separate
+fixture fleet. A physical PPU cannot use the Windows Mock control transport.
+
+The Manager owns its Mock launcher through a native kill-on-close Job Object;
+the launcher owns its three children and holds an exclusive device-root lock.
+Native state has a service-SID-only inherited DACL, trusted owner validation,
+reparse-point rejection and byte-range locks. Local Administrators retain their
+existing OS takeover authority. Runtime admission and G13 use local-only named
+pipes restricted to the service token, while keeping the same held leases,
+controller authentication, transition fence and signed responses as Unix.
+Enrollment and durable user state survive restart and uninstall under the
+existing data-retention contract; no unresolved transaction is blindly retried.
+
+The existing Windows workflow tests the actual MSI with Internet denied to its
+executables. Its clean-install Browser acceptance selects the registered Mock
+PPU/Site and submits real Erase/Program/Verify through Manager, then checks the
+terminal Batch/Job and durable Production Log, the same enrollment and Batch
+after restart, and removal of owned processes/listeners after uninstall. The
+provider E/P/V/Read smoke remains separate coverage. Native Windows acceptance
+requires a passing run bound to the candidate's exact source SHA; Linux Browser
+results and earlier MSI artifacts do not prove this expanded acceptance. None
+of these checks qualifies physical programming or sudden-power-loss durability.

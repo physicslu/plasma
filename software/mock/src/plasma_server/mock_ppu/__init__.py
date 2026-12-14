@@ -197,9 +197,9 @@ def provision(spec: MockPPUSpec) -> dict[str, Path]:
     if not 1 <= spec.sites <= 64:
         raise MockPPUError("a Mock PPU has 1 to 64 Sites")
     paths = spec.paths()
-    paths["root"].mkdir(mode=0o700, parents=True, exist_ok=True)
+    paths["root"].mkdir(mode=0o777 if sys.platform == "win32" else 0o700, parents=True, exist_ok=True)
     paths["root"].chmod(0o700)
-    paths["runtime_dir"].mkdir(mode=0o700, parents=True, exist_ok=True)
+    paths["runtime_dir"].mkdir(mode=0o777 if sys.platform == "win32" else 0o700, parents=True, exist_ok=True)
     paths["runtime_dir"].chmod(0o700)
     paths["config"].write_text(yaml.safe_dump(runtime_config(spec), sort_keys=False),
                                encoding="utf-8")
@@ -417,7 +417,7 @@ class Stack:
             fd = locking.open_private(self.spec.paths()["lock"], os.O_RDWR | os.O_CREAT)
         else:
             import fcntl as locking
-            root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            root.mkdir(mode=0o777 if sys.platform == "win32" else 0o700, parents=True, exist_ok=True)
             fd = os.open(self.spec.paths()["lock"], os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
             locking.flock(fd, locking.LOCK_EX | locking.LOCK_NB)

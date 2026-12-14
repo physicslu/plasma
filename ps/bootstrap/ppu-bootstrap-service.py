@@ -846,7 +846,7 @@ def _supersede_api_record(paths: ServicePaths, record: Mapping[str, Any]) -> dic
     """Force over an unresolved Runtime API record: the exact record is kept
     verbatim as evidence; it is never cleared, edited or replayed."""
     root = paths.state_root / "deployment-superseded"
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    root.mkdir(mode=0o777 if sys.platform == "win32" else 0o700, parents=True, exist_ok=True)
     target = root / f"api-{record['transaction_id']}.json"
     if not target.exists():
         _atomic_json(target, record)
@@ -2766,7 +2766,7 @@ def _reconcile_locked(server: Any, paths: ServicePaths, engine: Any, tx: str,
         "boot_id": engine.boot_id,
     }
     evidence_path = paths.reconciliation_root / f"{tx}.json"
-    paths.reconciliation_root.mkdir(mode=0o700, exist_ok=True)
+    paths.reconciliation_root.mkdir(mode=0o777 if sys.platform == "win32" else 0o700, exist_ok=True)
     try:
         existing = _read_private_json(evidence_path) if evidence_path.exists() else None
     except BootstrapServiceError:

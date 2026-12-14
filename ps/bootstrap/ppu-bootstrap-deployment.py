@@ -1486,7 +1486,7 @@ class DeploymentCoordinator:
             # never cleared, edited or replayed. Bundle/Asset journals (a
             # possible PL write) are never superseded here.
             archive = self.paths.bootstrap_state_root / "deployment-superseded"
-            archive.mkdir(mode=0o700, parents=True, exist_ok=True)
+            archive.mkdir(mode=0o777 if sys.platform == "win32" else 0o700, parents=True, exist_ok=True)
             target = archive / f"coordinator-{previous.transaction_id}.json"
             if not target.exists():
                 _write_private_atomic(target, json.dumps(asdict(previous), sort_keys=True).encode(), 0o600)

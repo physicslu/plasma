@@ -172,7 +172,7 @@ class Crash(RuntimeError):
 
 def atomic_write_json(path: Path, payload: Any, *, mode: int = 0o600) -> None:
     """temp + fsync + rename + directory fsync; the old file stays on failure."""
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o777 if sys.platform == "win32" else 0o700, parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.new")
     fd = _open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _NOFOLLOW, mode)
     try:
@@ -222,7 +222,7 @@ class ControllerStore:
     def locked(self) -> Iterator[None]:
         """Cross-process (CLI vs service) and in-process mutual exclusion."""
         with self._thread_lock:
-            self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            self.root.mkdir(mode=0o777 if sys.platform == "win32" else 0o700, parents=True, exist_ok=True)
             fd = _open(self.root / "records.lock", os.O_RDWR | os.O_CREAT | _NOFOLLOW, 0o600)
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX)
