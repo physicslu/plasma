@@ -1025,3 +1025,27 @@ def test_python_full_proof_is_scoped_to_one_transaction_and_unchanged_input(tmp_
     state = deployment._python_tree_state(paths.product_root, verify)
     assert len(calls) == (0 if invalidate is None else 1)
     assert state["integrity"] == ("FAILED" if invalidate == "changed" else "VERIFIED")
+
+
+def test_python_tree_state_walks_the_tree_once_per_call_and_still_rechecks(tmp_path, monkeypatch):
+    """DPS-03 R2: one stat walk per proof (≈4.5 s each on a Z2), nonce proof and TOCTOU recheck kept."""
+    monkeypatch.setenv("PLASMA_DEPLOYMENT_PROOF_ID", "a" * 64)
+    request, paths, target, install = _python_device(tmp_path, monkeypatch)
+    install()
+    deployment._TREE_PROOFS.clear()
+    walks, verified = [], []
+    real_walk = deployment._tree_walk
+    monkeypatch.setattr(deployment, "_tree_walk", lambda root: walks.append(root) or real_walk(root))
+    def verify(path):
+        verified.append(path)
+        z2_installer._verify_internal_hashes(path)
+    # Verifying phase: the nonce-bound proof is reused with a single walk.
+    assert deployment._python_tree_state(paths.product_root, verify)["integrity"] == "VERIFIED"
+    assert (len(walks), verified) == (1, [])
+    # Staging recheck of the unchanged tree: one more walk, no re-hash.
+    assert deployment._python_tree_state(paths.product_root, verify)["integrity"] == "VERIFIED"
+    assert (len(walks), verified) == (2, [])
+    # Any change after the proof is still caught by the recheck and fully verified.
+    (target / "lib/python3.12/os.py").write_text("# corrupt after proof\n")
+    state = deployment._python_tree_state(paths.product_root, verify)
+    assert state["integrity"] == "FAILED" and len(verified) == 1

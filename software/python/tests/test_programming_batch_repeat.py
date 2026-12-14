@@ -396,16 +396,25 @@ def test_continue_journal_failure_is_refused_and_nothing_runs(tmp_path):
     def broken(*_a, **_k):
         raise OSError("disk full")
     original = s.batches._write_journal_locked
-    s.batches._write_journal_locked = broken
-    with pytest.raises(ProgrammingError) as caught:
-        s.cont(seq=seq)
-    assert caught.value.status == 503
-    assert s.batches._control_failure is not None
-    s.batches._write_journal_locked = original
+    # Restore persistence before the background lane can terminalize.
+    with s.batches._lock:
+        s.batches._write_journal_locked = broken
+        try:
+            with pytest.raises(ProgrammingError) as caught:
+                s.cont(seq=seq)
+            assert caught.value.status == 503
+            assert s.batches._control_failure is not None
+        finally:
+            s.batches._write_journal_locked = original
     batch = s.done()
     assert batch["failure_domain"] == "SHARED_CONTROL_FAILURE"
     assert batch["units"][0]["cycle"]["continued_seq"] == 0
     assert len(s.gateway.posts) == 1
+    assert s.ledger("continue") == []
+    restarted = reload(s)
+    assert restarted.status_batch(s.batch_id)["batch"]["units"][0]["cycle"]["continued_seq"] == 0
+    assert not any(r["type"] == "continue"
+                   for r in restarted.cycle_records(s.batch_id)["records"])
 
 
 def reload(s):
@@ -941,12 +950,28 @@ def test_torn_history_line_keeps_a_stable_cursor(tmp_path):
     restarted = reload(s)
     with restarted._lock:
         restarted._ledger_append_locked(s.batch_id, {"type": "probe", "batch_id": s.batch_id})
+        restarted._persist_locked()
     live = restarted.cycle_records(s.batch_id, 0, 100)
     # A torn line was never committed: it is not a record and takes no seq.
     assert [r["seq"] for r in live["records"]] == [0, 1, 2, 3] and live["total"] == 4
     assert live["records"][-1]["type"] == "probe"
     again = reload(s).cycle_records(s.batch_id, 0, 100)
     assert again["records"] == live["records"] and again["total"] == 4
+
+
+def test_settled_cycle_history_and_batch_state_share_one_durable_group(tmp_path):
+    s = Session(tmp_path, repeat=1)
+    assert s.done()["outcome"] == "PASS"
+    log = s.batches.production_log
+    records = [json.loads(line) for path in log.directory.glob("*.jsonl")
+               for line in path.read_text().splitlines()]
+    cycle = next(record for record in records
+                 if record.get("kind") == "ledger"
+                 and record.get("data", {}).get("type") == "cycle")
+    group = cycle["group"]
+    assert any(record.get("kind") == "unit" and record.get("group") == group
+               for record in records)
+    assert reload(s).cycle_records(s.batch_id)["records"][0]["outcome"] == "PASS"
 
 
 def test_sse_reconnect_resumes_durable_cycle_cursor_without_resend(tmp_path):
@@ -1020,6 +1045,7 @@ def test_daily_controller_archive_survives_batch_and_ppu_history_loss(tmp_path, 
     restarted.production_log.clock = lambda: datetime.fromisoformat(stamp["now"])
     with restarted._lock:
         restarted._ledger_append_locked(s.batch_id, {"type": "probe", "batch_id": s.batch_id})
+        restarted._persist_locked()
     assert restarted.controller_history("2026-12-06") == first
     assert restarted.controller_history("2026-12-07")["total"] == 1
     assert any(e["message"].startswith("PROBE") for e in restarted.production_log.console()["events"])
