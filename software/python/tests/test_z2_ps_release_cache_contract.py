@@ -36,9 +36,9 @@ def test_formal_artifact_is_pinned_by_bytes_and_build_identity() -> None:
     import re
 
     assert env_pin("Z2_PYTHON_ARTIFACT_SHA256") == (
-        "62672f618dd1add38a9d6b5fb062bd126f22ac45383989a6c63706af2db5e991")
+        "cc568c91572d26247b789d9579bda1f38e922e40dc21067b6ac843324a0ff7be")
     assert env_pin("Z2_PYTHON_TREE_SHA256SUMS") == (
-        "34bd3fe0e5f0705a01c3d25a91147145d68c6d62465f4e6f104f72b3f45e67d0")
+        "0d6a5b6cde6b8038d32ce45d9c4105099e264640644b7022f48d5541840ef4b4")
     assert re.fullmatch(r"[1-9][0-9]+", env_pin("Z2_PYTHON_PRODUCER_RUN"))
     assert re.fullmatch(r"[0-9a-f]{40}", env_pin("Z2_PYTHON_PRODUCER_SHA"))
     assert env_pin("Z2_PYTHON_RELEASE_TAG").endswith(env_pin("Z2_PYTHON_ARTIFACT_SHA256")[:12])
