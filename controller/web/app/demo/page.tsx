@@ -12,8 +12,92 @@ export default function DemoLandingPage() {
     <main className="demoLanding" data-route-marker="Choose a Demo">
       <section className="demoHero">
         <div className="demoBrand"><span>P</span><div><b>PLASMA</b><small>PROGRAMMING PLATFORM</small></div></div>
-        <p className="demoEyebrow">{t("demo.eyebrow")}</p>
-        <h1>{t("demo.title")}</h1>
+        <section className="demoOverview" aria-labelledby="demo-overview-title">
+          <div className="demoOverviewHero">
+            <div className="demoOverviewCopy">
+              <p className="demoEyebrow">OPEN4TH LAB ｜ 開放原力實驗室</p>
+              <h1 id="demo-overview-title">PLASMA</h1>
+              <p className="demoOverviewSubtitle">Open Programming Platform · 開放燒錄平台</p>
+              <p className="demoOverviewTagline">Open. Modular. Scalable.</p>
+              <p>{zh
+                ? "從家電、汽車到電腦，許多電子產品需要將程式寫入晶片才能運作。燒錄器負責完成這項工作。PLASMA 的目標，是讓燒錄設備與技術成為可持續演進的平台。"
+                : "From appliances to cars and computers, many electronic products need software written into their chips. A programmer performs this task. PLASMA aims to make programming equipment and technology an extensible platform."}</p>
+              <a className="demoOverviewLink" href="#product-modes">{zh ? "直接前往產品操作 ↓" : "Go to product modes ↓"}</a>
+            </div>
+            <div className="demoOverviewBrand" aria-hidden="true">
+              <svg viewBox="0 0 480 220" focusable="false">
+                <g fill="none" stroke="#a78bfa" strokeWidth="1.5" opacity=".65">
+                  {[0, 1, 2, 3, 4, 5].map((i) => (
+                    <g key={i}>
+                      <path d={`M 12 ${45 + i * 26} H 104 L 148 ${67 + i * 17} H 164`} />
+                      <path d={`M 316 ${67 + i * 17} H 332 L 376 ${45 + i * 26} H 468`} />
+                    </g>
+                  ))}
+                </g>
+                <rect x="164" y="38" width="152" height="144" rx="12" fill="#231d38" stroke="#b69afa" strokeWidth="2" />
+                <rect x="171" y="45" width="138" height="130" rx="8" fill="none" stroke="#75629a" />
+                <text x="240" y="104" textAnchor="middle" fill="#eef2fc" fontSize="25" fontWeight="700">PLASMA</text>
+                <text x="240" y="137" textAnchor="middle" fill="#b69afa" fontSize="16" fontWeight="700" letterSpacing="5">OPP</text>
+              </svg>
+            </div>
+          </div>
+
+          <div className="demoOverviewSection">
+            <h2>{zh ? "從專用產品走向開放平台" : "From dedicated products to an open platform"}</h2>
+            <div className="demoOverviewGrid">
+              <article className="demoOverviewPanel">
+                <h3>{zh ? "傳統燒錄器" : "Conventional programmers"}</h3>
+                <p>{zh
+                  ? "常使用專用控制晶片與客製韌體，不一定需要完整作業系統。若晶片資料、燒錄方法與硬體高度耦合，新增晶片或更換硬體可能需要跨層修改與重複驗證。"
+                  : "Often use dedicated controllers and custom firmware without a full operating system. Where chip data, programming methods and hardware are tightly coupled, adding chips or changing hardware can require cross-layer changes and repeated validation."}</p>
+              </article>
+              <article className="demoOverviewPanel">
+                <h3>PLASMA</h3>
+                <p>{zh
+                  ? "以 Embedded Linux、可重新配置的 FPGA 與共通介面為基礎，讓軟體、燒錄技術和硬體模組能獨立演進。仍需依實際晶片及硬體配置完成驗證。"
+                  : "Uses embedded Linux, reconfigurable FPGA logic and common interfaces so software, programming technology and hardware modules can evolve independently. Each applicable chip and hardware configuration still needs validation."}</p>
+              </article>
+            </div>
+          </div>
+
+          <div className="demoOverviewSection demoOverviewGrid">
+            <article className="demoOverviewPanel demoOpp">
+              <h2>OPP</h2>
+              <h3>Open Programming Platform · 開放式燒錄平台</h3>
+              <p>{zh
+                ? "以標準化介面、可程式化引擎與模組化硬體為設計方向。主控與 Engine、轉接板等元件可依契約擴充；目前實體參考原型以 PYNQ-Z2 為基礎。"
+                : "A platform direction based on standard interfaces, programmable engines and modular hardware. Hosts, engines and adapter boards can evolve against defined contracts; the current physical reference prototype uses PYNQ-Z2."}</p>
+            </article>
+            <article className="demoOverviewPanel demoOpf">
+              <h2>OPF</h2>
+              <h3>Open Programming Framework · 開放式燒錄框架</h3>
+              <p>{zh
+                ? "以共通的操作、能力與結果契約整合不同燒錄技術，降低重複開發。OpenOCD 為目前主要參考引擎；原廠及自主技術是可擴充方向，並非全部已完成整合或驗證。"
+                : "Common operation, capability and result contracts support reuse of programming technology. OpenOCD is the current primary reference engine; vendor and in-house technologies are extension directions, not all integrated or qualified."}</p>
+            </article>
+          </div>
+
+          <div className="demoOverviewSection">
+            <h2>{zh ? "系統架構" : "System architecture"}</h2>
+            <ol className="demoArchitecture">
+              <li><b>Host</b><span>{zh ? "上位機：任務與生產管理" : "Job and production management"}</span></li>
+              <li><b>Embedded Linux / PS</b><span>{zh ? "燒錄運算、執行管理與安全控制" : "Programming execution, runtime management and safety"}</span></li>
+              <li><b>FPGA / PL</b><span>{zh ? "精確硬體協定時序與訊號控制" : "Precise hardware protocol timing and signal control"}</span></li>
+            </ol>
+          </div>
+
+          <div className="demoOverviewSection demoOverviewPanel">
+            <h2>{zh ? "工程成果與驗證邊界" : "Engineering evidence and qualification"}</h2>
+            <p>{zh
+              ? "已建立雙 Site SWD 實體原型及歷史實機燒錄證據。多 Site／多 PPU 的擴充方向不代表已完成量產硬體驗證。晶片資料庫採分級資格管理，L2 為軟體適用性證據，L3 為指定實體配置的驗證證據；實際燒錄仍需通過獨立的執行安全條件。"
+              : "A two-site SWD physical prototype and historical programming evidence have been established. Multi-site and multi-PPU expansion does not establish production hardware qualification. Catalog L2 denotes software applicability evidence and L3 evidence for a specified physical configuration; real programming remains subject to independent execution safety checks."}</p>
+            <a className="demoOverviewLink" href="https://open4th.com/">{zh ? "品牌官網：open4th.com" : "Brand website: open4th.com"}</a>
+          </div>
+          {/* Technology Overview V2.1 requires a verified permanent media URL before publication. */}
+        </section>
+
+        <p className="demoEyebrow" id="product-modes">{t("demo.eyebrow")}</p>
+        <h2 className="demoModesTitle">{t("demo.title")}</h2>
         <p className="demoLead">{t("demo.lead")}</p>
 
         <div className="demoChoices">
