@@ -302,6 +302,12 @@ def _read_private_json(path: Path) -> dict[str, Any]:
     return _read_json(path)
 
 
+def _private_regular_file(fd: int) -> bool:
+    """Only for descriptors from _open; it already validates the Windows DACL."""
+    mode = os.fstat(fd).st_mode
+    return stat.S_ISREG(mode) and (sys.platform == "win32" or not mode & 0o077)
+
+
 def _deployment_api_record(paths: ServicePaths) -> dict[str, Any] | None:
     if not paths.deployment_record.exists():
         return None
@@ -352,8 +358,7 @@ def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
             return {"schema": "plasma.ppu.runtime-deployment-state.v1",
                     "state": "outcome_unknown", "source": "unverified"}
         try:
-            info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+            if not _private_regular_file(fd):
                 return {"schema": "plasma.ppu.runtime-deployment-state.v1",
                         "state": "outcome_unknown", "source": "unverified"}
             try:
@@ -563,8 +568,7 @@ def _read_coordinator_journal(paths: ServicePaths) -> dict[str, Any] | None:
         raise BootstrapServiceError("deployment Coordinator journal is unavailable") from exc
     try:
         with os.fdopen(fd, "rb") as stream:
-            metadata = os.fstat(stream.fileno())
-            if not stat.S_ISREG(metadata.st_mode) or metadata.st_mode & 0o077:
+            if not _private_regular_file(stream.fileno()):
                 raise BootstrapServiceError("deployment Coordinator journal is not a private regular file")
             try:
                 raw = stream.read(MAX_COORDINATOR_JOURNAL_BYTES + 1)
@@ -724,8 +728,7 @@ def _recover_interrupted_api_deployment(paths: ServicePaths) -> dict[str, Any] |
             try:
                 fd = _open(paths.coordinator_lock, os.O_RDWR | os.O_CREAT | _NOFOLLOW | _CLOEXEC, 0o600)
                 with os.fdopen(fd, "rb") as lock_stream:
-                    info = os.fstat(lock_stream.fileno())
-                    if stat.S_ISREG(info.st_mode) and not info.st_mode & 0o077:
+                    if _private_regular_file(lock_stream.fileno()):
                         fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                         if (record["state"] == "queued"
                                 and "previous_coordinator_sha256" in record

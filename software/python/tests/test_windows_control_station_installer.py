@@ -539,6 +539,63 @@ finally:
     assert lock.read_bytes() == b"protected-state"
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows journal ACLs")
+def test_native_b3_reconciles_private_coordinator_journal(tmp_path, monkeypatch):
+    import os
+    import subprocess
+    from plasma_core import windows_state
+    from .ppu_control_plane_fixture import staged_control_plane
+
+    monkeypatch.setenv("PLASMA_MOCK_WINDOWS_INSTANCE", "c" * 32)
+    plane = staged_control_plane()
+    modules = []
+    for role in ("deployment", "service"):
+        spec = importlib.util.spec_from_file_location(
+            f"native_b3_{role}", plane / f"ppu-bootstrap-{role}.py")
+        assert spec and spec.loader
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        modules.append(module)
+    engine, service = modules
+    root = tmp_path / "bootstrap"
+    windows_state.protect_new_directory(root)
+    paths = service.ServicePaths(state_root=root)
+    journal = engine.Journal(paths.coordinator_journal)
+    assert journal.read() is None
+    assert service._read_coordinator_journal(paths) is None
+    api_tx, engine_tx, digest = "a" * 32, "b" * 32, "d" * 64
+    record = engine.DeploymentRecord(
+        1, engine_tx, "received", 0, 0.0, 0.0, "bundle.zip",
+        release_id="native-b3", artifact_sha256=digest, kind="bundle",
+        api_transaction_id=api_tx,
+    )
+    journal.write(record, "received")
+    journal.write(record, "asset_set_active")
+    assert paths.coordinator_journal.stat().st_mode & 0o077  # Windows synthesized mode, not its ACL.
+    assert journal.read() == record
+    evidence = {"result": "PASS", "mode": "activate", "stage": "bundle_install_and_activate",
+                "ready": False, "archive_sha256": digest, "transaction": {"transaction_id": engine_tx},
+                "active_asset_set": {"asset_set_sha256": digest}}
+    args = {"previous_coordinator_id": None, "runner_result": evidence,
+            "fpga_load": False, "mode": "activate"}
+    assert service._reconcile_b3_install_result(paths, api_transaction_id=api_tx, **args) == {
+        "api_transaction_id": api_tx, "coordinator_transaction_id": engine_tx,
+        "coordinator_release_id": "native-b3", "coordinator_state": "asset_set_active",
+    }
+    with pytest.raises(service.BootstrapServiceError, match="B3_COORDINATOR_RECEIPT_UNRECONCILED"):
+        service._reconcile_b3_install_result(paths, api_transaction_id="e" * 32, **args)
+    path = paths.coordinator_journal
+    original = path.read_bytes()
+    subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32/icacls.exe"),
+                    str(path), "/grant", "*S-1-1-0:F"], check=True, capture_output=True, timeout=10)
+    with pytest.raises(engine.DeploymentError, match="deployment journal is unreadable"):
+        journal.read()
+    with pytest.raises(service.BootstrapServiceError, match="Coordinator journal is unavailable"):
+        service._reconcile_b3_install_result(paths, api_transaction_id=api_tx, **args)
+    assert path.read_bytes() == original
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="requires the native Windows Mock PPU stack")
 def test_native_mock_stack_starts_canonical_runtime_bootstrap_and_authenticated_gateway(tmp_path):
     import subprocess

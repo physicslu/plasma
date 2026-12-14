@@ -223,15 +223,22 @@ class Journal:
         self.phase_durations_ms: dict[str, float] = {}
 
     def read(self) -> DeploymentRecord | None:
-        if not self.path.exists():
-            return None
         try:
-            mode = self.path.stat().st_mode & 0o777
-            if mode & 0o077:
-                raise DeploymentError(
-                    f"deployment journal permissions are too broad: {oct(mode)}"
-                )
-            payload = json.loads(self.path.read_text(encoding="utf-8"))
+            try:
+                fd = _open(self.path, os.O_RDONLY | _NOFOLLOW | _CLOEXEC)
+            except FileNotFoundError:
+                return None
+            # On Windows _open verifies the DACL and reparse status of this
+            # exact handle; the synthesized POSIX mode is not an ACL.
+            with os.fdopen(fd, "r", encoding="utf-8") as stream:
+                mode = os.fstat(stream.fileno()).st_mode
+                if not stat.S_ISREG(mode):
+                    raise DeploymentError("deployment journal is not a regular file")
+                if sys.platform != "win32" and mode & 0o077:
+                    raise DeploymentError(
+                        f"deployment journal permissions are too broad: {oct(mode & 0o777)}"
+                    )
+                payload = json.load(stream)
             if not isinstance(payload, dict):
                 raise DeploymentError("deployment journal must contain a JSON object")
             record = DeploymentRecord(**payload)
