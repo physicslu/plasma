@@ -378,11 +378,14 @@ def test_native_mock_pipe_has_only_its_service_sid_and_refuses_first_instance_co
                                      c.byref(descriptor)) == 0  # SE_FILE_OBJECT, DACL
         assert advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW(
             descriptor, 1, 4, c.byref(sddl), None)
-        # SDDL emits the well-known LocalSystem token as SY.
-        effective_sid = "SY" if sid == "S-1-5-18" else sid
+        from plasma_server.mock_ppu import _windows_state as state
+        assert state.current_sid() == sid  # independent whoami identity
         dacl = sddl.value
-        assert dacl.startswith("D:P(A;;") and dacl.endswith(f";;;{effective_sid})")
-        assert dacl.count("(") == 1  # no inherited or broad account ACE
+        assert dacl.startswith("D:P(A;;") and dacl.count("(") == 1
+        present, defaulted, acl = w.BOOL(), w.BOOL(), c.c_void_p()
+        assert state.security.GetSecurityDescriptorDacl(descriptor, c.byref(present), c.byref(acl), c.byref(defaulted))
+        assert present.value
+        state.validate_dacl(acl)  # compare real SIDs, including native LA/SY rendering
         with pytest.raises(OSError) as conflict:
             open_server_handle(instance, "runtime", first=True)
         assert conflict.value.winerror == 5

@@ -27,9 +27,7 @@ for library, name, args, result in (
     (security, "ConvertSidToStringSidW", [c.c_void_p, c.POINTER(w.LPWSTR)], w.BOOL),
     (security, "ConvertStringSecurityDescriptorToSecurityDescriptorW", [w.LPCWSTR, w.DWORD, c.POINTER(c.c_void_p), c.POINTER(w.DWORD)], w.BOOL),
     (security, "GetSecurityDescriptorDacl", [c.c_void_p, c.POINTER(w.BOOL), c.POINTER(c.c_void_p), c.POINTER(w.BOOL)], w.BOOL),
-    (security, "SetNamedSecurityInfoW", [w.LPWSTR, c.c_int, w.DWORD, c.c_void_p, c.c_void_p, c.c_void_p, c.c_void_p], w.DWORD),
     (security, "GetSecurityInfo", [w.HANDLE, c.c_int, w.DWORD, c.POINTER(c.c_void_p), c.c_void_p, c.POINTER(c.c_void_p), c.c_void_p, c.POINTER(c.c_void_p)], w.DWORD),
-    (security, "ConvertSecurityDescriptorToStringSecurityDescriptorW", [c.c_void_p, w.DWORD, w.DWORD, c.POINTER(w.LPWSTR), c.POINTER(w.DWORD)], w.BOOL),
 ):
     fn = getattr(library, name)
     fn.argtypes, fn.restype = args, result
@@ -94,6 +92,27 @@ def protect_new_directory(path: Path) -> None:
     validate_path(path)
 
 
+def validate_dacl(acl) -> None:
+    """Compare actual ACE SIDs; SDDL aliases such as LA are host dependent."""
+    class AclSize(c.Structure):
+        _fields_ = [("AceCount", w.DWORD), ("AclBytesInUse", w.DWORD), ("AclBytesFree", w.DWORD)]
+    security.GetAclInformation.argtypes = [c.c_void_p, c.c_void_p, w.DWORD, c.c_int]
+    security.GetAclInformation.restype = w.BOOL
+    security.GetAce.argtypes = [c.c_void_p, w.DWORD, c.POINTER(c.c_void_p)]
+    security.GetAce.restype = w.BOOL
+    info = AclSize()
+    if not acl or not security.GetAclInformation(acl, c.byref(info), c.sizeof(info), 2) or not info.AceCount:
+        raise OSError("Windows Mock state has no restricted DACL")
+    expected = current_sid()
+    for index in range(info.AceCount):
+        ace = c.c_void_p()
+        if not security.GetAce(acl, index, c.byref(ace)):
+            raise c.WinError(c.get_last_error())
+        # ACCESS_ALLOWED_ACE: BYTE type, BYTE flags, WORD size, DWORD mask, SID.
+        if c.c_ubyte.from_address(ace.value).value != 0 or _sid_string(ace.value + 8) != expected:
+            raise OSError("Windows Mock state grants access outside its service identity")
+
+
 def validate_fd(fd: int) -> None:
     import msvcrt
     owner, acl, descriptor = c.c_void_p(), c.c_void_p(), c.c_void_p()
@@ -101,26 +120,16 @@ def validate_fd(fd: int) -> None:
                                      c.byref(acl), None, c.byref(descriptor))
     if error:
         raise c.WinError(error)
-    output = w.LPWSTR()
     try:
-        if not acl or not security.ConvertSecurityDescriptorToStringSecurityDescriptorW(
-                descriptor, 1, 4, c.byref(output), None):
-            raise OSError("Windows Mock state has no restricted DACL")
-        # Windows may render well-known SIDs using aliases. Normalize the
-        # service SID via ConvertSidToStringSid; SYSTEM is the installed token.
-        expected = {current_sid()}
-        if "S-1-5-18" in expected:
-            expected.add("SY")
-        aces = re.findall(r"\(([^()]*)\)", output.value)
-        if not aces or any(len(parts := ace.split(";")) != 6 or parts[0] != "A"
-                           or parts[5] not in expected for ace in aces):
-            raise OSError("Windows Mock state grants access outside its service identity")
+        # Local Administrators already have OS takeover authority. Reject
+        # records owned by any other account even with a service-only DACL.
+        if not owner or _sid_string(owner) not in {current_sid(), "S-1-5-32-544"}:
+            raise OSError("Windows Mock state owner differs from its service identity")
+        validate_dacl(acl)
         meta = os.fstat(fd)
         if getattr(meta, "st_file_attributes", 0) & 0x400:
             raise OSError("Windows Mock state reparse point denied")
     finally:
-        if output:
-            kernel.LocalFree(c.cast(output, c.c_void_p))
         kernel.LocalFree(descriptor)
 
 
