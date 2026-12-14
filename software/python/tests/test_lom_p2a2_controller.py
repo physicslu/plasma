@@ -526,3 +526,24 @@ def test_claim_cannot_commit_a_window_destroyed_while_it_waited_for_the_fence(tm
         engine.claim(request, 2.0)
     assert exc.value.code == "ENROLLMENT_NOT_ARMED"
     assert engine.controller() is None
+
+
+def test_admission_socket_directory_left_0700_at_boot_is_opened_for_the_gateway(tmp_path):
+    """DPS-04: the boot-ticket consumer may create the run directory 0700 first."""
+    run = tmp_path / "run"
+    run.mkdir(mode=0o700)
+    run.chmod(0o700)
+    server = controller.AdmissionServer(run / "a.sock", engine=None, group=None)
+    try:
+        assert run.stat().st_mode & 0o777 == 0o755
+        assert (run / "a.sock").stat().st_mode & 0o777 == 0o600
+    finally:
+        server.server_close()
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o777)
+    server = controller.AdmissionServer(shared / "a.sock", engine=None, group=None)
+    try:
+        assert shared.stat().st_mode & 0o777 == 0o777  # never adopted or tightened silently
+    finally:
+        server.server_close()
