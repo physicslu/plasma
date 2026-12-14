@@ -45,8 +45,9 @@ from types import ModuleType
 from typing import Any, Callable, Iterator, Mapping, Protocol
 
 if sys.platform == "win32":
-    from plasma_server.mock_ppu import _windows_state as fcntl
-    fcntl.instance()  # Refuse native physical Bootstrap/deployment entry points.
+    from plasma_core import windows_state as fcntl
+    from plasma_server.mock_ppu._windows_pipe import mock_instance, runtime_call
+    mock_instance()  # Refuse native physical Bootstrap/deployment entry points.
     _open = fcntl.open_private
     _replace = fcntl.replace
 else:
@@ -409,7 +410,7 @@ class PPUSafetyProbe:
     def _runtime_lease(self) -> str:
         if sys.platform == "win32":
             try:
-                reply = fcntl.runtime_call({"operation": "execution_lease"})
+                reply = runtime_call({"operation": "execution_lease"})
                 lease = reply.get("result") if reply.get("ok") else None
                 if isinstance(lease, dict) and type(lease.get("busy")) is bool:
                     return "busy" if lease["busy"] else "idle"
@@ -661,7 +662,7 @@ class SysfsGpioInput:
 
 def boot_id() -> str:
     if sys.platform == "win32":
-        return fcntl.instance()  # A fresh supervisor epoch invalidates pending tickets.
+        return mock_instance()  # A fresh supervisor epoch invalidates pending tickets.
     try:
         value = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     except OSError as exc:
@@ -1339,7 +1340,7 @@ class WindowsAdmissionServer:
         async def run() -> None:
             self.loop = asyncio.get_running_loop()
             self.stop_event = asyncio.Event()
-            pipe = MockControlPipe(fcntl.instance(), "admission")
+            pipe = MockControlPipe(mock_instance(), "admission")
             await pipe.start(handle)
             self.started.set()
             tasks = (asyncio.create_task(self.stop_event.wait()),

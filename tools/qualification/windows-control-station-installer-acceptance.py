@@ -208,19 +208,26 @@ def _managed_mock_identity(deadline_s: float = 45) -> tuple[str, str, str, int, 
     origin = f"http://127.0.0.1:{CONSOLE_PORT}/api/manager"
     deadline = time.monotonic() + deadline_s
     while time.monotonic() < deadline:
-        _, fleet = _request_json(f"{origin}/fleet")
+        _, fleet = _request_json(f"http://127.0.0.1:{CONSOLE_PORT}/api/fleet")
         ppus = fleet.get("ppus")
         if isinstance(ppus, list) and len(ppus) == 1:
             ppu = ppus[0]
             alias = ppu.get("alias")
-            endpoint = urlsplit(ppu.get("endpoint") or "")
+            capacity, topology = ppu.get("current_capacity") or {}, ppu.get("topology") or {}
             if (isinstance(alias, str) and alias and ppu.get("ppu_class") == "mock"
-                    and endpoint.scheme == "http" and endpoint.hostname == "127.0.0.1"
-                    and endpoint.port is not None and endpoint.username is None and endpoint.password is None
-                    and ppu.get("execution_ready") is True and ppu.get("identity_conflict") is False
-                    and isinstance(ppu.get("ppu"), dict) and ppu["ppu"].get("site_count") == 1
-                    and ppu["ppu"].get("enabled_site_count") == 1
-                    and [site.get("site_id") for site in ppu.get("sites") or []] == [1]):
+                    and ppu.get("execution_state") == "ready" and ppu.get("transport_state") == "reachable"
+                    and ppu.get("identity_conflict") is False
+                    and (ppu.get("observation") or {}).get("state") == "current"
+                    and capacity.get("site_count") == 1 and capacity.get("enabled_site_count") == 1
+                    and topology.get("source") == "current"
+                    and [site.get("site_id") for site in topology.get("sites") or []] == [1]):
+                _, registry = _request_json(f"{origin}/registry")
+                entries = registry.get("registry", registry).get("ppus") or []
+                entry = next((item for item in entries if item.get("alias") == alias), {})
+                endpoint = urlsplit(entry.get("endpoint") or "")
+                if (endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1" or endpoint.port is None
+                        or endpoint.username is not None or endpoint.password is not None):
+                    raise InstallerAcceptanceError("installed Mock registry endpoint is not its local native PPU")
                 status, response = _request_json(f"{origin}/registry/{quote(alias, safe='')}/bootstrap")
                 pairing = response.get("pairing") or {}
                 device = pairing.get("device_id")

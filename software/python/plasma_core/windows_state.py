@@ -1,20 +1,19 @@
-"""Native Windows state primitives for the explicitly opted-in Mock process.
+"""Windows private-state primitives shared by Controller and PPU callers.
 
-No physical PPU permission is granted. Protected roots contain only the
-supervisor token SID; reparse points and foreign ACLs fail closed.
+OS permission checks grant no PPU operation authority. Callers retain their
+own admission, target and lifecycle guards; foreign ACLs fail closed.
 """
 from __future__ import annotations
 
 import ctypes as c
 from ctypes import wintypes as w
-import json
 import os
 from pathlib import Path
 import re
 import sys
 
 if sys.platform != "win32":
-    raise ImportError("Windows Mock state requires native Windows")
+    raise ImportError("Windows private state requires native Windows")
 
 kernel = c.WinDLL("kernel32", use_last_error=True)
 security = c.WinDLL("advapi32", use_last_error=True)
@@ -60,16 +59,8 @@ def current_sid() -> str:
         kernel.CloseHandle(token)
 
 
-def instance() -> str:
-    value = os.environ.get("PLASMA_MOCK_WINDOWS_INSTANCE", "")
-    if re.fullmatch(r"[0-9a-f]{32}", value) is None:
-        raise OSError("native Windows state requires the dedicated Mock supervisor")
-    return value
-
-
 def protect_new_directory(path: Path) -> None:
     """Set a private inheritable DACL only on a newly created directory."""
-    instance()
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor = c.c_void_p()
     sid = current_sid()
@@ -102,7 +93,7 @@ def validate_dacl(acl) -> None:
     security.GetAce.restype = w.BOOL
     info = AclSize()
     if not acl or not security.GetAclInformation(acl, c.byref(info), c.sizeof(info), 2) or not info.AceCount:
-        raise OSError("Windows Mock state has no restricted DACL")
+        raise OSError("Windows private state has no restricted DACL")
     expected = current_sid()
     for index in range(info.AceCount):
         ace = c.c_void_p()
@@ -110,7 +101,7 @@ def validate_dacl(acl) -> None:
             raise c.WinError(c.get_last_error())
         # ACCESS_ALLOWED_ACE: BYTE type, BYTE flags, WORD size, DWORD mask, SID.
         if c.c_ubyte.from_address(ace.value).value != 0 or _sid_string(ace.value + 8) != expected:
-            raise OSError("Windows Mock state grants access outside its service identity")
+            raise OSError("Windows private state grants access outside its service identity")
 
 
 def validate_fd(fd: int) -> None:
@@ -124,27 +115,46 @@ def validate_fd(fd: int) -> None:
         # Local Administrators already have OS takeover authority. Reject
         # records owned by any other account even with a service-only DACL.
         if not owner or _sid_string(owner) not in {current_sid(), "S-1-5-32-544"}:
-            raise OSError("Windows Mock state owner differs from its service identity")
+            raise OSError("Windows private state owner differs from its service identity")
         validate_dacl(acl)
         meta = os.fstat(fd)
         if getattr(meta, "st_file_attributes", 0) & 0x400:
-            raise OSError("Windows Mock state reparse point denied")
+            raise OSError("Windows private state reparse point denied")
     finally:
         kernel.LocalFree(descriptor)
 
 
 def open_private(path: Path, flags: int, mode: int = 0o600) -> int:
-    instance()
     import msvcrt
     create = kernel.CreateFileW
     create.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, c.c_void_p, w.DWORD, w.DWORD, w.HANDLE]
     create.restype = w.HANDLE
     access = 0x80000000 | (0x40000000 if flags & (os.O_WRONLY | os.O_RDWR) else 0)
     disposition = 2 if flags & os.O_TRUNC else 4 if flags & os.O_CREAT else 3
-    handle = create(str(path), access, 7, None, disposition, 0x02200000, None)
+    if flags & os.O_EXCL:
+        disposition = 1  # CREATE_NEW
+    descriptor = c.c_void_p()
+    class Attributes(c.Structure):
+        _fields_ = [("nLength", w.DWORD), ("lpSecurityDescriptor", c.c_void_p), ("bInheritHandle", w.BOOL)]
+    attributes = None
+    if flags & os.O_CREAT:
+        if not security.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                f"D:P(A;;FA;;;{current_sid()})", 1, c.byref(descriptor), None):
+            raise c.WinError(c.get_last_error())
+        attributes = Attributes(c.sizeof(Attributes), descriptor, False)
+    try:
+        handle = create(str(path), access, 7, c.byref(attributes) if attributes else None,
+                        disposition, 0x02200000, None)
+    finally:
+        if descriptor:
+            kernel.LocalFree(descriptor)
     if handle == c.c_void_p(-1).value:
         raise c.WinError(c.get_last_error())
-    fd = msvcrt.open_osfhandle(handle, flags & (os.O_RDONLY | os.O_WRONLY | os.O_RDWR) | os.O_BINARY)
+    try:
+        fd = msvcrt.open_osfhandle(handle, flags & (os.O_RDONLY | os.O_WRONLY | os.O_RDWR) | os.O_BINARY)
+    except BaseException:
+        kernel.CloseHandle(handle)
+        raise
     try:
         validate_fd(fd)
     except BaseException:
@@ -174,7 +184,6 @@ class _Overlapped(c.Structure):
 
 
 def flock(fd: int, operation: int) -> None:
-    instance()
     import msvcrt
     handle = msvcrt.get_osfhandle(fd)
     overlap = _Overlapped()
@@ -190,17 +199,8 @@ def flock(fd: int, operation: int) -> None:
     if not ok:
         error = c.get_last_error()
         if error == 33:
-            raise BlockingIOError("Windows Mock state lock held")
+            raise BlockingIOError("Windows private state lock held")
         raise c.WinError(error)
-
-
-def runtime_call(request: dict) -> dict:
-    from ._windows_pipe import MockPipeConnection
-    connection = MockPipeConnection(instance(), "runtime", timeout_s=5)
-    try:
-        return json.loads(connection.exchange(json.dumps(request).encode() + b"\n", 65536))
-    finally:
-        connection.close()
 
 
 def process_start(pid: int) -> str | None:

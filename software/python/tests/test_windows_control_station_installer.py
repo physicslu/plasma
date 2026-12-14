@@ -378,7 +378,7 @@ def test_native_mock_pipe_has_only_its_service_sid_and_refuses_first_instance_co
                                      c.byref(descriptor)) == 0  # SE_FILE_OBJECT, DACL
         assert advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW(
             descriptor, 1, 4, c.byref(sddl), None)
-        from plasma_server.mock_ppu import _windows_state as state
+        from plasma_core import windows_state as state
         assert state.current_sid() == sid  # independent whoami identity
         dacl = sddl.value
         assert dacl.startswith("D:P(A;;") and dacl.count("(") == 1
@@ -500,7 +500,7 @@ def test_windows_mock_gateway_cannot_choose_the_unauthenticated_host_lab_mode(tm
 def test_native_mock_state_rejects_foreign_acl_reparse_and_competing_writer(tmp_path, monkeypatch):
     import os
     import subprocess
-    from plasma_server.mock_ppu import _windows_state as state
+    from plasma_core import windows_state as state
 
     monkeypatch.setenv("PLASMA_MOCK_WINDOWS_INSTANCE", "b" * 32)
     root = tmp_path / "private"
@@ -512,7 +512,7 @@ def test_native_mock_state_rejects_foreign_acl_reparse_and_competing_writer(tmp_
         code = """
 import os, sys
 from pathlib import Path
-from plasma_server.mock_ppu import _windows_state as state
+from plasma_core import windows_state as state
 fd = state.open_private(Path(sys.argv[1]), os.O_RDWR)
 try:
     state.flock(fd, state.LOCK_EX | state.LOCK_NB)
@@ -578,3 +578,30 @@ def test_native_mock_stack_starts_canonical_runtime_bootstrap_and_authenticated_
         finally:
             launcher.kill()
             launcher.wait(timeout=10)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows credential ownership and ACLs")
+def test_native_manager_credentials_survive_reload_and_refuse_broadened_acl(tmp_path):
+    import os
+    import subprocess
+    from plasma_core import windows_state
+    from plasma_manager.bootstrap import BootstrapCredentialStore, BootstrapCredentialError
+
+    path = tmp_path / "bootstrap-credentials.json"
+    store = BootstrapCredentialStore(path)
+    store.set("native-mock", "ppu-device-native-test-0001", "n" * 40,
+              generation=2, controller_id="native-test-controller")
+    store.record_class("native-mock", "mock")
+    windows_state.validate_path(path)
+    restored = BootstrapCredentialStore(path)
+    assert restored.credential_for("native-mock") == ("ppu-device-native-test-0001", "n" * 40)
+    assert restored.public_state("native-mock") == store.public_state("native-mock")
+    assert "token" not in restored.public_state("native-mock")
+    link = tmp_path / "credential-link.json"
+    link.symlink_to(path)
+    with pytest.raises(BootstrapCredentialError, match="cannot load Bootstrap credentials"):
+        BootstrapCredentialStore(link)
+    subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32/icacls.exe"),
+                    str(path), "/grant", "*S-1-1-0:F"], check=True, capture_output=True, timeout=10)
+    with pytest.raises(BootstrapCredentialError, match="cannot load Bootstrap credentials"):
+        BootstrapCredentialStore(path)

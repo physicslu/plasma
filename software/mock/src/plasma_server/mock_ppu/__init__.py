@@ -137,7 +137,7 @@ class MockPPUSpec:
 def _write_private_json(path: Path, payload: Mapping[str, Any]) -> None:
     partial = path.with_name(path.name + ".part")
     if os.name == "nt":
-        from . import _windows_state
+        from plasma_core import windows_state as _windows_state
         fd = _windows_state.open_private(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
     else:
         fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
@@ -405,7 +405,7 @@ class Stack:
     def _acquire_root(self) -> None:
         root = self.spec.root
         if os.name == "nt":
-            from . import _windows_state as locking
+            from plasma_core import windows_state as locking
             from ._windows_job import own_launcher_process_tree
             if self.spec.host != "127.0.0.1":
                 raise MockPPUError("Windows Mock supervisor requires its private loopback endpoint")

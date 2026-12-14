@@ -46,8 +46,9 @@ from types import ModuleType
 from typing import Any, Callable, Mapping, Sequence
 
 if sys.platform == "win32":
-    from plasma_server.mock_ppu import _windows_state as fcntl
-    fcntl.instance()  # Refuse native physical Bootstrap/deployment entry points.
+    from plasma_core import windows_state as fcntl
+    from plasma_server.mock_ppu._windows_pipe import mock_instance, runtime_call
+    mock_instance()  # Refuse native physical Bootstrap/deployment entry points.
     _open = fcntl.open_private
     _replace = fcntl.replace
 else:

@@ -4,6 +4,8 @@ import ipaddress
 import json
 import os
 import tempfile
+import sys
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -210,7 +212,7 @@ class BootstrapCredentialStore:
     """Manager-owned device secrets, separate from public registry state."""
 
     def __init__(self, path: Path | None) -> None:
-        self.path = path.resolve() if path is not None else None
+        self.path = (path.absolute() if sys.platform == "win32" else path.resolve()) if path is not None else None
         self._lock = RLock()
         self._credentials: dict[str, BootstrapCredential] = {}
         # Learned from the enrolled device's MACed status; kept beside (not in)
@@ -369,15 +371,23 @@ class BootstrapCredentialStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary: Path | None = None
         try:
-            fd, name = tempfile.mkstemp(prefix=f".{self.path.name}.", suffix=".tmp", dir=self.path.parent)
-            temporary = Path(name)
+            if sys.platform == "win32":
+                from plasma_core import windows_state
+                temporary = self.path.with_name(f".{self.path.name}.{uuid.uuid4().hex}.tmp")
+                fd = windows_state.open_private(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+            else:
+                fd, name = tempfile.mkstemp(prefix=f".{self.path.name}.", suffix=".tmp", dir=self.path.parent)
+                temporary = Path(name)
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
                 json.dump(payload, stream, indent=2, sort_keys=True)
                 stream.write("\n")
                 stream.flush()
                 os.fsync(stream.fileno())
             temporary.chmod(0o600)
-            os.replace(temporary, self.path)
+            if sys.platform == "win32":
+                windows_state.replace(temporary, self.path)
+            else:
+                os.replace(temporary, self.path)
             self.path.chmod(0o600)
         except OSError as exc:
             if temporary is not None:
@@ -390,8 +400,14 @@ class BootstrapCredentialStore:
     @classmethod
     def _load(cls, path: Path) -> dict[str, BootstrapCredential]:
         try:
-            mode = path.stat().st_mode & 0o777
-            payload = json.loads(path.read_text(encoding="utf-8"))
+            if sys.platform == "win32":
+                from plasma_core import windows_state
+                with os.fdopen(windows_state.open_private(path, os.O_RDONLY), "rb") as stream:
+                    payload = json.load(stream)
+                mode = 0  # The native owner/DACL check above is authoritative.
+            else:
+                mode = path.stat().st_mode & 0o777
+                payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise BootstrapCredentialError(f"cannot load Bootstrap credentials: {path}") from exc
         if mode & 0o077:

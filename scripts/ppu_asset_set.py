@@ -420,9 +420,8 @@ def held_runtime_asset_lease(
     not prove separate FPGA/PL hardware quiescence or IC readiness.
     """
     if sys.platform == "win32":
-        from plasma_server.mock_ppu import _windows_state
-        from plasma_server.mock_ppu._windows_pipe import MockPipeConnection
-        control = MockPipeConnection(_windows_state.instance(), "runtime", timeout_s=5)
+        from plasma_server.mock_ppu._windows_pipe import MockPipeConnection, mock_instance
+        control = MockPipeConnection(mock_instance(), "runtime", timeout_s=5)
         try:
             record = json.loads(control.exchange(b'{"operation":"hold_asset_activation"}\n', 8192))
             result = record.get("result") if isinstance(record, dict) and record.get("ok") is True else None
@@ -656,7 +655,7 @@ def activate_verified(
         if active.is_symlink():
             raise AssetSetError("ASSET_SET_ACTIVE_SYMLINK_DENIED")
         if sys.platform == "win32":
-            from plasma_server.mock_ppu import _windows_state
+            from plasma_core import windows_state as _windows_state
             _windows_state.validate_path(root)
             # Windows read-only attributes prevent replacement, unlike POSIX
             # mode bits. The service-only DACL is the native write boundary.

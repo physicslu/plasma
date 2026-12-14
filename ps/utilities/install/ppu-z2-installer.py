@@ -1565,8 +1565,7 @@ def install_verified_bundle_v3(
         if target.exists():
             raise Z2InstallerError("B3_STAGED_SET_CONFLICT")
         if sys.platform == "win32":
-            from plasma_server.mock_ppu import _windows_state
-            _windows_state.instance()
+            from plasma_core import windows_state as _windows_state
             _windows_state.validate_path(base)
             _windows_state.replace(candidate, target)
         else:

@@ -8,6 +8,8 @@ protocol on it and retain the real Controller and Runtime admission gates.
 from __future__ import annotations
 
 import asyncio
+import json
+import os
 from collections.abc import Awaitable, Callable
 import contextlib
 import re
@@ -240,3 +242,17 @@ class MockPipeConnection:
             self._runner.run(close_writer())
         finally:
             self._runner.close()
+
+
+def mock_instance() -> str:
+    value = os.environ.get("PLASMA_MOCK_WINDOWS_INSTANCE", "")
+    pipe_address(value, "runtime")  # One validated, process-owned Mock epoch.
+    return value
+
+
+def runtime_call(request: dict) -> dict:
+    connection = MockPipeConnection(mock_instance(), "runtime", timeout_s=5)
+    try:
+        return json.loads(connection.exchange(json.dumps(request).encode() + b"\n", 65536))
+    finally:
+        connection.close()
