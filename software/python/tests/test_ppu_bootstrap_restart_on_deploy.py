@@ -864,3 +864,42 @@ def test_failed_update_preserves_only_the_verified_previous_runtime(tmp_path, fa
         assert service._runtime_deployment_state(paths, runtime, {**again, "previous_coordinator_sha256": "0" * 64})["state"] != "succeeded"
     (paths.product_root / "bootstrap/ppu-bootstrap-service.py").write_text("damaged")
     assert service._runtime_deployment_state(paths, runtime, failed)["state"] != "succeeded"
+
+
+# DPS-02 D6 ------------------------------------------------------------------------
+class StoppedBootstrapSystemd(FakeSystemd):
+    """The Bootstrap unit is stopped (MainPID 0, is-active fails) until restarted."""
+
+    def __init__(self, paths, **kwargs):
+        super().__init__(paths, pid=0, **kwargs)
+
+    def __call__(self, argv, **kwargs):
+        argv = list(argv)
+        if argv[1:2] == ["is-active"]:
+            self.calls.append(argv)
+            return SimpleNamespace(returncode=0 if self.pid else 3, stdout="", stderr="")
+        return super().__call__(argv, **kwargs)
+
+
+@pytest.mark.parametrize("changed", [(), ("ppu_site_worker.py",), ("ppu-bootstrap-service.py",)])
+def test_dps02_ssh_rescue_starts_a_stopped_bootstrap_whatever_changed(tmp_path, changed):
+    """Physical DPS-02 H07: all PLASMA services stopped, local rescue succeeded but
+    left the Bootstrap stopped (basis changed_files -> not_required)."""
+    paths = _device(tmp_path)
+    systemd = StoppedBootstrapSystemd(paths)
+    restarter, _ = _restart(paths, systemd)
+    receipt = restarter.after_deploy(_result(changed=changed), api_transaction_id=None)
+    assert receipt["basis"] == "not_running" and receipt["mode"] == "local"
+    assert receipt["state"] == "restarted" and receipt["after_pid"] == 1
+    assert receipt["running_code"]["resident"] == deployment.resident_code_identity(
+        paths.bootstrap_install_root)
+    assert systemd.restarts() == 1
+
+
+def test_dps02_running_bootstrap_keeps_the_code_based_decision(tmp_path):
+    paths = _device(tmp_path)
+    systemd = FakeSystemd(paths)
+    restarter, _ = _restart(paths, systemd)
+    receipt = restarter.after_deploy(_result(changed=()), api_transaction_id=None)
+    assert receipt["state"] == "not_required" and receipt["basis"] == "changed_files"
+    assert systemd.restarts() == 0
