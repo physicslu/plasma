@@ -484,11 +484,10 @@ def test_historical_ufqfpn36_route_rejects_corrected_vfqfpn36_identity(
         APPLICABILITY_REL, get_default_openocd_software_qualification_registry,
     )
 
-    registry = get_default_programming_qualification_registry()
     provider = get_default_openocd_software_qualification_registry()
     assert provider is not None
-    record = registry._catalog.resolve("STMicroelectronics", "STM32F103T8U6")
-    assert record is not None and registry.describe(record.vendor, record.identifier)["catalog_level"] == 2
+    record = get_default_device_catalog().resolve("STMicroelectronics", "STM32F103T8U6")
+    assert record is not None and _accepted_describe(record.vendor, record.identifier)["catalog_level"] == 2
     assert (record.vendor, record.identifier) in provider.reviewed_exact_keys
     repo = CatalogEngineeringRepository(tmp_path / "data-only-l2.sqlite3")
     clone_publisher_baseline(repo.path)
@@ -496,7 +495,7 @@ def test_historical_ufqfpn36_route_rejects_corrected_vfqfpn36_identity(
     initial_l3 = {key: value for key, value in repo.read_active().qualifications.items()
                   if value["catalog_level"] == 3}
     # A pure data revision can be published while the product software stays fixed.
-    l1 = json.loads(json.dumps(registry.describe(record.vendor, record.identifier)))
+    l1 = json.loads(json.dumps(_accepted_describe(record.vendor, record.identifier)))
     l1.update(state="CANDIDATE", reviewed=False, catalog_level=1,
               catalog_level_state="PROGRAMMING_CANDIDATE", job_selectable=False,
               provider=None, programming=None, operations={})
@@ -504,7 +503,7 @@ def test_historical_ufqfpn36_route_rejects_corrected_vfqfpn36_identity(
     l1_revision = repo.publish_staged(stage_l1, actor="owner")
     assert l1_revision != initial
 
-    reference = registry.describe("STMicroelectronics", "STM32F103C8T6")
+    reference = _accepted_describe("STMicroelectronics", "STM32F103C8T6")
     l2 = json.loads(json.dumps(reference))
     geometry_id = "stm32f103t8-64k-catalog-v1"
     l2.update(registry_id="catalog-data-only-openocd-stm32f103-medium-v1",
@@ -1564,10 +1563,9 @@ def test_current_product_update_rollback_and_profile_recovery(representative_pub
 def test_data_only_display_retains_exact_manufacturer_baseline_without_route_escalation() -> None:
     # Exercise display preparation only: the synthetic changed qualification
     # below is not an approved promotion or publication.
-    registry = get_default_programming_qualification_registry()
-    record = registry._catalog.resolve("STMicroelectronics", "STM32F103C8T6")
+    record = get_default_device_catalog().resolve("STMicroelectronics", "STM32F103C8T6")
     assert record is not None
-    canonical = registry.describe(record.vendor, record.identifier)
+    canonical = _accepted_describe(record.vendor, record.identifier)
     original = engineering_display.prepare_product_display(record, canonical)
     assert original["selected_profile"]["icpn"] == record.identifier
     published = replace(record, catalog_revision_sha256="1" * 64)
