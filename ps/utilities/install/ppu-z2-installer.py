@@ -835,6 +835,19 @@ def _write_text_atomic(path: Path, content: str, mode: int = 0o644) -> None:
     os.replace(temporary, path)
 
 
+def _write_unit_text(path: Path, content: str, mode: int = 0o644) -> None:
+    """Leave an identical managed unit file untouched: a rewrite marks the unit
+    ``NeedDaemonReload`` although nothing changed (DPS-04 P2)."""
+    try:
+        info = path.lstat()
+        if (stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == mode
+                and info.st_uid == os.geteuid() and path.read_bytes() == content.encode("utf-8")):
+            return
+    except FileNotFoundError:
+        pass
+    _write_text_atomic(path, content, mode)
+
+
 def _write_bytes_atomic(path: Path, content: bytes, mode: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".rollback")
@@ -1194,12 +1207,12 @@ def _install_base_release(
             pwd.getpwnam(SERVICE_USER).pw_uid,
             grp.getgrnam(SERVICE_GROUP).gr_gid,
         )
-        _write_text_atomic(server_unit, units["plasma-server.service"])
-        _write_text_atomic(gateway_unit, units["plasma-web.service"])
+        _write_unit_text(server_unit, units["plasma-server.service"])
+        _write_unit_text(gateway_unit, units["plasma-web.service"])
         if helper_snapshot is not None:
-            _write_text_atomic(helper_snapshot.path, units[RUNTIME_ACTIVATION_SERVICE])
+            _write_unit_text(helper_snapshot.path, units[RUNTIME_ACTIVATION_SERVICE])
         for path, text, mode in stage_c:
-            _write_text_atomic(path, text, mode)
+            _write_unit_text(path, text, mode)
             os.chown(path, 0, grp.getgrnam(SERVICE_GROUP).gr_gid if path.suffix == ".json" else 0)
         _atomic_symlink(paths.current, release_target)
         managed = (*STAGE_C_SERVICES, "plasma-server.service", "plasma-web.service",
@@ -1246,9 +1259,10 @@ def _install_base_release(
         if previous is None or restart_gateway:
             # An upgrade starts both in the single restart below; ``--now`` here
             # would first start a throwaway pair on a stopped Runtime (DPS-03 R3).
+            # One call without the implicit reload of each ``enable`` (~3.5 s
+            # on a Z2): a unit content change was already reloaded above (DPS-04 P2).
             now = ("--now",) if previous is None else ()
-            systemctl("enable", *now, "plasma-server.service")
-            systemctl("enable", *now, "plasma-web.service")
+            systemctl("enable", "--no-reload", *now, "plasma-server.service", "plasma-web.service")
         if previous is not None and restart_gateway:
             # A single systemd transaction coalesces Requires=/PartOf= propagation.
             runtime_units = (["plasma-server.service"] if restart_server else []) + ["plasma-web.service"]
