@@ -125,7 +125,12 @@ class ManufacturerDeviceBasicResolverTests(unittest.TestCase):
 
     def test_default_registry_covers_all_admitted_m1_families(self) -> None:
         registry = get_default_manufacturer_device_basic_resolver()
-        self.assertEqual(registry.size, 1622)
+        profiles = [json.loads(path.read_bytes()) for path in
+                    self.path.parent.glob("*-device-basic-v1.json")]
+        names = [name for profile in profiles for name in profile["bindings"]]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(registry.size, len(names))
+        self.assertEqual(registry.size, sum(profile["binding_count"] for profile in profiles))
         self.assertEqual(
             registry.profile_ids,
             (

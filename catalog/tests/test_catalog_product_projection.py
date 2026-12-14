@@ -97,6 +97,106 @@ def test_git_delta_rejects_unknown_engineering_input_before_provider(monkeypatch
         validate_accepted_catalog_delta(path, path, {"data/unclassified-engineering-input.json"})
 
 
+def test_git_delta_ci_consumers_reuse_existing_results(monkeypatch) -> None:
+    from catalog.catalog_engineering_repository import _CATALOG_CI_CONSUMERS
+    from catalog.qualification import programming_qualification
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("CI consumers must not initialize qualification")
+
+    monkeypatch.setattr(programming_qualification, "ProgrammingQualificationRegistry", forbidden)
+    path = default_catalog_manifest_path()
+    assert validate_accepted_catalog_delta(path, path, _CATALOG_CI_CONSUMERS) == {
+        "qualified": [], "unchanged": get_default_device_catalog().size,
+        "software_provider_initializations": 0,
+    }
+
+
+def test_consumer_cannot_disguise_a_claimed_qualification_input(monkeypatch) -> None:
+    from catalog.qualification import programming_qualification
+
+    module = "data/ic-support/coverage_inventory.py"
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Unproved dependencies must stop before provider loading")
+    # A claimed global input cannot proceed through the consumer-only path.
+    import catalog.qualification.data_qualification as data
+    original = data.qualification_dependency_owners
+    def with_claim(*args):
+        return {**original(*args), module: ("shared", ())}
+    monkeypatch.setattr(data, "qualification_dependency_owners", with_claim)
+    monkeypatch.setattr(programming_qualification, "ProgrammingQualificationRegistry", forbidden)
+    path = default_catalog_manifest_path()
+    with pytest.raises(DeviceCatalogIntegrityError, match="unproved Exact ownership"):
+        validate_accepted_catalog_delta(path, path, {module})
+
+
+def test_new_candidate_binding_requires_actual_blob_and_exact_scope(tmp_path) -> None:
+    from catalog.catalog_engineering_repository import _candidate_binding_matches_source
+    from plasma_web.device_catalog import _git_blob_sha
+
+    path = "data/catalog-route.json"
+    (tmp_path / path).parent.mkdir()
+    source = tmp_path / path
+    source.write_bytes(b'{}')
+    sha = _git_blob_sha(source.read_bytes())
+    binding = f"{path}@{sha}"
+    # Both paths can be changed inputs of this Exact, but only its registered
+    # route owner may be named as the binding.
+    dependency = "data/route-shared-dependency.json"
+    (tmp_path / dependency).write_bytes(b'{"dependency":true}')
+    dependency_sha = _git_blob_sha((tmp_path / dependency).read_bytes())
+    changed = {path, dependency}
+    assert _candidate_binding_matches_source(binding, path, changed, tmp_path)
+    assert not _candidate_binding_matches_source(
+        f"{dependency}@{dependency_sha}", path, changed, tmp_path)
+    assert not _candidate_binding_matches_source(binding, None, {path}, tmp_path)
+    assert not _candidate_binding_matches_source(binding, path, set(), tmp_path)
+    assert not _candidate_binding_matches_source(f"{path}@{'0' * 40}", path, {path}, tmp_path)
+    source.write_bytes(b'{"different":true}')
+    assert not _candidate_binding_matches_source(binding, path, {path}, tmp_path)
+
+    # Catalog export omits Python modules. Hash the installed package resource.
+    from importlib.resources import files
+    name = "nxp_mcxn_route_evidence.py"
+    path = f"catalog/qualification/{name}"
+    digest = _git_blob_sha(files("catalog.qualification").joinpath(name).read_bytes())
+    assert _candidate_binding_matches_source(f"{path}@{digest}", path, {path}, tmp_path)
+    assert not _candidate_binding_matches_source(f"{path}@{'0' * 40}", path, {path}, tmp_path)
+
+
+def test_new_mcp_candidate_must_match_original_locked_exact_base_and_digest() -> None:
+    from catalog.catalog_engineering_repository import _validate_exact_identity_source
+    from catalog.qualification.data_qualification import locked_csv
+    from catalog.qualification.microchip_phase1_admission_guard import PIC32_SOURCE_INDEX_BLOB
+
+    root = default_catalog_manifest_path().parents[3]
+    original = locked_csv(root, "data/device-catalog/research/microchip-phase1-remaining2441-exact-identity-v1.csv",
+                          PIC32_SOURCE_INDEX_BLOB)
+    record = original["ATSAMC20E15A-ANT"]
+    template = next(row for row in get_default_device_catalog().records if row.vendor == "Microchip")
+    exact, base = record["icpn"], record["base_device"]
+    digest = record["original_mcp_response_sha256_refs"].split("|")[0]
+    other = next(r for r in original.values() if r["base_device"] != base
+                 and digest not in r["original_mcp_response_sha256_refs"].split("|"))
+    other_digest = other["original_mcp_response_sha256_refs"].split("|")[0]
+
+    def verify(order=exact, device=base, sha=digest, identity=record, stress=""):
+        row = replace(template, identifier=order, base_device=device, target_config="", mapping_status="no_mapping",
+                      source_authority="Microchip Technology official",
+                      source_reference=f"partNumber={order}; basePartNumber={device}; "
+                                       f"original_response_sha256={sha}; "
+                                       f"https://www.microchip.com/en-us/product/{device}{stress}")
+        _validate_exact_identity_source(row, None, {"microchip.com"}, set(), {}, mcp_identity=identity)
+
+    verify()
+    for change in (
+        {"order": other["icpn"]}, {"device": other["base_device"]}, {"sha": other_digest},
+        {"identity": {}}, {"stress": f"; original_response_sha256={digest}"},
+    ):
+        with pytest.raises(DeviceCatalogIntegrityError, match="original locked Exact record"):
+            verify(**change)
+
+
 def test_git_delta_allows_real_order_without_peer_but_requires_source_and_route() -> None:
     from catalog.catalog_engineering_repository import _validate_exact_identity_source
 
