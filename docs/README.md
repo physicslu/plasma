@@ -100,6 +100,7 @@
 - **Reference** · `PR #1428` · `Host-only` — [P-Mode Manager Batch Reload／Start Reconciliation 修復證據](evidence/pr1428-manager-batch-reload-2026-11-15/README.md)：記錄前端輪詢循環根因、重新載入與結果不明防重送回歸；Host-only 測試不代表並行實機驗收。
 - **Current** · `PERF-02` · `Draft PR #1648` · `Host-only` — [Manager Journal serialization A/B evidence](evidence/perf02-manager-journal/README.md)：兩個 Journal 寫入點的格式、故障處理與持久化微基準；不代表已部署的端到端效能改善。
 - **Current** · `PERF-04-01` · `PR #1671 merged` · `Host-only` — [Unified production log evidence](evidence/perf04-01-production-log/README.md)：B01–B05 A/B（B05 Serialized Bytes −99.42%）、PASS／FAIL／Retry／UNKNOWN 追溯與大小、64 MiB Rotation 與 Restart Recovery；B05 最終儲存量 +57.6% 為待 Owner 決定之未結項目；Host-only，未部署、HIL NOT_RUN。
+- **Current** · `CEO-01 OPT-02` · `Host-only` — [Communication flow evidence](evidence/ceo-01-opt02/README.md)：0.15 Core／512 MiB Mock 的實際 Manager→PPU 請求數與傳輸位元組；保留 Admission、身分與新鮮度契約，無產品程式變更。
 - **Current** · `PERF-04-03` · `Host-only` — [Bounded replay protection evidence](evidence/perf04-03-replay/README.md)：以既有 UTC Job ID 時間窗（−900 s／+300 s）與持久不倒退 Replay Floor 取代永久 Tombstone；30 天容量模擬儲存有界、B05 3/3 PASS；Host-only，未部署、HIL NOT_RUN。
 - **Reference** · `PERF-03R` · `PR #1658 merged` · `Host-only` — [PPU communication optimization evidence](evidence/perf03r-dispatch/README.md)：不可變證據（M2-DR-07；目前基準由 PERF-04-01 取代）；B05 Run lifecycle protection、Terminal Evidence ACK／Receipt retention 與 A/B/C R06 基準（69 個 SHA 固定樣本）；Mock 時序，不代表硬體或部署效能。
 - **Reference** · `PR #1428` · `2026-11-15` · `Site 1/2 HIL sequential PASS` — [Site 1／Site 2 真實獨立燒錄證據](evidence/pr1428-site12-hil-2026-11-15/README.md)：兩 Site 分別依序完成 E/P/V、Readback SHA256 與 SAFE_OFF；並非同時執行，也未取得 8 Site 量產資格。
@@ -353,6 +354,8 @@ STM32F103 OpenOCD qualification: [v7](architecture/openocd-software-qualificatio
 - **Reference** · `GitHub-hosted shadow` — [STM32 Historical Governance Shadow Dispatcher](engineering/ci/stm32-governance-shadow-gate1.md)：以原三份 Workflow 的固定 Git Blob、Trigger 聯集、Validator 命令、Runner、Timeout 與負向測試驗證同等性；原 Workflow 不變、不退役，不授權合併或實體硬體操作。
 
 ## Evidence records
+
+- **Current** · `CEO-01 OPT-03` · `Host-only` — [Execution and resource evidence](evidence/ceo-01-opt03/README.md)：0.15 Core／512 MiB Mock 連續 Batch 的 CPU、RSS/PSS、Thread 與記憶體歸因；無產品程式變更。
 
 - **Reference** · `Operator-reported physical HIL` · `PR #1219 admission only` — [SWPC → PYNQ-Z2 Package Admission, 2026-10-30](evidence/ppu-package-admission-2026-10-30/README.md)：實際乙太網路 ZIP Upload／Commit、SHA256、Manifest Admission 與 Receipt；`admitted` 不代表安裝／啟用，TLS、Publisher／Source Trust 和 FPGA／DUT 資格仍未驗收。後續 Factory Bundle 相依檔修復見 PR #1221（已合併）。
 - **Reference** · `Path 3` · `Phase A` · `Host-only` — [Blue Pill USB CDC Firmware v0.1 Evidence](evidence/blue-pill-usb-cdc-phase-a-20261023/README.md)：STM32F103C8T6 韌體編譯、ELF／HEX／BIN 靜態核對、Heartbeat／命令 Host 測試與 SHA256；實體 USB、LED、ST-LINK 與 Flash 均為 NOT_RUN，暫用 VID/PID 不是正式 PLASMA USB ID。
