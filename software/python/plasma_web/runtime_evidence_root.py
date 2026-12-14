@@ -1,6 +1,6 @@
 """Deployment-root contract for optional, immutable OpenOCD research evidence.
 
-The installed Python wheel is NOT a data directory. Full Render deployments
+The installed Python wheel is NOT a data directory. Full source-based installations
 declare PLASMA_RUNTIME_EVIDENCE_ROOT; source checkouts can derive a canonical
 repository root from the Production Manifest. Slim installed PPU kits may
 legitimately omit ALL source-only evidence, but partial/explicitly-required

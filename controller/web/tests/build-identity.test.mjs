@@ -25,9 +25,9 @@ test("a clean source build binds the full git SHA and 12-digit Release ID", () =
   assert.equal(identity.productVersion, VERSION);
 });
 
-test("Build SHA remains available when Render checkout is dirty", () => {
+test("Build SHA remains available when the checkout is dirty", () => {
   const result = buildIdentityForVite({
-    mode: "build", env: { RENDER_GIT_COMMIT: SHA },
+    mode: "build", env: { PLASMA_BUILD_GIT_SHA: SHA },
     gitProbe: () => ({ sha: SHA, dirty: true }),
   });
   assert.equal(result.productVersion, "0.2.1");
@@ -46,10 +46,10 @@ test("development has no release claim even when git HEAD is valid", () => {
   assert.equal(result.releaseId, null);
 });
 
-test("a pinned Render or package SHA is checked against the checkout", () => {
+test("a pinned package SHA is checked against the checkout", () => {
   const clean = buildIdentityForVite({
     mode: "build",
-    env: { RENDER_GIT_COMMIT: SHA },
+    env: { PLASMA_BUILD_GIT_SHA: SHA },
     gitProbe: () => ({ sha: SHA, dirty: false }),
   });
   assert.equal(clean.releaseId, "0.2.1-abcdef123456");
@@ -65,7 +65,7 @@ test("a pinned Render or package SHA is checked against the checkout", () => {
 
   const malformed = buildIdentityForVite({
     mode: "build",
-    env: { RENDER_GIT_COMMIT: "xyz" },
+    env: { PLASMA_BUILD_GIT_SHA: "xyz" },
     gitProbe: () => ({ sha: SHA, dirty: false }),
   });
   assert.equal(malformed.mode, "unknown");

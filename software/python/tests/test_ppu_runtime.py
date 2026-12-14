@@ -182,7 +182,7 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
                              cwd=tmp_path, check=True, capture_output=True, text=True, timeout=30)
         assert "usage:" in cli.stdout
     assert not any(name.startswith("demo/") or Path(name).name in
-                   {"mock-cd.py", "mock-cd-browser-stack.py", "render-build.sh", "render-start.sh"}
+                   {"mock-cd.py", "mock-cd-browser-stack.py"}
                    for name in names)
     # Independently discover every Research module: none is shipped, under any path.
     research = {path.name for path in (ROOT / "catalog").rglob("*.py")

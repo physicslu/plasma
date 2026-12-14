@@ -4,7 +4,7 @@
 
 `local-control-station` is the Linux reference deployment for the Plasma **upper computer / Control Station** role.
 
-It deploys the same Control Station product code used by the managed Render lane. It is not a second implementation of Programming workflows or APIs.
+It deploys the same Control Station product code and Manager APIs used by the SWPC profile. It is not a second implementation of Programming workflows or APIs.
 
 ```text
 Browser
@@ -74,8 +74,6 @@ plasma-mock-ppu.service
 Plasma needs one Control Station codebase that can be exercised in several environments:
 
 ```text
-Render demo                    -> same product code + Mock lane
-Render z2like demo             -> same product code + Manager -> SWPC PPU
 Linux local-control-station    -> same product code + local Manager -> configured PPU
 macOS package pilot            -> same product/runtime contract
 Windows package pilot          -> same product/runtime contract

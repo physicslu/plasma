@@ -59,7 +59,7 @@ export function buildIdentityForVite({
 }) {
   const version = MANIFEST.product_version;
   const git = gitProbe();
-  const pinned = env.PLASMA_BUILD_GIT_SHA?.trim() || env.RENDER_GIT_COMMIT?.trim() || null;
+  const pinned = env.PLASMA_BUILD_GIT_SHA?.trim() || null;
   const validPinned = pinned ? cleanSha(pinned) : null;
   // A provided (but invalid or mismatching) source SHA must never fall back
   // to a plausible-looking git HEAD and claim an immutable deployment.

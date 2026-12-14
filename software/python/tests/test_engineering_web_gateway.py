@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import threading
 import unittest
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
+from plasma_web.engineering_targets import MOCK_FLASH_SIZE_BYTES, MockEngineeringPPUProvider
 from plasma_web.gateway import PlasmaWebHandler
 
 
@@ -131,6 +134,48 @@ class EngineeringWebGatewayTests(unittest.TestCase):
             with self.subTest(path=path):
                 status, _ = self.request("POST", path, {"site_id": 1, "operation": "erase"})
                 self.assertEqual(status, 404)
+
+
+class MockEngineeringConfigurationTests(unittest.TestCase):
+    def test_engineering_mock_flash_capacity_is_configurable(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            provider = MockEngineeringPPUProvider(Path(root), flash_size_bytes=1024 * 1024)
+            config = provider._config_for(provider._specs[0])
+            self.assertTrue(all(site.mock["flash_size"] == 1024 * 1024 for site in config.sites))
+            self.assertEqual(provider.catalog()["timing_profile"]["flash_size_bytes"], 1024 * 1024)
+
+            default_provider = MockEngineeringPPUProvider(Path(root))
+            self.assertEqual(default_provider.flash_size_bytes, MOCK_FLASH_SIZE_BYTES)
+
+    def test_compact_engineering_mock_topology_is_opt_in(self) -> None:
+        from plasma_web.gateway_phase3 import _parser
+        from plasma_web.shared_image_mock_provider import SharedImageMockEngineeringPPUProvider
+
+        with tempfile.TemporaryDirectory() as root:
+            default_args = _parser().parse_args(["--engineering-mock"])
+            compact_args = _parser().parse_args(["--engineering-mock", "--engineering-mock-8x8"])
+            self.assertFalse(default_args.engineering_mock_8x8)
+            self.assertTrue(compact_args.engineering_mock_8x8)
+            for compact, expected in ((False, (8, 32, 160)), (True, (8, 8, 64))):
+                provider = SharedImageMockEngineeringPPUProvider(
+                    Path(root), flash_size_bytes=1024 * 1024,
+                    mock_profile_path=Path(root) / "mock-runtime.yaml",
+                    compact_topology=compact,
+                )
+                catalog = provider.catalog()
+                self.assertEqual((catalog["facility_count"], catalog["ppu_count"], catalog["site_count"]), expected)
+                self.assertEqual(len(provider._specs), expected[1])
+                if compact:
+                    self.assertTrue(all(len(f["ppus"]) == 1 and f["ppus"][0]["site_count"] == 8
+                                        for f in catalog["facilities"]))
+                    self.assertTrue(all(len(provider._config_for(spec).sites) == 8
+                                        for spec in provider._specs))
+                self.assertEqual(catalog["timing_profile"]["flash_size_bytes"], 1024 * 1024)
+
+    def test_engineering_mock_rejects_invalid_flash_capacity(self) -> None:
+        for value in (0, -1, True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                MockEngineeringPPUProvider(Path("unused"), flash_size_bytes=value)
 
 
 if __name__ == "__main__":
