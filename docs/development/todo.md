@@ -26,6 +26,8 @@ P0 = blocking or reliability-critical; P1 = next engineering priority; P2 = plan
 | OFE-3 / OFE-4 | Advanced Console import/preview of canonical Bundle v3 and visual Bundle Builder; reuse the canonical writer/verifiers; no implicit activation. | P3 | DEFERRED | 2026-11-19 | [#1498](https://github.com/physicslu/plasma/pull/1498) |
 | MOCK-M4 | Built-in Mock PPU on Windows/macOS with platform-native peer authentication, state locks, process/service supervision and isolated loopback identities. Linux M1–M3 are not open implementation debt. | P3 | DEFERRED | 2026-11-28 | [#1557](https://github.com/physicslu/plasma/pull/1557), [#1560](https://github.com/physicslu/plasma/pull/1560) |
 
+| ZPR-01 | Z2 Python Runtime CI delta verification: after deployment work is complete, measure `z2-python-runtime` step costs and audit fresh ARMv7 install/smoke inputs and overlap with Z2 PS Kit clean-install acceptance. Prefer removing proven duplicate checks or reusing existing CBO evidence mechanisms only when all relevant inputs match; rerun on changed/unknown inputs. Preserve pinned artifact restore, SHA-256/tree/recipe identity, required install/runtime coverage and fail-closed behavior. No wider CI redesign, new framework or Python artifact change. Separate Gate 1 before implementation. | P2 | DEFERRED | 2026-12-14 | [#451](https://github.com/physicslu/plasma/pull/451), [#1724](https://github.com/physicslu/plasma/pull/1724), [#1746](https://github.com/physicslu/plasma/pull/1746), [#1796 CI](https://github.com/physicslu/plasma/actions/runs/49225568422) |
+
 ### IC Electrical Programming Profile / Voltage Capability Database
 
 | ID | Work item | Priority | Status | Updated | Reference |
