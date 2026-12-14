@@ -23,7 +23,7 @@ class BackendProvenanceAuditV1Tests(unittest.TestCase):
         cls.upstream, cls.gap = load_source_authorities(ROOT)
         cls.catalog = DeviceCatalog.from_manifest(ROOT / "data/device-catalog/production/icpn-v1-manifest.json")
         cls.rows, cls.summary, cls.jsonl = audit_snapshot(cls.catalog, cls.upstream, cls.gap)
-        cls.by_icpn = {row["icpn"]: row for row in cls.rows}
+        cls.by_icpn = {(row["manufacturer"], row["icpn"]): row for row in cls.rows}
 
     def test_exact_catalog_partition_and_candidate_counts(self) -> None:
         self.assertEqual(self.summary["total_exact_icpns"], manifest_count())
@@ -156,10 +156,10 @@ class BackendProvenanceAuditV1Tests(unittest.TestCase):
                 load_source_authorities(root)
 
     def test_vendor_identity_evidence_is_separate_from_backend_source(self) -> None:
-        x = self.by_icpn["STM32F301C6T6"]
+        x = self.by_icpn[("STMicroelectronics", "STM32F301C6T6")]
         self.assertIn("st.com", x["identity_evidence_reference"])
         self.assertEqual(x["production_binding"]["source_repository"], "https://github.com/openocd-org/openocd.git")
-        h = self.by_icpn["STM32H503CBT6"]
+        h = self.by_icpn[("STMicroelectronics", "STM32H503CBT6")]
         self.assertIn("st.com", h["identity_evidence_reference"])
         self.assertIsNone(h["production_binding"]["source_repository"])
         self.assertEqual(h["research_candidate"]["source_repository"], "https://github.com/STMicroelectronics/OpenOCD.git")

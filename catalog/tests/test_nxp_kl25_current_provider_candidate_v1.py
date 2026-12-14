@@ -1,7 +1,7 @@
 """Offline, non-executable NXP KL25 exact L1->L2 qualification gate."""
 from __future__ import annotations
 
-from catalog_admission_expectations import accepted_l2_count, mapped_count, nxp_l1_count
+from catalog_admission_expectations import accepted_level_counts
 
 import json
 import unittest
@@ -44,7 +44,7 @@ class NxpKl25CurrentProviderCandidateTests(unittest.TestCase):
 
     def test_canonical_level_and_job_execution_remain_fail_closed(self) -> None:
         levels = product_level_counts()
-        self.assertEqual(levels["2"] + levels["3"], accepted_l2_count() + 77)
+        self.assertEqual(levels, accepted_level_counts())
         row = product_qualification("NXP", ICPN)
         self.assertEqual(row["state"], "SUPPORTED")
         self.assertTrue(row["reviewed"])
@@ -62,14 +62,13 @@ class NxpKl25CurrentProviderCandidateTests(unittest.TestCase):
         self.assertEqual(obs["promotion_evidence_class"], EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER)
         self.assertEqual(obs["promotion_blocker"], PLASMA_VERIFIED_CONFIGURATION_MISSING)
         nxp = next(x for x in framework.report["manufacturers"] if x["manufacturer"] == "NXP")
-        l2 = accepted_l2_count("NXP")
-        self.assertEqual(nxp["catalog_level_counts"], {"0": 46, "1": nxp_l1_count() - l2, "2": l2, "3": 0})
-        self.assertEqual(nxp["job_selectable_exact_icpns"], l2)
-        mapped = mapped_count("NXP")
-        l2_mapped = accepted_l2_count("NXP", mapped=True)
+        nxp_levels = accepted_level_counts("NXP")
+        self.assertEqual(nxp["catalog_level_counts"], nxp_levels)
+        self.assertEqual(nxp["job_selectable_exact_icpns"], nxp_levels["2"] + nxp_levels["3"])
+        mapped_l1 = accepted_level_counts("NXP", mapped=True)["1"]
         self.assertEqual(nxp["promotion_blocker_counts"]["L1_TO_L2"], {
-            "BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED": nxp_l1_count() - mapped - (l2 - l2_mapped),
-            "MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED": mapped - l2_mapped,
+            "BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED": nxp_levels["1"] - mapped_l1,
+            "MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED": mapped_l1,
         })
 
     def test_pinned_historical_rejected_review_and_provider_delta(self) -> None:

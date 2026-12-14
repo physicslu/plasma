@@ -87,6 +87,20 @@ def select(before, after, changed, qualification_owners=None):
         for table in (old, new):
             for key, (path, _) in table.items():
                 path_keys.setdefault(path, set()).add(key)
+        # Derived accepted shards are not fresh qualification inputs.
+        # Recognize only actual manifest owners by the same path rule as the
+        # canonical Exact validator; unknown families/paths still select all.
+        from catalog.catalog_engineering_repository import accepted_result_shard
+        from plasma_web.device_catalog import DeviceCatalogIntegrityError
+        for key in old.keys() | new.keys():
+            try:
+                path = accepted_result_shard(Path(MANIFEST), *key).as_posix()
+            except DeviceCatalogIntegrityError as exc:
+                raise ValueError("invalid accepted result shard owner") from exc
+            owners = path_keys.setdefault(path, set())
+            if owners and owners != {key}:
+                raise ValueError("ambiguous accepted result shard owner: " + path)
+            owners.add(key)
         affected = {key for key in old.keys() | new.keys() if old.get(key) != new.get(key)}
         # Narrow only explicitly reviewed packet/lock/test inputs.
         staging_inputs = dict(qualification_owners or {})
@@ -108,7 +122,7 @@ def select(before, after, changed, qualification_owners=None):
         # selected; the global catalog loader separately validates actual bytes.
         return {"mode": "scoped", "affected": [list(k) for k in sorted(affected)],
                 "staging": [f for f in FAMILIES if ("STMicroelectronics", f) in affected]}
-    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+    except (ValueError, KeyError, TypeError, AttributeError, ImportError) as exc:
         return {"mode": "all", "reason": str(exc), "staging": list(FAMILIES)}
 
 
@@ -141,7 +155,12 @@ def qualification_delta(base, head, before, after, status, root):
     old, new = snapshot(base, before), snapshot(head, after)
     if any(new.get(path) != claim for path, claim in old.items()):
         raise ValueError("existing qualification dependency ownership changed")
-    added_families = set(after) - set(before)
+    # A previously admitted L0/L1 family can receive its first independently
+    # source-locked L2 descriptor without adding an identity family.
+    def descriptor_owners(claims):
+        return {owner for role, owners in claims.values() if role == "descriptor" for owner in owners}
+
+    added_families = (set(after) - set(before)) | (descriptor_owners(new) - descriptor_owners(old))
     for path, (role, owners) in new.items():
         if path not in old and role != "shared" and not set(owners) <= added_families:
             raise ValueError("unresolved new qualification owner: " + path)
@@ -265,6 +284,12 @@ def self_test():
     assert st_policy_required(select(m, m, [src[st][0]]))
     microchip = next(key for key in src if key[0] == "Microchip")
     assert not st_policy_required(select(m, m, [src[microchip][0]]))
+    from catalog.catalog_engineering_repository import accepted_result_shard
+    for owner, expected in ((nxp, []), (microchip, []), (st, [st[1]])):
+        shard = accepted_result_shard(Path(MANIFEST), *owner).as_posix()
+        result = select(m, m, [shard])
+        assert result["affected"] == [list(owner)] and result["staging"] == expected
+    assert select(m, m, ["data/device-catalog/production/accepted/nxp/unknown.json"])["mode"] == "all"
     assert st_policy_required(select(m, m, ["unclassified-source"]))
     assert st_policy_required({"mode": "scoped"})
     assert st_policy_required({"mode": "scoped", "affected": []})

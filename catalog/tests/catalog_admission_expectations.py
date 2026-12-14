@@ -16,26 +16,38 @@ def mapped_count(vendor=None):
 
 
 @lru_cache(maxsize=1)
-def _accepted_l2_counts():
+def accepted_results():
     from catalog.catalog_engineering_repository import _read_accepted_results
 
-    catalog = get_default_device_catalog()
-    accepted = _read_accepted_results(default_catalog_manifest_path(), catalog)
+    return _read_accepted_results(default_catalog_manifest_path(), get_default_device_catalog())
+
+
+@lru_cache(maxsize=1)
+def _accepted_counts():
+    accepted = accepted_results()
     return Counter(
-        (row.vendor, row.mapping_status == "mapped")
-        for row in catalog.records
-        if accepted[(row.vendor.casefold(), row.identifier.casefold())][4]["catalog_level"] == 2
+        (row.vendor, row.mapping_status == "mapped",
+         accepted[(row.vendor.casefold(), row.identifier.casefold())][4]["catalog_level"])
+        for row in get_default_device_catalog().records
     )
 
 
+def accepted_level_counts(vendor=None, *, mapped=None):
+    """Independent live level expectations from the accepted Git ledger."""
+    levels = {str(level): 0 for level in range(4)}
+    for (owner, is_mapped, level), count in _accepted_counts().items():
+        if (vendor is None or owner == vendor) and (mapped is None or is_mapped == mapped):
+            levels[str(level)] += count
+    return levels
+
+
 def accepted_l2_count(vendor=None, *, mapped=None):
-    """Check live totals against accepted Exact results, not the SQLite projection."""
-    return sum(count for (owner, is_mapped), count in _accepted_l2_counts().items()
-               if (vendor is None or owner == vendor) and (mapped is None or is_mapped == mapped))
+    return accepted_level_counts(vendor, mapped=mapped)["2"]
 
 
 def nxp_l1_count():
-    return manifest_count("NXP") - 46
+    counts = accepted_level_counts("NXP")
+    return sum(counts[str(level)] for level in (1, 2, 3))
 
 
 # Independent expected set from frozen L1 identity/driver inventory.

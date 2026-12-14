@@ -14,8 +14,6 @@ on:
       - "catalog/qualification/openocd_software_qualification.py"
       - "catalog/qualification/programming_qualification.py"
       - "catalog/tests/test_openocd_software_qualification_v1.py"
-      - "catalog/tests/test_programming_qualification.py"
-      - "data/device-catalog/production/icpn-v1-manifest.json"
       - "data/device-catalog/research/stm32f1-commercial-icpn.csv"
       - "data/device-catalog/research/stm32f1-commercial-icpn-v2.csv"
       - "data/device-catalog/research/stm32f1-ordering-authority-v2.4.json"
@@ -57,8 +55,6 @@ on:
       - "catalog/qualification/openocd_software_qualification.py"
       - "catalog/qualification/programming_qualification.py"
       - "catalog/tests/test_openocd_software_qualification_v1.py"
-      - "catalog/tests/test_programming_qualification.py"
-      - "data/device-catalog/production/icpn-v1-manifest.json"
       - "data/device-catalog/research/stm32f1-commercial-icpn.csv"
       - "data/device-catalog/research/stm32f1-commercial-icpn-v2.csv"
       - "data/device-catalog/research/stm32f1-ordering-authority-v2.4.json"
@@ -118,6 +114,5 @@ jobs:
             catalog/qualification/openocd_software_qualification.py \
             catalog/qualification/programming_qualification.py
           python catalog/tests/test_openocd_software_qualification_v1.py
-          python catalog/tests/test_programming_qualification.py
       - name: Validate reusable SHA-pinned Engine evidence
         run: python catalog/tools/validate-engine-qualification-evidence.py

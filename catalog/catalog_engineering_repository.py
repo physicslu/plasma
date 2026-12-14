@@ -1129,6 +1129,14 @@ def _accepted_identity_digest(record: DeviceCatalogRecord) -> str:
     return _digest(asdict(replace(record, catalog_revision_sha256=None)))
 
 
+def accepted_result_shard(manifest: Path, manufacturer: str, family: str) -> Path:
+    """Canonical Git accepted-result owner; a manufacturer and family form the key."""
+    for segment in (manufacturer, family):
+        if not segment or segment in {".", ".."} or "/" in segment or "\\" in segment:
+            raise DeviceCatalogIntegrityError("invalid accepted result owner")
+    return manifest.parent / "accepted" / manufacturer.casefold() / (family.casefold() + ".json")
+
+
 def _read_accepted_results(path: Path, catalog: DeviceCatalog):
     from catalog.qualification.data_qualification import _strict_json
     from plasma_web.device_catalog import _git_blob_sha
@@ -1137,8 +1145,7 @@ def _read_accepted_results(path: Path, catalog: DeviceCatalog):
     accepted = {}
     verified = {}
     expected = {
-        (row.vendor.casefold(), row.family.casefold()): path.parent / "accepted" /
-        row.vendor.casefold() / (row.family.casefold() + ".json")
+        (row.vendor.casefold(), row.family.casefold()): accepted_result_shard(path, row.vendor, row.family)
         for row in catalog.records
     }
     actual = set((path.parent / "accepted").glob("*/*.json"))

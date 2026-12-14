@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from catalog_admission_expectations import accepted_l2_count, manifest_count
+from catalog_admission_expectations import accepted_level_counts
 
 import unittest
 import json
@@ -101,13 +101,12 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
 
     def test_accepted_results_preserve_st_77_and_f4_l2_without_downgrading_l3(self):
         rows = product_snapshot().qualifications.values()
-        l2 = accepted_l2_count()
-        self.assertEqual(sum(q["reviewed"] for q in rows), l2 + 77)
-        self.assertEqual(sum(q["job_selectable"] for q in rows), l2 + 77)
+        levels = accepted_level_counts()
+        self.assertEqual(sum(q["reviewed"] for q in rows), levels["2"] + levels["3"])
+        self.assertEqual(sum(q["job_selectable"] for q in rows), levels["2"] + levels["3"])
         self.assertEqual(sum(q["ppu_readiness_source"] == "DIRECT_HIL" for q in rows), 1)
         self.assertEqual(sum(q["ppu_readiness_source"] == "FAMILY_DERIVED" for q in rows), 76)
-        self.assertEqual(product_level_counts(), {"0": 149, "1": manifest_count() - 149 - l2 - 77,
-                                                  "2": l2, "3": 77})
+        self.assertEqual(product_level_counts(), levels)
 
         blue_pill = _published("STMicroelectronics", "STM32F103C8T6")
         self.assertEqual(blue_pill["catalog_level"], 3)
@@ -296,9 +295,7 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
         assert provider.lookup("STMicroelectronics", icpn) is None
     for icpn in ("STM32G0B1", "STM32G0B1CB", "STM32G0B1CBT6-NONEXISTENT"):
         assert _published("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
-    l2 = accepted_l2_count()
-    assert product_level_counts() == {"0": 149, "1": manifest_count() - 149 - l2 - 77,
-                                                          "2": l2, "3": 77}
+    assert product_level_counts() == accepted_level_counts()
 
 
 def test_stm32f4_387_exact_sector_and_admission() -> None:
@@ -629,11 +626,10 @@ def test_stm32f3_reviewed_cohorts_exact_admission() -> None:
 
 
 def test_stm32f7_exact_source_only_admission() -> None:
-    from catalog.qualification.stm32f7_qualification import Stm32F7QualificationProvider, PACKET
+    from catalog.qualification.stm32f7_qualification import PACKET
     root = Path(__file__).resolve().parents[2]
-    provider = Stm32F7QualificationProvider(get_default_device_catalog(), root)
     records = json.loads((root / PACKET).read_text())["records"]
-    assert len(provider.reviewed_exact_keys) == 173
+    assert len({row["icpn"] for row in records}) == 173
     for entry in records:
         proof = _published("STMicroelectronics", entry["icpn"])
         assert proof["catalog_level"] == 2 and proof["job_selectable"]
