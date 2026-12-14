@@ -55,7 +55,7 @@ test("managed Engineering session keeps Manager routing authoritative and saniti
 
   try {
     const request = new Request(
-      "https://control-station.example.onrender.com/api/manager/ppu/api/engineering/session",
+      "https://control-station.example.test/api/manager/ppu/api/engineering/session",
       {
         method: "POST",
         headers: {
@@ -107,7 +107,7 @@ test("managed PPU binary readback remains byte-for-byte pass-through", async () 
 
   try {
     const request = new Request(
-      "https://control-station.example.onrender.com/api/manager/ppu/api/engineering/targets/fac-a/ppu-a/api/jobs/job-1/files/readback.bin",
+      "https://control-station.example.test/api/manager/ppu/api/engineering/targets/fac-a/ppu-a/api/jobs/job-1/files/readback.bin",
     );
     const response = await relayManagerPpuRequest(
       request,
@@ -137,7 +137,7 @@ test("managed PPU non-JSON success is promoted to a deterministic gateway-contra
 
   try {
     const response = await relayManagerPpuRequest(
-      new Request("https://control-station.example.onrender.com/api/manager/ppu/api/status"),
+      new Request("https://control-station.example.test/api/manager/ppu/api/status"),
       "/api/status",
     );
     const payload = await response.json();
@@ -148,5 +148,35 @@ test("managed PPU non-JSON success is promoted to a deterministic gateway-contra
   } finally {
     globalThis.fetch = originalFetch;
     restoreEnvironment();
+  }
+});
+
+test("Mock fleet settings scope ignores a selected physical PPU", async () => {
+  const bff = await loadManagerBff();
+  const before = process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS;
+  const fetchBefore = globalThis.fetch;
+  const forwarded = [];
+  try {
+    process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS = "mock-ppu-01";
+    globalThis.fetch = async url => {
+      forwarded.push(String(url));
+      return String(url).endsWith("/api/fleet")
+        ? Response.json({ ppus: [{ alias: "physical-ppu", ppu_class: "physical" },
+          { alias: "mock-ppu-01", ppu_class: "mock" }] })
+        : Response.json({ ok: true, mock_runtime: {} });
+    };
+    const response = await bff.relayManagerPpuRequest(new Request(
+      "http://127.0.0.1:10000/api/manager/ppu/api/mock/runtime?scope=mock-fleet", {
+        headers: { Cookie: "plasma-manager-ppu-alias=physical-ppu" },
+      }), "/api/mock/runtime");
+    assert.equal(response.status, 200);
+    assert.ok(forwarded.at(-1).endsWith("/api/ppus/mock-ppu-01/gateway/api/mock/runtime"));
+    process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS = "physical-ppu";
+    assert.equal((await bff.relayManagerPpuRequest(new Request(
+      "http://127.0.0.1:10000/api/manager/ppu/api/mock/runtime?scope=mock-fleet"), "/api/mock/runtime")).status, 503);
+  } finally {
+    globalThis.fetch = fetchBefore;
+    if (before === undefined) delete process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS;
+    else process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS = before;
   }
 });

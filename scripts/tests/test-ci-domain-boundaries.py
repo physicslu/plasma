@@ -225,17 +225,6 @@ def validate_p1_path_filter_contracts() -> None:
         forbid(source, "  push:", owner=f"Explicit packaging: {name}")
         forbid(source, "  pull_request:", owner=f"Explicit packaging: {name}")
 
-    # Public Render is independently deployed by the owner. Its live browser
-    # check must never be a PR or push acceptance dependency.
-    public_browser = read("render-public-browser.yml")
-    require(public_browser, "  workflow_dispatch:", owner="Render explicit post-deployment browser")
-    forbid(public_browser, "  pull_request:", owner="Render browser is not candidate CI")
-    forbid(public_browser, "  push:", owner="Render browser follows manual deployment")
-    require(public_browser, 'expected="${DISPATCH_EXPECTED_COMMIT:-${GITHUB_SHA}}"',
-            owner="Render deployed commit identity")
-    require(public_browser, "EXPECTED_RENDER_COMMIT: ${{ steps.target.outputs.expected_commit }}",
-            owner="Render exact SHA browser guard")
-
     source = read("control-station-runtime.yml")
     require(source, "  workflow_dispatch:", owner="Controller explicit full platform packaging")
     forbid(source, "  push:", owner="Controller packaging: no post-merge duplication")
@@ -279,7 +268,6 @@ def validate_p1_path_filter_contracts() -> None:
         "mock-cd.yml",
         "mock-cd-browser.yml",
         "control-station-runtime.yml",
-        "render-public-browser.yml",
         "product-release.yml",
         "kl25-installed-backend-lock-root-v1.yml",
         "plasma-armv7-barrier-hil-a-contract.yml",
@@ -299,8 +287,6 @@ def validate_p1_path_filter_contracts() -> None:
     router = repository_contracts.split("ci_boundary_exact = {", 1)[1].split("}", 1)[0]
     require(router, '".github/workflows/control-station-runtime.yml"',
             owner="Controller packaging contract router")
-    require(router, '".github/workflows/render-public-browser.yml"',
-            owner="Render manual browser contract router")
     require(router, '".github/workflows/python-icpn-sqlite.yml"',
             owner="ICPN contract router")
     require(repository_contracts, '"**/*.md"', owner="REPO docs contract")
@@ -375,16 +361,10 @@ def validate_component_build_boundaries() -> None:
         "scripts/codex-cloud-worker.sh",
         "demo/tools/mock-cd.py",
         "demo/tools/mock-cd-browser-stack.py",
-        "scripts/render-build.sh",
-        "scripts/render-start.sh",
-        "demo/tools/render-build.sh",
-        "demo/tools/render-start.sh",
-        "demo/tests/render-deployment.test.mjs",
         "controller/bff/tests/managed-bff-behavior.test.mjs",
         "controller/integration/tests/read-binary-bff-manager-http.test.mjs",
         "controller/packaging/tools/control-station-runtime.py",
         "controller/utilities/install/control-station-wheelhouse.py",
-        "render.yaml",
         "release/openocd-qualification/new-family-source-lock.json",
         "release/physical-compatibility/catalog-only.json",
         "data/device-catalog/production/icpn-v1-manifest.json",
@@ -497,15 +477,6 @@ def validate_component_build_boundaries() -> None:
             assert not routes(paths_for(read(mock_workflow), event), "controller/integration/tests/read-binary-bff-manager-http.test.mjs")
         assert routes(paths_for(read("mock-cd-browser.yml"), event), "demo/tools/mock-cd-browser-stack.py")
         assert not routes(paths_for(read("mock-cd.yml"), event), "demo/tools/mock-cd-browser-stack.py")
-        demo_test = "demo/tests/render-deployment.test.mjs"
-        assert routes(paths_for(read("mock-cd.yml"), event), demo_test)
-        for workflow in ("web-tests.yml", "mock-cd-browser.yml", "python-tests.yml", "python-icpn-sqlite.yml"):
-            assert not routes(paths_for(read(workflow), event), demo_test), (workflow, event)
-        assert routes(paths, "controller/web/tests/render-deployment.test.mjs")
-        for render_path in ("scripts/render-build.sh", "scripts/render-start.sh",
-                            "demo/tools/render-build.sh", "demo/tools/render-start.sh", "render.yaml"):
-            assert routes(paths_for(read("mock-cd.yml"), event), render_path)
-            assert routes(paths_for(read("python-tests.yml"), event), render_path)
         for path in ("demo/tools/mock-cd.py", "demo/tools/mock-cd-browser-stack.py",
                      "controller/packaging/tools/control-station-runtime.py",
                      "controller/utilities/install/control-station-wheelhouse.py"):
@@ -528,8 +499,6 @@ def validate_component_build_boundaries() -> None:
         catalog_paths = paths_for(read("python-icpn-sqlite.yml"), event)
         for path in catalog:
             assert routes(catalog_paths, path), f"{event}: excluded PS module lacks Catalog owner: {path}"
-    require(read("mock-cd.yml"), "node --test demo/tests/render-deployment.test.mjs",
-            owner="Demo deployment source contracts")
     require_count(read("python-tests.yml"),
                   "if: steps.wheelhouse-scope.outputs.required == 'true'", 6,
                   owner="Controller wheelhouse test scope")
@@ -702,9 +671,6 @@ def validate_component_job_scope() -> None:
         cases = (
             ("scripts/codex-cloud-worker.sh", False, False),
             ("demo/tools/mock-cd.py", False, False),
-            ("demo/tests/render-deployment.test.mjs", False, False),
-            ("demo/tools/render-start.sh", False, False),
-            ("controller/web/tests/render-deployment.test.mjs", False, True),
             ("tools/ci/component-artifact-cache.py", True, False),
             ("controller/utilities/install/control-station-wheelhouse.py", True, False),
             ("controller/packaging/tools/control-station-runtime.py", True, False),

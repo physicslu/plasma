@@ -332,5 +332,71 @@ class WebGatewayTests(unittest.TestCase):
         self.assertIn("POST", headers["Access-Control-Allow-Methods"])
 
 
+class StaticGatewayTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.temporary.name)
+        cls.static_root = cls.root / "public"
+        assets = cls.static_root / "assets"
+        assets.mkdir(parents=True)
+        (cls.static_root / "index.html").write_text("<html>Plasma test assets</html>")
+        (assets / "app-1234.js").write_text("console.log('Plasma')")
+        (cls.root / "private.txt").write_text("private")
+
+        cls.handler = type("StaticPlasmaWebHandler", (PlasmaWebHandler,), {"static_root": cls.static_root})
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), cls.handler)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join()
+        cls.temporary.cleanup()
+
+    def request(self, path: str) -> tuple[int, bytes, dict[str, str]]:
+        connection = HTTPConnection("127.0.0.1", self.server.server_port)
+        connection.request("GET", path)
+        response = connection.getresponse()
+        payload = response.read()
+        headers = dict(response.getheaders())
+        connection.close()
+        return response.status, payload, headers
+
+    def test_root_and_spa_routes_share_the_existing_gateway_origin(self) -> None:
+        for path in ("/", "/demo", "/fleet", "/fleet/programming", "/engineering", "/devices", "/ppu"):
+            with self.subTest(path=path):
+                status, payload, headers = self.request(path)
+                self.assertEqual(status, 200)
+                self.assertEqual(payload, b"<html>Plasma test assets</html>")
+                self.assertTrue(headers["Content-Type"].startswith("text/html"))
+                self.assertEqual(headers["Cache-Control"], "no-cache")
+
+    def test_static_javascript_uses_content_type_and_immutable_cache(self) -> None:
+        status, payload, headers = self.request("/assets/app-1234.js")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload, b"console.log('Plasma')")
+        self.assertIn("javascript", headers["Content-Type"])
+        self.assertEqual(headers["Cache-Control"], "public, max-age=31536000, immutable")
+
+    def test_unknown_api_routes_do_not_fall_back_to_the_spa(self) -> None:
+        status, payload, headers = self.request("/api/missing")
+        self.assertEqual(status, 404)
+        self.assertTrue(headers["Content-Type"].startswith("application/json"))
+        self.assertFalse(json.loads(payload)["ok"])
+
+    def test_missing_assets_do_not_fall_back_to_the_spa(self) -> None:
+        status, payload, _ = self.request("/assets/missing.js")
+        self.assertEqual(status, 404)
+        self.assertFalse(json.loads(payload)["ok"])
+
+    def test_static_files_reject_encoded_directory_traversal(self) -> None:
+        status, payload, _ = self.request("/%2e%2e/private.txt")
+        self.assertEqual(status, 404)
+        self.assertFalse(json.loads(payload)["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()

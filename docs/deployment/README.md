@@ -26,9 +26,6 @@
 - Linux local Control Station: [Local Control Station Reference Deployment](local-control-station.md).
 - SWPC configured Mock Programming: [SWPC Z2-like Configured Mock Programming](swpc-z2like-configured-mock-programming.md).
 - Web runtime/HMR lifecycle rules: [Web Runtime Deployment Hygiene](web-runtime-hygiene.md).
-- Single-service public Mock deployment: [Render Free Public Mock Demo](render-free-public-demo.md).
-- Public API smoke acceptance: [Render Public Smoke Acceptance](render-public-smoke.md).
-- Public browser acceptance: [Render Public Browser Acceptance](render-public-browser.md).
 
 The `plasmactl` profile router is now part of the current deployment contract. Legacy commands without an explicit profile remain integration-host commands for backward compatibility; profile-aware commands select separate Control Station, surrogate-PPU, or Real Z2 PS backends. Do not infer that integration-host behavior applies to every profile.
 
@@ -45,3 +42,16 @@ As of 2026-09-13, `SOFTWARE-DEBT-CLOSED` is a semantic software gate, not a hard
 This gate explicitly does **not** close concrete production `SiteSafetyControl`, real OpenOCD erase/program/verify, PYNQ-Z2 ARMv7 physical qualification of the current release, PL/FPGA integration, Site electrical behavior, real-IC evidence, or 1-/N-/8-Site hardware concurrency. The Engineering 8×32 topology remains intentional simulation infrastructure, not production topology evidence. Passing this gate authorizes starting Real Z2 PS-only qualification; it does not establish `z2-full` or production programmer readiness.
 
 Deployment, restart, service mutation, public routing changes and rollback are protected operations. Documentation and tests do not authorize executing them; follow the repository Two-Gate Model and the approved plan for the exact environment and action.
+
+## Render deployment retired from the repository (RD-01–RD-05)
+
+Render is no longer a supported deployment target. The repository no longer includes
+its deployment commands, Blueprint, public visitor mode, or CI against that service.
+This decision does not stop, redeploy, or change any existing cloud service or secrets.
+The original Gate 1 plan and the pre-retirement evidence remain in Git history.
+
+Supported local and SWPC Control Station entry points, PPU/Z2 deployments, and
+the standalone and 8×8 Mock runtimes are unchanged. The existing local Mock,
+installed-wheel evidence-root, packaged Manager Selector, and clean-extraction tests
+own the applicable checks. The Product Publisher still projects already-accepted
+Git Catalog results without running software qualification.

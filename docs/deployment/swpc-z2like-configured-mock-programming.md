@@ -4,7 +4,7 @@ Status: integration qualification path for the canonical SWPC Z2-like PPU topolo
 
 ## Purpose
 
-The Secure Managed Programming Ingress establishes the protected Render -> SWPC transport path, but transport alone does not create an Engineering Programming provider.
+Use the supported Control Station and Manager on the managed SWPC path. A working transport alone does not create an Engineering Programming provider.
 
 The legacy Engineering Mock Provider is deliberately unsuitable for Z2-like qualification because it creates an independent demo topology:
 
@@ -19,7 +19,7 @@ That would make PPU/Sites and Programming describe different systems.
 The configured provider instead binds the Engineering Programming REST contract to the same canonical PPU that already owns Site Desired state and normal Plasma execution:
 
 ```text
-Render Z2Like Console/BFF
+Control Station Console/BFF
   -> Manager
   -> Cloudflare Access protected managed ingress
   -> SWPC 127.0.0.1:18082
@@ -118,7 +118,7 @@ sudo ./scripts/plasmactl deploy swpc-z2like
 
 The top-level SWPC profile orchestrator reads the declared add-on state before deployment, upgrades the immutable base runtime, then regenerates and verifies the configured Mock Programming activation against the new base evidence. Operators do **not** need to manually repeat `plasmactl-swpc-z2like-programming install` after every base upgrade. Fresh installs remain fail-closed: the orchestrator preserves previously enabled capabilities but never enables Programming merely because the base profile exists.
 
-## Render acceptance
+## Managed Control Station acceptance
 
 After SWPC activation, the existing protected managed path should expose:
 
@@ -169,7 +169,7 @@ Required evidence:
 A PASS supports only this claim:
 
 ```text
-Render managed control
+Control Station managed control
 -> authenticated managed ingress
 -> canonical SWPC Z2-like PPU
 -> configured Mock Site execution

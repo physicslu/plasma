@@ -2,7 +2,7 @@
 
 The retired path was Render `plasma-control-station-lab` → protected SWPC ingress → persistent ARMv7 QEMU simulated PPU. It was neither the SWPC x86 `swpc-z2like` surrogate nor the physical PYNQ-Z2 `z2-ps` PPU. The independent GitHub-hosted ephemeral HIL-A1.5 QEMU barrier test remains available; it does not use the retired demo.
 
-Removed: the two demo-specific live-acceptance workflows and the QEMU workflow; its operator profile, ingress, target, kit, installer, control-plane, deployment, e2e and acceptance scripts; the dedicated Render service/startup; and their tests and deployment guide. The public Render Mock demo, Manager, Gateway, PPU Runtime, OpenOCD, Z2 PS and host-only Mock paths remain.
+Removed: the two demo-specific live-acceptance workflows and the QEMU workflow; its operator profile, ingress, target, kit, installer, control-plane, deployment, e2e and acceptance scripts; the dedicated Render service/startup; and their tests and deployment guide. At that retirement checkpoint the other public Mock deployment was untouched; it is now separately retired. Manager, Gateway, PPU Runtime, OpenOCD, Z2 PS and host-only Mock paths remain.
 
 The GitHub Actions control bridge existed solely for the two retired workflows and was removed with its allowlist, contract and documentation. No replacement demo or compatibility wrapper was added.
 

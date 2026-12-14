@@ -10,7 +10,7 @@ import {
 } from "../src/maintenance-capability.mjs";
 
 const ORIGIN = "https://control-station.example.example";
-const INTERNAL_ORIGIN = "https://control-station.example.onrender.com";
+const INTERNAL_ORIGIN = "https://control-station.example.test";
 const ALIAS = "managed-ppu";
 const SECRET = "test-maintenance-capability-secret-0123456789abcdef";
 const NOW = 1_800_000_000_000;

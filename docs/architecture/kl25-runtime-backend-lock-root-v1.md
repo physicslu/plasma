@@ -25,7 +25,7 @@
 - 四類 KL25 Operation（PROGRAM／ERASE／READ／VERIFY）不被任何 Runtime 路由接受（`test_execution_router.py`）；已安裝套件不含 exact-ICPN admission projection 或 `compiler_registry`（S5 已刪除）。
 - 原有 `test_kl25_openocd_plan.py`、`test_kl25_openocd_executor.py` 的模擬程序僅證明 software-only；不做實機寫入、Erase 或電子驗證。
 - 新增專用 Regression Guard，保護剛修復的 KL25、NXP、H5/C5 OpenOCD loader 不回退為 `Path(__file__).resolve().parents[3]`。
-- 持續驗證 `test_ic_support_resolver.py`，避免破壞 Render 路徑契約。
+- 持續驗證 `test_ic_support_resolver.py`，避免破壞已安裝程式的證據路徑契約。
 
 ## 可重現指令
 
@@ -41,6 +41,6 @@ python -m unittest discover -s software/python/tests -p 'test_ic_support_resolve
 
 ## 授權與部署邊界
 
-這是 KL25 **路徑及鎖定驗證** 的功能，不修改 `data/ic-support` 內容、Operation Admission Projection、Compiler Binding、REST API、NXP 224 個可查 ICPN、正式 Catalog 4,853 件或任何 PPU/HIL readiness。**PR 合併與 Render/PPU 部署需各自明確批准**。
+這是 KL25 **路徑及鎖定驗證** 的功能，不修改 `data/ic-support` 內容、Operation Admission Projection、Compiler Binding、REST API、NXP 224 個可查 ICPN、正式 Catalog 4,853 件或任何 PPU/HIL readiness。**PR 合併與 PPU 部署需各自明確批准**。
 
 若未來部署環境不含原始碼 checkout，需明確配置 `PLASMA_IC_SUPPORT_ROOT`，並依 Product packaging 策略保留 KL25 implementation lock（只有在 Compiler 路徑真的需要時才應納入 release payload）。「能載入 lock」永遠不等於「授權執行」。
