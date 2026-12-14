@@ -1,0 +1,210 @@
+{
+  "schema_version": "1.0.0",
+  "status": "REVIEWED_SOURCE_ONLY",
+  "registry_id": "plasma-openocd-nxp-lpc822-5088-v1",
+  "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "target_config": "tcl/target/lpc8xx.cfg",
+  "helper": "tcl/target/lpc1xxx.cfg",
+  "driver": "src/flash/nor/lpc2000.c",
+  "transport": "SWD",
+  "repo_locks": {
+    "data/device-catalog/research/nxp-lpc822-4-canonical-ordering-review-v1.csv": "9b4d06701326b5c77e48cda873f3fab1a6e5a3c6",
+    "data/device-catalog/research/nxp-lpc822-4-official-material-review-v1.csv": "8ad1c81d2ab137d143bf4fd1de1012c32e63d20c",
+    "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+    "release/plasma-openocd-engine-artifacts.json": "502f10b292d04d996e104da66d08a2514e68fdb7"
+  },
+  "scope": {
+    "start": 1024,
+    "erase_unit_bytes": 1024,
+    "program_transfer_bytes": 256,
+    "device_min_write_alignment": 64,
+    "work_area_bytes": 1024,
+    "peak_ram_bytes": 516,
+    "reserved_ram_tail_bytes": 32,
+    "clock_khz": 12000,
+    "vdd_v": [
+      3.0,
+      3.6
+    ],
+    "temperature_c": [
+      0,
+      85
+    ]
+  },
+  "operations": {
+    "probe": "After reset and halt, IAP command 54 returns the LPC822 ordering-base Part ID; SWD DPIDR identifies only the debug port.",
+    "erase": "Prepare then erase ordinary internal 1 KiB P-Flash sectors (IAP 50/52); sector zero is excluded.",
+    "program": "IAP 50/51 with complete aligned 256 B transfers in pre-erased ordinary P-Flash; no partial tail, repeated writes, or boot sector.",
+    "read": "Read programmed, non-aliased Flash directly from halted Cortex-M0+ over SWD.",
+    "verify": "Pinned default_flash_verify compares host CRC against the Cortex-M target CRC; corroborate programming with independent readback of valid programmed bytes."
+  },
+  "constraints": [
+    "Only LPC822 Part IDs 0x8221/0x8222, ROM markings 1A/1B, halted after reset with nominal 12 MHz IRC, default two-clock Flash access and no competing debugger or SRAM use.",
+    "NXP VDD.1 requires at least 2 ms at VDD <= 200 mV before power ramp; bounded source review assumes stable 3.0–3.6 V, actual-VDD SWD and 0–85 C. No hardware or runtime enforcement claim.",
+    "Use internal ordinary P-Flash [0x400, 0x4000), whole aligned 256 B transfers after erase. UM10800 Table 333 disagrees on some transfer counts; 256 B is present in both lists. Do not use the 64 B tail path or touch sector 0, its vectors, or CRP.",
+    "Default work area at SRAM base is 1 KiB. Program peak 260 B IAP code/stack + 256 B staging. Leave the top 32 B SRAM to ROM. Verify only after IAP working areas have been released; target CRC separately allocates 52 B.",
+    "Only CRP-unprotected parts, normal clock/voltage, no deep power-down, no ISP entry/recovery, no security transitions, no partial Flash claims outside the stated window."
+  ],
+  "excluded": [
+    "sector zero, CRP and boot vectors",
+    "protected targets",
+    "unidentified revision or package",
+    "64 B tails, partial and repeated writes",
+    "LPC824 default work area insufficient",
+    "ISP and security transitions"
+  ],
+  "execution_authorized": false,
+  "physical_programming_qualified": false,
+  "installed_runtime_attested": false,
+  "source_artifacts": {
+    "datasheet": {
+      "url": "https://www.nxp.com/docs/en/data-sheet/LPC82X.pdf",
+      "sha256": "3566a25750374b676abfbea42fb51eff53527c6c61f404e1891ef3cb069e7274",
+      "locator": "Rev 1.5 Tables 1–3, 7, 13: base geometry, pins, electrical and Flash timing"
+    },
+    "manual": {
+      "url": "https://www.zlgmcu.com/data/upload/file/Utilitymcu/LPC82X-yhsc.pdf",
+      "sha256": "419a11383965ce13fbf8e35307289724c752a20758f2c882f74495991b785d06",
+      "locator": "NXP-authored UM10800 Rev 1.3, mirror copy, §5.6.34 Table 55, §24.4.1 Table 305, §25.6.2 Tables 331–336"
+    },
+    "errata": {
+      "url": "https://www.nxp.com/docs/en/errata/ES_LPC82X.pdf",
+      "sha256": "a8091985716910b7fb06405cddeef0b5ce97605eb7b36625a9c9d85b2ed13763",
+      "locator": "Rev 1.4 §§1–2 and §3.5 VDD.1; no IAP BUSY erratum in this parts list"
+    },
+    "target": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/lpc8xx.cfg",
+      "sha256": "8deb5a341658c18e9afb9bb47e395066f34dfca2ed2d8c1b2cce7f55b8ddc77c",
+      "locator": "LPC800 and 0x400-byte default area"
+    },
+    "helper": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/lpc1xxx.cfg",
+      "sha256": "61e439cdfd5aa2b77de41c450ba77d90218587501462fea7848cd2b785ac4c3c",
+      "locator": "12 MHz IRC, Cortex-M, work area and reset-init remapping"
+    },
+    "driver": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c",
+      "sha256": "c93bf5eb0d2278341388b4210e2c06f4baa58a3c7c6553f47b73dfd66665411d",
+      "locator": "L252–L255, L524–L558, L675–L680, L993–L1043, L1105–L1215, L1230–L1242, L1470–L1480"
+    },
+    "read_verify": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/core.c",
+      "sha256": "f6061513e87a638dc7b9b49275b8712f0c90700a5f83317061577e4dadc1efa5",
+      "locator": "L105–L166 default physical Flash reads and chained target CRC"
+    },
+    "target_crc": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/target/armv7m.c",
+      "sha256": "bad4d28011bff683971e17efd961e1956e1ee2adef6be12c221ab95f7e78029e",
+      "locator": "L919–L967 default Cortex-M CRC working area and cleanup"
+    },
+    "crc_code": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/contrib/loaders/checksum/armv7m_crc.inc",
+      "sha256": "77ce34cd289f65cfa8527388a8b9ad6e413e0521c1798c9ac49b4d1390e2b7e8",
+      "locator": "52 encoded bytes, independent verify allocation"
+    },
+    "pcn": {
+      "url": "https://www.nxp.com/pcn/201804004I",
+      "sha256": "27aecacd126ca6f5fed486df1e0a3b55537927cd7d92f83ca163721cf1f8290e",
+      "locator": "VDD.1 change notice names DH20J, HI33E and HI33Y. HI33K is covered independently by the LPC822 base/revision errata, not inferred from this PCN list."
+    },
+    "product_quality": {
+      "url": "https://www.nxp.com/products/LPC82X?tab=Package_Quality_Tab",
+      "sha256": "684847753eee38f3682ffb7e4653a278381ebda26441147f5c6d8255d3e70b0b",
+      "locator": "Package/Quality material and status"
+    }
+  },
+  "rows": [
+    {
+      "icpn": "LPC822M101JDH20J",
+      "base_device": "LPC822M101JDH20",
+      "package": "TSSOP",
+      "pin_count": 20,
+      "nxp_12nc": "935304005118",
+      "manufacturer_url": "https://www.nxp.com",
+      "flash_kib": 16,
+      "sram_kib": 4,
+      "rom_revisions": [
+        "1A",
+        "1B"
+      ],
+      "target_id": "0x00008222",
+      "pinout": {
+        "reset": 5,
+        "swdio": 8,
+        "swclk": 7,
+        "vdd": 15,
+        "vss": 16
+      },
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC822M101JHI33E",
+      "base_device": "LPC822M101JHI33",
+      "package": "HVQFN",
+      "pin_count": 33,
+      "nxp_12nc": "935304007551",
+      "manufacturer_url": "https://www.nxp.com",
+      "flash_kib": 16,
+      "sram_kib": 4,
+      "rom_revisions": [
+        "1A",
+        "1B"
+      ],
+      "target_id": "0x00008221",
+      "pinout": {
+        "reset": 3,
+        "swdio": 7,
+        "swclk": 6,
+        "vdd": 19,
+        "vss": 33
+      },
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC822M101JHI33K",
+      "base_device": "LPC822M101JHI33",
+      "package": "HVQFN",
+      "pin_count": 33,
+      "nxp_12nc": "935304007557",
+      "manufacturer_url": "https://www.nxp.com",
+      "flash_kib": 16,
+      "sram_kib": 4,
+      "rom_revisions": [
+        "1A",
+        "1B"
+      ],
+      "target_id": "0x00008221",
+      "pinout": {
+        "reset": 3,
+        "swdio": 7,
+        "swclk": 6,
+        "vdd": 19,
+        "vss": 33
+      },
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    },
+    {
+      "icpn": "LPC822M101JHI33Y",
+      "base_device": "LPC822M101JHI33",
+      "package": "HVQFN",
+      "pin_count": 33,
+      "nxp_12nc": "935304007518",
+      "manufacturer_url": "https://www.nxp.com",
+      "flash_kib": 16,
+      "sram_kib": 4,
+      "rom_revisions": [
+        "1A",
+        "1B"
+      ],
+      "target_id": "0x00008221",
+      "pinout": {
+        "reset": 3,
+        "swdio": 7,
+        "swclk": 6,
+        "vdd": 19,
+        "vss": 33
+      },
+      "disposition": "SUPPORTED_SOURCE_ONLY"
+    }
+  ]
+}
