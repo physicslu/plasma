@@ -361,12 +361,12 @@ env:
   # Build Once, Deploy Many (DSA-01 Q-02B-D). The formal CPython artifact the
   # Z2 already runs, pinned by bytes. Only a build-input change (version,
   # source, recipe) compiles; installer/package edits always reuse these bytes.
-  Z2_PYTHON_BUILD_RECIPE_SHA256: "e1a8c97768a6f5e1a28e1e800ed2c7bb2d1099ee2a68119233f6980849f97a8a"
-  Z2_PYTHON_ARTIFACT_SHA256: "62672f618dd1add38a9d6b5fb062bd126f22ac45383989a6c63706af2db5e991"
-  Z2_PYTHON_TREE_SHA256SUMS: "34bd3fe0e5f0705a01c3d25a91147145d68c6d62465f4e6f104f72b3f45e67d0"
-  Z2_PYTHON_PRODUCER_RUN: "48311670052"
-  Z2_PYTHON_PRODUCER_SHA: "e3d51f8977cb234d71af3a79cf5e753bca1e9c22"
-  Z2_PYTHON_RELEASE_TAG: "z2-python-3.12.13-62672f618dd1"
+  Z2_PYTHON_BUILD_RECIPE_SHA256: "b4399c28c822255ab7b6d702773750a3e696e1d51183aafc40d7c24ac6a43381"
+  Z2_PYTHON_ARTIFACT_SHA256: "cc568c91572d26247b789d9579bda1f38e922e40dc21067b6ac843324a0ff7be"
+  Z2_PYTHON_TREE_SHA256SUMS: "0d6a5b6cde6b8038d32ce45d9c4105099e264640644b7022f48d5541840ef4b4"
+  Z2_PYTHON_PRODUCER_RUN: "49213679345"
+  Z2_PYTHON_PRODUCER_SHA: "3c6d28babb2384c214e325ad7aa6088dc4263cc7"
+  Z2_PYTHON_RELEASE_TAG: "z2-python-3.12.13-cc568c91572d"
 
 jobs:
   scope-ps-kit:
@@ -431,10 +431,13 @@ jobs:
           bash scripts/plasmactl help >/dev/null
           python -m pip install pytest
           PYTHONPATH=utilities/plasmactl/src python -m pytest -q utilities/plasmactl/tests
+          # The pin identity test runs in "Enforce the pinned build identity", after
+          # the candidate upload, so a changed recipe yields a reviewable CI candidate.
           python -m pytest -q \
             software/python/tests/test_z2_python_runtime_artifact.py \
             software/python/tests/test_z2_ps_release_cache_contract.py \
-            software/python/tests/test_z2_bootstrap_deployment_call_graph.py
+            software/python/tests/test_z2_bootstrap_deployment_call_graph.py \
+            -k "not test_formal_artifact_is_pinned_by_bytes_and_build_identity"
 
       - name: Check the pinned build identity
         id: pin
@@ -562,6 +565,9 @@ jobs:
             ${{ runner.temp }}/z2-python-artifact/plasma-python-${{ env.Z2_PYTHON_VERSION }}-linux-armv7l.tar.gz.sha256
           if-no-files-found: error
           retention-days: 14
+
+      - name: Enforce the pinned build identity
+        run: python -m pytest -q software/python/tests/test_z2_ps_release_cache_contract.py::test_formal_artifact_is_pinned_by_bytes_and_build_identity
 
       - name: Refuse an unpinned compile as a release input
         if: steps.pin.outputs.pin_matches != 'true'
