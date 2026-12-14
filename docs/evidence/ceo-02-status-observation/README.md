@@ -163,7 +163,7 @@ safe-off, reservations NONE, CLI exit 0, zero non-200 responses.
 
 ## LOC (vs main)
 
-Source +143 / −44 (net +99), tests +260 / −6 (net +254), docs +178 / −0.
+Source +143 / −44 (net +99), tests +260 / −6 (net +254), docs +197 / −0.
 The only new file is this README.
 
 ## History
