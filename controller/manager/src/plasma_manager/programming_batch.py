@@ -84,6 +84,7 @@ import secrets
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from pathlib import Path
@@ -439,38 +440,55 @@ def _site_failed(unit: Mapping[str, Any]) -> bool:
 
 
 class _BatchLock:
-    """Reentrant FIFO handoff so repeated lane writes cannot starve readers."""
+    """Reentrant handoff alternating queued observations and transaction writers."""
 
     def __init__(self):
         self._mutex = threading.Lock()
         self._waiters = deque()
         self._owner = None
         self._depth = 0
+        self._observer = False
 
-    def __enter__(self):
+    def _handoff(self):
+        if self._waiters:
+            waiter = next((w for w in self._waiters if w[0] != self._observer), self._waiters[0])
+            waiter[1].set()
+
+    def _acquire(self, observer):
         owner = threading.get_ident()
         with self._mutex:
             if self._owner == owner:
                 self._depth += 1
                 return self
             if self._owner is None and not self._waiters:
-                self._owner, self._depth = owner, 1
+                self._owner, self._depth, self._observer = owner, 1, observer
                 return self
-            waiter = threading.Event()
+            waiter = (observer, threading.Event())
             self._waiters.append(waiter)
         try:
-            waiter.wait()
+            waiter[1].wait()
         except BaseException:
             with self._mutex:
-                first = self._waiters[0] is waiter
+                granted = waiter[1].is_set()
                 self._waiters.remove(waiter)
-                if first and self._owner is None and self._waiters:
-                    self._waiters[0].set()
+                if granted and self._owner is None:
+                    self._handoff()
             raise
         with self._mutex:
-            self._waiters.popleft()
-            self._owner, self._depth = owner, 1
+            self._waiters.remove(waiter)
+            self._owner, self._depth, self._observer = owner, 1, observer
         return self
+
+    def __enter__(self):
+        return self._acquire(False)
+
+    @contextmanager
+    def observe(self):
+        self._acquire(True)
+        try:
+            yield self
+        finally:
+            self.__exit__()
 
     def __exit__(self, *exc):
         with self._mutex:
@@ -479,8 +497,7 @@ class _BatchLock:
             self._depth -= 1
             if not self._depth:
                 self._owner = None
-                if self._waiters:
-                    self._waiters[0].set()
+                self._handoff()
 
 
 class ProgrammingBatchCoordinator:
@@ -966,13 +983,17 @@ class ProgrammingBatchCoordinator:
                 "batch_id", "start_id", "state", "execution_status", "outcome",
                 "stop_requested", "journal_persisted", "counts", "cycles", "policy", "units")
                 if key in view}
-            for unit in units:
-                del unit["attempts"]
+            for index, unit in enumerate(units):
                 unit["cycle"] = {key: unit["cycle"][key] for key in (
                     "planned", "index", "state", "settled", "pass", "fail",
-                    "retry_attempts", "remaining", "attempts", "wait_reason")}
+                    "retry_attempts", "remaining", "attempts", "wait_reason")
+                    if unit["cycle"][key] is not None}
                 if unit["progress"] is not None:
-                    unit["progress"].pop("stage_events", None)
+                    unit["progress"] = {key: value for key, value in unit["progress"].items()
+                                        if key != "stage_events" and value is not None}
+                units[index] = {key: unit[key] for key in (
+                    "ppu_alias", "site_id", "status", "outcome", "cycle", "progress")
+                    if unit[key] is not None}
             view["view"] = "observation"
         return view
 
@@ -1229,7 +1250,7 @@ class ProgrammingBatchCoordinator:
 
     def status_batch(self, batch_id: str, *, observation: bool = False) -> dict[str, Any]:
         # Preserve coordinator -> workflow order and one consistent snapshot.
-        with self._lock, self.workflow._lock:
+        with self._lock.observe(), self.workflow._lock:
             return {"ok": True, "batch": self._view(self._get(batch_id), observation=observation)}
 
     def request_stop_batch(self, batch_id: str,

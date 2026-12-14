@@ -390,12 +390,16 @@ def watch(url: str, batch_id: str, *, wait_timeout: float, interval: float = 1.0
     while True:
         batch = manager_batch(url, batch_id, timeout=timeout, observation=True)
         line = _progress_line(batch)
-        if progress and line != last:
+        changed = line != last
+        if progress and changed:
             print(line, file=sys.stderr, flush=True)
-            last = line
+        last = line
         if batch.get("state") == "finished" or awaiting_units(batch) or clock() >= deadline:
             return manager_batch(url, batch_id, timeout=timeout)
-        sleep(interval)
+        # Reuse display change detection to avoid redundant observations;
+        # keep the original cadence when progress changes and respect the
+        # caller's overall deadline. This is never a write retry.
+        sleep(min(interval if changed else interval * 2, max(0.0, deadline - clock())))
 
 
 def reconcile(url: str, start_id: str, journal: Journal | None, *,

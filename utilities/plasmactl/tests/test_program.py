@@ -250,6 +250,35 @@ def test_watch_uses_observation_then_authoritative_detail(manager, tmp_path, ima
     assert manager.count("/api/programming/batches") == 1
 
 
+def test_unchanged_progress_waits_two_intervals_even_when_quiet(manager, tmp_path, image, capsys):
+    assert submit(manager, tmp_path, image, "--no-wait") == programming.EXIT_PASS
+    batch_id = output(capsys)["batch_id"]
+    manager.polls_until_finished = 2
+    sleeps = []
+    batch = programming.watch(manager.url, batch_id, wait_timeout=60, interval=0.1,
+                              progress=False, clock=lambda: 0, sleep=sleeps.append)
+    assert batch["outcome"] == "PASS"
+    assert sleeps == pytest.approx([0.1, 0.2])
+    assert manager.count("/api/programming/batches") == 1
+
+
+def test_unchanged_progress_never_extends_wait_deadline(manager, tmp_path, image, capsys):
+    assert submit(manager, tmp_path, image, "--no-wait") == programming.EXIT_PASS
+    batch_id = output(capsys)["batch_id"]
+    manager.never_finish = True
+    now, sleeps = [0.0], []
+
+    def sleep(delay):
+        sleeps.append(delay)
+        now[0] += delay
+
+    batch = programming.watch(manager.url, batch_id, wait_timeout=0.15, interval=0.1,
+                              progress=False, clock=lambda: now[0], sleep=sleep)
+    assert sleeps == pytest.approx([0.1, 0.05])
+    assert batch["state"] == "running" and not batch.get("stop_requested")
+    assert manager.count("/api/programming/batches") == 1
+
+
 @pytest.mark.parametrize(("outcomes", "expected", "code"), [
     ({("z2", 2): "FAIL"}, "FAIL", programming.EXIT_NOT_PASS),
     ({("ppu-b", 3): "BLOCKED"}, "PARTIAL", programming.EXIT_NOT_PASS),

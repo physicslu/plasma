@@ -46,6 +46,9 @@ identity, progress and Cycle counters. Before returning a terminal result,
 operator wait or wait deadline, it reads the full Batch detail. Receipt and
 reconciliation commands retain authoritative detail reads. A view mismatch is
 an observation error, never permission to resend the Batch.
+Changed progress keeps the one-second polling interval. An unchanged progress
+line waits two intervals; sleeps are bounded by the existing overall deadline.
+Per-request timeouts and failure/retry behavior are unchanged.
 
 `logs` exists for `integration`, `local-control-station` and `z2-ps`;
 `restart` for `integration` and `local-control-station`. `restart z2-ps` is

@@ -24,7 +24,7 @@ def test_queued_batch_reader_is_not_overtaken_by_later_writers():
     observed = []
 
     def enter(label):
-        with lock:
+        with (lock.observe() if label == "reader" else lock):
             observed.append(label)
 
     with lock:
@@ -49,7 +49,37 @@ def test_queued_batch_reader_is_not_overtaken_by_later_writers():
     assert len(observed) == 65
 
 
-def test_interrupted_batch_waiter_does_not_strand_next_owner(monkeypatch):
+def test_observation_flood_still_allows_queued_batch_writers():
+    from plasma_manager.programming_batch import _BatchLock
+
+    lock = _BatchLock()
+    observed, threads = [], []
+
+    def enter(role, index):
+        with (lock.observe() if role == "read" else lock):
+            observed.append((role, index))
+
+    with lock:
+        for role in ("write", "read"):
+            for index in range(8):
+                thread = threading.Thread(target=enter, args=(role, index), daemon=True)
+                threads.append(thread)
+                thread.start()
+                deadline = time.monotonic() + WAIT
+                while True:
+                    with lock._mutex:
+                        if len(lock._waiters) == len(threads):
+                            break
+                    assert time.monotonic() < deadline, "waiter never queued"
+                    time.sleep(0.001)
+    for thread in threads:
+        thread.join(WAIT)
+        assert not thread.is_alive()
+    assert observed == [(role, index) for index in range(8) for role in ("read", "write")]
+
+
+@pytest.mark.parametrize("cancelled_observer", [False, True])
+def test_interrupted_batch_waiter_does_not_strand_next_owner(monkeypatch, cancelled_observer):
     from types import SimpleNamespace
     from plasma_manager import programming_batch as module
 
@@ -65,13 +95,14 @@ def test_interrupted_batch_waiter_does_not_strand_next_owner(monkeypatch):
     created = []
 
     def event():
-        value = InterruptedEvent() if not created else native_event()
+        interrupt = len(created) == (1 if cancelled_observer else 0)
+        value = InterruptedEvent() if interrupt else native_event()
         created.append(value)
         return value
 
     def enter(label):
         try:
-            with lock:
+            with (lock.observe() if cancelled_observer and label == "second" else lock):
                 observed.append(label)
         except InterruptedError:
             observed.append("interrupted")
@@ -91,7 +122,7 @@ def test_interrupted_batch_waiter_does_not_strand_next_owner(monkeypatch):
     for thread in threads:
         thread.join(WAIT)
         assert not thread.is_alive()
-    assert observed == ["interrupted", "second"]
+    assert observed == ["interrupted", "first" if cancelled_observer else "second"]
     with lock:
         assert not lock._waiters
 
@@ -396,7 +427,9 @@ def test_observation_keeps_counters_and_identity_without_mutating_receipts(tmp_p
             assert unit[key] == detail[key]
         if detail["progress"] is not None:
             assert unit["progress"] == {k: v for k, v in detail["progress"].items()
-                                        if k != "stage_events"}
+                                        if k != "stage_events" and v is not None}
+        else:
+            assert unit.get("progress") is None
         assert detail["attempts"] and detail["cycle"]["last"]["receipt"]
         assert "attempts" not in unit and "last" not in unit["cycle"]
     assert len(json.dumps(observed)) < len(json.dumps(full)) / 2
