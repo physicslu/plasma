@@ -357,6 +357,8 @@ STM32F103 OpenOCD qualification: [v7](architecture/openocd-software-qualificatio
 
 ## Evidence records
 
+- **Current** · `CEO-01 OPT-04` · `Host-only` — [Job lifecycle and observation evidence](evidence/ceo-01-opt04/README.md)：0.15 Core／512 MiB Mock 重現 CLI GET 觀察逾時，唯讀核對 64/64 PASS；無產品程式變更。
+
 - **Reference** · `Operator-reported physical HIL` · `PR #1219 admission only` — [SWPC → PYNQ-Z2 Package Admission, 2026-10-30](evidence/ppu-package-admission-2026-10-30/README.md)：實際乙太網路 ZIP Upload／Commit、SHA256、Manifest Admission 與 Receipt；`admitted` 不代表安裝／啟用，TLS、Publisher／Source Trust 和 FPGA／DUT 資格仍未驗收。後續 Factory Bundle 相依檔修復見 PR #1221（已合併）。
 - **Reference** · `Path 3` · `Phase A` · `Host-only` — [Blue Pill USB CDC Firmware v0.1 Evidence](evidence/blue-pill-usb-cdc-phase-a-20261023/README.md)：STM32F103C8T6 韌體編譯、ELF／HEX／BIN 靜態核對、Heartbeat／命令 Host 測試與 SHA256；實體 USB、LED、ST-LINK 與 Flash 均為 NOT_RUN，暫用 VID/PID 不是正式 PLASMA USB ID。
 - **Reference** · `Path 3` · `Phase A` · `Code Review` — [Blue Pill USB CDC PR #1132 Review Repair Evidence](evidence/blue-pill-usb-cdc-pr1132-review-20261023/README.md)：Documentation CI 修復、連續 SEQ 與可選 Host Port 暫停測試、SWPC 重編譯與 SHA256；實體 USB 斷線與 HIL 仍為 NOT_RUN。
