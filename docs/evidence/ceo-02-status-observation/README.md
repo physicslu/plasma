@@ -51,6 +51,13 @@ reader wait. Exact lock-holder and scheduling attribution remains in progress.
 The established delay is lock acquisition; payload growth alone is not an
 established causal explanation.
 
+A third diagnostic recording outer critical sections also completed 64/64 PASS,
+64 Mock safe-off receipts and all reservations NONE. Cycle settlement had 39
+observed holds over 10 ms, summed 15.933 s, maximum 2.094067 s. Initial attempt
+reservation had 45 observed holds over 10 ms, summed 5.7176 s, maximum 301.596 ms.
+Status itself held the Batch lock up to 1.104512 s while also acquiring the
+workflow lock. These diagnostics perturb scheduling and do not prove a fix.
+
 Final 64-Site body attribution (JSON value bytes, excluding enclosing keys and
 separators): units 151,352; top-level attempts 41,984; current_run 8,365;
 resource_activation 5,144; time_sync 3,210. Within units, Cycle fields total
@@ -79,11 +86,17 @@ CLI adoption and missed/stale-event evaluation are not yet accepted.
   attribution and safe projection design incomplete.
 - S03–S04: NOT_RUN; no product changes or timeout/retry/resource-limit increases.
 - S05: existing mechanism inspected; executable acceptance pending.
-- S06: focused Batch, CLI and invalidation regressions running; result pending.
+- S06: existing Batch coordinator/targets/lanes/repeat, CLI program and Manager
+  invalidation suites: **323 passed, 1 skipped**, one pytest configuration
+  warning, 252.09 seconds, exit 0. Production source was unchanged; additional
+  delta verification is required for any later implementation.
 - S07: matched A/B, three samples per principal comparison, 48-Site and 1-core
   comparator, actual wire bytes, exact-HEAD CI and Gate 2 preflight NOT_RUN.
 
 All improvement targets remain NOT_VERIFIED. Physical qualification NOT_RUN.
+Initial Draft CI documentation check failed on the missing documentation index
+entry (run 49219040422). The entry is now present; local documentation integrity
+PASS over 837 Markdown files. Replacement exact-HEAD CI is pending.
 Startup failures were retained: separate full launchers exceeded 512 MiB before
 submission (two OOM kills); source/image/import mismatches caused guarded
 RECOVERY or admission refusal; a nested-policy request received HTTP 400 before
