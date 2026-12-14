@@ -474,9 +474,9 @@ class ProgrammingBatchCoordinator:
         #: renamed out of the way. The v2 writer keeps its own file.
         #: Cycle History when no journal file is configured (Host tests).
         self._memory_ledger: dict[str, list[dict[str, Any]]] = {}
-        #: History records of a load or migration, committed together with
-        #: the working set they explain (one atomic production-log commit).
-        self._staged_ledger: list[tuple[str, dict[str, Any]]] | None = None
+        #: History records staged with their Batch working-set update for
+        #: one atomic production-log commit.
+        self._staged_ledger: list[tuple[str, dict[str, Any]]] = []
         #: The unified Controller production log (PERF-04-01), shared with
         #: the workflow: Batches, Cycle History and Production History.
         self.production_log: production_log.ProductionLog | None = None
@@ -517,7 +517,7 @@ class ProgrammingBatchCoordinator:
             try:
                 self._persist_locked()
             finally:
-                self._staged_ledger = None
+                self._staged_ledger = []
             # Interrupted Batches were just closed from their held Runs and
             # journalled; a Run whose Batch is no longer active is consumed.
             self.workflow.release_lane_runs(active_owners={
@@ -628,10 +628,11 @@ class ProgrammingBatchCoordinator:
             head, parts = production_log.split_batch(batch)
             heads[batch["batch_id"]] = head
             units.update(parts)
-        self.production_log.sync({"batch": heads, "unit": units},
-                                 ledger=self._staged_ledger or ())
-        if self._staged_ledger is not None:
-            self._staged_ledger = []
+        staged = self._staged_ledger
+        self.production_log.sync({"batch": heads, "unit": units}, ledger=staged)
+        self._staged_ledger = []
+        if staged and self.invalidations is not None:
+            self.invalidations.publish("cycle")
 
     def _update(self, batch: dict[str, Any], **changes: Any) -> None:
         with self._lock:
@@ -685,16 +686,19 @@ class ProgrammingBatchCoordinator:
                 "next_offset": offset + len(page), "records": page}
 
     def _ledger_append_locked(self, batch_id: str, record: Mapping[str, Any]) -> None:
-        """Durably append one Cycle History record BEFORE the working set
-        reflects it. It is the Production History record too (one copy)."""
+        """Stage Cycle History for the caller's immediate Batch persistence.
+
+        The same record is Production History (one copy). The caller holds
+        the Batch lock through its working-set change and durable commit.
+        """
         try:
             if self.production_log is None:
                 self._memory_ledger.setdefault(batch_id, []).append(dict(record))
-            elif self._staged_ledger is not None:
-                self._staged_ledger.append((batch_id, self._history_record(record)))
             else:
-                self.production_log.ledger(batch_id, self._history_record(record))
-            if self.invalidations is not None:
+                # The caller persists its Batch state before returning. Keep
+                # the history and state in the log's existing atomic group.
+                self._staged_ledger.append((batch_id, self._history_record(record)))
+            if self.production_log is None and self.invalidations is not None:
                 self.invalidations.publish("cycle")
         except Exception as exc:
             self._control_failure = f"BATCH_CYCLE_JOURNAL_{type(exc).__name__}"
@@ -723,7 +727,7 @@ class ProgrammingBatchCoordinator:
         if self.production_log is None:
             return [dict(r) for r in self._memory_ledger.get(batch_id, [])]
         records = self.production_log.ledger_records(batch_id)
-        records += [dict(entry[1]) for entry in self._staged_ledger or () if entry[0] == batch_id]
+        records += [dict(entry[1]) for entry in self._staged_ledger if entry[0] == batch_id]
         return records
 
     def _settle_cycle(self, batch: dict[str, Any], unit: dict[str, Any], outcome: str,
@@ -732,9 +736,8 @@ class ProgrammingBatchCoordinator:
         """One definite PASS or FAIL settles exactly one Cycle, once.
 
         Retry Attempts inside it are counted separately and never consume
-        another Cycle. The segment record is written first; a crash between
-        the two writes is recognised on restart by the Cycle ID and never
-        counted twice.
+        another Cycle. History and the Site state commit together; recovery
+        uses the Cycle ID to avoid counting a settled Cycle twice.
         """
         with self._lock:
             cycle = unit["cycle"]
@@ -1242,6 +1245,7 @@ class ProgrammingBatchCoordinator:
             # Intent is durable before the lane may act on it. A journal that
             # cannot take it refuses the Continue; nothing is started.
             previous = (cycle["continued_seq"], cycle["last_continue"])
+            staged_count = len(self._staged_ledger)
             try:
                 self._ledger_append_locked(batch_id, event)
                 cycle.update(continued_seq=seq, last_continue=event)
@@ -1249,6 +1253,8 @@ class ProgrammingBatchCoordinator:
                 self._persist_locked()
             except Exception as exc:  # noqa: BLE001 - reported as a refusal
                 cycle["continued_seq"], cycle["last_continue"] = previous
+                # A refused Continue must not leak into a later durable group.
+                del self._staged_ledger[staged_count:]
                 raise ProgrammingError(503, "manager_shared_control_failure",
                                        self._control_failure
                                        or f"BATCH_JOURNAL_{type(exc).__name__}") from exc

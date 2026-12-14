@@ -314,6 +314,9 @@ def _python_tree_state(product_root: Path, verify: Callable[[Path], None]) -> di
 
     def proven(root: Path) -> str | None:
         try:
+            # One stat walk (seconds on a PPU) serves the proof witness and the cache key.
+            walk = _tree_walk(root)
+            fingerprint = _tree_fingerprint(root, walk)
             proof = evidence.get("tree_proof") or {}
             nonce = os.environ.get("PLASMA_DEPLOYMENT_PROOF_ID", "")
             if (isinstance(proof, dict) and _HEX64.fullmatch(nonce)
@@ -322,9 +325,9 @@ def _python_tree_state(product_root: Path, verify: Callable[[Path], None]) -> di
                     and proof.get("product_root") == str(product_root.resolve())
                     and proof.get("artifact_sha256") == evidence.get("artifact_sha256")
                     and proof.get("tree_sha256sums") == evidence.get("tree_sha256sums")
-                    and proof.get("fingerprint_sha256") == _python_fingerprint(root)):
-                _TREE_PROOFS[str(root)] = _tree_fingerprint(root)
-            _verified_tree(root, verify)
+                    and proof.get("fingerprint_sha256") == _python_fingerprint(root, walk)):
+                _TREE_PROOFS[str(root)] = fingerprint
+            _verified_tree(root, verify, fingerprint)
             if _sha256_file(root / "SHA256SUMS") != evidence["tree_sha256sums"]:
                 return "SHA256SUMS is not the verified input's"
         except Exception as exc:  # damaged, missing or untrusted member
@@ -464,29 +467,34 @@ def _python_tree_record(product_root: Path) -> dict[str, Any]:
             "detail": None}
 
 
-def _tree_fingerprint(root: Path) -> tuple[Any, ...]:
-    entries = []
-    for path in [root, *sorted(root.rglob("*"))]:
-        info = path.lstat()
-        entries.append((path.relative_to(root).as_posix(), info.st_mode, info.st_size,
-                        info.st_mtime_ns, info.st_ctime_ns, info.st_ino))
-    return tuple(entries)
+def _tree_walk(root: Path) -> list[tuple[str, os.stat_result]]:
+    """One ``lstat`` of every member below ``root``."""
+    return [(path.relative_to(root).as_posix(), path.lstat()) for path in [root, *sorted(root.rglob("*"))]]
 
 
-def _python_fingerprint(root: Path) -> str:
+def _tree_fingerprint(root: Path, walk: list[tuple[str, os.stat_result]] | None = None) -> tuple[Any, ...]:
+    return tuple((name, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino)
+                 for name, info in (_tree_walk(root) if walk is None else walk))
+
+
+def _python_fingerprint(root: Path, walk: list[tuple[str, os.stat_result]] | None = None) -> str:
     # Same witness as the Python installer; only valid with its fresh scope nonce.
     digest = hashlib.sha256()
-    for path in [root, *sorted(root.rglob("*"))]:
-        info = path.lstat()
+    for name, info in (_tree_walk(root) if walk is None else walk):
         digest.update(
-            f"{path.relative_to(root).as_posix()}\0{info.st_mode}\0{info.st_size}\0"
+            f"{name}\0{info.st_mode}\0{info.st_size}\0"
             f"{info.st_mtime_ns}\0{info.st_ctime_ns}\0{info.st_ino}\0{info.st_dev}\n".encode("utf-8", "surrogateescape"))
     return digest.hexdigest()
 
 
-def _verified_tree(root: Path, verify: Callable[[Path], None]) -> None:
-    """Full digest proof, re-run whenever any member's stat identity changes."""
-    fingerprint = _tree_fingerprint(root)
+def _verified_tree(root: Path, verify: Callable[[Path], None],
+                   fingerprint: tuple[Any, ...] | None = None) -> None:
+    """Full digest proof, re-run whenever any member's stat identity changes.
+
+    ``fingerprint`` is the caller's stat walk taken just now; the post-proof
+    walk below still re-checks the tree after any full verification.
+    """
+    fingerprint = _tree_fingerprint(root) if fingerprint is None else fingerprint
     if _TREE_PROOFS.get(str(root)) == fingerprint:
         return
     _TREE_PROOFS.pop(str(root), None)
@@ -2974,6 +2982,9 @@ class DeploymentCoordinator:
             quiesce_runtime_for_restart(self.runtime_control_socket, release_token=quiesce["token"])
         self._finish_engine_selection(record.transaction_id)
         self.journal.write(record, "runtime_active")
+        # Evidence only: the Kit tool copies this line into the API record result.
+        print("plasma-deployment-phases " + json.dumps(self.journal.phase_durations_ms, sort_keys=True),
+              file=sys.stderr)
         return {
             "schema_version": SCHEMA_VERSION,
             "result": "PASS",

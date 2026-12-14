@@ -114,8 +114,8 @@ def test_current_production_metrics() -> None:
                row["native_ppu"]["runtime_ready"] is False and
                row["manufacturer_enrichment"]["highest_level"]=="M0"
                for row in new_nxp)
-    assert sum(row["manufacturer"] == "STMicroelectronics"
-               for row in inventory["exact_icpns"]) == 4629
+    exact_keys = {(r["manufacturer"], r["icpn"]) for r in inventory["exact_icpns"]}
+    assert exact_keys == {(r["manufacturer"], r["icpn"]) for r in rows}
     assert all(row["programming_profile"]["state"] == "unresolved"
                and row["native_ppu"]["runtime_ready"] is False
                and row["manufacturer_enrichment"]["highest_level"] == "M0"
@@ -129,7 +129,7 @@ def test_current_production_metrics() -> None:
            if row["manufacturer"] == "Microchip" and row["family"] == "PIC32MX"]
     assert len(pic) == 893
     assert all(row["pin_count"] is None and row["flash_size"] is None
-               and row["package"] == "" and row["openocd"]["state"] == "unresolved"
+               and row["package"] is None and row["openocd"]["state"] == "unresolved"
                and row["programming_profile"]["state"] == "unresolved"
                and row["native_ppu"]["runtime_ready"] is False for row in pic)
     assert metrics["native_ppu_runtime_ready_exact_icpns"] == 0
@@ -151,15 +151,18 @@ def test_current_production_metrics() -> None:
         "STM32F479BIT6",
     }
     assert lifecycle_only_icpns.isdisjoint(row["icpn"] for row in inventory["exact_icpns"])
-    assert metrics["manufacturer_enrichment_m1_or_higher_exact_icpns"] == 1622
+    basic_bindings = set().union(*(json.loads(path.read_bytes())["bindings"].keys()
+                                   for path in module.DEVICE_BASIC_ROOT.glob(module.DEVICE_BASIC_GLOB)))
+    m1_or_higher = len(basic_bindings)
+    assert metrics["manufacturer_enrichment_m1_or_higher_exact_icpns"] == m1_or_higher
     assert metrics["manufacturer_enrichment_m4_or_higher_exact_icpns"] == 1
     assert metrics["manufacturer_enrichment_m5_exact_icpns"] == 0
     assert inventory["programming_profile_ids"] == ["stm32f1-medium-density-flash-v0"]
 
     enrichment = inventory["manufacturer_enrichment"]
     assert enrichment["highest_level_counts"] == {
-        "M0": expected_exact_icpns - 1622,
-        "M1": 1621,
+        "M0": expected_exact_icpns - m1_or_higher,
+        "M1": m1_or_higher - 1,
         "M2": 0,
         "M3": 0,
         "M4": 1,
@@ -167,53 +170,20 @@ def test_current_production_metrics() -> None:
     }
     assert enrichment["at_least_level_counts"] == {
         "M0": expected_exact_icpns,
-        "M1": 1622,
+        "M1": m1_or_higher,
         "M2": 1,
         "M3": 1,
         "M4": 1,
         "M5": 0,
     }
-    assert enrichment["by_family_highest_level"]["STM32F1"]["M4"] == 1
-    assert enrichment["by_family_highest_level"]["STM32F1"]["M1"] == 279
-    assert enrichment["by_family_highest_level"]["STM32F1"]["M0"] == 0
-    assert enrichment["by_family_highest_level"]["STM32F2"]["M1"] == 105
-    assert enrichment["by_family_highest_level"]["STM32F2"]["M0"] == 0
-    assert enrichment["by_family_highest_level"]["STM32C0"]["M1"] == 226
-    assert enrichment["by_family_highest_level"]["STM32C0"]["M0"] == 0
-    assert enrichment["by_family_highest_level"]["STM32G0"]["M1"] == 406
-    assert enrichment["by_family_highest_level"]["STM32G0"]["M0"] == 0
-    assert enrichment["by_family_highest_level"]["STM32G4"]["M1"] == 273
-    assert enrichment["by_family_highest_level"]["STM32G4"]["M0"] == 0
-    for family, count in {
-        "STM32U0": 68,
-        "STM32U3": 107,
-        "STM32L5": 49,
-        "STM32H7RS": 36,
-        "STM32WBA5X": 40,
-        "STM32N6": 32,
-    }.items():
-        assert enrichment["by_family_highest_level"][family]["M1"] == count
-        assert enrichment["by_family_highest_level"][family]["M0"] == 0
-    for family, count in {
-        "STM32C5": 172,
-        "STM32F0": 263,
-        "STM32F3": 192,
-        "STM32F4": 387,
-        "STM32F7": 173,
-        "STM32L0": 360,
-        "STM32L1": 146,
-        "STM32L4": 449,
-        "STM32U5": 265,
-        "STM32H7": 205,
-        "STM32WBA2X": 14,
-        "STM32WBA6X": 39,
-        "STM32WB0": 24,
-        "STM32WBX": 50,
-        "STM32WL3": 47,
-        "STM32WLX": 31,
-        "STM32H5": 190,
-    }.items():
-        assert enrichment["by_family_highest_level"][family]["M0"] == count
+    expected_enrichment = {}
+    for row in rows:
+        level = ("M4" if (row["manufacturer"], row["icpn"]) == ("STMicroelectronics", "STM32F103C8T6")
+                 else "M1" if row["manufacturer"] == "STMicroelectronics" and row["icpn"] in basic_bindings
+                 else "M0")
+        expected_enrichment.setdefault(row["family"], Counter())[level] += 1
+    for family, levels in expected_enrichment.items():
+        assert Counter(enrichment["by_family_highest_level"][family]) == levels, family
 
 
 def test_exact_icpn_to_base_device_to_profile_projection() -> None:
@@ -474,9 +444,35 @@ def test_stm32h5_package_dependent_pin_count_resolution() -> None:
         raise AssertionError("unknown package-dependent pin count must fail closed")
 
 
+def test_unknown_physical_fields_require_an_exact_source_lock() -> None:
+    module = load_module()
+    src = {
+        "icpn": "ATSAMC20E15A-ANT", "base_device": "ATSAMC20E15A",
+        "package": "", "pin_count": "", "flash_size": "",
+        "mapping_status": "no_mapping",
+        "source_reference": "partNumber=ATSAMC20E15A-ANT basePartNumber=ATSAMC20E15A "
+                            "original_response_sha256=" + "a" * 64,
+    }
+    assert module.unknown_physical_dimensions(src)
+    assert not module.unknown_physical_dimensions(
+        {**src, "package": "TQFP", "pin_count": "32", "flash_size": "32 KiB"})
+    for bad in (
+        {"package": "TQFP"}, {"mapping_status": "deterministic_target_mapped"},
+        {"icpn": "ATSAMC20E15A-AN"}, {"base_device": "ATSAMC20E15"},
+        {"source_reference": src["source_reference"] + "0"}, {"source_reference": ""},
+    ):
+        try:
+            module.unknown_physical_dimensions({**src, **bad})
+        except module.CoverageError:
+            pass
+        else:
+            raise AssertionError(f"Accepted unproved UNKNOWN dimensions: {bad}")
+
+
 def main() -> int:
     test_st_m1_remaining_enrichment_ledger_is_terminal_and_reconciled()
     test_current_production_metrics()
+    test_unknown_physical_fields_require_an_exact_source_lock()
     test_stm32h5_package_dependent_pin_count_resolution()
     test_exact_icpn_to_base_device_to_profile_projection()
     test_manufacturer_enrichment_golden_reference_and_missing_layers()
