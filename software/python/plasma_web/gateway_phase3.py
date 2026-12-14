@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
@@ -212,6 +213,8 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         help="PPU Bootstrap controller admission socket; binds every write to the current controller (G13)",
     )
+    admission.add_argument("--mock-windows-instance",
+                           help="Access the Windows Mock Bootstrap's restricted local G13 pipe")
     admission.add_argument(
         "--host-lab-unauthenticated-writes",
         action="store_true",
@@ -271,6 +274,7 @@ def _configure_handler(handler: type[Phase3PlasmaWebHandler], args: argparse.Nam
         handler.configure_controller_admission(
             socket_path=args.controller_admission_socket,
             host_lab_unauthenticated_writes=args.host_lab_unauthenticated_writes,
+            mock_windows_instance=getattr(args, "mock_windows_instance", None),
         )
     handler.configure_runtime_activation(args.runtime_activation_socket)
     handler.configure_network_activation(
@@ -334,6 +338,22 @@ def main(
         parser.error("--engineering-mock-8x8 requires --engineering-mock")
     if args.static_root is not None and not (args.static_root / "index.html").is_file():
         parser.error(f"static root must contain index.html: {args.static_root}")
+
+    if args.mock_windows_instance is not None:
+        if (sys.platform != "win32" or not issubclass(handler_class, ControllerWriteAdmissionMixin)
+                or args.host != "127.0.0.1" or args.plasma_host != "127.0.0.1"
+                or not getattr(args, "ppu_config_explicit", False) or args.network_activation_socket is not None
+                or args.runtime_activation_socket is not None or args.gateway_settings is not None
+                or args.engineering_mock or args.engineering_configured_mock):
+            parser.error("Windows Mock G13 requires native Windows and the canonical loopback Mock Runtime")
+        config = load_config(args.ppu_config)
+        if not config.sites or any(site.interface != "mock" for site in config.sites):
+            parser.error("Windows Mock G13 requires only Mock Sites")
+        from plasma_server.mock_ppu._windows_pipe import pipe_address
+        try:
+            pipe_address(args.mock_windows_instance, "admission")
+        except ValueError as exc:
+            parser.error(str(exc))
 
     _configure_handler(handler_class, args)
     handler_class.managed_mock_settings = None

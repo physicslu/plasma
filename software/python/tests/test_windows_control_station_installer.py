@@ -264,3 +264,230 @@ def test_upgrade_requires_actual_durable_registry_and_config(tmp_path):
     registry.write_bytes(b'{"ppus":[{}]}')
     with pytest.raises(acceptance.InstallerAcceptanceError, match="modified preserved"):
         acceptance._verify_upgrade_state(tmp_path, snapshot)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows kernel Job Objects")
+def test_native_mock_job_kills_its_child_when_the_supervisor_stops(tmp_path):
+    import ctypes as c
+    from ctypes import wintypes as w
+    import subprocess
+    import time
+
+    # Use a disposable supervisor: joining its job must never capture pytest
+    # or the installed Manager. Its only child is our test-controlled process.
+    child_pid = tmp_path / "child.pid"
+    script = """
+import pathlib, subprocess, sys
+from plasma_server.mock_ppu._windows_job import own_launcher_process_tree
+own_launcher_process_tree()
+own_launcher_process_tree()
+child = subprocess.Popen(
+    [sys.executable, "-c", "import time; time.sleep(45)"],
+    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+target = pathlib.Path(sys.argv[1])
+staging = target.with_suffix(".tmp")
+staging.write_text(str(child.pid), encoding="ascii")
+staging.replace(target)
+child.wait()
+"""
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    kernel.OpenProcess.restype = w.HANDLE
+    kernel.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
+    kernel.WaitForSingleObject.restype = w.DWORD
+    kernel.TerminateProcess.argtypes = [w.HANDLE, w.UINT]
+    kernel.TerminateProcess.restype = w.BOOL
+    kernel.CloseHandle.argtypes = [w.HANDLE]
+    kernel.CloseHandle.restype = w.BOOL
+    handle = None
+    with subprocess.Popen([sys.executable, "-c", script, str(child_pid)], stderr=subprocess.PIPE) as launcher:
+        try:
+            deadline = time.monotonic() + 15
+            while not child_pid.is_file() and launcher.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            if launcher.poll() is not None:
+                pytest.fail(launcher.stderr.read().decode(errors="replace"))
+            assert child_pid.is_file(), "native supervisor never started its child"
+            # Keep the kernel handle for exactly this child across supervisor exit.
+            handle = kernel.OpenProcess(0x00100001, False, int(child_pid.read_text(encoding="ascii")))
+            assert handle, c.WinError(c.get_last_error())
+            assert kernel.WaitForSingleObject(handle, 0) == 258  # WAIT_TIMEOUT: child still live
+            launcher.kill()  # abrupt stop: no cooperative Python cleanup can satisfy this test
+            launcher.wait(timeout=5)
+            assert kernel.WaitForSingleObject(handle, 8_000) == 0
+        finally:
+            if launcher.poll() is None:
+                launcher.kill()
+                launcher.wait(timeout=5)
+            if handle:
+                if kernel.WaitForSingleObject(handle, 0) == 258:
+                    kernel.TerminateProcess(handle, 1)
+                kernel.CloseHandle(handle)
+
+
+def test_windows_mock_pipe_address_is_instance_scoped_and_local():
+    from plasma_server.mock_ppu._windows_pipe import pipe_address
+
+    address = pipe_address("a" * 32, "runtime")
+    assert address == "\\\\.\\pipe\\plasma-mock-" + "a" * 32 + "-runtime"
+    assert pipe_address("a" * 32, "admission") != address
+    for instance, role in (("server\\pipe", "runtime"), ("a" * 32, "deployment"),
+                           ("a" * 32, "runtime\\.."), ("A" * 32, "runtime")):
+        with pytest.raises(ValueError, match="pipe identity"):
+            pipe_address(instance, role)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows named-pipe ACLs")
+def test_native_mock_pipe_has_only_its_service_sid_and_refuses_first_instance_conflict():
+    import _winapi
+    import csv
+    import ctypes as c
+    from ctypes import wintypes as w
+    import os
+    import secrets
+    import subprocess
+    from plasma_server.mock_ppu._windows_pipe import open_server_handle, pipe_address
+
+    # Verify the effective kernel ACL, not merely the SDDL template.
+    sid = next(csv.reader(
+        subprocess.check_output(
+            [str(Path(os.environ["SystemRoot"]) / "System32" / "whoami.exe"),
+             "/user", "/fo", "csv", "/nh"], text=True).splitlines()
+    ))[1]
+    advapi = c.WinDLL("advapi32", use_last_error=True)
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    advapi.GetSecurityInfo.argtypes = [
+        w.HANDLE, c.c_int, w.DWORD, c.c_void_p, c.c_void_p,
+        c.c_void_p, c.c_void_p, c.POINTER(c.c_void_p),
+    ]
+    advapi.GetSecurityInfo.restype = w.DWORD
+    advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [
+        c.c_void_p, w.DWORD, w.DWORD, c.POINTER(w.LPWSTR), c.POINTER(w.DWORD),
+    ]
+    advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW.restype = w.BOOL
+    kernel.LocalFree.argtypes = [c.c_void_p]
+    kernel.LocalFree.restype = c.c_void_p
+    instance = secrets.token_hex(16)
+    handle = open_server_handle(instance, "runtime", first=True)
+    descriptor = c.c_void_p()
+    sddl = w.LPWSTR()
+    client = None
+    connect = None
+    try:
+        assert advapi.GetSecurityInfo(handle, 1, 4, None, None, None, None,
+                                     c.byref(descriptor)) == 0  # SE_FILE_OBJECT, DACL
+        assert advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            descriptor, 1, 4, c.byref(sddl), None)
+        # SDDL emits the well-known LocalSystem token as SY.
+        effective_sid = "SY" if sid == "S-1-5-18" else sid
+        dacl = sddl.value
+        assert dacl.startswith("D:P(A;;") and dacl.endswith(f";;;{effective_sid})")
+        assert dacl.count("(") == 1  # no inherited or broad account ACE
+        with pytest.raises(OSError) as conflict:
+            open_server_handle(instance, "runtime", first=True)
+        assert conflict.value.winerror == 5
+        connect = _winapi.ConnectNamedPipe(handle, overlapped=True)
+        client = _winapi.CreateFile(pipe_address(instance, "runtime"), 0xC0000000,
+                                     0, 0, 3, _winapi.FILE_FLAG_OVERLAPPED, 0)
+        assert _winapi.WaitForSingleObject(connect.event, 5_000) == 0
+        assert connect.GetOverlappedResult(False)[1] == 0
+    finally:
+        if connect is not None:
+            connect.cancel()
+        if client is not None:
+            _winapi.CloseHandle(client)
+        _winapi.CloseHandle(handle)
+        if sddl:
+            kernel.LocalFree(c.cast(sddl, c.c_void_p))
+        if descriptor:
+            kernel.LocalFree(descriptor)
+
+
+def test_windows_mock_runtime_refuses_physical_sites_or_package_actions(tmp_path):
+    from types import SimpleNamespace
+    from plasma_server.runtime_control import RuntimeControlError, RuntimeControlServer
+
+    mock = SimpleNamespace(config=SimpleNamespace(sites=[SimpleNamespace(interface="mock")]))
+    physical = SimpleNamespace(config=SimpleNamespace(sites=[
+        SimpleNamespace(interface="mock"), SimpleNamespace(interface="swd"),
+    ]))
+    with pytest.raises(RuntimeControlError, match="only Mock Sites"):
+        RuntimeControlServer(physical, None, mock_windows_instance="a" * 32)
+    with pytest.raises(RuntimeControlError, match="package actions"):
+        RuntimeControlServer(mock, None, object(), mock_windows_instance="a" * 32)
+    with pytest.raises(RuntimeControlError, match="cannot expose Unix control"):
+        RuntimeControlServer(mock, tmp_path / "socket", mock_windows_instance="a" * 32)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows native Runtime named pipe")
+def test_windows_mock_runtime_pipe_keeps_connection_lease_and_denies_package_actions():
+    import asyncio
+    import secrets
+    from types import SimpleNamespace
+    from plasma_server.mock_ppu._windows_pipe import pipe_address
+    from plasma_server.runtime_control import RuntimeControlServer, RuntimeQuiesceGate
+
+    async def verify():
+        # Exercise the real Runtime protocol and lease implementation. This is
+        # transport coverage, not evidence of MSI or Manager programming.
+        gate = RuntimeQuiesceGate()
+        instance = secrets.token_hex(16)
+        manager = SimpleNamespace(
+            config=SimpleNamespace(sites=[SimpleNamespace(interface="mock")]),
+            acquire_asset_set_quiesce=gate.acquire_held,
+            release_runtime_quiesce=gate.release,
+        )
+        control = RuntimeControlServer(manager, None, mock_windows_instance=instance)
+        await control.start()
+
+        async def client(operation):
+            loop = asyncio.get_running_loop()
+            reader = asyncio.StreamReader()
+            protocol = asyncio.StreamReaderProtocol(reader)
+            transport, _ = await loop.create_pipe_connection(
+                lambda: protocol, pipe_address(instance, "runtime"))
+            writer = asyncio.StreamWriter(transport, protocol, reader, loop)
+            writer.write(json.dumps({"operation": operation}).encode() + b"\n")
+            await writer.drain()
+            return writer, json.loads(await asyncio.wait_for(reader.readline(), 5))
+
+        try:
+            writer, result = await client("hold_asset_activation")
+            assert result["ok"] and gate.active()
+            assert result["result"]["lease_kind"] == "connection_held"
+            denied, result = await client("package_action")
+            assert result["ok"] is False
+            assert result["error"]["message"] == "package actions are not enabled on this Runtime"
+            denied.close()
+            await denied.wait_closed()
+            assert gate.active(), "a different request cannot release the held lease"
+            writer.close()
+            await writer.wait_closed()
+            for _ in range(50):
+                if not gate.active():
+                    break
+                await asyncio.sleep(0.02)
+            assert not gate.active(), "Windows pipe disconnect must release the Runtime lease"
+        finally:
+            await control.close()
+
+    asyncio.run(verify())
+
+
+def test_windows_mock_gateway_cannot_choose_the_unauthenticated_host_lab_mode(tmp_path, capsys):
+    from plasma_web import gateway_phase3
+
+    with pytest.raises(SystemExit) as error:
+        gateway_phase3.main(argv=[
+            "--mock-windows-instance", "a" * 32, "--host-lab-unauthenticated-writes",
+        ])
+    assert error.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit) as error:
+        gateway_phase3.main(argv=[
+            "--mock-windows-instance", "a" * 32, "--host", "0.0.0.0",
+            "--plasma-host", "127.0.0.1", "--ppu-config", str(tmp_path / "not-opened.yaml"),
+        ])
+    assert error.value.code == 2
+    assert "canonical loopback Mock Runtime" in capsys.readouterr().err

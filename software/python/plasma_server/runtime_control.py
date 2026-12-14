@@ -118,16 +118,31 @@ def _peer_uid(writer: asyncio.StreamWriter) -> int | None:
 
 
 class RuntimeControlServer:
-    """Local Unix-socket control plane for authoritative quiesce operations."""
+    """Local Runtime authority; Windows transport is available only to Mock."""
 
-    def __init__(self, manager: Any, socket_path: Path, package_actions: Any | None = None) -> None:
+    def __init__(self, manager: Any, socket_path: Path | None, package_actions: Any | None = None,
+                 *, mock_windows_instance: str | None = None) -> None:
         self.manager = manager
         # Optional Stage C PackageActionRuntime; None keeps the op disabled.
         self.package_actions = package_actions
-        self.socket_path = socket_path.expanduser().resolve()
+        self.socket_path = socket_path.expanduser().resolve() if socket_path is not None else None
         self._server: asyncio.AbstractServer | None = None
+        self._windows_pipe = None
+        if mock_windows_instance is not None:
+            if socket_path is not None or package_actions is not None:
+                raise RuntimeControlError("Windows Mock control cannot expose Unix control or package actions")
+            if not manager.config.sites or any(site.interface != "mock" for site in manager.config.sites):
+                raise RuntimeControlError("Windows Mock control requires only Mock Sites")
+            from .mock_ppu._windows_pipe import MockControlPipe
+            self._windows_pipe = MockControlPipe(mock_windows_instance, "runtime")
+        elif self.socket_path is None:
+            raise RuntimeControlError("the Unix Runtime control endpoint needs a socket path")
 
     async def start(self) -> None:
+        if self._windows_pipe is not None:
+            await self._windows_pipe.start(self._handle)
+            return
+        assert self.socket_path is not None
         self.socket_path.parent.mkdir(parents=True, exist_ok=True)
         try:
             self.socket_path.unlink()
@@ -137,14 +152,23 @@ class RuntimeControlServer:
         os.chmod(self.socket_path, 0o600)
 
     async def close(self) -> None:
+        if self._windows_pipe is not None:
+            await self._windows_pipe.close()
+            return
         if self._server is not None:
             self._server.close()
             await self._server.wait_closed()
             self._server = None
+        assert self.socket_path is not None
         try:
             self.socket_path.unlink()
         except FileNotFoundError:
             pass
+
+    async def wait_transport_terminated(self) -> None:
+        if self._windows_pipe is None:
+            raise RuntimeControlError("Windows Mock control is not configured")
+        await self._windows_pipe.wait_terminated()
 
     async def _package_action(self, request: dict, reader: asyncio.StreamReader,
                               writer: asyncio.StreamWriter) -> Any:
