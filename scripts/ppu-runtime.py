@@ -17,6 +17,7 @@ import importlib.metadata
 import importlib.util
 import json
 import os
+import py_compile
 import shutil
 import sys
 import tempfile
@@ -27,6 +28,12 @@ from typing import Mapping, Sequence
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+# ppu.pyz carries checked-hash bytecode for the pinned Plasma Python (Z2_PYTHON_VERSION
+# 3.12.x): zipimport never writes .pyc, so without it every start recompiles the
+# whole archive (DPS-03 R4: Gateway import 17.4 s -> 11.5 s on an idle Z2).
+BYTECODE_PYTHON = (3, 12)
+BYTECODE_MAGIC = (3531).to_bytes(2, "little") + b"\r\n"  # CPython 3.12 importlib MAGIC_NUMBER
+BYTECODE_CHECKED_HASH_FLAGS = 0b11
 RUNTIME_SCHEMA_VERSION = 1
 ROLE = "ppu"
 PPU_PACKAGES = (
@@ -295,6 +302,37 @@ def _copy_python_package(source: Path, package: str, destination: Path) -> None:
     )
 
 
+def _compile_bytecode(app_root: Path) -> None:
+    """Legacy-location ``x.pyc`` next to every ``x.py`` (the layout zipimport reads).
+
+    Checked-hash: no timestamp, the bytes depend only on the source and the
+    3.12 compiler, and zipimport recompiles from the shipped source if they
+    ever disagree. ``dfile`` keeps the archive-relative name in code objects.
+    """
+    if sys.version_info[:2] != BYTECODE_PYTHON or importlib.util.MAGIC_NUMBER != BYTECODE_MAGIC:
+        raise PPURuntimePackagingError(
+            f"PPU zipapp bytecode must be compiled by the pinned Python {BYTECODE_PYTHON[0]}.{BYTECODE_PYTHON[1]}, "
+            f"not {sys.version_info[0]}.{sys.version_info[1]}")
+    for source in sorted(app_root.rglob("*.py")):
+        py_compile.compile(str(source), cfile=str(source.with_suffix(".pyc")),
+                           dfile=source.relative_to(app_root).as_posix(), doraise=True,
+                           invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
+
+
+def _validate_bytecode(archive: zipfile.ZipFile, names: set[str]) -> None:
+    sources = {name for name in names if name.endswith(".py")}
+    compiled = {name for name in names if name.endswith(".pyc")}
+    if compiled != {name + "c" for name in sources}:
+        raise PPURuntimePackagingError("PPU zipapp bytecode does not exactly match its Python sources")
+    same_compiler = importlib.util.MAGIC_NUMBER == BYTECODE_MAGIC
+    for name in sorted(sources):
+        header = archive.read(name + "c")[:16]
+        if header[:4] != BYTECODE_MAGIC or int.from_bytes(header[4:8], "little") != BYTECODE_CHECKED_HASH_FLAGS:
+            raise PPURuntimePackagingError(f"PPU zipapp bytecode is not checked-hash CPython 3.12: {name}c")
+        if same_compiler and header[8:16] != importlib.util.source_hash(archive.read(name)):
+            raise PPURuntimePackagingError(f"PPU zipapp bytecode does not match its source: {name}c")
+
+
 def _build_zipapp(repo_root: Path, destination: Path) -> tuple[str, str]:
     sources = ppu_package_sources(repo_root)
     yaml_source = _yaml_package_dir()
@@ -312,6 +350,7 @@ def _build_zipapp(repo_root: Path, destination: Path) -> tuple[str, str]:
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
         )
         (app_root / "__main__.py").write_text(_dispatcher_source(), encoding="utf-8")
+        _compile_bytecode(app_root)
         zipapp.create_archive(app_root, destination, compressed=True)
     return pyyaml_version, license_text
 
@@ -521,6 +560,8 @@ def validate_runtime(runtime_dir: Path) -> dict[str, object]:
     missing = sorted(required - names)
     if missing:
         raise PPURuntimePackagingError(f"PPU zipapp is incomplete: missing {missing}")
+    with zipfile.ZipFile(app, "r") as archive:
+        _validate_bytecode(archive, names)
     license_path = runtime_dir / "ppu" / "THIRD_PARTY_LICENSES" / "PyYAML.txt"
     if not license_path.is_file() or not license_path.read_text(encoding="utf-8").strip():
         raise PPURuntimePackagingError("PPU runtime is missing the PyYAML license")
