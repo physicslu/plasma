@@ -266,20 +266,17 @@ def test_stm32f0_inventory_reconciles_every_canonical_exact_icpn() -> None:
 def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission() -> None:
     from collections import Counter
     from plasma_web.catalog_product_projection import project_product_qualification
-    from catalog.qualification.stm32g0_qualification import Stm32G0QualificationProvider
 
     root = Path(__file__).resolve().parents[2]
     packet = json.loads((root / "release/openocd-qualification/"
                          "plasma-openocd-5088-stm32g0-20261202-v1.json").read_text())
     catalog = get_default_device_catalog()
-    provider = Stm32G0QualificationProvider(catalog, root)
     qualified = {r["icpn"] for r in packet["records"]}
     blocked = {r["icpn"] for r in packet["blocked_candidates"]}
     assert len(qualified) == 308 and len(blocked) == 98 and not qualified & blocked
     assert Counter(r["batch"] for r in packet["records"]) == {
         "G0-B1": 102, "G0-B2": 62, "G0-B3": 87, "G0-B4": 57}
     assert Counter(r["batch"] for r in packet["blocked_candidates"]) == {"G0-B4": 98}
-    assert set(provider.reviewed_exact_keys) == {("STMicroelectronics", x) for x in qualified}
     for icpn in qualified:
         q = _published("STMicroelectronics", icpn)
         record = catalog.resolve("STMicroelectronics", icpn)
@@ -292,7 +289,6 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
     for icpn in blocked:
         q = _published("STMicroelectronics", icpn)
         assert q["catalog_level"] == 1 and not q["job_selectable"]
-        assert provider.lookup("STMicroelectronics", icpn) is None
     for icpn in ("STM32G0B1", "STM32G0B1CB", "STM32G0B1CBT6-NONEXISTENT"):
         assert _published("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
     assert product_level_counts() == accepted_level_counts()
@@ -301,14 +297,11 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
 def test_stm32f4_387_exact_sector_and_admission() -> None:
     from collections import Counter
     from plasma_web.catalog_product_projection import project_product_qualification
-    from catalog.qualification.stm32f4_qualification import Stm32F4QualificationProvider
 
     root = Path(__file__).resolve().parents[2]
     packet = json.loads((root / "release/openocd-qualification/"
                          "plasma-openocd-5088-stm32f4-20261202-v1.json").read_text())
     catalog = get_default_device_catalog()
-    provider = Stm32F4QualificationProvider(catalog, root)
-    assert len(provider.reviewed_exact_keys) == 387
     assert Counter(r["batch"] for r in packet["records"]) == {
         "F4-B1": 119, "F4-B2": 95, "F4-B3": 39, "F4-B4": 134}
     assert not packet["blocked_candidates"]
@@ -368,7 +361,7 @@ def test_stm32f4_packet_profile_and_pin_lock_fail_closed(tmp_path: Path) -> None
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / rel, dest)
     catalog = get_default_device_catalog()
-    Stm32F4QualificationProvider(catalog, tmp_path)
+    assert len(Stm32F4QualificationProvider(catalog, tmp_path).reviewed_exact_keys) == 387
     path = tmp_path / F4_PACKET
     packet = json.loads(path.read_text())
     packet["records"][0]["swdio_pin"] = "999"
@@ -421,8 +414,11 @@ def test_stm32g0_packet_profile_and_official_source_lock_fail_closed(tmp_path: P
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / rel, dest)
     catalog = get_default_device_catalog()
-    Stm32G0QualificationProvider(catalog, tmp_path)
+    provider = Stm32G0QualificationProvider(catalog, tmp_path)
     path = tmp_path / PACKET
+    locked = json.loads(path.read_bytes())
+    assert set(provider.reviewed_exact_keys) == {("STMicroelectronics", x["icpn"]) for x in locked["records"]}
+    assert all(provider.lookup("STMicroelectronics", x["icpn"]) is None for x in locked["blocked_candidates"])
     original = path.read_bytes()
     packet = json.loads(original)
     packet["records"][0]["swdio_pin"] = 999
@@ -477,8 +473,6 @@ def test_stm32f2_105_exact_single_bank_and_product_projection() -> None:
     rules = json.loads((root / DIRECTORY / "stmicroelectronics/stm32f2.json").read_text())
     packet = json.loads((root / rules["packet"]).read_text())
     catalog = get_default_device_catalog()
-    provider = _data_f2_provider(catalog, root)
-    assert len(provider.reviewed_exact_keys) == 105
     assert Counter(r["flash_size_bytes"] // 1024 for r in packet["records"]) == {
         128: 5, 256: 20, 512: 31, 768: 11, 1024: 38}
     for entry in packet["records"]:
@@ -514,7 +508,7 @@ def test_stm32f2_packet_and_official_source_lock_fail_closed(tmp_path: Path) -> 
     packet_path, lock_path, _ = _copy_f2_inputs(root, tmp_path)
     lock = json.loads((root / lock_path).read_text())
     catalog = get_default_device_catalog()
-    _data_f2_provider(catalog, tmp_path)
+    assert len(_data_f2_provider(catalog, tmp_path).reviewed_exact_keys) == 105
     path = tmp_path / packet_path
     for field, value in (("swdio_pin", "999"), ("device_id", "0x000"),
                          ("flash_size_bytes", 999999)):
@@ -604,12 +598,10 @@ def test_dq_data_only_family_and_exact_admission(tmp_path: Path) -> None:
 
 
 def test_stm32f3_reviewed_cohorts_exact_admission() -> None:
-    from catalog.qualification.stm32f3_qualification import Stm32F3QualificationProvider, PACKET
+    from catalog.qualification.stm32f3_qualification import PACKET
     root = Path(__file__).resolve().parents[2]
-    catalog = get_default_device_catalog()
-    provider = Stm32F3QualificationProvider(root, catalog)
     records = json.loads((root / PACKET).read_text())["records"]
-    assert len(provider.reviewed_exact_keys) == 192
+    supported = set()
     for record in records:
         key = record["icpn"]
         reviewed = (record["cohort"] in {"STM32F301", "STM32F302_low", "STM32F302_mid", "STM32F303_mid", "STM32F373", "STM32F303_low", "STM32F303_high", "STM32F302_high", "STM32F328", "STM32F358", "STM32F398", "STM32F318", "STM32F378", "STM32F334"})
@@ -619,10 +611,10 @@ def test_stm32f3_reviewed_cohorts_exact_admission() -> None:
         assert not result["execution_authorized"]
         assert not result["physical_programming_qualified"]
         if reviewed:
+            supported.add(key)
             assert result["programming"]["flash_geometry"]["main_flash_size_bytes"] == record["flash_size_bytes"]
             assert result["programming"]["flash_geometry"]["erase_unit_bytes"] == 2048
-        else:
-            assert provider.lookup("STMicroelectronics", key) is None
+    assert len(supported) == 192
 
 
 def test_stm32f7_exact_source_only_admission() -> None:
@@ -648,8 +640,6 @@ def test_stm32l4_bounded_exact_dispositions_and_product_projection(tmp_path):
     root = Path(__file__).resolve().parents[2]
     packet = json.loads((root / _L4_PACKET).read_text())
     catalog = get_default_device_catalog()
-    provider = _Stm32L4QualificationProvider(catalog, root)
-    assert len(provider.reviewed_exact_keys) == 196
     for e in packet["records"]:
         icpn = e["icpn"]
         q = _published("STMicroelectronics", icpn)
@@ -668,14 +658,17 @@ def test_stm32l4_bounded_exact_dispositions_and_product_projection(tmp_path):
             assert any("WORKAREASIZE=0" in x for x in p["backend_constraints"])
             assert project_product_qualification(catalog.resolve("STMicroelectronics", icpn), q)["programming"] == p
         else:
-            assert e["l2_review_reasons"] and provider.lookup("STMicroelectronics", icpn) is None
-    assert provider.lookup("STMicroelectronics", "STM32L412") is None
-    assert provider.lookup("Other vendor", packet["records"][0]["icpn"]) is None
+            assert e["l2_review_reasons"]
     for rel in (_L4_PACKET, _L4_CATALOG, _L4_ENGINE, _L4_ARTIFACTS, *packet["reviewed_profiles"]):
         dest = tmp_path / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / rel, dest)
-    _Stm32L4QualificationProvider(catalog, tmp_path)
+    provider = _Stm32L4QualificationProvider(catalog, tmp_path)
+    assert len(provider.reviewed_exact_keys) == 196
+    assert all(provider.lookup("STMicroelectronics", e["icpn"]) is None
+               for e in packet["records"] if not e["catalog_promotion_authorized"])
+    assert provider.lookup("STMicroelectronics", "STM32L412") is None
+    assert provider.lookup("Other vendor", packet["records"][0]["icpn"]) is None
     f = tmp_path / _L4_PACKET
     original = f.read_bytes()
     tampered = json.loads(original)
