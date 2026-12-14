@@ -410,11 +410,18 @@ def test_console_component_cache_uses_distinct_isolated_npm_configs(tmp_path: Pa
     assert "PLASMA_UNTRUSTED" not in env
     assert env["PLASMA_COMPONENT_CACHE_BUILD"] == "1"
     # Run the real npm config resolver when the test runner provides Node.
-    # The Linux integrated packaging workflow always executes this probe.
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
     if npm:
-        subprocess.run([npm, "--version"], cwd=home, env=env,
-                       check=True, capture_output=True, timeout=30)
+        command = [npm]
+        if os.name == "nt":
+            # Invoke the bundled CLI without the batch shim's shell and host profile.
+            node_root = Path(npm).parent
+            command = [str(node_root / "node.exe"),
+                       str(node_root / "node_modules/npm/bin/npm-cli.js")]
+            env.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(home))
+        result = subprocess.run([*command, "--version"], cwd=home, env=env,
+                                capture_output=True, text=True, timeout=30)
+        assert result.returncode == 0, result.stderr
 
 
 def test_controller_product_staging_excludes_source_qualification(tmp_path: Path):
