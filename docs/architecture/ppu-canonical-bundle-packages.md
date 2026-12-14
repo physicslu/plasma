@@ -177,7 +177,17 @@ for ownership, update sequence, FPGA boundaries and non-goals.
 
 ## Execution and migration boundaries
 
-Only new v3 Bundles should be produced. Do **not** convert historical on-device v2 bytes in place; generate a new v3 ZIP with updated path, Manifest, hashes and provenance. Keep legacy v1/v2 parsers until all old callers and archived evidence are accounted for. Package installation, activation, recovery, trust signing and real PPU v3 admission remain separate qualification gates. No FPGA or DUT operation is authorized by the naming migration.
+Produce only v3 Bundles. Do not convert historical v2 bytes in place or restore
+legacy v1/v2 admission parsers for old callers or archives. If needed, generate a
+new v3 ZIP with current paths, Manifest, hashes and provenance; retain old
+receipts as evidence. Installation, activation, recovery, signing and physical
+admission retain their existing technical checks, not extra owner approval
+gates. A Bundle change does not authorize FPGA or DUT operations.
+
+For OpenOCD, do not reintroduce Bundle-side Engine or Admission SHA version pins.
+The existing Root-owned selection verifies the actual Engine, its integrity and
+driver ABI independently; artifact byte digests and executable SHA bindings
+remain mandatory. See the [Unified Engine ADR](../adr/0011-unified-plasma-openocd-engine.md).
 
 ## Programming execution boundary (owner decision 2026-11-04)
 
