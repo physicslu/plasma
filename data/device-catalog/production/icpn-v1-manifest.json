@@ -121,9 +121,9 @@
       "manufacturer": "STMicroelectronics",
       "family": "STM32U3",
       "path": "../research/stm32u3-commercial-icpn.csv",
-      "row_count": 107,
-      "git_blob_sha": "950d70579c5bfa61b94bb917386ca36c230bca61",
-      "sha256": "806b444886f5ac8fd774009be0c53bd9245420478ee6cd6d5b029b7949f92956"
+      "row_count": 108,
+      "git_blob_sha": "9b008a252565756f861088d021a2a0a24beaf2b5",
+      "sha256": "feffd9129710e7cc8da9903a3a2dbd6de1cc4f44facb47bb91511b2183ceeb70"
     },
     {
       "manufacturer": "STMicroelectronics",
