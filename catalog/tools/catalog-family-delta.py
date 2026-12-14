@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
+import io
 import json
 import os
 import posixpath
@@ -185,6 +187,47 @@ def qualification_delta(base, head, before, after, status, root):
     return selected
 
 
+def device_basic_delta(base, head, before, after, status, root):
+    """Route validated display data; the Exact gate still proves changed bindings."""
+    from catalog.research.ic_support import ICSupportIntegrityError
+    from catalog.research.manufacturer_device_basic import DEVICE_BASIC_GLOB, ManufacturerDeviceBasicResolver
+    from catalog.qualification.data_qualification import git_blob
+
+    def snapshot(revision, manifest, path, profile):
+        read = lambda name: subprocess.check_output(["git", "show", revision + ":" + name], cwd=root)
+        profile.write_bytes(read(path))
+        try:
+            resolver = ManufacturerDeviceBasicResolver.from_file(profile)
+        except ICSupportIntegrityError as exc:
+            raise ValueError("unverified Device Basic profile: " + path) from exc
+        owner = (resolver.manufacturer, resolver.family)
+        source, descriptor = manifest[owner]
+        blob = read(source)
+        if git_blob(blob) != descriptor["git_blob_sha"] or hashlib.sha256(blob).hexdigest() != descriptor["sha256"]:
+            raise ValueError("unverified Device Basic Catalog owner: " + source)
+        rows = list(csv.DictReader(io.StringIO(blob.decode("utf-8"))))
+        exact = {row["icpn"] for row in rows}
+        if not (len(exact) == len(rows) == descriptor["row_count"] and
+                set(resolver.bound_icpns) <= exact):
+            raise ValueError("unbound Device Basic exact identity: " + path)
+        return owner
+
+    selected = {}
+    for operation, path in status:
+        profile = Path(path)
+        if profile.parent != Path("data/ic-support/device-basic") or not profile.match(DEVICE_BASIC_GLOB):
+            continue
+        if operation != "M":
+            raise ValueError("unresolved new or removed Device Basic owner: " + path)
+        with tempfile.TemporaryDirectory(prefix="plasma-device-basic-") as work:
+            staged = Path(work) / profile.name
+            owner = snapshot(base, before, path, staged)
+            if snapshot(head, after, path, staged) != owner:
+                raise ValueError("changed Device Basic profile owner: " + path)
+        selected[path] = (owner,)
+    return selected
+
+
 def plan(base, head, root=ROOT):
     try:
         if not re.fullmatch("[0-9a-f]{40}", base) or not re.fullmatch("[0-9a-f]{40}", head):
@@ -192,7 +235,12 @@ def plan(base, head, root=ROOT):
         before = json.loads(git("show", base + ":" + MANIFEST, cwd=root))
         after = json.loads(git("show", head + ":" + MANIFEST, cwd=root))
         status = _changed_status(base, head, root)
-        owned = qualification_delta(base, head, descriptors(before), descriptors(after), status, root)
+        old, new = descriptors(before), descriptors(after)
+        owned = qualification_delta(base, head, old, new, status, root)
+        display = device_basic_delta(base, head, old, new, status, root)
+        if owned.keys() & display.keys():
+            raise ValueError("ambiguous Device Basic and qualification dependency owners")
+        owned.update(display)
         return select(before, after,
                       [item[-1] for item in status if item[-1] != QUALIFICATION_INDEX], owned)
     except (ValueError, KeyError, TypeError, AttributeError, OSError, ImportError,
