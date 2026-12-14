@@ -6,6 +6,7 @@ import copy
 import csv
 import hashlib
 import json
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,42 @@ class CoverageError(RuntimeError):
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise CoverageError(message)
+
+
+def unknown_physical_dimensions(row: dict[str, str]) -> bool:
+    """True only for a source-backed L1 row keeping physical data UNKNOWN.
+
+    ADR-0002 L1 requires exact identity and programming-route relevance, not
+    fabricated Package / Pin Count / Flash Size. The exact ICPN, base device
+    and original manufacturer response digest must be bound in the source
+    reference, mapping must be explicit no_mapping, and all three physical
+    fields must be blank together. Partial physical data, or blank fields
+    without the source lock, fail closed. UNKNOWN never relaxes L2 or
+    hardware admission, which require their own evidence.
+    """
+    reference = row.get("source_reference", "")
+    base_device = row.get("base_device", "")
+    source_backed_identity = bool(
+        base_device
+        and f"partNumber={row.get('icpn', '')}" in reference
+        and f"basePartNumber={base_device}" in reference
+        and re.search(r"original_response_sha256=[0-9a-f]{64}", reference)
+    )
+    physical = (row.get("package", ""), row.get("pin_count", ""),
+                row.get("flash_size", ""))
+    if not any(physical):
+        require(
+            row.get("mapping_status") == "no_mapping" and source_backed_identity,
+            f"{row.get('icpn')}: UNKNOWN Package/Pin Count/Flash Size "
+            "requires source-backed L1 identity",
+        )
+        return True
+    require(
+        all(physical),
+        f"{row.get('icpn')}: partial Package/Pin Count/Flash Size "
+        "must fail closed",
+    )
+    return False
 
 
 def parse_pin_count(value: str, package: str = "") -> int:
@@ -734,6 +771,7 @@ def build_inventory() -> dict[str, Any]:
             profile_id = None
             native_ppu_state = "profile_unresolved"
 
+        unknown_physical = unknown_physical_dimensions(row)
         inventory_rows.append(
             {
                 "manufacturer": manufacturer,
@@ -741,25 +779,13 @@ def build_inventory() -> dict[str, Any]:
                 "series": row["series"],
                 "icpn": row["icpn"],
                 "base_device": base_device,
-                "package": row["package"],
-                # ADR-0002 L1 requires exact identity and programming-route
-                # relevance, not fabricated physical package or memory data.
-                # Only the source-pinned PIC32MX identity cohort may have
-                # unknown optional dimensions; all other family invariants
-                # retain their historical strict pin-count validation.
+                "package": None if unknown_physical else row["package"],
                 "pin_count": (
                     None
-                    if (manufacturer == "Microchip" and family == "PIC32MX"
-                        and mapping_status == "no_mapping"
-                        and not row["package"] and not row["pin_count"])
+                    if unknown_physical
                     else parse_pin_count(row["pin_count"], row["package"])
                 ),
-                "flash_size": (
-                    None
-                    if (manufacturer == "Microchip" and family == "PIC32MX"
-                        and not row["flash_size"])
-                    else row["flash_size"]
-                ),
+                "flash_size": None if unknown_physical else row["flash_size"],
                 "openocd": {
                     "state": "deterministic_target_mapped" if deterministic_openocd else "unresolved",
                     "target_config": openocd_target or None,

@@ -164,5 +164,98 @@ class BackendProvenanceAuditV1Tests(unittest.TestCase):
         self.assertEqual(h["research_candidate"]["source_repository"], "https://github.com/STMicroelectronics/OpenOCD.git")
 
 
+class ExactL1CandidateBindingAndIdentityTrustTests(unittest.TestCase):
+    """R02/R03: binding digest == source Git blob; exact-host trust only."""
+
+    SOURCE = "catalog/qualification/microchip_sam_at91samd_route_evidence.py"
+
+    def _blob(self, path: str) -> str:
+        payload = (ROOT / path).read_bytes()
+        return hashlib.sha1(f"blob {len(payload)}\0".encode() + payload).hexdigest()
+
+    def test_binding_digest_equals_actual_source_blob(self) -> None:
+        from catalog.catalog_engineering_repository import (
+            _candidate_binding_matches_source,
+        )
+        binding = f"{self.SOURCE}@{self._blob(self.SOURCE)}"
+        self.assertTrue(_candidate_binding_matches_source(
+            binding, {self.SOURCE}, {self.SOURCE}, ROOT))
+
+    def test_wrong_sha_path_and_ownership_fail_closed(self) -> None:
+        from catalog.catalog_engineering_repository import (
+            _candidate_binding_matches_source,
+        )
+        good = self._blob(self.SOURCE)
+        cases = [
+            # Wrong SHA: well-formed digest that is not the source blob.
+            (f"{self.SOURCE}@{'0' * 40}", {self.SOURCE}, {self.SOURCE}),
+            # Wrong source path: digest belongs to another file.
+            (f"catalog/qualification/microchip_saml1x_route_evidence.py@{good}",
+             {"catalog/qualification/microchip_saml1x_route_evidence.py"},
+             {"catalog/qualification/microchip_saml1x_route_evidence.py"}),
+            # Wrong exact ownership: source outside verified dependency scope.
+            (f"{self.SOURCE}@{good}", {"catalog/qualification/other.py"},
+             {self.SOURCE}),
+            # Source not part of this change.
+            (f"{self.SOURCE}@{good}", {self.SOURCE}, set()),
+            # Malformed / missing digest.
+            (f"{self.SOURCE}@not-a-digest", {self.SOURCE}, {self.SOURCE}),
+            (self.SOURCE, {self.SOURCE}, {self.SOURCE}),
+            ("", {self.SOURCE}, {self.SOURCE}),
+        ]
+        for binding, verified, changed in cases:
+            with self.subTest(binding=binding):
+                self.assertFalse(_candidate_binding_matches_source(
+                    binding, verified, changed, ROOT))
+
+    def _row(self, reference: str):
+        from types import SimpleNamespace
+        return SimpleNamespace(
+            vendor="Microchip", identifier="ATSAMC20E15A-ANT", family="SAMC",
+            subfamily="SAMC20", base_device="ATSAMC20E15A", package="",
+            pin_count="", flash_size="", target_config="",
+            mapping_status="no_mapping", temperature_grade="",
+            source_reference=reference,
+            source_authority="Microchip Technology official")
+
+    def _reference(self, host: str, digest: str = "a" * 64,
+                   base: str = "ATSAMC20E15A") -> str:
+        return (
+            "Microchip MCP exact partNumber=ATSAMC20E15A-ANT "
+            f"basePartNumber={base} original_response_sha256={digest}; "
+            f"identity_product_url=https://{host}/en-us/product/ATSAMC20E15A")
+
+    def test_reviewed_alias_host_with_mcp_source_lock_passes(self) -> None:
+        from catalog.catalog_engineering_repository import (
+            _validate_exact_identity_source,
+        )
+        # Authority host ww1.microchip.com (existing SAML1X rows) vouches
+        # for the explicitly reviewed www.microchip.com alias only.
+        _validate_exact_identity_source(
+            self._row(self._reference("www.microchip.com")), None,
+            {"ww1.microchip.com"}, set(), None)
+
+    def test_untrusted_hosts_and_broken_source_lock_fail_closed(self) -> None:
+        from catalog.catalog_engineering_repository import (
+            _validate_exact_identity_source,
+        )
+        references = [
+            self._reference("evil.microchip.com"),       # arbitrary subdomain
+            self._reference("microchip.com.evil.com"),   # suffix lookalike
+            self._reference("notmicrochip.com"),         # different domain
+            self._reference("www.microchip.co.uk"),      # last-two-labels trap
+            self._reference("www.microchip.com", digest="not-a-digest"),
+            self._reference("www.microchip.com", base="ATSAMC20E16A"),
+            self._reference("www.microchip.com").replace(
+                "partNumber=ATSAMC20E15A-ANT", "partNumber=ATSAMC20E15A-ANX"),
+        ]
+        for reference in references:
+            with self.subTest(reference=reference):
+                with self.assertRaises(DeviceCatalogIntegrityError):
+                    _validate_exact_identity_source(
+                        self._row(reference), None,
+                        {"ww1.microchip.com"}, set(), None)
+
+
 if __name__ == "__main__":
     unittest.main()

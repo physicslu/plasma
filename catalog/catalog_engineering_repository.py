@@ -1234,6 +1234,48 @@ def _canonical_input_delta(base_manifest, manifest, old, current, changed):
     return owned, changed_exact, withdrawn
 
 
+# Reviewed manufacturer identity hosts that may vouch for each other, as
+# exact hostnames only. A hostname's last two labels are NOT a generic
+# registrable domain and must never be derived as trust (public suffixes
+# such as co.uk make that rule both over- and under-inclusive). Additions
+# require the same review as a new manufacturer identity authority.
+_REVIEWED_MANUFACTURER_HOST_ALIASES = {
+    "ww1.microchip.com": frozenset({"www.microchip.com"}),
+    "microchip.com": frozenset({"www.microchip.com", "ww1.microchip.com"}),
+}
+
+
+def _candidate_binding_matches_source(binding, verified, changed_sources, root):
+    """Exact L1 candidate binding must name its verified source file and
+    carry that file's actual Git blob SHA. Wrong path, wrong ownership
+    scope, or wrong digest all fail closed."""
+    path, sep, digest = (binding or "").partition("@")
+    if not sep or path not in verified:
+        return False
+    if changed_sources is not None and path not in changed_sources:
+        return False
+    if not re.fullmatch(r"[0-9a-f]{40}", digest):
+        return False
+    source = root / path
+    if not source.is_file():
+        # Delta verification exports only Catalog data trees; the binding
+        # source module itself is loaded from the engineering checkout.
+        # Resolve that exact module file, never a same-named substitute.
+        parts = Path(path).parts
+        if len(parts) == 3 and parts[:2] == ("catalog", "qualification") \
+                and parts[2].endswith(".py"):
+            import importlib
+            module = importlib.import_module(
+                f"catalog.qualification.{parts[2][:-3]}")
+            source = Path(module.__file__)
+        else:
+            return False
+    if not source.is_file():
+        return False
+    from catalog.qualification.openocd_software_qualification import _git_blob_sha1
+    return _git_blob_sha1(source.read_bytes()) == digest
+
+
 def _validate_exact_identity_source(row, previous, authority_hosts, known_routes, engine):
     """Reuse reviewed canonical identity provenance; it cannot grant L2."""
     def url(value):
@@ -1246,12 +1288,13 @@ def _validate_exact_identity_source(row, previous, authority_hosts, known_routes
         return None
 
     authority = url(row.source_authority or "")
-    # A trusted manufacturer document host (e.g. ww1.<vendor>.com) also
-    # vouches for the same registrable domain's product host; it never
-    # vouches for a different registrable domain.
-    trusted_hosts = {".".join(host.split(".")[-2:])
-                     for host in (authority_hosts or
-                                  ({authority.hostname} if authority else set()))}
+    # Trust is exact-hostname only, plus explicitly reviewed manufacturer
+    # host aliases. Never derive a registrable domain from the last two
+    # hostname labels.
+    trusted_hosts = set(authority_hosts or
+                        ({authority.hostname} if authority else set()))
+    for host in tuple(trusted_hosts):
+        trusted_hosts |= _REVIEWED_MANUFACTURER_HOST_ALIASES.get(host, frozenset())
     links = [item for value in re.findall(r"https://[^;|\s]+", row.source_reference or "")
              if (item := url(value)) is not None]
     if authority:
@@ -1268,7 +1311,15 @@ def _validate_exact_identity_source(row, previous, authority_hosts, known_routes
                       and re.search(r"original_response_sha256=[0-9a-f]{64}", reference))
     base = (re.compile(r"(?<![a-z0-9])" + re.escape(row.base_device.casefold()) + r"(?![a-z0-9])")
             if base_bound else None)
-    direct = any(any(link.hostname == host or link.hostname.endswith("." + host) for host in trusted_hosts)
+    def trusted(hostname):
+        # Exact reviewed host, its www form, or a subdomain of an already
+        # specific (3+ label) trusted host. A bare two-label host never
+        # vouches for arbitrary subdomains.
+        return any(hostname == host or hostname == "www." + host
+                   or (host.count(".") >= 2 and hostname.endswith("." + host))
+                   for host in trusted_hosts)
+
+    direct = any(trusted(link.hostname)
                  and (exact.search(unquote(link.path + "?" + link.query).casefold())
                       or (base is not None
                           and base.search(unquote(link.path + "?" + link.query).casefold())))
@@ -1366,7 +1417,13 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
 
     added = current.keys() - old.keys()
     changed = {key for key in current.keys() & old.keys() if results[key] != before_results[key]}
-    touched = set(changed_sources)
+    # Derived coverage reporting (tool + its test) is not a qualification,
+    # identity, or display input; ic-support-validation CI verifies it.
+    # Exact paths only — every other changed input still needs ownership.
+    touched = set(changed_sources) - {
+        "data/ic-support/coverage_inventory.py",
+        "data/ic-support/test_coverage_inventory.py",
+    }
     old_root, new_root = base_manifest.parents[3], manifest.parents[3]
     changed_exact = set()
     display_sources = {}
@@ -1494,23 +1551,24 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
                               and q.get("route_evidence") == "backend_candidate_registry")
             if promoted_route:
                 path, sep, digest = proof["binding"].partition("@")
-                if not sep or path not in verified or proof["data"].get(path) != digest:
+                if not sep or path not in verified or proof["data"].get(path) != digest \
+                        or not _candidate_binding_matches_source(
+                            proof["binding"], verified, None, new_root):
                     raise DeviceCatalogIntegrityError("stored candidate binding differs from verified route evidence")
             # A brand-new Exact admitted directly at L1 carries the same
             # candidate binding the promotion framework requires, but only
             # when this delta independently verified that exact route source:
             # the binding path is in the verified dependency scope, is itself
-            # part of this change, and carries a Git blob digest. The route
-            # loader above executed that source against the full catalog.
-            # No data payload is accepted for a new Exact.
+            # part of this change, and its digest equals the source file's
+            # actual Git blob SHA. The route loader above executed that
+            # source against the full catalog. No data payload is accepted
+            # for a new Exact.
             new_candidate = False
             if not old_proof and q["catalog_level"] == 1 \
                     and q.get("route_evidence") == "backend_candidate_registry" \
                     and not proof["data"]:
-                path, sep, digest = proof["binding"].partition("@")
-                new_candidate = bool(sep and path in verified
-                                     and path in changed_sources
-                                     and re.fullmatch(r"[0-9a-f]{40}", digest))
+                new_candidate = _candidate_binding_matches_source(
+                    proof["binding"], verified, changed_sources, new_root)
             if (not old_proof and not new_candidate and (proof["data"] or proof["binding"])
                     or old_proof and (set(proof["data"]) - set(old_proof["data"])) - verified
                     or prior_q.get("catalog_level", 0) >= 2 and (not verified or proof["binding"])
