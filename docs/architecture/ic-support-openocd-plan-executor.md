@@ -43,8 +43,13 @@ The FPGA PL is **not** part of this *software-only compiled-plan executor accept
 
 ### Mandatory deployment boundary: Z2 PS owns live OpenOCD
 
-For PLASMA's **physical Z2 SWD PoC**, the OpenOCD programming process belongs to
-**Z2 PS (embedded Linux)**, not the SWPC integration workstation:
+For PLASMA's **physical Z2 SWD path**, the OpenOCD programming process belongs to
+**Z2 PS (embedded Linux)**, not the SWPC integration workstation. The
+[current physical SWD selection](../development/swd-legacy-path-retirement.md)
+uses the PS-local `plasma_swd` adapter with the paired PL ABI-v5 image.
+
+The retained WordPort/Remote Bitbang experiment below shares the same process
+placement. It is a comparison path, not the current product programming route:
 
 ```text
 SWPC: Web / Controller / BFF
@@ -65,14 +70,12 @@ into Z2. A local UNIX socket is an internal Z2 PS process boundary, not an
 Ethernet/API boundary. Path 2/3 SWPC development workers may deploy and
 observe Z2, but they do not inherit ownership of its programmer backend.
 
-This is a *placement/ownership invariant*, not a claim that the physical
-Z2/PL/DUT path has passed HIL. The existing ARMv7 Z2 PS OpenOCD package must
-independently qualify SWD-capable remote_bitbang before real DPIDR; do not
-substitute a successful x86_64 SWPC build. The repository-contract CI tests
-cross-check this architecture with the actual WordPort bridge and Z2 runtime
-installation path. Architecture drift requires a revised Gate 1, aligned
-implementation and CI; a normal feature PR must fail rather than silently
-relocating OpenOCD.
+This is a *placement/ownership invariant*, not a physical qualification claim.
+Any approved comparison using remote_bitbang still needs its own ARMv7 Z2 PS
+adapter validation before real DPIDR; an x86_64 SWPC build is not a substitute.
+Repository-contract CI cross-checks the retained WordPort entrypoint and Z2 runtime
+installer to guard placement, not to select the product adapter. Changing
+placement requires a revised Gate 1 and aligned contracts, implementation and CI.
 
 A future Plasma-native PPU path may later be:
 

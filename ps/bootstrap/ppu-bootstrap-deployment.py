@@ -3273,6 +3273,10 @@ class BootstrapRestart:
 
     def decide(self, changed_files: Sequence[str]) -> tuple[bool, str]:
         """Restart only when the code the service actually runs differs."""
+        if self.main_pid() is None and not self.is_active():
+            # SSH rescue with the Bootstrap stopped: it must end running the
+            # installed code whatever changed (the local guard starts it).
+            return True, "not_running"
         installed = resident_code_identity(self.paths.bootstrap_install_root)
         running = self.running_code()
         if running is not None and running["pid"] == self.main_pid():

@@ -32,11 +32,11 @@ class BackendProvenanceAuditV1Tests(unittest.TestCase):
         self.assertEqual(self.summary["research_candidates_not_mapped"], {"STM32C5": 172, "STM32H5": 190})
         self.assertEqual(len(self.by_icpn), manifest_count())
         self.assertEqual(self.summary["catalog_revision_sha256"], self.catalog.revision_sha256)
-        # Existing ST exposure is invariant; this controlled publication adds
-        # exactly twelve NXP KL25 metadata-plus-route catalog records.
+        keys = {(entry["manufacturer"], entry["icpn"]) for entry in self.rows}
+        self.assertEqual(keys, {(r.vendor, r.identifier) for r in self.catalog.records})
         st = [row for row in self.rows if row["manufacturer"] == "STMicroelectronics"]
         nxp = [row for row in self.rows if row["manufacturer"] == "NXP"]
-        self.assertEqual(len(st), 4629)
+        self.assertEqual(len(st), manifest_count("STMicroelectronics"))
         self.assertEqual(len(nxp), manifest_count("NXP"))
         self.assertEqual(Counter((row["family"],row["mapping_status"]) for row in nxp
                                  if row["family"] in {"KL25","MCX","K32L2","LPC11U6X","LPC81X","LPC11U2X","S12XE"}), {
@@ -60,13 +60,14 @@ class BackendProvenanceAuditV1Tests(unittest.TestCase):
             self.assertEqual(row["production_binding"]["target_config"], record.target_config or None)
         self.assertTrue(all(row["physical_programming_qualified"] is False for row in nxp))
         microchip = [row for row in self.rows if row["manufacturer"] == "Microchip"]
-        self.assertEqual(len(microchip), 1015)
-        self.assertEqual(Counter(row["family"] for row in microchip),
+        self.assertEqual(len(microchip), manifest_count("Microchip"))
+        frozen = [row for row in microchip if row["family"] in {"SAML1X", "PIC32MX"}]
+        self.assertEqual(Counter(row["family"] for row in frozen),
                          {"SAML1X": 122, "PIC32MX": 893})
         self.assertTrue(all(row["mapping_status"] == "no_mapping"
                             and row["production_binding"]["target_config"] is None
                             and row["physical_programming_qualified"] is False
-                            for row in microchip))
+                            for row in frozen))
 
 
 

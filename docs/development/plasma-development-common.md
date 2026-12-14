@@ -167,9 +167,27 @@ git fetch origin main
 
 Never overwrite unrelated user changes.
 
+### SWPC workspace layout
+
+The SWPC project root defined in [AGENTS.md](../../AGENTS.md) contains only:
+
+| Path | Owner and use |
+| --- | --- |
+| `repo/` | Canonical owner checkout, kept clean on main; no mutation without separate authorization. |
+| `worktrees/` | All new SWPC worktrees (not `/tmp`). `worktrees/deploy/` is the shared, SHA-pinned Control Station deployment source for operators and all authorized execution paths. Serialize maintenance through the existing `plasmactl` entrypoint. |
+| `build/`, `cache/`, `tmp/` | Manual one-off operator builds, cache and temporary files respectively. |
+| `deploy/`, `evidence/`, `backup/` | Archive Root (write only through `scripts/product-release.py archive`), authorized evidence and read-only backup respectively. Never store a source worktree in the Archive Root. |
+
+Do not add a symlink to the project root or its parents. Dispatcher and
+automated FPGA builds (`scripts/plasma_vivado_host_build.py`,
+`tools/build/pl/plasma_swd_host_build.py`,
+`tools/build/pl/plasma_multi_protocol_host_build.py`) keep their existing
+workspace Git-ignored `pl/build/` outputs; do not redirect them into the
+project root. Archive retained outputs with `scripts/product-release.py archive`.
+
 ### Z2 target / hardware validation
 
-Z2 owns embedded runtime, PS/PL integration, FPGA loading, target-interface behavior, electrical behavior, and hardware validation. In the deployed PLASMA architecture, SWPC owns **Web / Controller / BFF**; Z2 PS owns the **OpenOCD process and PS-local WordPort/Remote Bitbang bridge**; Z2 PL owns the hardware SWD/SPI interface. SWPC may build and test OpenOCD offline, but must not host live OpenOCD or forward bit-level SWD transactions to Z2. See the normative [OpenOCD PS architecture](../architecture/ic-support-openocd-plan-executor.md); existing architecture-contract CI must reject placement drift.
+Z2 owns embedded runtime, PS/PL integration, FPGA loading, target-interface behavior, electrical behavior and hardware validation. Follow the placement boundary in [AGENTS.md](../../AGENTS.md), the [OpenOCD PS architecture](../architecture/ic-support-openocd-plan-executor.md) and the [current SWD selection](swd-legacy-path-retirement.md). Existing architecture-contract CI must reject placement drift.
 
 A passing Cloud, CI, or Mock test must never be reported as a passing Z2 or real-target test.
 
