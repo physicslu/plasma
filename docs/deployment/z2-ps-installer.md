@@ -246,8 +246,10 @@ invalid.
 An **upgrade is different**. Existing `/etc/plasma/ppu.yaml` is persisted product state and may contain operator-approved Site Desired records. P3 therefore preserves the existing canonical file. The single exception is a one-time migration: a file whose only Site list is the exact former first-install line `sites: []` gets that line replaced by the disabled default Sites above (evidence: `site_desired_state.empty_sites_migrated_to_defaults`). Any other Site list is preserved byte for byte.
 
 An upgrade also **restarts** `plasma-server.service` and `plasma-web.service`
-after `enable --now` (which never restarts a running unit), so the health check
-observes the new release. Before activation the Bootstrap deployment takes the
+in one transaction after `enable --no-reload` (DPS-04: one call, without the
+implicit ~3.5 s reload of each `enable`), so the health check observes the new
+release. Identical unit files are not rewritten; a changed unit file is
+reloaded once by the explicit `daemon-reload` before any restart. Before activation the Bootstrap deployment takes the
 running Runtime's bounded TTL quiesce (`quiesce`, 60 s); it is refused while any
 Site executes, and the upgrade then ends `verify_failed`
 (`runtime_quiesce_denied`) without mutating the installation.
@@ -303,9 +305,9 @@ verify everything
   -> copy immutable <release-id>
   -> snapshot canonical config + owned units + config-root metadata
   -> preserve existing ppu.yaml on upgrade
-  -> write candidate Server/Gateway/helper units
+  -> write candidate Server/Gateway/helper units (only when changed)
   -> atomically switch /opt/plasma/current
-  -> daemon-reload
+  -> daemon-reload (only when a unit changed)
   -> start Server + Gateway (Gateway pulls helper)
   -> direct/no-proxy readiness
 ```
@@ -313,6 +315,17 @@ verify everything
 **Same-release reuse and repair (DEP-B).** An installed `releases/<release-id>` is reused only when it verifies against its own `SHA256SUMS` and that file equals the verified input's byte for byte; a self-consistent tree with a different identity or payload is refused (`release_staging_refused`, `verify_failed`, nothing active changed). A tree that fails its own `SHA256SUMS` (corrupt, missing, extra or non-regular member) is repaired by the same Update: the verified input is staged, the damaged tree is renamed to `<release-id>.damaged-<ns>` as evidence (never deleted or overwritten in place) and the verified copy takes its place. When that release is the one the Runtime is running, the swap waits for the Runtime quiesce inside activation and the normal restart/readiness/rollback follow. `last-install.json` records `release_tree.action` (`installed`, `reused`, `repaired`). There is no separate Repair operation.
 
 **Plasma Python reuse and repair (DEP-B).** Install and Update both pass the Kit's verified `plasma-python-*.tar.gz`. The installed `python/<version>` tree carries a `SHA256SUMS` derived only from the verified artifact's own `SHA256SUMS` (its `python/` entries), and `install/python-runtime.json` records that file's SHA-256 (`tree_sha256sums`). The same rules as the release tree apply: an exact tree is reused untouched; a self-consistent tree with other digests is refused; a damaged tree (corrupt, missing, extra, symlink or special member, missing `SHA256SUMS`) is rebuilt from the verified input and renamed aside as `<version>.damaged-<ns>`. While the installed Runtime runs on that tree the fresh copy is only staged (`.<version>.staging`, `integrity: REPAIR_DEFERRED`, never reported as success); the Coordinator re-proves the staged copy, swaps it in after its Runtime quiesce and before the Runtime restart, and records `tree.action: repaired`. A damaged tree without a valid staged repair is refused before the quiesce (`verify_failed`, `python_runtime_integrity_refused`); a swap that fails under the quiesce is undone (`verify_failed`, `python_runtime_repair_failed`). Platform Inventory reports `plasma-python` from this evidence (the last full proof of a deployment transaction: VERIFIED, or FAILED with `trees.repair: pending` while a repair is deferred) and never re-hashes the tree on a status read; without the binding it stays NOT_VERIFIED. The Manager reads the MACed status once to open, commit and start an upload or deployment, not per chunk; a status it cannot read in time is `pairing.authentication: UNAVAILABLE`, never a credential rejection (`REJECTED`).
+
+**Bytecode validity (DPS-04).** The Python tool restores each archive member's mtime on extraction, so the timestamp `.pyc` files built with the pinned artifact stay valid on the read-only installed tree. Without it, every Plasma-Python service recompiles the stdlib it imports on every start (measured on the Z2: 11.4 s of Gateway imports, idle). A tree that is reused keeps its existing mtimes; only a fresh install, repair or REPLACE writes valid ones.
+
+**Python REPLACE (manual, Owner-decided).** A self-consistent tree with other digests (a different Python pin) is refused by Install and Update alike; there is no automatic REPLACE. On the PPU, as root, with the PPU IDLE (no busy Site, reservation `NONE`) and an extracted Kit of the target pin:
+
+1. Stop every service that runs on the tree, not only Server and Gateway: `systemctl stop plasma-server.service plasma-web.service plasma-runtime-activation.service plasma-site-worker.service plasma-package-control.service plasma-bootstrap.service`.
+2. Move the old tree aside, never delete it: `mv /opt/plasma/python/<version> /opt/plasma/python/<version>.replaced-$(date +%s%N)`.
+3. Run the SSH-rescue deploy from the Kit root: `PLASMA_Z2_PRODUCT_ROOT=/opt/plasma bash scripts/plasmactl deploy z2-ps --release-artifact … --release-sidecar … --gateway-host <host> --openocd-artifact … --openocd-sidecar … --python-artifact … --python-sidecar …`. It installs the verified tree (`tree.action: installed`), activates the release and restarts Bootstrap.
+4. Confirm IDLE / POST PASS and `install/python-runtime.json` `tree_sha256sums` = the pin's `Z2_PYTHON_TREE_SHA256SUMS`.
+
+Rollback is the same procedure with a Kit of the previous pin (DPS-03 measured 114 s forward and 442 s back to the 348 MB tree); if step 3 fails before activation, stop the services again and move the preserved tree back. Preserved `*.replaced-*` and `*.damaged-*` trees are evidence; nothing reads or prunes them, and removing them is a separate Owner decision. The previous pin `z2-python-3.12.13-62672f618dd1` is restorable from the SWPC Release Archive (the `0.2.1-728eed83e8fa` Kit carries the exact artifact).
 
 If activation fails, the previous release, canonical configuration, Server/Gateway units, helper unit and config-root metadata are restored within the owned boundary. On first-install failure, candidate managed files are removed rather than promoted as an installation.
 
