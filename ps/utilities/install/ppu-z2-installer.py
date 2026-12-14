@@ -1244,8 +1244,11 @@ def _install_base_release(
                 systemctl("restart", service)
                 restarted.append(service)
         if previous is None or restart_gateway:
-            systemctl("enable", "--now", "plasma-server.service")
-            systemctl("enable", "--now", "plasma-web.service")
+            # An upgrade starts both in the single restart below; ``--now`` here
+            # would first start a throwaway pair on a stopped Runtime (DPS-03 R3).
+            now = ("--now",) if previous is None else ()
+            systemctl("enable", *now, "plasma-server.service")
+            systemctl("enable", *now, "plasma-web.service")
         if previous is not None and restart_gateway:
             # A single systemd transaction coalesces Requires=/PartOf= propagation.
             runtime_units = (["plasma-server.service"] if restart_server else []) + ["plasma-web.service"]
