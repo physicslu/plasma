@@ -106,6 +106,20 @@ def test_build_recipe_is_an_explicit_cache_dependency() -> None:
     assert "/repo/scripts/z2-python-runtime.py build" in recipe
 
 
+def test_recipe_ships_a_runtime_only_tree() -> None:
+    """DPS-03 R1: the PPU runs this tree; build/test/GUI/pip members are not shipped."""
+    recipe = recipe_text()
+    assert "--with-ensurepip=no" in recipe and "--with-ensurepip=install" not in recipe
+    for member in ('"$lib/test"', '"$lib/idlelib"', '"$lib/tkinter"', '"$lib/turtledemo"',
+                   '"$lib/lib2to3"', '"$lib/ensurepip"', 'libpython${minor}.a', '_test*.so', '*.opt-[12].pyc'):
+        assert member in recipe, member
+    assert 'strip --strip-unneeded "$root/bin/python${minor}" "$lib"/lib-dynload/*.so' in recipe
+    # lib-dynload extensions, headers and plain bytecode stay; pruning precedes the probe and the build.
+    assert 'rm -rf "$lib/lib-dynload"' not in recipe and '"$root/include"' not in recipe
+    assert recipe.index("strip --strip-unneeded") < recipe.index("import ssl,sqlite3,urllib.request")
+    assert recipe.index("import ssl,sqlite3,urllib.request") < recipe.index("/repo/scripts/z2-python-runtime.py build")
+
+
 def test_pull_requests_restore_but_cannot_publish_executable_cache() -> None:
     text = workflow_text()
     assert "uses: actions/cache/restore@v4" in text
