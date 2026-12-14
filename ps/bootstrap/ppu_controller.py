@@ -24,8 +24,6 @@ journals, seals, Active Set, Boot IDs, leases or recovery evidence.
 """
 from __future__ import annotations
 
-import fcntl
-import grp
 import hashlib
 import hmac
 import importlib.util
@@ -45,6 +43,24 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable, Iterator, Mapping, Protocol
+
+if sys.platform == "win32":
+    from plasma_server.mock_ppu import _windows_state as fcntl
+    fcntl.instance()  # Refuse native physical Bootstrap/deployment entry points.
+    _open = fcntl.open_private
+    _replace = fcntl.replace
+else:
+    import fcntl
+    def _open(*args, **kwargs):
+        return os.open(*args, **kwargs)
+
+    def _replace(*args, **kwargs):
+        return os.replace(*args, **kwargs)
+_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
+if sys.platform != "win32":
+    import grp
+
 
 
 def _sibling(name: str, module_name: str) -> ModuleType:
@@ -158,7 +174,7 @@ def atomic_write_json(path: Path, payload: Any, *, mode: int = 0o600) -> None:
     """temp + fsync + rename + directory fsync; the old file stays on failure."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.new")
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
+    fd = _open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _NOFOLLOW, mode)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             json.dump(payload, stream, indent=1, sort_keys=True)
@@ -166,7 +182,7 @@ def atomic_write_json(path: Path, payload: Any, *, mode: int = 0o600) -> None:
             stream.flush()
             os.fsync(stream.fileno())
         os.chmod(temporary, mode)
-        os.replace(temporary, path)
+        _replace(temporary, path)
     except BaseException:
         try:
             os.unlink(temporary)
@@ -177,8 +193,10 @@ def atomic_write_json(path: Path, payload: Any, *, mode: int = 0o600) -> None:
 
 
 def _fsync_dir(directory: Path) -> None:
+    if sys.platform == "win32":
+        return  # Every native publication uses flushed, write-through replacement.
     try:
-        fd = os.open(directory, os.O_RDONLY)
+        fd = _open(directory, os.O_RDONLY)
     except OSError:
         return
     try:
@@ -205,7 +223,7 @@ class ControllerStore:
         """Cross-process (CLI vs service) and in-process mutual exclusion."""
         with self._thread_lock:
             self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
-            fd = os.open(self.root / "records.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            fd = _open(self.root / "records.lock", os.O_RDWR | os.O_CREAT | _NOFOLLOW, 0o600)
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX)
                 yield
@@ -215,14 +233,15 @@ class ControllerStore:
     def get(self, name: str) -> Any:
         path = self.path(name)
         try:
-            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            fd = _open(path, os.O_RDONLY | _NOFOLLOW)
         except FileNotFoundError:
             return None
         except OSError as exc:
             raise ControllerError("CONTROLLER_STATE_INVALID", name) from exc
         with os.fdopen(fd, "rb") as stream:
             meta = os.fstat(stream.fileno())
-            if not stat.S_ISREG(meta.st_mode) or meta.st_mode & 0o077 or meta.st_size > 1024 * 1024:
+            if (not stat.S_ISREG(meta.st_mode) or meta.st_size > 1024 * 1024
+                    or (sys.platform != "win32" and meta.st_mode & 0o077)):
                 raise ControllerError("CONTROLLER_STATE_INVALID", name)
             try:
                 value = json.loads(stream.read().decode("utf-8"))
@@ -388,6 +407,15 @@ class PPUSafetyProbe:
     timeout_s: float = 5.0
 
     def _runtime_lease(self) -> str:
+        if sys.platform == "win32":
+            try:
+                reply = fcntl.runtime_call({"operation": "execution_lease"})
+                lease = reply.get("result") if reply.get("ok") else None
+                if isinstance(lease, dict) and type(lease.get("busy")) is bool:
+                    return "busy" if lease["busy"] else "idle"
+            except (OSError, ValueError):
+                pass
+            return "unknown"
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
                 sock.settimeout(self.timeout_s)
@@ -414,7 +442,7 @@ class PPUSafetyProbe:
 
     def _reload_fence_held(self) -> bool | None:
         try:
-            fd = os.open(self.reload_fence, os.O_RDONLY | os.O_NOFOLLOW)
+            fd = _open(self.reload_fence, os.O_RDONLY | _NOFOLLOW)
         except FileNotFoundError:
             return False
         except OSError:
@@ -488,7 +516,7 @@ class PPUSafetyProbe:
 # --- Engineering Mode policy and button board profile ------------------------
 
 def _trusted_root_file(path: Path) -> dict[str, Any]:
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    fd = _open(path, os.O_RDONLY | _NOFOLLOW)
     with os.fdopen(fd, "rb") as stream:
         meta = os.fstat(stream.fileno())
         if (not stat.S_ISREG(meta.st_mode) or meta.st_uid != 0 or meta.st_mode & 0o022
@@ -632,6 +660,8 @@ class SysfsGpioInput:
 # --- the enrollment engine --------------------------------------------------------
 
 def boot_id() -> str:
+    if sys.platform == "win32":
+        return fcntl.instance()  # A fresh supervisor epoch invalidates pending tickets.
     try:
         value = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     except OSError as exc:
@@ -640,6 +670,8 @@ def boot_id() -> str:
 
 
 def boot_clock() -> float:
+    if sys.platform == "win32":
+        return time.monotonic()
     return time.clock_gettime(getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC))
 
 
@@ -1161,7 +1193,7 @@ class BootPartition:
 
     def read(self) -> bytes | None:
         try:
-            fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW)
+            fd = _open(self.path, os.O_RDONLY | _NOFOLLOW)
         except FileNotFoundError:
             return None
         with os.fdopen(fd, "rb") as stream:
@@ -1203,15 +1235,49 @@ class ButtonWatcher(threading.Thread):
 
 # --- Gateway admission service (Unix socket, Bootstrap process) -------------------------
 
-class _AdmissionHandler(socketserver.StreamRequestHandler):
-    def _send(self, payload: Mapping[str, Any]) -> None:
-        self.wfile.write(json.dumps(payload, sort_keys=True).encode() + b"\n")
-        self.wfile.flush()
+class AdmissionSession:
+    """One canonical G13 exchange, independent of the local byte transport."""
 
+    def __init__(self, engine: EnrollmentEngine) -> None:
+        self.engine = engine
+        self.header = self.admission = None
+        self.holding = False
+
+    def call(self, message: Mapping[str, Any]) -> dict[str, Any]:
+        engine, op = self.engine, message.get("op")
+        if op == "challenge":
+            return engine.auth_challenge()
+        if op == "admit_header" and self.header is None:
+            self.header = engine.admit_header(message.get("authorization"))
+            return {"ok": True}
+        if op == "admit" and self.header is not None and self.admission is None:
+            engine.fence.acquire_shared()
+            self.holding = True
+            self.admission = engine.verify_admitted(
+                self.header, method=str(message.get("method")), target=str(message.get("target")),
+                operation=str(message.get("operation")), body_sha256=message.get("body_sha256"))
+            return {"ok": True, "generation": self.admission.generation, "mode": self.admission.mode}
+        if op == "sign_response" and self.admission is not None:
+            body_sha, status = message.get("body_sha256"), message.get("status")
+            if (type(body_sha) is not str or not proto.HEX64_RE.fullmatch(body_sha)
+                    or type(status) is not int):
+                raise ValueError("invalid G13 response")
+            mac = hmac.new(request_auth._key(self.admission.credential, "response-key"),
+                           request_auth._response_message(self.admission.context, status, body_sha),
+                           hashlib.sha256).hexdigest()
+            engine.record_gateway_receipt(self.admission, status=status, body_sha256=body_sha)
+            return {"ok": True, "header": f"v1 mac={mac}"}
+        raise ValueError("invalid G13 operation")
+
+    def close(self) -> None:
+        if self.holding:
+            self.engine.fence.release_shared()
+            self.holding = False
+
+
+class _AdmissionHandler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
-        engine: EnrollmentEngine = self.server.engine  # type: ignore[attr-defined]
-        admitted_header = admission = None
-        holding = False
+        session = AdmissionSession(self.server.engine)
         try:
             while True:
                 line = self.rfile.readline(MAX_ADMISSION_LINE + 1)
@@ -1219,49 +1285,92 @@ class _AdmissionHandler(socketserver.StreamRequestHandler):
                     return
                 try:
                     message = json.loads(line)
+                    if not isinstance(message, dict):
+                        return
+                    reply = session.call(message)
+                except ControllerError as exc:
+                    self.wfile.write(json.dumps({**exc.payload(), "status": exc.http_status}).encode() + b"\n")
+                    self.wfile.flush()
+                    return
                 except ValueError:
                     return
-                op = message.get("op") if isinstance(message, dict) else None
-                try:
-                    if op == "challenge":
-                        self._send(engine.auth_challenge())
-                    elif op == "admit_header" and admitted_header is None:
-                        admitted_header = engine.admit_header(message.get("authorization"))
-                        self._send({"ok": True})
-                    elif op == "admit" and admitted_header is not None and admission is None:
-                        engine.fence.acquire_shared()
-                        holding = True
-                        admission = engine.verify_admitted(
-                            admitted_header, method=str(message.get("method")),
-                            target=str(message.get("target")),
-                            operation=str(message.get("operation")),
-                            body_sha256=message.get("body_sha256"))
-                        self._send({"ok": True, "generation": admission.generation,
-                                    "mode": admission.mode})
-                    elif op == "sign_response" and admission is not None:
-                        body_sha = message.get("body_sha256")
-                        status = message.get("status")
-                        if (type(body_sha) is not str or not proto.HEX64_RE.fullmatch(body_sha)
-                                or type(status) is not int):
-                            return
-                        mac = hmac.new(
-                            request_auth._key(admission.credential, "response-key"),
-                            request_auth._response_message(admission.context, status, body_sha),
-                            hashlib.sha256).hexdigest()
-                        engine.record_gateway_receipt(admission, status=status,
-                                                      body_sha256=body_sha)
-                        self._send({"ok": True, "header": f"v1 mac={mac}"})
-                    else:
-                        return
-                except ControllerError as exc:
-                    self._send({**exc.payload(), "status": exc.http_status})
-                    return
+                self.wfile.write(json.dumps(reply, sort_keys=True).encode() + b"\n")
+                self.wfile.flush()
         finally:
-            if holding:
-                engine.fence.release_shared()  # connection close ends the admission hold
+            session.close()
 
 
-class AdmissionServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+class WindowsAdmissionServer:
+    """The same G13 session on a local service-SID-only named pipe."""
+
+    def __init__(self, engine: EnrollmentEngine) -> None:
+        self.engine = engine
+        self.loop = self.stop_event = None
+        self.started = threading.Event()
+
+    def serve_forever(self) -> None:
+        import asyncio
+        from plasma_server.mock_ppu._windows_pipe import MockControlPipe
+
+        async def handle(reader, writer) -> None:
+            session = AdmissionSession(self.engine)
+            try:
+                while True:
+                    line = await reader.readline()
+                    if not line or len(line) > MAX_ADMISSION_LINE:
+                        return
+                    try:
+                        message = json.loads(line)
+                        if not isinstance(message, dict):
+                            return
+                        reply = await asyncio.to_thread(session.call, message)
+                    except ControllerError as exc:
+                        writer.write(json.dumps({**exc.payload(), "status": exc.http_status}).encode() + b"\n")
+                        await writer.drain()
+                        return
+                    except ValueError:
+                        return
+                    writer.write(json.dumps(reply, sort_keys=True).encode() + b"\n")
+                    await writer.drain()
+            finally:
+                session.close()
+                writer.close()
+
+        async def run() -> None:
+            self.loop = asyncio.get_running_loop()
+            self.stop_event = asyncio.Event()
+            pipe = MockControlPipe(fcntl.instance(), "admission")
+            await pipe.start(handle)
+            self.started.set()
+            tasks = (asyncio.create_task(self.stop_event.wait()),
+                     asyncio.create_task(pipe.wait_terminated()))
+            try:
+                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    task.result()
+                if not self.stop_event.is_set():
+                    raise OSError("Windows Mock admission pipe stopped")
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                await pipe.close()
+        try:
+            asyncio.run(run())
+        except BaseException:
+            # A dead authority must terminate its Bootstrap, not leave an
+            # HTTP service alive with a silently missing admission endpoint.
+            os._exit(2)
+
+    def shutdown(self) -> None:
+        if self.started.wait(5) and self.loop is not None:
+            self.loop.call_soon_threadsafe(self.stop_event.set)
+
+    def server_close(self) -> None:
+        pass
+
+
+class AdmissionServer(socketserver.ThreadingMixIn, getattr(socketserver, "UnixStreamServer", socketserver.TCPServer)):
     daemon_threads = True
 
     def __init__(self, path: Path, engine: EnrollmentEngine, *, group: str | None = "plasma") -> None:

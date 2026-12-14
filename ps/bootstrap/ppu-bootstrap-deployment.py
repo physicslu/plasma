@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import base64
-import fcntl
 import hashlib
 import re
 from contextlib import ExitStack, contextmanager, nullcontext
@@ -32,6 +31,22 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable, Mapping, Sequence
+
+if sys.platform == "win32":
+    from plasma_server.mock_ppu import _windows_state as fcntl
+    fcntl.instance()  # Refuse native physical Bootstrap/deployment entry points.
+    _open = fcntl.open_private
+    _replace = fcntl.replace
+else:
+    import fcntl
+    def _open(*args, **kwargs):
+        return os.open(*args, **kwargs)
+
+    def _replace(*args, **kwargs):
+        return os.replace(*args, **kwargs)
+_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
+
 
 SCHEMA_VERSION = 1
 SAFE_RESTART_STATES = {"runtime_active", "package_active", "bundle_installed", "asset_set_active", "rolled_back", "verify_failed", "fpga_loaded", "fpga_load_denied", "fpga_identity_failed"}
@@ -255,7 +270,7 @@ class Journal:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.path.with_name(self.path.name + ".new")
         payload = json.dumps(asdict(record), indent=2, sort_keys=True) + "\n"
-        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd = _open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:
             with os.fdopen(fd, "w", encoding="utf-8", closefd=False) as stream:
                 stream.write(payload)
@@ -264,12 +279,8 @@ class Journal:
         finally:
             os.close(fd)
         os.chmod(temporary, 0o600)
-        os.replace(temporary, self.path)
-        directory_fd = os.open(self.path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-        try:
-            os.fsync(directory_fd)
-        finally:
-            os.close(directory_fd)
+        _replace(temporary, self.path)
+        _fsync_directory(self.path.parent)
 
 
 class _RuntimeQuiesceDenied(DeploymentError):
@@ -591,7 +602,9 @@ def _hardware_profile(product: Path, target: Mapping[str, Any] | None,
 
 
 def _fsync_directory(path: Path) -> None:
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    if sys.platform == "win32":
+        return
+    fd = _open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
     try:
         os.fsync(fd)
     finally:
@@ -602,7 +615,7 @@ def _write_private_atomic(path: Path, payload: bytes, mode: int) -> None:
     temporary = path.with_name(path.name + ".new")
     if path.is_symlink() or temporary.is_symlink():
         raise DeploymentError(f"CONTROL_PLANE_DESTINATION_SYMLINK:{path.name}")
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = _open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         with os.fdopen(fd, "wb", closefd=False) as stream:
             stream.write(payload)
@@ -611,7 +624,7 @@ def _write_private_atomic(path: Path, payload: bytes, mode: int) -> None:
     finally:
         os.close(fd)
     os.chmod(temporary, mode)
-    os.replace(temporary, path)
+    _replace(temporary, path)
 
 
 RUNTIME_CONTROL_SOCKET = Path("/run/plasma-server/control.sock")
@@ -627,6 +640,8 @@ def _runtime_control_call(path: Path | None, request: Mapping[str, Any]) -> Any:
     shutdown (Python >= 3.12.1 Server.wait_closed()). ``FileNotFoundError`` /
     ``ConnectionRefusedError`` mean no Runtime listens.
     """
+    if sys.platform == "win32":
+        return fcntl.runtime_call(dict(request))
     path = RUNTIME_CONTROL_SOCKET if path is None else path
     if (not isinstance(path, Path) or not path.is_absolute()
             or path.is_symlink() or path.parent.is_symlink()):
@@ -746,6 +761,8 @@ def runtime_admission(socket_path: Path | None) -> dict[str, Any]:
 
 
 def _process_start(pid: int) -> str | None:
+    if sys.platform == "win32":
+        return fcntl.process_start(pid)
     try:
         stat_line = Path(f"/proc/{pid}/stat").read_text(encoding="ascii", errors="replace")
     except OSError:
@@ -775,8 +792,8 @@ class OperationGate:
     @contextmanager
     def locked(self):
         self.path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-        fd = os.open(self.path.with_name(self.path.name + ".lock"),
-                     os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+        fd = _open(self.path.with_name(self.path.name + ".lock"),
+                     os.O_RDWR | os.O_CREAT | _CLOEXEC | _NOFOLLOW, 0o600)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             yield
@@ -928,7 +945,7 @@ def runtime_down_hardware_blockers() -> list[str]:
     if running is not False:
         blockers.append("OPENOCD_RUNNING" if running else "OPENOCD_STATE_UNKNOWN")
     try:
-        fd = os.open(FPGA_RELOAD_FENCE, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fd = _open(FPGA_RELOAD_FENCE, os.O_RDONLY | _NOFOLLOW | _CLOEXEC)
     except FileNotFoundError:
         fd = None
     except OSError:
@@ -1167,14 +1184,14 @@ class DeploymentCoordinator:
         try:
             _TREE_PROOFS.pop(str(staging), None)
             _verified_tree(staging, self.installer._verify_internal_hashes)
-            os.replace(target, preserved)
+            _replace(target, preserved)
         except Exception as exc:
             raise _PythonRepairFailed(f"staged Python tree not swapped: {exc}") from exc
         try:
-            os.replace(staging, target)
+            _replace(staging, target)
         except OSError as exc:
             try:
-                os.replace(preserved, target)
+                _replace(preserved, target)
             except OSError as restore_exc:
                 raise DeploymentError(
                     f"Python repair swap failed and restore failed: {restore_exc}") from exc
@@ -1187,7 +1204,7 @@ class DeploymentCoordinator:
         path = self.paths.product_root / PYTHON_EVIDENCE
         temporary = path.with_name(f".{path.name}.tmp-{os.getpid()}")
         temporary.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(temporary, path)
+        _replace(temporary, path)
         repaired = _python_tree_state(self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root))
         if repaired["integrity"] != "VERIFIED":
             raise DeploymentError(f"repaired Python tree does not verify: {repaired.get('detail')}")
@@ -2303,7 +2320,7 @@ class DeploymentCoordinator:
                         stream.flush()
                         os.fsync(stream.fileno())
                     os.chmod(temporary, 0o600)
-                    os.replace(temporary, active_path)
+                    _replace(temporary, active_path)
 
             try:
                 if active_path.is_symlink():
@@ -2339,7 +2356,7 @@ class DeploymentCoordinator:
                                 with archive.open(entry.path) as src, target.open("wb") as dest:
                                     shutil.copyfileobj(src, dest)
                                 target.chmod(0o555 if entry.executable else 0o444)
-                        os.replace(stage, release_root)
+                        _replace(stage, release_root)
                     finally:
                         if stage.exists():
                             shutil.rmtree(stage)

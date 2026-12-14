@@ -57,9 +57,20 @@ jobs:
           Add-Content -Path $env:GITHUB_ENV -Value "PLASMA_BUNDLED_NODE_RUNTIME=$nodeRuntime"
       - name: Install build and test dependencies
         run: python -m pip install ./software/python pytest
+      - name: Run Windows installer packaging regression tests
+        run: >-
+          python -m pytest -q
+          software/python/tests/test_windows_control_station_installer.py
+          software/python/tests/test_control_station_runtime.py
+          software/python/tests/test_manager_journal_serialization.py
       - name: Install Web build dependencies
         working-directory: controller/web
         run: npm ci
+      - name: Install pinned browser acceptance dependencies
+        working-directory: controller/web/e2e
+        run: |
+          npm ci
+          npx playwright install chromium
       - name: Build standalone Control Station Console
         working-directory: controller/web
         run: npm run build:product
@@ -86,12 +97,6 @@ jobs:
           --output-dir "${{ runner.temp }}\\plasma-control-station-runtime"
           --catalog-artifact "${{ env.PRODUCT_CATALOG_ARTIFACT }}"
           --catalog-revision "${{ env.PRODUCT_CATALOG_REVISION }}"
-      - name: Run Windows installer packaging regression tests
-        run: >-
-          python -m pytest -q
-          software/python/tests/test_windows_control_station_installer.py
-          software/python/tests/test_control_station_runtime.py
-          software/python/tests/test_manager_journal_serialization.py
       - name: Build and verify Windows Common Release Format input
         shell: pwsh
         run: |
@@ -154,7 +159,7 @@ jobs:
         run: |
           $msi = Get-ChildItem "${{ runner.temp }}\\plasma-windows-installer" -Filter *.msi | Select-Object -First 1
           if (-not $msi) { throw 'MSI was not created' }
-          python tools/qualification/windows-control-station-installer-acceptance.py --msi $msi.FullName
+          python tools/qualification/windows-control-station-installer-acceptance.py --msi $msi.FullName --mock-browser-tests controller/web/e2e
       - name: Build pinned pre-FastAPI legacy MSI for upgrade acceptance
         shell: pwsh
         run: |

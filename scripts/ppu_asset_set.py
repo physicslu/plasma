@@ -419,6 +419,20 @@ def held_runtime_asset_lease(
     A missing/untrusted socket or busy Sites refuse the switch. This does
     not prove separate FPGA/PL hardware quiescence or IC readiness.
     """
+    if sys.platform == "win32":
+        from plasma_server.mock_ppu import _windows_state
+        from plasma_server.mock_ppu._windows_pipe import MockPipeConnection
+        control = MockPipeConnection(_windows_state.instance(), "runtime", timeout_s=5)
+        try:
+            record = json.loads(control.exchange(b'{"operation":"hold_asset_activation"}\n', 8192))
+            result = record.get("result") if isinstance(record, dict) and record.get("ok") is True else None
+            if (not isinstance(result, dict) or result.get("lease_kind") != "connection_held"
+                    or result.get("active_job_count") != 0 or not result.get("ppu_id")):
+                raise AssetSetError("ASSET_SET_QUIESCE_NOT_GRANTED")
+            yield result
+        finally:
+            control.close()
+        return
     _require_trusted_control_socket(socket_path)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as control:
         control.settimeout(5)
@@ -586,11 +600,12 @@ def restore_previous(
     else:
         root, _, active = _root(product_root)
         active.unlink()
-        directory = os.open(root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        if sys.platform != "win32":
+            directory = os.open(root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
     return read_active(product_root)
 
 
@@ -640,12 +655,23 @@ def activate_verified(
         temp.chmod(0o444)
         if active.is_symlink():
             raise AssetSetError("ASSET_SET_ACTIVE_SYMLINK_DENIED")
-        os.replace(temp, active)
-        directory = os.open(root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        if sys.platform == "win32":
+            from plasma_server.mock_ppu import _windows_state
+            _windows_state.validate_path(root)
+            # Windows read-only attributes prevent replacement, unlike POSIX
+            # mode bits. The service-only DACL is the native write boundary.
+            temp.chmod(0o600)
+            if active.exists():
+                active.chmod(0o600)
+            _windows_state.replace(temp, active)
+        else:
+            os.replace(temp, active)
+        if sys.platform != "win32":
+            directory = os.open(root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
     finally:
         if temp.exists():
             temp.unlink()

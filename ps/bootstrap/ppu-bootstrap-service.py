@@ -23,7 +23,6 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
-import fcntl
 import functools
 import hashlib
 import hmac
@@ -45,6 +44,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable, Mapping, Sequence
+
+if sys.platform == "win32":
+    from plasma_server.mock_ppu import _windows_state as fcntl
+    fcntl.instance()  # Refuse native physical Bootstrap/deployment entry points.
+    _open = fcntl.open_private
+    _replace = fcntl.replace
+else:
+    import fcntl
+    def _open(*args, **kwargs):
+        return os.open(*args, **kwargs)
+
+    def _replace(*args, **kwargs):
+        return os.replace(*args, **kwargs)
+_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
+
 from urllib.parse import urlparse
 
 API_VERSION = "1"
@@ -184,7 +199,7 @@ def _restart_fence_shared(paths: ServicePaths) -> int | None:
     """
     try:
         paths.state_root.mkdir(parents=True, exist_ok=True)
-        fd = os.open(paths.restart_fence, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+        fd = _open(paths.restart_fence, os.O_RDWR | os.O_CREAT | _CLOEXEC, 0o600)
     except OSError as exc:
         sys.stderr.write(f"plasma-bootstrap restart fence unavailable: {exc}\n")
         return None
@@ -251,9 +266,11 @@ def _atomic_json(path: Path, payload: Mapping[str, Any], mode: int = 0o600) -> N
         stream.flush()
         os.fsync(stream.fileno())
     temporary.chmod(mode)
-    os.replace(temporary, path)
+    _replace(temporary, path)
+    if sys.platform == "win32":
+        return
     try:
-        directory_fd = os.open(path.parent, os.O_RDONLY)
+        directory_fd = _open(path.parent, os.O_RDONLY)
     except OSError:
         return
     try:
@@ -277,7 +294,9 @@ def _read_private_json(path: Path) -> dict[str, Any]:
         metadata = path.stat()
     except OSError as exc:
         raise BootstrapServiceError(f"cannot stat bootstrap state {path}: {exc}") from exc
-    if metadata.st_mode & 0o077:
+    if sys.platform == "win32":
+        fcntl.validate_path(path)
+    elif metadata.st_mode & 0o077:
         raise BootstrapServiceError(f"bootstrap state permissions are too broad: {path}")
     return _read_json(path)
 
@@ -327,7 +346,7 @@ def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
             pass
     if runtime.get("state") != "runtime_absent":
         try:
-            fd = os.open(paths.coordinator_lock, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            fd = _open(paths.coordinator_lock, os.O_RDONLY | _NOFOLLOW | _CLOEXEC)
         except OSError:
             return {"schema": "plasma.ppu.runtime-deployment-state.v1",
                     "state": "outcome_unknown", "source": "unverified"}
@@ -536,7 +555,7 @@ def _read_coordinator_journal(paths: ServicePaths) -> dict[str, Any] | None:
     """Bounded, non-following read of the existing Coordinator's private journal."""
     path = paths.coordinator_journal
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fd = _open(path, os.O_RDONLY | _NOFOLLOW | _CLOEXEC)
     except FileNotFoundError:
         return None  # First deployment: the Coordinator has no journal yet.
     except OSError as exc:
@@ -702,7 +721,7 @@ def _recover_interrupted_api_deployment(paths: ServicePaths) -> dict[str, Any] |
         # or still-owned attempt. The caller has no live deployment worker.
         if record["state"] == "queued" or (isinstance(journal, dict) and journal.get("kind") == "ppu-runtime"):
             try:
-                fd = os.open(paths.coordinator_lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+                fd = _open(paths.coordinator_lock, os.O_RDWR | os.O_CREAT | _NOFOLLOW | _CLOEXEC, 0o600)
                 with os.fdopen(fd, "rb") as lock_stream:
                     info = os.fstat(lock_stream.fileno())
                     if stat.S_ISREG(info.st_mode) and not info.st_mode & 0o077:
@@ -884,7 +903,7 @@ def create_upload(paths: ServicePaths, *, size: object, sha256: object) -> dict[
     upload_id = uuid.uuid4().hex
     upload = _upload_paths(paths, upload_id)
     paths.uploads_root.mkdir(parents=True, exist_ok=True)
-    fd = os.open(upload.partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    fd = _open(upload.partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     os.close(fd)
     payload = {
         "schema_version": 1,
@@ -974,7 +993,7 @@ def commit_upload(paths: ServicePaths, upload_id: str) -> dict[str, Any]:
     actual = _sha256(upload.partial)
     if not isinstance(expected, str) or not hmac.compare_digest(actual, expected):
         raise BootstrapServiceError("complete upload SHA-256 mismatch")
-    os.replace(upload.partial, upload.committed)
+    _replace(upload.partial, upload.committed)
     upload.committed.chmod(0o400)
     upload.sidecar.write_text(f"{actual}  {upload.committed.name}\n", encoding="utf-8")
     upload.sidecar.chmod(0o400)
@@ -1193,13 +1212,17 @@ def _trusted_package_target(paths: ServicePaths) -> dict[str, str]:
         info = path.stat()
     except OSError as exc:
         raise BootstrapServiceError("PACKAGE_TARGET_PROFILE_UNAVAILABLE") from exc
-    if (not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077
-            or info.st_uid != os.geteuid()):
+    if sys.platform == "win32":
+        fcntl.validate_path(path)
+    if (not stat.S_ISREG(info.st_mode) or (sys.platform != "win32"
+            and (info.st_mode & 0o077 or info.st_uid != os.geteuid()))):
         raise BootstrapServiceError("PACKAGE_TARGET_PROFILE_UNTRUSTED")
     profile = _read_private_json(path)
     if (set(profile) != {"platform", "board", "fpga_part"}
             or any(type(value) is not str for value in profile.values())):
         raise BootstrapServiceError("PACKAGE_TARGET_PROFILE_INVALID")
+    if sys.platform == "win32" and profile.get("platform") != MOCK_PLATFORM:
+        raise BootstrapServiceError("NATIVE_WINDOWS_REQUIRES_MOCK_PLATFORM")
     return profile
 
 
@@ -1220,8 +1243,10 @@ def _trusted_b3_install_policy(paths: ServicePaths) -> dict[str, Any]:
         info = path.stat()
     except OSError as exc:
         raise BootstrapServiceError("B3_INSTALL_POLICY_NOT_INSTALLED") from exc
-    if (not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077
-            or info.st_uid != os.geteuid()):
+    if sys.platform == "win32":
+        fcntl.validate_path(path)
+    if (not stat.S_ISREG(info.st_mode) or (sys.platform != "win32"
+            and (info.st_mode & 0o077 or info.st_uid != os.geteuid()))):
         raise BootstrapServiceError("B3_INSTALL_POLICY_UNTRUSTED")
     policy = _read_private_json(path)
     if (set(policy) != {"schema", "mode", "modes", "actions"}
@@ -1901,8 +1926,10 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         enables it, the PS-GPIO enrollment button watcher."""
         module = self.controller_module
         try:
-            self.admission_server = module.AdmissionServer(self.bootstrap_paths.admission_socket,
-                                                           self.engine)
+            self.admission_server = (module.WindowsAdmissionServer(self.engine)
+                                     if sys.platform == "win32" else
+                                     module.AdmissionServer(self.bootstrap_paths.admission_socket,
+                                                            self.engine))
         except OSError as exc:
             # Gateway writes then fail closed (503); Bootstrap recovery stays reachable.
             sys.stderr.write(f"plasma-controller admission socket unavailable: {exc}\n")
@@ -2527,7 +2554,7 @@ def _current_release_target(paths: ServicePaths) -> str | None:
 
 def _file_sha256(path: Path) -> str | None:
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fd = _open(path, os.O_RDONLY | _NOFOLLOW | _CLOEXEC)
     except FileNotFoundError:
         return None
     with os.fdopen(fd, "rb") as stream:
@@ -3328,10 +3355,10 @@ def arm_mock_enrollment_ticket(server: "BootstrapHTTPServer", ticket_file: Path)
         sys.stderr.write(f"mock enrollment ticket not armed: {exc}\n")
         return False
     partial = ticket_file.with_name(ticket_file.name + ".part")
-    fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    fd = _open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _NOFOLLOW, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(ticket)
-    os.replace(partial, ticket_file)
+    _replace(partial, ticket_file)
     return True
 
 
@@ -3355,6 +3382,8 @@ def create_server(args: argparse.Namespace) -> BootstrapHTTPServer:
         site_recovery_script=args.site_recovery_script,
         gateway_port=args.gateway_port,
     )
+    if sys.platform == "win32":
+        _trusted_package_target(paths)  # Native service may never serve a physical target.
     base = _load_script(paths.bootstrap_script, "plasma_ppu_bootstrap_base")
     server = BootstrapHTTPServer((args.host, args.port), paths=paths, base_module=base)
     try:

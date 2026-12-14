@@ -8,6 +8,7 @@ enabled. Windows closes this process's sole handle if SCM terminates it.
 from __future__ import annotations
 
 import sys
+import os
 from threading import Lock
 
 
@@ -31,7 +32,7 @@ def own_launcher_process_tree() -> None:
             _job = _assign_self()
 
 
-def _assign_self() -> int:
+def _create_job(name: str | None) -> int:
     import ctypes as c
     from ctypes import wintypes as w
 
@@ -68,16 +69,88 @@ def _assign_self() -> int:
     kernel.CloseHandle.argtypes = [w.HANDLE]
     kernel.CloseHandle.restype = w.BOOL
 
-    job = kernel.CreateJobObjectW(None, None)
+    job = kernel.CreateJobObjectW(None, name)
     if not job:
         raise c.WinError(c.get_last_error())
     info = ExtendedLimitInformation()
     info.BasicLimitInformation.LimitFlags = 0x00002000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-    if (not kernel.SetInformationJobObject(job, 9, c.byref(info), c.sizeof(info))
-            or not kernel.AssignProcessToJobObject(job, kernel.GetCurrentProcess())):
+    if not kernel.SetInformationJobObject(job, 9, c.byref(info), c.sizeof(info)):
         error = c.WinError(c.get_last_error())
         kernel.CloseHandle(job)
         raise error
     # Intentionally keep this handle open for the entire supervisor lifetime.
     # Explicitly closing it here would terminate this process as well.
     return job
+
+
+def _assign_self() -> int:
+    import ctypes as c
+    from ctypes import wintypes as w
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    kernel.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+    kernel.AssignProcessToJobObject.restype = w.BOOL
+    kernel.GetCurrentProcess.restype = w.HANDLE
+    kernel.CloseHandle.argtypes = [w.HANDLE]
+    parent = os.environ.get("PLASMA_MOCK_PARENT_JOB")
+    if parent is not None:
+        import re
+        if re.fullmatch(r"Local\\plasma-mock-[0-9a-f]{32}", parent) is None:
+            raise OSError("invalid parent Mock lifetime identity")
+        kernel.OpenJobObjectW.argtypes, kernel.OpenJobObjectW.restype = [w.DWORD, w.BOOL, w.LPCWSTR], w.HANDLE
+        handle = kernel.OpenJobObjectW(1, False, parent)  # JOB_OBJECT_ASSIGN_PROCESS
+        if not handle:
+            raise c.WinError(c.get_last_error())
+        try:
+            if not kernel.AssignProcessToJobObject(handle, kernel.GetCurrentProcess()):
+                raise c.WinError(c.get_last_error())
+        finally:
+            kernel.CloseHandle(handle)
+    job = _create_job(None)
+    if not kernel.AssignProcessToJobObject(job, kernel.GetCurrentProcess()):
+        error = c.WinError(c.get_last_error())
+        kernel.CloseHandle(job)
+        raise error
+    return job
+
+
+def run_with_manager(main, *, root, control_plane, config) -> None:
+    """The installed Manager owns its Mock launcher even on abrupt death."""
+    import ctypes as c
+    from ctypes import wintypes as w
+    import ipaddress
+    import subprocess
+    import threading
+    import uuid
+    from pathlib import Path
+    import yaml
+
+    settings = yaml.safe_load(Path(config).read_text(encoding="utf-8"))["manager"]
+    host, port = settings["host"], settings["port"]
+    if sys.platform != "win32" or not ipaddress.ip_address(host).is_loopback:
+        raise OSError("installed native Mock requires a native loopback Manager")
+    job_name = "Local\\plasma-mock-" + uuid.uuid4().hex
+    job = _create_job(job_name)
+    stopped = threading.Event()
+    child = None
+    try:
+        child = subprocess.Popen([
+            sys.executable, "-I", "-B", "-m", "plasma_server.mock_ppu", "serve",
+            "--root", str(root), "--control-plane", str(control_plane), "--sites", "1",
+            "--manager-url", f"http://{host}:{port}", "--log-dir", str(Path(root).parent / "mock-logs"),
+        ], env=dict(os.environ, PLASMA_MOCK_PARENT_JOB=job_name, PYTHONUNBUFFERED="1"))
+
+        def observe() -> None:
+            while not stopped.wait(0.5):
+                if child.poll() is not None:
+                    # Returning HTTP-ready with a dead required Mock is never
+                    # accepted. SCM owns restart policy for the whole service.
+                    os._exit(2)
+        threading.Thread(target=observe, name="native-mock-owner", daemon=True).start()
+        main()
+    finally:
+        stopped.set()
+        close = c.WinDLL("kernel32", use_last_error=True).CloseHandle
+        close.argtypes, close.restype = [w.HANDLE], w.BOOL
+        close(job)  # Terminates only this Manager-owned Mock cohort.
+        if child is not None:
+            child.wait(timeout=15)

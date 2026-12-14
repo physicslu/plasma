@@ -491,3 +491,87 @@ def test_windows_mock_gateway_cannot_choose_the_unauthenticated_host_lab_mode(tm
         ])
     assert error.value.code == 2
     assert "canonical loopback Mock Runtime" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows state ACL and byte-range locks")
+def test_native_mock_state_rejects_foreign_acl_reparse_and_competing_writer(tmp_path, monkeypatch):
+    import os
+    import subprocess
+    from plasma_server.mock_ppu import _windows_state as state
+
+    monkeypatch.setenv("PLASMA_MOCK_WINDOWS_INSTANCE", "b" * 32)
+    root = tmp_path / "private"
+    state.protect_new_directory(root)
+    lock = root / "writer.lock"
+    fd = state.open_private(lock, os.O_RDWR | os.O_CREAT)
+    try:
+        state.flock(fd, state.LOCK_EX | state.LOCK_NB)
+        code = """
+import os, sys
+from pathlib import Path
+from plasma_server.mock_ppu import _windows_state as state
+fd = state.open_private(Path(sys.argv[1]), os.O_RDWR)
+try:
+    state.flock(fd, state.LOCK_EX | state.LOCK_NB)
+except BlockingIOError:
+    sys.exit(17)
+finally:
+    os.close(fd)
+"""
+        assert subprocess.run([sys.executable, "-c", code, str(lock)], timeout=10).returncode == 17
+    finally:
+        os.close(fd)
+    assert subprocess.run([sys.executable, "-c", code, str(lock)], timeout=10).returncode == 0
+    link = root / "untrusted-link"
+    link.symlink_to(lock)
+    with pytest.raises(OSError, match="reparse"):
+        state.open_private(link, os.O_RDONLY)
+    subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32/icacls.exe"),
+                    str(lock), "/grant", "*S-1-1-0:F"], check=True, capture_output=True, timeout=10)
+    with pytest.raises(OSError, match="outside its service identity"):
+        state.open_private(lock, os.O_RDONLY)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires the native Windows Mock PPU stack")
+def test_native_mock_stack_starts_canonical_runtime_bootstrap_and_authenticated_gateway(tmp_path):
+    import subprocess
+    import time
+    from urllib.request import urlopen
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("native_mock_plane_builder", REPO_ROOT / "scripts/ppu-runtime.py")
+    builder = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = builder
+    spec.loader.exec_module(builder)
+    plane = builder.stage_control_plane(REPO_ROOT, tmp_path / "control-plane")
+    logs = tmp_path / "logs"
+    with (tmp_path / "supervisor.log").open("w+b") as output:
+        launcher = subprocess.Popen([
+            sys.executable, "-m", "plasma_server.mock_ppu", "serve", "--root", str(tmp_path / "device"),
+            "--control-plane", str(plane), "--sites", "1", "--log-dir", str(logs),
+        ], stdout=output, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 45
+            status = None
+            while time.monotonic() < deadline and launcher.poll() is None:
+                try:
+                    with urlopen("http://127.0.0.1:18081/v1/status", timeout=2) as response:
+                        status = json.load(response)
+                    with urlopen("http://127.0.0.1:18080/api/auth/challenge", timeout=2) as response:
+                        challenge = json.load(response)
+                    if status["operation"]["operation_state"] == "IDLE":
+                        assert challenge
+                        assert status["target"]["platform"] == "mock"
+                        break
+                except (OSError, KeyError):
+                    pass
+                time.sleep(0.1)
+            else:
+                output.seek(0)
+                evidence = output.read().decode(errors="replace")
+                for log in logs.glob("*.log"):
+                    evidence += log.read_text(encoding="utf-8", errors="replace")[-6000:]
+                pytest.fail(f"native canonical Mock stack never became IDLE: {status}\n{evidence}")
+        finally:
+            launcher.kill()
+            launcher.wait(timeout=10)
