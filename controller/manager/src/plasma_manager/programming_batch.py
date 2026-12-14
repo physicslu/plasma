@@ -83,6 +83,8 @@ import os
 import secrets
 import threading
 import time
+from collections import deque
+from contextlib import contextmanager
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from pathlib import Path
@@ -92,7 +94,7 @@ from .programming import (
     MAX_SITES_PER_BATCH, SHARED_CONTROL_FAILURE,
     TARGET_NOT_READY, TARGET_STATE_UNAVAILABLE,
     TARGET_TRANSACTION_UNKNOWN, BatchPreparation, BundleProgrammingWorkflow, JOB_TERMINAL,
-    PROGRAMMING, SITE_DENIED_BEFORE_HARDWARE, ProgrammingError, _m0_timing,
+    PROGRAMMING, SITE_DENIED_BEFORE_HARDWARE, ProgrammingError, _Run, _m0_timing,
 )
 from .bootstrap import (PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN,
                         BootstrapManagerError)
@@ -437,6 +439,67 @@ def _site_failed(unit: Mapping[str, Any]) -> bool:
     return unit.get("outcome") == "FAIL" or cycle.get("fail", 0) > 0
 
 
+class _BatchLock:
+    """Reentrant handoff alternating queued observations and transaction writers."""
+
+    def __init__(self):
+        self._mutex = threading.Lock()
+        self._waiters = deque()
+        self._owner = None
+        self._depth = 0
+        self._observer = False
+
+    def _handoff(self):
+        if self._waiters:
+            waiter = next((w for w in self._waiters if w[0] != self._observer), self._waiters[0])
+            waiter[1].set()
+
+    def _acquire(self, observer):
+        owner = threading.get_ident()
+        with self._mutex:
+            if self._owner == owner:
+                self._depth += 1
+                return self
+            if self._owner is None and not self._waiters:
+                self._owner, self._depth, self._observer = owner, 1, observer
+                return self
+            waiter = (observer, threading.Event())
+            self._waiters.append(waiter)
+        try:
+            waiter[1].wait()
+        except BaseException:
+            with self._mutex:
+                granted = waiter[1].is_set()
+                self._waiters.remove(waiter)
+                if granted and self._owner is None:
+                    self._handoff()
+            raise
+        with self._mutex:
+            self._waiters.remove(waiter)
+            self._owner, self._depth, self._observer = owner, 1, observer
+        return self
+
+    def __enter__(self):
+        return self._acquire(False)
+
+    @contextmanager
+    def observe(self):
+        self._acquire(True)
+        try:
+            yield self
+        finally:
+            self.__exit__()
+
+    def __exit__(self, *exc):
+        with self._mutex:
+            if self._owner != threading.get_ident():
+                raise RuntimeError("Batch lock released by another thread")
+            self._depth -= 1
+            if not self._depth:
+                self._owner = None
+                self._handoff()
+
+
 class ProgrammingBatchCoordinator:
     def __init__(self, workflow: BundleProgrammingWorkflow, *,
                  journal_path: Path | None = None,
@@ -465,7 +528,7 @@ class ProgrammingBatchCoordinator:
         self.poll_interval_s = poll_interval_s
         self.monotonic = monotonic
         self.release_wait_s = release_wait_s
-        self._lock = threading.RLock()
+        self._lock = _BatchLock()
         self._batches: dict[str, dict[str, Any]] = {}
         self._reservation_blocks: dict[str, dict[str, tuple[str, str]]] = {}
         self._control_failure: str | None = None
@@ -806,19 +869,20 @@ class ProgrammingBatchCoordinator:
     # ------------------------------------------------------------------ helpers
     def _run_of(self, alias: str, attempt: Mapping[str, Any] | None) -> dict[str, Any] | None:
         """The workflow run of an attempt, by run ID or by its consumed plan."""
+        with self.workflow._lock:
+            run = self._run_record(alias, attempt)
+            return run.as_dict() if run is not None else None
+
+    def _run_record(self, alias: str, attempt: Mapping[str, Any] | None) -> _Run | None:
+        """Select under the caller's workflow lock before projecting any data."""
         if attempt is None:
             return None
-        with self.workflow._lock:
-            if attempt.get("run_id") is not None:
-                # Direct lookup: a Batch status read must not copy every Run.
-                run = self.workflow._runs.get(attempt["run_id"])
-                return run.as_dict() if run is not None and run.alias == alias else None
-            runs = [run.as_dict() for run in self.workflow._runs.values() if run.alias == alias]
-        for run in runs:
-            if (attempt.get("run_id") is None
-                    and (run.get("plan") or {}).get("plan_id") == attempt.get("plan_id")):
-                return run
-        return None
+        if attempt.get("run_id") is not None:
+            run = self.workflow._runs.get(attempt["run_id"])
+            return run if run is not None and run.alias == alias else None
+        return next((run for run in self.workflow._runs.values()
+                     if run.alias == alias
+                     and run.plan.get("plan_id") == attempt.get("plan_id")), None)
 
     @staticmethod
     def _record_attempt(attempt: dict[str, Any], run: Mapping[str, Any]) -> None:
@@ -842,19 +906,20 @@ class ProgrammingBatchCoordinator:
         if not attempts:
             return None
         attempt = attempts[-1]
-        run = self._run_of(unit["ppu_alias"], attempt)
-        if run is None or run.get("site_id") != unit["site_id"]:
-            return None
-        job = run.get("job") if isinstance(run.get("job"), dict) else {}
-        percent = job.get("progress_percent")
-        return {
-            "attempt": attempt.get("attempt"), "run_id": run.get("run_id"),
-            "job_id": job.get("job_id"), "job_state": job.get("state"), "stage": job.get("stage"),
-            "job_attempt": job.get("attempt") if type(job.get("attempt")) is int else None,
-            "stage_states": job.get("stage_states") if isinstance(job.get("stage_states"), dict) else {},
-            "stage_events": job.get("stage_events") if isinstance(job.get("stage_events"), list) else [],
-            "progress_percent": percent if type(percent) in (int, float) else None,
-        }
+        with self.workflow._lock:
+            run = self._run_record(unit["ppu_alias"], attempt)
+            if run is None or run.site != unit["site_id"]:
+                return None
+            job = run.job if isinstance(run.job, dict) else {}
+            percent = job.get("progress_percent")
+            return {
+                "attempt": attempt.get("attempt"), "run_id": run.run_id,
+                "job_id": job.get("job_id"), "job_state": job.get("state"), "stage": job.get("stage"),
+                "job_attempt": job.get("attempt") if type(job.get("attempt")) is int else None,
+                "stage_states": job.get("stage_states") if isinstance(job.get("stage_states"), dict) else {},
+                "stage_events": job.get("stage_events") if isinstance(job.get("stage_events"), list) else [],
+                "progress_percent": percent if type(percent) in (int, float) else None,
+            }
 
     def _current_run(self, batch: Mapping[str, Any]) -> dict[str, Any] | None:
         for unit in reversed(batch["units"]):
@@ -863,7 +928,7 @@ class ProgrammingBatchCoordinator:
                 return self._run_of(unit["ppu_alias"], attempts[-1])
         return None
 
-    def _view(self, batch: Mapping[str, Any]) -> dict[str, Any]:
+    def _view(self, batch: Mapping[str, Any], *, observation: bool = False) -> dict[str, Any]:
         """The Batch as a reader sees it.
 
         A single-Site Batch also carries the fields the alias-scoped entry has
@@ -871,7 +936,7 @@ class ProgrammingBatchCoordinator:
         Those are a projection of the same record, not a second shape of the
         truth: they are derived here and never stored or judged separately.
         """
-        units = [{**unit, "attempts": [dict(a) for a in unit.get("attempts") or []],
+        units = [{**unit, "attempts": [] if observation else [dict(a) for a in unit.get("attempts") or []],
                   "cycle": {**unit["cycle"], "remaining":
                             unit["cycle"]["planned"] - unit["cycle"]["settled"],
                             # Cumulative over every Cycle of this Site, not
@@ -887,7 +952,7 @@ class ProgrammingBatchCoordinator:
         # A Site is fully completed when every planned Cycle settled.
         cycles["sites_completed"] = sum(
             unit["cycle"]["settled"] >= unit["cycle"]["planned"] for unit in units)
-        attempts = [attempt for unit in units for attempt in unit["attempts"]]
+        attempts = [] if observation else [attempt for unit in units for attempt in unit["attempts"]]
         outcomes = [unit.get("outcome") for unit in units]
         view = {**batch, "units": units,
                 # Historical records (before M2) carry no class: unknown.
@@ -895,7 +960,7 @@ class ProgrammingBatchCoordinator:
                 # The CURRENT Cycle's attempts of every Site (live detail);
                 # settled Cycles are in the Cycle History (``/cycles``).
                 "attempts": attempts,
-                "current_run": self._current_run(batch),
+                "current_run": None if observation else self._current_run(batch),
                 # Site final outcomes: one per Site, never a Cycle count.
                 "counts": {"pass": outcomes.count("PASS"), "fail": outcomes.count("FAIL"),
                            "partial": outcomes.count("PARTIAL"),
@@ -911,6 +976,25 @@ class ProgrammingBatchCoordinator:
         if len(units) == 1:
             view["ppu_alias"] = units[0]["ppu_alias"]
             view["site_id"] = units[0]["site_id"]
+        if observation:
+            # CLI progress needs current identities/stages and cumulative
+            # counters. Receipts, history and full Runs stay on detail reads.
+            view = {key: view[key] for key in (
+                "batch_id", "start_id", "state", "execution_status", "outcome",
+                "stop_requested", "journal_persisted", "counts", "cycles", "policy", "units")
+                if key in view}
+            for index, unit in enumerate(units):
+                unit["cycle"] = {key: unit["cycle"][key] for key in (
+                    "planned", "index", "state", "settled", "pass", "fail",
+                    "retry_attempts", "remaining", "attempts", "wait_reason")
+                    if unit["cycle"][key] is not None}
+                if unit["progress"] is not None:
+                    unit["progress"] = {key: value for key, value in unit["progress"].items()
+                                        if key != "stage_events" and value is not None}
+                units[index] = {key: unit[key] for key in (
+                    "ppu_alias", "site_id", "status", "outcome", "cycle", "progress")
+                    if unit[key] is not None}
+            view["view"] = "observation"
         return view
 
     def _get(self, batch_id: str) -> dict[str, Any]:
@@ -1164,11 +1248,10 @@ class ProgrammingBatchCoordinator:
             return None
         return self.workflow.reconcile_start(start_id, find_batch)
 
-    def status_batch(self, batch_id: str) -> dict[str, Any]:
-        # One workflow-lock acquisition for every Site's progress, in the
-        # established coordinator -> workflow order (not one wait per Site).
-        with self._lock, self.workflow._lock:
-            return {"ok": True, "batch": self._view(self._get(batch_id))}
+    def status_batch(self, batch_id: str, *, observation: bool = False) -> dict[str, Any]:
+        # Preserve coordinator -> workflow order and one consistent snapshot.
+        with self._lock.observe(), self.workflow._lock:
+            return {"ok": True, "batch": self._view(self._get(batch_id), observation=observation)}
 
     def request_stop_batch(self, batch_id: str,
                            body: Mapping[str, Any] | None = None) -> dict[str, Any]:

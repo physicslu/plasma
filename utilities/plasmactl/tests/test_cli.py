@@ -246,6 +246,18 @@ def test_receipt_get_uses_exact_id_and_never_post():
     assert opener.request.full_url.endswith("/api/programming/batches/" + BATCH_ID)
 
 
+@pytest.mark.parametrize("observation", [False, True])
+def test_batch_rejects_observation_detail_mismatch(observation):
+    batch = recorded_batch()
+    if not observation:
+        batch["view"] = "observation"
+    opener = _Opener({"ok": True, "batch": batch})
+    with patch("plasma_cli.api.build_opener", return_value=opener):
+        with pytest.raises(FleetError, match="observation/detail"):
+            manager_batch("http://127.0.0.1:18280", BATCH_ID, observation=observation)
+    assert opener.request.get_method() == "GET"
+
+
 @pytest.mark.parametrize("bad", ["", "../z2", "A" * 32, "f" * 33, "x" * 32])
 def test_receipt_bad_id_denied_before_io(bad):
     with patch("plasma_cli.api.build_opener", side_effect=AssertionError("no I/O")):
