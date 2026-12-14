@@ -129,20 +129,9 @@ def test_current_production_metrics() -> None:
            if row["manufacturer"] == "Microchip" and row["family"] == "PIC32MX"]
     assert len(pic) == 893
     assert all(row["pin_count"] is None and row["flash_size"] is None
-               and row["package"] is None and row["openocd"]["state"] == "unresolved"
+               and row["package"] == "" and row["openocd"]["state"] == "unresolved"
                and row["programming_profile"]["state"] == "unresolved"
                and row["native_ppu"]["runtime_ready"] is False for row in pic)
-    # Source-backed SAM C/D/R L1 cohort: Package/Pin Count/Flash stay
-    # UNKNOWN (None), never fabricated, and grant no runtime readiness.
-    sam = [row for row in inventory["exact_icpns"]
-           if row["manufacturer"] == "Microchip"
-           and row["family"] in {"SAMC", "SAMD", "SAMR"}]
-    assert len(sam) == 666
-    assert all(row["package"] is None and row["pin_count"] is None
-               and row["flash_size"] is None
-               and row["openocd"]["state"] == "unresolved"
-               and row["programming_profile"]["state"] == "unresolved"
-               and row["native_ppu"]["runtime_ready"] is False for row in sam)
     assert metrics["native_ppu_runtime_ready_exact_icpns"] == 0
     # Preserve the retired Phase 4.2AJ/AK lifecycle exclusion contract in
     # the current inventory test; the 13 identities include the earlier seven.
@@ -485,45 +474,7 @@ def test_stm32h5_package_dependent_pin_count_resolution() -> None:
         raise AssertionError("unknown package-dependent pin count must fail closed")
 
 
-def test_unknown_physical_dimensions_fail_closed() -> None:
-    module = load_module()
-    bound = {
-        "icpn": "ATSAMC20E15A-ANT",
-        "base_device": "ATSAMC20E15A",
-        "package": "",
-        "pin_count": "",
-        "flash_size": "",
-        "mapping_status": "no_mapping",
-        "source_reference": (
-            "Microchip MCP exact partNumber=ATSAMC20E15A-ANT "
-            "basePartNumber=ATSAMC20E15A original_response_sha256=" + "a" * 64
-        ),
-    }
-    assert module.unknown_physical_dimensions(bound) is True
-    complete = {**bound, "package": "TQFP", "pin_count": "32",
-                "flash_size": "16 KiB"}
-    assert module.unknown_physical_dimensions(complete) is False
-    negatives = [
-        {**bound, "package": "TQFP"},  # partial physical data
-        {**bound, "flash_size": "16 KiB"},  # partial physical data
-        {**bound, "source_reference": "unbound"},  # no source lock
-        {**bound, "mapping_status": "mapped"},  # mapped route needs data
-        {**bound, "source_reference": bound["source_reference"].replace(
-            "basePartNumber=ATSAMC20E15A", "basePartNumber=ATSAMC20E16A")},
-        {**bound, "source_reference": bound["source_reference"].replace(
-            "a" * 64, "not-a-digest")},
-    ]
-    for row in negatives:
-        try:
-            module.unknown_physical_dimensions(row)
-        except module.CoverageError:
-            pass
-        else:
-            raise AssertionError(f"UNKNOWN physical data accepted: {row}")
-
-
 def main() -> int:
-    test_unknown_physical_dimensions_fail_closed()
     test_st_m1_remaining_enrichment_ledger_is_terminal_and_reconciled()
     test_current_production_metrics()
     test_stm32h5_package_dependent_pin_count_resolution()

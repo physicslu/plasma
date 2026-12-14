@@ -1417,13 +1417,7 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
 
     added = current.keys() - old.keys()
     changed = {key for key in current.keys() & old.keys() if results[key] != before_results[key]}
-    # Derived coverage reporting (tool + its test) is not a qualification,
-    # identity, or display input; ic-support-validation CI verifies it.
-    # Exact paths only — every other changed input still needs ownership.
-    touched = set(changed_sources) - {
-        "data/ic-support/coverage_inventory.py",
-        "data/ic-support/test_coverage_inventory.py",
-    }
+    touched = set(changed_sources)
     old_root, new_root = base_manifest.parents[3], manifest.parents[3]
     changed_exact = set()
     display_sources = {}
