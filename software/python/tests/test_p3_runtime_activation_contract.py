@@ -93,7 +93,7 @@ def test_z2_verifier_accepts_p3_installer_evidence_and_checks_runtime_wiring() -
     assert "plasma-runtime-activation.service is not active" in control
     assert "runtime activation helper socket must be mode 0660" in control
     assert "wait_runtime_readiness" in control
-    assert "deadline = time.monotonic() + 30.0" in control
+    assert "deadline = time.monotonic() + 90.0" in control
     assert "urllib.request.ProxyHandler({})" in control
     verify_start = control.index("verify_runtime() {")
     verify_body = control[verify_start:]
