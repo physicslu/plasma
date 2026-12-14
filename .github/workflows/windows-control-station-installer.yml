@@ -170,25 +170,26 @@ jobs:
           Push-Location $baseline
           try {
             if ((git rev-parse HEAD) -ne 'd3679f42c0bc4b5e79e5050035691e52e3da3fd5') { throw 'legacy checkout identity mismatch' }
-            Push-Location controller/web
+            # Build with the pinned source tree's layout, not the current layout.
+            Push-Location software/web
             try {
               npm ci
               if ($LASTEXITCODE -ne 0) { throw 'legacy npm ci failed' }
               npm run build:product
               if ($LASTEXITCODE -ne 0) { throw 'legacy Console build failed' }
             } finally { Pop-Location }
-            python controller/packaging/tools/control-station-runtime.py build `
-              --standalone-console controller/web/dist/standalone `
+            python scripts/control-station-runtime.py build `
+              --standalone-console software/web/dist/standalone `
               --output-dir "$env:RUNNER_TEMP/controller-legacy-runtime"
             if ($LASTEXITCODE -ne 0) { throw 'legacy runtime build failed' }
-            python controller/packaging/tools/control-station-release.py `
+            python scripts/control-station-release.py `
               --runtime-dir "$env:RUNNER_TEMP/controller-legacy-runtime" `
               --output-dir "$env:RUNNER_TEMP/controller-legacy-release" `
               --platform windows --architecture x86_64 --git-sha (git rev-parse HEAD)
             if ($LASTEXITCODE -ne 0) { throw 'legacy release build failed' }
             $release = Get-ChildItem "$env:RUNNER_TEMP/controller-legacy-release" -Filter *.zip | Select-Object -First 1
             if (-not $release) { throw 'legacy release missing' }
-            python controller/packaging/tools/windows-control-station-msi.py `
+            python scripts/windows-control-station-msi.py `
               --release-artifact $release.FullName `
               --winsw-exe "$env:RUNNER_TEMP/WinSW-x64.exe" `
               --python-runtime-dir $python `
