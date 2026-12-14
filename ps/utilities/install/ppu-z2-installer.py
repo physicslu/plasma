@@ -1475,7 +1475,7 @@ def install_verified_bundle_v3(
         # An installed Asset Set may be pinned by future Jobs; never destroy
         # or rewrite it during a repeated B3 transaction.
         required = set(expected_files) | {"b3-install.json", "manifest.json"}
-        observed = {str(item.relative_to(target)) for item in target.rglob("*")
+        observed = {item.relative_to(target).as_posix() for item in target.rglob("*")
                     if not item.is_dir()}
         if observed != required or previous.get("files_verified") != len(expected_files):
             raise Z2InstallerError("B3_EXISTING_ASSET_SET_UNTRUSTED")

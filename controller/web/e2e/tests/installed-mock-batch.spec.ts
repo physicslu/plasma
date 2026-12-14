@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import {
-  batchRuns, managed, mockSite, observeManagedTraffic, selectMockProductionSites, settledManagerBatch,
+  batchRuns, managed, managerBatch, mockSite, observeManagedTraffic, selectMockProductionSites,
+  settledManagerBatch, type BatchUnit, type BatchView,
 } from "./mock-cd-managed-helpers";
 import { confirmProgrammingStart } from "./programming-job-test-helpers";
 
@@ -57,20 +58,35 @@ test("Control Station executes a real managed Mock Site Batch and writes durable
   expect(body.targets).toEqual([{ ppu_alias: alias, site_ids: [1] }]);
   expect(body.operations).toEqual(operations);
   expect(body.retry_limit).toBe(0);
-  const batch = await settledManagerBatch(request, batchId!, 90_000);
-  const diagnosis = batch as unknown as { reason?: string; units: Array<{
-    ppu_alias: string; site_id: number; outcome?: string; reason?: string; failure_domain?: string;
-  }> };
-  const diagnostic = JSON.stringify({
-    batch_id: batchId, outcome: batch.outcome, reason: diagnosis.reason,
-    activation: Object.fromEntries(Object.entries(batch.resource_activation ?? {}).map(([alias, value]) => [alias, {
-      result: value.result, reason: value.reason,
-      steps: value.steps.map(step => ({ step: step.step, result: step.result })),
-    }])),
-    units: diagnosis.units.map(unit => ({ ppu_alias: unit.ppu_alias, site_id: unit.site_id,
-      outcome: unit.outcome, reason: unit.reason, failure_domain: unit.failure_domain })),
+  const describeBatch = (view: BatchView) => {
+    const diagnosis = view as BatchView & { state?: string; reason?: string; journal_persisted?: boolean };
+    const units = view.units as Array<BatchUnit & {
+      status?: string; outcome?: string; reason?: string; failure_domain?: string;
+    }>;
+    const code = (value: string | null | undefined) =>
+      value && /^[a-z0-9_.:-]{1,120}$/i.test(value) ? value : null;
+    return JSON.stringify({
+      batch_id: batchId, state: code(diagnosis.state), outcome: code(view.outcome),
+      reason: code(diagnosis.reason), journal_persisted: diagnosis.journal_persisted,
+      activation: Object.fromEntries(Object.entries(view.resource_activation ?? {}).map(([alias, value]) => [alias, {
+        result: code(value.result), reason: code(value.reason),
+        steps: value.steps.map(step => ({ step: code(step.step), result: code(step.result) })),
+      }])),
+      units: units.map(unit => ({
+        ppu_alias: unit.ppu_alias, site_id: unit.site_id, status: code(unit.status),
+        outcome: code(unit.outcome), reason: code(unit.reason), failure_domain: code(unit.failure_domain),
+        attempts: unit.attempts.map(attempt => ({ attempt: attempt.attempt, outcome: code(attempt.outcome),
+          run_id: code(attempt.run_id), job_id: code(attempt.job_id) })),
+      })),
+    });
+  };
+  const batch = await settledManagerBatch(request, batchId!, 90_000).catch(async error => {
+    // A live Batch that never settles also needs evidence. Read only; never retry it.
+    const current = await managerBatch(request, batchId!).catch(() => null);
+    if (current) console.error("Installed Mock Batch at deadline:", describeBatch(current));
+    throw error;
   });
-  expect(batch.outcome, diagnostic).toBe("PASS");
+  expect(batch.outcome, describeBatch(batch)).toBe("PASS");
   expect(batch.units).toHaveLength(1);
   expect(batch.units[0]).toMatchObject({ ppu_alias: alias, site_id: 1 });
   const runs = await batchRuns(request, batch);

@@ -165,7 +165,7 @@ def verify_staged(product_root: Path, asset_set_sha256: str, *, _proofs: dict | 
         if item.is_symlink():
             raise AssetSetError("ASSET_SET_TREE_SYMLINK_DENIED")
         if item.is_file():
-            name = str(item.relative_to(target))
+            name = item.relative_to(target).as_posix()
             if name not in expected:
                 raise AssetSetError("ASSET_SET_FILE_SET_MISMATCH")
             observed.add(name)
