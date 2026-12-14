@@ -468,6 +468,14 @@
       "row_count": 8,
       "git_blob_sha": "ff4f1c3d8c43058c16774a79013afff3c8eb74c4",
       "sha256": "de13b5e923f4c5fb73d2dca907425d821ac5c0b06c6a7ea53a5d44236ead134f"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "LPC84X",
+      "path": "../research/nxp-lpc84x-commercial-icpn.csv",
+      "row_count": 15,
+      "git_blob_sha": "a412b5a00c7b25914a9f352f877756dda375523c",
+      "sha256": "f611a531614b32e2def72a6f8cd9f4dd3d5e009c33ee036e1771cac17c73de0d"
     }
   ]
 }
