@@ -726,63 +726,62 @@ def test_stm32h7_normal_operation_exact_boundary():
 
 
 def test_catalog_qualification_family_isolation(tmp_path: Path) -> None:
-    """An unrelated manifest update must not invalidate a reviewed provider."""
+    """Exercise the providers' shared source guard, without requalifying rows."""
     import pytest
-    from catalog.qualification.stm32f4_qualification import Stm32F4QualificationProvider
-    from catalog.qualification.stm32g0_qualification import Stm32G0QualificationProvider
+    from catalog.qualification.data_qualification import CATALOG_MANIFEST, DIRECTORY
     from catalog.qualification import stm32f4_qualification as f4
     from catalog.qualification import stm32g0_qualification as g0
+    from plasma_web.device_catalog import verify_family_catalog_source
+
     root = Path(__file__).resolve().parents[2]
-    catalog = get_default_device_catalog()
-    for mod, cls, family in ((None, _data_f2_provider, "STM32F2"),
-                             (f4, Stm32F4QualificationProvider, "STM32F4"),
-                             (g0, Stm32G0QualificationProvider, "STM32G0")):
+    rules = json.loads((root / DIRECTORY / "stmicroelectronics/stm32f2.json").read_text())
+    owner = "STMicroelectronics"
+    for family, source, packet in (
+        ("STM32F2", rules["catalog"], rules["packet"]),
+        ("STM32F4", f4.CATALOG, f4.PACKET),
+        ("STM32G0", g0.CATALOG, g0.PACKET),
+    ):
         target = tmp_path / family
-        from catalog.qualification.data_qualification import CATALOG_MANIFEST
-        if mod is None:
-            _copy_f2_inputs(root, target)
-        else:
-            lock = json.loads((root / mod.LOCK).read_text())
-            files = (mod.PACKET, mod.LOCK, mod.CATALOG, mod.MANIFEST,
-                     mod.ENGINE, mod.ARTIFACTS, *lock["profiles"])
-            if hasattr(mod, "DEVICE_BASIC"):
-                files += (mod.DEVICE_BASIC,)
-            for rel in files:
-                dest = target / rel
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(root / rel, dest)
-        before = cls(catalog, target)
         manifest_path = target / CATALOG_MANIFEST
-        manifest = json.loads(manifest_path.read_text())
-        own = next(s for s in manifest["sources"] if s["family"] == family)
-        other = next(s for s in manifest["sources"] if s["manufacturer"] == "NXP")
-        # Simulate an unrelated admitted source changing. Global validation is
-        # exercised separately by DeviceCatalog.from_manifest, not bypassed.
-        other["row_count"] += 1
-        other["sha256"] = "a" * 64
-        other["git_blob_sha"] = "b" * 40
-        manifest_path.write_text(json.dumps(manifest))
-        after = cls(catalog, target)
-        assert before.reviewed_exact_keys == after.reviewed_exact_keys
-        for key in before.reviewed_exact_keys:
-            assert before.describe(*key) == after.describe(*key)
+        owned_path = target / source
+        for relative in (source, CATALOG_MANIFEST):
+            (target / relative).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(root / relative, target / relative)
+        locked = json.loads((root / packet).read_text())["canonical_catalog_sha256"]
+
+        def verify():
+            verify_family_catalog_source(target, CATALOG_MANIFEST, source, owner, family, locked)
+
+        verify()
+        view = json.loads(manifest_path.read_text())
+        own = next(s for s in view["sources"] if (s["manufacturer"], s["family"]) == (owner, family))
+        for manufacturer in ("NXP", "Microchip"):
+            foreign = next(s for s in view["sources"] if s["manufacturer"] == manufacturer)
+            foreign.update(row_count=foreign["row_count"] + 1, sha256="a" * 64, git_blob_sha="b" * 40)
+        manifest_path.write_text(json.dumps(view))
+        verify()  # A Family guard does not replace the separate global Canonical gate.
         original = dict(own)
         for field, value in (("sha256", "0" * 64), ("git_blob_sha", "0" * 40),
                              ("row_count", own["row_count"] + 1), ("path", "../other.csv")):
             own[field] = value
-            manifest_path.write_text(json.dumps(manifest))
+            manifest_path.write_text(json.dumps(view))
             with pytest.raises(DeviceCatalogIntegrityError, match="qualification family source drift"):
-                cls(catalog, target)
+                verify()
             own.update(original)
-        manifest["sources"].append(dict(own))
-        manifest_path.write_text(json.dumps(manifest))
+        manifest_path.write_text(json.dumps(view))
+        owned_path.write_bytes(owned_path.read_bytes() + b"\n")
+        with pytest.raises(DeviceCatalogIntegrityError, match="qualification family source drift"):
+            verify()
+        shutil.copy2(root / source, owned_path)
+        view["sources"].append(dict(own))
+        manifest_path.write_text(json.dumps(view))
         with pytest.raises(DeviceCatalogIntegrityError, match="ambiguous family source"):
-            cls(catalog, target)
-        manifest["sources"].pop()
-        manifest["sources"].remove(own)
-        manifest_path.write_text(json.dumps(manifest))
+            verify()
+        view["sources"].pop()
+        view["sources"].remove(own)
+        manifest_path.write_text(json.dumps(view))
         with pytest.raises(DeviceCatalogIntegrityError, match="missing or ambiguous family source"):
-            cls(catalog, target)
+            verify()
 
 
 def test_stm32h7_b2_source_lock_tamper(tmp_path: Path) -> None:
