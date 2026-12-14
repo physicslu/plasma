@@ -59,7 +59,13 @@ def main() -> int:
                 units.update(parts)
             return {"run": runs, "batch": heads, "unit": units}
 
-        log.sync(entities())
+        def sync(**kwargs):
+            # Every entity is retained and named as changed (worst case).
+            current = entities()
+            return log.sync(current, members={kind: list(values) for kind, values
+                                              in current.items()}, **kwargs)
+
+        sync()
         target = args.mib * 1024 * 1024
         cycle = 0
         began = time.monotonic()
@@ -70,7 +76,7 @@ def main() -> int:
             batch_id = list(batches)[cycle % 2]
             unit = batches[batch_id]["units"][cycle % 64]
             unit["cycle"] = {"index": cycle}
-            log.sync(entities(), ledger=[(batch_id, {
+            sync(ledger=[(batch_id, {
                 "type": "cycle", "batch_id": batch_id, "cycle_id": f"c{cycle}",
                 "cycle_index": cycle, "ppu_alias": unit["ppu_alias"], "site_id": unit["site_id"],
                 "outcome": "FAIL" if cycle % 50 == 0 else "PASS", "attempts": [{"attempt": 1}]})])

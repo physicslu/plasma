@@ -1009,14 +1009,14 @@ def test_durable_intent_crash_boundaries_never_resubmit(tmp_path, boundary, expe
         persist = workflow._persist_locked
         failed = False
 
-        def lost_ack():
+        def lost_ack(*args, **kwargs):
             nonlocal failed
             if (not failed and any((item.job or {}).get("state") == "queued"
                                    for item in workflow._runs.values())):
                 failed = True
                 assert len(gateway.posts) == 1
                 raise OSError("Manager stopped before ACK persistence")
-            return persist()
+            return persist(*args, **kwargs)
 
         workflow._persist_locked = lost_ack
     _planned, run = run_once(workflow)
@@ -1855,6 +1855,7 @@ def test_poll_job_keeps_nonterminal_progress_volatile(terminal_state):
     from plasma_manager.programming import _Run
 
     workflow = object.__new__(BundleProgrammingWorkflow)
+    workflow._dirty_runs, workflow._dirty_starts = set(), set()
     workflow.status_observer = None
     workflow._lock = threading.RLock()
     workflow.monotonic = lambda: 0.0
@@ -1863,7 +1864,7 @@ def test_poll_job_keeps_nonterminal_progress_volatile(terminal_state):
     workflow.sleep = lambda _seconds: None
     run = _Run("run", ALIAS, 1, {})
     persisted = []
-    workflow._persist_locked = lambda: persisted.append(dict(run.job))
+    workflow._persist_locked = lambda *runs: persisted.append(dict(run.job))
     queued = {"job_id": "job", "state": "queued", "progress_percent": 0}
     running = {"job_id": "job", "state": "running", "progress_percent": 10}
     final = {"job_id": "job", "state": terminal_state, "progress_percent": 100,
@@ -1889,6 +1890,7 @@ def test_other_site_journal_write_excludes_live_progress():
     from plasma_manager.programming import _Run
 
     workflow = object.__new__(BundleProgrammingWorkflow)
+    workflow._dirty_runs, workflow._dirty_starts = set(), set()
     workflow._lock = threading.RLock()
     first = _Run("first", ALIAS, 1, {})
     second = _Run("second", ALIAS, 2, {})
@@ -1896,7 +1898,7 @@ def test_other_site_journal_write_excludes_live_progress():
                  "progress_percent": 73, "bytes_done": 730}
     workflow._runs = {run.run_id: run for run in (first, second)}
     snapshots = []
-    workflow._persist_locked = lambda: snapshots.append(
+    workflow._persist_locked = lambda *runs: snapshots.append(
         [run.journal_dict() for run in workflow._runs.values()])
 
     workflow._update(second, job_submission_count=1)
@@ -1912,12 +1914,13 @@ def test_polling_gap_fetches_exact_persisted_terminal_receipt():
     from plasma_manager.programming import _Run
 
     workflow = object.__new__(BundleProgrammingWorkflow)
+    workflow._dirty_runs, workflow._dirty_starts = set(), set()
     workflow.status_observer = None
     workflow._lock = threading.RLock()
     workflow.monotonic = lambda: 0.0
     workflow.job_deadline_s = 10.0
     run = _Run("run", ALIAS, 2, {})
-    workflow._persist_locked = lambda: None
+    workflow._persist_locked = lambda *runs: None
     seen = []
     terminal = {"job_id": "expected-job", "site_id": 2,
                 "state": "success", "result": {"state": "success"}}
@@ -2011,10 +2014,10 @@ def test_terminal_persistence_failure_prevents_evidence_ack(tmp_path):
     workflow, _, _ = make(tmp_path, gateway=gateway)
     persist = workflow._persist_locked
     relay = gateway.relay
-    def durable():
+    def durable(*args, **kwargs):
         if any(isinstance(run.receipt, dict) for run in workflow._runs.values()):
             raise OSError("terminal journal unavailable")
-        return persist()
+        return persist(*args, **kwargs)
     workflow._persist_locked = durable
     acks = []
     def transport(method, path, **kwargs):
@@ -2031,3 +2034,34 @@ def test_terminal_persistence_failure_prevents_evidence_ack(tmp_path):
                for run in workflow._runs.values() if isinstance(run.receipt, dict))
 
     assert acks == []
+
+
+def test_failed_barrier_fails_closed_and_keeps_its_change_dirty(tmp_path):
+    """G1-A: a journal write that fails is never reported as durable, latches
+    new work, and its changed Run stays dirty; nothing is cleared early."""
+    from plasma_manager.programming import _Run
+
+    workflow, _, _ = make(tmp_path)
+    run = _Run("a" * 32, ALIAS, 1, {})
+    with workflow._lock:
+        workflow._runs[run.run_id] = run
+        workflow._persist_locked(run)
+    log = workflow.production_log
+
+    def unavailable(*args, **kwargs):
+        raise OSError("journal unavailable")
+
+    log.sync = unavailable
+    with pytest.raises(OSError):
+        workflow._update(run, state="finished", outcome="PASS")
+    assert workflow._journal_failure == "RUN_JOURNAL_OSError"
+    assert run.run_id in workflow._dirty_runs
+    assert log.entities("run")[run.run_id]["outcome"] is None      # not claimed durable
+    del log.sync                                                    # storage is back,
+    planned = workflow.plan(ALIAS, plan_body())["plan"]
+    with pytest.raises(ProgrammingError):                           # yet the latch holds
+        workflow.start(ALIAS, {"plan_id": planned["plan_id"], "confirm": CONFIRM_TOKEN})
+    with workflow._lock:
+        workflow._persist_locked()
+    assert log.entities("run")[run.run_id]["outcome"] == "PASS"
+    assert not workflow._dirty_runs
