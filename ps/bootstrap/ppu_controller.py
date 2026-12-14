@@ -1267,6 +1267,13 @@ class AdmissionServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer
     def __init__(self, path: Path, engine: EnrollmentEngine, *, group: str | None = "plasma") -> None:
         self.engine = engine
         path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        # ppu-enroll.py boot-consume runs first at boot and may create this run
+        # directory 0700; the Gateway (group plasma) must traverse it to reach the
+        # socket. Only our own directory that no one else can write is opened (DPS-04).
+        parent = path.parent.lstat()
+        if (stat.S_ISDIR(parent.st_mode) and parent.st_uid == os.geteuid()
+                and not parent.st_mode & 0o022):
+            os.chmod(path.parent, 0o755)
         try:
             os.unlink(path)
         except FileNotFoundError:
