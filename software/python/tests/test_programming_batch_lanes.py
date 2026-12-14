@@ -17,6 +17,70 @@ from .test_manager_journal_serialization import store_journal, stored_journal
 WAIT = 10
 
 
+def test_status_wait_for_workflow_does_not_block_batch_writer():
+    from types import SimpleNamespace
+
+    waiting = threading.Event()
+
+    class WorkflowLock:
+        def __init__(self):
+            self.lock = threading.RLock()
+
+        def acquire(self, blocking=True):
+            acquired = self.lock.acquire(blocking=False)
+            if not acquired:
+                waiting.set()
+                if blocking:
+                    return self.lock.acquire()
+            return acquired
+
+        def release(self):
+            self.lock.release()
+
+        def __enter__(self):
+            self.acquire()
+
+        def __exit__(self, *exc):
+            self.release()
+
+    batches = object.__new__(ProgrammingBatchCoordinator)
+    batches._lock = threading.RLock()
+    batches.workflow = SimpleNamespace(_lock=WorkflowLock(), _runs={})
+    batches._batches = {"test": {"batch_id": "test", "units": [], "state": "running"}}
+    answers = []
+    with batches.workflow._lock:
+        reader = threading.Thread(target=lambda: answers.append(batches.status_batch("test")))
+        reader.start()
+        assert waiting.wait(WAIT), "reader never waited for the held workflow lock"
+        acquired = batches._lock.acquire(timeout=1)
+        assert acquired, "Status GET retained the Batch lock while waiting"
+        try:
+            batches._batches["test"]["state"] = "finished"
+            assert not answers, "snapshot returned without the workflow owner"
+        finally:
+            batches._lock.release()
+    reader.join(WAIT)
+    assert not reader.is_alive()
+    assert answers[0]["batch"]["state"] == "finished"
+
+
+def test_plan_lookup_does_not_project_unrelated_runs():
+    from types import SimpleNamespace
+
+    def unrelated_projection():
+        raise AssertionError("an unrelated Run was projected")
+
+    batches = object.__new__(ProgrammingBatchCoordinator)
+    batches.workflow = SimpleNamespace(_lock=threading.RLock(), _runs={
+        "unrelated": SimpleNamespace(alias="ppu", plan={"plan_id": "other"},
+                                     as_dict=unrelated_projection),
+        "selected": SimpleNamespace(alias="ppu", plan={"plan_id": "wanted"},
+                                    as_dict=lambda: {"run_id": "selected"}),
+    })
+    assert batches._run_of("ppu", {"plan_id": "wanted"}) == {"run_id": "selected"}
+    assert batches._run_of("other-ppu", {"plan_id": "wanted"}) is None
+
+
 class EventGateway(MultiplexGateway):
     """Multiplex Job IDs and model the existing PPU REST execution owner."""
     def __init__(self, base, sites):

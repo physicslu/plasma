@@ -810,12 +810,10 @@ class ProgrammingBatchCoordinator:
                 # Direct lookup: a Batch status read must not copy every Run.
                 run = self.workflow._runs.get(attempt["run_id"])
                 return run.as_dict() if run is not None and run.alias == alias else None
-            runs = [run.as_dict() for run in self.workflow._runs.values() if run.alias == alias]
-        for run in runs:
-            if (attempt.get("run_id") is None
-                    and (run.get("plan") or {}).get("plan_id") == attempt.get("plan_id")):
-                return run
-        return None
+            run = next((run for run in self.workflow._runs.values()
+                        if run.alias == alias
+                        and run.plan.get("plan_id") == attempt.get("plan_id")), None)
+            return run.as_dict() if run is not None else None
 
     @staticmethod
     def _record_attempt(attempt: dict[str, Any], run: Mapping[str, Any]) -> None:
@@ -1162,10 +1160,20 @@ class ProgrammingBatchCoordinator:
         return self.workflow.reconcile_start(start_id, find_batch)
 
     def status_batch(self, batch_id: str) -> dict[str, Any]:
-        # One workflow-lock acquisition for every Site's progress, in the
-        # established coordinator -> workflow order (not one wait per Site).
-        with self._lock, self.workflow._lock:
-            return {"ok": True, "batch": self._view(self._get(batch_id))}
+        # Snapshot both owners in coordinator -> workflow order. Waiting for
+        # workflow persistence must not retain the Batch lock and stop lanes.
+        while True:
+            with self._lock:
+                batch = self._get(batch_id)
+                if self.workflow._lock.acquire(blocking=False):
+                    try:
+                        return {"ok": True, "batch": self._view(batch)}
+                    finally:
+                        self.workflow._lock.release()
+            # No Batch state is read here. Reacquire and re-read both owners
+            # after the workflow becomes available; never reverse lock order.
+            with self.workflow._lock:
+                pass
 
     def request_stop_batch(self, batch_id: str,
                            body: Mapping[str, Any] | None = None) -> dict[str, Any]:
