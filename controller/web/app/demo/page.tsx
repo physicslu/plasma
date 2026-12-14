@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { useI18n } from "../i18n";
 import "./demo.css";
 
 export default function DemoLandingPage() {
   const { locale, t } = useI18n();
   const zh = locale === "zh-TW";
+  const [videoOpen, setVideoOpen] = useState(false);
 
   return (
     <main className="demoLanding" data-route-marker="Choose a Demo">
@@ -21,7 +23,7 @@ export default function DemoLandingPage() {
               <p className="demoOverviewTagline">Open. Modular. Scalable.</p>
               <p>{zh
                 ? "從家電、汽車到電腦，許多電子產品需要將程式寫入晶片才能運作。燒錄器負責完成這項工作。PLASMA 的目標，是讓燒錄設備與技術成為可持續演進的平台。"
-                : "From appliances to cars and computers, many electronic products need software written into their chips. A programmer performs this task. PLASMA aims to make programming equipment and technology an extensible platform."}</p>
+                : "From appliances to cars and computers, many electronic products need software written into their chips. Dedicated IC programming equipment performs this task. PLASMA aims to make programming equipment and technology an extensible platform."}</p>
               <a className="demoOverviewLink" href="#product-modes">{zh ? "直接前往產品操作 ↓" : "Go to product modes ↓"}</a>
             </div>
             <div className="demoOverviewBrand" aria-hidden="true">
@@ -42,14 +44,36 @@ export default function DemoLandingPage() {
             </div>
           </div>
 
+          <div className="demoOverviewSection demoOverviewPanel demoVideoPanel">
+            <h2>PLASMA Technology Overview V2.1</h2>
+            <p>{zh ? "認識傳統燒錄設備、OPP 與 OPF 的設計理念。播放影片時會連線至 YouTube。" : "Explore conventional IC programming equipment and the OPP and OPF design principles. Playing the video connects to YouTube."}</p>
+            <div className="demoVideoFrame">
+              {videoOpen ? (
+                <iframe
+                  src="https://www.youtube-nocookie.com/embed/SRXUREXNMAI?autoplay=1"
+                  title="PLASMA Technology Overview V2.1"
+                  allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allowFullScreen
+                />
+              ) : (
+                <button type="button" className="demoVideoPlay" onClick={() => setVideoOpen(true)}>
+                  <span aria-hidden="true">▶</span>
+                  {zh ? "播放技術介紹影片" : "Play technology overview"}
+                </button>
+              )}
+            </div>
+            <a className="demoOverviewLink" href="https://youtu.be/SRXUREXNMAI" target="_blank" rel="noopener noreferrer">{zh ? "在 YouTube 觀看 V2.1 ↗" : "Watch V2.1 on YouTube ↗"}</a>
+          </div>
+
           <div className="demoOverviewSection">
             <h2>{zh ? "從專用產品走向開放平台" : "From dedicated products to an open platform"}</h2>
             <div className="demoOverviewGrid">
               <article className="demoOverviewPanel">
-                <h3>{zh ? "傳統燒錄器" : "Conventional programmers"}</h3>
+                <h3>{zh ? "傳統燒錄器" : "Conventional IC programming equipment"}</h3>
                 <p>{zh
                   ? "常使用專用控制晶片與客製韌體，不一定需要完整作業系統。若晶片資料、燒錄方法與硬體高度耦合，新增晶片或更換硬體可能需要跨層修改與重複驗證。"
-                  : "Often use dedicated controllers and custom firmware without a full operating system. Where chip data, programming methods and hardware are tightly coupled, adding chips or changing hardware can require cross-layer changes and repeated validation."}</p>
+                  : "Often use dedicated controllers and custom embedded software without a full operating system. Where chip data, programming methods and hardware are tightly coupled, adding chips or changing hardware can require cross-layer changes and repeated validation."}</p>
               </article>
               <article className="demoOverviewPanel">
                 <h3>PLASMA</h3>
@@ -93,7 +117,6 @@ export default function DemoLandingPage() {
               : "A two-site SWD physical prototype and historical programming evidence have been established. Multi-site and multi-PPU expansion does not establish production hardware qualification. Catalog L2 denotes software applicability evidence and L3 evidence for a specified physical configuration; real programming remains subject to independent execution safety checks."}</p>
             <a className="demoOverviewLink" href="https://open4th.com/">{zh ? "品牌官網：open4th.com" : "Brand website: open4th.com"}</a>
           </div>
-          {/* Technology Overview V2.1 requires a verified permanent media URL before publication. */}
         </section>
 
         <p className="demoEyebrow" id="product-modes">{t("demo.eyebrow")}</p>
