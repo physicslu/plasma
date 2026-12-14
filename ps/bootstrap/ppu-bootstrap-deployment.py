@@ -885,6 +885,59 @@ class OperationGate:
             return claimed
 
 
+# Runtime DOWN under Force: the Embedded seal-recovery preconditions stand in
+# for the Runtime's quiesce (no seal, no per-Site admission record, no OpenOCD,
+# no FPGA reload). Any unobservable item is a blocker, never SAFE_OFF.
+SITE_SEAL_DIR = Path("/var/lib/plasma-site-worker/seals")
+SITE_ADMISSION_RECORD_DIR = Path("/run/plasma-z2-swd05")
+FPGA_RELOAD_FENCE = Path("/run/lock/plasma-mmio.lock")
+
+
+def _openocd_running() -> bool | None:
+    try:
+        out = subprocess.run(["pgrep", "-x", "openocd"], capture_output=True, text=True,
+                             env={"PATH": "/usr/bin:/bin"}, timeout=5, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return None if out.returncode not in (0, 1) else bool(out.stdout.split())
+
+
+def runtime_down_hardware_blockers() -> list[str]:
+    blockers = []
+    for directory, pattern, code in (
+            (SITE_SEAL_DIR, r"site[1-9][0-9]*\.sealed", "SITE_SEALED"),
+            (SITE_ADMISSION_RECORD_DIR, r"swd-site[1-9][0-9]*-admission", "SITE_ADMISSION_RECORD_PRESENT")):
+        try:
+            names = os.listdir(directory)
+        except FileNotFoundError:
+            names = []
+        except OSError:
+            blockers.append(code + "_UNKNOWN")
+            continue
+        if any(re.fullmatch(pattern, name) for name in names):
+            blockers.append(code)
+    running = _openocd_running()
+    if running is not False:
+        blockers.append("OPENOCD_RUNNING" if running else "OPENOCD_STATE_UNKNOWN")
+    try:
+        fd = os.open(FPGA_RELOAD_FENCE, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except FileNotFoundError:
+        fd = None
+    except OSError:
+        blockers.append("FPGA_RELOAD_FENCE_UNKNOWN")
+        fd = None
+    if fd is not None:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)   # never blocks a loader
+        except BlockingIOError:
+            blockers.append("FPGA_RELOAD_FENCE_HELD")
+        except OSError:
+            blockers.append("FPGA_RELOAD_FENCE_UNKNOWN")
+        finally:
+            os.close(fd)
+    return blockers
+
+
 # Provision only Chrony and its resolved dependencies. Existing Python and
 # OpenOCD installers retain their own runtime compatibility probes.
 OS_REQUIRED_PACKAGES = ("chrony",)
@@ -1433,6 +1486,24 @@ class DeploymentCoordinator:
             f"previous deployment transaction was interrupted in state {interrupted_state}; recovery is required"
         )
 
+    def _runtime_down_under_force(self) -> bool:
+        """Force / SSH rescue of a Runtime that is not running (stopped or broken).
+
+        Only under this transaction's own live Force DEPLOYMENT gate (which no
+        Runtime admits a Reservation against) and only with no Runtime
+        listening is there no lease or quiesce to take. A missing socket is
+        never SAFE_OFF by itself: the existing hardware observations must show
+        the hardware quiet, otherwise the upgrade is refused as before.
+        """
+        if not self._force_repair_authorized():
+            return False
+        if runtime_admission(self.runtime_control_socket)["state"] != "DOWN":
+            return False   # BUSY / UNKNOWN / IDLE: the Runtime's own lease decides
+        blockers = runtime_down_hardware_blockers()
+        if blockers:
+            raise _RuntimeQuiesceDenied("RUNTIME_DOWN_HARDWARE_NOT_PROVEN_QUIET: " + ", ".join(blockers))
+        return True
+
     def _force_repair_authorized(self) -> bool:
         """Only the held DEPLOYMENT of an explicit Force (or a device-local
         repair from a non-IDLE state) may supersede an unresolved Runtime."""
@@ -1486,7 +1557,8 @@ class DeploymentCoordinator:
                 self.journal.write(record, "staging")
 
             lease = (self._runtime_asset_lease(self._asset_helper())()
-                     if previous is not None else nullcontext())
+                     if previous is not None and not self._runtime_down_under_force()
+                     else nullcontext())
             try:
                 with lease:
                     result = _provision_os_dependencies(packages, before_mutation=before_mutation)
@@ -2775,7 +2847,7 @@ class DeploymentCoordinator:
                     finally:
                         self.journal.phase_durations_ms["service_readiness"] = round((time.monotonic() - readiness_started) * 1000, 3)
 
-                if previous is not None:
+                if previous is not None and not self._runtime_down_under_force():
                     # The upgrade restarts the running Runtime: take its bounded
                     # quiesce (refused while any Site executes) right before
                     # activation so no Job/Package is admitted and then killed.
