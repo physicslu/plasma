@@ -1,6 +1,6 @@
 # PPU Deployment — Start Here
 
-Entry page for how a PYNQ-Z2 PPU is provisioned and updated today. It summarizes the D09–D13 API-first route in [AGENTS.md](../../AGENTS.md) and links its detailed contracts. Executable admission and recovery guards remain authoritative.
+This page owns the current API-first provisioning and update route for a PYNQ-Z2 PPU. [AGENTS.md](../../AGENTS.md) governs owner approval; executable admission and recovery guards remain authoritative.
 
 **Admission ≠ deployment completion ≠ Job READY.** B2 admission does not install. Standard B3 Install/Activate selects the verified Set; exceptional `stage_only` does not. Active identity is not proof of FPGA configuration or Site/Job readiness.
 
@@ -32,6 +32,10 @@ Entry page for how a PYNQ-Z2 PPU is provisioned and updated today. It summarizes
 
 ## Deployment route
 
+Do not restore the retired `ppu-z2-installer-core.py` as a shipped or installed
+entrypoint. Use the existing installer/Coordinator routes; the retirement does
+not relax integrity, transaction safety or recovery.
+
 The PPU Bootstrap API accepts the current Runtime Kit and Bundle v3 payloads. `plasmactl ppu update` and `plasmactl ppu bundle` call it directly; the Console reaches the same API through its BFF/Manager signed transport. Everything else listed below is a prerequisite, an internal step, a payload format or a design record.
 
 | Route | Purpose | Entry | Transaction | Authoritative document |
@@ -57,7 +61,7 @@ The Runtime release kit (`plasma-z2-ps-kit-*.tar.gz`) and Bundle v3 are currentl
 2. **Device enrollment.** Verify the board/FPGA identity yourself, then provision the root-owned `/etc/plasma/ppu-package-target.json` (mode `0600`: `platform`, `board`, `fpga_part`) and the device pairing credential. See [Target platform identity](../architecture/ppu-target-platform-identity.md).
 3. **Manager registry.** Add the PPU connection (Gateway endpoint `:18080`) to the Manager registry; Manager derives the Bootstrap endpoint on `:18081`. A registry entry is not programming registration.
 4. **Runtime deployment (Route A).** Install/upgrade the PPU Runtime + OpenOCD from the Console (EMode → PPU Sites → Runtime Deployment). Rollback and reboot persistence are evidenced on the physical Z2 per the Bootstrap document. The normal Product, Engineering, CI/CD acceptance, Path 2/3, same-version Update and performance route is Client → Bootstrap API → the existing Deployment Coordinator (DPS-01); `plasmactl ppu update` is its CLI entry and needs no Manager service. Device-local CLI uses the same Coordinator only for factory provisioning, authorized maintenance, manual clean installation, recovery and explicit Local CLI qualification. A failed API deployment is investigated and reported as FAIL/BLOCKED, never automatically retried through SSH or Local CLI. Local CLI timing is not end-to-end API timing. Completion is the transaction's terminal record plus a settled PPU `operation_state` after POST, while historical API records and unresolved transactions remain intact.
-5. **Assets (Route A, Bundle v3).** Deliver Asset Sets: Bundle stage B1 upload/commit (`/v1/uploads`) → B2 admission (`POST /v1/deployments`) → B3 install/verify and standard Active publication (`POST /v1/deployments`, `mode:activate`, `fpga_load` explicit); use `stage_only` only for deliberate staging. Identity and Runtime/Job quiescence remain mandatory. Independent physical activation and guarded B4 recovery are separate gates (see [glossary](../glossary.md#b1b2b3)).
+5. **Assets (Route A, Bundle v3).** Deliver Asset Sets: Bundle stage B1 upload/commit (`/v1/uploads`) → B2 admission (`POST /v1/deployments`) → B3 install/verify and standard Active publication (`POST /v1/deployments`, `mode:activate`, `fpga_load` explicit); use `stage_only` only for deliberate staging. Identity and Runtime/Job quiescence remain mandatory. Independent physical activation and guarded B4 recovery have separate technical checks, not extra owner approval gates (see [glossary](../glossary.md#b1b2b3)).
 6. **FPGA image.** Not a deployment step. An explicitly authorized B3 FPGA Bundle can load its Image through the existing protected Root Entry with the [six necessary checks](z2-minimal-six-check-admission.md). Programming-flow resolution by the PS FPGA Hardware Manager ([ADR-0004](../adr/0004-fpga-image-lifecycle-and-job-driven-loading.md)) reuses a compatible qualified Image or switches to one from the default FPGA Library before a Batch Reservation; host-only, physical switch NOT_RUN.
 7. **Engineering modules.** Package an eligible resource as Bundle v3 and use the Manager Bootstrap route under its normal admission and authorization. The retired SSH engineering installer is not an alternate deployment route.
 
