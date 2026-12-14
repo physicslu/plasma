@@ -32,10 +32,6 @@ This page owns the current API-first provisioning and update route for a PYNQ-Z2
 
 ## Deployment route
 
-Do not restore the retired `ppu-z2-installer-core.py` as a shipped or installed
-entrypoint. Use the existing installer/Coordinator routes; the retirement does
-not relax integrity, transaction safety or recovery.
-
 The PPU Bootstrap API accepts the current Runtime Kit and Bundle v3 payloads. `plasmactl ppu update` and `plasmactl ppu bundle` call it directly; the Console reaches the same API through its BFF/Manager signed transport. Everything else listed below is a prerequisite, an internal step, a payload format or a design record.
 
 | Route | Purpose | Entry | Transaction | Authoritative document |
