@@ -2,3 +2,20 @@
 .factorySiteLed[data-state="waiting"] i{background:#f59e0b}
 .factorySiteLedCard.state-waiting{border-color:#efc36a}
 .factoryConsoleNotice b{color:#9a3412}
+
+/* Demo profile belongs to the IC control column, not the label column. */
+.factoryConsoleV2 .programmingJobProfileSlot {
+  grid-column: 2;
+  min-width: 0;
+  margin-top: 4px;
+}
+.factoryConsoleV2 .demoProfileSummary {
+  display: block;
+  color: var(--text-soft, #51606f);
+  font-size: var(--operator-helper-font-size, 11px);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .factoryConsoleV2 .programmingJobProfileSlot { grid-column: 1; margin-top: 0; }
+}
