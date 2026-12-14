@@ -58,7 +58,19 @@ test("Control Station executes a real managed Mock Site Batch and writes durable
   expect(body.operations).toEqual(operations);
   expect(body.retry_limit).toBe(0);
   const batch = await settledManagerBatch(request, batchId!, 90_000);
-  expect(batch.outcome).toBe("PASS");
+  const diagnosis = batch as unknown as { reason?: string; units: Array<{
+    ppu_alias: string; site_id: number; outcome?: string; reason?: string; failure_domain?: string;
+  }> };
+  const diagnostic = JSON.stringify({
+    batch_id: batchId, outcome: batch.outcome, reason: diagnosis.reason,
+    activation: Object.fromEntries(Object.entries(batch.resource_activation ?? {}).map(([alias, value]) => [alias, {
+      result: value.result, reason: value.reason,
+      steps: value.steps.map(step => ({ step: step.step, result: step.result })),
+    }])),
+    units: diagnosis.units.map(unit => ({ ppu_alias: unit.ppu_alias, site_id: unit.site_id,
+      outcome: unit.outcome, reason: unit.reason, failure_domain: unit.failure_domain })),
+  });
+  expect(batch.outcome, diagnostic).toBe("PASS");
   expect(batch.units).toHaveLength(1);
   expect(batch.units[0]).toMatchObject({ ppu_alias: alias, site_id: 1 });
   const runs = await batchRuns(request, batch);

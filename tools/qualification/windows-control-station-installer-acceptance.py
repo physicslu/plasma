@@ -771,12 +771,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             ))]
             print("--- MSI uninstall actions ---", file=sys.stderr)
             print("\n".join(relevant[-100:]), file=sys.stderr)
-        log_root = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Plasma" / "logs"
-        if log_root.is_dir():
-            for path in sorted(log_root.glob("*")):
-                if path.is_file():
-                    print(f"--- {path.name} ---", file=sys.stderr)
-                    print(path.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
+        data_root = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Plasma"
+        for directory in ("logs", "mock-logs"):
+            log_root = data_root / directory
+            if log_root.is_dir():
+                for path in sorted(log_root.glob("*")):
+                    if path.is_file():
+                        print(f"--- {directory}/{path.name} ---", file=sys.stderr)
+                        print(path.read_text(encoding="utf-8", errors="replace")[-12000:], file=sys.stderr)
         return 2
     print("Windows Control Station Installer Pilot: PASS")
     return 0
