@@ -132,7 +132,7 @@ def git(*args, cwd=ROOT):
 
 def _qualification_resolver():
     # Also used by the staging workflow before optional project installation.
-    for path in (ROOT, ROOT / "software/python"):
+    for path in (ROOT, ROOT / "software/python", ROOT / "controller/storage/src"):
         if str(path) not in sys.path:
             sys.path.insert(0, str(path))
     from catalog.qualification.data_qualification import qualification_dependency_owners
@@ -268,7 +268,8 @@ def self_test():
     dq = _qualification_resolver()(lambda name: (ROOT / name).read_bytes(), set(src))
     for path, (role, owners) in dq.items():
         if role != "shared":
-            assert select(m, m, [path], {path: owners})["affected"] == [list(owner) for owner in owners]
+            result = select(m, m, [path], {path: owners})
+            assert result.get("affected") == [list(owner) for owner in owners], result
     assert dq["data/device-catalog/qualification/nxp/lpc11ux.json"][1] == (
         ("NXP", "LPC11U2X"), ("NXP", "LPC11UXX"))
     qualification_routing_self_test(m, dq)
