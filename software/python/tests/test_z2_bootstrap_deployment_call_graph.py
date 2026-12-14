@@ -186,6 +186,30 @@ def test_kit_propagates_api_id_to_existing_plasmactl_without_new_installer(tmp_p
     assert len(commands) == 2
 
 
+def test_kit_copies_coordinator_phase_timings_into_its_evidence(tmp_path: Path):
+    """DPS-03 R5: API transactions keep the Coordinator phase timings; evidence only."""
+    product = tmp_path / "product"
+    (product / "install").mkdir(parents=True)
+    (product / "install" / "last-install.json").write_text('{"result":"PASS","release_id":"v1"}')
+    kit = kit_tool.VerifiedKit(
+        root=tmp_path, release_id="v1", kit_sha256="d" * 64,
+        ppu_artifact=tmp_path / "p", ppu_sidecar=tmp_path / "ps", python_artifact=tmp_path / "y",
+        python_sidecar=tmp_path / "ys", openocd_artifact=tmp_path / "o", openocd_sidecar=tmp_path / "os",
+        plasmactl=tmp_path / "plasmactl",
+    )
+    def install(stdout):
+        return kit_tool.install_verified_kit(
+            kit, gateway_host="127.0.0.1", product_root=product,
+            runner=lambda argv, **kwargs: SimpleNamespace(returncode=0, stdout=stdout))
+    out = 'x\nplasma-deployment-phases {"staging": 1.5, "verifying": 2.0}\n{"result": "PASS"}\n'
+    assert install(out)["phase_durations_ms"] == {"staging": 1.5, "verifying": 2.0}
+    assert install("plasma-deployment-phases not-json\n")["phase_durations_ms"] is None
+    assert install("")["phase_durations_ms"] is None
+    source = (ROOT / "ps/bootstrap/ppu-bootstrap-deployment.py").read_text(encoding="utf-8")
+    finish = source[source.index('self.journal.write(record, "runtime_active")'):]
+    assert finish.index('"plasma-deployment-phases "') < finish.index("return {")
+
+
 def test_bootstrap_kit_requires_current_durable_coordinator_and_installer_core():
     source = BOOTSTRAP_KIT.read_text(encoding="utf-8")
     assert 'scripts / "ppu-bootstrap-deployment.py"' in source
