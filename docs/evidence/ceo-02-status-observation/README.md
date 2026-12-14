@@ -2,8 +2,9 @@
 
 Tracking and approved scope: [#1787](https://github.com/physicslu/plasma/issues/1787).
 Path 3, manual SWPC Codex. Gate 1 approved; Gate 2 NOT_APPROVED.
-Status: **IN_PROGRESS; Gate 2 NOT_READY**. No product candidate or performance
-improvement is claimed. No merge, deployment, shared-service restart or hardware.
+Status: **IN_PROGRESS; Gate 2 NOT_READY**. Product experiments are under
+measurement; no accepted improvement is claimed. No merge, deployment,
+shared-service restart or hardware.
 
 ## Source and measurement boundary
 
@@ -12,7 +13,8 @@ Independent branch refreshed to main `1c9fc7f2e12390a40090b2caf81a499674572bfb`;
 that delta does not change Manager status projection or serialization.
 No unmerged CEO-01 changes were included. Existing image source was refreshed
 in isolated local images; explicit source imports prevent older installed Mock
-packages from overriding the tested source. Production code remains unchanged.
+packages from overriding the tested source. Production code was unchanged at
+that diagnostic milestone.
 
 All live observations use eight independently identified Mock PPUs with the
 existing shared-role launcher, STM32F103C8T6, 65,536-byte image, ordered
@@ -84,7 +86,10 @@ CLI adoption and missed/stale-event evaluation are not yet accepted.
   copying and socket emission attribution incomplete.
 - S02: principal payload fields and current consumers identified; lifecycle
   attribution and safe projection design incomplete.
-- S03–S04: NOT_RUN; no product changes or timeout/retry/resource-limit increases.
+- S03: experiments now release the Batch lock while waiting for the workflow
+  owner, select a Run before projecting its dictionary, and omit JSON formatting
+  whitespace. Matched benefit is pending; no required payload field was removed.
+- S04: CLI polling changes NOT_RUN; existing authoritative behavior retained.
 - S05: existing mechanism inspected; executable acceptance pending.
 - S06: existing Batch coordinator/targets/lanes/repeat, CLI program and Manager
   invalidation suites: **323 passed, 1 skipped**, one pytest configuration
@@ -107,3 +112,31 @@ Local result SHA256: request diagnostic
 persistence diagnostic
 `d2dc7bf32577cad986258eb15717f770c455305b42985e4edc3b22bca2141d6d`.
 Private raw logs and credentials are excluded from publication.
+
+## Resumed implementation and baseline
+
+PR #1779 was checked while open, then merged at
+`0a976ccebb2c652083e07d3cb46155158ed937b6`. CEO-02 synchronized that merged main;
+no CEO-01 branch was modified. The final comparison starts from this baseline.
+Earlier comparisons remain historical and cannot prove a delta against #1779.
+
+The Status experiment retains coordinator -> workflow acquisition order and
+reads the Batch again after waiting without the coordinator lock. It builds
+the response only with both owners locked. The regression holds workflow busy,
+allows a concurrent Batch writer to finish, then verifies the resulting snapshot
+includes that write. A second regression rejects projection of unrelated Runs
+when an attempt is looked up by plan ID. Neither path adds persistence, cache,
+timeout, retry or compatibility state.
+
+Before synchronization with #1779, the affected suite passed **325 tests,
+1 skipped** in 247.45 seconds. Compact JSON passed the existing **10 ASGI
+transport tests**. Tests against the synchronized source are running.
+
+A new one-core actual-CLI pilot completed 32/32 PASS, 32 Mock safe-off receipts,
+one Start and one Batch POST, CLI exit 0; Manager Batch Time 7.519929 seconds.
+It verifies the harness, not a matched performance improvement. The final
+64-Site 0.15-core comparison uses actual CLI submission and polling, retains
+CLI errors and journals, and reconciles read-only after any observation failure.
+Three matched pairs are running. Initial baseline sample: 64/64 PASS, CLI exit 0,
+GET p95 6.903778 s, maximum 9.701299 s, zero CLI GET failures, Batch Time
+90.200055 s. This single sample is not final acceptance.
