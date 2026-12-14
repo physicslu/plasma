@@ -80,9 +80,12 @@ class StubBatches:
         self.calls.append(("start_batch", dict(body)))
         return {"ok": True, "batch": {"batch_id": RUN_ID, "outcome": None}}
 
-    def status_batch(self, batch_id):
+    def status_batch(self, batch_id, *, observation=False):
         self.calls.append(("status_batch", batch_id))
-        return {"ok": True, "batch": {"batch_id": batch_id, "outcome": "PARTIAL"}}
+        batch = {"batch_id": batch_id, "outcome": "PARTIAL"}
+        if observation:
+            batch["view"] = "observation"
+        return {"ok": True, "batch": batch}
 
     def request_stop_batch(self, batch_id, body):
         self.calls.append(("stop_batch", batch_id, dict(body)))
@@ -252,15 +255,18 @@ def test_canonical_reconciliation_is_a_get_only_and_takes_a_strict_start_id(mana
     assert workflow.calls == [] and batches.calls == []
 
 
-def test_the_canonical_batch_resource_is_not_under_a_ppu(manager):
+@pytest.mark.parametrize("observation", [False, True])
+def test_the_canonical_batch_resource_is_not_under_a_ppu(manager, observation):
     call, _workflow, _poller, batches = manager
     targets = [{"ppu_alias": "z2", "site_ids": [2, 3]},
                {"ppu_alias": "z2b", "site_ids": [2]}]
     status, payload = call("POST", CANONICAL, {"icpn": "X", "targets": targets,
                                                "operations": ["erase", "program", "verify"]})
     assert status == 202 and payload["batch"]["batch_id"] == RUN_ID
-    status, payload = call("GET", f"{CANONICAL}/{RUN_ID}")
+    suffix = "?view=observation" if observation else ""
+    status, payload = call("GET", f"{CANONICAL}/{RUN_ID}{suffix}")
     assert status == 200 and payload["batch"]["outcome"] == "PARTIAL"
+    assert (payload["batch"].get("view") == "observation") == observation
     status, payload = call("POST", f"{CANONICAL}/{RUN_ID}/stop", {"stop": "STOP_QUEUING"})
     assert status == 200 and payload["batch"]["stop_requested"] is True
     assert [c[0] for c in batches.calls] == ["start_batch", "status_batch", "stop_batch"]

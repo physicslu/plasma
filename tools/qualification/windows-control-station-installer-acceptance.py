@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Sequence
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
 MANAGER_SERVICE = "PlasmaManager"
@@ -201,6 +201,87 @@ def _assert_clean_install_managed_routing() -> None:
         raise InstallerAcceptanceError(
             f"clean-install managed routing returned an unexpected error contract: {payload}"
         )
+
+
+def _managed_mock_identity(deadline_s: float = 45) -> tuple[str, str, str, int, int]:
+    # Use the same Manager registration, class and execution readiness as the Console.
+    origin = f"http://127.0.0.1:{CONSOLE_PORT}/api/manager"
+    deadline = time.monotonic() + deadline_s
+    while time.monotonic() < deadline:
+        _, fleet = _request_json(f"{origin}/fleet")
+        ppus = fleet.get("ppus")
+        if isinstance(ppus, list) and len(ppus) == 1:
+            ppu = ppus[0]
+            alias = ppu.get("alias")
+            endpoint = urlsplit(ppu.get("endpoint") or "")
+            if (isinstance(alias, str) and alias and ppu.get("ppu_class") == "mock"
+                    and endpoint.scheme == "http" and endpoint.hostname == "127.0.0.1"
+                    and endpoint.port is not None and endpoint.username is None and endpoint.password is None
+                    and ppu.get("execution_ready") is True and ppu.get("identity_conflict") is False
+                    and isinstance(ppu.get("ppu"), dict) and ppu["ppu"].get("site_count") == 1
+                    and ppu["ppu"].get("enabled_site_count") == 1
+                    and [site.get("site_id") for site in ppu.get("sites") or []] == [1]):
+                status, response = _request_json(f"{origin}/registry/{quote(alias, safe='')}/bootstrap")
+                pairing = response.get("pairing") or {}
+                device = pairing.get("device_id")
+                controller = pairing.get("controller_id")
+                generation = pairing.get("controller_generation")
+                if (status == 200 and pairing.get("paired") is True
+                        and pairing.get("device_authenticated") is True and pairing.get("ppu_class") == "mock"
+                        and isinstance(device, str) and device
+                        and isinstance(controller, str) and controller
+                        and type(generation) is int and generation > 0):
+                    return alias, device, controller, generation, endpoint.port
+        time.sleep(0.25)
+    raise InstallerAcceptanceError("clean MSI did not report exactly one authenticated, ready Mock PPU and one Site")
+
+
+def _assert_managed_mock_batch(node: Path, e2e: Path) -> int:
+    identity = _managed_mock_identity()
+    cli = e2e / "node_modules" / "@playwright" / "test" / "cli.js"
+    if not cli.is_file():
+        raise InstallerAcceptanceError(f"pinned Browser acceptance dependency not prepared: {cli}")
+    result = subprocess.run(
+        [str(node), str(cli), "test", "--config=playwright.mock-cd.config.ts",
+         "installed-mock-batch.spec.ts", "--reporter=line"],
+        cwd=e2e, env={**os.environ, "CI": "1", "MOCK_CD_WEB_URL": f"http://127.0.0.1:{CONSOLE_PORT}",
+                      "PLASMA_INSTALLED_MOCK_PPU": identity[0]},
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+        errors="replace", check=False, timeout=240,
+    )
+    print(result.stdout.rstrip(), flush=True)
+    proofs = re.findall(r"Installed Control Station Mock Batch: (\{[^\r\n]+\})", result.stdout)
+    if result.returncode or len(proofs) != 1:
+        raise InstallerAcceptanceError("installed Windows Browser Batch did not return one passing proof")
+    proof = json.loads(proofs[0])
+    if (proof["outcome"] != "PASS" or proof["ppu_alias"] != identity[0] or proof["site_id"] != 1
+            or proof["operations"] != ["erase", "program", "verify"]
+            or not re.fullmatch(r"[0-9a-f]{32}", proof["batch_id"])):
+        raise InstallerAcceptanceError("installed Windows Browser Batch proof did not match the requested Mock Site")
+    _stop_services()
+    _start_services()
+    if _managed_mock_identity() != identity:
+        raise InstallerAcceptanceError("Windows SCM restart changed Mock enrollment identity or generation")
+    status, batch = _request_json(
+        f"http://127.0.0.1:{CONSOLE_PORT}/api/manager/programming/batches/{proof['batch_id']}")
+    batch = batch.get("batch", batch)
+    if status != 200 or batch.get("batch_id") != proof["batch_id"] or batch.get("outcome") != "PASS":
+        raise InstallerAcceptanceError("the Browser Batch terminal result did not survive Windows SCM restart")
+    print("Windows installer authenticated Mock registration, Browser Batch and restart recovery: PASS", flush=True)
+    return identity[-1]
+
+
+def _assert_managed_mock_uninstalled(release: Path, gateway_port: int) -> None:
+    prefix = (str(release) + chr(92)).replace("'", "''")
+    _powershell(
+        f"$prefix='{prefix}'; "
+        "$left=Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object "
+        "{ $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, 'OrdinalIgnoreCase') }; "
+        "if ($left) { throw ('Uninstall left installed runtime processes: ' + ($left.ProcessId -join ', ')) }; "
+        f"$listener=Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object LocalPort -eq {gateway_port}; "
+        "if ($listener) { throw 'Uninstall left the Windows Mock Gateway listening' }"
+    )
+    print("Windows installer Mock Gateway and owned runtime process cleanup: PASS", flush=True)
 
 
 def _free_port() -> int:
@@ -394,7 +475,7 @@ def _assert_os_offline(release: Path) -> None:
     print("Windows OS firewall denies packaged Manager and BFF Internet; loopback services: PASS", flush=True)
 
 
-def run_acceptance(msi: Path) -> None:
+def run_acceptance(msi: Path, *, mock_browser_tests: Path | None = None) -> None:
     if sys.platform != "win32":
         raise InstallerAcceptanceError("Windows installer acceptance requires Windows")
     msi = msi.resolve()
@@ -435,6 +516,8 @@ def run_acceptance(msi: Path) -> None:
     _assert_console_static_assets()
     _assert_clean_install_managed_routing()
     _assert_packaged_mock(venv_python)
+    gateway_port = (_assert_managed_mock_batch(bundled_node, mock_browser_tests.resolve())
+                    if mock_browser_tests is not None else None)
     print("Windows installer self-contained runtime binding: PASS", flush=True)
     print("Windows installer initial SCM launch: PASS", flush=True)
     print("Windows installer Control Station product entry and static assets: PASS", flush=True)
@@ -475,6 +558,8 @@ def run_acceptance(msi: Path) -> None:
         raise InstallerAcceptanceError(f"msiexec uninstall failed with {uninstall.returncode}; log={uninstall_log}")
     if _service_state(MANAGER_SERVICE) is not None or _service_state(CONSOLE_SERVICE) is not None:
         raise InstallerAcceptanceError("uninstall left SCM services registered")
+    if gateway_port is not None:
+        _assert_managed_mock_uninstalled(release, gateway_port)
     if release.exists():
         remaining = sorted(str(path.relative_to(release)) for path in release.rglob("*"))
         excerpt = "\n".join(remaining[:100])
@@ -631,16 +716,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--previous-msi", type=Path)
     parser.add_argument("--candidate-sha")
     parser.add_argument("--failure-msi", type=Path)
+    parser.add_argument("--mock-browser-tests", type=Path, help="existing Playwright workspace with pinned browsers installed")
     args = parser.parse_args(argv)
     if bool(args.previous_msi) != bool(args.candidate_sha):
         parser.error("--previous-msi and --candidate-sha must be supplied together")
     if args.failure_msi and not args.previous_msi:
         parser.error("--failure-msi requires a previous release")
+    if args.mock_browser_tests and args.previous_msi:
+        parser.error("--mock-browser-tests requires a clean installation rather than an upgrade")
     try:
         if args.previous_msi:
             run_upgrade_acceptance(args.msi, args.previous_msi, args.candidate_sha, args.failure_msi)
         else:
-            run_acceptance(args.msi)
+            run_acceptance(args.msi, mock_browser_tests=args.mock_browser_tests)
     except InstallerAcceptanceError as exc:
         print(f"windows-control-station-installer-acceptance: {exc}", file=sys.stderr)
         uninstall_log = args.msi.resolve().with_suffix(".uninstall.log")
