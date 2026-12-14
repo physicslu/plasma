@@ -736,9 +736,8 @@ class ProgrammingBatchCoordinator:
         """One definite PASS or FAIL settles exactly one Cycle, once.
 
         Retry Attempts inside it are counted separately and never consume
-        another Cycle. The segment record is written first; a crash between
-        the two writes is recognised on restart by the Cycle ID and never
-        counted twice.
+        another Cycle. History and the Site state commit together; recovery
+        uses the Cycle ID to avoid counting a settled Cycle twice.
         """
         with self._lock:
             cycle = unit["cycle"]
@@ -1246,6 +1245,7 @@ class ProgrammingBatchCoordinator:
             # Intent is durable before the lane may act on it. A journal that
             # cannot take it refuses the Continue; nothing is started.
             previous = (cycle["continued_seq"], cycle["last_continue"])
+            staged_count = len(self._staged_ledger)
             try:
                 self._ledger_append_locked(batch_id, event)
                 cycle.update(continued_seq=seq, last_continue=event)
@@ -1253,6 +1253,8 @@ class ProgrammingBatchCoordinator:
                 self._persist_locked()
             except Exception as exc:  # noqa: BLE001 - reported as a refusal
                 cycle["continued_seq"], cycle["last_continue"] = previous
+                # A refused Continue must not leak into a later durable group.
+                del self._staged_ledger[staged_count:]
                 raise ProgrammingError(503, "manager_shared_control_failure",
                                        self._control_failure
                                        or f"BATCH_JOURNAL_{type(exc).__name__}") from exc

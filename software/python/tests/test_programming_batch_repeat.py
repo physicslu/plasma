@@ -396,16 +396,25 @@ def test_continue_journal_failure_is_refused_and_nothing_runs(tmp_path):
     def broken(*_a, **_k):
         raise OSError("disk full")
     original = s.batches._write_journal_locked
-    s.batches._write_journal_locked = broken
-    with pytest.raises(ProgrammingError) as caught:
-        s.cont(seq=seq)
-    assert caught.value.status == 503
-    assert s.batches._control_failure is not None
-    s.batches._write_journal_locked = original
+    # Restore persistence before the background lane can terminalize.
+    with s.batches._lock:
+        s.batches._write_journal_locked = broken
+        try:
+            with pytest.raises(ProgrammingError) as caught:
+                s.cont(seq=seq)
+            assert caught.value.status == 503
+            assert s.batches._control_failure is not None
+        finally:
+            s.batches._write_journal_locked = original
     batch = s.done()
     assert batch["failure_domain"] == "SHARED_CONTROL_FAILURE"
     assert batch["units"][0]["cycle"]["continued_seq"] == 0
     assert len(s.gateway.posts) == 1
+    assert s.ledger("continue") == []
+    restarted = reload(s)
+    assert restarted.status_batch(s.batch_id)["batch"]["units"][0]["cycle"]["continued_seq"] == 0
+    assert not any(r["type"] == "continue"
+                   for r in restarted.cycle_records(s.batch_id)["records"])
 
 
 def reload(s):
