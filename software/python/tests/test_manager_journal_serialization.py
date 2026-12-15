@@ -274,7 +274,7 @@ def test_live_unlink_during_fsync_never_publishes_commit(tmp_path, monkeypatch):
             # A denied unlink is a protected commit; if the OS permits the
             # unlink, the production log must still detect it and refuse.
             try:
-                log.sync({"run": {"r1": run("r1", outcome="PASS")}})
+                sync_all(log, {"run": {"r1": run("r1", outcome="PASS")}})
             except pl.ProductionLogError as exc:
                 assert exc.code == "PRODUCTION_LOG_ACTIVE_FILE_CHANGED"
                 assert log.entities("run") == old_state
