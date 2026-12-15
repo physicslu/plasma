@@ -569,18 +569,28 @@ def test_historical_ufqfpn36_route_rejects_corrected_vfqfpn36_identity(
             if value["catalog_level"] == 3} == initial_l3
 
 
-def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
+def test_xl_exact_twenty_isolated_publish_and_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from collections import Counter
     from catalog.qualification.openocd_software_qualification import (
-        APPLICABILITY_REL, XL_QUALIFICATION_REL,
-        get_default_openocd_software_qualification_registry,
+        APPLICABILITY_REL, UNIFIED_SOURCE_LOCK_REL, XL_QUALIFICATION_REL,
+        OpenOCDSoftwareQualificationRegistry,
     )
 
-    registry = get_default_programming_qualification_registry()
-    provider = get_default_openocd_software_qualification_registry()
-    assert provider is not None
+    from catalog.catalog_engineering_repository import _read_accepted_results
+    from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
+    from plasma_web.runtime_evidence_root import default_runtime_evidence_root
+
+    def unscoped(*args, **kwargs):
+        raise AssertionError("whole Registry initialized for a scoped XL transaction")
+    monkeypatch.setattr(OpenOCDSoftwareQualificationRegistry, "__init__", unscoped)
+    monkeypatch.setattr(ProgrammingQualificationRegistry, "__init__", unscoped)
     catalog = get_default_device_catalog()
-    xl = json.loads((provider._root / XL_QUALIFICATION_REL).read_text())
+    root = default_runtime_evidence_root()
+    approved = _read_accepted_results(default_catalog_manifest_path(), catalog)
+    xl = json.loads((root / XL_QUALIFICATION_REL).read_text())
+    unified = json.loads((root / UNIFIED_SOURCE_LOCK_REL).read_text())
     exacts = {item["icpn"] for item in xl["records"]}
     assert len(exacts) == 20
 
@@ -608,15 +618,17 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
               for key, value in snapshot.qualifications.items()
               if value["catalog_level"] == 3}
     group = xl["manufacturer_programming_group"]
-    applicability = json.loads((provider._root / APPLICABILITY_REL).read_text())
+    applicability = json.loads((root / APPLICABILITY_REL).read_text())
     ordering_lock = applicability["manufacturer_authority"]["ordering"]
-    ordering = json.loads((provider._root / ordering_lock["path"]).read_text())
+    ordering = json.loads((root / ordering_lock["path"]).read_text())
     identity_lock = applicability["manufacturer_authority"]["production_exact_identity"]
     changes = []
     for item in xl["records"]:
         record = catalog.resolve("STMicroelectronics", item["icpn"])
         assert record is not None
-        q = json.loads(json.dumps(registry.describe(record.vendor, record.identifier)))
+        q = json.loads(json.dumps(approved[(record.vendor.casefold(), record.identifier.casefold())][4]))
+        q.pop("product_display")
+        q["qualification_gaps"] = []
         assert q["catalog_level"] == 2 and q["execution_authorized"] is False
         size = item["main_flash_size_bytes"] // 1024
         geometry_id = f"{record.base_device.lower()}-{size}k-catalog-v1"
@@ -633,7 +645,7 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
             "exact_icpn": record.identifier, "evidence_id": evidence_id,
         }
         route_lock = item["package_route"]
-        route_bytes = (provider._root / route_lock["path"]).read_bytes()
+        route_bytes = (root / route_lock["path"]).read_bytes()
         assert hashlib.sha1(b"blob " + str(len(route_bytes)).encode() + b"\0" +
                             route_bytes).hexdigest() == route_lock["git_blob_sha1"]
         route = json.loads(route_bytes)
@@ -641,7 +653,7 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
             "base_device": record.base_device, "density_class": "xl",
             "ordering_authority_id": ordering["authority_id"],
             "ordering_source_blob": ordering_lock["git_blob_sha1"],
-            "provider_source_lock_id": provider.historical_source_lock_id,
+            "provider_source_lock_id": xl['provider_source_lock_id'],
             "programming_group_id": group["group_id"],
             "geometry_id": geometry_id,
             "package_route_source": {"path": route_lock["path"],
@@ -650,17 +662,26 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
         }
         packet["fact_references"] = {
             "identity": f"{identity_lock['path']}#{record.identifier}",
-            "route": f"{provider.source_lock_id}#{provider.provider['target_config']}",
+            "route": f"{unified['source_lock_id']}#{unified['provider']['target_config']}",
             "geometry": (f"{record.source_reference}#{ordering['records']['STM32F103']['bands'][-1]['document']};"
                          f"st_pm0068_documentary_review:"
                          f"{group['manufacturer_evidence']['source_lock']['st_pm0068_documentary_review']}"),
-            "operations": f"{provider.qualification_id}#{group['group_id']}",
+            "operations": f"{q['registry_id']}#{group['group_id']}",
         }
         packet_path.write_text(json.dumps(packet))
         q["publication_evidence"]["source_sha256"] = hashlib.sha256(packet_path.read_bytes()).hexdigest()
         changes.append({"record": asdict(record), "qualification": q})
 
     assert len(repo.validate_changes(changes)) == 20
+    geometry = (root / xl["records"][0]["geometry"]["path"]).resolve()
+    read = Path.read_bytes
+    def tampered(path):
+        result = read(path)
+        return result + b" " if path == geometry else result
+    with monkeypatch.context() as isolated:
+        isolated.setattr(Path, "read_bytes", tampered)
+        with pytest.raises(DeviceCatalogIntegrityError, match="XL source lock drift"):
+            repo.validate_changes([changes[0]])
     bad_capacity = json.loads(json.dumps(changes[0]))
     bad_capacity["qualification"]["programming"]["flash_geometry"]["main_flash_size_bytes"] += 2048
     with pytest.raises(DeviceCatalogIntegrityError, match="reviewed facts|geometry"):

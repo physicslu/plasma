@@ -618,18 +618,81 @@ def _fetch_official_exact_source(url: str) -> bytes:
     return content
 
 
+def _source_locked_xl_provider(record: DeviceCatalogRecord, profile_id: str):
+    """Resolve one XL part from the existing, immutable reviewed v11 sources."""
+    from types import SimpleNamespace
+    from catalog.qualification.openocd_software_qualification import (
+        HISTORICAL_PROVIDER, SOURCE_LOCK_REL, QUALIFICATION_V11_REL, XL_QUALIFICATION_REL,
+        OpenOCDSoftwareQualificationRegistry, _git_blob_sha1,
+    )
+    from plasma_web.runtime_evidence_root import default_runtime_evidence_root
+
+    root = default_runtime_evidence_root()
+
+    def read(lock):
+        path = (root / lock["path"]).resolve()
+        if not path.is_relative_to(root.resolve()):
+            raise DeviceCatalogIntegrityError("L2 XL source outside authority root")
+        data = path.read_bytes()
+        if _git_blob_sha1(data) != lock["git_blob_sha1"]:
+            raise DeviceCatalogIntegrityError(f"L2 XL source lock drift: {lock['path']}")
+        return data
+
+    try:
+        source = json.loads(read({"path": SOURCE_LOCK_REL,
+                                  "git_blob_sha1": "cd51329857250a24fcb5cc34b14d20076f648462"}))
+        # This is the same reviewed v11 Git identity used by the
+        # F102 release's predecessor lock. It grants no runtime access.
+        v11 = json.loads(read({"path": QUALIFICATION_V11_REL,
+                               "git_blob_sha1": "8e2307dfa1f0b36b17d7ba32a3671d4ba5e98498"}))
+        read(v11["existing_qualification"])
+        if v11["xl_qualification"]["path"] != XL_QUALIFICATION_REL:
+            raise DeviceCatalogIntegrityError("L2 XL qualification source mismatch")
+        xl = json.loads(read(v11["xl_qualification"]))
+        for key in ("target_extension_source_lock", "catalog_source_lock",
+                    "ordering_source_lock", "programming_profile"):
+            read(xl[key])
+        read(json.loads(read(xl["manufacturer_source_lock"]))["documentary_review"])
+        matches = [row for row in xl["records"] if row["icpn"] == record.identifier]
+        if len(matches) > 1:
+            raise DeviceCatalogIntegrityError("L2 ambiguous reviewed XL Exact ICPN")
+        if matches:
+            exact = matches[0]
+            if (exact["manufacturer"], exact["base_device"], exact["programming_profile_id"]) != (
+                    record.vendor, record.base_device, profile_id):
+                raise DeviceCatalogIntegrityError("L2 reviewed XL Exact identity mismatch")
+            for key in ("geometry", "package_route"):
+                read(exact[key])
+        # Other orders still require their independently reviewed Exact identity
+        # and digest-locked package route in _validate_data_only_l2.
+        historical = xl["provider"]
+        if (source["provider"] != HISTORICAL_PROVIDER
+                or xl["provider_source_lock_id"] != source["source_lock_id"]):
+            raise DeviceCatalogIntegrityError("L2 XL Provider source lock mismatch")
+        holder = SimpleNamespace(_root=root,
+                                 qualification_id="adr0002-phase2-openocd-012-stm32f103-vfqfpn36-10-v1",
+                                 _programming_groups_by_profile={profile_id: xl["manufacturer_programming_group"]})
+        OpenOCDSoftwareQualificationRegistry._rebind_to_unified_provider(holder, root, source, historical)
+        return holder
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise DeviceCatalogIntegrityError("L2 scoped XL Provider source unavailable") from exc
+
+
 def _validate_data_only_l2(self, record: DeviceCatalogRecord, q: dict[str, Any],
                            reviewed: dict[str, Any]) -> None:
     """Data-only medium-density applicability; no exact static qualification allowlist."""
     from catalog.qualification.openocd_software_qualification import (
-        APPLICABILITY_REL, get_default_openocd_software_qualification_registry,
-        _git_blob_sha1,
+        APPLICABILITY_REL, get_default_openocd_software_qualification_registry, _git_blob_sha1,
     )
 
-    provider = get_default_openocd_software_qualification_registry()
-    if provider is None or q.get("catalog_level") != 2:
+    if q.get("catalog_level") != 2:
         raise DeviceCatalogIntegrityError("L2 requires a source-validated Provider applicability")
     profile_id = q.get("programming", {}).get("programming_profile_id")
+    provider = (_source_locked_xl_provider(record, profile_id)
+                if profile_id == "stm32f1-xl-density-flash-v0"
+                else get_default_openocd_software_qualification_registry())
+    if provider is None:
+        raise DeviceCatalogIntegrityError("L2 requires a source-validated Provider applicability")
     group = provider._programming_groups_by_profile.get(profile_id)
     if not isinstance(group, dict):
         raise DeviceCatalogIntegrityError("L2 Provider/Profile/geometry/operations lack exact applicability")
