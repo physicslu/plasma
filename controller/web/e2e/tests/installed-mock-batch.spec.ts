@@ -80,12 +80,51 @@ test("Control Station executes a real managed Mock Site Batch and writes durable
       })),
     });
   };
+  // The Batch activation view is published after activation returns, so an
+  // empty activation object does not identify the stage of a stalled B3.
+  // Observe only the existing authenticated status API and allowlisted codes;
+  // never log credentials, signed requests, arbitrary error text or receipts.
+  const observeBootstrap = async () => {
+    const code = (value: unknown) =>
+      typeof value === "string" && /^[a-z0-9_.:-]{1,120}$/i.test(value) ? value : null;
+    try {
+      const response = await request.get(
+        `/api/manager/registry/${encodeURIComponent(alias)}/bootstrap`, { timeout: 5_000 });
+      if (!response.ok()) {
+        console.error("Installed Mock Bootstrap diagnostic HTTP:", response.status());
+        return;
+      }
+      const view = await response.json() as {
+        pairing?: { device_authenticated?: boolean; authentication?: string };
+        bootstrap?: {
+          deployment?: { state?: string; transaction_id?: string; error_code?: string };
+          operation?: { operation_state?: string };
+          runtime_deployment?: { state?: string; source?: string };
+        };
+      };
+      console.error("Installed Mock Bootstrap diagnostic:", JSON.stringify({
+        batch_id: batchId,
+        authenticated: view.pairing?.device_authenticated === true,
+        authentication: code(view.pairing?.authentication),
+        deployment_state: code(view.bootstrap?.deployment?.state),
+        transaction_id: code(view.bootstrap?.deployment?.transaction_id),
+        error_code: code(view.bootstrap?.deployment?.error_code),
+        operation_state: code(view.bootstrap?.operation?.operation_state),
+        runtime_deployment_state: code(view.bootstrap?.runtime_deployment?.state),
+        runtime_deployment_source: code(view.bootstrap?.runtime_deployment?.source),
+      }));
+    } catch {
+      console.error("Installed Mock Bootstrap diagnostic unavailable");
+    }
+  };
   const batch = await settledManagerBatch(request, batchId!, 90_000).catch(async error => {
     // A live Batch that never settles also needs evidence. Read only; never retry it.
     const current = await managerBatch(request, batchId!).catch(() => null);
     if (current) console.error("Installed Mock Batch at deadline:", describeBatch(current));
+    await observeBootstrap();
     throw error;
   });
+  if (batch.outcome !== "PASS") await observeBootstrap();
   expect(batch.outcome, describeBatch(batch)).toBe("PASS");
   expect(batch.units).toHaveLength(1);
   expect(batch.units[0]).toMatchObject({ ppu_alias: alias, site_id: 1 });

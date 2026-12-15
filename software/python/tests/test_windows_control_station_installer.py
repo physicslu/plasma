@@ -565,6 +565,30 @@ def test_native_b3_reconciles_private_coordinator_journal(tmp_path, monkeypatch)
     root = tmp_path / "bootstrap"
     windows_state.protect_new_directory(root)
     paths = service.ServicePaths(state_root=root)
+    # The API journal is polled while B3 publishes its next state. It must
+    # read from the native ACL-validated handle, not reopen the pathname.
+    api_path = paths.deployment_record
+    api_record = {"schema_version": 1, "transaction_id": "1" * 32,
+                  "upload_id": "2" * 32, "state": "queued"}
+    service._atomic_json(api_path, api_record)
+    original_read_text = Path.read_text
+
+    def reject_api_path_reopen(path, *args, **kwargs):
+        if path == api_path:
+            pytest.fail("private API journal was reopened by pathname")
+        return original_read_text(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", reject_api_path_reopen)
+        assert service._deployment_api_record(paths) == api_record
+        api_record["state"] = "running"
+        service._atomic_json(api_path, api_record)
+        assert service._deployment_api_record(paths) == api_record
+    subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32/icacls.exe"),
+                    str(api_path), "/grant", "*S-1-1-0:F"], check=True, capture_output=True, timeout=10)
+    with pytest.raises(service.BootstrapServiceError, match="cannot read bootstrap state"):
+        service._deployment_api_record(paths)
+
     journal = engine.Journal(paths.coordinator_journal)
     assert journal.read() is None
     assert service._read_coordinator_journal(paths) is None

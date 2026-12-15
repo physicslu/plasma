@@ -291,13 +291,26 @@ def _read_json(path: Path) -> dict[str, Any]:
 
 
 def _read_private_json(path: Path) -> dict[str, Any]:
+    if sys.platform == "win32":
+        # Use the very handle whose DACL/reparse status was checked. Reopening
+        # the path via Path.read_text loses that binding and uses CRT sharing
+        # rather than the native reader's explicit FILE_SHARE_DELETE policy.
+        try:
+            fd = _open(path, os.O_RDONLY | _NOFOLLOW | _CLOEXEC)
+            with os.fdopen(fd, "r", encoding="utf-8") as stream:
+                if not _private_regular_file(stream.fileno()):
+                    raise BootstrapServiceError("bootstrap state is not a private regular file")
+                payload = json.load(stream)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise BootstrapServiceError(f"cannot read bootstrap state {path}: {exc}") from exc
+        if not isinstance(payload, dict):
+            raise BootstrapServiceError(f"bootstrap state must be a JSON object: {path}")
+        return payload
     try:
         metadata = path.stat()
     except OSError as exc:
         raise BootstrapServiceError(f"cannot stat bootstrap state {path}: {exc}") from exc
-    if sys.platform == "win32":
-        fcntl.validate_path(path)
-    elif metadata.st_mode & 0o077:
+    if metadata.st_mode & 0o077:
         raise BootstrapServiceError(f"bootstrap state permissions are too broad: {path}")
     return _read_json(path)
 
