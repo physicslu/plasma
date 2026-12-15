@@ -267,9 +267,23 @@ def _atomic_json(path: Path, payload: Mapping[str, Any], mode: int = 0o600) -> N
         stream.flush()
         os.fsync(stream.fileno())
     temporary.chmod(mode)
-    _replace(temporary, path)
     if sys.platform == "win32":
-        return
+        # MoveFileExW can refuse a replacement during a brief overlapping
+        # reader/Windows scanner open. Retry only this SAME flushed journal
+        # publication, never the deployment or a device mutation. Permanent
+        # ACL/permission failures still fail closed after a bounded interval.
+        for attempt in range(6):
+            try:
+                _replace(temporary, path)
+                return
+            except OSError as exc:
+                code = getattr(exc, "winerror", None)
+                if code not in (5, 32, 33) or attempt == 5:
+                    raise
+                if attempt == 0:
+                    sys.stderr.write(f"plasma-bootstrap journal replace contention: winerror={code}\n")
+                time.sleep(0.05 * (attempt + 1))
+    _replace(temporary, path)
     try:
         directory_fd = _open(path.parent, os.O_RDONLY)
     except OSError:
@@ -1636,7 +1650,8 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             return True
         return journal is not None and journal.get("state") not in COORDINATOR_SAFE_RESTART_STATES
 
-    def _start_worker(self, worker: Callable[[], None], owner_id: str) -> None:
+    def _start_worker(self, worker: Callable[[], None], owner_id: str,
+                      transaction_id: str) -> None:
         """Run a deployment worker holding the restart fence shared until its
         terminal record is written. The admitting request already holds it, so
         the restart guard cannot slip in between admission and this hold."""
@@ -1645,6 +1660,33 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         def held() -> None:
             try:
                 worker()
+            except Exception as exc:
+                # Includes failure of the very first queued -> running
+                # journal write, outside the runner's own try/except. Never
+                # leave an abandoned in-flight transaction apparently active.
+                # A worker failure is NOT proof that the device was untouched.
+                error = type(exc).__name__
+                code = getattr(exc, "winerror", None)
+                sys.stderr.write(
+                    f"plasma-bootstrap deployment worker failed: transaction={transaction_id} "
+                    f"type={error} winerror={code}\n")
+                try:
+                    current = _deployment_api_record(self.bootstrap_paths)
+                    if (current is not None and current["transaction_id"] == transaction_id
+                            and current["state"] in DEPLOYMENT_API_IN_FLIGHT_STATES):
+                        self.operation_gate.transition("RECOVERY", reason="deployment worker failed",
+                                                       owner_id=owner_id)
+                        current.update(state="recovery_required",
+                                       error_code="deployment_worker_unreconciled", error=error,
+                                       result=None, updated_at_epoch_s=time.time())
+                        _atomic_json(self.bootstrap_paths.deployment_record, current)
+                except Exception as publication_error:
+                    # Keep the original journal as evidence; the operation
+                    # gate below remains fail-closed even if storage is down.
+                    sys.stderr.write(
+                        "plasma-bootstrap deployment worker recovery publication failed: "
+                        f"transaction={transaction_id} type={type(publication_error).__name__} "
+                        f"winerror={getattr(publication_error, 'winerror', None)}\n")
             finally:
                 # A worker that died before its terminal transition never
                 # leaves DEPLOYMENT held: unresolved is RECOVERY, not IDLE.
@@ -2232,7 +2274,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             record["updated_at_epoch_s"] = time.time()
             self._finish_deployment(record, owner_record["id"])
 
-        self._start_worker(worker, owner_record["id"])
+        self._start_worker(worker, owner_record["id"], transaction_id)
         return record
 
     def plan_job_fpga(self, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -2378,7 +2420,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             record["updated_at_epoch_s"] = time.time()
             self._finish_deployment(record, operation["id"])
 
-        self._start_worker(worker, operation["id"])
+        self._start_worker(worker, operation["id"], transaction_id)
         return record
 
     def start_deployment(self, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -2521,7 +2563,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             record["updated_at_epoch_s"] = time.time()
             self._finish_deployment(record, owner["id"])
 
-        self._start_worker(worker, owner["id"])
+        self._start_worker(worker, owner["id"], transaction_id)
         return record
 
 

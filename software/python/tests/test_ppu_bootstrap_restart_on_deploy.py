@@ -611,7 +611,7 @@ def test_deployment_worker_holds_the_fence_until_its_record_is_written(tmp_path)
     owner = SimpleNamespace(bootstrap_paths=paths, deployment_thread=None,
                             operation_gate=SimpleNamespace(
                                 transition=lambda state, **kw: ended.append((state, kw["owner_id"]))))
-    service.BootstrapHTTPServer._start_worker(owner, worker, "owner-1")
+    service.BootstrapHTTPServer._start_worker(owner, worker, "owner-1", API)
     started.wait(5)
     assert not _can_take(paths.restart_fence)       # guard cannot slip in mid-transaction
     release.set()
@@ -619,6 +619,43 @@ def test_deployment_worker_holds_the_fence_until_its_record_is_written(tmp_path)
     assert _can_take(paths.restart_fence)
     # DPS-01: a worker never leaves its own DEPLOYMENT held when it ends.
     assert ended == [("RECOVERY", "owner-1")]
+
+
+@pytest.mark.parametrize("state, transaction, expected", [
+    ("queued", API, "recovery_required"),
+    ("running", API, "recovery_required"),
+    ("succeeded", API, "succeeded"),
+    ("queued", "b" * 32, "queued"),
+])
+def test_worker_exception_never_leaves_its_own_inflight_record(tmp_path, capsys,
+                                                             state, transaction, expected):
+    paths = service.ServicePaths(state_root=tmp_path / "state")
+    service._atomic_json(paths.deployment_record, {
+        "schema_version": 1, "transaction_id": transaction,
+        "upload_id": "c" * 32, "state": state,
+    })
+    transitions = []
+    owner = SimpleNamespace(bootstrap_paths=paths, deployment_thread=None,
+                            operation_gate=SimpleNamespace(
+                                transition=lambda state, **kw: transitions.append(state)))
+
+    def worker():
+        raise OSError("private fixture detail")
+
+    service.BootstrapHTTPServer._start_worker(owner, worker, "owner-1", API)
+    owner.deployment_thread.join(5)
+    assert not owner.deployment_thread.is_alive()
+    result = service._deployment_api_record(paths)
+    assert result["state"] == expected
+    assert result["transaction_id"] == transaction
+    if expected == "recovery_required":
+        assert result["error_code"] == "deployment_worker_unreconciled"
+        assert result["result"] is None
+    assert transitions[-1] == "RECOVERY"
+    assert _can_take(paths.restart_fence)
+    diagnostic = capsys.readouterr().err
+    assert "deployment worker failed" in diagnostic and API in diagnostic
+    assert "private fixture detail" not in diagnostic
 
 
 def test_request_in_flight_makes_the_guard_wait_not_restart(tmp_path):

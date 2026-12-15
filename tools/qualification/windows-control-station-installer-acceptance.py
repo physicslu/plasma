@@ -1020,7 +1020,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                 for path in sorted(log_root.glob("*")):
                     if path.is_file():
                         print(f"--- {directory}/{path.name} ---", file=sys.stderr)
-                        print(path.read_text(encoding="utf-8", errors="replace")[-12000:], file=sys.stderr)
+                        log = path.read_text(encoding="utf-8", errors="replace")
+                        # Preserve early nonsecret worker diagnostics even if
+                        # hundreds of authenticated status polls fill the tail.
+                        if directory == "mock-logs" and path.name.endswith("-bootstrap.log"):
+                            markers = ("plasma-bootstrap deployment worker failed:",
+                                       "plasma-bootstrap deployment worker recovery publication failed:",
+                                       "plasma-bootstrap journal replace contention:")
+                            diagnostics = [line for line in log.splitlines()
+                                           if line.startswith(markers)]
+                            if diagnostics:
+                                print("--- Bootstrap worker/journal diagnostics ---", file=sys.stderr)
+                                print("\n".join(diagnostics[-30:]), file=sys.stderr)
+                        print(log[-12000:], file=sys.stderr)
         return 2
     print("Windows Control Station Installer Pilot: PASS")
     return 0
