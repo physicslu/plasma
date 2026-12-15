@@ -3400,6 +3400,9 @@ def create_server(args: argparse.Namespace) -> BootstrapHTTPServer:
         gateway_port=args.gateway_port,
     )
     if sys.platform == "win32":
+        from plasma_server.mock_ppu._windows_pipe import native_mock_host
+        if not native_mock_host(args.host):
+            raise BootstrapServiceError("native Mock Bootstrap must bind its dedicated loopback")
         _trusted_package_target(paths)  # Native service may never serve a physical target.
     base = _load_script(paths.bootstrap_script, "plasma_ppu_bootstrap_base")
     server = BootstrapHTTPServer((args.host, args.port), paths=paths, base_module=base)

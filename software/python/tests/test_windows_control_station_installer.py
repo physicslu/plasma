@@ -35,6 +35,25 @@ def _load_acceptance():
     return module
 
 
+def test_installed_mock_fleet_defaults_and_bounds(tmp_path):
+    from plasma_server.mock_ppu._windows_job import mock_fleet_size
+    from plasma_server.mock_ppu._windows_pipe import native_mock_host
+
+    config = tmp_path / "mock-fleet.yaml"
+    assert mock_fleet_size(config) == (8, 8)
+    config.write_text("ppus: 3\nsites_per_ppu: 5\n", encoding="utf-8")
+    assert mock_fleet_size(config) == (3, 5)
+    for raw in ("ppus: 0\nsites_per_ppu: 8", "ppus: 9\nsites_per_ppu: 8",
+                "ppus: true\nsites_per_ppu: 8", "ppus: 8\nsites_per_ppu: 9",
+                "ppus: 8", "ppus: 8\nsites_per_ppu: 8\nextra: 1"):
+        config.write_text(raw, encoding="utf-8")
+        with pytest.raises(ValueError, match="mock-fleet|fleet counts"):
+            mock_fleet_size(config)
+    assert native_mock_host("127.0.0.1")
+    assert all(native_mock_host(f"127.0.80.{n}") for n in range(1, 9))
+    assert not any(native_mock_host(host) for host in ("0.0.0.0", "192.168.1.1", "127.0.80.9", "localhost"))
+
+
 def test_windows_installer_contract_constants_are_pinned() -> None:
     module = _load()
     assert module.WINSW_VERSION == "2.12.0"

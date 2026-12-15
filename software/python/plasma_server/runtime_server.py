@@ -22,8 +22,10 @@ async def _run(config_path: Path, control_socket: Path | None,
             or package_actions_config is not None or mock_asset_set is None or operation_state is None):
         raise SystemExit("private Windows control requires native Windows, Mock Asset Set and Operation State")
     config = load_config(config_path)
-    if mock_windows_instance is not None and config.server.host != "127.0.0.1":
-        raise SystemExit("Windows Mock Runtime must bind loopback")
+    if mock_windows_instance is not None:
+        from .mock_ppu._windows_pipe import native_mock_host
+        if not native_mock_host(config.server.host):
+            raise SystemExit("Windows Mock Runtime must bind its dedicated loopback")
     server = PlasmaServer(config)
     # DPS-01: the Bootstrap-published PPU Operation State admits a new Batch
     # Reservation only while IDLE (fail closed when absent or unreadable).

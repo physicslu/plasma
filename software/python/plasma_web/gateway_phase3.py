@@ -340,8 +340,9 @@ def main(
         parser.error(f"static root must contain index.html: {args.static_root}")
 
     if args.mock_windows_instance is not None:
+        from plasma_server.mock_ppu._windows_pipe import native_mock_host
         if (sys.platform != "win32" or not issubclass(handler_class, ControllerWriteAdmissionMixin)
-                or args.host != "127.0.0.1" or args.plasma_host != "127.0.0.1"
+                or not native_mock_host(args.host) or args.plasma_host != args.host
                 or not getattr(args, "ppu_config_explicit", False) or args.network_activation_socket is not None
                 or args.runtime_activation_socket is not None or args.gateway_settings is not None
                 or args.engineering_mock or args.engineering_configured_mock):

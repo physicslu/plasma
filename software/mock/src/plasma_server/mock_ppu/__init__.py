@@ -228,10 +228,12 @@ def provision(spec: MockPPUSpec) -> dict[str, Path]:
     return paths
 
 
-def runtime_command(spec: MockPPUSpec) -> list[str]:
+def runtime_command(spec: MockPPUSpec, *, windows_instance: str | None = None) -> list[str]:
     paths = spec.paths()
-    transport = (["--mock-windows-instance", os.environ["PLASMA_MOCK_WINDOWS_INSTANCE"]]
-                 if os.name == "nt" else ["--runtime-control-socket", str(paths["runtime_socket"])])
+    if os.name == "nt" and not windows_instance:
+        raise MockPPUError("Windows Runtime requires its own pipe instance")
+    transport = (["--mock-windows-instance", windows_instance]
+                 if windows_instance else ["--runtime-control-socket", str(paths["runtime_socket"])])
     return [
         sys.executable, "-m", "plasma_server.runtime_server",
         "--config", str(paths["config"]),
@@ -266,8 +268,10 @@ def bootstrap_command(spec: MockPPUSpec) -> list[str]:
     ]
 
 
-def gateway_command(spec: MockPPUSpec) -> list[str]:
+def gateway_command(spec: MockPPUSpec, *, windows_instance: str | None = None) -> list[str]:
     paths = spec.paths()
+    if os.name == "nt" and not windows_instance:
+        raise MockPPUError("Windows Gateway requires its own pipe instance")
     # Read downloads are served from the same Job output directory the
     # Runtime writes. Every write is bound to the PPU controller (G13).
     return [
@@ -276,8 +280,8 @@ def gateway_command(spec: MockPPUSpec) -> list[str]:
         "--plasma-host", spec.host, "--plasma-port", str(spec.server_port),
         "--output-root", str(paths["output"]),
         "--ppu-config", str(paths["config"]),
-        *(["--mock-windows-instance", os.environ["PLASMA_MOCK_WINDOWS_INSTANCE"]]
-          if os.name == "nt" else ["--controller-admission-socket", str(paths["admission_socket"])]),
+        *(["--mock-windows-instance", windows_instance]
+          if windows_instance else ["--controller-admission-socket", str(paths["admission_socket"])]),
         *spec.gateway_args,
     ]
 
@@ -401,16 +405,18 @@ class Stack:
         self.log_dir = log_dir
         self.processes: list[tuple[str, subprocess.Popen[bytes]]] = []
         self._lock_fd: int | None = None
+        self._windows_instance: str | None = None
 
     def _acquire_root(self) -> None:
         root = self.spec.root
         if os.name == "nt":
             from plasma_core import windows_state as locking
             from ._windows_job import own_launcher_process_tree
-            if self.spec.host != "127.0.0.1":
+            from ._windows_pipe import native_mock_host
+            if not native_mock_host(self.spec.host):
                 raise MockPPUError("Windows Mock supervisor requires its private loopback endpoint")
             own_launcher_process_tree()
-            os.environ["PLASMA_MOCK_WINDOWS_INSTANCE"] = uuid.uuid4().hex
+            self._windows_instance = uuid.uuid4().hex
             if not root.exists():
                 locking.protect_new_directory(root)
             locking.validate_path(root)
@@ -432,6 +438,8 @@ class Stack:
             self.log_dir.mkdir(parents=True, exist_ok=True)
             output = (self.log_dir / f"{self.spec.alias}-{name}.log").open("ab")
         env = dict(os.environ, PYTHONUNBUFFERED="1")
+        if self._windows_instance is not None:
+            env["PLASMA_MOCK_WINDOWS_INSTANCE"] = self._windows_instance
         process = subprocess.Popen(command, env=env, stdout=output,
                                    stderr=subprocess.STDOUT if output else None,
                                    start_new_session=True)
@@ -448,7 +456,7 @@ class Stack:
     def start(self, *, timeout_s: float = 60.0) -> None:
         self._acquire_root()
         paths = provision(self.spec)
-        self._spawn("runtime", runtime_command(self.spec))
+        self._spawn("runtime", runtime_command(self.spec, windows_instance=self._windows_instance))
         # The Runtime control socket exists before the Bootstrap starts, so
         # the controller enrolls in NORMAL (not RECOVERY_ONLY) mode.
         _wait((lambda: self._windows_ready("runtime")) if os.name == "nt"
@@ -458,13 +466,15 @@ class Stack:
         _wait((lambda: self._windows_ready("admission")) if os.name == "nt"
               else paths["admission_socket"].exists, label="Bootstrap admission endpoint",
               timeout_s=timeout_s, alive=self.assert_alive)
-        self._spawn("gateway", gateway_command(self.spec))
+        self._spawn("gateway", gateway_command(self.spec, windows_instance=self._windows_instance))
         _wait(lambda: gateway_ready(self.spec), label="Gateway ready",
               timeout_s=timeout_s, alive=self.assert_alive)
 
     def _windows_ready(self, role: str) -> bool:
         from ._windows_pipe import MockPipeConnection
-        connection = MockPipeConnection(os.environ["PLASMA_MOCK_WINDOWS_INSTANCE"], role, timeout_s=1)
+        if self._windows_instance is None:
+            raise MockPPUError("Windows Mock pipe instance was not allocated")
+        connection = MockPipeConnection(self._windows_instance, role, timeout_s=1)
         try:
             message = {"operation": "status"} if role == "runtime" else {"op": "challenge"}
             reply = json.loads(connection.exchange(json.dumps(message).encode() + b"\n", 65536))
@@ -508,6 +518,9 @@ def fleet_specs(spec: MockPPUSpec, count: int) -> tuple[MockPPUSpec, ...]:
     if count == 1:
         return (spec,)
     prefix, _, last = spec.host.rpartition(".")
+    if sys.platform == "win32" and spec.host == "127.0.0.1":
+        # Keep the first installed device's endpoint, registry and credential.
+        prefix, last = "127.0.80", "1"
     if prefix != "127.0.80" or not last.isdecimal() or not 1 <= int(last) <= 254 - count + 1:
         raise MockPPUError("Mock fleet requires dedicated 127.0.80.x loopback addresses")
     result = [spec]
@@ -569,7 +582,14 @@ def serve(spec: MockPPUSpec, manager_url: str | None, *, log_dir: Path | None = 
     stacks: list[Stack] = []
     try:
         stacks = [Stack(item, log_dir=log_dir) for item in fleet_specs(spec, fleet_size)]
-        if len(stacks) == 1:
+        if os.name == "nt":
+            # Each Bootstrap and its deployment subprocess inherit a distinct
+            # named-pipe instance. Do not share a process-global instance ID
+            # among multiple PPUs. Reuse the same canonical Stack, not a new
+            # Mock engine. The supervisor owns every child through its Job.
+            for stack in stacks:
+                stack.start()
+        elif len(stacks) == 1:
             stacks[0].start()
         else:
             start_shared_fleet(stacks)

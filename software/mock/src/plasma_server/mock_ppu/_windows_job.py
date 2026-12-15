@@ -113,6 +113,23 @@ def _assign_self() -> int:
     return job
 
 
+def mock_fleet_size(path) -> tuple[int, int]:
+    """Bounded installed topology; independent of per-Batch Mock settings."""
+    from pathlib import Path
+    import yaml
+
+    path = Path(path)
+    if not path.exists():
+        return 8, 8
+    settings = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(settings, dict) or set(settings) != {"ppus", "sites_per_ppu"}:
+        raise ValueError("mock-fleet.yaml requires ppus and sites_per_ppu")
+    counts = settings["ppus"], settings["sites_per_ppu"]
+    if any(type(n) is not int or not 1 <= n <= 8 for n in counts):
+        raise ValueError("installed Mock fleet counts must be integers in 1..8")
+    return counts
+
+
 def run_with_manager(main, *, root, control_plane, config) -> None:
     """The installed Manager owns its Mock launcher even on abrupt death."""
     import ctypes as c
@@ -128,6 +145,7 @@ def run_with_manager(main, *, root, control_plane, config) -> None:
     host, port = settings["host"], settings["port"]
     if sys.platform != "win32" or not ipaddress.ip_address(host).is_loopback:
         raise OSError("installed native Mock requires a native loopback Manager")
+    ppu_count, site_count = mock_fleet_size(Path(config).parent / "mock-fleet.yaml")
     job_name = "Local\\plasma-mock-" + uuid.uuid4().hex
     job = _create_job(job_name)
     stopped = threading.Event()
@@ -135,7 +153,8 @@ def run_with_manager(main, *, root, control_plane, config) -> None:
     try:
         child = subprocess.Popen([
             sys.executable, "-I", "-B", "-m", "plasma_server.mock_ppu", "serve",
-            "--root", str(root), "--control-plane", str(control_plane), "--sites", "1",
+            "--root", str(root), "--control-plane", str(control_plane),
+            "--host", "127.0.0.1", "--fleet-size", str(ppu_count), "--sites", str(site_count),
             "--mock-runtime-profile", str(Path(root).parent / "state" / "mock-runtime-profile.yaml"),
             "--manager-url", f"http://{host}:{port}", "--log-dir", str(Path(root).parent / "mock-logs"),
         ], env=dict(os.environ, PLASMA_MOCK_PARENT_JOB=job_name, PYTHONUNBUFFERED="1"))

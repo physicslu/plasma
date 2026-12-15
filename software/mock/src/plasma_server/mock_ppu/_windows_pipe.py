@@ -17,6 +17,11 @@ import sys
 from weakref import WeakSet
 
 
+def native_mock_host(host: str) -> bool:
+    """Fixed local addresses; keep the first installed PPU's existing endpoint."""
+    return host == "127.0.0.1" or host in {f"127.0.80.{i}" for i in range(1, 9)}
+
+
 def pipe_address(instance: str, role: str) -> str:
     if re.fullmatch(r"[0-9a-f]{32}", instance) is None or role not in {"runtime", "admission"}:
         raise ValueError("invalid Windows Mock pipe identity")
