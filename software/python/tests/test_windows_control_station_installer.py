@@ -644,11 +644,14 @@ def test_native_b3_reconciles_private_coordinator_journal(tmp_path, monkeypatch)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires the native Windows Mock PPU stack")
-def test_native_mock_stack_starts_canonical_runtime_bootstrap_and_authenticated_gateway(tmp_path):
+@pytest.mark.parametrize("fleet_size,site_count", [(1, 1), (2, 3)])
+def test_native_mock_stack_starts_canonical_runtime_bootstrap_and_authenticated_gateway(
+        tmp_path, fleet_size, site_count):
     import subprocess
     import time
-    from urllib.request import urlopen
-    import importlib.util
+    from urllib.request import ProxyHandler, build_opener
+
+    from plasma_server.mock_ppu import MockPPUSpec, fleet_specs
 
     spec = importlib.util.spec_from_file_location("native_mock_plane_builder", REPO_ROOT / "scripts/ppu-runtime.py")
     builder = importlib.util.module_from_spec(spec)
@@ -656,28 +659,43 @@ def test_native_mock_stack_starts_canonical_runtime_bootstrap_and_authenticated_
     spec.loader.exec_module(builder)
     plane = builder.stage_control_plane(REPO_ROOT, tmp_path / "control-plane")
     logs = tmp_path / "logs"
+    devices = fleet_specs(MockPPUSpec(tmp_path / "device", plane, sites=site_count, host="127.0.0.1"), fleet_size)
+    assert len({item.gateway_url for item in devices}) == fleet_size
+    assert len({item.root for item in devices}) == fleet_size
+    direct = build_opener(ProxyHandler({}))
     with (tmp_path / "supervisor.log").open("w+b") as output:
         launcher = subprocess.Popen([
             sys.executable, "-m", "plasma_server.mock_ppu", "serve", "--root", str(tmp_path / "device"),
-            "--control-plane", str(plane), "--sites", "1", "--log-dir", str(logs),
+            "--control-plane", str(plane), "--host", "127.0.0.1",
+            "--fleet-size", str(fleet_size), "--sites", str(site_count), "--log-dir", str(logs),
             "--mock-runtime-profile", str(tmp_path / "settings.yaml"),
         ], stdout=output, stderr=subprocess.STDOUT)
         try:
-            deadline = time.monotonic() + 45
-            status = None
+            deadline = time.monotonic() + 90
+            observed = {}
             while time.monotonic() < deadline and launcher.poll() is None:
                 try:
-                    with urlopen("http://127.0.0.1:18081/v1/status", timeout=2) as response:
-                        status = json.load(response)
-                    with urlopen("http://127.0.0.1:18080/api/auth/challenge", timeout=2) as response:
-                        challenge = json.load(response)
-                    if status["operation"]["operation_state"] == "IDLE":
+                    for device in devices:
+                        with direct.open(f"{device.bootstrap_url}/v1/status", timeout=2) as response:
+                            status = json.load(response)
+                        with direct.open(f"{device.gateway_url}/api/auth/challenge", timeout=2) as response:
+                            challenge = json.load(response)
+                        with direct.open(f"{device.gateway_url}/api/status", timeout=2) as response:
+                            runtime = json.load(response)
+                        if status["operation"]["operation_state"] != "IDLE":
+                            break
                         assert challenge
                         assert status["target"]["platform"] == "mock"
-                        with urlopen("http://127.0.0.1:18080/api/mock/runtime", timeout=2) as response:
+                        assert runtime["ppu"]["ppu_id"] == device.device_id
+                        assert runtime["ppu"]["site_count"] == site_count
+                        assert runtime["ppu"]["enabled_site_count"] == site_count
+                        observed[device.alias] = device.device_id
+                    else:
+                        with direct.open(f"{devices[0].gateway_url}/api/mock/runtime", timeout=2) as response:
                             settings = json.load(response)
                         assert settings["ok"] is True
                         assert settings["mock_runtime"]["enabled"] is True
+                        assert len(set(observed.values())) == fleet_size
                         break
                 except (OSError, KeyError):
                     pass
@@ -687,7 +705,7 @@ def test_native_mock_stack_starts_canonical_runtime_bootstrap_and_authenticated_
                 evidence = output.read().decode(errors="replace")
                 for log in logs.glob("*.log"):
                     evidence += log.read_text(encoding="utf-8", errors="replace")[-6000:]
-                pytest.fail(f"native canonical Mock stack never became IDLE: {status}\n{evidence}")
+                pytest.fail(f"native canonical Mock fleet never became IDLE: {observed}\n{evidence}")
         finally:
             launcher.kill()
             launcher.wait(timeout=10)
