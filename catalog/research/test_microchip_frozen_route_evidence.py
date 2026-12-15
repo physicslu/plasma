@@ -1,4 +1,4 @@
-"""Frozen PIC32MX identity and route checks owned by the Microchip workflow."""
+"""Frozen Microchip identity and route checks owned by the Microchip workflow."""
 from dataclasses import replace
 import hashlib
 import json
@@ -11,6 +11,10 @@ from catalog.qualification.microchip_pic32mx_route_evidence import (
     PINNED_VERSION, PIC32MX_BASE_DEVID, SOURCE_MAP_GIT_BLOB,
     admitted_pic32mx_openocd_devid_routes,
 )
+from catalog.qualification.microchip_saml1x_route_evidence import (
+    DOCUMENT_REVISION, PDF_URL, admitted_saml1x_official_programming_routes,
+)
+from catalog.qualification.microchip_phase1_admission_guard import PDF_SHA
 from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, _git_blob_sha
 from plasma_web.runtime_evidence_root import default_runtime_evidence_root
 
@@ -23,12 +27,12 @@ IDENTITY_BLOBS = (
 )
 
 
-class PIC32MXFrozenRouteEvidenceTests(unittest.TestCase):
+class MicrochipFrozenRouteEvidenceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.root = default_runtime_evidence_root()
         if cls.root is None:
-            raise DeviceCatalogIntegrityError("historical PIC32MX tests require a full Git checkout")
+            raise DeviceCatalogIntegrityError("historical Microchip tests require a full Git checkout")
         records = []
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "source.csv"
@@ -90,3 +94,19 @@ class PIC32MXFrozenRouteEvidenceTests(unittest.TestCase):
                 bad = DeviceCatalog(mutated, status="production")
                 with self.assertRaises(DeviceCatalogIntegrityError):
                     admitted_pic32mx_openocd_devid_routes(bad)
+
+
+    def test_frozen_saml1x_official_route(self):
+        self.assertEqual(DOCUMENT_REVISION, "DS60001513G")
+        self.assertEqual(PDF_SHA, "ee9c04451141173b787374388ddf9b607a5a569415ae85d9b5715237fd1cbb9e")
+        rows = [row for row in self.catalog.records if row.family == "SAML1X"]
+        self.assertEqual(len(rows), 122)
+        candidates = admitted_saml1x_official_programming_routes(self.catalog)
+        for row in rows:
+            with self.subTest(icpn=row.identifier):
+                item = candidates.lookup(row)
+                self.assertIsNotNone(item)
+                self.assertEqual(item["route_kind"], "OFFICIAL_PATH")
+                self.assertEqual(item["route_source_url"], PDF_URL)
+                self.assertEqual(item["route_source_sha256"], PDF_SHA)
+                self.assertFalse(item["executable"])

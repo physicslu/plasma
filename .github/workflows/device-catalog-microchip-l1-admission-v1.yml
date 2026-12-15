@@ -15,7 +15,7 @@ on:
       - 'catalog/qualification/microchip_pic32mx_route_evidence.py'
       - 'catalog/qualification/microchip_phase1_admission_guard.py'
       - 'catalog/tests/test_microchip_pic32mx_893_l1_admission.py'
-      - 'catalog/research/test_microchip_pic32mx_frozen_route_evidence.py'
+      - 'catalog/research/test_microchip_frozen_route_evidence.py'
       - 'software/python/plasma_web/device_catalog.py'
       - 'catalog/tests/test_microchip_saml1x_route_evidence.py'
       - 'catalog/qualification/programming_qualification.py'
@@ -78,7 +78,7 @@ jobs:
           python -m unittest discover -s catalog/tests \
             -p 'test_microchip_pic32mx_893_l1_admission.py' -v
           python -m unittest discover -s catalog/research \
-            -p 'test_microchip_pic32mx_frozen_route_evidence.py' -v
+            -p 'test_microchip_frozen_route_evidence.py' -v
           python -m unittest discover -s catalog/tests \
             -p 'test_catalog_promotion_framework.py' -v
           python -m unittest discover -s catalog/tests \
