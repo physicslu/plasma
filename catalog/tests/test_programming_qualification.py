@@ -549,43 +549,53 @@ def test_dq_data_only_family_and_exact_admission(tmp_path: Path) -> None:
     def write(path, value):
         (tmp_path / path).write_text(json.dumps(value), encoding="utf-8")
 
-    # The real Catalog loader sees only this Family in the isolated fixture.
+    # Use two original records to exercise generic manifest and Exact membership.
+    # The separate locked-packet and Product tests retain complete Family coverage.
     manifest = json.loads((tmp_path / CATALOG_MANIFEST).read_text())
     own = next(row for row in manifest["sources"] if row["family"] == "STM32F2")
     manifest["sources"] = [own]
-    write(CATALOG_MANIFEST, manifest)
-    current = DeviceCatalog.from_manifest(tmp_path / CATALOG_MANIFEST)
+    original = json.loads((root / packet_rel).read_text())
+    source_lock = json.loads((root / lock_rel).read_text())
+    original_rules = json.loads((root / rules_rel).read_text())
+    representative, omitted = original["records"][0], original["records"][-1]
+    part = ("STMicroelectronics", omitted["icpn"])
+
+    def catalog_with(entries):
+        selected = {entry["icpn"] for entry in entries}
+        with (root / source_rel).open(newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle)
+            columns = reader.fieldnames
+            rows = [row for row in reader if row["icpn"] in selected]
+        with (tmp_path / source_rel).open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=columns)
+            writer.writeheader()
+            writer.writerows(rows)
+        raw = (tmp_path / source_rel).read_bytes()
+        own.update(row_count=len(rows), sha256=hashlib.sha256(raw).hexdigest(),
+                   git_blob_sha=hashlib.sha1(f"blob {len(raw)}\0".encode() + raw,
+                                             usedforsecurity=False).hexdigest())
+        write(CATALOG_MANIFEST, manifest)
+        packet = {**original, "records": entries, "canonical_catalog_sha256": own["sha256"]}
+        write(packet_rel, packet)
+        profiles = {item["programming_profile_path"] for item in packet["device_classes"].values()}
+        profiles.update(f"data/ic-support/profiles/memory-geometry/{item['geometry_id']}.json"
+                        for item in entries)
+        lock = {**source_lock, "profiles": {path: source_lock["profiles"][path] for path in profiles}}
+        lock["qualification_packet"]["sha256"] = hashlib.sha256((tmp_path / packet_rel).read_bytes()).hexdigest()
+        write(lock_rel, lock)
+        sizes = {batch: sum(item["batch"] == batch for item in entries)
+                 for batch in {item["batch"] for item in entries}}
+        write(rules_rel, {**original_rules, "batch_sizes": sizes})
+        return DeviceCatalog.from_manifest(tmp_path / CATALOG_MANIFEST)
+
+    current = catalog_with([representative, omitted])
     write(index_rel, {"schema_version": 1, "families": []})
     assert load_qualification_providers(current, tmp_path) == ()
     write(index_rel, {"schema_version": 1, "families": [index_entry]})
     (full,) = load_qualification_providers(current, tmp_path)
-    assert len(full.reviewed_exact_keys) == 105
+    assert set(full.reviewed_exact_keys) == {("STMicroelectronics", representative["icpn"]), part}
 
-    packet = json.loads((tmp_path / packet_rel).read_text())
-    omitted = packet["records"].pop()
-    part = ("STMicroelectronics", omitted["icpn"])
-    with (tmp_path / source_rel).open(newline="", encoding="utf-8") as handle:
-        reader = csv.DictReader(handle)
-        columns = reader.fieldnames
-        rows = [row for row in reader if row["icpn"] != part[1]]
-    with (tmp_path / source_rel).open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=columns)
-        writer.writeheader()
-        writer.writerows(rows)
-    raw = (tmp_path / source_rel).read_bytes()
-    own.update(row_count=len(rows), sha256=hashlib.sha256(raw).hexdigest(),
-               git_blob_sha=hashlib.sha1(f"blob {len(raw)}\0".encode() + raw,
-                                         usedforsecurity=False).hexdigest())
-    write(CATALOG_MANIFEST, manifest)
-    packet["canonical_catalog_sha256"] = own["sha256"]
-    write(packet_rel, packet)
-    lock = json.loads((tmp_path / lock_rel).read_text())
-    lock["qualification_packet"]["sha256"] = hashlib.sha256((tmp_path / packet_rel).read_bytes()).hexdigest()
-    write(lock_rel, lock)
-    rules = json.loads((tmp_path / rules_rel).read_text())
-    rules["batch_sizes"][omitted["batch"]] -= 1
-    write(rules_rel, rules)
-    reduced = DeviceCatalog.from_manifest(tmp_path / CATALOG_MANIFEST)
+    reduced = catalog_with([representative])
     (without,) = load_qualification_providers(reduced, tmp_path)
     assert set(full.reviewed_exact_keys) - set(without.reviewed_exact_keys) == {part}
     assert without.lookup(*part) is None

@@ -1472,12 +1472,21 @@ def _candidate_binding_has_locked_owner(binding, owner, root):
     return source.is_file() and _git_blob_sha(source.read_bytes()) == digest
 
 
-def _retained_pic32_exact_route(row, previous, binding, accepted_binding, changed_sources, root):
-    """Retain only an already verified route on an unchanged Exact identity."""
-    if (row.vendor != "Microchip" or row.family != "PIC32MX" or binding != accepted_binding
+_MICROCHIP_ORIGINAL_IDENTITIES = {
+    "PIC32MX": ("catalog/qualification/microchip_pic32mx_route_evidence.py",
+                "data/device-catalog/research/microchip-phase1-remaining2441-exact-identity-v1.csv"),
+    "SAML1X": ("catalog/qualification/microchip_saml1x_route_evidence.py",
+               "data/device-catalog/research/microchip-saml1x-122-original-mcp-identity-v1.csv"),
+}
+_SAML1X_ORIGINAL_BLOB = "78aed7469e0edea4bcd0aa13d77aea3631796ede"
+
+
+def _retained_microchip_exact_route(row, previous, binding, accepted_binding, changed_sources, root):
+    """Retain a verified route only after independently checking unchanged Exact identity."""
+    owner, original = _MICROCHIP_ORIGINAL_IDENTITIES.get(row.family, (None, None))
+    if (row.vendor != "Microchip" or not owner or binding != accepted_binding
             or not previous.source_reference or not row.source_reference):
         return False
-    owner = "catalog/qualification/microchip_pic32mx_route_evidence.py"
     prefix = previous.source_reference + "; "
     return (row.source_reference.startswith(prefix)
             and re.fullmatch(r"https://(?:www[.]microchip[.]com|ww1[.]microchip[.]com)/[^;|\s]+",
@@ -1486,11 +1495,29 @@ def _retained_pic32_exact_route(row, previous, binding, accepted_binding, change
                         catalog_revision_sha256=previous.catalog_revision_sha256) == previous
             and not changed_sources.intersection({
                 owner, "catalog/qualification/microchip_phase1_admission_guard.py",
-                "catalog/qualification/route_evidence_admission.py",
-                "data/device-catalog/research/microchip-phase1-remaining2441-exact-identity-v1.csv",
+                "catalog/qualification/route_evidence_admission.py", original,
             })
             and _candidate_binding_has_locked_owner(accepted_binding["binding"], owner, root))
 
+
+def _original_mcp_identity(root, family, exact, cache):
+    """Read independent frozen manufacturer identity; a catalog candidate cannot supply it."""
+    from catalog.qualification.data_qualification import locked_csv
+    from catalog.qualification.microchip_phase1_admission_guard import PIC32_SOURCE_INDEX_BLOB
+    def read(source, digest):
+        if source not in cache:
+            _, path = _MICROCHIP_ORIGINAL_IDENTITIES[source]
+            cache[source] = locked_csv(root, path, digest)
+        return cache[source]
+
+    original = read("PIC32MX", PIC32_SOURCE_INDEX_BLOB)
+    if family == "SAML1X":
+        reviewed = read("SAML1X", _SAML1X_ORIGINAL_BLOB)
+        if exact in reviewed:
+            if exact in original:
+                raise DeviceCatalogIntegrityError("ambiguous original Microchip Exact identity")
+            return reviewed[exact]
+    return original.get(exact, {})
 
 def _validate_exact_identity_source(row, previous, authority_hosts, known_routes, engine,
                                     *, mcp_identity=None):
@@ -1659,6 +1686,21 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
                     parsed = urlsplit(link.group())
                     if parsed.hostname and parsed.username is None and parsed.password is None:
                         fallback_hosts[row.vendor].add(parsed.hostname.removeprefix("www."))
+    original_mcp = {}
+    # Register the original identity source as evidence, not a new route.
+    # The new archive cannot change the predecessor identity or its route owner.
+    saml_owner, saml_original = _MICROCHIP_ORIGINAL_IDENTITIES["SAML1X"]
+    if saml_original in touched:
+        from catalog.qualification.data_qualification import locked_csv
+        source = locked_csv(new_root, saml_original, _SAML1X_ORIGINAL_BLOB)
+        trusted = {old[k].identifier: (old[k], proof) for k, (_, _, _, proof, q) in before_results.items()
+                   if q["catalog_level"] == 1 and old[k].vendor == "Microchip" and old[k].family == "SAML1X"
+                   and _candidate_binding_has_locked_owner(proof["binding"], saml_owner, old_root)}
+        if not source or source.keys() != trusted.keys() or saml_owner in touched:
+            raise DeviceCatalogIntegrityError("original SAML1X identity archive lacks trusted Exact ownership")
+        for name, (row, _) in trusted.items():
+            _validate_exact_identity_source(row, row, set(), set(), None, mcp_identity=source[name])
+        touched.remove(saml_original)
     load_scope, refreshed = (), {}
     if touched or changed_exact:
         from catalog.qualification.data_qualification import affected_source_qualification, qualification_dependency_owners
@@ -1754,7 +1796,7 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
             providers.append(binding)
     scoped = DeviceCatalog((current[k] for k in sorted(added | affected)), status="production")
     registry = ProgrammingQualificationRegistry(scoped, tuple(providers), candidate_registries=tuple(candidates))
-    nxp_display, mcp_identities = None, None
+    nxp_display = None
     for key in sorted(added | affected):
         row = current[key]
         q = registry.describe(row.vendor, row.identifier)
@@ -1764,11 +1806,11 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
         if proof["source_revision_sha256"] != stamp:
             raise DeviceCatalogIntegrityError("Exact source revision stamp mismatch")
         new_candidate = False
-        retained_pic32_mcp = (key in changed_exact and key not in dependency_paths
+        retained_microchip_mcp = (key in changed_exact and key not in dependency_paths
                               and prior_q.get("catalog_level") == 1 and q["catalog_level"] == 0
-                              and _retained_pic32_exact_route(row, old[key], proof, old_proof,
+                              and _retained_microchip_exact_route(row, old[key], proof, old_proof,
                                                               changed_sources, new_root))
-        if retained_pic32_mcp:
+        if retained_microchip_mcp:
             q = {**prior_q, "route_evidence": "backend_candidate_registry"}
         if q["catalog_level"] >= 2:
             permitted = dependency_paths.get(key, set())
@@ -1825,14 +1867,8 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
             # independently prove their own official identity and route.
             if q["catalog_level"] < 2:
                 mcp_identity = None
-                if (new_candidate or retained_pic32_mcp) and row.vendor == "Microchip":
-                    if mcp_identities is None:
-                        from catalog.qualification.data_qualification import locked_csv
-                        from catalog.qualification.microchip_phase1_admission_guard import PIC32_SOURCE_INDEX_BLOB
-                        mcp_identities = locked_csv(
-                            old_root, "data/device-catalog/research/microchip-phase1-remaining2441-exact-identity-v1.csv",
-                            PIC32_SOURCE_INDEX_BLOB)
-                    mcp_identity = mcp_identities.get(row.identifier, {})
+                if (new_candidate or retained_microchip_mcp) and row.vendor == "Microchip":
+                    mcp_identity = _original_mcp_identity(old_root, row.family, row.identifier, original_mcp)
                 _validate_exact_identity_source(
                     row, old.get(key), authority_hosts[row.vendor] or fallback_hosts[row.vendor],
                     known_routes, engine, mcp_identity=mcp_identity)
