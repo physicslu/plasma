@@ -1662,32 +1662,68 @@ def test_data_only_display_retains_exact_manufacturer_baseline_without_route_esc
 
 
 
-def test_current_l2_batch_transaction_contract(tmp_path: Path) -> None:
+@pytest.mark.parametrize("exact", [
+    ("STMicroelectronics", "STM32F205RBT6"),
+    ("NXP", "LPC822M101JDH20J"),
+])
+def test_existing_data_owned_l2_validates_only_selected_order(
+    tmp_path, monkeypatch, clone_publisher_baseline, exact,
+) -> None:
+    from catalog.catalog_engineering_repository import _read_accepted_results
+    from catalog.qualification.openocd_software_qualification import OpenOCDSoftwareQualificationRegistry
+    from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
+
+    def unscoped(*args, **kwargs):
+        raise AssertionError("whole Registry initialized for a data-owned Exact")
+    monkeypatch.setattr(OpenOCDSoftwareQualificationRegistry, "__init__", unscoped)
+    monkeypatch.setattr(ProgrammingQualificationRegistry, "__init__", unscoped)
+    catalog = get_default_device_catalog()
+    record = catalog.resolve(*exact)
+    assert record is not None
+    accepted = _read_accepted_results(default_catalog_manifest_path(), catalog)
+    q = dict(accepted[(record.vendor.casefold(), record.identifier.casefold())][4])
+    q.pop("product_display")
+    assert q["catalog_level"] == 2
+    q["qualification_gaps"] = []
+    _reviewed_l2_packet(record, q, tmp_path / "reviewed-exact.json")
+    repo = CatalogEngineeringRepository(tmp_path / "engineering.sqlite3")
+    clone_publisher_baseline(repo.path)
+    change = {"record": asdict(record), "qualification": q}
+    assert len(repo.validate_changes([change])) == 1
+    stage = repo.stage_revision([change], actor="scoped-exact-test")
+    assert repo.publish_staged(stage, actor="scoped-exact-test") == repo.read_active().revision_sha256
+    key = tuple(x.casefold() for x in exact)
+    active = repo.read_active().qualifications[key]
+    assert active["catalog_level"] == 2 and active["execution_authorized"] is False
+    if q["programming"]["flash_geometry"]["program_unit"] == "iap_copy":
+        # A forged contiguous read range cannot renumber a reserved ROM IAP sector.
+        bad = json.loads(json.dumps(q))
+        bad["programming"]["flash_geometry"]["variants"][0]["sectors"][0]["logical_index"] -= 1
+        _reviewed_l2_packet(record, bad, tmp_path / "bad-sector.json")
+        with pytest.raises(DeviceCatalogIntegrityError, match="invalid L2 flash geometry"):
+            repo.validate_changes([{"record": asdict(record), "qualification": bad}])
+
+
+def test_current_l2_batch_transaction_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """One representative multi-record transaction, not a historical cohort replay."""
     from collections import Counter
     from copy import deepcopy
 
-    catalog = get_default_device_catalog()
-    registry = get_default_programming_qualification_registry()
-    # Exercise fixed erase units, page counts and variable sector geometry.
-    # Select current, already qualified examples rather than a frozen batch.
-    def representative(predicate, excluded=()):
-        for row in catalog.records:
-            if row.vendor != "STMicroelectronics" or row.identifier in excluded:
-                continue
-            q = product_qualification(row.vendor, row.identifier)
-            geometry = (q.get("programming") or {}).get("flash_geometry") or {}
-            if q["catalog_level"] == 2 and predicate(geometry):
-                return row
-        raise AssertionError("missing current L2 geometry representative")
+    from catalog.catalog_engineering_repository import _read_accepted_results
+    from catalog.qualification.openocd_software_qualification import OpenOCDSoftwareQualificationRegistry
+    from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
 
-    fixed = representative(lambda g: type(g.get("erase_unit_bytes")) is int and not g.get("variants"))
-    paged = representative(lambda g: type(g.get("page_count")) is int and not g.get("variants"),
-                           (fixed.identifier,))
-    sector = representative(lambda g: bool(g.get("variants"))
-                            and len(g["variants"][0].get("sectors", [])) > 1,
-                            (fixed.identifier, paged.identifier))
-    rows = [fixed, paged, sector]
+    def unscoped(*args, **kwargs):
+        raise AssertionError("whole Registry initialized for the scoped transaction")
+    monkeypatch.setattr(OpenOCDSoftwareQualificationRegistry, "__init__", unscoped)
+    monkeypatch.setattr(ProgrammingQualificationRegistry, "__init__", unscoped)
+    catalog = get_default_device_catalog()
+    accepted = _read_accepted_results(default_catalog_manifest_path(), catalog)
+    # The transaction contract needs two distinct fixed page geometries and
+    # one variable sector map, not a replay of full device-family evidence.
+    rows = [catalog.resolve("STMicroelectronics", name)
+            for name in ("STM32F103T8U6", "STM32F103TBU6", "STM32F205RBT6")]
+    assert all(row is not None for row in rows)
     keys = {(r.vendor.casefold(), r.identifier.casefold()) for r in rows}
 
     class BeforeBatch:
@@ -1717,7 +1753,9 @@ def test_current_l2_batch_transaction_contract(tmp_path: Path) -> None:
     repo.put_local_profile("controller-a", rows[0].vendor, rows[0].identifier, profile, actor="owner")
     changes = []
     for row in rows:
-        q = deepcopy(registry.describe(row.vendor, row.identifier))
+        q = dict(accepted[(row.vendor.casefold(), row.identifier.casefold())][4])
+        q.pop("product_display")
+        q["qualification_gaps"] = []
         _reviewed_l2_packet(row, q, tmp_path / f"{row.identifier}.json")
         changes.append({"record": asdict(row), "qualification": q})
     assert len(repo.validate_changes(changes)) == len(keys)

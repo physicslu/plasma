@@ -370,8 +370,11 @@ def _validate_l2_applicability(self, record: DeviceCatalogRecord, q: dict[str, A
     from plasma_web.device_catalog import get_default_device_catalog
     from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
 
-    canonical = get_default_device_catalog().resolve(record.vendor, record.identifier)
-    if canonical is not None and any(
+    catalog = get_default_device_catalog()
+    canonical = catalog.resolve(record.vendor, record.identifier)
+    if canonical is None:
+        raise DeviceCatalogIntegrityError("L2 exact applicability authority missing")
+    if any(
         getattr(record, field) != getattr(canonical, field)
         for field in ("vendor", "identifier", "family", "subfamily", "plasma_series",
                       "package", "pin_count", "flash_size", "temperature_grade",
@@ -379,13 +382,13 @@ def _validate_l2_applicability(self, record: DeviceCatalogRecord, q: dict[str, A
                       "source_authority", "source_reference", "source_type")
     ):
         raise DeviceCatalogIntegrityError("L2 exact ICPN/source applicability is not admitted")
-    admitted = (_source_locked_existing_vfq_l2(canonical)
-                if canonical is not None and q.get("catalog_level") == 2 else None)
+    admitted = None
+    if q.get("catalog_level") == 2:
+        admitted = _source_locked_existing_vfq_l2(canonical) or _data_owned_existing_l2(catalog, canonical)
     if admitted is None:
         admitted = get_default_programming_qualification_registry().describe(record.vendor, record.identifier)
     if admitted.get("state") == "SUPPORTED" and admitted.get("catalog_level") in (2, 3):
-        if (canonical is None
-                or any(q.get(field) != admitted.get(field)
+        if (any(q.get(field) != admitted.get(field)
                        for field in ("schema_version", "registry_id", "provider", "programming",
                                      "operations", "qualification_gaps"))
                 or (q.get("catalog_level") == 3
@@ -631,6 +634,36 @@ def _read_f1_evidence(root: Path, lock: dict[str, str]) -> bytes:
     if _git_blob_sha1(data) != lock["git_blob_sha1"]:
         raise DeviceCatalogIntegrityError(f"L2 F1 source lock drift: {lock['path']}")
     return data
+
+
+def _data_owned_existing_l2(catalog: DeviceCatalog, record: DeviceCatalogRecord):
+    """Use the canonical delta resolver for a single data-owned engineering Exact."""
+    from catalog.qualification.data_qualification import affected_source_qualification
+    from catalog.qualification.physical_compatibility import get_default_physical_compatibility_registry
+    from catalog.qualification.family_ready import get_default_family_ready_registry
+    from plasma_web.runtime_evidence_root import default_runtime_evidence_root
+
+    root = default_runtime_evidence_root()
+    if root is None:
+        return None
+    key = record.vendor, record.identifier
+    candidates, _ = affected_source_qualification(
+        root, root, catalog, catalog, set(), (), identity_changes={key},
+    )
+    loads = [load for exact, load, is_candidate, _ in candidates
+             if key in exact and load is not None and not is_candidate]
+    if not loads or get_default_physical_compatibility_registry().verified_for(*key) or (
+            get_default_family_ready_registry().for_exact(*key)):
+        return None
+    if len(loads) != 1:
+        raise DeviceCatalogIntegrityError("L2 ambiguous data-owned Exact source")
+    provider = loads[0]()
+    if set(provider.reviewed_exact_keys) != {key}:
+        raise DeviceCatalogIntegrityError("L2 Provider outside selected Exact source scope")
+    raw = provider.describe(*key)
+    return {**raw, "schema_version": "2.0.0", "state": raw["software_state"],
+            "catalog_level": 2 if raw["software_state"] == "SUPPORTED" else 1,
+            "qualification_gaps": raw.get("qualification_gaps", [])}
 
 
 def _source_locked_existing_vfq_l2(record: DeviceCatalogRecord):

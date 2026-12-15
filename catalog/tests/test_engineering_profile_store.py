@@ -97,31 +97,33 @@ def test_official_publish_and_rollback_never_touch_profiles(publisher_fixture):
     assert repo.programming_profile(created["profile_id"])["revision"] == 1
 
 
-def test_f101_qualification_publish_and_rollback_keep_v4_profiles(tmp_path):
-    """#1565 delta: the F101 L1 -> L2 Official publish and its rollback on a
-    v4 database (Profiles saved) leave every Profile row and revision intact."""
+def test_qualification_publish_and_rollback_keep_v4_profiles(tmp_path, monkeypatch):
+    """A scoped L2 publish and rollback leave every v4 Profile revision intact."""
     from collections import Counter
 
     from plasma_web.device_catalog import get_default_device_catalog
-    from catalog.qualification.programming_qualification import (
-        get_default_programming_qualification_registry)
+    from catalog.catalog_engineering_repository import _read_accepted_results
+    from catalog.qualification.openocd_software_qualification import OpenOCDSoftwareQualificationRegistry
+    from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
 
     from test_catalog_sqlite_repository import _reviewed_l2_packet
 
+    def unscoped(*args, **kwargs):
+        raise AssertionError("whole Registry initialized for a Profile transaction")
+    monkeypatch.setattr(OpenOCDSoftwareQualificationRegistry, "__init__", unscoped)
+    monkeypatch.setattr(ProgrammingQualificationRegistry, "__init__", unscoped)
     catalog = get_default_device_catalog()
-    registry = get_default_programming_qualification_registry()
-    exacts = [row for row in catalog.records
-              if row.identifier.startswith("STM32F101") and row.base_device[10] in "468B"
-              and row.identifier != "STM32F101RBH6"]
-    keys = {(row.vendor.casefold(), row.identifier.casefold()) for row in exacts}
-    assert len(exacts) == 30
+    accepted = _read_accepted_results(default_catalog_manifest_path(), catalog)
+    row = catalog.resolve("STMicroelectronics", "STM32F205RBT6")
+    assert row is not None
+    key = (row.vendor.casefold(), row.identifier.casefold())
 
-    class BeforeF101:
+    class BeforeL2:
         _catalog = catalog
 
         def describe(self, manufacturer, exact_icpn):
             q = _accepted_describe(manufacturer, exact_icpn)
-            if (manufacturer.casefold(), exact_icpn.casefold()) not in keys:
+            if (manufacturer.casefold(), exact_icpn.casefold()) != key:
                 return q
             q.update(state="CANDIDATE", reviewed=False, catalog_level=1,
                      catalog_level_state="PROGRAMMING_CANDIDATE", job_selectable=False,
@@ -129,10 +131,10 @@ def test_f101_qualification_publish_and_rollback_keep_v4_profiles(tmp_path):
             q.pop("qualification_gaps", None)
             return q
 
-    database = tmp_path / "f101.sqlite3"
+    database = tmp_path / "scoped-l2.sqlite3"
     repo = CatalogEngineeringRepository(database)
     initial = repo.import_verified_manifest(default_catalog_manifest_path(),
-                                            qualification_registry=BeforeF101())
+                                            qualification_registry=BeforeL2())
     l2_before = Counter(q["catalog_level"] for q in repo.read_active().qualifications.values())[2]
     created = _save(repo, edited(route(), clock=2_000_000))   # v3 -> v4
 
@@ -143,20 +145,20 @@ def test_f101_qualification_publish_and_rollback_keep_v4_profiles(tmp_path):
                     conn.execute("SELECT * FROM programming_profile_revisions").fetchall())
 
     stored = profile_rows()
-    changes = []
-    for row in exacts:
-        q = json.loads(json.dumps(registry.describe(row.vendor, row.identifier)))
-        _reviewed_l2_packet(row, q, tmp_path / f"{row.identifier}-reviewed.json")
-        changes.append({"record": asdict(row), "qualification": q})
-    published = repo.publish_staged(repo.stage_revision(changes, actor="f101"), actor="f101")
+    q = dict(accepted[key][4])
+    q.pop("product_display")
+    q["qualification_gaps"] = []
+    _reviewed_l2_packet(row, q, tmp_path / f"{row.identifier}-reviewed.json")
+    stage = repo.stage_revision([{"record": asdict(row), "qualification": q}], actor="owner")
+    published = repo.publish_staged(stage, actor="owner")
     after = CatalogEngineeringRepository(database).read_active()      # Manager restart
     assert published != initial and profile_rows() == stored
     # Relative to the imported Catalog: later qualifications on main move the total.
-    assert Counter(q["catalog_level"] for q in after.qualifications.values())[2] == l2_before + 30
-    assert all(after.qualifications[key]["job_selectable"] for key in keys)
-    # A Profile belongs to its exact ICPN: an F101 has none (no F101 Route).
-    assert repo.programming_profiles("STM32F101C8T6") == []
-    repo.rollback(initial, actor="f101")
+    assert Counter(q["catalog_level"] for q in after.qualifications.values())[2] == l2_before + 1
+    assert after.qualifications[key]["job_selectable"]
+    # A Profile belongs to its exact ICPN: the staged record has none.
+    assert repo.programming_profiles(row.identifier) == []
+    repo.rollback(initial, actor="owner")
     assert repo.read_active().revision_sha256 == initial and profile_rows() == stored
     assert repo.programming_profile(created["profile_id"])["snapshot_sha256"] == \
         created["snapshot_sha256"]
