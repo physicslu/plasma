@@ -456,6 +456,8 @@ def test_local_control_station_manager_is_bootstrap_capable_with_release_catalog
     assert "-m plasma_manager.server --config" not in units
     assert "Environment=PLASMA_CATALOG_SQLITE_DB=$catalog_sqlite" in units
     assert "Environment=PLASMA_CATALOG_PRODUCT_ONLY=1" in units
+    manager_unit = units.split('cat >"$console_unit"', 1)[0]
+    assert "Environment=MALLOC_ARENA_MAX=2" in manager_unit
     assert "Environment=PLASMA_PROGRAMMING_ROUTES_ROOT=$current_link/$release_catalog_dir/data/opf/programming-routes" in units
     assert "Environment=PLASMA_RUNTIME_EVIDENCE_ROOT" not in units
     assert "Environment=PLASMA_DEVICE_CATALOG_MANIFEST" not in units
