@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -671,3 +672,24 @@ def test_native_manager_credentials_survive_reload_and_refuse_broadened_acl(tmp_
                     str(path), "/grant", "*S-1-1-0:F"], check=True, capture_output=True, timeout=10)
     with pytest.raises(BootstrapCredentialError, match="cannot load Bootstrap credentials"):
         BootstrapCredentialStore(path)
+
+
+def test_installed_mock_reopens_durable_replay_floor_after_batch(tmp_path):
+    from plasma_core.errors import PlasmaError
+    from plasma_core.job_logging import OutputManager, atomic_write_json
+
+    output = OutputManager(tmp_path)
+    latest_job = "job-20260101-124500-00000001"
+    older_job = "job-20260101-120000-00000002"
+    clock = datetime(2026, 1, 1, 12, 45, tzinfo=timezone.utc).timestamp()
+    atomic_write_json(tmp_path / latest_job / "job_state.json", {"state": "success"})
+
+    # Runtime startup rebuilds the receipt index and persists its admission floor.
+    output.maintain_receipts(now=clock)
+    assert output.replay_floor() == clock - output.admission_window_s
+    reopened = OutputManager(tmp_path)
+    reopened.maintain_receipts(now=clock)
+    assert reopened.replay_floor() == output.replay_floor()
+    with pytest.raises(PlasmaError, match="BELOW_REPLAY_FLOOR"):
+        reopened.check_job_admission(older_job, now=clock)
+    assert (tmp_path / latest_job / "job_state.json").is_file()

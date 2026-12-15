@@ -171,10 +171,11 @@ def validate_path(path: Path) -> None:
     os.close(fd)
 
 
-def replace(source: Path, destination: Path) -> None:
+def replace(source: Path, destination: Path, *, replace_existing: bool = True) -> None:
     move = kernel.MoveFileExW
     move.argtypes, move.restype = [w.LPCWSTR, w.LPCWSTR, w.DWORD], w.BOOL
-    if not move(str(source), str(destination), 1 | 8):
+    flags = 8 | int(replace_existing)  # MOVEFILE_WRITE_THROUGH | optional REPLACE_EXISTING
+    if not move(str(source), str(destination), flags):
         raise c.WinError(c.get_last_error())
 
 
