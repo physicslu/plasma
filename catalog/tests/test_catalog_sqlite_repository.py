@@ -867,7 +867,9 @@ def test_locked_source_admits_new_profile_without_python_exact_registry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clone_publisher_baseline,
 ) -> None:
     """A second source-locked Profile uses the same Publisher with no ID dispatch."""
-    from catalog.qualification.openocd_software_qualification import _git_blob_sha1
+    from catalog.qualification.openocd_software_qualification import (
+        ENGINE_INPUTS_REL, SOURCE_LOCK_REL, UNIFIED_SOURCE_LOCK_REL, _git_blob_sha1,
+    )
     from plasma_web.runtime_evidence_root import default_runtime_evidence_root
 
     source_root = default_runtime_evidence_root()
@@ -915,7 +917,9 @@ def test_locked_source_admits_new_profile_without_python_exact_registry(
     qualification_bytes = json.dumps(qualification, sort_keys=True).encode()
     write_source("release/openocd-qualification/independent-profile-qualification-v1.json",
                  qualification_bytes)
-    for relative in (qualification["source_lock"]["path"],
+    engine_lock = json.loads((source_root / UNIFIED_SOURCE_LOCK_REL).read_bytes())
+    for relative in (UNIFIED_SOURCE_LOCK_REL, ENGINE_INPUTS_REL, SOURCE_LOCK_REL,
+                     engine_lock["xl_target_source_lock"], qualification["source_lock"]["path"],
                      app["production_catalog"]["path"],
                      app["records"][0]["geometry_profile_path"]):
         write_source(relative, (source_root / relative).read_bytes())
@@ -965,8 +969,20 @@ def test_locked_source_admits_new_profile_without_python_exact_registry(
     packet["applicability"]["qualification_sha256"] = hashlib.sha256(qualification_bytes).hexdigest()
     packet_path.write_text(json.dumps(packet))
     candidate["publication_evidence"]["source_sha256"] = hashlib.sha256(packet_path.read_bytes()).hexdigest()
+    historical_path = fixture_root / SOURCE_LOCK_REL
+    original_historical = historical_path.read_bytes()
+    historical_path.write_bytes(original_historical + b" ")
+    with pytest.raises(DeviceCatalogIntegrityError, match="L2 source lock drift"):
+        repo.stage_revision([{"record": asdict(record), "qualification": candidate}], actor="owner")
+    historical_path.write_bytes(original_historical)
     with patch("catalog.qualification.programming_qualification.get_default_programming_qualification_registry",
-               side_effect=AssertionError("static Exact registry used by Publisher")):
+               side_effect=AssertionError("static Exact registry used by Publisher")), patch(
+        "catalog.qualification.openocd_software_qualification.OpenOCDSoftwareQualificationRegistry.__init__",
+        side_effect=AssertionError("whole OpenOCD cohort initialized by locked Exact Publisher"),
+    ), patch(
+        "catalog.qualification.openocd_software_qualification.get_default_openocd_software_qualification_registry",
+        side_effect=AssertionError("full OpenOCD Registry requested by locked Exact Publisher"),
+    ):
         stage = repo.stage_revision([{"record": asdict(record), "qualification": candidate}],
                                     actor="owner")
         revision = repo.publish_staged(stage, actor="owner")

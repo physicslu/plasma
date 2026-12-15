@@ -453,19 +453,42 @@ def _validate_locked_l2(self, record: DeviceCatalogRecord, q: dict[str, Any],
     source_proof = source["evidence"]["official_datasheet"]
     profile_data = profile["data"]
     geom = geometry["data"]
-    from catalog.qualification.openocd_software_qualification import get_default_openocd_software_qualification_registry
-    admitted_provider = get_default_openocd_software_qualification_registry()
+    from types import SimpleNamespace
+    from catalog.qualification.openocd_software_qualification import (
+        HISTORICAL_PROVIDER, SOURCE_LOCK_REL, OpenOCDSoftwareQualificationRegistry,
+    )
+
+    # The Exact packet locks the documentary source, which in turn locks
+    # its historical OpenOCD authority. Reuse the existing Unified rebind
+    # check on the resulting metadata without opening the historical cohorts.
+    try:
+        # The immutable v1 source metadata is shared with the reviewed
+        # historical STM32F1 cohort. A new packet cannot replace that anchor.
+        historical_blob = "cd51329857250a24fcb5cc34b14d20076f648462"
+        if source["evidence"]["openocd"]["source_lock_git_blob_sha1"] != historical_blob:
+            raise DeviceCatalogIntegrityError("L2 historical Provider source lock drift")
+        historical_lock = json.loads(read_locked({
+            "path": SOURCE_LOCK_REL, "git_blob_sha1": historical_blob,
+        }))
+        files = historical_lock["files"]
+        historical = {
+            **HISTORICAL_PROVIDER, "version": HISTORICAL_PROVIDER["source_tag"].removeprefix("v"),
+            "target_config": files["target_config"]["path"],
+            "flash_driver": Path(files["flash_driver"]["path"]).stem,
+        }
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise DeviceCatalogIntegrityError("L2 historical Provider source lock unavailable") from exc
     provider_keys = ("provider_id", "version", "source_commit", "runtime_id",
                      "target_config", "flash_driver")
-    # The packet is historical evidence re-bound by the current (Unified)
-    # provider's source lock; it is checked against that historical lock.
-    if (admitted_provider is None
-            or qualification.get("provider_source_lock_id")
-            != admitted_provider.historical_source_lock_id
+    if (historical_lock.get("provider") != HISTORICAL_PROVIDER
+            or qualification.get("provider_source_lock_id") != historical_lock.get("source_lock_id")
             or not isinstance(qualification.get("provider"), dict)
-            or any(qualification["provider"].get(key)
-                   != admitted_provider.historical_provider.get(key) for key in provider_keys)):
+            or any(qualification["provider"].get(key) != historical[key] for key in provider_keys)):
         raise DeviceCatalogIntegrityError("L2 Provider release is not qualified")
+    admitted_provider = SimpleNamespace()
+    OpenOCDSoftwareQualificationRegistry._rebind_to_unified_provider(
+        admitted_provider, root, historical_lock, historical,
+    )
     if (qualification.get("status") != "reviewed_source_only"
             or source.get("status") != "REVIEWED_DOCUMENTARY_EVIDENCE"
             or source_proof.get("documentary_review", {}).get("status") != "VERIFIED"
