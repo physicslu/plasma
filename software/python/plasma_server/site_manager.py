@@ -1349,7 +1349,7 @@ class SiteManager:
         for runtime in reversed(self.registry.all()):
             current_id = runtime.request.site_id
             if (current_id in site_ids and runtime.state.terminal and runtime.result is not None
-                    and not self.output.evidence_acknowledged(runtime.request.job_id)):
+                    and not self.output.receipt_acknowledged(runtime.request.job_id)):
                 if terminal_count_by_site.get(current_id, 0) >= 16 or len(terminal_evidence) >= 32:
                     terminal_evidence_overflow += 1
                     continue
