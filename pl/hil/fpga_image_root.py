@@ -797,6 +797,24 @@ def _confirm_current(port, release: ImageManifest, record: dict | None,
                  (record.get("manifest_sha256") != current_manifest or
                   record["image_id"] != release.image_id or
                   record.get("firmware_sha256") != release.firmware_sha256))
+    # A Linux reboot resets the PL, so a settled journal (RECOVERY, IMAGE or a
+    # failed UNKNOWN) from another boot no longer describes it. It is superseded
+    # only when THIS boot's own FPGA Manager load is the pinned Golden;
+    # live_report checks the current-boot kernel record, Manager operating,
+    # the Golden SHA and the full census. In-flight records stay fail-closed.
+    # Read-only: the caller persists; the session ID carries the old digest.
+    boot = (guard.PROC / "sys/kernel/random/boot_id").read_text().strip()
+    if record is not None and record["boot_id"] != boot:
+        need(record["status"] in ("RECOVERY", "IMAGE", "UNKNOWN"),
+             "UNCERTAIN_PRIOR_OPERATION_MANUAL_RECOVERY")
+        need(operation != "test", "IMAGE_NOT_LOADED")
+        report = live_report(port, release, release.recovery_name, require_mmio=False)
+        need(report["target_boot_id"] == boot, "BOOT_CHANGED_MANUAL_REVIEW")
+        superseded = _digest(record)
+        report["superseded_record_sha256"] = superseded
+        fresh = _initial_state(report, release)
+        fresh["session_id"] = "fpga-supersedes-" + superseded
+        return fresh, report
     # PR #1540: an UNKNOWN journal (failed/uncertain Download or Restore)
     # may only be resolved by the protected Golden restore, on the same boot,
     # for the same promoted Manifest, after the full census. Everything else
@@ -914,6 +932,8 @@ def _run_locked(operation: str, port: guard.RootZ2TargetPort,
     """download/test/restore; the caller holds the exclusive owner lock."""
     record, current = _confirm_current(port, release,
                                        read_state(release), operation)
+    if "superseded_record_sha256" in current:
+        write_state(record)  # the proven current-boot Golden RECOVERY
     if operation == "download":
         record.update(status="DOWNLOAD_IN_FLIGHT", last_error="")
         write_state(record)

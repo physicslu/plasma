@@ -71,6 +71,11 @@ class GenericImageRootTests(unittest.TestCase):
         self.write_manifest(self.release_data)
         self.release = stage.read_image_manifest()
         self.port = FakePort(self.release)
+        # The current boot is the fake port's boot unless a test reboots it.
+        proc = self.folder / "proc"
+        (proc / "sys/kernel/random").mkdir(parents=True)
+        (proc / "sys/kernel/random/boot_id").write_text(self.port.boot)
+        self.stack.enter_context(patch.object(guard, "PROC", proc))
         self.stack.enter_context(patch.object(stage, "STATE", self.folder / "state.json"))
         self.stack.enter_context(patch.object(stage, "CHILD", self.folder / "child.json"))
         self.reservation = self.folder / "ppu-resource-reservation.json"
@@ -174,8 +179,10 @@ class GenericImageRootTests(unittest.TestCase):
         boot_path.write_text("wrong-boot-123456")
         self.stack.enter_context(patch.object(guard, "PROC", self.folder))
         with patch.object(guard, "sha_file") as sha:
+            # Another boot: the old Image record is superseded only by a
+            # current-boot Golden load; this boot's Manager still names A.
             with self.assertRaisesRegex(stage.ImageDeploymentDenied,
-                                        "PREVIOUS_IMAGE_BOOT_CHANGED"):
+                                        "MANAGER_PROVENANCE_MISMATCH"):
                 stage.run("download")
             sha.assert_not_called()
         self.assertEqual(self.port.writes, [self.release.firmware_name])
@@ -375,6 +382,160 @@ class GenericImageRootTests(unittest.TestCase):
         # RECOVERY is the ordinary state from which a new Download may run.
         self.assertEqual(stage.run("download")["result"], "LOADED_AND_HELD")
 
+    def reboot(self, boot="rebooted-boot-000000", loaded=None):
+        """Linux reboot: new boot ID; the boot loads ``loaded`` (default Golden)."""
+        (guard.PROC / "sys/kernel/random/boot_id").write_text(boot)
+        self.port.boot = boot
+        self.port.image = loaded or self.release.recovery_name
+
+    def superseding_session(self):
+        return "fpga-supersedes-" + stage._digest(stage.read_state(self.release))
+
+    def test_reboot_with_golden_boot_load_supersedes_stale_image_record(self):
+        stage.run("download")
+        self.reboot()
+        session = self.superseding_session()
+        result = stage.run("download")
+        self.assertEqual(result["result"], "LOADED_AND_HELD")
+        self.assertEqual((result["boot_id"], result["lease_id"]),
+                         ("rebooted-boot-000000", session))
+        self.assertEqual(self.port.writes, [self.release.firmware_name] * 2)
+        state = stage.read_state(self.release)
+        self.assertEqual((state["status"], state["boot_id"], state["download_count"]),
+                         ("IMAGE", "rebooted-boot-000000", 1))
+        # Golden is not an Identity PASS: the candidate test runs only now,
+        # on the loaded Image, and the old journal digest is still carried.
+        test = stage.run("test")
+        self.assertEqual((test["result"], test["lease_id"]), ("IDENTITY_PASS", session))
+        state = stage.read_state(self.release)
+        self.assertEqual((state["session_id"], state["test_count"]), (session, 1))
+        self.assertEqual(stage.run("restore")["lease_id"], session)
+        self.assertEqual(stage.read_state(self.release)["session_id"], session)
+
+    def test_reboot_to_a_different_image_starts_from_the_current_golden(self):
+        stage.run("download")
+        different = dict(self.release_data)
+        different.update(image_id="image-b", firmware_name="second-image.bin",
+                         firmware_sha256="a" * 64)
+        self.write_manifest(different)
+        self.reboot()
+        self.assertEqual(stage.run("download")["result"], "LOADED_AND_HELD")
+        new = stage.read_image_manifest()
+        self.assertEqual(stage.read_state(new)["image_id"], "image-b")
+        self.assertEqual(self.port.writes, [self.release.firmware_name, "second-image.bin"])
+
+    def test_reboot_without_golden_boot_load_is_refused_and_journal_kept(self):
+        stage.run("download")
+        before = stage.STATE.read_text()
+        for loaded in (self.release.firmware_name, "someone-else.bin"):
+            with self.subTest(loaded=loaded):
+                self.reboot(loaded=loaded)
+                for operation in ("download", "restore"):
+                    with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                                "MANAGER_PROVENANCE_MISMATCH"):
+                        stage.run(operation)
+                self.assertEqual(self.port.writes, [self.release.firmware_name])
+                self.assertEqual(stage.STATE.read_text(), before)
+
+    def test_reboot_report_from_another_boot_is_refused(self):
+        stage.run("download")
+        before = stage.STATE.read_text()
+        self.reboot()
+        self.port.boot = "raced-boot-0000000"  # live facts not of the current boot
+        with self.assertRaisesRegex(stage.ImageDeploymentDenied, "BOOT_CHANGED_MANUAL_REVIEW"):
+            stage.run("download")
+        self.assertEqual(stage.STATE.read_text(), before)
+        self.assertEqual(self.port.writes, [self.release.firmware_name])
+
+    def test_reboot_supersedes_a_failed_unknown_fpga_record_only_from_golden(self):
+        self.unknown_after_failed_download()  # G-2: FPGA Image UNKNOWN only
+        self.reboot(boot="rebooted-after-unknown-1")
+        self.assertEqual(stage.read_state(self.release)["status"], "UNKNOWN")
+        session = self.superseding_session()
+        self.assertEqual(stage.run("download")["result"], "LOADED_AND_HELD")
+        state = stage.read_state(self.release)
+        self.assertEqual((state["status"], state["session_id"]), ("IMAGE", session))
+
+    def test_in_flight_records_from_another_boot_stay_fail_closed(self):
+        stage.run("download")
+        for status in ("DOWNLOAD_IN_FLIGHT", "TEST_IN_FLIGHT", "RESTORE_IN_FLIGHT"):
+            with self.subTest(status=status):
+                record = stage.read_state(self.release)
+                record["status"] = status
+                stage.write_state(record)
+                before = stage.STATE.read_text()
+                self.reboot()
+                for operation in ("download", "restore", "test"):
+                    with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                                "UNCERTAIN_PRIOR_OPERATION_MANUAL_RECOVERY"):
+                        stage.run(operation)
+                self.assertEqual(stage.STATE.read_text(), before)
+                self.assertEqual(self.port.writes, [self.release.firmware_name])
+
+    def test_reboot_test_requires_a_new_load_first(self):
+        stage.run("download")
+        before = stage.STATE.read_text()
+        self.reboot()
+        with self.assertRaisesRegex(stage.ImageDeploymentDenied, "IMAGE_NOT_LOADED"):
+            stage.run("test")
+        self.assertEqual(self.port.writes, [self.release.firmware_name])
+        self.assertFalse(stage.CHILD.exists())
+        self.assertEqual(stage.STATE.read_text(), before)
+
+    def test_reboot_restore_persists_the_current_boot_recovery(self):
+        stage.run("download")
+        self.reboot()
+        session = self.superseding_session()
+        result = stage.run("restore")
+        self.assertEqual((result["result"], result["lease_id"], result["boot_id"]),
+                         ("ALREADY_RESTORED", session, "rebooted-boot-000000"))
+        state = stage.read_state(self.release)
+        self.assertEqual((state["status"], state["image"], state["boot_id"], state["session_id"]),
+                         ("RECOVERY", self.release.recovery_name, "rebooted-boot-000000", session))
+        self.assertEqual(self.port.writes, [self.release.firmware_name])  # no PL write
+
+    def test_superseding_preflight_uses_the_strict_golden_live_report(self):
+        stage.run("download")
+        self.reboot()
+        calls = []
+        def spy(port, release, image, **kwargs):
+            calls.append((image, kwargs))
+            return self.port.report(port, release, image, **kwargs)
+        with patch.object(stage, "live_report", side_effect=spy):
+            stage._confirm_current(self.port, self.release,
+                                   stage.read_state(self.release), "download")
+        self.assertEqual(calls, [(self.release.recovery_name, {"require_mmio": False})])
+
+    def test_superseding_preflight_is_read_only_and_repeatable(self):
+        stage.run("download")
+        before = stage.STATE.read_text()
+        self.reboot()
+        first, _ = stage._confirm_current(self.port, self.release,
+                                          stage.read_state(self.release), "download")
+        second, _ = stage._confirm_current(self.port, self.release,
+                                           stage.read_state(self.release), "download")
+        self.assertEqual(stage.STATE.read_text(), before)
+        self.assertEqual(first["session_id"], second["session_id"])
+        self.assertEqual(first["status"], "RECOVERY")
+
+    def test_crash_during_superseding_download_is_unknown_on_the_current_boot(self):
+        stage.run("download")
+        self.reboot()
+        session = self.superseding_session()
+        self.port.fail = True
+        with self.assertRaises(RuntimeError):
+            stage.run("download")
+        state = stage.read_state(self.release)
+        self.assertEqual((state["status"], state["boot_id"], state["session_id"]),
+                         ("UNKNOWN", "rebooted-boot-000000", session))
+        # Same boot: only the existing protected Golden restore resolves it.
+        self.port.fail = False
+        self.port.image = self.release.firmware_name
+        with patch.object(guard, "manager_last_load", return_value=(
+                "fpga_manager fpga0: writing " + self.release.firmware_name + " to X")):
+            self.assertEqual(stage.run("restore")["result"], "RESTORED_VERIFIED")
+        self.assertEqual(stage.read_state(self.release)["session_id"], session)
+
     def test_unknown_restore_denied_on_unrelated_load_boot_change_or_reservation(self):
         self.unknown_after_failed_download()
         with self.last_load("someone-else.bin"):
@@ -388,9 +549,11 @@ class GenericImageRootTests(unittest.TestCase):
                 stage.run("restore")
         self.reservation.unlink()
         (self.folder / "sys/kernel/random/boot_id").write_text("another-boot-000000")
+        # Another boot whose own Manager load is not Golden: still refused.
+        self.port.image = self.release.firmware_name
         with self.last_load(self.release.firmware_name):
             with self.assertRaisesRegex(stage.ImageDeploymentDenied,
-                                        "UNKNOWN_RECOVERY_CONTEXT_CHANGED"):
+                                        "MANAGER_PROVENANCE_MISMATCH"):
                 stage.run("restore")
         self.assertEqual(len(self.port.writes), 1)
 
@@ -1299,6 +1462,28 @@ class RootAdmissionFailureClassificationTests(unittest.TestCase):
             admission.check_exact(**dict(common, passive=facts | {
                 "proc_conflicts": ["4242"],
                 "proc_scan_diagnostic": {"status": "PROC_CONFLICT", "conflict": conflict}}))
+
+    def test_post_reboot_golden_supersede_needs_every_live_fact(self):
+        # The superseding preflight calls live_report(Golden, require_mmio=False)
+        # with no unknown_recovery: the same strict admission as a Download.
+        release, facts = self.facts()
+        golden = "fpga_manager fpga0: writing " + guard.GOLDEN_RECOVERY_NAME + " to fpga0"
+        common = dict(release=release, uio=None, original_manager_load=golden,
+                      expected_firmware=release.recovery_name, require_mmio=False)
+        self.assertEqual(admission.check_exact(**dict(common, passive=facts))["image_id"], "test")
+        cases = (("manager_state", "error", "INCOMPLETE_ROOT_OR_PROCESS_FACTS"),
+                 ("manager_state", "write complete", "INCOMPLETE_ROOT_OR_PROCESS_FACTS"),
+                 ("recovery_sha256", "0" * 64, "INCOMPLETE_ROOT_OR_PROCESS_FACTS"),
+                 ("proc_complete", False, "PROC_SCAN_INCOMPLETE"),
+                 ("proc_conflicts", ["42"], "PROC_RESOURCE_OWNER_CONFLICT"),
+                 ("boot_id", "", "INCOMPLETE_ROOT_OR_PROCESS_FACTS"))
+        for field, value, code in cases:
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, code):
+                admission.check_exact(**dict(common, passive=facts | {field: value}))
+        for load in ("fpga_manager fpga0: writing candidate.bin to fpga0", "no load"):
+            with self.subTest(load=load), self.assertRaisesRegex(
+                    ValueError, "MANAGER_LOAD_PROVENANCE_UNPROVEN"):
+                admission.check_exact(**dict(common, passive=facts, original_manager_load=load))
 
     def test_mmio_still_denies_wrong_aperture_or_owner(self):
         release, facts = self.facts()
