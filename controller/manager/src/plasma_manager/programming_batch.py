@@ -530,6 +530,10 @@ class ProgrammingBatchCoordinator:
         self.release_wait_s = release_wait_s
         self._lock = _BatchLock()
         self._batches: dict[str, dict[str, Any]] = {}
+        #: Finished Batches changed since their last durable write. Running
+        #: (and OUTCOME_UNKNOWN) Batches are always compared; a finished one
+        #: only when its change marks it here, never for retention alone.
+        self._dirty_batches: set[str] = set()
         self._reservation_blocks: dict[str, dict[str, tuple[str, str]]] = {}
         self._control_failure: str | None = None
         #: Where a journal of the previous schema lives, if one does. It is
@@ -590,6 +594,7 @@ class ProgrammingBatchCoordinator:
         if batch.get("outcome") is None:
             self._close_interrupted(batch)
         self._batches[batch["batch_id"]] = batch
+        self._dirty_batches.add(batch["batch_id"])
 
     def _close_interrupted(self, batch: dict[str, Any]) -> None:
         """A Batch the Manager was stopped in: decide from the run journal,
@@ -684,15 +689,22 @@ class ProgrammingBatchCoordinator:
             # Volatile Cycle History shares its Batch's retention.
             self._memory_ledger.pop(batch_id, None)
         if self.production_log is None:
+            self._dirty_batches.clear()
             return
         heads: dict[str, Any] = {}
         units: dict[str, Any] = {}
+        unit_keys: list[str] = []
         for batch in kept:
-            head, parts = production_log.split_batch(batch)
-            heads[batch["batch_id"]] = head
-            units.update(parts)
+            batch_id = batch["batch_id"]
+            unit_keys += [f"{batch_id}#{index}" for index in range(len(batch["units"]))]
+            if batch_id in self._dirty_batches or batch["outcome"] in (None, "OUTCOME_UNKNOWN"):
+                head, parts = production_log.split_batch(batch)
+                heads[batch_id] = head
+                units.update(parts)
         staged = self._staged_ledger
-        self.production_log.sync({"batch": heads, "unit": units}, ledger=staged)
+        self.production_log.sync({"batch": heads, "unit": units},
+                                 members={"batch": kept_ids, "unit": unit_keys}, ledger=staged)
+        self._dirty_batches.clear()
         self._staged_ledger = []
         if staged and self.invalidations is not None:
             self.invalidations.publish("cycle")
@@ -701,6 +713,7 @@ class ProgrammingBatchCoordinator:
         with self._lock:
             batch.update(changes)
             batch["updated_at"] = _now()
+            self._dirty_batches.add(batch["batch_id"])
             self._persist_locked()
 
     # ------------------------------------------------------------ cycle history

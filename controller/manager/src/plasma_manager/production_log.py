@@ -911,34 +911,46 @@ class ProductionLog:
                 detail=detail)])[0]
             return {"seq": record["seq"]}
 
-    def sync(self, entities: Mapping[str, Mapping[str, Mapping[str, Any]]], *,
+    def sync(self, changed: Mapping[str, Mapping[str, Mapping[str, Any]]], *,
+             members: Mapping[str, Iterable[str]],
              ledger: Iterable[tuple[str, Mapping[str, Any]]] = (),
              evidence: Mapping[str, Any] | None = None) -> int:
-        """Make the durable working set of these kinds equal to ``entities``.
+        """Make the durable working set of these kinds equal to the caller's.
 
-        Appends one ``put``/``patch``/``drop`` per changed entity (only the
-        changed top-level fields), and the given ledger records, as one
-        atomic commit. Nothing changed means nothing is written. Returns the
-        number of records written. ``evidence`` (full transaction evidence,
-        whose digest the caller already put in its Run) commits atomically
-        with that Run change.
+        ``members`` names every retained key of each kind: a durable entity
+        outside it is dropped. ``changed`` carries the current value of every
+        retained entity that may differ from its durable image; a retained
+        entity not in it is unchanged by contract and is not compared. Appends
+        one ``put``/``patch``/``drop`` per changed entity (only the changed
+        top-level fields), and the given ledger records, as one atomic commit.
+        Nothing changed means nothing is written. Returns the number of
+        records written. ``evidence`` (full transaction evidence, whose digest
+        the caller already put in its Run) commits atomically with that Run
+        change.
         """
+        retained = {kind: frozenset(keys) for kind, keys in members.items()}
+        if not set(changed) <= set(retained):
+            raise ValueError("changed entities of a kind without members")
+        for kind, current in changed.items():
+            if not retained[kind].issuperset(current):
+                raise ValueError(f"changed {kind} entity is not a retained member")
         with self._lock:
             pending: list[dict[str, Any]] = []
             dropped_batches = []
-            for kind, current in entities.items():
+            for kind, keep in retained.items():
+                current = changed.get(kind, {})
                 durable = self._state.get(kind, {})
                 for key, value in current.items():
                     before = durable.get(key)
                     if before is None:
                         pending.append(self._entity(kind, key, "put", None, value, value))
                         continue
-                    changed = {name: field for name, field in value.items()
-                               if name not in before or before[name] != field}
+                    fields = {name: field for name, field in value.items()
+                              if name not in before or before[name] != field}
                     removed = [name for name in before if name not in value]
-                    if changed or removed:
-                        record = self._entity(kind, key, "patch", before, value, changed)
-                        whole, set_in, unset_in = _nested_diff(before, changed)
+                    if fields or removed:
+                        record = self._entity(kind, key, "patch", before, value, fields)
+                        whole, set_in, unset_in = _nested_diff(before, fields)
                         record.pop("set")
                         lists = set_in.pop("[]", None)
                         if lists:
@@ -952,7 +964,7 @@ class ProductionLog:
                         if removed:
                             record["unset"] = sorted(removed)
                         pending.append(record)
-                for key in [key for key in durable if key not in current]:
+                for key in [key for key in durable if key not in keep]:
                     pending.append(self._entity(kind, key, "drop", durable[key], None, ()))
                     if kind == "batch":
                         dropped_batches.append(key)
