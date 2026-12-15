@@ -27,7 +27,7 @@ HOME = Path("/home/plasma-codex")
 PRIVATE = HOME / ".config/plasma"
 LOGIN = PRIVATE / "z2-login-smoke.json"
 KNOWN_HOSTS = PRIVATE / "z2-login-known_hosts"
-ROOT_ENTRY = "/usr/local/libexec/plasma/z2-path2-root-entry"
+ROOT_ENTRY = "/opt/plasma/bootstrap/z2/plasma-path2-root-entry"
 MARK = "PLASMA_PATH2_STAGE="
 PROMPT = "PLASMA_PATH2_SUDO_PROMPT:"
 TIMEOUT = 105

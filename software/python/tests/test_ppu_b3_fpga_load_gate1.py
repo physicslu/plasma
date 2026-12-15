@@ -345,7 +345,7 @@ def test_root_loader_runs_entry_outside_bootstrap_sandbox_with_set_sha_only():
     argv = engine.root_bundle_load_argv("a" * 64)
     assert argv[0] == "/usr/bin/systemd-run"
     assert {"--wait", "--pipe", "--collect"} <= set(argv)
-    assert argv[-3:] == ["/usr/local/libexec/plasma/z2-path2-root-entry",
+    assert argv[-3:] == ["/opt/plasma/bootstrap/z2/plasma-path2-root-entry",
                          "bundle-load", "a" * 64]
     assert not any(re.fullmatch(r"[0-9a-f]{40}", item) for item in argv)
 
@@ -379,7 +379,8 @@ def test_root_entry_bundle_load_accepts_only_set_sha(argv, code):
 def test_root_entry_trusts_immutable_code_not_git_commit_pin():
     shell = ENTRY.read_text()
     assert 'bundle-load)' in shell
-    assert 'root=/opt/plasma/privileged/fpga-root' in shell
+    assert 'root=/opt/plasma/bootstrap' in shell
+    assert 'privileged' not in shell.split('module=')[0].split('root=')[1]
     assert 'for file in "$python"; do' in shell
     assert '"$python" -B "$verifier"' not in shell
     assert '"$python" -B -m "$module" "$operation" ${asset_set:+"$asset_set"}' in shell

@@ -8,7 +8,7 @@ def sha(p):
 def perm(p):
     try: s=os.lstat(p); return [s.st_uid, oct(stat.S_IMODE(s.st_mode))]
     except Exception as e: return "ERR:"+type(e).__name__
-CODE="/opt/plasma/privileged/fpga-root"; J="/var/lib/plasma-privileged/fpga-deployment-state.json"
+CODE="/opt/plasma/bootstrap"; J="/var/lib/plasma-privileged/fpga-deployment-state.json"
 LEGACY_AUTH="/etc/plasma/ppu-bundle-authority.json"; PY="/opt/plasma/python/3.12.13/bin/python3"
 st={}
 try: st=json.load(open(J))
@@ -24,7 +24,7 @@ d={"boot_id":open("/proc/sys/kernel/random/boot_id").read().strip(),
  "manager":open("/sys/class/fpga_manager/fpga0/state").read().strip(),
  "journal":st,"journal_sha":sha(J),
  "journal_chain":{p:perm(p) for p in ("/","/var","/var/lib","/var/lib/plasma-privileged",J)},
- "entry_sha":sha("/usr/local/libexec/plasma/z2-path2-root-entry"),
+ "entry_sha":sha("/opt/plasma/bootstrap/z2/plasma-path2-root-entry"),
  "code_manifest_sha":sha(CODE+"/.plasma-privileged-code.json"),
  "code_verify":{"rc":v.returncode,"out":v.stdout.strip()[-400:],"err":v.stderr.strip()[-300:]},
  "code":{p:sha(CODE+"/"+p) for p in ["pl/hil/fpga_image_admission.py","pl/hil/fpga_image_guard.py","pl/hil/fpga_image_root.py","software/python/plasma_interfaces/__init__.py","software/python/plasma_interfaces/linux_mmio.py"]},

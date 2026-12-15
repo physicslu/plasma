@@ -338,7 +338,7 @@ def test_remote_update_goes_straight_to_bootstrap(remote_update):
     assert receipt["deployment_post_count"] == 1 and receipt["operation_state"] == "IDLE"
     assert [name for method, name, _ in calls if method == "POST"] == [
         "uploads", "chunks", "commit", "deployments"]
-    assert _posts(calls, "deployments") == [{"upload_id": "a"*32}]
+    assert _posts(calls, "deployments") == [{"upload_id": "a"*32, "archive_sha256": digest}]
     assert _posts(calls, "uploads") == [{"size": kit.stat().st_size, "sha256": digest}]
     with pytest.raises(Exception, match="journal already exists"):
         submit()
@@ -350,7 +350,8 @@ def test_remote_force_update_carries_explicit_force_on_upload_and_deployment(rem
     receipt, code = submit(force=True)
     assert code == 0 and receipt["force"] is True
     assert _posts(calls, "uploads")[0]["force"] is True
-    assert _posts(calls, "deployments") == [{"upload_id": "a"*32, "force": True}]
+    assert _posts(calls, "deployments") == [{"upload_id": "a"*32, "force": True,
+                                             "archive_sha256": _posts(calls, "uploads")[0]["sha256"]}]
     with pytest.raises(Exception, match="Runtime Kit only"):
         submit(kind="bundle", force=True)
 

@@ -2349,7 +2349,9 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         force = type(body) is dict and body.get("force") is True
         if type(body) is dict and "force" in body and not force:
             raise BootstrapServiceError("force must be true when present")
-        request = _deployment_request({key: value for key, value in body.items() if key != "force"})
+        authorization = body.get("authorization") if type(body) is dict else None
+        request = _deployment_request({key: value for key, value in body.items()
+                                       if key not in ("force", "authorization")})
         if ((self.bootstrap_paths.product_root / "install/last-install.json").is_file()
                 and {"ppu_id", "facility_id", "display_name"}.intersection(request)):
             raise BootstrapServiceError("Update uses existing PPU identity; first-install fields are refused")
@@ -2358,12 +2360,20 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         meta = _read_json(upload.meta)
         if meta.get("state") != "committed":
             raise BootstrapServiceError("deployment upload is not committed")
+        # #1817 P1: the release also replaces the Root FPGA code closure, so
+        # every Runtime update carries the paired owner's explicit operation
+        # over the exact bytes this PPU hashed (not publisher authenticity).
+        owner_receipt = _owner_operation(
+            self.bootstrap_paths, authorization, action="runtime.deploy",
+            subject_sha256=meta.get("sha256"), transaction_id=upload_id)
         with self.mutation_lock:
             if self.deployment_thread is not None and self.deployment_thread.is_alive():
                 raise BootstrapServiceError("another deployment is already running")
             owner = self.admit_operation(upload_id=upload_id, force=force)
             try:
-                return self._start_runtime_deployment_locked(owner, request, upload_id, force)
+                response = self._start_runtime_deployment_locked(owner, request, upload_id, force)
+                response["owner_authorization"] = owner_receipt
+                return response
             except BaseException:
                 self.operation_gate.release(owner["id"])
                 raise

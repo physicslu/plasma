@@ -37,10 +37,15 @@ def load_root_manifest_parser():
         raise FpgaQualificationDenied("FPGA_ROOT_MANIFEST_PARSER_MISSING")
     if str(base) not in sys.path:
         sys.path.insert(0, str(base))
+    # The Root closure is pinned file by file (#1817 P1): importing it here,
+    # in the Bootstrap service, must never leave bytecode beside it.
+    previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True
     try:
         module = importlib.import_module("pl.hil.fpga_image_root")
     except ImportError as exc:
         raise FpgaQualificationDenied("FPGA_ROOT_MANIFEST_PARSER_MISSING") from exc
+    finally:
+        sys.dont_write_bytecode = previous
     _require(Path(module.__file__).resolve() == candidate.resolve(),
              "FPGA_ROOT_MANIFEST_PARSER_UNTRUSTED")
     return module

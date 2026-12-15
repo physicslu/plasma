@@ -32,8 +32,8 @@ The development Blue Pill is wired to **PMODB = Site 2** (owner confirmed
 - The FPGA Image is loaded and held by the protected Root Loader: Root Journal
   `status=IMAGE`, current Boot ID, FPGA Manager `operating`, and the Root
   `test` identity check passes for both Sites (`0x00050001`, `0x00050002`).
-- The #1252 privileged code root `/opt/plasma/privileged/fpga-root` is
-  installed and `ppu_privileged_source.py` reports `VERIFIED_NOT_EXECUTED`
+- The Root code closure in `/opt/plasma/bootstrap` (installed by every Runtime
+  update since #1817 P1) and `ppu_privileged_source.py` reports `VERIFIED_NOT_EXECUTED`
   (file SHA256 is checked at install time; there is no Git source pin or
   `PROTECTED_FILES` table any more). The Root journal is
   `/var/lib/plasma-privileged/fpga-deployment-state.json` and every ancestor
@@ -172,8 +172,8 @@ could otherwise rename or replace a root-owned child directory.
 
 | Item | Path / value |
 |---|---|
-| Root Entry | `/usr/local/libexec/plasma/z2-path2-root-entry`: `download\|test\|restore` (no argument), `bundle-load <asset_set_sha256>` |
-| Privileged code root | `/opt/plasma/privileged/fpga-root`, `.plasma-privileged-code.json` (root `0600`), 5 code files |
+| Root Entry | `/opt/plasma/bootstrap/z2/plasma-path2-root-entry` (#1817 P1): `download\|test\|restore` (no argument), `bundle-load <asset_set_sha256>` |
+| Privileged code root | `/opt/plasma/bootstrap`, `.plasma-privileged-code.json` (written last by the control-plane copy), 5 code files |
 | Root journal | `/var/lib/plasma-privileged/fpga-deployment-state.json` (dir root `0700`, file `0600`) |
 | Bundle authority | Retired after this contract: per-request Owner Operation Authorization (`ppu-owner-operation-authorization.md`). The Z2 file `/etc/plasma/ppu-bundle-authority.json` (v2) stays in place but unused until an approved Bootstrap refresh |
 | Site admission record | schema `plasma.swd.ps-admission.v2` (`trusted_code_sha256`, code-manifest stat identity) |
@@ -189,7 +189,7 @@ rollback; evidence `.work/z2-1252-migration-20261103/`):
 3. Bootstrap refresh-only from the CI factory kit (all files == SHA256SUMS).
 4. Bundle Authority v2, generation 1, empty list (deny by default). *(Historical:
    superseded by Owner Operation Authorization; not part of future migrations.)*
-5. `ppu-privileged-source-install.py` (refuses to overwrite) and
+5. *(Historical; retired by #1817 P1)* `ppu-privileged-source-install.py` (refuses to overwrite) and
    `ppu_privileged_source.py` → `VERIFIED_NOT_EXECUTED`.
 6. Create `/var/lib/plasma-privileged` and **copy** the old journal (the old
    tree is kept for rollback, never deleted in this step).

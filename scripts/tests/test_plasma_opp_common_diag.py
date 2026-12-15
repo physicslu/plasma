@@ -158,7 +158,7 @@ class DiagnosticTests(unittest.TestCase):
     def test_non_root_is_denied_before_any_mmio(self):
         with patch.object(diag.os, "geteuid", return_value=1000):
             with self.assertRaisesRegex(diag.DiagnosticDenied, "ROOT_REQUIRED"):
-                diag.admit(protected_root=Path("/opt/plasma/privileged/fpga-root"))
+                diag.admit(protected_root=Path("/opt/plasma/bootstrap"))
 
 
 UCOMMON = COMMON

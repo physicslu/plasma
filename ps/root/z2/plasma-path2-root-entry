@@ -20,13 +20,16 @@ case "${1:-}" in
 esac
 [[ "$(id -u)" == '0' ]] || { echo 'PPU_FPGA_ROOT_REQUIRED' >&2; exit 2; }
 
-root=/opt/plasma/privileged/fpga-root
+# The Root closure is part of the Bootstrap control plane (#1817 P1): installed,
+# snapshotted and rolled back with this entry; fpga_image_root re-verifies
+# its pinned manifest before any operation.
+root=/opt/plasma/bootstrap
 python=/opt/plasma/python/3.12.13/bin/python3
 module=pl.hil.fpga_image_root
 
 # Do not permit a non-root account to substitute the verifier/entrypoint
 # while Root is about to import the protected FPGA hardware implementation.
-for dir in /opt /opt/plasma /opt/plasma/bootstrap /opt/plasma/privileged "$root"; do
+for dir in /opt /opt/plasma "$root"; do
   [[ -d "$dir" && ! -L "$dir" && "$(stat -c '%u' "$dir")" == '0' ]] ||
     { echo 'PPU_FPGA_TRUSTED_SOURCE_NOT_INSTALLED' >&2; exit 2; }
   mode="$(stat -c '%a' "$dir")"

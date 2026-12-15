@@ -43,9 +43,9 @@ on:
       - "ps/runtime/ppu_site_recovery.py"
       - "ps/runtime/ppu_asset_execution.py"
       - "ps/root/ppu_privileged_source.py"
-      - "ps/root/ppu-privileged-source-install.py"
       - "ps/root/z2/plasma-path2-root-entry"
       - "software/python/tests/test_ppu_privileged_source_gate1.py"
+      - "software/python/tests/test_dep1817_p1_unified_root_update.py"
       - "ps/bootstrap/ppu_fpga_qualification.py"
       - "pl/hil/fpga_image_guard.py"
       - "pl/hil/fpga_image_admission.py"
@@ -149,9 +149,9 @@ on:
       - "ps/runtime/ppu_site_recovery.py"
       - "ps/runtime/ppu_asset_execution.py"
       - "ps/root/ppu_privileged_source.py"
-      - "ps/root/ppu-privileged-source-install.py"
       - "ps/root/z2/plasma-path2-root-entry"
       - "software/python/tests/test_ppu_privileged_source_gate1.py"
+      - "software/python/tests/test_dep1817_p1_unified_root_update.py"
       - "ps/bootstrap/ppu_fpga_qualification.py"
       - "pl/hil/fpga_image_guard.py"
       - "pl/hil/fpga_image_admission.py"
@@ -250,7 +250,6 @@ jobs:
           ps/utilities/install/ppu_runtime_local_readiness.py
           ps/runtime/ppu_asset_execution.py
           ps/root/ppu_privileged_source.py
-          ps/root/ppu-privileged-source-install.py
           ps/bootstrap/ppu_fpga_qualification.py
           ps/runtime/ppu_package_launcher.py
           ps/runtime/ppu_package_entry.py
@@ -348,7 +347,6 @@ jobs:
             ps/bootstrap/ppu-enroll.py \
             ps/runtime/ppu_asset_execution.py \
             ps/root/ppu_privileged_source.py \
-            ps/root/ppu-privileged-source-install.py \
             ps/runtime/ppu_package_launcher.py \
             ps/runtime/ppu_package_entry.py \
             ps/runtime/ppu_package_unit_helper.py \
@@ -548,6 +546,7 @@ jobs:
           software/python/tests/test_lom_p2a2_p0_runtime_readiness.py
           software/python/tests/test_lom_p2a2_p0_runtime_reconcile.py
           software/python/tests/test_ppu_full_copy_deployment.py
+          software/python/tests/test_dep1817_p1_unified_root_update.py
           software/python/tests/test_manager_bootstrap_rest.py
       - name: Prove production Manager entrypoint composes current Manager with Bootstrap routes
         run: >-

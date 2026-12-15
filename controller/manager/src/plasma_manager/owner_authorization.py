@@ -22,7 +22,9 @@ ADMIT = "bundle.admit"
 INSTALL = "bundle.install"
 ACTIVATE = "bundle.activate"
 ACTIVATE_FPGA_LOAD = "bundle.activate-fpga-load"
-_BUNDLE_ACTIONS = frozenset({ADMIT, INSTALL, ACTIVATE, ACTIVATE_FPGA_LOAD})
+# #1817 P1: a Runtime release also replaces the Root FPGA code closure.
+RUNTIME_DEPLOY = "runtime.deploy"
+_BUNDLE_ACTIONS = frozenset({ADMIT, INSTALL, ACTIVATE, ACTIVATE_FPGA_LOAD, RUNTIME_DEPLOY})
 _SHA64 = re.compile(r"[0-9a-f]{64}\Z")
 _ID32 = re.compile(r"[0-9a-f]{32}\Z")
 _DEVICE = re.compile(r"ppu-device-[0-9a-f]{16,64}\Z")

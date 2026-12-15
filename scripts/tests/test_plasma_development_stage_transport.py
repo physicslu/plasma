@@ -48,7 +48,7 @@ class Contracts(unittest.TestCase):
         for forbidden in ('/usr/local/libexec/plasma/z2-path2-f1b-bridge',
                           'z2-path2-f1b.approved-sha', 'importlib', 'exec_module'):
             self.assertNotIn(forbidden, source)
-        self.assertEqual(t.ROOT_ENTRY, '/usr/local/libexec/plasma/z2-path2-root-entry')
+        self.assertEqual(t.ROOT_ENTRY, '/opt/plasma/bootstrap/z2/plasma-path2-root-entry')
         self.assertEqual(t.MARK, 'PLASMA_PATH2_STAGE=')
         self.assertNotIn('F1B_IMAGE_NOT_LOADED', source)
         self.assertIn('StrictHostKeyChecking=yes', source)
@@ -239,7 +239,7 @@ class Contracts(unittest.TestCase):
         path = Path(__file__).resolve().parents[2] / 'ps/root/z2/plasma-path2-root-entry'
         code = path.read_text()
         self.assertIn('module=pl.hil.fpga_image_root', code)
-        self.assertIn('root=/opt/plasma/privileged/fpga-root', code)
+        self.assertIn('root=/opt/plasma/bootstrap', code)
         self.assertNotIn('verifier=/opt/plasma/bootstrap/ppu_privileged_source.py', code)
         self.assertNotIn('.plasma-path2-source-commit', code)
         self.assertNotIn('.plasma-path2-source-sha256', code)

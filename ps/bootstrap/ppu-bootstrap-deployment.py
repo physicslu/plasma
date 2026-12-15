@@ -37,7 +37,7 @@ SCHEMA_VERSION = 1
 SAFE_RESTART_STATES = {"runtime_active", "package_active", "bundle_installed", "asset_set_active", "rolled_back", "verify_failed", "fpga_loaded", "fpga_load_denied", "fpga_identity_failed"}
 # B3 fpga_load: fixed protected Root Entry and its root-owned source pin.
 # Neither path is ever taken from HTTP, the Bundle or the caller.
-ROOT_ENTRY = Path("/usr/local/libexec/plasma/z2-path2-root-entry")
+ROOT_ENTRY = Path("/opt/plasma/bootstrap/z2/plasma-path2-root-entry")
 SYSTEMD_RUN = Path("/usr/bin/systemd-run")
 ROOT_STAGED_ASSET_SETS = Path("/opt/plasma/assets/staged")
 ROOT_BUNDLE_LOAD_TIMEOUT_S = 600
@@ -52,6 +52,10 @@ QUALIFICATION_HEALTH_FAILURE = "qualification-injected post-activation health-ch
 # PR-B Full-Copy: the Runtime release's same-commit control plane is installed
 # into the Bootstrap tree inside the SAME transaction, lock and journal.
 CONTROL_PLANE_IDENTITY = "control-plane.json"
+# Written last by every control-plane copy; pins the Root FPGA code closure.
+ROOT_CODE_MANIFEST = ".plasma-privileged-code.json"
+LEGACY_ROOT_TREES = ("fpga-root", "fpga-root.previous", "fpga-root.next",
+                     "fpga-root.retired", "fpga-root.rejected", "fpga-root.transaction.json")
 CONTROL_PLANE_IDENTITY_SCHEMA = "plasma.ppu.control-plane-identity.v1"
 CONTROL_PLANE_SNAPSHOT_SCHEMA = "plasma.ppu.control-plane-snapshot.v1"
 CONTROL_PLANE_SERVICES = ("plasma-package-control.service", "plasma-site-worker.service")
@@ -86,6 +90,12 @@ class DeploymentPaths:
     runtime_state_root: Path = Path("/var/lib/plasma")
     log_root: Path = Path("/var/log/plasma")
     systemd_root: Path = Path("/etc/systemd/system")
+    # Root FPGA lock and PPU reload fence (pl/hil/fpga_image_guard.py): held
+    # while the Root code closure in the control plane is replaced (#1817 P1).
+    root_lock_dir: Path = Path("/run/plasma-z2-swd05")
+    reload_fence: Path = Path("/run/lock/plasma-mmio.lock")
+    # Retired second Root tree and entry, removed after a committed P1 release.
+    legacy_root_entry: Path = Path("/usr/local/libexec/plasma/z2-path2-root-entry")
 
     @property
     def journal(self) -> Path:
@@ -2616,7 +2626,7 @@ class DeploymentCoordinator:
             target = snapshots / transaction_id
             target.mkdir(mode=0o700)
             entries: list[dict[str, Any]] = []
-            for relative in sorted({*plane.files, CONTROL_PLANE_IDENTITY}):
+            for relative in sorted({*plane.files, CONTROL_PLANE_IDENTITY, ROOT_CODE_MANIFEST}):
                 path = install_root / relative
                 if path.is_symlink():
                     raise DeploymentError(f"CONTROL_PLANE_DESTINATION_SYMLINK:{relative}")
@@ -2645,6 +2655,31 @@ class DeploymentCoordinator:
         The copy itself is the existing Bootstrap installer's ``_copy_scripts``
         shipped in the same verified release (no second installer).
         """
+        with self._root_code_fence(blocking=False):
+            return self._install_control_plane_fenced(plane, verified, transaction_id)
+
+    @contextmanager
+    def _root_code_fence(self, *, blocking: bool):
+        """No Root operation or Site admission runs while the Root closure,
+        its manifest and the Root entry are replaced or restored."""
+        handles: list[int] = []
+        try:
+            for path in (self.paths.root_lock_dir / "supervisor.lock", self.paths.reload_fence):
+                path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+                handles.append(fd)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+                except BlockingIOError as exc:
+                    # Before any file changed: a refusal, not a rollback.
+                    raise _ControlPlaneNotMutated(f"ROOT_CODE_FENCE_BUSY:{path.name}") from exc
+            yield
+        finally:
+            for fd in reversed(handles):
+                os.close(fd)
+
+    def _install_control_plane_fenced(self, plane: Any, verified: Any,
+                                      transaction_id: str) -> dict[str, Any]:
         install_root = self.paths.bootstrap_install_root
         source = plane.root / "ppu-bootstrap-installer.py"
         # Compiled from the verified bytes without writing __pycache__ into
@@ -2673,6 +2708,14 @@ class DeploymentCoordinator:
             raise DeploymentError(
                 f"CONTROL_PLANE_INSTALL_UNVERIFIED:{first} "
                 f"(install_root={install_root} mismatched={len(mismatches)}/{len(plane.files)}: {details})")
+        # The generated Root manifest must pin exactly the release's bytes.
+        try:
+            pinned = json.loads((install_root / ROOT_CODE_MANIFEST).read_bytes())["files"]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise DeploymentError(f"ROOT_CODE_MANIFEST_UNVERIFIED: {exc}") from exc
+        if (not isinstance(pinned, dict) or not pinned
+                or any(plane.files.get(name) != digest for name, digest in pinned.items())):
+            raise DeploymentError("ROOT_CODE_MANIFEST_NOT_RELEASE")
         identity = {
             "schema": CONTROL_PLANE_IDENTITY_SCHEMA,
             "release_id": verified.release_id,
@@ -2689,6 +2732,11 @@ class DeploymentCoordinator:
 
     def _restore_control_plane(self, snapshot: Path) -> None:
         """Put back exactly the snapshot (files absent before are removed)."""
+        # Waits for a running Root operation; a restore is never skipped.
+        with self._root_code_fence(blocking=True):
+            self._restore_control_plane_fenced(snapshot)
+
+    def _restore_control_plane_fenced(self, snapshot: Path) -> None:
         try:
             index = json.loads((snapshot / "index.json").read_text(encoding="utf-8"))
             if (not isinstance(index, dict) or index.get("schema") != CONTROL_PLANE_SNAPSHOT_SCHEMA
@@ -2729,6 +2777,25 @@ class DeploymentCoordinator:
         """Runtime-activation rollback hook: old files back, Worker on them."""
         self._restore_control_plane(snapshot)
         self._restart_control_plane_services()
+
+    def _remove_legacy_root_tree(self) -> None:
+        """After a committed release whose Root runs from the control plane,
+        the retired separately-upgraded tree and entry are deleted. Never the
+        Root FPGA journal (/var/lib/plasma-privileged); never fails a commit."""
+        privileged = self.paths.product_root / "privileged"
+        for path in (*(privileged / name for name in LEGACY_ROOT_TREES),
+                     self.paths.legacy_root_entry):
+            try:
+                if path.is_symlink() or path.is_file():
+                    path.unlink()
+                elif path.is_dir():
+                    shutil.rmtree(path)
+            except OSError as exc:
+                print(f"plasma-legacy-root-cleanup {path}: {type(exc).__name__}", file=sys.stderr)
+        try:
+            privileged.rmdir()
+        except OSError:
+            pass
 
     @staticmethod
     def _changed_files(snapshot: Path, plane: Any) -> list[str]:
@@ -2873,6 +2940,8 @@ class DeploymentCoordinator:
                 snapshot = self._snapshot_control_plane(record.transaction_id, plane)
                 try:
                     identity = self._install_control_plane(plane, verified, record.transaction_id)
+                except _ControlPlaneNotMutated:
+                    raise
                 except Exception as exc:
                     raise _ControlPlaneInstallFailed(str(exc)) from exc
                 changed = self._changed_files(snapshot, plane)
@@ -2982,6 +3051,7 @@ class DeploymentCoordinator:
             quiesce_runtime_for_restart(self.runtime_control_socket, release_token=quiesce["token"])
         self._finish_engine_selection(record.transaction_id)
         self.journal.write(record, "runtime_active")
+        self._remove_legacy_root_tree()
         # Evidence only: the Kit tool copies this line into the API record result.
         print("plasma-deployment-phases " + json.dumps(self.journal.phase_durations_ms, sort_keys=True),
               file=sys.stderr)

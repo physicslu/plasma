@@ -150,8 +150,11 @@ def test_existing_root_entry_remains_narrow_privileged_source_verified() -> None
     assert "PPU_FPGA_ROOT_REQUIRED" in root_entry
     assert "PPU_FPGA_TRUSTED_EXECUTOR_NOT_INSTALLED" in root_entry
     assert "ppu_privileged_source.py" not in root_entry
-    installer = (repo_root / "ps/root/ppu-privileged-source-install.py").read_text()
-    assert "verify_source(stage, expected_uid=uid)" in installer
+    # #1817 P1: no separately upgraded Root tree; the Root re-verifies the
+    # Bootstrap-installed closure itself before any operation.
+    assert not (repo_root / "ps/root/ppu-privileged-source-install.py").exists()
+    assert "root=/opt/plasma/bootstrap" in root_entry
+    assert "verify_code_closure()" in (repo_root / "pl/hil/fpga_image_root.py").read_text()
     assert ".plasma-path2-source-commit" not in root_entry
 
 

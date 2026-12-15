@@ -240,7 +240,12 @@ def test_full_copy_installs_runtime_and_same_commit_control_plane_in_one_transac
     assert seen_at_quiesce == old_tree
     plane = verify_real_control_plane()
     installed = _tree(paths.bootstrap_install_root)
-    assert {k: v for k, v in installed.items() if k != "control-plane.json"} == dict(plane.files)
+    # #1817 P1: plus the generated Root closure manifest, pinning release bytes.
+    root_manifest = json.loads((paths.bootstrap_install_root / ".plasma-privileged-code.json").read_text())
+    assert root_manifest["files"] and all(
+        plane.files[name] == digest for name, digest in root_manifest["files"].items())
+    assert {k: v for k, v in installed.items()
+            if k not in ("control-plane.json", ".plasma-privileged-code.json")} == dict(plane.files)
     assert installer.seen_at_activation == installed
     identity = json.loads((paths.bootstrap_install_root / "control-plane.json").read_text())
     assert identity["release_git_sha"] == "a" * 40

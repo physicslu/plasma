@@ -68,7 +68,9 @@ class FakeBootstrapTransport:
             receipt = server.commit_upload(self.paths, self.upload_id)
             return 200, json.dumps({"ok": True, "upload": receipt}).encode()
         if method == "POST" and path == "/v1/deployments":
-            request = server._deployment_request(body)
+            # The service verifies and removes the owner authorization first.
+            request = server._deployment_request(
+                {key: value for key, value in body.items() if key != "authorization"})
             assert request["upload_id"] == self.upload_id
             receipt = {
                 "transaction_id": self.transaction_id,
@@ -115,11 +117,21 @@ def test_chunked_https_upload_integrates_with_existing_bootstrap_validators(tmp_
 def test_ps_runtime_submission_and_status_without_ssh(tmp_path: Path):
     api, fake = make(tmp_path)
     uploaded = api.upload(b"host-only-synthetic-runtime")
+    digest = hashlib.sha256(b"host-only-synthetic-runtime").hexdigest()
+    with pytest.raises(client.DeploymentAPIError, match="API_OWNER_ARCHIVE_SHA256_REQUIRED"):
+        api.submit(kind="ppu-runtime", upload_id=uploaded, gateway_host="10.20.30.40",
+                   ppu_id="z2-01", facility_id="lab", display_name="PPU Z2")
     start = api.submit(
         kind="ppu-runtime", upload_id=uploaded,
         gateway_host="10.20.30.40", ppu_id="z2-01",
-        facility_id="lab", display_name="PPU Z2",
+        facility_id="lab", display_name="PPU Z2", archive_sha256=digest,
     )
+    # #1817 P1: the release replaces the Root code closure too, so it carries
+    # the paired owner's runtime.deploy operation over the exact bytes.
+    posted = [body for method, url, body in fake.calls if url.endswith("/v1/deployments")][-1]
+    assert posted["authorization"]["action"] == "runtime.deploy"
+    assert posted["authorization"]["subject_sha256"] == digest
+    assert posted["authorization"]["transaction_id"] == uploaded
     assert start.transaction_id == fake.transaction_id
     assert start.state == "queued"
     assert api.deployment_state(start.transaction_id)["state"] == "queued"
@@ -236,6 +248,8 @@ def test_transport_uncertain_does_not_retry_or_resubmit(tmp_path: Path):
     calls = []
     def broken(method, path, payload, headers):
         calls.append(path)
+        if path == "/v1/status":  # device identity for the owner authorization
+            return 200, json.dumps({"ok": True, "identity": {"device_id": DEVICE}}).encode()
         raise TimeoutError("simulated outage after Z2 possibly accepted the request")
     api = client.BootstrapAPIClient(
         "https://ppu.example.test", TOKEN,
@@ -244,9 +258,10 @@ def test_transport_uncertain_does_not_retry_or_resubmit(tmp_path: Path):
         api.submit(
             kind="ppu-runtime", upload_id="a"*32,
             gateway_host="10.20.30.40", ppu_id="ppu-01",
-            facility_id="lab", display_name="PPU",
+            facility_id="lab", display_name="PPU", archive_sha256="b" * 64,
         )
-    assert calls == ["/v1/deployments"]
+    # The device identity read for the owner authorization is not a resubmit.
+    assert calls == ["/v1/status", "/v1/deployments"]
 
 
 def test_no_production_ssh_cutover_or_hidden_root_calls():
