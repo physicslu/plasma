@@ -565,16 +565,44 @@ def _assert_os_offline(release: Path) -> None:
     print("Windows OS firewall denies packaged Manager and BFF Internet; loopback services: PASS", flush=True)
 
 
+def _create_inherited_acl_fixture_directory(
+        path: Path, service_sid: str, *, users_write: bool = False, foreign_full_control: bool = False) -> None:
+    """Create a disposable fixture with an exact protected, inheritable DACL.
+
+    icacls /grant:r replaces grants for named trustees only. It can leave
+    other explicit ACEs on a newly created directory, which then propagate
+    to its children. Construct the full DACL at creation instead of modifying
+    a directory with a host-dependent default security descriptor.
+    """
+    if path.exists() or path.is_symlink() or not re.fullmatch(r"S-1-[0-9]+(?:-[0-9]+)+", service_sid):
+        raise InstallerAcceptanceError("ACL fixture requires a new directory and a valid service SID")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    users_rights = "0x1301bf" if users_write else "0x1200a9"
+    sddl = (f"D:P(A;OICI;FA;;;{service_sid})(A;OICI;FA;;;BA)"
+            f"(A;OICI;{users_rights};;;BU)")
+    if foreign_full_control:
+        sddl += "(A;OICI;FA;;;WD)"
+    directory = str(path).replace("'", "''")
+    expected_count = 4 if foreign_full_control else 3
+    _powershell(
+        "$ErrorActionPreference='Stop'; "
+        f"$path='{directory}'; "
+        "$acl=New-Object System.Security.AccessControl.DirectorySecurity; "
+        f"$acl.SetSecurityDescriptorSddlForm('{sddl}', "
+        "[System.Security.AccessControl.AccessControlSections]::Access); "
+        "[void][System.IO.Directory]::CreateDirectory($path,$acl); "
+        "$actual=Get-Acl -LiteralPath $path; "
+        f"if (-not $actual.AreAccessRulesProtected -or $actual.Access.Count -ne {expected_count} "
+        "-or @($actual.Access | Where-Object IsInherited).Count -ne 0) "
+        "{ throw 'disposable ACL fixture directory did not have the requested protected ACE set' }"
+    )
+
+
 def _seed_inherited_credential_fixture(program_data: Path) -> None:
     """Prepare the known previous ProgramData directory ACL, with no credentials."""
     if os.environ.get("GITHUB_ACTIONS") != "true" or program_data.exists():
         raise InstallerAcceptanceError("credential ACL fixture requires a clean disposable CI host")
-    state = program_data / "state"
-    state.mkdir(parents=True)
-    icacls = str(Path(os.environ["SystemRoot"]) / "System32/icacls.exe")
-    _run([icacls, str(state), "/grant:r", "*S-1-5-18:(OI)(CI)(F)",
-          "*S-1-5-32-544:(OI)(CI)(F)", "*S-1-5-32-545:(OI)(CI)(RX)"])
-    _run([icacls, str(state), "/inheritance:r"])
+    _create_inherited_acl_fixture_directory(program_data / "state", "S-1-5-18")
 
 
 def _reproduce_inherited_credential_acl(program_data: Path) -> None:

@@ -759,12 +759,9 @@ def test_native_installer_restricts_only_known_inherited_credential_acl(tmp_path
 
     icacls = str(Path(os.environ["SystemRoot"]) / "System32/icacls.exe")
     sid = windows_state.current_sid()
+    fixture = _load_acceptance()
     root = tmp_path / "old-install-state"
-    root.mkdir()
-    subprocess.run([icacls, str(root), "/grant:r", f"*{sid}:(OI)(CI)(F)",
-                    "*S-1-5-32-544:(OI)(CI)(F)", "*S-1-5-32-545:(OI)(CI)(RX)"],
-                   check=True, capture_output=True, timeout=10)
-    subprocess.run([icacls, str(root), "/inheritance:r"], check=True, capture_output=True, timeout=10)
+    fixture._create_inherited_acl_fixture_directory(root, sid)
     source = tmp_path / "synthetic-private-credentials.json"
     store = BootstrapCredentialStore(source)
     store.set("native-mock", "ppu-device-native-test-0001", "n" * 40,
@@ -789,12 +786,7 @@ def test_native_installer_restricts_only_known_inherited_credential_acl(tmp_path
     # Reproduce the same directory inheritance, but now grant Users write.
     # The repair must refuse it even though the account is otherwise known.
     writable_root = tmp_path / "writable-users-state"
-    writable_root.mkdir()
-    subprocess.run([icacls, str(writable_root), "/grant:r", f"*{sid}:(OI)(CI)(F)",
-                    "*S-1-5-32-544:(OI)(CI)(F)", "*S-1-5-32-545:(OI)(CI)(M)"],
-                   check=True, capture_output=True, timeout=10)
-    subprocess.run([icacls, str(writable_root), "/inheritance:r"],
-                   check=True, capture_output=True, timeout=10)
+    fixture._create_inherited_acl_fixture_directory(writable_root, sid, users_write=True)
     writable = writable_root / "bootstrap-credentials.json"
     writable.write_bytes(payload)
     with pytest.raises(OSError, match="unexpected access grants"):
@@ -802,6 +794,18 @@ def test_native_installer_restricts_only_known_inherited_credential_acl(tmp_path
     with pytest.raises(BootstrapCredentialError, match="cannot load Bootstrap credentials"):
         BootstrapCredentialStore(writable)
     assert writable.read_bytes() == payload
+
+    # Reproduce #579's actual rejected class: inherited foreign Full Control.
+    # The exact foreign SID was intentionally not logged by the product.
+    foreign_root = tmp_path / "foreign-inherited-state"
+    fixture._create_inherited_acl_fixture_directory(foreign_root, sid, foreign_full_control=True)
+    foreign = foreign_root / "bootstrap-credentials.json"
+    foreign.write_bytes(payload)
+    with pytest.raises(OSError, match=r"unexpected access grants \(role=foreign, flags=0x10, mask=0x001f01ff\)"):
+        windows_state.restrict_inherited_credential_acl(foreign)
+    with pytest.raises(BootstrapCredentialError, match="cannot load Bootstrap credentials"):
+        BootstrapCredentialStore(foreign)
+    assert foreign.read_bytes() == payload
 
 
 def test_installed_mock_reopens_durable_replay_floor_after_batch(tmp_path):
