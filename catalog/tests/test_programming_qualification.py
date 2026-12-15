@@ -183,7 +183,7 @@ def test_stm32f0_source_lock_and_exact_route_fail_closed(tmp_path: Path) -> None
         dst = tmp_path / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / rel, dst)
-    catalog = get_default_device_catalog()
+    catalog = DeviceCatalog.from_csv(root / "data/device-catalog/research/stm32f0-commercial-icpn.csv")
     Stm32F0QualificationProvider(catalog, tmp_path)
     packet_path = tmp_path / PACKET
     packet = json.loads(packet_path.read_text())
@@ -360,7 +360,7 @@ def test_stm32f4_packet_profile_and_pin_lock_fail_closed(tmp_path: Path) -> None
         dest = tmp_path / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / rel, dest)
-    catalog = get_default_device_catalog()
+    catalog = DeviceCatalog.from_csv(root / F4_CATALOG)
     assert len(Stm32F4QualificationProvider(catalog, tmp_path).reviewed_exact_keys) == 387
     path = tmp_path / F4_PACKET
     packet = json.loads(path.read_text())
@@ -413,7 +413,7 @@ def test_stm32g0_packet_profile_and_official_source_lock_fail_closed(tmp_path: P
         dest = tmp_path / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / rel, dest)
-    catalog = get_default_device_catalog()
+    catalog = DeviceCatalog.from_csv(root / CATALOG)
     provider = Stm32G0QualificationProvider(catalog, tmp_path)
     path = tmp_path / PACKET
     locked = json.loads(path.read_bytes())
@@ -505,9 +505,9 @@ def test_stm32f2_packet_and_official_source_lock_fail_closed(tmp_path: Path) -> 
     import hashlib
     import pytest
     root = Path(__file__).resolve().parents[2]
-    packet_path, lock_path, _ = _copy_f2_inputs(root, tmp_path)
+    packet_path, lock_path, source_path = _copy_f2_inputs(root, tmp_path)
     lock = json.loads((root / lock_path).read_text())
-    catalog = get_default_device_catalog()
+    catalog = DeviceCatalog.from_csv(root / source_path)
     assert len(_data_f2_provider(catalog, tmp_path).reviewed_exact_keys) == 105
     path = tmp_path / packet_path
     for field, value in (("swdio_pin", "999"), ("device_id", "0x000"),
@@ -673,7 +673,8 @@ def test_stm32l4_bounded_exact_dispositions_and_product_projection(tmp_path):
         dest = tmp_path / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / rel, dest)
-    provider = _Stm32L4QualificationProvider(catalog, tmp_path)
+    raw_catalog = DeviceCatalog.from_csv(root / _L4_CATALOG)
+    provider = _Stm32L4QualificationProvider(raw_catalog, tmp_path)
     assert len(provider.reviewed_exact_keys) == 196
     assert all(provider.lookup("STMicroelectronics", e["icpn"]) is None
                for e in packet["records"] if not e["catalog_promotion_authorized"])
@@ -685,12 +686,12 @@ def test_stm32l4_bounded_exact_dispositions_and_product_projection(tmp_path):
     tampered["records"][0]["reviewed_rev_ids"].append("0x2001")
     f.write_text(json.dumps(tampered))
     with pytest.raises(DeviceCatalogIntegrityError, match="source lock drift"):
-        _Stm32L4QualificationProvider(catalog, tmp_path)
+        _Stm32L4QualificationProvider(raw_catalog, tmp_path)
     f.write_bytes(original)
     prof = tmp_path / next(iter(packet["reviewed_profiles"]))
     prof.write_bytes(prof.read_bytes() + b" ")
     with pytest.raises(DeviceCatalogIntegrityError, match="source lock drift"):
-        _Stm32L4QualificationProvider(catalog, tmp_path)
+        _Stm32L4QualificationProvider(raw_catalog, tmp_path)
 
 
 def test_stm32h7_normal_operation_exact_boundary():
@@ -805,7 +806,7 @@ def test_stm32h7_b2_source_lock_tamper(tmp_path: Path) -> None:
         dest = tmp_path / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / rel, dest)
-    catalog = get_default_device_catalog()
+    catalog = DeviceCatalog.from_csv(root / _H7_CATALOG)
     provider = _Stm32H7QualificationProvider(catalog, tmp_path)
     assert len(provider.reviewed_exact_keys) == 51
     packet = tmp_path / _H7_B2

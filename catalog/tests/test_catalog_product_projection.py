@@ -236,6 +236,81 @@ def test_new_mcp_candidate_must_match_original_locked_exact_base_and_digest() ->
             verify(**change)
 
 
+
+def test_mcp_exact_identity_can_admit_l0_without_a_programming_route(tmp_path) -> None:
+    import csv
+    import hashlib
+
+    from catalog.catalog_engineering_repository import _accepted_identity_digest
+    from catalog.qualification.programming_qualification import (
+        ProgrammingQualificationRegistry, _k10_m100_qualification_sources,
+    )
+    from plasma_web.catalog_product_projection import project_product_display
+    from plasma_web.device_catalog import ADMITTED_CANONICAL_FIELDS, DeviceCatalog, _git_blob_sha
+
+    manifest = default_catalog_manifest_path()
+    root = manifest.parents[3]
+    rel = manifest.relative_to(root)
+    actual = json.loads(manifest.read_bytes())
+    reviewed = next(x for x in actual["sources"] if x["family"] == "SAML1X")
+    source_dir = "data/device-catalog/research/"
+    archive = source_dir + "microchip-phase1-remaining2441-exact-identity-v1.csv"
+    shared = sorted({name for paths, _ in _k10_m100_qualification_sources(root) for name in paths})
+    for target in (tmp_path / "before", tmp_path / "after"):
+        for name in (archive, *shared, "data/ic-support/device-basic/stm32g0-device-basic-v1.json",
+                     (manifest.parent / reviewed["path"]).resolve().relative_to(root).as_posix(),
+                     "data/device-catalog/production/accepted/microchip/saml1x.json"):
+            path = target / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((root / name).read_bytes())
+        methods = target / "data/device-catalog/qualification/manifest.json"
+        methods.parent.mkdir(parents=True)
+        methods.write_text('{"schema_version":1,"families":[]}', encoding="utf-8")
+        (target / rel).write_text(json.dumps({**actual, "sources": [reviewed]}), encoding="utf-8")
+    before, after = (tmp_path / side / rel for side in ("before", "after"))
+    exact, base = "ATSAMC20E15A-ANT", "ATSAMC20E15A"
+    with (root / archive).open(newline="", encoding="utf-8") as f:
+        receipt = next(x for x in csv.DictReader(f) if x["icpn"] == exact)
+    path = after.parent.parent / "research" / "samc20-acceptance-probe.csv"
+    shard = after.parent / "accepted/microchip/samc20.json"
+
+    def verify(digest):
+        with path.open("w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=ADMITTED_CANONICAL_FIELDS)
+            w.writeheader()
+            w.writerow(dict.fromkeys(ADMITTED_CANONICAL_FIELDS, "") | {
+                "manufacturer": "Microchip", "icpn": exact, "base_device": base,
+                "family": "SAMC20", "series": "SAMC20E", "package": "TQFP",
+                "pin_count": "32", "flash_size": "32 KiB", "temperature_grade": "-40..105 C",
+                "mapping_status": "no_mapping", "source_authority": "Microchip Technology official",
+                "source_type": "microchip_official_mcp_exact_ordering",
+                "verification_status": "verified_microchip_mcp_exact_ordering",
+                "source_reference": f"partNumber={exact}; basePartNumber={base}; "
+                                    f"original_response_sha256={digest}; "
+                                    f"https://www.microchip.com/en-us/product/{base}",
+            })
+        data = path.read_bytes()
+        added = dict(manufacturer="Microchip", family="SAMC20", path="../research/" + path.name,
+                     row_count=1, git_blob_sha=_git_blob_sha(data), sha256=hashlib.sha256(data).hexdigest())
+        after.write_text(json.dumps({**actual, "sources": [reviewed, added]}), encoding="utf-8")
+        row = DeviceCatalog.from_manifest(after).resolve("Microchip", exact)
+        previous = DeviceCatalog.from_manifest(before)
+        registry = ProgrammingQualificationRegistry(DeviceCatalog((row,), status="production"), ())
+        result = project_product_qualification(row, registry.describe("Microchip", exact))
+        assert result["catalog_level"] == 0 and not result["execution_authorized"]
+        proof = dict(binding="", data={}, source_revision_sha256=row.catalog_revision_sha256)
+        display = project_product_display(row, {"backend_providers": []})
+        shard.write_text(json.dumps([[result, proof, [[exact, _accepted_identity_digest(row), display]]]]),
+                         encoding="utf-8")
+        report = validate_accepted_catalog_delta(before, after, {rel.as_posix(), source_dir + path.name})
+        assert report == dict(qualified=[["Microchip", exact]], unchanged=previous.size,
+                              software_provider_initializations=0, candidate_route_initializations=0)
+
+    verify(receipt["original_mcp_response_sha256_refs"])
+    with pytest.raises(DeviceCatalogIntegrityError, match="original locked Exact record"):
+        verify("0" * 64)
+
+
 def test_git_delta_allows_real_order_without_peer_but_requires_source_and_route() -> None:
     from catalog.catalog_engineering_repository import _validate_exact_identity_source
 

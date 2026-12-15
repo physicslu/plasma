@@ -1867,7 +1867,12 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
             # independently prove their own official identity and route.
             if q["catalog_level"] < 2:
                 mcp_identity = None
-                if (new_candidate or retained_microchip_mcp) and row.vendor == "Microchip":
+                # MCP Exact identity is also valid at L0. It must match the
+                # predecessor's independent original index, not a route or URL
+                # inferred from the candidate order code.
+                new_mcp_identity = (key in added and q["catalog_level"] == 0
+                                    and "original_response_sha256=" in (row.source_reference or ""))
+                if row.vendor == "Microchip" and (new_candidate or retained_microchip_mcp or new_mcp_identity):
                     mcp_identity = _original_mcp_identity(old_root, row.family, row.identifier, original_mcp)
                 _validate_exact_identity_source(
                     row, old.get(key), authority_hosts[row.vendor] or fallback_hosts[row.vendor],
