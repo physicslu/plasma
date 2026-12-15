@@ -529,17 +529,6 @@ export async function getProgrammingBatch(batchId: string): Promise<ProgrammingB
 }
 
 /**
- * One cursor page of a Batch's Cycle History (settled Cycles, blocked
- * dispatches, Continue events). Read-only; `next_offset` is the next cursor.
- */
-export async function getProgrammingBatchCycles(
-  batchId: string, offset: number, limit: number,
-): Promise<CycleHistoryPage> {
-  return request<CycleHistoryPage & { ok: true }>(
-    `${PROGRAMMING}/batches/${batchId}/cycles?offset=${offset}&limit=${limit}`);
-}
-
-/**
  * Stop queuing: no further attempt is submitted. Never cancels a submitted Job.
  * A lost or 5xx answer leaves the write uncertain: it is never resent, the
  * Manager Batch journal decides. Only a Batch that reads stop_requested (or is

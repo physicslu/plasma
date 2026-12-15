@@ -12,7 +12,7 @@ from plasma_manager.programming import ProgrammingError
 from plasma_manager.shared_control import SharedControlError
 from .test_programming_batch_targets import rig, one, with_start
 from .test_programming_batch_lanes import Harness, WAIT
-from .test_manager_journal_serialization import stored_journal
+from .event_log_fixture import stored_journal
 
 
 @pytest.fixture

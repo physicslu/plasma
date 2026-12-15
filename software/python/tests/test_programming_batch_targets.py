@@ -33,7 +33,7 @@ from plasma_opf import bundle_v3
 from .test_bundle_programming_workflow import (
     ICPN, ROUTES, FakeCoordinator, FakeGateway, image,
 )
-from .test_manager_journal_serialization import log_snapshot, store_journal, stored_journal
+from .event_log_fixture import log_snapshot, stored_journal
 
 FULL = ["erase", "program", "verify"]
 ACTIVE_SHA = "e" * 64
@@ -487,7 +487,8 @@ def test_grouped_intents_persist_once_before_any_network_send(tmp_path, fail_per
     batches, workflow, gateways, _ = rig(tmp_path)
     gateway = gateways["z2"]
     dispatch = workflow._dispatch_job_command
-    persist = workflow._write_journal_locked
+    log = workflow.production_log
+    persist = log.append
     relay = gateway.relay
     state = {"inside": False, "writes": 0, "before_send": None, "old_bytes": None}
 
@@ -498,13 +499,15 @@ def test_grouped_intents_persist_once_before_any_network_send(tmp_path, fail_per
         finally:
             state["inside"] = False
 
-    def tracked_persist():
-        if state["inside"]:
+    def tracked_persist(events, **kwargs):
+        if state["inside"] and kwargs.get("barrier"):
+            # The grouped RUN.INTENT lines: the one durable write (B1).
+            state["intents"] = {item["event"] for item in events}
             state["writes"] += 1
             if fail_persist and state["writes"] == 1:
                 state["old_bytes"] = log_snapshot(tmp_path)
-                raise OSError("fault before atomic journal replacement")
-        return persist()
+                raise OSError("fault before the durable intent append")
+        return persist(events, **kwargs)
 
     def tracked_relay(method, path, **kwargs):
         if method == "POST" and path == "/api/jobs":
@@ -516,19 +519,21 @@ def test_grouped_intents_persist_once_before_any_network_send(tmp_path, fail_per
         return relay(method, path, **kwargs)
 
     workflow._dispatch_job_command = tracked_dispatch
-    workflow._write_journal_locked = tracked_persist
+    log.append = tracked_persist
     gateway.relay = tracked_relay
     started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)]))
     batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
     if fail_persist:
         assert not gateway.posts and state["before_send"] is None
         # The refused write appended nothing: the durable working set is intact.
-        assert state["old_bytes"] and stored_journal(tmp_path / "runs.json")["runs"] is not None
+        assert state["old_bytes"] == log_snapshot(tmp_path) or all(
+            b" RUN.INTENT " not in data for data in log_snapshot(tmp_path).values())
         assert workflow._journal_failure == "RUN_JOURNAL_OSError"
         assert batch["outcome"] != "PASS"
     else:
         assert state["before_send"] == 1
-        assert state["writes"] == 2  # one intent + one accepted-ACK replacement
+        assert state["writes"] == 1  # one durable intent group; RUN.SUBMITTED follows unsynced
+        assert state["intents"] == {"RUN.INTENT"}
         assert batch["outcome"] == "PASS"
 
 
@@ -707,12 +712,13 @@ def test_the_stop_policy_counts_sites_across_ppus(tmp_path):
     batches, workflow, gateways, _c = rig(tmp_path, aliases=("z2", "z2b"), job_final="failed")
     import threading
     threshold = threading.Event()
-    persist = batches._persist_locked
-    def record():
-        persist()
+    persist = batches._emit_locked
+    def record(events, **kwargs):
+        written = persist(events, **kwargs)
         if sum(u.get('outcome') == 'FAIL' for b in batches._batches.values() for u in b['units']) >= 2:
             threshold.set()
-    batches._persist_locked = record
+        return written
+    batches._emit_locked = record
     defer_admission(batches, workflow, lambda a, site: a == 'z2b', threshold)
     started = batches.start_batch(with_start(workflow, 
         [one("z2", 2, 3), one("z2b", 2)], retry_limit=0,
@@ -1020,7 +1026,8 @@ def test_a_journal_that_cannot_be_written_stops_submission_and_says_so(tmp_path)
     batches, workflow, gateways, _c = rig(tmp_path, aliases=("z2", "z2b"))
     import threading
     failed = threading.Event()
-    original = batches._write_journal_locked
+    log = batches.production_log
+    original = log.append
     readiness = workflow.target_block
 
     def held_peer(alias, site, **kwargs):
@@ -1028,19 +1035,17 @@ def test_a_journal_that_cannot_be_written_stops_submission_and_says_so(tmp_path)
             assert failed.wait(10)
         return readiness(alias, site, **kwargs)
 
-    def persist():
-        batch = next(iter(batches._batches.values()), None)
-        # Fail the real durable starting boundary of z2. The peer cannot
-        # race ahead and acquire its own attempt before this precise failure.
-        if failed.is_set() or (batch and any(
-                u["ppu_alias"] == "z2" and any(a["state"] == "starting" for a in u["attempts"])
-                for u in batch["units"])):
+    def persist(events, **kwargs):
+        # Fail z2's first Batch write after its attempt started. The peer
+        # cannot race ahead and acquire its own attempt before this failure.
+        if failed.is_set() or any(item["event"] == "ATTEMPT.STARTED"
+                                  and " PPU z2 " in item["summary"] + " " for item in events):
             failed.set()
             raise OSError("journal device is full")
-        original()
+        return original(events, **kwargs)
 
     workflow.target_block = held_peer
-    batches._write_journal_locked = persist
+    log.append = persist
     started = batches.start_batch(with_start(workflow, [one("z2", 2), one("z2b", 2)]))
     batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
     assert batch["failure_domain"] == "SHARED_CONTROL_FAILURE"

@@ -64,10 +64,10 @@ def batch_identity(batch: dict) -> dict:
 
 
 def production_log_view(state_dir: Path) -> tuple[dict, dict]:
-    """The Manager working set from the production log (PERF-04-01), read-only.
+    """The open Runs, Starts and Batches of the event log (UEL-01), read-only.
 
-    The production log is the only Controller persistence. Legacy journals
-    are never read: like the Manager, their presence blocks.
+    The event log is the only Controller persistence. Legacy journals and
+    v1 log files are never read: like the Manager, their presence blocks.
     """
     # The active release venv provides dependencies, not the candidate reader.
     # RAO moved Manager source out of the shared distribution checkout.
@@ -83,8 +83,14 @@ def production_log_view(state_dir: Path) -> tuple[dict, dict]:
     if not (state_dir / production_log.DIRECTORY_NAME / production_log.HEAD_NAME).exists():
         raise Blocked("production log: missing (no transaction evidence)")
     try:
-        return (production_log.journal_view(state_dir / "bundle-programming-runs.json"),
-                production_log.journal_view(state_dir / "programming-batches.json"))
+        state = production_log.read_open_state(state_dir / production_log.DIRECTORY_NAME)
+        units = state.get("unit", {})
+        batches = [{**{k: v for k, v in head.items() if k != "unit_count"},
+                    "units": [units[f"{batch_id}#{index}"]
+                              for index in range(int(head["unit_count"]))]}
+                   for batch_id, head in state.get("batch", {}).items()]
+        return ({"runs": list(state.get("run", {}).values()),
+                 "starts": list(state.get("start", {}).values())}, {"batches": batches})
     except Exception as exc:  # noqa: BLE001 - unreadable evidence blocks
         raise Blocked(f"production log: unreadable transaction evidence ({exc})") from exc
 
@@ -240,7 +246,15 @@ def check_start_reconciliation(journal: dict, manager_url: str) -> int:
                         and r["plan"].get("plan_id") == start_id]
         if len(matched_batches) + len(matched_runs) > 1:
             raise Blocked(f"Start {start_id}: conflicting transaction records")
-        if state == "CONSUMED":
+        settled = state == "CONSUMED" and not matched_batches and not matched_runs
+        if settled:
+            # UEL-01: a closed Run / Batch leaves the open set; its start
+            # keeps the outcome it ended with (START.SETTLED).
+            if start.get("outcome") not in ("PASS", "FAIL", "PARTIAL", "BLOCKED",
+                                             "OUTCOME_UNKNOWN"):
+                raise Blocked(f"Start {start_id}: admitted "
+                              f"{'Batch' if kind == 'batch' else 'Run'} record missing")
+        elif state == "CONSUMED":
             if kind == "batch":
                 ident = start.get("batch_id")
                 if (not isinstance(ident, str) or ident not in batches
@@ -264,7 +278,10 @@ def check_start_reconciliation(journal: dict, manager_url: str) -> int:
         response = http_json(manager_url.rstrip("/") + "/api/programming/starts/" + start_id)
         reconciliation = response.get("reconciliation")
         expected = "TERMINAL_CONFIRMED" if state == "CONSUMED" else "NOT_ACCEPTED"
-        if state == "CONSUMED" and kind == "run" and matched_runs[0]["outcome"] == "OUTCOME_UNKNOWN":
+        if settled and start["outcome"] == "OUTCOME_UNKNOWN":
+            expected = "OUTCOME_UNKNOWN"     # closed only once acknowledged
+        elif (state == "CONSUMED" and not settled and kind == "run"
+                and matched_runs[0]["outcome"] == "OUTCOME_UNKNOWN"):
             expected = "OUTCOME_UNKNOWN"
         if (response.get("ok") is not True or not isinstance(reconciliation, dict)
                 or reconciliation.get("start_id") != start_id
@@ -272,7 +289,10 @@ def check_start_reconciliation(journal: dict, manager_url: str) -> int:
                 or reconciliation.get("read_only") is not True
                 or reconciliation.get("state") != expected):
             raise Blocked(f"Start {start_id}: admission not proved inactive")
-        if state == "CONSUMED":
+        if settled:
+            if reconciliation.get("outcome") != start["outcome"]:
+                raise Blocked(f"Start {start_id}: live transaction mismatch")
+        elif state == "CONSUMED":
             record = batches[ident] if kind == "batch" else matched_runs[0]
             live_record = reconciliation.get(kind)
             key = "batch_id" if kind == "batch" else "run_id"

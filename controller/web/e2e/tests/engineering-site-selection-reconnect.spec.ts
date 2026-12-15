@@ -66,7 +66,7 @@ test("Manager outage round-trip keeps the explicit Site selection and polling ne
   // Explicitly select zero Sites. The live status table must remain complete.
   for (const siteId of [1, 5, 6]) await page.getByLabel(`Select SITE ${siteId} for programming`, { exact: true }).uncheck();
   await expectCheckedSites(page, 6, []);
-  await expect(log.locator("span").first()).toContainText("[USR] [SITE] SELECTION · none");
+  await expect(log.locator("span").first()).toContainText("OPERATOR.SITES_SELECTED PPU mock-facility-01-ppu-03 [SITE] SELECTION · none");
 
   // Let multiple polls happen; zero must stay zero instead of becoming all selected.
   const pollsBeforeZeroHold = fleetPolls(counters);

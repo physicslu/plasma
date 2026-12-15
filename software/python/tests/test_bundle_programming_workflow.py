@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts"))
 import ppu_unified_deployment  # noqa: E402
 
+from plasma_manager import production_log  # noqa: E402
 from plasma_manager.programming import (  # noqa: E402
     ACK_TOKEN,
     CONFIRM_TOKEN,
@@ -29,9 +30,9 @@ from plasma_manager.programming import (  # noqa: E402
 from plasma_manager.server import PPUOperationGate  # noqa: E402
 from plasma_opf import bundle_v3, profile_v2  # noqa: E402
 try:  # imported as tests.<module> by pytest, and by name from sibling tests
-    from .test_manager_journal_serialization import store_journal, stored_journal
+    from .event_log_fixture import crash_after, event, lines, stored_journal
 except ImportError:
-    from test_manager_journal_serialization import store_journal, stored_journal  # noqa: E402
+    from event_log_fixture import crash_after, event, lines, stored_journal  # noqa: E402
 
 ROUTES = ROOT / "data/opf/programming-routes"
 V01 = ROOT / "docs/evidence/bluepill-z2-flash-2026-10-27/firmware/plasma-blue-pill-cdc.bin"
@@ -529,7 +530,7 @@ def _batch_owned_start(workflow):
     If the PPU refuses the Reservation, the run is BLOCKED, as in production."""
     start = workflow.start
 
-    def started(alias, body, *, execution_owner_id=None):
+    def started(alias, body, *, execution_owner_id=None, **kwargs):
         if execution_owner_id is None:
             execution_owner_id = TEST_BATCH
             plan = workflow._plans.get(body.get("plan_id")) if isinstance(body, dict) else None
@@ -539,7 +540,7 @@ def _batch_owned_start(workflow):
                         alias, TEST_BATCH, plan.payload["resource"]["resource_set_sha256"], plan.site)
                 except Exception:  # noqa: BLE001 - refused: the run is then BLOCKED
                     pass
-        return start(alias, body, execution_owner_id=execution_owner_id)
+        return start(alias, body, execution_owner_id=execution_owner_id, **kwargs)
     return started
 
 
@@ -974,12 +975,24 @@ def test_plan_reuses_only_same_reservation_and_controller_proof(tmp_path, change
     assert gateway.posts == []
 
 
-def test_manager_restart_mid_run_is_outcome_unknown_and_latched(tmp_path):
+def test_manager_restart_before_intent_is_provably_unsent_and_not_latched(tmp_path):
+    """R3: no RUN.INTENT, no Job POST; the restart concludes BLOCKED."""
     pending: list = []
     workflow, coord, gateway = make(tmp_path)
     workflow.spawn = pending.append
     planned = workflow.plan(ALIAS, plan_body())["plan"]
     started = workflow.start(ALIAS, {"plan_id": planned["plan_id"], "confirm": CONFIRM_TOKEN})
+    restarted, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)
+    run = restarted.run_status(ALIAS, started["run"]["run_id"])["run"]
+    assert (run["outcome"], run["reason"]) == ("BLOCKED", "MANAGER_RESTARTED_BEFORE_SUBMISSION")
+    assert gateway.posts == []
+
+
+def test_manager_restart_mid_run_is_outcome_unknown_and_latched(tmp_path):
+    workflow, coord, gateway = make(tmp_path)
+    _planned, started = run_once(workflow)
+    crash_after(tmp_path, event("RUN.INTENT"))                   # died right after INTENT
+    started = {"run": started}
     restarted, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)
     run = restarted.run_status(ALIAS, started["run"]["run_id"])["run"]
     assert run["outcome"] == "OUTCOME_UNKNOWN" and run["reason"] == "MANAGER_RESTARTED_DURING_RUN"
@@ -1006,7 +1019,7 @@ def test_durable_intent_crash_boundaries_never_resubmit(tmp_path, boundary, expe
 
         gateway.relay = lost_before_send
     else:
-        persist = workflow._persist_locked
+        persist = workflow._emit_locked
         failed = False
 
         def lost_ack(*args, **kwargs):
@@ -1018,7 +1031,7 @@ def test_durable_intent_crash_boundaries_never_resubmit(tmp_path, boundary, expe
                 raise OSError("Manager stopped before ACK persistence")
             return persist(*args, **kwargs)
 
-        workflow._persist_locked = lost_ack
+        workflow._emit_locked = lost_ack
     _planned, run = run_once(workflow)
     assert run["outcome"] == "OUTCOME_UNKNOWN"
     assert len(gateway.posts) == expected_posts
@@ -1855,7 +1868,6 @@ def test_poll_job_keeps_nonterminal_progress_volatile(terminal_state):
     from plasma_manager.programming import _Run
 
     workflow = object.__new__(BundleProgrammingWorkflow)
-    workflow._dirty_runs, workflow._dirty_starts = set(), set()
     workflow.status_observer = None
     workflow._lock = threading.RLock()
     workflow.monotonic = lambda: 0.0
@@ -1864,7 +1876,7 @@ def test_poll_job_keeps_nonterminal_progress_volatile(terminal_state):
     workflow.sleep = lambda _seconds: None
     run = _Run("run", ALIAS, 1, {})
     persisted = []
-    workflow._persist_locked = lambda *runs: persisted.append(dict(run.job))
+    workflow._emit_locked = lambda events, **_kw: persisted.extend(events)
     queued = {"job_id": "job", "state": "queued", "progress_percent": 0}
     running = {"job_id": "job", "state": "running", "progress_percent": 10}
     final = {"job_id": "job", "state": terminal_state, "progress_percent": 100,
@@ -1879,7 +1891,7 @@ def test_poll_job_keeps_nonterminal_progress_volatile(terminal_state):
     workflow._gateway_get = observe
 
     assert workflow._poll_job(run, object(), "job") == final
-    assert [entry["state"] for entry in persisted] == [terminal_state]
+    assert persisted == []          # progress is memory only; RUN.RESULT logs the end
     assert run.job["job_id"] == "job"
     assert run.job["state"] == terminal_state
 
@@ -1890,22 +1902,22 @@ def test_other_site_journal_write_excludes_live_progress():
     from plasma_manager.programming import _Run
 
     workflow = object.__new__(BundleProgrammingWorkflow)
-    workflow._dirty_runs, workflow._dirty_starts = set(), set()
     workflow._lock = threading.RLock()
+    workflow._starts = {}
     first = _Run("first", ALIAS, 1, {})
     second = _Run("second", ALIAS, 2, {})
     first.job = {"job_id": "job-1", "state": "running", "stage": "program",
                  "progress_percent": 73, "bytes_done": 730}
     workflow._runs = {run.run_id: run for run in (first, second)}
-    snapshots = []
-    workflow._persist_locked = lambda *runs: snapshots.append(
-        [run.journal_dict() for run in workflow._runs.values()])
+    written = []
+    workflow._emit_locked = lambda events, **_kw: written.extend(events)
 
     workflow._update(second, job_submission_count=1)
 
     assert first.job["progress_percent"] == 73
-    assert snapshots[0][0]["job"] == {"job_id": "job-1", "state": "running"}
-    assert snapshots[0][1]["job_submission_count"] == 1
+    # One line names Site 2's one change; Site 1 is not logged at all.
+    assert [(e["data"]["key"], e["data"]["set"]) for e in written] == [
+        ("second", {"job_submission_count": 1})]
 
 
 def test_polling_gap_fetches_exact_persisted_terminal_receipt():
@@ -1914,13 +1926,12 @@ def test_polling_gap_fetches_exact_persisted_terminal_receipt():
     from plasma_manager.programming import _Run
 
     workflow = object.__new__(BundleProgrammingWorkflow)
-    workflow._dirty_runs, workflow._dirty_starts = set(), set()
     workflow.status_observer = None
     workflow._lock = threading.RLock()
     workflow.monotonic = lambda: 0.0
     workflow.job_deadline_s = 10.0
     run = _Run("run", ALIAS, 2, {})
-    workflow._persist_locked = lambda *runs: None
+    workflow._emit_locked = lambda events, **_kw: None
     seen = []
     terminal = {"job_id": "expected-job", "site_id": 2,
                 "state": "success", "result": {"state": "success"}}
@@ -1959,12 +1970,15 @@ def test_terminal_evidence_ack_follows_durable_verification(tmp_path, ack_loss, 
             assert body["job_id"] == run["receipt"]["job_id"]
             assert body["site_id"] == run["site_id"]
             assert body["ppu_id"] == run["receipt"]["ppu_id"]
-            # Full evidence is durable in the production log BEFORE the ACK.
-            backed = [entry["data"] for entry in workflow.production_log.history(
-                lambda entry: entry["kind"] == "transaction")]
-            assert run["receipt"]["controller_debug_sha256"] == body["debug_evidence_sha256"]
-            proof = next(record for record in backed if record["record_id"] == body["debug_evidence_sha256"])
-            assert proof["original_job_binding"] == gateway.posts[-1]["job_binding"]
+            # The PPU's exact evidence is durable in the event log BEFORE the
+            # ACK, once, with the digest the ACK carries (D5, CR08).
+            line = next(item for item in lines(workflow.journal_path)
+                        if item["event"] == "RUN.EVIDENCE")
+            assert line["data"]["evidence_sha256"] == body["debug_evidence_sha256"]
+            assert run["evidence_ref"]["sha256"] == body["debug_evidence_sha256"]
+            proof = line["data"]["evidence"]
+            assert production_log.record_digest(proof) == body["debug_evidence_sha256"]
+            assert (proof["job_id"], proof["run_id"]) == (body["job_id"], run["run_id"])
             assert isinstance(proof["job"]["stage_events"], list)
             assert isinstance(proof["job"]["attempt_history"], list)
             assert "details" in proof["job"]["result"] and "error" in proof["job"]["result"]
@@ -1988,7 +2002,7 @@ def test_terminal_evidence_ack_follows_durable_verification(tmp_path, ack_loss, 
         assert attempts[0] == attempts[1]
     assert run.receipt["evidence_ack_pending"] is False
     assert run.receipt["evidence_ack"] == ("EXPIRED" if ack_loss == "expired" else "ACKNOWLEDGED")
-    stored = stored_journal(workflow.journal_path)["runs"][0]["receipt"]
+    stored = stored_journal(workflow.journal_path)["runs"][0]
     assert stored["evidence_ack"] == run.receipt["evidence_ack"]  # durable
 
 
@@ -2012,13 +2026,13 @@ def test_untrusted_terminal_evidence_is_never_acknowledged(tmp_path):
 def test_terminal_persistence_failure_prevents_evidence_ack(tmp_path):
     gateway = FakeGateway(image=image())
     workflow, _, _ = make(tmp_path, gateway=gateway)
-    persist = workflow._persist_locked
+    persist = workflow._emit_locked
     relay = gateway.relay
     def durable(*args, **kwargs):
         if any(isinstance(run.receipt, dict) for run in workflow._runs.values()):
             raise OSError("terminal journal unavailable")
         return persist(*args, **kwargs)
-    workflow._persist_locked = durable
+    workflow._emit_locked = durable
     acks = []
     def transport(method, path, **kwargs):
         if path.endswith("/evidence-ack"):
@@ -2036,32 +2050,27 @@ def test_terminal_persistence_failure_prevents_evidence_ack(tmp_path):
     assert acks == []
 
 
-def test_failed_barrier_fails_closed_and_keeps_its_change_dirty(tmp_path):
-    """G1-A: a journal write that fails is never reported as durable, latches
-    new work, and its changed Run stays dirty; nothing is cleared early."""
+def test_failed_append_fails_closed_and_is_never_claimed_durable(tmp_path):
+    """A log write that fails is never reported as durable and latches new
+    work; the log keeps the last durable state (recovery reads that)."""
     from plasma_manager.programming import _Run
 
     workflow, _, _ = make(tmp_path)
     run = _Run("a" * 32, ALIAS, 1, {})
     with workflow._lock:
         workflow._runs[run.run_id] = run
-        workflow._persist_locked(run)
+        workflow._emit_locked([workflow._run_event(run, "RUN.ACCEPTED", "test", new=True)])
     log = workflow.production_log
 
     def unavailable(*args, **kwargs):
         raise OSError("journal unavailable")
 
-    log.sync = unavailable
+    log.append = unavailable
     with pytest.raises(OSError):
         workflow._update(run, state="finished", outcome="PASS")
     assert workflow._journal_failure == "RUN_JOURNAL_OSError"
-    assert run.run_id in workflow._dirty_runs
     assert log.entities("run")[run.run_id]["outcome"] is None      # not claimed durable
-    del log.sync                                                    # storage is back,
+    del log.append                                                  # storage is back,
     planned = workflow.plan(ALIAS, plan_body())["plan"]
     with pytest.raises(ProgrammingError):                           # yet the latch holds
         workflow.start(ALIAS, {"plan_id": planned["plan_id"], "confirm": CONFIRM_TOKEN})
-    with workflow._lock:
-        workflow._persist_locked()
-    assert log.entities("run")[run.run_id]["outcome"] == "PASS"
-    assert not workflow._dirty_runs

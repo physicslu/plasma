@@ -75,7 +75,7 @@ test("mode-local Operator Log styles are placement-only and legacy style sheets 
   await assert.rejects(fs.access(new URL("../app/fleet/production-log.css", import.meta.url)));
 });
 
-test("EMode and PMode share the Controller production log; Clear Console never deletes a log file", async () => {
+test("EMode and PMode share the Controller production log; PLASMA never deletes a log file", async () => {
   const [shared, production, engineering, hook, api, files, factory, workspace] = await Promise.all([
     source("../app/operator-ui/operator-log-panel.tsx"),
     source("../app/fleet/production-log-panel.tsx"),
@@ -97,10 +97,10 @@ test("EMode and PMode share the Controller production log; Clear Console never d
   // Clear only drops what this view shows; it never calls the Manager.
   assert.match(hook, /const clear = useCallback\(\(\) => setEntries\(\[\]\), \[\]\);/);
   assert.doesNotMatch(hook, /deleteProductionLogFile|method: "DELETE"/);
-  // Deletion is a separate, confirmed, per-file action the Manager may refuse.
-  assert.match(files, /window\.confirm\(`Delete production log file/);
-  assert.match(files, /disabled=\{busy \|\| !alias \|\| !file\.deletable\}/);
-  assert.match(api, /`files\/\$\{encodeURIComponent\(name\)\}\?\$\{acting\(alias\)\}`, \{ method: "DELETE" \}/);
+  // D10a: the user manages log files on the Control Station; no delete path exists.
+  for (const surface of [files, api]) {
+    assert.doesNotMatch(surface, /method: "DELETE"|deleteProductionLogFile|deletable|window\.confirm/);
+  }
   assert.match(factory, /alias=\{batchTargets\[0\]\?\.target\.ppu_id \?\? null\}/);
   assert.match(workspace, /<EngineeringLogPanel logs=\{logs\}/);
   for (const screen of [factory, workspace]) {
@@ -115,11 +115,29 @@ test("Live begins at the Manager high-water mark; History is explicit and shared
     source("../app/fleet/factory-console-v2.tsx"),
   ]);
   assert.match(hook, /const initializing = after.current === null/);
-  assert.match(hook, /if \(initializing \|\| reset\) \{[\s\S]*?after.current = page.last_seq;[\s\S]*?return;/);
+  assert.match(hook, /if \(initializing\) \{[\s\S]*?after.current = page.last_seq;[\s\S]*?return;/);
+  // A line is (epoch, seq); a Manager restart is a new epoch, never a gap or a duplicate.
+  assert.match(hook, /const restarted = page\.epoch !== undefined && page\.epoch !== epoch\.current;/);
+  assert.match(hook, /entry\.seq > recovered \? \{ \.\.\.entry, durability: "LOST" as const \}/);
   assert.match(hook, /after.current = page.next_after/);
   assert.match(shared, /const displayed = history \? historyEntries : entries/);
   assert.match(shared, /getProductionLogHistory\(date, cursor\)/);
   assert.match(shared, /version !== requestVersion.current/);
   assert.match(shared, /history \? setHistoryEntries\(\[\]\) : onClear\(\)/);
-  assert.match(factory, /if \(needsStartHold\(managerTruth, restored\)\) logManagedBatch/);
+  // D1: the Manager is the only formatter of production lines.
+  assert.doesNotMatch(factory, /logManagedBatch|programmingRunLogLines|cycleHistoryLogLines|statisticsLogLine/);
+});
+
+test("merged Console and Controller lines sort on the instant they were made, not on text", async () => {
+  const [production, engineering, api] = await Promise.all([
+    source("../app/fleet/production-log-panel.tsx"),
+    source("../app/engineering/engineering-log-panel.tsx"),
+    source("../app/operator-ui/production-log-api.ts"),
+  ]);
+  // Manager lines begin with a UTC ISO date, local lines with local HH:MM:SS.
+  assert.match(api, /at: Date\.parse\(event\.at\)/);
+  for (const panel of [production, engineering]) {
+    assert.doesNotMatch(panel, /text\.slice\(0, 8\)/);
+    assert.match(panel, /\(right\.at \?\? 0\) - \(left\.at \?\? 0\)/);
+  }
 });

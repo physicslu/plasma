@@ -2,7 +2,6 @@
 
 import { useCallback, useState } from "react";
 import {
-  deleteProductionLogFile,
   downloadProductionLogFile,
   listProductionLogFiles,
   startNewProductionLogFile,
@@ -16,13 +15,12 @@ function size(bytes: number): string {
 }
 
 /**
- * The Controller's production log files: list, download, start a new file,
- * and delete a file the Manager reports CLOSED. ACTIVE and PROTECTED files
- * (Recovery, UNKNOWN, unacknowledged or unfinished work) cannot be deleted;
- * the Manager refuses them whatever this view shows.
+ * The Controller's production log files: list, download and start a new
+ * file. PLASMA never deletes them; the user manages them on the Control
+ * Station (D10). IN_USE files hold an open transaction or Batch.
  *
  * `alias`: the PPU this Console acts for; its maintenance capability
- * authorises the mutations. Without one, the file list is read-only.
+ * authorises a new file. Without one, the file list is read-only.
  */
 export function ProductionLogFiles({ alias }: { alias: string | null }) {
   const [files, setFiles] = useState<ProductionLogFile[] | null>(null);
@@ -65,12 +63,6 @@ export function ProductionLogFiles({ alias }: { alias: string | null }) {
     }, `Downloaded ${name}`);
   }
 
-  function remove(name: string) {
-    if (!alias) return;
-    if (!window.confirm(`Delete production log file ${name}? This cannot be undone.`)) return;
-    void act(() => deleteProductionLogFile(name, alias), `Deleted ${name}`);
-  }
-
   return (
     <details
       className="operatorLogFiles"
@@ -98,17 +90,9 @@ export function ProductionLogFiles({ alias }: { alias: string | null }) {
             <tr key={file.name} data-state={file.state}>
               <td>{file.name}</td>
               <td>{size(file.size)}</td>
-              <td title={file.reason ?? undefined}>{file.state}</td>
+              <td>{file.state}</td>
               <td>
                 <button type="button" disabled={busy} onClick={() => void download(file.name)}>Download</button>
-                <button
-                  type="button"
-                  disabled={busy || !alias || !file.deletable}
-                  title={file.deletable ? undefined : file.reason ?? undefined}
-                  onClick={() => remove(file.name)}
-                >
-                  Delete
-                </button>
               </td>
             </tr>
           ))}

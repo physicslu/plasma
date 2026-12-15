@@ -286,7 +286,7 @@ test("Console BFF reads daily Controller history with date and cursor fields", a
   }
 });
 
-test("Console BFF relays the production log: bounded reads, declared-PPU mutations, no Clear route", async () => {
+test("Console BFF relays the production log: bounded reads, declared-PPU mutations, no Clear or Delete route", async () => {
   const seen = [];
   const server = createServer(socket => {
     socket.once("data", chunk => {
@@ -300,7 +300,7 @@ test("Console BFF relays the production log: bounded reads, declared-PPU mutatio
   const base = "http://console.local/api/manager/programming/";
   const call = (resource, query = "", init = undefined) =>
     relayProgramming(new Request(`${base}${resource}${query}`, init), resource);
-  const file = "production-log/files/20261207_010203_02.jsonl";
+  const file = "production-log/files/20261207_010203_02.log";
   try {
     useManager(server.address().port);
     assert.equal((await call("production-log/events", "?after=17&limit=500&ppu_alias=z2&x=1")).status, 200);
@@ -317,7 +317,6 @@ test("Console BFF relays the production log: bounded reads, declared-PPU mutatio
     ]);
     // Every mutation must name the PPU this Console acts for; unnamed, nothing is sent.
     const before = seen.length;
-    assert.equal((await call(file, "", { method: "DELETE" })).status, 400);
     assert.equal((await call("production-log/rotate", "", { method: "POST", body: "{}" })).status, 400);
     assert.equal((await call("production-log/settings", "", { method: "PUT", body: '{"max_file_bytes":67108864}' })).status, 400);
     const event = { mode: "EMode", event: "TARGET_SELECTED", ppu_alias: "z2", detail: "selected" };
@@ -327,24 +326,24 @@ test("Console BFF relays the production log: bounded reads, declared-PPU mutatio
     assert.equal(seen.length, before);
     assert.equal((await call("production-log/operator-events", "?ppu_alias=z2",
       { method: "POST", body: JSON.stringify(event) })).status, 200);
-    assert.equal((await call(file, "?ppu_alias=z2", { method: "DELETE" })).status, 200);
     assert.equal((await call("production-log/rotate", "?ppu_alias=z2", { method: "POST", body: "{}" })).status, 200);
     assert.equal((await call("production-log/settings", "?ppu_alias=z2",
       { method: "PUT", body: '{"max_file_bytes":67108864}' })).status, 200);
     assert.deepEqual(seen.slice(before), [
       "POST /api/programming/production-log/operator-events HTTP/1.1",
-      `DELETE /api/programming/${file} HTTP/1.1`,
       "POST /api/programming/production-log/rotate HTTP/1.1",
       "PUT /api/programming/production-log/settings HTTP/1.1",
     ]);
-    // Clear Console is view-only: there is no route that deletes events, and
-    // no other name, path or method reaches the log.
+    // Clear Console is view-only and PLASMA never deletes a log file (D10a):
+    // no route deletes events or files, and no other name, path or method
+    // reaches the log.
     const routed = seen.length;
     for (const [resource, method] of [
       ["production-log/events", "DELETE"], ["production-log/events", "POST"],
       ["production-log/files", "DELETE"], ["production-log/files/../HEAD.json", "GET"],
       ["production-log/files/HEAD.json", "GET"], ["production-log/files/settings.json", "DELETE"],
       ["production-log/settings", "DELETE"], ["production-log/rotate", "GET"],
+      [file, "DELETE"], ["production-log/files/20261207_010203_02.jsonl", "GET"],
     ]) {
       const response = await call(resource, "?ppu_alias=z2", method === "GET" || method === "DELETE"
         ? { method } : { method, body: "{}" });

@@ -80,6 +80,7 @@ never refused, and never rewritten in place.
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import threading
 import time
@@ -136,6 +137,100 @@ CONTINUE_KEYS = frozenset({"ppu_alias", "site_id", "continue_seq"})
 ACTOR_KEY = "actor"
 #: A Site lane waiting for the operator's Continue (replace IC / review FAIL).
 AWAITING_CONTINUE = "AWAITING_CONTINUE"
+
+
+#: A Site unit's state fields, logged with every unit event.
+def _history_record(data: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A history line's record. A Cycle record takes its attempts and receipt
+    summary from the same line's Site change (CYCLE.SETTLED holds one copy)."""
+    record = data.get("record")
+    if not isinstance(record, dict) or record.get("type") != "cycle" or "attempts" in record:
+        return record
+    change = data.get("set") or {}
+    last = (change.get("cycle") or {}).get("last") or {}
+    return {**record, "attempts": change.get("attempts") or [],
+            "receipt": last.get("receipt")}
+
+
+UNIT_STATE = ("status", "outcome", "reason", "failure_domain")
+#: Batch head fields fixed at admission: logged once, in BATCH.ACCEPTED.
+BATCH_FIXED = frozenset({"schema", "batch_id", "start_id", "targets", "operations",
+                         "operation", "source", "icpn", "target_finalization", "profile",
+                         "ppu_class", "mock_runtime", "policy", "created_at", "started_at",
+                         "units"})
+#: Events that carry a Batch's Cycle History record.
+CYCLE_EVENTS = ("CYCLE.SETTLED", "BATCH.CONTINUE", "BATCH.BLOCKED_DISPATCH")
+#: Events that carry a Production History record.
+HISTORY_EVENTS = CYCLE_EVENTS + ("SITE.TERMINAL",)
+
+
+def _severity(outcome: Any) -> str:
+    if outcome == "OUTCOME_UNKNOWN":
+        return "ERROR"
+    if outcome in ("FAIL", "BLOCKED", "PARTIAL"):
+        return "WARN"
+    return "INFO"
+
+
+def _words(*parts: Any) -> str:
+    """A summary from its present parts (no "None" in a Console line)."""
+    return " ".join(str(part) for part in parts
+                    if part is not None and part is not False and part != "")
+
+
+def _policy_detail(batch: Mapping[str, Any]) -> str:
+    policy = batch.get("policy") or {}
+    stop = policy.get("stop_policy") or {}
+    return _words(batch.get("operation"), batch.get("icpn") and f"ICPN {batch['icpn']}",
+                  f"REPEAT {policy.get('repeat', 1)}", f"RETRY {policy.get('retry_limit', 0)}",
+                  "STOP never" if stop.get("kind", "never") == "never"
+                  else f"STOP after {stop.get('threshold')} failed Sites")
+
+
+def _site_detail(unit: Mapping[str, Any]) -> str:
+    """SITE.ENDED summary: the Site's final result and its Cycle totals."""
+    cycle = unit.get("cycle") or {}
+    attempts = cycle.get("attempts", len(unit.get("attempts") or []))
+    return _words(unit.get("outcome"), unit.get("reason"), unit.get("failure_domain"),
+                  (cycle.get("planned") or 1) > 1 and
+                  f"CYCLES PASS {cycle.get('pass', 0)} FAIL {cycle.get('fail', 0)} "
+                  f"SETTLED {cycle.get('settled', 0)}/{cycle.get('planned')}",
+                  f"ATTEMPTS {attempts}")
+
+
+def _batch_detail(batch: Mapping[str, Any]) -> str:
+    """BATCH.FINISHED summary: the Batch result and its Site totals."""
+    outcomes = [unit.get("outcome") for unit in batch.get("units") or []]
+    return _words(batch.get("outcome"), batch.get("reason"), f"SITES {len(outcomes)}",
+                  *(f"{name} {outcomes.count(name)}" for name in
+                    ("PASS", "FAIL", "PARTIAL", "BLOCKED", "OUTCOME_UNKNOWN")
+                    if outcomes.count(name)))
+
+
+def _history_detail(record: Mapping[str, Any], where: str = "") -> str:
+    """A history record's summary; ``where`` is empty when the line already
+    names its PPU and Site."""
+    kind = str(record.get("type"))
+    if kind == "cycle":
+        retries = record.get("retry_attempts", max(0, len(record.get("attempts") or []) - 1))
+        return (f"{where}CYCLE {record.get('cycle_index')} {record.get('outcome')}"
+                + (f" {retries} retry" if retries else "")
+                + (f" {record['reason']}" if record.get("reason") else ""))
+    if kind == "continue":
+        return f"{where}CONTINUE {record.get('continue_seq')} by {record.get('actor')}"
+    return (f"{where}{kind.upper()}" + (f" {record['outcome']}" if record.get("outcome") else "")
+            + (f" {record['reason']}" if record.get("reason") else ""))
+
+
+def _assemble_batches(heads: Mapping[str, Any], units: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Open Batches with their Site units, as the event log folded them."""
+    batches = []
+    for batch_id, head in heads.items():
+        record = {key: value for key, value in head.items() if key != "unit_count"}
+        record["units"] = [dict(units[f"{batch_id}#{index}"])
+                           for index in range(int(head["unit_count"]))]
+        batches.append(record)
+    return batches
 
 
 class _SharedControlFailure(RuntimeError):
@@ -433,6 +528,20 @@ def _receipt_summary(run: Mapping[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
+def _attempt_of_run(run: Mapping[str, Any]) -> dict[str, Any]:
+    """The attempt record of a Run whose attempt event was not logged."""
+    plan = run.get("plan") or {}
+    key = plan.get("job_key") or {}
+    return {"attempt": key.get("attempt"), "cycle_index": key.get("cycle"),
+            "cycle_id": key.get("cycle_id"),
+            "job_key": {name: key.get(name) for name in (
+                "batch_id", "ppu_alias", "site_id", "cycle", "attempt")},
+            "plan_id": plan.get("plan_id"), "run_id": run.get("run_id"),
+            "job_binding_sha256": plan.get("job_binding_sha256"), "job_id": None,
+            "state": "running", "outcome": None, "reason": None, "safe_off": None,
+            "retry": None, "started_at": run.get("created_at"), "finished_at": None}
+
+
 def _site_failed(unit: Mapping[str, Any]) -> bool:
     """A Site counts toward ``failed_sites`` once, by any failed Cycle."""
     cycle = unit.get("cycle") or {}
@@ -530,29 +639,24 @@ class ProgrammingBatchCoordinator:
         self.release_wait_s = release_wait_s
         self._lock = _BatchLock()
         self._batches: dict[str, dict[str, Any]] = {}
-        #: Finished Batches changed since their last durable write. Running
-        #: (and OUTCOME_UNKNOWN) Batches are always compared; a finished one
-        #: only when its change marks it here, never for retention alone.
-        self._dirty_batches: set[str] = set()
         self._reservation_blocks: dict[str, dict[str, tuple[str, str]]] = {}
         self._control_failure: str | None = None
-        #: Where a journal of the previous schema lives, if one does. It is
-        #: opened, never written: not overwritten, truncated, deleted or
-        #: renamed out of the way. The v2 writer keeps its own file.
-        #: Cycle History when no journal file is configured (Host tests).
-        self._memory_ledger: dict[str, list[dict[str, Any]]] = {}
-        #: History records staged with their Batch working-set update for
-        #: one atomic production-log commit.
-        self._staged_ledger: list[tuple[str, dict[str, Any]]] = []
-        #: The unified Controller production log (PERF-04-01), shared with
-        #: the workflow: Batches, Cycle History and Production History.
+        #: Where each in-memory Batch's history lines are: ``(file, offset,
+        #: length)`` in append order. A page is a seek + read of those lines,
+        #: never a rescan; a Batch loaded at start-up is located once, lazily.
+        self._history_lines: dict[str, list[tuple[str, int, int]]] = {}
+        #: History events of a recovery decision, appended with its group.
+        self._staged: list[dict[str, Any]] = []
+        #: Batches the event log closed (memory only).
+        self._closed: set[str] = set()
+        #: The unified Controller event log (UEL-01), shared with the workflow.
         self.production_log: production_log.ProductionLog | None = None
         self._load_journal()
 
-    # ------------------------------------------------------------------ journal
+    # ------------------------------------------------------------ event log
     def _load_journal(self) -> None:
-        """Load the working set from the production log (PERF-04-01), the
-        only Controller persistence. Legacy journals are never read."""
+        """Load the open Batches from the event log, the only Controller
+        persistence. Legacy journals are never read."""
         if self.journal_path is None:
             return
         state_dir = self.journal_path.parent
@@ -570,39 +674,231 @@ class ProgrammingBatchCoordinator:
                     f"Production log is unrecoverable; refusing to start: {exc}") from exc
         self.production_log = log
         try:
-            records = production_log.assemble_batches({
-                "batch": log.entities("batch"), "unit": log.entities("unit")})
-        except production_log.ProductionLogError as exc:
+            records = _assemble_batches(log.entities("batch"), log.entities("unit"))
+        except (KeyError, TypeError, ValueError) as exc:
             raise RuntimeError(
                 "Programming batch journal is unreadable; refusing to start") from exc
-        # Batches interrupted by a restart are closed now, and their settled
-        # Cycles committed atomically with the working set they explain.
-        self._staged_ledger = []
-        for record in records:
-            self._admit_loaded(record)
+        # Batches interrupted by a restart are closed now, from the Runs the
+        # log holds; their settled Cycles go out in the same durable group.
+        events: list[dict[str, Any]] = []
         with self._lock:
-            try:
-                self._persist_locked()
-            finally:
-                self._staged_ledger = []
+            for record in records:
+                self._batches[record["batch_id"]] = record
+                if record.get("outcome") is None:
+                    self._staged = []
+                    self._close_interrupted(record, tail_uncertain=log.tail_uncertain)
+                    events += self._staged + [
+                        self._unit_event(record, unit, "SITE.ENDED",
+                                         _site_detail(unit) + " restart",
+                                         fields=("cycle", "attempts"))
+                        for unit in record["units"]]
+                    events.append(self._batch_event(record, "BATCH.FINISHED",
+                                                    _batch_detail(record)))
+            self._staged = []
+            self._emit_locked(events, barrier=True)
             # Interrupted Batches were just closed from their held Runs and
-            # journalled; a Run whose Batch is no longer active is consumed.
+            # logged; a Run whose Batch is no longer active is consumed.
             self.workflow.release_lane_runs(active_owners={
                 b["batch_id"] for b in self._batches.values() if b.get("state") != "finished"})
 
-    def _admit_loaded(self, batch: dict[str, Any]) -> None:
-        if batch.get("outcome") is None:
-            self._close_interrupted(batch)
-        self._batches[batch["batch_id"]] = batch
-        self._dirty_batches.add(batch["batch_id"])
+    def _emit_locked(self, events: list[dict[str, Any]], *,
+                     barrier: bool = False) -> list[dict[str, Any]]:
+        """Append events (Batch lock held). A failure latches the shared
+        control: nothing further is dispatched."""
+        if not events:
+            return []
+        try:
+            written = ([] if self.production_log is None
+                       else self.production_log.append(events, barrier=barrier))
+        except Exception as exc:
+            self._control_failure = f"BATCH_JOURNAL_{type(exc).__name__}"
+            with self.workflow._lock:
+                self.workflow._control_failure = self._control_failure
+            raise
+        history = False
+        for item in written or events:
+            record = item["data"].get("record") if isinstance(item.get("data"), dict) else None
+            if record is None:
+                continue
+            history = True
+            batch_id = str(record.get("batch_id"))
+            if batch_id in self._history_lines:
+                self._history_lines[batch_id].append(
+                    (item["file"], item["offset"], item["length"]))
+        self._retain_locked()
+        if self.invalidations is not None:
+            self.invalidations.publish("batch")
+            if history:
+                self.invalidations.publish("cycle")
+        return written
 
-    def _close_interrupted(self, batch: dict[str, Any]) -> None:
-        """A Batch the Manager was stopped in: decide from the run journal,
-        never by submitting anything again. The judgement is per Site."""
+    def _retain_locked(self) -> None:
+        """Bounded memory: open Batches plus the latest finished ones."""
+        owned = list(self._batches.values())
+        kept = sorted((b for b in owned if b["batch_id"] in self._closed),
+                      key=lambda b: b["created_at"])[-MAX_BATCHES_RETAINED:]
+        kept_ids = {b["batch_id"] for b in kept} | {
+            b["batch_id"] for b in owned if b["batch_id"] not in self._closed}
+        for batch_id in [b for b in self._batches if b not in kept_ids]:
+            del self._batches[batch_id]
+            self._history_lines.pop(batch_id, None)
+
+    def _unit_event(self, batch: Mapping[str, Any], unit: Mapping[str, Any], name: str,
+                    detail: str, *, fields: Iterable[str] = (), severity: str | None = None,
+                    **extra: Any) -> dict[str, Any]:
+        """One Site-unit event: its state fields plus the named ones."""
+        data: dict[str, Any] = dict(extra)
+        if batch["batch_id"] not in self._closed:
+            index = next(i for i, u in enumerate(batch["units"]) if u is unit)
+            key = f"{batch['batch_id']}#{index}"
+            log = self.production_log
+            # A named field the log already holds unchanged is not repeated
+            # (SITE.ENDED after CYCLE.SETTLED); the Site state always is.
+            data.update(entity="unit", key=key, set={
+                field: unit.get(field) for field in UNIT_STATE + tuple(fields)
+                if field in UNIT_STATE or log is None
+                or not log.unchanged("unit", key, field, unit.get(field))})
+        return production_log.event(
+            name, f"BATCH {batch['batch_id']} PPU {unit['ppu_alias']} SITE {unit['site_id']} "
+            f"{detail}", category="PPU",
+            severity=severity or _severity(unit.get("outcome")), **data)
+
+    def _batch_event(self, batch: dict[str, Any], name: str, detail: str, *,
+                     new: bool = False, severity: str | None = None,
+                     category: str = "USR", **extra: Any) -> dict[str, Any]:
+        """One Batch head event. A finished Batch (not OUTCOME_UNKNOWN)
+        closes with it, and with it its Site units."""
+        data: dict[str, Any] = dict(extra)
+        if batch["batch_id"] not in self._closed:
+            data.update(entity="batch", key=batch["batch_id"])
+            if new:
+                data["new"] = {**{k: v for k, v in batch.items() if k != "units"},
+                               "unit_count": len(batch["units"])}
+            else:
+                data["set"] = {k: v for k, v in batch.items() if k not in BATCH_FIXED}
+                if batch.get("state") == "finished" and batch.get("outcome") not in (
+                        None, "OUTCOME_UNKNOWN"):
+                    data["close"] = True
+                    self._closed.add(batch["batch_id"])
+        return production_log.event(
+            name, f"BATCH {batch['batch_id']} {detail}", category=category,
+            severity=severity or _severity(batch.get("outcome")), **data)
+
+    def _history_event(self, batch: Mapping[str, Any], unit: Mapping[str, Any] | None,
+                       name: str, record: Mapping[str, Any], *,
+                       fields: Iterable[str] = ()) -> dict[str, Any]:
+        """A history record (Cycle History / Production History) with the
+        Site change it explains, in one line."""
+        record = {**record, "planned_cycles": (batch.get("policy") or {}).get("repeat", 1)}
+        if unit is None:
+            return production_log.event(
+                name, f"BATCH {batch['batch_id']} " + _history_detail(
+                    record, f"PPU {record.get('ppu_alias')} SITE {record.get('site_id')} "),
+                category="DAT", severity=_severity(record.get("outcome")), record=record)
+        return self._unit_event(batch, unit, name, _history_detail(record), fields=fields,
+                                severity=_severity(record.get("outcome")), record=record)
+
+    # ------------------------------------------------------------ cycle history
+    def _archive_controller_record(self, record: Mapping[str, Any]) -> None:
+        """A history-only record (not part of the Batch's Cycle History)."""
+        batch = self._batches.get(str(record.get("batch_id")), {})
+        self._emit_locked([self._history_event(batch or {"batch_id": record.get("batch_id")},
+                                               None, "SITE.TERMINAL", record)])
+
+    def _read_history(self, predicate: Callable[[Mapping[str, Any], str | None], bool], *,
+                      day: str | None = None) -> list[dict[str, Any]]:
+        """Production History records, oldest first, read on demand."""
+        if self.production_log is None:
+            return []  # no state directory: nothing is recorded (D6)
+        days = production_log.day_files(day) if day is not None else None
+        result = []
+        for line in self.production_log.scan(events=HISTORY_EVENTS, days=days):
+            record = _history_record(line["data"])
+            if isinstance(record, dict) and predicate(record, line["at"]):
+                result.append(record)
+        return result
+
+    def controller_history(self, day: str, offset: int = 0, limit: int = 100) -> dict[str, Any]:
+        try:
+            if datetime.strptime(day, "%Y-%m-%d").strftime("%Y-%m-%d") != day:
+                raise ValueError("date")
+            if offset < 0 or not 1 <= limit <= 1000:
+                raise ValueError("page")
+        except (ValueError, TypeError):
+            raise ProgrammingError(400, "invalid_request", "date YYYY-MM-DD and valid page required")
+        records = self._read_history(
+            lambda r, at: production_log.history_day(r, at) == day, day=day)
+        page = [{**record, "seq": seq}
+                for seq, record in enumerate(records) if offset <= seq < offset + limit]
+        return {"ok": True, "date": day, "offset": offset, "total": len(records),
+                "next_offset": offset + len(page), "records": page,
+                "missing_files": self._missing_files(None)}
+
+    def _missing_files(self, start_file: str | None) -> list[str]:
+        if self.production_log is None:
+            return []
+        return self.production_log.missing_files(start_file)
+
+    def _history_index(self, batch_id: str) -> list[tuple[str, int, int]]:
+        """The history lines of an in-memory Batch (lock held)."""
+        index = self._history_lines.get(batch_id)
+        if index is None:
+            # Located once (a Batch loaded at start-up or read back closed);
+            # pending lines are made durable first so the scan sees them.
+            self.production_log.flush_pending()
+            first = self.production_log.first_file("batch", batch_id)
+            index = [(line["file"], line["offset"], line["length"])
+                     for line in self.production_log.scan(events=CYCLE_EVENTS, start_file=first)
+                     if (line["data"].get("record") or {}).get("batch_id") == batch_id]
+            self._history_lines[batch_id] = index
+        return index
+
+    def _ledger_page(self, batch_id: str, offset: int,
+                     limit: int) -> tuple[int, list[tuple[int, dict[str, Any] | None]]]:
+        """``(total, [(seq, record), ...])`` for ``seq`` in ``offset..+limit``.
+
+        ``seq`` is the record's position in the Batch's append-only Cycle
+        History: stable and gap-free while the Batch is in memory. A page is
+        a seek + read of the indexed lines, never a history rescan.
+        """
+        if self.production_log is None:
+            return 0, []  # no state directory: nothing is recorded (D6)
+        with self._lock:
+            index = list(self._history_index(batch_id))
+        wanted = list(range(offset, min(len(index), offset + limit)))
+        lines: dict[int, dict[str, Any] | None] = {}
+        for name in dict.fromkeys(index[seq][0] for seq in wanted):
+            seqs = [seq for seq in wanted if index[seq][0] == name]
+            for seq, line in zip(seqs, self.production_log.read_records(
+                    name, [(index[seq][1], index[seq][2]) for seq in seqs])):
+                lines[seq] = line
+        page = []
+        for seq in wanted:
+            record = _history_record((lines.get(seq) or {}).get("data") or {})
+            # None: the user removed that file (reported, never invented).
+            page.append((seq, record if isinstance(record, dict) else None))
+        return len(index), page
+
+    def _close_interrupted(self, batch: dict[str, Any], *, tail_uncertain: bool = False) -> None:
+        """A Batch the Manager was stopped in: decide from the Runs the log
+        holds, never by submitting anything again. The judgement is per Site.
+
+        R-CY4: only a Cycle without CYCLE.SETTLED is settled here, from its
+        last attempt that has a Run: PASS/FAIL as the Run ended; a later
+        attempt refused before hardware (or never started) after a FAIL is
+        that FAIL; a Run whose RUN.INTENT may have reached the PPU is
+        OUTCOME_UNKNOWN. R3 (no Run, or a Run without RUN.INTENT, was never
+        sent) holds only for a cleanly ended log (the workflow already turned
+        such a Run UNKNOWN when the tail was not, T3)."""
+        del tail_uncertain  # applied to the Runs themselves at load
         for unit in batch["units"]:
             if unit.get("outcome") is not None:
                 continue
             cycle = unit["cycle"]
+            orphan = self._orphan_run(batch, unit)
+            if orphan is not None:
+                # The Run of an attempt that was not logged yet (CR07 identity).
+                unit.setdefault("attempts", []).append(_attempt_of_run(orphan))
             attempts = unit.get("attempts") or []
             settled_now = (cycle["last"] is not None
                            and cycle["last"].get("cycle_id") == cycle["cycle_id"])
@@ -616,14 +912,28 @@ class ProgrammingBatchCoordinator:
                             reason=reason)
                 cycle["state"] = "ENDED"
                 continue
+            for earlier in attempts[:-1]:
+                # An earlier attempt's result lives in its Run (RUN.RESULT is
+                # a barrier); the unit's attempt list may predate it.
+                earlier_run = (self._run_of(unit["ppu_alias"], earlier)
+                               if earlier.get("outcome") is None else None)
+                if earlier_run is not None:
+                    self._record_attempt(earlier, earlier_run)
             last = attempts[-1] if attempts else None
             run = self._run_of(unit["ppu_alias"], last) if last else None
-            if last is None or (last.get("run_id") is None and run is None
-                                and last.get("state") == "planned"):
-                # Provably never submitted - no attempt was journalled, or one
-                # was journalled and never started. That proof is the only
-                # BLOCKED a restart may conclude.
+            prior_fail = any(a.get("outcome") == "FAIL" for a in attempts[:-1])
+            if last is None or (last.get("run_id") is None and run is None):
+                # Provably never submitted: no Run was created for it (R3).
                 outcome, reason = "BLOCKED", "MANAGER_RESTARTED_BEFORE_SUBMISSION"
+                if prior_fail:
+                    # The Cycle's earlier definite FAIL stands (as live).
+                    outcome, reason = "FAIL", "MANAGER_RESTARTED_NO_FURTHER_ATTEMPT"
+            elif run is not None and run.get("outcome") == "BLOCKED" and prior_fail:
+                # A retry refused before any hardware access: the earlier
+                # FAIL stands, exactly as the live attempt loop decides.
+                self._record_attempt(last, run)
+                outcome, reason = "FAIL", "MANAGER_RESTARTED_NO_FURTHER_ATTEMPT"
+                run = self._run_of(unit["ppu_alias"], attempts[-2]) or run
             elif run is not None and run.get("outcome") in ("PASS", "FAIL", "BLOCKED"):
                 # The attempt itself finished; only the bookkeeping was cut.
                 self._record_attempt(last, run)
@@ -654,167 +964,16 @@ class ProgrammingBatchCoordinator:
                                          batch.get("reason") or "MANAGER_RESTARTED"),
                      finished_at=self._terminal_time(batch), updated_at=_now())
 
-    def _persist_locked(self) -> None:
-        try:
-            self._write_journal_locked()
-            if self.invalidations is not None:
-                self.invalidations.publish("batch")
-        except Exception as exc:
-            self._control_failure = f"BATCH_JOURNAL_{type(exc).__name__}"
-            with self.workflow._lock:
-                self.workflow._control_failure = self._control_failure
-            raise
-
-    def _write_journal_locked(self) -> None:
-        """Append what changed in the retained Batches to the production log.
-
-        Each Batch is stored as its head and one record per Site unit, and
-        only changed fields are written (PERF-04-01); the retention rule is
-        unchanged. A pruned Batch leaves the working set, never the history.
-        """
-        owned = list(self._batches.values())
-        kept = sorted((b for b in owned if b["outcome"] not in (None, "OUTCOME_UNKNOWN")),
-                      key=lambda b: b["created_at"])[-MAX_BATCHES_RETAINED:]
-        kept += [b for b in owned if b["outcome"] in (None, "OUTCOME_UNKNOWN")]
-        kept_ids = {b["batch_id"] for b in kept}
-        pruned = {b["batch_id"] for b in owned if b["batch_id"] not in kept_ids}
-        if pruned - self.workflow.pruned_batch_ids:
-            # Drop the admitting starts FIRST: a crash between the two writes
-            # leaves a Batch without its start (harmless), never a CONSUMED
-            # start without its Batch.
-            with self.workflow._lock:
-                self.workflow.pruned_batch_ids |= pruned
-                self.workflow._persist_locked()
-        for batch_id in pruned:
-            # Volatile Cycle History shares its Batch's retention.
-            self._memory_ledger.pop(batch_id, None)
-        if self.production_log is None:
-            self._dirty_batches.clear()
-            return
-        heads: dict[str, Any] = {}
-        units: dict[str, Any] = {}
-        unit_keys: list[str] = []
-        for batch in kept:
-            batch_id = batch["batch_id"]
-            unit_keys += [f"{batch_id}#{index}" for index in range(len(batch["units"]))]
-            if batch_id in self._dirty_batches or batch["outcome"] in (None, "OUTCOME_UNKNOWN"):
-                head, parts = production_log.split_batch(batch)
-                heads[batch_id] = head
-                units.update(parts)
-        staged = self._staged_ledger
-        self.production_log.sync({"batch": heads, "unit": units},
-                                 members={"batch": kept_ids, "unit": unit_keys}, ledger=staged)
-        self._dirty_batches.clear()
-        self._staged_ledger = []
-        if staged and self.invalidations is not None:
-            self.invalidations.publish("cycle")
-
-    def _update(self, batch: dict[str, Any], **changes: Any) -> None:
-        with self._lock:
-            batch.update(changes)
-            batch["updated_at"] = _now()
-            self._dirty_batches.add(batch["batch_id"])
-            self._persist_locked()
-
-    # ------------------------------------------------------------ cycle history
-    def _history_record(self, record: Mapping[str, Any]) -> dict[str, Any]:
-        """A Batch history record as Production History keeps it: with the
-        transaction receipts of its attempts and the planned Cycle count."""
-        batch = self._batches.get(str(record.get("batch_id")), {})
-        with self.workflow._lock:
-            receipts = [dict(run.receipt) for attempt in record.get("attempts", [])
-                        if (run := self.workflow._runs.get(attempt.get("run_id"))) is not None
-                        and isinstance(run.receipt, dict)]
-        return {**record, "transaction_receipts": receipts,
-                "planned_cycles": (batch.get("policy") or {}).get("repeat", 1)}
-
-    #: Production History fields that a Cycle History page never carried.
-    _HISTORY_ONLY = ("transaction_receipts", "planned_cycles", "record_id")
-
-    def _archive_controller_record(self, record: Mapping[str, Any]) -> None:
-        """A history-only record (not part of the Batch's Cycle History)."""
-        if self.production_log is None:
-            return
-        self.production_log.history_record(self._history_record(record))
-
-    def _read_history(self, predicate: Callable[[Mapping[str, Any], str | None], bool], *,
-                      day: str | None = None) -> list[dict[str, Any]]:
-        """Production History records from the production log, oldest first."""
-        if self.production_log is None:
-            return []
-        days = production_log.day_files(day) if day is not None else None
-        return [entry["data"] for entry in self.production_log.history(
-            lambda entry: predicate(entry["data"], entry.get("at")), days=days)]
-
-    def controller_history(self, day: str, offset: int = 0, limit: int = 100) -> dict[str, Any]:
-        try:
-            if datetime.strptime(day, "%Y-%m-%d").strftime("%Y-%m-%d") != day:
-                raise ValueError("date")
-            if offset < 0 or not 1 <= limit <= 1000:
-                raise ValueError("page")
-        except (ValueError, TypeError):
-            raise ProgrammingError(400, "invalid_request", "date YYYY-MM-DD and valid page required")
-        records = self._read_history(
-            lambda r, at: production_log.history_day(r, at) == day, day=day)
-        page = [{**record, "seq": seq}
-                for seq, record in enumerate(records) if offset <= seq < offset + limit]
-        return {"ok": True, "date": day, "offset": offset, "total": len(records),
-                "next_offset": offset + len(page), "records": page}
-
-    def _ledger_append_locked(self, batch_id: str, record: Mapping[str, Any]) -> None:
-        """Stage Cycle History for the caller's immediate Batch persistence.
-
-        The same record is Production History (one copy). The caller holds
-        the Batch lock through its working-set change and durable commit.
-        """
-        try:
-            if self.production_log is None:
-                self._memory_ledger.setdefault(batch_id, []).append(dict(record))
-            else:
-                # The caller persists its Batch state before returning. Keep
-                # the history and state in the log's existing atomic group.
-                self._staged_ledger.append((batch_id, self._history_record(record)))
-            if self.production_log is None and self.invalidations is not None:
-                self.invalidations.publish("cycle")
-        except Exception as exc:
-            self._control_failure = f"BATCH_CYCLE_JOURNAL_{type(exc).__name__}"
-            with self.workflow._lock:
-                self.workflow._control_failure = self._control_failure
-            raise
-
-    def _ledger_page(self, batch_id: str, offset: int,
-                     limit: int) -> tuple[int, list[tuple[int, dict[str, Any] | None]]]:
-        """``(total, [(seq, record), ...])`` for ``seq`` in ``offset..+limit``.
-
-        ``seq`` is the record's position in the Batch's append-only Cycle
-        History: stable, gap-free and never reused while the Batch is
-        retained. A page is an indexed seek + read, never a history rescan.
-        """
-        if self.production_log is None:
-            records = self._memory_ledger.get(batch_id, [])
-            return len(records), [(seq, dict(records[seq]))
-                                  for seq in range(offset, min(len(records), offset + limit))]
-        total, page = self.production_log.ledger_page(batch_id, offset, limit)
-        return total, [(seq, None if record is None else {
-            key: value for key, value in record.items() if key not in self._HISTORY_ONLY})
-            for seq, record in page]
-
-    def _ledger_records(self, batch_id: str) -> list[dict[str, Any]]:
-        if self.production_log is None:
-            return [dict(r) for r in self._memory_ledger.get(batch_id, [])]
-        records = self.production_log.ledger_records(batch_id)
-        records += [dict(entry[1]) for entry in self._staged_ledger if entry[0] == batch_id]
-        return records
-
     def _settle_cycle(self, batch: dict[str, Any], unit: dict[str, Any], outcome: str,
                       reason: str | None, run: Mapping[str, Any] | None, *,
                       persist: bool = True) -> None:
-        """One definite PASS or FAIL settles exactly one Cycle, once.
+        """One definite PASS or FAIL settles exactly one Cycle, once (R-CY1).
 
         Retry Attempts inside it are counted separately and never consume
-        another Cycle. History and the Site state commit together; recovery
-        uses the Cycle ID to avoid counting a settled Cycle twice.
-        """
+        another Cycle. The history record and the Site's Cycle counters are
+        one line (CYCLE.SETTLED); recovery uses the Cycle ID so a settled
+        Cycle is never counted twice (R-CY3). ``persist=False`` stages the
+        line for the caller's group (recovery, shared failure)."""
         with self._lock:
             cycle = unit["cycle"]
             if (cycle["cycle_id"] is not None and cycle["last"] is not None
@@ -822,23 +981,17 @@ class ProgrammingBatchCoordinator:
                 return  # this Cycle is already accounted
             attempts = [dict(a) for a in unit.get("attempts") or []]
             summary = _receipt_summary(run)
+            # The record's attempts and receipt summary are the line's own
+            # ``set.attempts`` and ``set.cycle.last.receipt`` (one copy).
             record = {"type": "cycle", "batch_id": batch["batch_id"],
                       "ppu_alias": unit["ppu_alias"], "site_id": unit["site_id"],
+                      "ppu_id": (summary or {}).get("ppu_id"),
                       "cycle_index": cycle["index"], "cycle_id": cycle["cycle_id"],
-                      "outcome": outcome, "reason": reason, "attempts": attempts,
-                      "receipt": summary,
+                      "outcome": outcome, "reason": reason,
+                      "retry_attempts": max(0, len(attempts) - 1),
                       "replace_ic_before_next_cycle":
                           batch["policy"].get("replace_ic_before_next_cycle", True),
                       "settled_at": _now()}
-            already = (not persist and cycle["cycle_id"] is not None and any(
-                r.get("type") == "cycle" and r.get("cycle_id") == cycle["cycle_id"]
-                and r.get("site_id") == unit["site_id"]
-                and r.get("ppu_alias") == unit["ppu_alias"]
-                for r in self._ledger_records(batch["batch_id"])))
-            if not already:
-                # One durable production-log record is both this Batch's
-                # Cycle History and the Controller Production History.
-                self._ledger_append_locked(batch["batch_id"], record)
             cycle["settled"] += 1
             cycle["pass" if outcome == "PASS" else "fail"] += 1
             cycle["retry_attempts"] += max(0, len(attempts) - 1)
@@ -847,8 +1000,12 @@ class ProgrammingBatchCoordinator:
                              "attempts": len(attempts), "receipt": summary,
                              "settled_at": record["settled_at"]}
             batch["updated_at"] = _now()
+            event = self._history_event(batch, unit, "CYCLE.SETTLED", record,
+                                        fields=("cycle", "attempts"))
             if persist:
-                self._persist_locked()
+                self._emit_locked([event])
+            else:
+                self._staged.append(event)
 
     @staticmethod
     def _conclude(unit: dict[str, Any], outcome: str | None,
@@ -880,6 +1037,19 @@ class ProgrammingBatchCoordinator:
         return outcome, reason
 
     # ------------------------------------------------------------------ helpers
+    def _orphan_run(self, batch: Mapping[str, Any], unit: Mapping[str, Any]) -> dict[str, Any] | None:
+        """A Run of this Site's current Cycle that no logged attempt names."""
+        named = {a.get("run_id") for a in unit.get("attempts") or []}
+        cycle_id = unit["cycle"].get("cycle_id")
+        with self.workflow._lock:
+            found = [run for run in self.workflow._runs.values()
+                     if (run.plan.get("job_key") or {}).get("batch_id") == batch["batch_id"]
+                     and run.alias == unit["ppu_alias"] and run.site == unit["site_id"]
+                     and run.plan["job_key"].get("cycle_id") == cycle_id
+                     and run.run_id not in named]
+            found.sort(key=lambda run: run.plan["job_key"].get("attempt") or 0)
+            return found[-1].as_dict() if found else None
+
     def _run_of(self, alias: str, attempt: Mapping[str, Any] | None) -> dict[str, Any] | None:
         """The workflow run of an attempt, by run ID or by its consumed plan."""
         with self.workflow._lock:
@@ -1015,8 +1185,36 @@ class ProgrammingBatchCoordinator:
         a PPU, so there is no PPU to read it through (ADR 5.8)."""
         batch = self._batches.get(batch_id)
         if batch is None:
+            batch = self._read_closed(batch_id)
+        if batch is None:
             raise ProgrammingError(404, "programming_batch_not_found",
                                    "programming batch was not found")
+        return batch
+
+    def _read_closed(self, batch_id: str) -> dict[str, Any] | None:
+        """A closed Batch, read from the log on demand (D3: closed history
+        is not loaded at start-up) and kept with the retained finished ones."""
+        if (self.production_log is None or not isinstance(batch_id, str)
+                or not re.fullmatch(r"[0-9a-f]{32}", batch_id)):
+            return None
+        state: dict[str, dict[str, Any]] = {}
+        for line in self.production_log.scan(events=None, contains=batch_id):
+            data = line["data"]
+            kind, key = data.get("entity"), str(data.get("key"))
+            if kind in ("batch", "unit") and (key == batch_id or key.startswith(f"{batch_id}#")):
+                production_log.apply(state, {**line, "data": {
+                    k: v for k, v in data.items() if k != "close"}})
+        if batch_id not in state.get("batch", {}):
+            return None
+        try:
+            batch = _assemble_batches({batch_id: state["batch"][batch_id]},
+                                      state.get("unit", {}))[0]
+        except (KeyError, TypeError, ValueError):
+            return None
+        with self._lock:
+            batch = self._batches.setdefault(batch_id, batch)
+            self._closed.add(batch_id)
+            self._retain_locked()
         return batch
 
     # --------------------------------------------------------------------- API
@@ -1152,10 +1350,20 @@ class ProgrammingBatchCoordinator:
                 start_id, batch["batch_id"], batch["targets"],
                 batch["operation"] or PROGRAMMING)
             self._batches[batch["batch_id"]] = batch
+            self._history_lines[batch["batch_id"]] = []      # indexed as it is written
             try:
-                self._persist_locked()
+                # B0: the Batch and its Sites are durable before any lane runs.
+                self._emit_locked([self._batch_event(
+                    batch, "BATCH.ACCEPTED", f"ACCEPTED {len(units)} Sites {_policy_detail(batch)}",
+                    new=True)] + [
+                    production_log.event(
+                        "SITE.ACCEPTED", f"BATCH {batch_id} PPU {unit['ppu_alias']} "
+                        f"SITE {unit['site_id']}", category="PPU",
+                        entity="unit", key=f"{batch_id}#{index}", new=unit)
+                    for index, unit in enumerate(units)], barrier=True)
             except BaseException:
                 del self._batches[batch["batch_id"]]
+                self._history_lines.pop(batch["batch_id"], None)
                 raise
         self.spawn(lambda: self._execute(batch, plan_body))
         return self.status_batch(batch["batch_id"])
@@ -1277,7 +1485,8 @@ class ProgrammingBatchCoordinator:
             if batch["outcome"] is None and not batch["stop_requested"]:
                 batch["stop_requested"] = True
                 batch["updated_at"] = _now()
-                self._persist_locked()
+                self._emit_locked([self._batch_event(batch, "BATCH.STOP", "STOP REQUESTED",
+                                                     severity="WARN")], barrier=True)
             return {"ok": True, "batch": self._view(batch)}
 
     def continue_site(self, batch_id: str, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -1341,16 +1550,14 @@ class ProgrammingBatchCoordinator:
             # Intent is durable before the lane may act on it. A journal that
             # cannot take it refuses the Continue; nothing is started.
             previous = (cycle["continued_seq"], cycle["last_continue"])
-            staged_count = len(self._staged_ledger)
             try:
-                self._ledger_append_locked(batch_id, event)
                 cycle.update(continued_seq=seq, last_continue=event)
                 batch["updated_at"] = _now()
-                self._persist_locked()
+                # B4: the Continue is durable before the lane may act on it.
+                self._emit_locked([self._history_event(
+                    batch, unit, "BATCH.CONTINUE", event, fields=("cycle",))], barrier=True)
             except Exception as exc:  # noqa: BLE001 - reported as a refusal
                 cycle["continued_seq"], cycle["last_continue"] = previous
-                # A refused Continue must not leak into a later durable group.
-                del self._staged_ledger[staged_count:]
                 raise ProgrammingError(503, "manager_shared_control_failure",
                                        self._control_failure
                                        or f"BATCH_JOURNAL_{type(exc).__name__}") from exc
@@ -1372,8 +1579,7 @@ class ProgrammingBatchCoordinator:
                                    "offset must be >= 0 and limit 1..1000")
         with self._lock:
             batch = self._batches.get(batch_id)
-            retained = batch is not None and (self.production_log is None
-                                              or self.production_log.has_ledger(batch_id))
+            retained = batch is not None
         if not retained:
             # A pruned Batch (or one with no Cycle History yet) is read from
             # Production History - the same records, never a second copy.
@@ -1386,7 +1592,9 @@ class ProgrammingBatchCoordinator:
             batch = batch or {}
         else:
             total, page = self._ledger_page(batch_id, offset, limit)
-        records = [{**record, "seq": seq} for seq, record in page if record is not None]
+        # planned_cycles serves Production History; the page omits it.
+        records = [{**{key: value for key, value in record.items() if key != "planned_cycles"},
+                    "seq": seq} for seq, record in page if record is not None]
         return {"ok": True, "batch_id": batch_id,
                 "ppu_class": batch.get("ppu_class") or PPU_CLASS_UNKNOWN,
                 "total": total, "offset": offset,
@@ -1417,6 +1625,8 @@ class ProgrammingBatchCoordinator:
             with self.workflow._lock:
                 self.workflow._control_failure = reason
             batch["failure_domain"] = SHARED_CONTROL_FAILURE
+            self._staged = []
+        ended: list[dict[str, Any]] = []
         for unit in batch["units"]:
             if unit["outcome"] is not None:
                 continue
@@ -1444,11 +1654,8 @@ class ProgrammingBatchCoordinator:
                     possible = last is not None and last.get("state") not in ("planned", "finished")
                     outcome = "OUTCOME_UNKNOWN" if possible else None
                 if outcome in ("PASS", "FAIL"):
-                    try:
-                        self._settle_cycle(batch, unit, outcome, run.get("reason"), run,
-                                           persist=False)
-                    except Exception:  # noqa: BLE001 - the final write reports it
-                        cycle["ledger_incomplete"] = True
+                    self._settle_cycle(batch, unit, outcome, run.get("reason"), run,
+                                       persist=False)
                     if cycle["settled"] < cycle["planned"]:
                         outcome = None
                 elif outcome == "BLOCKED" and cycle["settled"]:
@@ -1458,7 +1665,13 @@ class ProgrammingBatchCoordinator:
                 unit.update(status=_unit_status(outcome, stopped=outcome is None),
                             outcome=outcome, reason=f"SHARED_CONTROL_FAILURE_{reason}",
                             failure_domain=SHARED_CONTROL_FAILURE)
-        self._finish(batch, f"SHARED_CONTROL_FAILURE_{reason}")
+                ended.append(unit)
+        with self._lock:
+            events = self._staged + [self._unit_event(batch, unit, "SITE.ENDED", _site_detail(unit),
+                                                      fields=("cycle", "attempts"))
+                                     for unit in ended]
+            self._staged = []
+        self._finish(batch, f"SHARED_CONTROL_FAILURE_{reason}", events)
 
     @staticmethod
     def _terminal_time(batch: Mapping[str, Any]) -> str | None:
@@ -1474,7 +1687,8 @@ class ProgrammingBatchCoordinator:
             return None
         return max(datetime.now(timezone.utc), start).astimezone(timezone.utc).isoformat()
 
-    def _finish(self, batch: dict[str, Any], reason: str | None) -> None:
+    def _finish(self, batch: dict[str, Any], reason: str | None,
+                events: Iterable[dict[str, Any]] = ()) -> None:
         outcome = aggregate_outcome(batch["units"])
         changes = {
             "state": "finished", "outcome": outcome,
@@ -1483,16 +1697,24 @@ class ProgrammingBatchCoordinator:
             "reason": batch_reason(batch["units"], outcome, reason),
         }
         try:
-            self._update(batch, **changes)
             with self._lock:
+                events = list(events)
                 for unit in batch["units"]:
                     if unit.get("outcome") in {"OUTCOME_UNKNOWN", "BLOCKED"}:
-                        self._archive_controller_record({
+                        events.append(self._history_event(batch, None, "SITE.TERMINAL", {
                             "type": "run_terminal", "batch_id": batch["batch_id"],
                             "ppu_alias": unit["ppu_alias"], "site_id": unit["site_id"],
                             "outcome": unit["outcome"], "reason": unit.get("reason"),
                             "attempts": unit.get("attempts", []),
-                            "finished_at": changes["finished_at"]})
+                            "finished_at": changes["finished_at"]}))
+                batch.update(changes, updated_at=_now())
+                start = self.workflow.settle_start(batch.get("start_id"), outcome,
+                                                   changes["reason"])
+                # B7: the Batch end, its Sites' history and the start's
+                # outcome in one durable group.
+                self._emit_locked(events + ([start] if start else []) + [self._batch_event(
+                    batch, "BATCH.FINISHED", _batch_detail({**batch, **changes}),
+                    category="DAT")], barrier=True)
         except Exception:  # noqa: BLE001 - a failed journal is reported, not hidden
             self._control_failure = "BATCH_FINAL_JOURNAL_UNAVAILABLE"
             # The end of this Batch could not be recorded. Nothing further is
@@ -1526,7 +1748,7 @@ class ProgrammingBatchCoordinator:
             unit.update(status=status, outcome=outcome, reason=reason,
                         failure_domain=domain)
             batch["updated_at"] = _now()
-            self._persist_locked()
+            self._emit_locked([self._unit_event(batch, unit, "SITE.SKIPPED", f"{status} {reason}")])
 
     def _dispatch_block(self, batch: Mapping[str, Any], alias: str) -> str | None:
         """Called with the journal lock at every new attempt boundary."""
@@ -1582,7 +1804,9 @@ class ProgrammingBatchCoordinator:
                     elif outcome == "OUTCOME_UNKNOWN":
                         unit["failure_domain"] = TARGET_TRANSACTION_UNKNOWN
                     batch["updated_at"] = _now()
-                    self._persist_locked()
+                    self._emit_locked([self._unit_event(
+                        batch, unit, "SITE.ENDED", _site_detail(unit),
+                        fields=("cycle", "attempts"))])
                 return True
 
         def latch(exc):
@@ -1688,7 +1912,10 @@ class ProgrammingBatchCoordinator:
                             "reason": None if done else blocks.get(
                                 alias, (None, "SHARED_CONTROL_FAILURE"))[1]}
                         batch["updated_at"] = _now()
-                        self._persist_locked()
+                        self._emit_locked([self._batch_event(
+                            batch, "BATCH.RESOURCE_ACTIVATION",
+                            f"PPU {alias} {'PASS' if done else 'BLOCKED'}",
+                            severity="INFO" if done else "WARN", category="PPU")])
         for target in batch["targets"]:
             alias = target["ppu_alias"]
             if alias in blocks:
@@ -1789,7 +2016,14 @@ class ProgrammingBatchCoordinator:
                     with self._lock:
                         batch.setdefault("time_sync", {})[alias] = observation
                         batch["updated_at"] = _now()
-                        self._persist_locked()
+                        self._emit_locked([self._batch_event(
+                            batch, "BATCH.TIME_SYNC", _words(
+                                f"PPU {alias}", observation.get("status"),
+                                observation.get("service"),
+                                observation.get("after_offset_ms") is not None
+                                and f"OFFSET {observation['after_offset_ms']} ms",
+                                observation.get("warning_code")),
+                            category="SYS", severity="INFO")])
                 except BaseException as exc:
                     time_sync.set_exception(exc)
                     raise
@@ -1853,7 +2087,9 @@ class ProgrammingBatchCoordinator:
                          continue_seq=cycle["continue_seq"] + 1)
             unit["status"] = AWAITING_CONTINUE
             batch["updated_at"] = _now()
-            self._persist_locked()
+            self._emit_locked([self._unit_event(
+                batch, unit, "CYCLE.AWAIT", f"AWAITING CONTINUE {cycle['continue_seq']} {why}",
+                fields=("cycle",), severity="INFO")])
         while True:
             with self._lock:
                 block = self._dispatch_block(batch, alias)
@@ -1861,7 +2097,9 @@ class ProgrammingBatchCoordinator:
                     cycle.update(state="ACTIVE", wait_reason=None)
                     unit["status"] = "RUNNING"
                     batch["updated_at"] = _now()
-                    self._persist_locked()
+                    self._emit_locked([self._unit_event(
+                        batch, unit, "CYCLE.RESUMED", f"CONTINUE {cycle['continued_seq']}",
+                        fields=("cycle",), severity="INFO")])
                     return None
             if block is not None:
                 return block
@@ -1877,7 +2115,9 @@ class ProgrammingBatchCoordinator:
                                           + len(unit.get("attempts") or []))
             unit["attempts"] = []
             batch["updated_at"] = _now()
-            self._persist_locked()
+            self._emit_locked([self._unit_event(
+                batch, unit, "CYCLE.BEGIN", f"CYCLE {cycle['index']} {cycle['cycle_id']}",
+                fields=("cycle", "attempts"), severity="INFO")])
 
     def _record_blocked_dispatch(self, batch: dict[str, Any], unit: dict[str, Any],
                                  reason: str | None,
@@ -1885,20 +2125,25 @@ class ProgrammingBatchCoordinator:
         with self._lock:
             attempts = unit.get("attempts") or []
             consumed = list(attempts)
-            if attempts:
-                self._ledger_append_locked(batch["batch_id"], {
-                    "type": "blocked_dispatch", "batch_id": batch["batch_id"],
-                    "ppu_alias": unit["ppu_alias"], "site_id": unit["site_id"],
-                    "cycle_index": unit["cycle"]["index"], "cycle_id": unit["cycle"]["cycle_id"],
-                    "reason": reason, "attempts": [dict(a) for a in attempts],
-                    # The refused Job's evidence (SITE_DENIED_BEFORE_HARDWARE).
-                    **({"receipt": _receipt_summary(run)} if run is not None else {}),
-                    "at": _now()})
+            record = {
+                "type": "blocked_dispatch", "batch_id": batch["batch_id"],
+                "ppu_alias": unit["ppu_alias"], "site_id": unit["site_id"],
+                "cycle_index": unit["cycle"]["index"], "cycle_id": unit["cycle"]["cycle_id"],
+                "reason": reason, "attempts": [dict(a) for a in attempts],
+                # The refused Job's evidence (SITE_DENIED_BEFORE_HARDWARE).
+                **({"receipt": _receipt_summary(run)} if run is not None else {}),
+                "at": _now()}
             unit["cycle"]["attempts_archived"] = (
                 unit["cycle"].get("attempts_archived", 0) + len(attempts))
             unit["attempts"] = []
             batch["updated_at"] = _now()
-            self._persist_locked()
+            if attempts:
+                event = self._history_event(batch, unit, "BATCH.BLOCKED_DISPATCH", record,
+                                            fields=("cycle", "attempts"))
+            else:
+                event = self._unit_event(batch, unit, "CYCLE.BLOCKED", str(reason),
+                                         fields=("cycle", "attempts"))
+            self._emit_locked([event])
         self._release_attempt_runs(batch, consumed)
 
     def _run_cycle(self, batch: dict[str, Any], unit: dict[str, Any],
@@ -2042,20 +2287,18 @@ class ProgrammingBatchCoordinator:
                 block = self._dispatch_block(batch, alias)
                 if block is not None:
                     return ("FAIL" if number > 1 else None), block
-                # Once this durable boundary is crossed, a crash must never
-                # treat a missing Run answer as proof that Start was unsent.
+                # Not logged here: R3. Only a Run whose RUN.INTENT is durable
+                # can have reached the PPU, and that Run names this attempt
+                # (CR07 job_key), so recovery never needs this record first.
                 attempt["state"] = "starting"
                 unit["attempts"].append(attempt)
                 unit["status"] = "RUNNING"
                 batch["updated_at"] = _now()
-                # Journalled BEFORE the single start of this attempt.
-                self._persist_locked()
             try:
                 with self._lock:
                     block = self._dispatch_block(batch, alias)
                     if block is not None:
                         attempt.update(state="finished", outcome="BLOCKED", reason=block)
-                        self._persist_locked()
                         return ("FAIL" if number > 1 else None), block
                 # starting is a durable dispatch reservation. StopQueuing
                 # forbids subsequent reservations, never cancels committed work.
@@ -2069,7 +2312,9 @@ class ProgrammingBatchCoordinator:
                     }
                 started = self.workflow.start(
                     alias, {"plan_id": plan["plan_id"], "confirm": "PROGRAM"},
-                    execution_owner_id=batch["batch_id"], **mock_kwargs)["run"]
+                    execution_owner_id=batch["batch_id"],
+                    job_key={**attempt["job_key"], "cycle_id": cycle["cycle_id"]},
+                    **mock_kwargs)["run"]
             except ProgrammingError as exc:
                 if exc.code == "manager_shared_control_failure":
                     with self._lock:
@@ -2084,14 +2329,18 @@ class ProgrammingBatchCoordinator:
             with self._lock:
                 attempt.update(run_id=started["run_id"], state="running")
                 batch["updated_at"] = _now()
-                self._persist_locked()
+                self._emit_locked([self._unit_event(
+                    batch, unit, "ATTEMPT.STARTED",
+                    f"CYCLE {cycle['index']} ATTEMPT {number} RUN {started['run_id']}",
+                    fields=("attempts",), severity="INFO")])
             run = started
             while run.get("outcome") is None:
                 yield
                 run = self.workflow.run_status(alias, started["run_id"])["run"]
             with self._lock:
+                # The Run's own RUN.RESULT is the record; the attempt copy is
+                # logged with the next attempt, the Cycle or the Site end.
                 self._record_attempt(attempt, run)
-                self._persist_locked()
             outcome = run["outcome"]
             if outcome == "BLOCKED" and number > 1:
                 # A Retry the Site Worker refused before any hardware access:
@@ -2122,8 +2371,8 @@ class ProgrammingBatchCoordinator:
                     decision["decision"] = "RETRY"
                     final = None
             with self._lock:
+                # Logged with the next attempt or the settled Cycle.
                 attempt["retry"] = decision
-                self._persist_locked()
             if decision["decision"] != "RETRY":
                 return "FAIL", final or final_reason
             plan = None  # a retry always gets a new plan, run and Job

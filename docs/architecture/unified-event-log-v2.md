@@ -1,0 +1,166 @@
+# Unified Controller Event Log v2 (UEL-01)
+
+Status: implemented (UEL-01, Issue #1815, Gate 1 approved 2026-12-15).
+Supersedes Unified Production Log v1 (PERF-04-01, Issue #1665): its entity
+journal, diff/patch records, ledger index, retention drop and file deletion
+are removed. v1 log files are refused, never migrated.
+
+Source: `controller/manager/src/plasma_manager/production_log.py` (writer,
+parser, fold, recovery), `programming.py` / `programming_batch.py` (events),
+`poller.py` (idle flush). Tests: `software/python/tests/test_manager_event_log*.py`,
+`test_programming_cycle_settlement_recovery.py`.
+
+## 1. One log, one line per event
+
+```
+<manager state>/production-log/
+  20261215_010203.log        UTC creation second; _NN suffix on collision
+  20261216_000000.log        a new UTC day starts a new file
+  HEAD.json                  names the file recovery starts from
+  settings.json              max_file_bytes (default 64 MiB), min_free_bytes
+  .lock                      one writer per directory (flock)
+```
+
+Every line is one event about at most one entity, and it is the same line the
+Console shows and a download returns:
+
+```
+<at> <seq> <SEV> <CAT> <EVENT> <summary>\t<json>\n
+```
+
+- Exactly one TAB per line. Before it, five space-separated tokens and the
+  summary; after it, one compact JSON object. The whole line is ASCII: the
+  summary escapes non-ASCII as `\uXXXX` and never holds a control character;
+  JSON is written with `ensure_ascii`. One parser (`parse_line`) reads it.
+- `SEV` is `INFO|WARN|ERROR`; `CAT` is `USR|NET|DAT|PPU|SYS`; `EVENT` is
+  dotted upper case (`RUN.RESULT`, `CYCLE.SETTLED`, `OPERATOR.SITES_SELECTED`).
+- **The Manager is the only formatter (D1).** A summary is generated from the
+  line's own JSON by one formatter per event type; the Browser composes no
+  production line. It still writes browser-local notices (errors, file
+  picker results) to its own Console view, and reports a bounded allowlist of
+  operator observations (`OPERATOR.*`, `origin: browser_reported`).
+- JSON fields are allowlisted per event: no credential, token, signing key
+  or raw gateway response.
+- An entity line names the entity (`entity` + `key`: `run`, `start`, `batch`,
+  `unit`) and carries exactly one of `new` (the entity), `set` (top-level
+  fields), `append` (`{list_field: item}`) or `close`. There is no diff,
+  patch, cross-line reference or index record.
+
+Transaction events carry the full identity (CR07): `ppu_alias`, `site_id`,
+`batch_id`, `cycle_index` + `cycle_id`, `attempt`, `run_id`, `job_id`
+(null when not applicable).
+
+## 2. Commit types and barriers
+
+| Type | Definition |
+|---|---|
+| Append | one `write()` of one line or one group, no fsync |
+| Barrier | append + `fsync` + active-file identity check; only then is RAM changed, the API answered or an external action taken |
+| Atomic group | `"group": [first_seq, count]`, consecutive lines in one `write()`; applied only when every line is complete |
+| Flush | fsync of what is already appended |
+
+Barriers (B0–B9): external Start consumed (`BATCH.ACCEPTED` / `RUN.ACCEPTED`),
+`RUN.INTENT` (before the Job POST), `RUN.RESULT` + `RUN.EVIDENCE` (one group,
+before any evidence ACK), `START.ISSUED`, `BATCH.CONTINUE`,
+`RUN.UNKNOWN_ACKNOWLEDGED`, `BATCH.STOP`, `BATCH.FINISHED`, `LOG.OPEN`,
+`LOG.SETTINGS`. Everything else becomes durable at the earliest of: the next
+barrier; an append that finds the oldest unsynced byte older than
+`FLUSH_MAX_AGE_S` (1 s); the `FleetPoller` round hook (CR09, every
+`poll_interval_s`, default 2 s, plus that round's refresh time); rotation;
+shutdown. Those are design parameters, not a verified bound: the events API
+reports `oldest_pending_age_s`, and the Console marks a line not yet durable
+as `PENDING`.
+
+A single writer appends to a single file descriptor, so a durable line N
+implies lines 1..N are durable (prefix property).
+
+## 3. Open set, recovery and RAM
+
+- Each file begins with `LOG.OPEN` (barrier): the open entities only —
+  unfinished Runs (not terminal, UNKNOWN not acknowledged, ACK unresolved, or
+  not yet consumed by their lane), unfinished Batches with their Site units,
+  and external Starts. An ACK-pending Run carries
+  `evidence_ref {file, offset, length, seq, sha256}`.
+- Recovery reads `HEAD.json`, then that file: `LOG.OPEN`, then the events after
+  it are folded in order. Older files are history only.
+- RAM holds the open set, bounded recent terminal summaries (not reloaded at
+  restart) and the Console ring (2,000 lines, identified by `(epoch, seq)`).
+  History, Cycle History and statistics are read from the files on demand;
+  normal programming never reads the log. Without a state directory nothing
+  is recorded (no in-memory substitute, D6).
+
+Tail rules (CR10):
+
+| Case | Handling |
+|---|---|
+| T1 internal damage: a newline-terminated line that does not parse (including the last one), wrong TAB count, broken or interleaved group, `seq` gap | `PRODUCTION_LOG_CORRUPT`: the Manager refuses to start |
+| T2 clean end | normal recovery; a Run with no `RUN.INTENT` was never submitted (R3: `BLOCKED MANAGER_RESTARTED_BEFORE_SUBMISSION`) |
+| T3 torn last line or incomplete last group | those bytes are not applied and R3 is disabled: every open attempt without a complete `RUN.RESULT` is `OUTCOME_UNKNOWN RECOVERY_TAIL_UNCERTAIN` and latches its PPU; `LOG.OPEN` records `recovery_mode=CONSERVATIVE` |
+
+Nothing is ever resubmitted after a restart (R-CY5). Real power-loss
+qualification (FI-4) is not claimed.
+
+## 4. Cycle settlement (CR07)
+
+Only `CYCLE.SETTLED` changes a Site's Cycle counters; `RUN.RESULT` is one
+attempt's result. A Cycle is settled once per `(batch, ppu, site, cycle_id)`.
+On recovery, an open Cycle without `CYCLE.SETTLED` is settled from its last
+attempt with a Run (R-CY4): PASS / FAIL as that Run ended; a retry that was
+never submitted, or was refused before hardware, after an earlier definite
+FAIL keeps that FAIL (`MANAGER_RESTARTED_NO_FURTHER_ATTEMPT`); a Run whose
+`RUN.INTENT` is durable without a result is `OUTCOME_UNKNOWN`. Earlier
+attempts take their outcome from their own Runs.
+
+## 5. Evidence integrity (CR08)
+
+`RUN.EVIDENCE` holds the PPU's exact Job plus identity and
+`evidence_sha256 = record_digest(evidence)`, written once in the same group as
+`RUN.RESULT` and never re-serialized (rotation does not copy it).
+
+- The first ACK right after that group commit sends the evidence it just
+  wrote; it is not re-read.
+- Every other ACK (retry, restart, after rotation) first reads that one line
+  (`read_record`: one seek + read) and checks `seq`, run / PPU / Site / Job
+  identity and the digest. No verification result is cached.
+- A missing, unreadable or altered evidence line is never ACKed:
+  `RUN.EVIDENCE_INVALID` (ERROR, barrier) is logged, the Run stays
+  ACK-pending and the PPU keeps its Receipt.
+- An ACKed Run's evidence is never read again.
+
+If the evidence could not be fetched for the group, the Run is still
+ACK-pending without `evidence_ref`; the retry path fetches it, logs it as a
+barrier and only then ACKs.
+
+## 6. Files are the user's (D10, D10a)
+
+PLASMA writes the log and never deletes it. Files rotate at start-up, at the
+UTC date boundary, at `max_file_bytes` and on request; rotation flushes the
+old file first. The files list reports `ACTIVE`, `IN_USE` (holds an open
+transaction's `LOG.OPEN` base or evidence) or `HISTORY`. The user manages old
+files on the Control Station file system; a removed history file is reported
+as missing by history reads, and removed evidence blocks its ACK (CR08).
+Low free space refuses new work while evidence and terminal lines are still
+written.
+
+## 7. API
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/programming/production-log/events?after=&limit=&epoch=` | Console lines after `seq`: `events[{seq, at, category, severity, event, line, durable}]`, `epoch`, `last_seq`, `durable_seq`, `recovered_last_seq`, `oldest_pending_age_s` |
+| GET | `/api/programming/production-log/events?date=&before=&limit=` | one UTC day's lines, newest first |
+| GET | `/api/programming/production-log/files` | files with state |
+| GET | `/api/programming/production-log/files/{name}?offset=&limit=` | chunk of a `.log` file up to its durable size |
+| POST | `/api/programming/production-log/rotate` | body `{}`; returns the new file |
+| GET / PUT | `/api/programming/production-log/settings` | `max_file_bytes`, `min_free_bytes` |
+| POST | `/api/programming/production-log/operator-events` | allowlisted browser-reported observation |
+
+There is no delete route (Manager, ASGI and BFF). The BFF relays only the
+`.log` file name pattern and requires the acting PPU for mutations.
+
+## 8. Console
+
+EMode and PMode share one panel. A Manager restart is a new `epoch`; a line
+past `durable_seq` is shown `PENDING`, and after a restart a pending line
+beyond `recovered_last_seq` is shown `LOST` (CR06). Each line can expand to
+its JSON. Download writes the exact file lines; Clear Console only hides
+what the view shows (non-ASCII is shown decoded, kept escaped in the file).

@@ -3,7 +3,7 @@ from __future__ import annotations
 from copy import deepcopy
 from threading import Event, Lock, Thread
 from time import monotonic
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 
 class FleetSnapshotSource(Protocol):
@@ -56,6 +56,9 @@ class FleetPoller:
         self._snapshot: dict[str, Any] | None = None
         self._last_refresh_monotonic: float | None = None
         self._last_refresh_error: str | None = None
+        #: Work run after every poll round, on this thread (UEL-01 CR09: the
+        #: event log's idle flush). A failure never stops polling.
+        self.after_poll: list[Callable[[], Any]] = []
 
     def start(self, *, prime_cache: bool = True) -> None:
         """Start periodic polling.
@@ -157,7 +160,12 @@ class FleetPoller:
             except Exception:
                 # Keep serving the last completed snapshot. The cache metadata exposes
                 # the refresh failure while the next interval attempts recovery.
-                continue
+                pass
+            for work in list(self.after_poll):
+                try:
+                    work()
+                except Exception:  # noqa: BLE001 - the owner latches its own failure
+                    pass
 
 
 class InvalidationBroker:
