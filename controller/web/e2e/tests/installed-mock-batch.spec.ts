@@ -58,7 +58,8 @@ test("Control Station executes a real managed Mock Site Batch and writes durable
     }, { timeout: 30_000 }).toMatchObject({ paired: true, device_authenticated: true, ppu_class: "mock" });
   }
   const operations = ["erase", "program", "verify"];
-  if (installed) {
+  {
+    // Exercise the same recovery on Linux CI and the installed Windows MSI.
     // Issue only a real Start token, never a Batch, then reproduce a Console
     // session that lost the Start answer. No API interception or fake journal.
     const held = await page.evaluate(async (alias) => {
@@ -77,9 +78,19 @@ test("Control Station executes a real managed Mock Site Batch and writes durable
     const reconcile = workspace.getByTestId("reconcile-managed-start");
     const voidButton = workspace.getByTestId("void-managed-start");
     await expect(reconcile).toBeVisible({timeout: 30_000});
+    await expect(reconcile).toBeEnabled({timeout: 30_000});
+    // Workspace settings are in memory, not persistent across a hard reload.
+    // Recovery MUST work with zero selected Sites, without inventing a Batch.
+    await expect(workspace.locator('[data-kpi="production-sites"] b')).toHaveText("0");
+    const before = await request.get(`/api/manager/programming/starts/${held}`);
+    expect(before.ok()).toBeTruthy();
+    expect((await before.json()).reconciliation).toMatchObject({
+      start_id: held, kind: "batch", state: "ACCEPTANCE_PENDING",
+      reason: "START_STILL_ADMISSIBLE", run: null, batch: null,
+    });
     await expect(voidButton).toHaveCount(0);
     await reconcile.click();
-    await expect(voidButton).toBeVisible();
+    await expect(voidButton).toBeEnabled();
     expect(traffic.batches).toEqual([]);
     await voidButton.click();
     await expect(reconcile).toHaveCount(0);
@@ -90,6 +101,10 @@ test("Control Station executes a real managed Mock Site Batch and writes durable
       reason: "START_VOIDED_BEFORE_ADMISSION", run: null, batch: null,
     });
     expect(traffic.batches).toEqual([]);
+    await expect(workspace.locator('[data-kpi="production-sites"] b')).toHaveText("0");
+    // Begin a new operator selection only after the old Start is proven void.
+    await selectMockProductionSet(page, targets, installed ? 8 : 2);
+    await expect(workspace.locator('[data-kpi="production-sites"] b')).toHaveText(String(expectedUnits.length));
   }
   const start = workspace.getByRole("button", { name: /START PROGRAMMING/ });
   await expect(start).toBeEnabled({ timeout: 30_000 });

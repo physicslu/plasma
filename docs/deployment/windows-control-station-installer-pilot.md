@@ -260,3 +260,11 @@ restart. Browser acceptance also issues an unconsumed Start, restores a held
 Console session, explicitly reconciles and voids it, proves NOT_ACCEPTED with
 no Batch POST, then submits the single real Mock Batch. These are test
 fixtures only, not operator migration or deployment instructions.
+
+A hard page reload intentionally resets in-memory Workspace Site selections.
+Reconciliation and the explicit void of an unadmitted Start therefore must
+work with zero Sites selected: use the visible class-scoped PPU authority for
+the existing BFF capability check, not a new Target Set. The Manager still
+proves the Start was never admitted. No Sites are selected automatically
+during recovery; a new operator selection is made only after release.
+The real-stack Linux and installed Windows Browser tests both cover this path.

@@ -977,6 +977,12 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     return selected.length ? [{ ...active, siteIds: selected }] : [];
   }), [visibleBatchSelection, productionTargets]);
 
+  // An ISSUED Batch Start has no Manager-owned Target Set. Its void uses
+  // the existing BFF declared-PPU capability boundary, not a Site selection.
+  // After a full reload Job settings are empty by design; use a visible,
+  // class-scoped Manager PPU as the Console authority without selecting Sites.
+  const voidAuthorityAlias = batchTargets[0]?.target.ppu_id ?? managedTopology?.ppus[0]?.alias;
+
   const groupedProductionTargets = useMemo(() => {
     if (!catalog) return [];
     return catalog.facilities.map(facility => ({
@@ -1336,9 +1342,9 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
       const unadmitted = reconciled.state === "ACCEPTANCE_PENDING"
         && reconciled.reason === "START_STILL_ADMISSIBLE"
         && !reconciled.run && !reconciled.batch && !reconciled.identity?.targets;
-      const alias = batchTargets[0]?.target.ppu_id;
-      if (action === "VOID" && unadmitted && alias) {
-        reconciled = await voidStart(held, alias);
+      if (action === "VOID" && unadmitted) {
+        if (!voidAuthorityAlias) throw new Error("No visible PPU authority for this Console; Start hold retained");
+        reconciled = await voidStart(held, voidAuthorityAlias);
         if (reconciled.start_id !== held || reconciled.kind !== "batch"
             || reconciled.state !== "NOT_ACCEPTED"
             || reconciled.reason !== "START_VOIDED_BEFORE_ADMISSION"
@@ -1708,12 +1714,12 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
             {managedStartHold && !batchRunning && (
               <>
                 <button className="ppuSiteButton" type="button" data-testid="reconcile-managed-start"
-                  disabled={reconcilingStart} onClick={() => void reconcileHeldManagerStart()}>
+                  disabled={reconcilingStart || !catalog} onClick={() => void reconcileHeldManagerStart()}>
                   RECONCILE MANAGER START
                 </button>
-                {voidableStart === managedStartHold && batchTargets.length > 0 && (
+                {voidableStart === managedStartHold && (
                   <button className="ppuSiteButton" type="button" data-testid="void-managed-start"
-                    disabled={reconcilingStart} onClick={() => void reconcileHeldManagerStart("VOID")}>
+                    disabled={reconcilingStart || !voidAuthorityAlias} onClick={() => void reconcileHeldManagerStart("VOID")}>
                     VOID UNADMITTED START
                   </button>
                 )}
