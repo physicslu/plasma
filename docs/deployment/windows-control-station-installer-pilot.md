@@ -185,8 +185,15 @@ metadata API for both. This avoids comparing CPython's path-stat creation time
 against its descriptor-stat NT change time. Identity, link count, file length,
 timestamps, and missing or replaced HEAD still fail closed.
 
-The Windows MSI starts one local built-in Mock PPU with one Site alongside
-its Manager. This is the installed default, not a product-wide capacity limit.
+The Windows MSI starts eight local built-in Mock PPUs with eight Sites each
+alongside its Manager. To change the next service start's topology, set the
+administrator-managed `config/mock-fleet.yaml` under the product ProgramData
+root to `ppus: 8` and `sites_per_ppu: 8` (both integers 1–8; absent file means
+8×8). Stop Console then Manager before changing the configuration; start Manager
+then Console. A reduced count stops the omitted devices, but does not erase
+previous registry entries, credentials or records. The first installed PPU
+keeps its original loopback endpoint; peers have distinct dedicated loopback
+addresses and private named-pipe instance IDs.
 No WSL or manual external launcher is required. The existing Mock launcher
 starts the canonical Runtime, Bootstrap and Gateway; the Manager uses its real
 registry, enrollment, authenticated requests and programming Batch flow.
@@ -194,7 +201,10 @@ registry, enrollment, authenticated requests and programming Batch flow.
 fixture fleet. A physical PPU cannot use the Windows Mock control transport.
 
 The Manager owns its Mock launcher through a native kill-on-close Job Object;
-the launcher owns its three children and holds an exclusive device-root lock.
+the launcher owns the canonical three-process Stack for each PPU and holds
+every device-root lock. This Windows isolation keeps Bootstrap subprocess
+environment and named-pipe identity separate; Linux shared roles are unchanged.
+The Windows resource cost must be measured on the actual installed fleet.
 Native state has a service-SID-only inherited DACL, trusted owner validation,
 reparse-point rejection and byte-range locks. Local Administrators retain their
 existing OS takeover authority. Runtime admission and G13 use local-only named
@@ -202,12 +212,21 @@ pipes restricted to the service token, while keeping the same held leases,
 controller authentication, transition fence and signed responses as Unix.
 Enrollment and durable user state survive restart and uninstall under the
 existing data-retention contract; no unresolved transaction is blindly retried.
+At the installed LocalSystem service boundary only, the canonical pre-existing
+Manager credential file with the known inherited Administrators and read-only
+Users ACL is restricted in place on its validated handle. Owner, contents and
+directory permissions are retained. Unknown owners, explicit foreign grants,
+writable Users grants, links and reparse points still fail closed. Previously
+readable credentials may have been exposed; permission tightening does not
+prove past confidentiality. Review affected enrollments and rotate/re-enroll
+where exposure is possible.
 
 The existing Windows workflow tests the actual MSI with Internet denied to its
 executables. Its clean-install Browser acceptance selects the registered Mock
-PPU/Site and submits real Erase/Program/Verify through Manager, then checks the
-terminal Batch/Job and durable Production Log, the same enrollment and Batch
-after restart, and removal of owned processes/listeners after uninstall. The
+eight PPUs and all 64 Sites and submits one real Erase/Program/Verify Batch
+through Manager, then checks all distinct Job receipts and durable Production
+Log transactions, sampled installed-cohort memory, the same eight enrollments
+and Batch after restart, and removal of owned processes/listeners after uninstall. The
 provider E/P/V/Read smoke remains separate coverage. Native Windows acceptance
 requires a passing run bound to the candidate's exact source SHA; Linux Browser
 results and earlier MSI artifacts do not prove this expanded acceptance. None

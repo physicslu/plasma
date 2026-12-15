@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import {
-  batchRuns, managed, managerBatch, mockSite, observeManagedTraffic, selectMockProductionSites,
+  batchRuns, managed, managerBatch, mockSite, observeManagedTraffic, selectMockProductionSet,
   settledManagerBatch, type BatchUnit, type BatchView,
 } from "./mock-cd-managed-helpers";
 import { confirmProgrammingStart } from "./programming-job-test-helpers";
@@ -32,21 +32,31 @@ async function durableRecords(request: APIRequestContext): Promise<DurableEntry[
 }
 
 test("Control Station executes a real managed Mock Site Batch and writes durable evidence", async ({ page, request }, info) => {
-  test.setTimeout(180_000);
-  // The installer run requires precisely one PPU; the existing Linux browser
-  // acceptance can use the same assertion against one Site in its real fleet.
-  const installedAlias = process.env.PLASMA_INSTALLED_MOCK_PPU;
-  const alias = installedAlias ?? managed.ppuA;
+  const installed = process.env.PLASMA_INSTALLED_MOCK_FLEET === "8x8";
+  // Keep the single-Site Linux smoke. The installed MSI must exercise the
+  // explicitly expected 64 distinct targets in ONE real Browser Batch.
+  test.setTimeout(installed ? 600_000 : 180_000);
+  const targets = installed
+    ? Array.from({ length: 8 }, (_, ppu) => ({
+        ppu_alias: `mock-ppu-${String(ppu + 1).padStart(2, "0")}`,
+        site_ids: Array.from({ length: 8 }, (_, site) => site + 1),
+      }))
+    : [{ ppu_alias: managed.ppuA, site_ids: [1] }];
+  const expectedUnits = targets.flatMap(target =>
+    target.site_ids.map(site_id => ({ ppu_alias: target.ppu_alias, site_id })));
   const traffic = observeManagedTraffic(page); // observe the installed BFF, never intercept it
   await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
-  const workspace = await selectMockProductionSites(page, alias, [1], installedAlias ? 1 : 2);
-  await expect(workspace.locator(".productionTreePpu").filter({ hasText: alias })).toContainText("MOCK ·");
+  const workspace = await selectMockProductionSet(page, targets, installed ? 8 : 2);
   await expect(workspace.getByText("MOCK RESULT · Simulation only")).toBeVisible();
-  await expect.poll(async () => {
-    const response = await request.get(`/api/manager/registry/${encodeURIComponent(alias)}/bootstrap`);
-    if (!response.ok()) return null;
-    return (await response.json()).pairing;
-  }, { timeout: 30_000 }).toMatchObject({ paired: true, device_authenticated: true, ppu_class: "mock" });
+  await expect(workspace.locator('[data-kpi="production-sites"] b')).toHaveText(String(expectedUnits.length));
+  for (const { ppu_alias } of targets) {
+    await expect(workspace.locator(".productionTreePpu").filter({ hasText: ppu_alias })).toContainText("MOCK ·");
+    await expect.poll(async () => {
+      const response = await request.get(`/api/manager/registry/${encodeURIComponent(ppu_alias)}/bootstrap`);
+      if (!response.ok()) return null;
+      return (await response.json()).pairing;
+    }, { timeout: 30_000 }).toMatchObject({ paired: true, device_authenticated: true, ppu_class: "mock" });
+  }
   const operations = ["erase", "program", "verify"];
   const start = workspace.getByRole("button", { name: /START PROGRAMMING/ });
   await expect(start).toBeEnabled({ timeout: 30_000 });
@@ -55,7 +65,7 @@ test("Control Station executes a real managed Mock Site Batch and writes durable
   await expect.poll(() => traffic.batches.map(batch => batch.batchId), { timeout: 30_000 })
     .toEqual([expect.stringMatching(/^[a-f0-9]{32}$/)]);
   const [{ batchId, body }] = traffic.batches;
-  expect(body.targets).toEqual([{ ppu_alias: alias, site_ids: [1] }]);
+  expect(body.targets).toEqual(targets);
   expect(body.operations).toEqual(operations);
   expect(body.retry_limit).toBe(0);
   const describeBatch = (view: BatchView) => {
@@ -84,7 +94,7 @@ test("Control Station executes a real managed Mock Site Batch and writes durable
   // empty activation object does not identify the stage of a stalled B3.
   // Observe only the existing authenticated status API and allowlisted codes;
   // never log credentials, signed requests, arbitrary error text or receipts.
-  const observeBootstrap = async () => {
+  const observeBootstrap = async (alias: string) => {
     const code = (value: unknown) =>
       typeof value === "string" && /^[a-z0-9_.:-]{1,120}$/i.test(value) ? value : null;
     try {
@@ -103,7 +113,7 @@ test("Control Station executes a real managed Mock Site Batch and writes durable
         };
       };
       console.error("Installed Mock Bootstrap diagnostic:", JSON.stringify({
-        batch_id: batchId,
+        batch_id: batchId, ppu_alias: alias,
         authenticated: view.pairing?.device_authenticated === true,
         authentication: code(view.pairing?.authentication),
         deployment_state: code(view.bootstrap?.deployment?.state),
@@ -117,41 +127,50 @@ test("Control Station executes a real managed Mock Site Batch and writes durable
       console.error("Installed Mock Bootstrap diagnostic unavailable");
     }
   };
-  const batch = await settledManagerBatch(request, batchId!, 90_000).catch(async error => {
+  // Eight sequential PPU asset admissions and 64 Site receipts require a
+  // separately bounded large-fleet deadline, not a retry of a failed Batch.
+  const diagnoseFleet = () => Promise.all(targets.map(target => observeBootstrap(target.ppu_alias)));
+  const batch = await settledManagerBatch(request, batchId!, installed ? 300_000 : 90_000).catch(async error => {
     // A live Batch that never settles also needs evidence. Read only; never retry it.
     const current = await managerBatch(request, batchId!).catch(() => null);
     if (current) console.error("Installed Mock Batch at deadline:", describeBatch(current));
-    await observeBootstrap();
+    await diagnoseFleet();
     throw error;
   });
-  if (batch.outcome !== "PASS") await observeBootstrap();
+  if (batch.outcome !== "PASS") await diagnoseFleet();
   expect(batch.outcome, describeBatch(batch)).toBe("PASS");
-  expect(batch.units).toHaveLength(1);
-  expect(batch.units[0]).toMatchObject({ ppu_alias: alias, site_id: 1 });
+  expect(batch.units.map(({ ppu_alias, site_id }) => ({ ppu_alias, site_id }))).toEqual(expectedUnits);
+  for (const unit of batch.units) expect(unit.attempts).toHaveLength(1);
   const runs = await batchRuns(request, batch);
-  expect(runs).toHaveLength(1);
-  const [{ attempt, run }] = runs;
-  expect(run).toMatchObject({
-    run_id: attempt.run_id, site_id: 1, outcome: "PASS",
-    receipt: { operations, observed_operations: operations },
-  });
-  expect(attempt.job_id).toBeTruthy();
-  await expect(mockSite(workspace, alias, 1)).toHaveAttribute("data-site-state", "success");
+  expect(runs).toHaveLength(expectedUnits.length);
+  expect(new Set(runs.map(({ attempt }) => attempt.job_id)).size).toBe(expectedUnits.length);
+  expect(new Set(runs.map(({ run }) => run.run_id)).size).toBe(expectedUnits.length);
+  for (const { unit, attempt, run } of runs) {
+    expect(run).toMatchObject({
+      run_id: attempt.run_id, site_id: unit.site_id, outcome: "PASS",
+      receipt: { operations, observed_operations: operations, safe_off: true },
+    });
+    expect(attempt.job_id).toBeTruthy();
+    await expect(mockSite(workspace, unit.ppu_alias, unit.site_id)).toHaveAttribute("data-site-state", "success");
+  }
   expect(traffic.batches).toHaveLength(1);
   expect(traffic.legacy).toEqual([]);
 
   const records = await durableRecords(request);
   const terminal = records.findLast(record =>
     record.kind === "batch" && record.key === batchId && (record.set ?? record.data)?.outcome === "PASS");
-  const transaction = records.findLast(record =>
-    record.kind === "transaction" && record.key === run.run_id &&
-    record.data?.job_id === attempt.job_id && record.data?.outcome === "PASS");
   expect(terminal, "durable terminal Batch record").toBeDefined();
-  expect(transaction?.data?.record_id, "durable Job transaction digest").toMatch(/^[a-f0-9]{64}$/);
+  const jobs = runs.map(({ unit, attempt, run }) => {
+    const transaction = records.findLast(record =>
+      record.kind === "transaction" && record.key === run.run_id &&
+      record.data?.job_id === attempt.job_id && record.data?.outcome === "PASS");
+    expect(transaction?.data?.record_id, "durable Job transaction digest").toMatch(/^[a-f0-9]{64}$/);
+    return { run_id: run.run_id, job_id: attempt.job_id, ppu_alias: unit.ppu_alias,
+      site_id: unit.site_id, transaction_seq: transaction!.seq, record_id: transaction!.data!.record_id,
+      safe_off: true };
+  });
   const evidence = {
-    batch_id: batchId, run_id: run.run_id, job_id: attempt.job_id, ppu_alias: alias,
-    site_id: 1, operations, outcome: batch.outcome, batch_seq: terminal!.seq,
-    transaction_seq: transaction!.seq, record_id: transaction!.data!.record_id,
+    batch_id: batchId, operations, outcome: batch.outcome, batch_seq: terminal!.seq, jobs,
   };
   await info.attach("installed-mock-batch", {
     body: JSON.stringify(evidence, null, 2), contentType: "application/json",
