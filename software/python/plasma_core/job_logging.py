@@ -294,6 +294,20 @@ class OutputManager:
         except (OSError, ValueError, KeyError, TypeError):
             return False
 
+    def receipt_acknowledged(self, job_id: str) -> bool:
+        """``evidence_acknowledged`` through the Receipt Index.
+
+        An indexed ACK (live ``_acked`` or retired tombstone) is immutable and
+        is what cleanup already acts on; only an unindexed Job is verified on
+        disk, and a confirmed ACK is indexed so it is not read again.
+        """
+        if job_id in self._acked or job_id in self._retired:
+            return True
+        if not self.evidence_acknowledged(job_id):
+            return False
+        self._cache_acked(job_id)
+        return True
+
     def acknowledge_evidence(self, ppu_id: str, site_id: int, job_id: str, *,
                              verified_outcome: str, safe_off_verified: bool,
                              debug_evidence_sha256: str) -> str:

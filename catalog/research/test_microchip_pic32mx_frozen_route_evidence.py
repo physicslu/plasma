@@ -12,10 +12,10 @@ from catalog.qualification.microchip_pic32mx_route_evidence import (
     admitted_pic32mx_openocd_devid_routes,
 )
 from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, _git_blob_sha
+from plasma_web.runtime_evidence_root import default_runtime_evidence_root
 
 
-ROOT = Path(__file__).resolve().parents[2]
-PINNED_SOURCE = ROOT / "data/device-catalog/research/microchip-pic32mx-85-devid-route-v1.json"
+PINNED_SOURCE = "data/device-catalog/research/microchip-pic32mx-85-devid-route-v1.json"
 # Previously admitted SAML1X prerequisite and PIC32MX cohort, not today's Product.
 IDENTITY_BLOBS = (
     "0eb9c765e78e93686629b17576b122a14dfa60ab",
@@ -26,12 +26,15 @@ IDENTITY_BLOBS = (
 class PIC32MXFrozenRouteEvidenceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.root = default_runtime_evidence_root()
+        if cls.root is None:
+            raise DeviceCatalogIntegrityError("historical PIC32MX tests require a full Git checkout")
         records = []
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "source.csv"
             for blob in IDENTITY_BLOBS:
                 content = subprocess.check_output(
-                    ["git", "--no-replace-objects", "cat-file", "blob", blob], cwd=ROOT)
+                    ["git", "--no-replace-objects", "cat-file", "blob", blob], cwd=cls.root)
                 if _git_blob_sha(content) != blob:
                     raise DeviceCatalogIntegrityError("historical Microchip identity blob mismatch")
                 path.write_bytes(content)
@@ -39,7 +42,7 @@ class PIC32MXFrozenRouteEvidenceTests(unittest.TestCase):
         cls.catalog = DeviceCatalog(records, status="production")
 
     def test_pinned_source_lock_is_identical_to_route_table(self):
-        raw = PINNED_SOURCE.read_bytes()
+        raw = (self.root / PINNED_SOURCE).read_bytes()
         digest = hashlib.sha1(
             f"blob {len(raw)}\0".encode() + raw,
             usedforsecurity=False,

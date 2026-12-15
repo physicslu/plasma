@@ -119,6 +119,8 @@ The Console and Manager bind to loopback only. Public/LAN exposure is not create
 
 The new profile Manager runs `python -I -m plasma_manager.asgi`, composing the existing Manager domain policy and PPU Bootstrap routes (`/api/registry/{alias}/bootstrap/...`) under one FastAPI/Uvicorn transport. The connected source-reference build resolves a local wheelhouse; the release venv installs only verified local wheels at its final version path. Older release directories and saved units are retained for rollback.
 
+The Manager and Built-in Mock PPU units set `MALLOC_ARENA_MAX=2` (the Mock fleet roles inherit it). Both run thread-per-lane or thread-per-request work; without the bound, glibc keeps one malloc arena per concurrent thread (up to 8 per visible CPU) and memory freed by finished threads stays resident. G1-F measured this as the 512 MiB OOM after about 35 consecutive 64-Site Batches.
+
 The Manager owns the Catalog-only Device Selector (`GET /api/devices/search`, reached through `/api/manager/devices/search`). The release ships the approved schema-v5 Product Catalog seed, trusted revision, and committed Programming Routes. The Manager enforces product-only mode and does not receive engineering Manifest or evidence roots. First install seeds only a missing persistent database; existing state is never silently overwritten. Incompatible prior-format data requires an explicitly authorized, evidence-preserving cutover.
 
 Releases built before this contract have no `catalog/` directory. Re-activating such a SHA with the current script is refused; roll back with the script from that older clean checkout.

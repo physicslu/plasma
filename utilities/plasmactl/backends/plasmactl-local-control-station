@@ -435,6 +435,8 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=$state_dir
 Environment=PYTHONUNBUFFERED=1
+# Thread-per-lane/request servers: bound glibc malloc arenas (G1-F, OOM).
+Environment=MALLOC_ARENA_MAX=2
 Environment=PLASMA_CATALOG_SQLITE_DB=$catalog_sqlite
 Environment=PLASMA_CATALOG_PRODUCT_ONLY=1
 $(if (( mock_ppu )); then printf 'Environment=PLASMA_MOCK_RUNTIME_PROFILE_PATH=%s/mock-runtime.yaml' "$state_dir"; fi)
@@ -497,6 +499,8 @@ Wants=plasma-local-manager.service
 Type=simple
 WorkingDirectory=$state_dir
 Environment=PYTHONUNBUFFERED=1
+# Thread-per-lane/request servers: bound glibc malloc arenas (G1-F, OOM).
+Environment=MALLOC_ARENA_MAX=2
 # AF_UNIX sockets (Runtime control, G13 admission) in the private runtime dir.
 RuntimeDirectory=plasma-mock-ppu
 RuntimeDirectoryMode=0700
