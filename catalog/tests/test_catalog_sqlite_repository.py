@@ -467,25 +467,47 @@ def test_l1_to_l2_uses_existing_exact_provider_applicability(tmp_path: Path, mon
 
 
 def test_rollback_rejects_cross_revision_l3_loss_without_audit(tmp_path: Path) -> None:
-    registry = get_default_programming_qualification_registry()
+    from types import SimpleNamespace
+
+    from catalog.catalog_engineering_repository import _read_accepted_results
+    from catalog.qualification.physical_compatibility import get_default_physical_compatibility_registry
+    from plasma_web.catalog_product_projection import project_product_qualification
+
     catalog = get_default_device_catalog()
-    record = next(row for row in catalog.records if row.identifier == "STM32F103C8T6")
-    supported = registry.describe(record.vendor, record.identifier)
-    l1 = json.loads(json.dumps(supported))
-    l1.update(catalog_level=1, catalog_level_state="PROGRAMMING_CANDIDATE", state="CANDIDATE",
-              reviewed=False, job_selectable=False, provider=None, programming=None,
-              operations={}, ppu_ready=False, socket_ready=False, verified_configurations=[])
-    class L1Baseline:
-        _catalog = catalog
-        def describe(self, manufacturer, exact_icpn):
-            return l1 if (manufacturer, exact_icpn) == (record.vendor, record.identifier) else _accepted_describe(manufacturer, exact_icpn)
+    manifest = default_catalog_manifest_path()
+    approved = _read_accepted_results(manifest, catalog)
+    record = catalog.resolve("STMicroelectronics", "STM32F103C8T6")
+    assert record is not None
+    key = (record.vendor.casefold(), record.identifier.casefold())
+    supported = approved[key][4]
+    physical = get_default_physical_compatibility_registry().verified_for(record.vendor, record.identifier)
+    assert supported["catalog_level"] == 3 and supported["execution_authorized"] is False
+    assert physical and project_product_qualification(record, {
+        **supported, "verified_configurations": physical,
+    }) == supported
+
+    def accepted(vendor, exact):
+        q = dict(approved[(vendor.casefold(), exact.casefold())][4])
+        q.pop("product_display")
+        return q
+
+    def previous(vendor, exact):
+        q = accepted(vendor, exact)
+        if (vendor.casefold(), exact.casefold()) == key:
+            q.update(catalog_level=1, catalog_level_state="PROGRAMMING_CANDIDATE", state="CANDIDATE",
+                     reviewed=False, job_selectable=False, provider=None, programming=None,
+                     operations={}, ppu_ready=False, socket_ready=False, verified_configurations=[],
+                     ppu_readiness_source=None, family_ready=None)
+        return q
+
+    # This test owns rollback, not new L3 admission. Start from two real
+    # Engineering revisions with the current L3 result locked in Git.
     repo = CatalogEngineeringRepository(tmp_path / "rollback-l3.sqlite3")
-    older = repo.import_verified_manifest(default_catalog_manifest_path(), qualification_registry=L1Baseline())
-    l3 = json.loads(json.dumps(supported))
-    _reviewed_l2_packet(record, l3, tmp_path / "l3-reviewed.json")
-    active = repo.publish_staged(
-        repo.stage_revision([{"record": asdict(record), "qualification": l3}], actor="owner"), actor="owner"
-    )
+    older = repo.import_verified_manifest(
+        manifest, qualification_registry=SimpleNamespace(_catalog=catalog, describe=previous))
+    active = repo.import_verified_manifest(
+        manifest, qualification_registry=SimpleNamespace(_catalog=catalog, describe=accepted))
+    assert active != older and repo.read_active().qualifications[key]["catalog_level"] == 3
     with sqlite3.connect(repo.path) as conn:
         audit_before = conn.execute("SELECT count(*) FROM catalog_audit_events").fetchone()[0]
     with pytest.raises(DeviceCatalogIntegrityError, match="L3 revision"):

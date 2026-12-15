@@ -137,7 +137,7 @@ def self_test() -> None:
         "release/openocd-qualification/openocd-0.12.0-stm32f103-v6.json",
         "release/openocd.json",
         "catalog/qualification/openocd_software_qualification.py",
-        "catalog/tests/test_openocd_software_qualification_v1.py",
+        "catalog/research/test_openocd_software_qualification_v1.py",
         "data/ic-support/profiles/programming/stm32f1-high-density-flash-v0.json",
         "data/device-catalog/research/stm32f1-commercial-icpn.csv",
         "docs/architecture/openocd-software-qualification-v6.md",

@@ -20,7 +20,6 @@ from catalog.qualification.physical_compatibility import (
     get_default_physical_compatibility_registry,
 )
 from catalog.qualification.family_ready import FamilyReadyRegistry, get_default_family_ready_registry
-from catalog.qualification.openocd_software_qualification import get_default_openocd_software_qualification_registry
 from catalog.qualification.programming_qualification import (
     ProgrammingQualificationRegistry,
 )
@@ -231,13 +230,39 @@ def _family_groups() -> list[dict]:
 
 
 def _real_family_registry(groups: list[dict]) -> ProgrammingQualificationRegistry:
-    provider = get_default_openocd_software_qualification_registry()
-    assert provider is not None
-    return ProgrammingQualificationRegistry(
-        get_default_device_catalog(), (provider,),
-        physical_compatibility=get_default_physical_compatibility_registry(),
-        family_ready=FamilyReadyRegistry(groups, root=Path(__file__).resolve().parents[2]),
-    )
+    from catalog.catalog_engineering_repository import _accepted_identity_digest, _read_accepted_results
+    from plasma_web.device_catalog import default_catalog_manifest_path
+
+    catalog = get_default_device_catalog()
+    physical = get_default_physical_compatibility_registry()
+    family = FamilyReadyRegistry(groups, root=Path(__file__).resolve().parents[2])
+    approved = _read_accepted_results(default_catalog_manifest_path(), catalog)
+    exacts = {}
+    for key in family.exact_keys | physical.exact_keys:
+        entry = approved.get(key)
+        if entry is None:
+            continue
+        record = catalog.resolve(*key)
+        _, _, identity, proof, qualification = entry
+        if record is not None and qualification["catalog_level"] >= 2:
+            assert identity == _accepted_identity_digest(record)
+            assert proof["data"] and proof["binding"] == qualification["registry_id"]
+            assert qualification["execution_authorized"] is False
+            exacts[(record.vendor, record.identifier)] = {
+                **qualification, "software_state": qualification["state"],
+            }
+
+    class ReviewedSoftware:
+        reviewed_exact_keys = tuple(exacts)
+
+        def lookup(self, manufacturer, icpn):
+            return exacts.get((manufacturer, icpn))
+
+        def describe(self, manufacturer, icpn):
+            return exacts[(manufacturer, icpn)]
+
+    return ProgrammingQualificationRegistry(catalog, (ReviewedSoftware(),),
+                                            physical_compatibility=physical, family_ready=family)
 
 
 def test_l3_exact_family_allowlist_77_once_and_separate_hil_from_inference():
