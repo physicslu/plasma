@@ -183,6 +183,22 @@ def validate_path(path: Path) -> None:
     os.close(fd)
 
 
+# File-object specific access rights from WinNT.h. Only normalize generic
+# READ/EXECUTE. Preserve every other bit, including generic WRITE/ALL and
+# unknown bits, so they cannot be silently discarded by normalization.
+_FILE_GENERIC_READ = 0x120089
+_FILE_GENERIC_EXECUTE = 0x1200A0
+_FILE_READ_EXECUTE = _FILE_GENERIC_READ | _FILE_GENERIC_EXECUTE
+
+
+def _file_read_execute_only(mask: int) -> bool:
+    for generic, specific in ((0x80000000, _FILE_GENERIC_READ),
+                              (0x20000000, _FILE_GENERIC_EXECUTE)):
+        if mask & generic:
+            mask = (mask & ~generic) | specific
+    return not bool(mask & ~_FILE_READ_EXECUTE)
+
+
 def restrict_inherited_credential_acl(path: Path) -> bool:
     """Tighten the known older installer ACL on one existing credential file.
 
@@ -238,11 +254,15 @@ def restrict_inherited_credential_acl(path: Path) -> bool:
             # Match only inherited Administrators and read/execute Users
             # grants from the prior ProgramData installation. No write-data,
             # WRITE_DAC, WRITE_OWNER or DELETE rights for ordinary Users.
+            role = {"S-1-5-32-544": "administrators",
+                    "S-1-5-32-545": "users"}.get(ace_sid, "foreign")
             if not flags & 0x10 or not (
-                ace_sid == "S-1-5-32-544"
-                or (ace_sid == "S-1-5-32-545" and not mask & ~0x1200A9)
+                role == "administrators"
+                or (role == "users" and _file_read_execute_only(mask))
             ):
-                raise OSError("credential ACL repair refuses unexpected access grants")
+                # No SID, credentials or path contents in the diagnostic.
+                raise OSError("credential ACL repair refuses unexpected access grants "
+                              f"(role={role}, flags=0x{flags:02x}, mask=0x{mask:08x})")
         if not security.ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 f"D:P(A;;FA;;;{sid})", 1, c.byref(new_descriptor), None):
             raise c.WinError(c.get_last_error())

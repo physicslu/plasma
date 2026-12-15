@@ -738,6 +738,18 @@ def test_native_manager_credentials_survive_reload_and_refuse_broadened_acl(tmp_
         BootstrapCredentialStore(path)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows ACL policy")
+def test_native_inherited_credential_read_execute_mask_never_accepts_write():
+    from plasma_core.windows_state import _file_read_execute_only
+
+    for mask in (0x1200A9, 0x120089, 0xA0000000, 0x80000000, 0x20000000):
+        assert _file_read_execute_only(mask)
+    for extra in (0x40000000, 0x10000000, 0x00000002, 0x00000004,
+                  0x00000010, 0x00000100, 0x00010000, 0x00040000,
+                  0x00080000, 0x02000000, 0x04000000):
+        assert not _file_read_execute_only(0x1200A9 | extra)
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows inherited DACLs")
 def test_native_installer_restricts_only_known_inherited_credential_acl(tmp_path):
     import os
@@ -773,6 +785,23 @@ def test_native_installer_restricts_only_known_inherited_credential_acl(tmp_path
     with pytest.raises(BootstrapCredentialError, match="cannot load Bootstrap credentials"):
         BootstrapCredentialStore(credential)
     assert credential.read_bytes() == payload
+
+    # Reproduce the same directory inheritance, but now grant Users write.
+    # The repair must refuse it even though the account is otherwise known.
+    writable_root = tmp_path / "writable-users-state"
+    writable_root.mkdir()
+    subprocess.run([icacls, str(writable_root), "/grant:r", f"*{sid}:(OI)(CI)(F)",
+                    "*S-1-5-32-544:(OI)(CI)(F)", "*S-1-5-32-545:(OI)(CI)(M)"],
+                   check=True, capture_output=True, timeout=10)
+    subprocess.run([icacls, str(writable_root), "/inheritance:r"],
+                   check=True, capture_output=True, timeout=10)
+    writable = writable_root / "bootstrap-credentials.json"
+    writable.write_bytes(payload)
+    with pytest.raises(OSError, match="unexpected access grants"):
+        windows_state.restrict_inherited_credential_acl(writable)
+    with pytest.raises(BootstrapCredentialError, match="cannot load Bootstrap credentials"):
+        BootstrapCredentialStore(writable)
+    assert writable.read_bytes() == payload
 
 
 def test_installed_mock_reopens_durable_replay_floor_after_batch(tmp_path):
