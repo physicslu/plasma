@@ -266,8 +266,17 @@ def _runtime_memory_sample(release: Path) -> dict:
     prefix = (str(release) + chr(92)).replace("'", "''")
     result = _powershell(
         f"$prefix='{prefix}'; "
-        "$p=@(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object "
-        "{ $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, 'OrdinalIgnoreCase') }); "
+        "$all=@(Get-CimInstance Win32_Process -ErrorAction Stop); "
+        "$ids=[System.Collections.Generic.HashSet[uint32]]::new(); "
+        "foreach ($item in $all) { if ($item.ExecutablePath -and "
+        "$item.ExecutablePath.StartsWith($prefix, 'OrdinalIgnoreCase') -and "
+        "$item.Name -in @('plasma-manager-service.exe','plasma-console-service.exe')) "
+        "{ [void]$ids.Add($item.ProcessId) } }; "
+        "if ($ids.Count -ne 2) { throw 'installed SCM service ownership roots not found' }; "
+        "do { $before=$ids.Count; foreach ($item in $all) { "
+        "if ($ids.Contains($item.ParentProcessId)) { [void]$ids.Add($item.ProcessId) } } "
+        "} while ($ids.Count -ne $before); "
+        "$p=@($all | Where-Object { $ids.Contains($_.ProcessId) }); "
         "@{processes=$p.Count; working_set_bytes=($p | Measure-Object WorkingSetSize -Sum).Sum; "
         "private_bytes=($p | Measure-Object PrivatePageCount -Sum).Sum} | ConvertTo-Json -Compress"
     )
@@ -335,6 +344,8 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
         "max_processes": max(s["processes"] for s in samples),
     }), flush=True)
     _stop_services()
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        _reproduce_inherited_credential_acl(Path(os.environ["ProgramData"]) / "Plasma")
     _start_services()
     if _managed_mock_identity() != identities:
         raise InstallerAcceptanceError("Windows SCM restart changed Mock fleet enrollment identity or generation")
@@ -555,7 +566,7 @@ def _assert_os_offline(release: Path) -> None:
 
 
 def _seed_inherited_credential_fixture(program_data: Path) -> None:
-    """Reproduce a prior install's inherited ACL with synthetic empty credentials."""
+    """Prepare the known previous ProgramData directory ACL, with no credentials."""
     if os.environ.get("GITHUB_ACTIONS") != "true" or program_data.exists():
         raise InstallerAcceptanceError("credential ACL fixture requires a clean disposable CI host")
     state = program_data / "state"
@@ -564,9 +575,25 @@ def _seed_inherited_credential_fixture(program_data: Path) -> None:
     _run([icacls, str(state), "/grant:r", "*S-1-5-18:(OI)(CI)(F)",
           "*S-1-5-32-544:(OI)(CI)(F)", "*S-1-5-32-545:(OI)(CI)(RX)"])
     _run([icacls, str(state), "/inheritance:r"])
-    credential = state / "bootstrap-credentials.json"
-    credential.write_text('{"schema_version":2,"credentials":{}}\n', encoding="utf-8")
-    _run([icacls, str(credential), "/setowner", "*S-1-5-32-544"])
+
+
+def _reproduce_inherited_credential_acl(program_data: Path) -> None:
+    """On the stopped disposable CI install only, reproduce the user's old ACL.
+
+    The credentials belong only to this CI Mock fleet. Do not read or log them.
+    The service must retain all eight authenticated enrollments and the Batch.
+    """
+    if os.environ.get("GITHUB_ACTIONS") != "true" or any(
+            _service_state(name) != "Stopped" for name in (MANAGER_SERVICE, CONSOLE_SERVICE)):
+        raise InstallerAcceptanceError("credential ACL fixture requires stopped disposable CI services")
+    credential = program_data / "state" / "bootstrap-credentials.json"
+    if not credential.is_file() or credential.is_symlink():
+        raise InstallerAcceptanceError("native Mock credential fixture missing or linked")
+    system32 = Path(os.environ["SystemRoot"]) / "System32"
+    # Only this synthetic file's owner and DACL, never operator state.
+    _run([str(system32 / "takeown.exe"), "/f", str(credential), "/a"])
+    _run([str(system32 / "icacls.exe"), str(credential), "/reset"])
+    print("Windows stopped CI Mock fleet credential inherited ACL fixture prepared", flush=True)
 
 
 def run_acceptance(msi: Path, *, mock_browser_tests: Path | None = None) -> None:

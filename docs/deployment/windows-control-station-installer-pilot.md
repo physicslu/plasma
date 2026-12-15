@@ -225,8 +225,12 @@ The existing Windows workflow tests the actual MSI with Internet denied to its
 executables. Its clean-install Browser acceptance selects the registered Mock
 eight PPUs and all 64 Sites and submits one real Erase/Program/Verify Batch
 through Manager, then checks all distinct Job receipts and durable Production
-Log transactions, sampled installed-cohort memory, the same eight enrollments
-and Batch after restart, and removal of owned processes/listeners after uninstall. The
+Log transactions, sampled SCM-owned process-tree working set/private bytes
+(excluding the separate Browser test runner), the same eight enrollments and
+Batch after restart with the reproduced inherited credential ACL on the
+disposable CI fixture, and removal of owned processes/listeners after uninstall.
+Aggregated working set can count shared pages more than once; it is not system
+physical RAM consumption or a true unsampled peak. The
 provider E/P/V/Read smoke remains separate coverage. Native Windows acceptance
 requires a passing run bound to the candidate's exact source SHA; Linux Browser
 results and earlier MSI artifacts do not prove this expanded acceptance. None

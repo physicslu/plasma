@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
 import yaml
 
@@ -45,6 +45,7 @@ DEFAULT_HOST = "127.0.80.1"
 DEFAULT_GATEWAY_PORT = 18080
 DEFAULT_SERVER_PORT = 18082
 BOOTSTRAP_PORT = 18081
+_NATIVE_DIRECT_HTTP = build_opener(ProxyHandler({})) if os.name == "nt" else None
 
 # The built-in Mock Programming Route (committed under data/opf/
 # programming-routes). A real ICPN so the Catalog IC selection can name it;
@@ -295,7 +296,8 @@ def _request(method: str, url: str, body: Mapping[str, Any] | None = None, *,
     if data is not None:
         headers["Content-Type"] = "application/json"
     try:
-        with urlopen(Request(url, data=data, method=method, headers=headers),
+        opener = _NATIVE_DIRECT_HTTP.open if _NATIVE_DIRECT_HTTP is not None else urlopen
+        with opener(Request(url, data=data, method=method, headers=headers),
                      timeout=timeout) as response:
             payload = json.load(response)
             status = int(response.status)
