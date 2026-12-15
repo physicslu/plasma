@@ -307,7 +307,7 @@ def test_t08_interrupted_deployment_is_recovery_then_recoverable(tmp_path):
         crashed.set()
         raise RuntimeError("process crash inside the transaction")
 
-    server._start_worker(worker, owner["id"])
+    server._start_worker(worker, owner["id"], "a" * 32)
     server.deployment_thread.join(5)
     assert crashed.is_set() and ppu_operation_state.state(paths) == "RECOVERY"
     server._last_recovery_post = 0.0
