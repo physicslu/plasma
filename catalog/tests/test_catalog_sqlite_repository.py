@@ -517,6 +517,35 @@ def test_rollback_rejects_cross_revision_l3_loss_without_audit(tmp_path: Path) -
         assert conn.execute("SELECT count(*) FROM catalog_audit_events").fetchone()[0] == audit_before
 
 
+
+@pytest.mark.parametrize("profile", ("stm32f1-medium-density-flash-v0", "stm32f1-high-density-flash-v0"))
+def test_package_route_lock_rejected_before_any_openocd_provider(profile, tmp_path, monkeypatch):
+    from catalog.catalog_engineering_repository import _validate_data_only_l2
+    from catalog.qualification import openocd_software_qualification
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("resolver initialized an OpenOCD provider before checking the package authority")
+
+    monkeypatch.setattr(openocd_software_qualification,
+                        "get_default_openocd_software_qualification_registry", unexpected)
+    row = get_default_device_catalog().resolve("STMicroelectronics", "STM32F103T8U6")
+    repo = CatalogEngineeringRepository(tmp_path / "candidate.sqlite3")
+    q = {"catalog_level": 2, "programming": {"programming_profile_id": profile}}
+    path = "release/openocd-qualification/catalog-stm32f103-medium-vfqfpn36-route-v1.json"
+    lock = {"path": path, "sha256": "0" * 64}
+    evidence = {"applicability": {"package_route_source": lock}}
+    with monkeypatch.context() as early:
+        early.setattr("catalog.catalog_engineering_repository._source_locked_f1_provider", unexpected)
+        with pytest.raises(DeviceCatalogIntegrityError, match="package route source lock drift"):
+            _validate_data_only_l2(repo, row, q, evidence)
+
+    if profile == "stm32f1-high-density-flash-v0":
+        root = default_catalog_manifest_path().parents[3]
+        lock["sha256"] = hashlib.sha256((root / path).read_bytes()).hexdigest()
+        with pytest.raises(DeviceCatalogIntegrityError, match="qualified source profile mismatch"):
+            _validate_data_only_l2(repo, replace(row, package="UFQFPN"), q, evidence)
+
+
 def test_historical_ufqfpn36_route_rejects_corrected_vfqfpn36_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, publisher_baseline, clone_publisher_baseline,
 ) -> None:

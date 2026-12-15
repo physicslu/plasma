@@ -81,6 +81,38 @@ def copy_verified_selector_fixture(target):
     return revision
 
 
+
+def frozen_route_catalog(relative_source):
+    """Read an original cohort, using the strict production route assertions."""
+    from plasma_web.device_catalog import DeviceCatalog
+
+    manifest = default_catalog_manifest_path()
+    frozen = DeviceCatalog.from_csv(manifest.parent / relative_source)
+    return DeviceCatalog(frozen.records, catalog_id=frozen.catalog_id, status="production")
+
+
+def assert_frozen_l1_selector(test, query, expected):
+    """Check the reviewed orders, not the number of today's family results."""
+    from plasma_web.legacy_device_selector import _device_search_payload
+
+    def pages(levels=(1, 2, 3)):
+        limit = 100
+        def fetch(offset):
+            return _device_search_payload(query, limit, offset, levels=levels)
+        first = fetch(0)
+        yield from first["results"]
+        for offset in range(limit, first["total_count"], limit):
+            yield from fetch(offset)["results"]
+
+    selected = [item for item in pages() if item["identifier"] in expected]
+    test.assertEqual({item["identifier"] for item in selected}, expected)
+    test.assertEqual(len(selected), len(expected))
+    for item in selected:
+        test.assertEqual(item["catalog_level"], 1)
+        test.assertFalse(item["job_selectable"])
+    test.assertFalse(expected.intersection(item["identifier"] for item in pages((2, 3))))
+
+
 def nxp_lpc111x_l2_keys():
     return nxp_lpc111x_initial_l2_keys() | {
         "LPC1110FD20,529", "LPC1110FD20Y", "LPC1112FHI33/102,5",

@@ -798,24 +798,18 @@ def _validate_data_only_l2(self, record: DeviceCatalogRecord, q: dict[str, Any],
                            reviewed: dict[str, Any]) -> None:
     """Data-only medium-density applicability; no exact static qualification allowlist."""
     from catalog.qualification.openocd_software_qualification import (
-        APPLICABILITY_REL, get_default_openocd_software_qualification_registry, _git_blob_sha1,
+        APPLICABILITY_REL, _git_blob_sha1,
     )
 
     if q.get("catalog_level") != 2:
         raise DeviceCatalogIntegrityError("L2 requires a source-validated Provider applicability")
-    profile_id = q.get("programming", {}).get("programming_profile_id")
-    provider = (_source_locked_f1_provider(record, profile_id)
-                if profile_id in ("stm32f1-medium-density-flash-v0", "stm32f1-xl-density-flash-v0")
-                else get_default_openocd_software_qualification_registry())
-    if provider is None:
-        raise DeviceCatalogIntegrityError("L2 requires a source-validated Provider applicability")
-    group = provider._programming_groups_by_profile.get(profile_id)
-    if not isinstance(group, dict):
-        raise DeviceCatalogIntegrityError("L2 Provider/Profile/geometry/operations lack exact applicability")
-    if (group.get("manufacturer") != record.vendor
-            or group.get("series") != record.subfamily):
-        raise DeviceCatalogIntegrityError("L2 Provider programming group drift")
-    root = provider._root
+    from plasma_web.runtime_evidence_root import default_runtime_evidence_root
+
+    # Do not initialize an OpenOCD provider to learn whether an unauthenticated
+    # package / ordering assertion even belongs to this Exact ICPN.
+    root = default_runtime_evidence_root()
+    if root is None:
+        raise DeviceCatalogIntegrityError("L2 manufacturer applicability source unavailable")
     route_lock = reviewed.get("applicability", {}).get("package_route_source")
     if (not isinstance(route_lock, dict) or not isinstance(route_lock.get("path"), str)
             or not isinstance(route_lock.get("sha256"), str)):
@@ -841,6 +835,26 @@ def _validate_data_only_l2(self, record: DeviceCatalogRecord, q: dict[str, Any],
         raise DeviceCatalogIntegrityError("L2 manufacturer applicability source unavailable") from exc
     if _git_blob_sha1(ordering_bytes) != ordering_blob:
         raise DeviceCatalogIntegrityError("L2 manufacturer ordering source lock drift")
+    if (record.vendor != applicability["manufacturer"] or record.family != applicability["family"]
+            or route_authority.get("catalog_package") != record.package
+            or route_authority.get("pin_count") != record.pin_count):
+        raise DeviceCatalogIntegrityError("L2 manufacturer identity/geometry conflicts with ordering authority")
+    if (route_authority.get("schema_version") != "catalog-package-route-authority-v1"
+            or route_authority.get("status") != "reviewed_source_only"
+            or route_authority.get("manufacturer") != record.vendor
+            or route_authority.get("series") != record.subfamily
+            or not isinstance(route_authority.get("exact_icpns"), list)
+            or record.identifier not in route_authority["exact_icpns"]):
+        raise DeviceCatalogIntegrityError("L2 package route lacks data-only applicability review")
+
+    profile_id = q.get("programming", {}).get("programming_profile_id")
+    provider = _source_locked_f1_provider(record, profile_id)
+    group = provider._programming_groups_by_profile.get(profile_id)
+    if not isinstance(group, dict):
+        raise DeviceCatalogIntegrityError("L2 Provider/Profile/geometry/operations lack exact applicability")
+    if (group.get("manufacturer") != record.vendor
+            or group.get("series") != record.subfamily):
+        raise DeviceCatalogIntegrityError("L2 Provider programming group drift")
     band = next((item for item in bands
                  if item["name"] == group["density_class"]), None)
     match = re.fullmatch(re.escape(record.subfamily) +
@@ -852,9 +866,7 @@ def _validate_data_only_l2(self, record: DeviceCatalogRecord, q: dict[str, Any],
     flash_kib = band["flash_kib"].get(flash_code)
     package = band.get("package_pin_overrides", {}).get(f"{package_code}/{pin_code}",
                                                band["package"].get(package_code))
-    if (record.vendor != applicability["manufacturer"]
-            or record.family != applicability["family"]
-            or record.base_device != f"{record.subfamily}{pin_code}{flash_code}"
+    if (record.base_device != f"{record.subfamily}{pin_code}{flash_code}"
             or record.pin_count != str(band["pin_count"].get(pin_code))
             or record.package != package or record.flash_size != f"{flash_kib} KiB"
             or record.temperature_grade != band["temperature_c"].get(temperature_code)
@@ -865,16 +877,8 @@ def _validate_data_only_l2(self, record: DeviceCatalogRecord, q: dict[str, Any],
             or record.target_config != provider.provider["target_config"]):
         raise DeviceCatalogIntegrityError("L2 manufacturer identity/geometry conflicts with ordering authority")
     # A separate, digest-locked package review must cover this exact part.
-    if (route_authority.get("schema_version") != "catalog-package-route-authority-v1"
-            or route_authority.get("status") != "reviewed_source_only"
-            or route_authority.get("manufacturer") != record.vendor
-            or route_authority.get("series") != record.subfamily
-            or route_authority.get("density_class") != group["density_class"]
-            or route_authority.get("provider_source_lock_id") != provider.historical_source_lock_id
-            or route_authority.get("catalog_package") != record.package
-            or route_authority.get("pin_count") != record.pin_count
-            or not isinstance(route_authority.get("exact_icpns"), list)
-            or record.identifier not in route_authority["exact_icpns"]):
+    if (route_authority.get("density_class") != group["density_class"]
+            or route_authority.get("provider_source_lock_id") != provider.historical_source_lock_id):
         raise DeviceCatalogIntegrityError("L2 package route lacks data-only applicability review")
     package_route = route_authority.get("package_route")
     geometry_source_key = route_authority.get("geometry_source_lock_key")
