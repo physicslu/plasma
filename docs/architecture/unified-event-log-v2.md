@@ -45,6 +45,11 @@ Console shows and a download returns:
   `unit`) and carries exactly one of `new` (the entity), `set` (top-level
   fields), `append` (`{list_field: item}`) or `close`. There is no diff,
   patch, cross-line reference or index record.
+- A `set` names whole top-level fields and leaves out a field whose value the
+  log already holds unchanged (a Site's state fields are always written).
+  A Site unit's last settled Cycle is its own field, `cycle_last`, so a Cycle
+  counter change (`SITE.ENDED`) does not repeat the settled Cycle's receipt
+  summary; loading puts it back as `cycle.last`.
 
 Transaction events carry the full identity (CR07): `ppu_alias`, `site_id`,
 `batch_id`, `cycle_index` + `cycle_id`, `attempt`, `run_id`, `job_id`
@@ -116,6 +121,18 @@ attempts take their outcome from their own Runs.
 `RUN.EVIDENCE` holds the PPU's exact Job plus identity and
 `evidence_sha256 = record_digest(evidence)`, written once in the same group as
 `RUN.RESULT` and never re-serialized (rotation does not copy it).
+
+D5: in that group `RUN.RESULT` logs the Controller verdict only
+(`receipt.from_evidence: true`): safe-off judgement, finalization, Flash step
+verdict, evidence ACK state and every value the PPU's Job record does not hold.
+The Receipt's Job identity, observed values and the expected values the PPU
+proved it ran are rebuilt from the evidence Job (`_receipt_from_job`). The
+verdict form is logged only when that rebuild gives back the exact Receipt;
+otherwise (or when the evidence is not in the group) the whole Receipt is
+logged. A restart reads and verifies the evidence line of each loaded Run that
+has a verdict; evidence that is missing or does not verify rebuilds nothing,
+so that Receipt has no Job identity and is never trusted (no Retry release,
+no ACK).
 
 - The first ACK right after that group commit sends the evidence it just
   wrote; it is not re-read.

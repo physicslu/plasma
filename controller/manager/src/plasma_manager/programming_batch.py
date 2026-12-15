@@ -147,7 +147,7 @@ def _history_record(data: Mapping[str, Any]) -> dict[str, Any] | None:
     if not isinstance(record, dict) or record.get("type") != "cycle" or "attempts" in record:
         return record
     change = data.get("set") or {}
-    last = (change.get("cycle") or {}).get("last") or {}
+    last = change.get("cycle_last") or {}
     return {**record, "attempts": change.get("attempts") or [],
             "receipt": last.get("receipt")}
 
@@ -222,12 +222,34 @@ def _history_detail(record: Mapping[str, Any], where: str = "") -> str:
             + (f" {record['reason']}" if record.get("reason") else ""))
 
 
+def _unit_logged(unit: Mapping[str, Any], fields: Iterable[str]) -> dict[str, Any]:
+    """A Site unit's fields as the log holds them: the last settled Cycle is
+    its own field (``cycle_last``), so a Cycle counter change does not
+    repeat it."""
+    logged = {}
+    for name in fields:
+        if name == "cycle" and isinstance(unit.get("cycle"), Mapping):
+            logged["cycle"] = {k: v for k, v in unit["cycle"].items() if k != "last"}
+            logged["cycle_last"] = unit["cycle"].get("last")
+        else:
+            logged[name] = unit.get(name)
+    return logged
+
+
+def _unit_loaded(unit: Mapping[str, Any]) -> dict[str, Any]:
+    """A Site unit from its logged fields (``_unit_logged``)."""
+    loaded = dict(unit)
+    if "cycle_last" in loaded:
+        loaded["cycle"] = {**loaded["cycle"], "last": loaded.pop("cycle_last")}
+    return loaded
+
+
 def _assemble_batches(heads: Mapping[str, Any], units: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Open Batches with their Site units, as the event log folded them."""
     batches = []
     for batch_id, head in heads.items():
         record = {key: value for key, value in head.items() if key != "unit_count"}
-        record["units"] = [dict(units[f"{batch_id}#{index}"])
+        record["units"] = [_unit_loaded(units[f"{batch_id}#{index}"])
                            for index in range(int(head["unit_count"]))]
         batches.append(record)
     return batches
@@ -755,9 +777,10 @@ class ProgrammingBatchCoordinator:
             # A named field the log already holds unchanged is not repeated
             # (SITE.ENDED after CYCLE.SETTLED); the Site state always is.
             data.update(entity="unit", key=key, set={
-                field: unit.get(field) for field in UNIT_STATE + tuple(fields)
+                field: value for field, value in _unit_logged(
+                    unit, UNIT_STATE + tuple(fields)).items()
                 if field in UNIT_STATE or log is None
-                or not log.unchanged("unit", key, field, unit.get(field))})
+                or not log.unchanged("unit", key, field, value)})
         return production_log.event(
             name, f"BATCH {batch['batch_id']} PPU {unit['ppu_alias']} SITE {unit['site_id']} "
             f"{detail}", category="PPU",
@@ -775,7 +798,10 @@ class ProgrammingBatchCoordinator:
                 data["new"] = {**{k: v for k, v in batch.items() if k != "units"},
                                "unit_count": len(batch["units"])}
             else:
-                data["set"] = {k: v for k, v in batch.items() if k not in BATCH_FIXED}
+                # A field the log already holds unchanged is not repeated.
+                log, key = self.production_log, batch["batch_id"]
+                data["set"] = {k: v for k, v in batch.items() if k not in BATCH_FIXED
+                               and (log is None or not log.unchanged("batch", key, k, v))}
                 if batch.get("state") == "finished" and batch.get("outcome") not in (
                         None, "OUTCOME_UNKNOWN"):
                     data["close"] = True
@@ -1359,7 +1385,8 @@ class ProgrammingBatchCoordinator:
                     production_log.event(
                         "SITE.ACCEPTED", f"BATCH {batch_id} PPU {unit['ppu_alias']} "
                         f"SITE {unit['site_id']}", category="PPU",
-                        entity="unit", key=f"{batch_id}#{index}", new=unit)
+                        entity="unit", key=f"{batch_id}#{index}",
+                        new=_unit_logged(unit, unit))
                     for index, unit in enumerate(units)], barrier=True)
             except BaseException:
                 del self._batches[batch["batch_id"]]

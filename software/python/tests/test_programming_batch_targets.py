@@ -1638,3 +1638,34 @@ def test_a_mock_batch_never_resolves_an_fpga(tmp_path):
         with_start(workflow, [one("z2", 2)]))["batch"]["batch_id"])["batch"]
     assert batch["ppu_class"] == PPU_CLASS_MOCK and batch["outcome"] == "PASS", batch
     assert "fpga_calls" not in vars(coordinators["z2"])
+
+
+def test_a_change_repeats_no_field_the_log_already_holds(tmp_path):
+    """UEL-01 AC07: SITE.ENDED does not repeat the settled Cycle (its own
+    ``cycle_last`` field) and a Batch event repeats no unchanged field
+    (BATCH.TIME_SYNC once carried the whole Resource Activation); the folded
+    state is still the whole state."""
+    from .event_log_fixture import lines
+    batches, workflow, _gateways, _ = rig(tmp_path, sites=(2, 3))
+    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)]))
+    log = lines(tmp_path / "runs.json")
+    settled = [item["data"]["set"] for item in log if item["event"] == "CYCLE.SETTLED"]
+    ended = [item["data"]["set"] for item in log if item["event"] == "SITE.ENDED"]
+    assert len(settled) == len(ended) == 2
+    assert all(change["cycle_last"]["receipt"]["job_id"] for change in settled)
+    assert all("last" not in change["cycle"] for change in settled)
+    assert all("cycle_last" not in change for change in ended)
+    held: dict = {}
+    for item in log:
+        data = item["data"]
+        if data.get("entity") != "batch":
+            continue
+        for field, value in (data.get("set") or {}).items():
+            assert field == "updated_at" or held.get(field, object()) != value, field
+        held.update(data.get("new") or {}, **(data.get("set") or {}))
+    folded = stored_journal(tmp_path / "batches.json")["batches"][0]
+    live = batches._batches[started["batch"]["batch_id"]]
+    assert {k: v for k, v in folded.items() if k not in ("units", "updated_at")} == {
+        k: v for k, v in live.items() if k not in ("units", "updated_at")}
+    assert [unit["cycle"]["last"] for unit in folded["units"]] == [
+        unit["cycle"]["last"] for unit in live["units"]]

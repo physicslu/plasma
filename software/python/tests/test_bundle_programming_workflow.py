@@ -23,10 +23,14 @@ from plasma_manager import production_log  # noqa: E402
 from plasma_manager.programming import (  # noqa: E402
     ACK_TOKEN,
     CONFIRM_TOKEN,
+    FROM_EVIDENCE,
     BundleProgrammingWorkflow,
     ProgrammingError,
+    _receipt_from_job,
+    _receipt_verdict,
     _site_worker_failure,
 )
+from plasma_manager.programming_batch import terminal_evidence  # noqa: E402
 from plasma_manager.server import PPUOperationGate  # noqa: E402
 from plasma_opf import bundle_v3, profile_v2  # noqa: E402
 try:  # imported as tests.<module> by pytest, and by name from sibling tests
@@ -1948,6 +1952,62 @@ def test_polling_gap_fetches_exact_persisted_terminal_receipt():
     workflow._gateway_get = get
     assert workflow._poll_job(run, object(), "expected-job") == terminal
     assert seen == ["/api/status", "/api/jobs/expected-job/receipt"]
+
+
+def _result_and_evidence(path):
+    found = {item["event"]: item for item in lines(path)
+             if item["event"] in ("RUN.RESULT", "RUN.EVIDENCE")}
+    return found["RUN.RESULT"]["data"]["set"]["receipt"], found["RUN.EVIDENCE"]
+
+
+def test_result_logs_the_verdict_and_a_restart_rebuilds_the_receipt(tmp_path):
+    """D5: RUN.RESULT logs the Controller verdict; everything the PPU's own
+    Job record says is logged once, in RUN.EVIDENCE, and rebuilt from it."""
+    workflow, coord, gateway = make(tmp_path)
+    _planned, run = run_once(workflow)
+    before = workflow._runs[run["run_id"]].receipt
+    logged, evidence = _result_and_evidence(workflow.journal_path)
+    assert logged[FROM_EVIDENCE] is True and logged["safe_off_state"] == "VERIFIED"
+    assert not {"job_id", "ppu_id", "observed_job_binding_sha256",
+                "expected_job_binding_sha256", "expected_steps", "observed_steps"} & set(logged)
+    assert evidence["data"]["group"] == [evidence["seq"] - 1, 2]  # one group with the RESULT
+    restarted, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)
+    assert restarted._runs[run["run_id"]].receipt == before
+    assert terminal_evidence(restarted._runs[run["run_id"]].as_dict())[0] is True
+
+
+def test_a_receipt_the_evidence_cannot_rebuild_is_logged_whole(tmp_path):
+    workflow, _coord, _gateway = make(tmp_path)
+    _planned, run = run_once(workflow)
+    logged, evidence = _result_and_evidence(workflow.journal_path)
+    job = evidence["data"]["evidence"]["job"]
+    full = _receipt_from_job(logged, job)
+    # A value the PPU record does not hold stays in the verdict.
+    changed = json.loads(json.dumps(job))
+    changed["result"]["image_size"] = full["observed_image_size"] + 1
+    verdict = _receipt_verdict(full, changed)
+    assert verdict["observed_image_size"] == full["observed_image_size"]
+    assert _receipt_from_job(verdict, changed) == full
+    # A Receipt without a field the rebuild would add is logged as it is.
+    partial = {key: value for key, value in full.items() if key != "active_generation"}
+    assert _receipt_verdict(partial, job) == partial
+
+
+def test_restart_with_unverifiable_evidence_rebuilds_no_trusted_receipt(tmp_path):
+    workflow, coord, gateway = make(tmp_path)
+    _planned, run = run_once(workflow)
+    _logged, evidence = _result_and_evidence(workflow.journal_path)
+    path = workflow.journal_path.parent / production_log.DIRECTORY_NAME / evidence["file"]
+    data = bytearray(path.read_bytes())
+    line = data[evidence["offset"]:evidence["offset"] + evidence["length"]]
+    at = line.index(b'"job_id":"', line.index(b'"evidence":')) + len(b'"job_id":"')
+    data[evidence["offset"] + at] ^= 1                        # one byte inside the evidence
+    path.write_bytes(bytes(data))
+    restarted, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)
+    receipt = restarted._runs[run["run_id"]].receipt
+    assert "job_id" not in receipt and FROM_EVIDENCE not in receipt
+    assert terminal_evidence(restarted._runs[run["run_id"]].as_dict()) == (
+        False, "NO_TRUSTED_TERMINAL_JOB_STATE")
 
 
 @pytest.mark.parametrize("job_state", ["success", "failed"])

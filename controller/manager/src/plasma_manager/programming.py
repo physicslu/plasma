@@ -297,6 +297,90 @@ def _run_result_detail(run: "_Run") -> str:
                   receipt.get("safe_off_state") and f"SAFE_OFF {receipt['safe_off_state']}")
 
 
+#: The Flash step fields a Receipt compares, per step (``_Manager._verify``).
+STEP_FIELDS = {"erase": ("erase_address", "erase_length"),
+               "program": ("write_address", "bytes_written", "image_sha256"),
+               "verify": ("verify_address", "bytes_verified", "readback_sha256")}
+#: Marks a logged Receipt that holds the Controller verdict only (D5): the
+#: rest is the PPU's own Job record, rebuilt from the same group's
+#: RUN.EVIDENCE line.
+FROM_EVIDENCE = "from_evidence"
+
+
+def _receipt_from_job(verdict: Mapping[str, Any], job: Mapping[str, Any]) -> dict[str, Any]:
+    """A full Receipt from the Controller ``verdict`` and the PPU's exact
+    Job (RUN.EVIDENCE). It is the Receipt ``_verify`` built whenever the
+    expected values are the ones the PPU proved it ran: a Receipt is only
+    logged as a verdict when this rebuilds it exactly."""
+    result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    details = result.get("details") if isinstance(result.get("details"), dict) else {}
+    source = details.get(job.get("operation"))
+    source = source if isinstance(source, dict) else {}
+    steps = source.get("steps") if isinstance(source.get("steps"), dict) else {}
+    echo = job.get("job_binding") if isinstance(job.get("job_binding"), dict) else {}
+    original = (job.get("original_job_binding")
+                if isinstance(job.get("original_job_binding"), dict) else {})
+    # A read Job has no Flash steps (``operations`` is None).
+    operations = (original.get("operations") if original.get("operation") != "read"
+                  and isinstance(original.get("operations"), list) else None)
+    observed_steps = None
+    if operations is not None:
+        observed_steps = {}
+        for name in operations:
+            step = steps.get(name) if isinstance(steps.get(name), dict) else {}
+            keys = STEP_FIELDS.get(name, ())
+            if name == "erase" and operations == ["erase"]:
+                keys += ("blank_verified", "bytes_verified")
+            observed_steps[name] = {key: step.get(key) for key in keys}
+    verify = steps.get("verify") if isinstance(steps.get("verify"), dict) else {}
+    checked = operations is not None and "verify" in operations
+    receipt = {
+        "job_id": job.get("job_id"), "job_state": job.get("state"),
+        "site_id": job.get("site_id"), "operation": job.get("operation"),
+        "operations": operations,
+        "observed_operations": source.get("operations") if observed_steps is not None else None,
+        "target": original.get("icpn"), "ppu_id": original.get("ppu_id"),
+        "observed_image_sha256": result.get("image_sha256"),
+        "observed_image_size": result.get("image_size"),
+        "readback_sha256": verify.get("readback_sha256") if checked else None,
+        "bytes_verified": verify.get("bytes_verified") if checked else None,
+        "observed_steps": observed_steps, "range": original.get("range"),
+        "expected_resource_set_sha256": original.get("resource_set_sha256"),
+        "observed_resource_set_sha256": echo.get("resource_set_sha256"),
+        "expected_job_binding_sha256": bundle_v3.sha256_hex(bundle_v3.canonical_json(original)),
+        "observed_job_binding_sha256": echo.get("job_binding_sha256"),
+        "expected_image_asset_sha256": original.get("image_asset_sha256"),
+        "observed_image_asset_sha256": echo.get("image_asset_sha256"),
+        "observed_profile_snapshot_sha256": echo.get("profile_snapshot_sha256"),
+        "observed_provider_capabilities_sha256": echo.get("provider_capabilities_sha256"),
+        "observed_execution_plan_sha256": echo.get("execution_plan_sha256"),
+        "observed_target_finalization": echo.get("target_finalization"),
+        "active_asset_set_sha256": echo.get("asset_set_sha256"),
+        "active_generation": echo.get("generation"),
+        "attempts": result.get("attempts"), "error": result.get("error"),
+        "elapsed_ms": result.get("elapsed_ms"),
+    }
+    # The evidence exists only for a confirmed Job: what was expected is
+    # what the PPU proved it ran.
+    for name in ("profile_snapshot_sha256", "provider_capabilities_sha256",
+                 "execution_plan_sha256", "image_sha256", "image_size"):
+        receipt[f"expected_{name}"] = receipt[f"observed_{name}"]
+    receipt["expected_steps"] = observed_steps
+    receipt.update((key, value) for key, value in verdict.items() if key != FROM_EVIDENCE)
+    return receipt
+
+
+def _receipt_verdict(receipt: Mapping[str, Any], job: Mapping[str, Any]) -> dict[str, Any]:
+    """What RUN.RESULT logs as its Receipt (D5): the Controller verdict when
+    the PPU's Job rebuilds the rest exactly, otherwise the whole Receipt."""
+    rebuilt = _receipt_from_job({}, job)
+    verdict = {key: value for key, value in receipt.items()
+               if key not in rebuilt or rebuilt[key] != value}
+    if set(rebuilt) - set(receipt) or _receipt_from_job(verdict, job) != dict(receipt):
+        return dict(receipt)
+    return {**verdict, FROM_EVIDENCE: True}
+
+
 @dataclass
 class _Run:
     run_id: str
@@ -562,12 +646,33 @@ class BundleProgrammingWorkflow:
                             "starts": list(log.entities("start").values())},
                            tail_uncertain=log.tail_uncertain)
 
+    def _rebuild_receipt(self, run: _Run) -> None:
+        """A loaded Run's Receipt from its verdict and its evidence line (D5).
+        Evidence that cannot be read or does not verify rebuilds nothing:
+        the Receipt then lacks the Job identity and is never trusted (no
+        Retry release, no ACK)."""
+        receipt = run.receipt
+        if not isinstance(receipt, dict) or not receipt.pop(FROM_EVIDENCE, False):
+            return
+        ref = run.evidence_ref or {}
+        try:
+            record = self.production_log.read_record(ref["file"], ref["offset"], ref["length"])
+            evidence = record["data"]["evidence"]
+            if (record["seq"] != ref["seq"] or evidence.get("run_id") != run.run_id
+                    or production_log.record_digest(evidence) != ref["sha256"]):
+                raise ValueError("evidence identity or digest mismatch")
+            run.receipt = _receipt_from_job(receipt, evidence["job"])
+        except (AttributeError, KeyError, TypeError, ValueError,
+                production_log.ProductionLogError):
+            return
+
     def _load_records(self, data: Any, *, tail_uncertain: bool = False) -> None:
         interrupted = []
         try:
             runs = data.get("runs") if isinstance(data, dict) else None
             for item in runs or []:
                 run = _Run.from_dict(item)
+                self._rebuild_receipt(run)
                 if run.outcome is None:
                     run.state = "finished"
                     if run.job is None and not tail_uncertain:
@@ -765,6 +870,11 @@ class BundleProgrammingWorkflow:
                 detail = (_run_result_detail(run) if "outcome" in changes
                           else " ".join(sorted(changes)))
                 events = [self._run_event(run, name, detail, fields=fields)]
+                change = events[0]["data"].get("set") or {}
+                if evidence and isinstance(change.get("receipt"), dict):
+                    # D5: the evidence in this group holds the PPU's record.
+                    change["receipt"] = _receipt_verdict(
+                        change["receipt"], evidence["data"]["evidence"]["job"])
                 written = self._emit_locked(events + ([evidence] if evidence else []),
                                             barrier="outcome" in changes)
                 if evidence:

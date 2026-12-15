@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from plasma_manager import production_log as pl
+from plasma_manager import programming as pm
+from plasma_manager import programming_batch as pb
 
 
 def log_dir(path: Path) -> Path:
@@ -58,12 +60,24 @@ def stored_journal(path: Path, *, open_only: bool = False) -> dict[str, Any]:
         batches = []
         for batch_id, head in state.get("batch", {}).items():
             batch = {k: v for k, v in head.items() if k != "unit_count"}
-            batch["units"] = [units[f"{batch_id}#{index}"]
+            batch["units"] = [pb._unit_loaded(units[f"{batch_id}#{index}"])
                               for index in range(int(head["unit_count"]))]
             batches.append(batch)
         return {"batches": batches}
-    return {"runs": list(state.get("run", {}).values()),
+    return {"runs": [_with_receipt(path, run) for run in state.get("run", {}).values()],
             "starts": list(state.get("start", {}).values())}
+
+
+def _with_receipt(path: Path, run: dict[str, Any]) -> dict[str, Any]:
+    """A Run whose logged Receipt is a verdict, with the Receipt the Manager
+    rebuilds from its RUN.EVIDENCE line on load (D5)."""
+    receipt = run.get("receipt")
+    if not isinstance(receipt, dict) or not receipt.get(pm.FROM_EVIDENCE):
+        return run
+    ref = run["evidence_ref"]
+    evidence = next(item for item in lines(path) if item["file"] == ref["file"]
+                    and item["offset"] == ref["offset"])["data"]["evidence"]
+    return {**run, "receipt": pm._receipt_from_job(receipt, evidence["job"])}
 
 
 def log_snapshot(root: Path) -> dict[str, bytes]:
