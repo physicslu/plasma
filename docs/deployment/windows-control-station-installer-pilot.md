@@ -235,3 +235,19 @@ provider E/P/V/Read smoke remains separate coverage. Native Windows acceptance
 requires a passing run bound to the candidate's exact source SHA; Linux Browser
 results and earlier MSI artifacts do not prove this expanded acceptance. None
 of these checks qualifies physical programming or sudden-power-loss durability.
+
+
+### Mixed registry and Start reconciliation (WM19–WM25)
+
+The installed Manager may retain unrelated offline or transport-incompatible
+PPUs. A valid global transport policy and readable registry/credential store
+remain shared prerequisites; endpoint compatibility is evaluated for the
+individual PPU. A selected incompatible endpoint is refused before contacting
+it or submitting work, not silently admitted or converted to another transport.
+Unselected peers must not prevent an otherwise valid Mock Batch.
+
+PMode reconciliation is read-only. A fresh journal response proving a Batch
+Start is still unadmitted permits a separate **VOID UNADMITTED START** action
+through the existing authorized BFF/Manager API. The Manager atomically refuses
+an admitted Start. The Console releases its hold only after confirmed
+NOT_ACCEPTED; it never resubmits a Batch.

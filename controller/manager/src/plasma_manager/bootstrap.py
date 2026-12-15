@@ -46,6 +46,10 @@ class BootstrapManagerError(RuntimeError):
     """Raised when Manager cannot safely control a registered PPU Bootstrap."""
 
 
+class BootstrapEndpointError(BootstrapManagerError):
+    """This registered PPU is incompatible with the configured transport."""
+
+
 class BootstrapCredentialError(BootstrapManagerError):
     """Raised when Bootstrap pairing credentials are unavailable or untrustworthy."""
 
@@ -109,17 +113,17 @@ def bootstrap_endpoint_for_gateway(gateway_endpoint: str) -> str:
     canonical = normalize_endpoint(gateway_endpoint)
     parsed = urlsplit(canonical)
     if parsed.hostname is None:
-        raise BootstrapManagerError("registered Plasma Gateway endpoint has no host")
+        raise BootstrapEndpointError("registered Plasma Gateway endpoint has no host")
 
     if _managed_bootstrap_transport_enabled():
         if parsed.scheme != "https":
-            raise BootstrapManagerError(
+            raise BootstrapEndpointError(
                 "managed Bootstrap transport requires the protected HTTPS Gateway origin"
             )
         return canonical
 
     if parsed.scheme != "http":
-        raise BootstrapManagerError(
+        raise BootstrapEndpointError(
             "Bootstrap transport supports the controlled private HTTP commissioning link only"
         )
     host = parsed.hostname
@@ -688,7 +692,8 @@ class ManagerBootstrapCoordinator:
                 self.credentials.record_for(alias)
             for record in records:
                 self.credentials.public_state(record.alias)
-                bootstrap_endpoint_for_gateway(record.endpoint)
+                # Endpoint compatibility belongs to the individual PPU.
+                # A registered peer must not prevent unrelated Batch admission.
 
     def _entry(self, alias: str):
         normalized = normalize_registry_alias(alias)
@@ -700,7 +705,7 @@ class ManagerBootstrapCoordinator:
 
     def _live(self, alias: str):
         normalized, record = self._entry(alias)
-        with shared_boundary("BOOTSTRAP_CLIENT_CONFIGURATION"):
+        with shared_boundary("BOOTSTRAP_CLIENT_CONFIGURATION", local_refusals=(BootstrapEndpointError,)):
             endpoint = bootstrap_endpoint_for_gateway(record.endpoint)
             client = self.client_factory(endpoint, self.timeout_s)
         status, payload = client.status()
@@ -715,7 +720,7 @@ class ManagerBootstrapCoordinator:
         normalized, record = self._entry(alias)
         with shared_boundary("CREDENTIAL_READ", local_refusals=(BootstrapCredentialError,)):
             enrolled = self.credentials.record_for(normalized)
-        with shared_boundary("BOOTSTRAP_CLIENT_CONFIGURATION"):
+        with shared_boundary("BOOTSTRAP_CLIENT_CONFIGURATION", local_refusals=(BootstrapEndpointError,)):
             client = self.client_factory(bootstrap_endpoint_for_gateway(record.endpoint), self.timeout_s)
         client.expected_generation = enrolled.generation
         return normalized, record, client, enrolled.device_id, enrolled.token
