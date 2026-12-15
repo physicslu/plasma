@@ -30,10 +30,6 @@ from catalog.qualification.openocd_software_qualification import (
     get_default_openocd_software_qualification_registry,
 )
 
-
-def _current_source_lock_id() -> str:
-    """Route references name the current (Unified) provider source lock."""
-    return get_default_openocd_software_qualification_registry().source_lock_id
 from plasma_web import legacy_device_selector as selector
 from catalog import catalog_engineering_display as engineering_display
 
@@ -706,12 +702,15 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from collections import Counter
-    from catalog.qualification.openocd_software_qualification import _git_blob_sha1
+    from catalog.qualification.openocd_software_qualification import UNIFIED_SOURCE_LOCK_REL, _git_blob_sha1
+    from catalog.catalog_engineering_repository import _read_accepted_results
     from plasma_web.runtime_evidence_root import default_runtime_evidence_root
 
-    registry = get_default_programming_qualification_registry()
     catalog = get_default_device_catalog()
+    manifest = default_catalog_manifest_path()
+    approved = _read_accepted_results(manifest, catalog)
     root = default_runtime_evidence_root()
+    engine_lock = json.loads((root / UNIFIED_SOURCE_LOCK_REL).read_bytes())
     qualification = json.loads((root / "release/openocd-qualification/"
                                 "openocd-0.12.0-stm32f103-low-density-12-v1.json").read_text())
     qualification_sha = hashlib.sha256((root / "release/openocd-qualification/"
@@ -757,7 +756,10 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
     group = qualification["manufacturer_programming_group"]
     changes = []
     for record in records:
-        candidate = json.loads(json.dumps(registry.describe(record.vendor, record.identifier)))
+        candidate = json.loads(json.dumps(approved[(record.vendor.casefold(), record.identifier.casefold())][4]))
+        candidate.pop("product_display")
+        qualified = next(r for r in qualification["records"] if r["icpn"] == record.identifier)
+        candidate["qualification_gaps"] = qualified["qualification_blockers"]
         candidate["catalog_level"] = 2
         candidate["catalog_level_state"] = "PROGRAMMABLE"
         packet_path = tmp_path / (record.identifier + ".json")
@@ -783,7 +785,7 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
         }
         packet["fact_references"] = {
             "identity": f"{identity_lock['path']}#{record.identifier}",
-            "route": f"{_current_source_lock_id()}#{record.target_config}",
+            "route": f"{engine_lock['source_lock_id']}#{record.target_config}",
             "geometry": f"{app_row['geometry_profile_path']}#{app_row['geometry_git_blob_sha1']}",
             "operations": f"{qualification['qualification_id']}#{group['group_id']}",
         }
@@ -881,7 +883,6 @@ def test_locked_source_admits_new_profile_without_python_exact_registry(
     record = get_default_device_catalog().resolve("STMicroelectronics", "STM32F103C4T6A")
     assert record is not None
     new_profile_id = "independent-locked-profile-v1"
-    registry = get_default_programming_qualification_registry()
     repo = CatalogEngineeringRepository(tmp_path / "new-profile.sqlite3")
     clone_publisher_baseline(repo.path)
     before = repo.read_active()
@@ -924,7 +925,13 @@ def test_locked_source_admits_new_profile_without_python_exact_registry(
                      app["records"][0]["geometry_profile_path"]):
         write_source(relative, (source_root / relative).read_bytes())
 
-    candidate = json.loads(json.dumps(registry.describe(record.vendor, record.identifier)))
+    # Seed only the proposal from protected Git. The Publisher still verifies
+    # the raw packet, immutable Provider locks and exact memory Geometry.
+    from catalog.catalog_engineering_repository import _read_accepted_results
+    accepted = _read_accepted_results(default_catalog_manifest_path(), get_default_device_catalog())
+    candidate = json.loads(json.dumps(accepted[(record.vendor.casefold(), record.identifier.casefold())][4]))
+    candidate.pop("product_display")
+    candidate["qualification_gaps"] = qualification["records"][0]["qualification_blockers"]
     candidate["programming"]["programming_profile_id"] = new_profile_id
     packet_path = tmp_path / "independent-profile-reviewed.json"
     _reviewed_l2_packet(record, candidate, packet_path)
@@ -948,7 +955,7 @@ def test_locked_source_admits_new_profile_without_python_exact_registry(
         "geometry_git_blob_sha1": exact["geometry_git_blob_sha1"],
         "exact_applicability_git_blob_sha1": _git_blob_sha1(app_bytes)}
     packet["fact_references"] = {"identity": f"{identity_lock['path']}#{record.identifier}",
-        "route": f"{_current_source_lock_id()}#{record.target_config}",
+        "route": f"{engine_lock['source_lock_id']}#{record.target_config}",
         "geometry": f"{exact['geometry_profile_path']}#{exact['geometry_git_blob_sha1']}",
         "operations": f"{qualification['qualification_id']}#{group['group_id']}"}
     packet_path.write_text(json.dumps(packet))
