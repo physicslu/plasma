@@ -56,7 +56,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Collection, Mapping
+from typing import Any, Callable, Collection, Iterable, Mapping
 from urllib.parse import quote
 
 from plasma_opf.site_safety import (  # noqa: F401 - re-exported for Receipt readers
@@ -469,6 +469,11 @@ class BundleProgrammingWorkflow:
         self._bundle_builds = 0
         self._bundle_build_lock = threading.Lock()
         self._runs: dict[str, _Run] = {}
+        #: Runs / start records changed since their last durable write. Every
+        #: in-memory change marks its entity here; each journal write appends
+        #: only these, so its cost no longer grows with the retained history.
+        self._dirty_runs: set[str] = set()
+        self._dirty_starts: set[str] = set()
         self._read_outputs: dict[str, bytes] = {}
         # Start admission records (journalled) and the Batch start IDs that
         # may still be admitted (memory only, like plans: a restart ends them).
@@ -517,6 +522,7 @@ class BundleProgrammingWorkflow:
                     run.state = "finished"
                     run.outcome = "OUTCOME_UNKNOWN"
                     run.reason = "MANAGER_RESTARTED_DURING_RUN"
+                    self._dirty_runs.add(run.run_id)
                 self._runs[run.run_id] = run
             starts = data.get("starts") if isinstance(data, dict) else None
             for item in starts or []:
@@ -541,7 +547,14 @@ class BundleProgrammingWorkflow:
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise RuntimeError("Bundle programming journal is unreadable; refusing to start") from exc
 
-    def _persist_locked(self, *, evidence: Mapping[str, Any] | None = None) -> None:
+    def _touch_locked(self, *runs: _Run, starts: Iterable[str] = ()) -> None:
+        """Mark changed entities: the next journal write appends them."""
+        self._dirty_runs.update(run.run_id for run in runs)
+        self._dirty_starts.update(starts)
+
+    def _persist_locked(self, *runs: _Run, starts: Iterable[str] = (),
+                        evidence: Mapping[str, Any] | None = None) -> None:
+        self._touch_locked(*runs, starts=starts)
         try:
             if evidence is not None:
                 self._write_journal_locked(evidence=evidence)
@@ -576,14 +589,18 @@ class BundleProgrammingWorkflow:
             # A dropped record is never read as "not accepted": an unrecorded
             # start_id reconciles to OUTCOME_UNKNOWN.
             del self._starts[stale["start_id"]]
-        if self.production_log is None:
-            self._forget_unretained_runs_locked(retained_runs)
-            return
-        # Only what changed since the last durable write is appended.
-        self.production_log.sync({
-            "run": {r.run_id: r.journal_dict() for r in runs},
-            "start": {s["start_id"]: _journal_start(s) for s in starts[-MAX_STARTS_RETAINED:]},
-        }, evidence=evidence)
+        starts = starts[-MAX_STARTS_RETAINED:]
+        if self.production_log is not None:
+            # Membership drops what retention pruned; only entities changed
+            # since the last durable write are compared and appended.
+            self.production_log.sync({
+                "run": {r.run_id: r.journal_dict() for r in runs if r.run_id in self._dirty_runs},
+                "start": {s["start_id"]: _journal_start(s) for s in starts
+                          if s["start_id"] in self._dirty_starts},
+            }, members={"run": retained_runs, "start": [s["start_id"] for s in starts]},
+               evidence=evidence)
+        self._dirty_runs.clear()
+        self._dirty_starts.clear()
         self._forget_unretained_runs_locked(retained_runs)
 
     def storage_refusal(self) -> str | None:
@@ -620,6 +637,7 @@ class BundleProgrammingWorkflow:
                         or (run_ids is not None and run.run_id not in run_ids)):
                     continue
                 run.lane_released = released = True
+                self._touch_locked(run)
             if released:
                 self._persist_locked()
 
@@ -628,6 +646,7 @@ class BundleProgrammingWorkflow:
             for key, value in changes.items():
                 setattr(run, key, value)
             run.updated_at = _now()
+            self._touch_locked(run)
             if persist:
                 self._persist_locked()
 
@@ -635,6 +654,7 @@ class BundleProgrammingWorkflow:
         with self._lock:
             run.steps.append({"step": name, "result": result, "at": _now(), **detail})
             run.updated_at = _now()
+            self._touch_locked(run)
             if persist:
                 self._persist_locked()
 
@@ -1554,7 +1574,7 @@ class BundleProgrammingWorkflow:
                 "job_binding_sha256": binding_sha, "state": "ISSUED",
                 "run_id": None, "batch_id": None, "issued_at": _now(), "updated_at": _now()}
             try:
-                self._persist_locked()
+                self._persist_locked(starts=[plan_id])
             except BaseException:
                 self._plans.pop(plan_id, None)
                 self._starts.pop(plan_id, None)
@@ -1632,7 +1652,7 @@ class BundleProgrammingWorkflow:
                 "issued_at": _now()})
             record.update(state="CONSUMED", run_id=run.run_id, updated_at=_now())
             try:
-                self._persist_locked()
+                self._persist_locked(run, starts=[plan.plan_id])
             except BaseException:
                 # Not journalled: nothing is spawned and no run is kept. The
                 # start record stays CONSUMED in memory (reconciles UNKNOWN).
@@ -1670,7 +1690,7 @@ class BundleProgrammingWorkflow:
                 "job_binding_sha256": None, "state": "ISSUED",
                 "run_id": None, "batch_id": None, "issued_at": _now(), "updated_at": _now()}
             try:
-                self._persist_locked()
+                self._persist_locked(starts=[start_id])
             except BaseException:
                 self._pending_batch_starts.pop(start_id, None)
                 self._starts.pop(start_id, None)
@@ -1713,7 +1733,7 @@ class BundleProgrammingWorkflow:
                           targets=[dict(target) for target in targets],
                           site_id=sites[0] if len(sites) == 1 else None,
                           updated_at=_now())
-            self._persist_locked()
+            self._persist_locked(starts=[start_id])
 
     def void_start(self, start_id: str, body: Mapping[str, Any]) -> dict[str, Any]:
         """Operator: a start that was never admitted may never be admitted.
@@ -1738,7 +1758,7 @@ class BundleProgrammingWorkflow:
             self._plans.pop(start_id, None)
             self._pending_batch_starts.pop(start_id, None)
             record.update(state="VOIDED", updated_at=_now())
-            self._persist_locked()
+            self._persist_locked(starts=[start_id])
         return self.reconcile_start(start_id)
 
     def reconcile_start(self, start_id: str,
@@ -1886,7 +1906,7 @@ class BundleProgrammingWorkflow:
                                        "only OUTCOME_UNKNOWN runs require acknowledgement")
             run.acknowledged = True
             run.updated_at = _now()
-            self._persist_locked()
+            self._persist_locked(run)
             return {"ok": True, "run": run.as_dict()}
 
     # ---------------------------------------------------------------- execution
@@ -1900,6 +1920,7 @@ class BundleProgrammingWorkflow:
                 run.state, run.outcome = "finished", "OUTCOME_UNKNOWN"
                 run.reason = f"RUN_CONTROL_FAILURE_{type(exc).__name__}"
                 run.updated_at = _now()
+                self._touch_locked(run)
 
     def _execute_run(self, run: _Run, plan: _Plan) -> None:
         try:
@@ -1972,7 +1993,7 @@ class BundleProgrammingWorkflow:
                 run.reason = f"UNEXPECTED_{type(exc).__name__}"
                 run.updated_at = _now()
                 try:
-                    self._persist_locked()
+                    self._persist_locked(run)
                 except Exception:
                     pass  # failure latch prevents any subsequent Start
 
@@ -2256,7 +2277,7 @@ class BundleProgrammingWorkflow:
                         "batch_id": payload["execution_owner_id"],
                         "state": "submission_intent"}
                     run.updated_at = _now()
-                self._persist_locked()
+                self._persist_locked(*(run for run, _, _, _ in entries))
             command = {"jobs": [payload for _, _, payload, _ in entries]}
             image = entries[0][1].image
             if image is not None:
@@ -2364,7 +2385,7 @@ class BundleProgrammingWorkflow:
                                       "result": "ACCEPTED", "at": _now(),
                                       "job_id": job_id})
                     run.updated_at = _now()
-                self._persist_locked()
+                self._persist_locked(*(run for run, _, _, _ in acknowledged))
         return results
 
     def _poll_job(self, run: _Run, client: Any, job_id: str) -> dict[str, Any]:
@@ -2421,6 +2442,7 @@ class BundleProgrammingWorkflow:
                 else:
                     run.job = progress
                     run.updated_at = _now()
+                    self._touch_locked(run)
             if terminal:
                 return job
             if job.get("state") not in ("queued", "running") or self.monotonic() >= deadline:
@@ -2842,7 +2864,7 @@ class BundleProgrammingWorkflow:
                     # commit: never a digest without evidence, nor a re-append.
                     receipt["controller_debug_sha256"] = production_log.record_digest(evidence)
                     try:
-                        self._persist_locked(evidence=evidence)
+                        self._persist_locked(run, evidence=evidence)
                     except Exception:
                         receipt.pop("controller_debug_sha256", None)
                         raise
@@ -2869,4 +2891,4 @@ class BundleProgrammingWorkflow:
             # left to release there, but that is not a PPU-verified ACK.
             receipt["evidence_ack"] = ("EXPIRED" if reply.get("evidence_ack") == "EXPIRED"
                                        else "ACKNOWLEDGED")
-            self._persist_locked()
+            self._persist_locked(run)

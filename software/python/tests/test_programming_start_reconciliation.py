@@ -177,7 +177,7 @@ def test_a_journal_write_failure_at_start_spawns_nothing_and_never_reads_as_runn
     planned = workflow.plan(ALIAS, READ_BODY)["plan"]
     real = workflow._persist_locked
 
-    def fail():
+    def fail(*args, **kwargs):
         raise OSError("disk full")
 
     workflow._persist_locked = fail
