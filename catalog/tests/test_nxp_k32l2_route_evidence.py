@@ -7,14 +7,16 @@ from catalog.qualification.nxp_k32l2_route_evidence import (
     admitted_nxp_k32l2_programming_routes, qualification_rows,
 )
 from catalog.catalog_engineering_repository import _read_accepted_results
+from catalog_admission_expectations import frozen_route_catalog
 from plasma_web.device_catalog import (DeviceCatalog, DeviceCatalogIntegrityError,
                                        default_catalog_manifest_path, get_default_device_catalog)
 
 
 def test_k32l2_exact_pflash_routes_are_candidates_only():
     catalog = get_default_device_catalog()
-    candidates = admitted_nxp_k32l2_programming_routes(catalog)
-    rows = qualification_rows(catalog)
+    frozen = frozen_route_catalog("../research/nxp-k32l2-16-commercial-v5.csv")
+    candidates = admitted_nxp_k32l2_programming_routes(frozen)
+    rows = qualification_rows(frozen)
     accepted = _read_accepted_results(default_catalog_manifest_path(), catalog)
     assert Counter(r.identifier[:8] for r in rows) == {
         "K32L2A31": 2, "K32L2A41": 2, "K32L2B11": 4, "K32L2B21": 4, "K32L2B31": 4,
@@ -42,7 +44,7 @@ def test_k32l2_exact_pflash_routes_are_candidates_only():
 
 
 def test_k32l2_frozen_routes_do_not_claim_a_new_order_in_the_live_family():
-    rows = get_default_device_catalog().records
+    rows = frozen_route_catalog("../research/nxp-k32l2-16-commercial-v5.csv").records
     reviewed = next(row for row in rows if row.identifier == "K32L2A31VLH1A")
     additional = replace(reviewed, identifier="K32L2A31VLH1A-UNREVIEWED")
     expanded = DeviceCatalog((*rows, additional), status="production")
@@ -52,7 +54,7 @@ def test_k32l2_frozen_routes_do_not_claim_a_new_order_in_the_live_family():
 
 
 def test_k32l2_altered_exact_identity_or_route_fails_closed():
-    rows = list(get_default_device_catalog().records)
+    rows = list(frozen_route_catalog("../research/nxp-k32l2-16-commercial-v5.csv").records)
     i = next(i for i, r in enumerate(rows) if r.identifier == "K32L2A31VLH1A")
     for fields in ({"source_reference": "unreviewed exact page"}, {"flash_size": "512 kB"},
                    {"pin_count": "100"}, {"target_config": "tcl/target/klx.cfg"}):

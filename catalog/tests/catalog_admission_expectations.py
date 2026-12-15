@@ -91,7 +91,7 @@ def frozen_route_catalog(relative_source):
     return DeviceCatalog(frozen.records, catalog_id=frozen.catalog_id, status="production")
 
 
-def assert_frozen_l1_selector(test, query, expected):
+def assert_frozen_l1_selector(test, query, expected, *, promoted=()):
     """Check the reviewed orders, not the number of today's family results."""
     from plasma_web.legacy_device_selector import _device_search_payload
 
@@ -107,10 +107,13 @@ def assert_frozen_l1_selector(test, query, expected):
     selected = [item for item in pages() if item["identifier"] in expected]
     test.assertEqual({item["identifier"] for item in selected}, expected)
     test.assertEqual(len(selected), len(expected))
+    promoted = set(promoted)
+    test.assertTrue(promoted <= expected)
     for item in selected:
-        test.assertEqual(item["catalog_level"], 1)
-        test.assertFalse(item["job_selectable"])
-    test.assertFalse(expected.intersection(item["identifier"] for item in pages((2, 3))))
+        qualified = item["identifier"] in promoted
+        test.assertEqual(item["catalog_level"], 2 if qualified else 1)
+        test.assertEqual(item["job_selectable"], qualified)
+    test.assertEqual(expected.intersection(item["identifier"] for item in pages((2, 3))), promoted)
 
 
 def nxp_lpc111x_l2_keys():

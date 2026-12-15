@@ -261,7 +261,12 @@ def _real_family_registry(groups: list[dict]) -> ProgrammingQualificationRegistr
         def describe(self, manufacturer, icpn):
             return exacts[(manufacturer, icpn)]
 
-    return ProgrammingQualificationRegistry(catalog, (ReviewedSoftware(),),
+    scoped = DeviceCatalog(
+        (record for key in family.exact_keys | physical.exact_keys
+         if (record := catalog.resolve(*key)) is not None),
+        status="production",
+    )
+    return ProgrammingQualificationRegistry(scoped, (ReviewedSoftware(),),
                                             physical_compatibility=physical, family_ready=family)
 
 
