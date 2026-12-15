@@ -164,6 +164,32 @@ def test_new_candidate_binding_requires_actual_blob_and_exact_scope(tmp_path) ->
     assert not _candidate_binding_matches_source(f"{path}@{'0' * 40}", path, {path}, tmp_path)
 
 
+def test_retained_pic32_exact_route_requires_its_unchanged_locked_owner() -> None:
+    from catalog.catalog_engineering_repository import _retained_pic32_exact_route
+    from plasma_web.device_catalog import _git_blob_sha
+
+    manifest = default_catalog_manifest_path()
+    root = manifest.parents[3]
+    catalog = get_default_device_catalog()
+    exact = catalog.resolve("Microchip", "PIC32MX110F016B-I/ML")
+    proof = _read_accepted_results(manifest, catalog)[("microchip", exact.identifier.casefold())][3]
+    candidate = replace(exact, source_reference=exact.source_reference +
+                        "; https://www.microchip.com/en-us/product/PIC32MX110F016B")
+    assert _retained_pic32_exact_route(candidate, exact, proof, proof, set(), root)
+
+    # A valid blob identifies file bytes, not the authority to review this order.
+    wrong_path = "catalog/qualification/microchip_phase1_admission_guard.py"
+    wrong = {**proof, "binding": f"{wrong_path}@{_git_blob_sha((root / wrong_path).read_bytes())}"}
+    assert not _retained_pic32_exact_route(candidate, exact, wrong, proof, set(), root)
+    assert not _retained_pic32_exact_route(candidate, exact, wrong, wrong, set(), root)
+    assert not _retained_pic32_exact_route(
+        replace(candidate, base_device="PIC32MX110F016D"), exact, proof, proof, set(), root)
+    assert not _retained_pic32_exact_route(candidate, exact, proof, proof, {wrong_path}, root)
+    assert not _retained_pic32_exact_route(
+        replace(candidate, source_reference=candidate.source_reference.replace(
+            "www.microchip.com", "www.microchip.example")), exact, proof, proof, set(), root)
+
+
 def test_new_mcp_candidate_must_match_original_locked_exact_base_and_digest() -> None:
     from catalog.catalog_engineering_repository import _validate_exact_identity_source
     from catalog.qualification.data_qualification import locked_csv
