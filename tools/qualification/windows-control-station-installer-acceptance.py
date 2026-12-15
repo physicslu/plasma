@@ -204,22 +204,32 @@ def _assert_clean_install_managed_routing() -> None:
         )
 
 
-def _managed_mock_identity(deadline_s: float = 180) -> tuple[tuple[str, str, str, int, int], ...]:
-    """Require all eight authenticated devices and all eight Sites per device."""
+def _managed_mock_identity(deadline_s: float = 180, *,
+                           extra_registry: dict[str, str] | None = None
+                           ) -> tuple[tuple[str, str, str, int, int], ...]:
+    """Require eight authenticated Mock devices plus only the declared offline fixtures."""
     origin = f"http://127.0.0.1:{CONSOLE_PORT}/api/manager"
     expected = {f"mock-ppu-{i:02d}": f"127.0.80.{i}" if i != 1 else "127.0.0.1"
                 for i in range(1, 9)}
+    extras = extra_registry or {}
+    all_aliases = set(expected) | set(extras)
     deadline = time.monotonic() + deadline_s
     while time.monotonic() < deadline:
         try:
             _, fleet = _request_json(f"http://127.0.0.1:{CONSOLE_PORT}/api/fleet")
             ppus = fleet.get("ppus")
-            if not isinstance(ppus, list) or len(ppus) != 8:
+            if not isinstance(ppus, list) or len(ppus) != len(all_aliases):
                 time.sleep(0.5)
                 continue
             by_alias = {ppu.get("alias"): ppu for ppu in ppus}
-            if set(by_alias) != set(expected):
-                raise InstallerAcceptanceError("clean MSI did not register the expected eight Mock aliases")
+            if set(by_alias) != all_aliases:
+                raise InstallerAcceptanceError("MSI fleet aliases do not match the exact acceptance fixture")
+            if any(by_alias[alias].get("ppu_class") == "mock"
+                   or by_alias[alias].get("transport_state") != "unreachable"
+                   for alias in extras):
+                time.sleep(0.5)
+                continue
+            ppus = [by_alias[alias] for alias in expected]
             if not all(
                 ppu.get("ppu_class") == "mock"
                 and ppu.get("execution_state") == "ready"
@@ -237,6 +247,12 @@ def _managed_mock_identity(deadline_s: float = 180) -> tuple[tuple[str, str, str
                 continue
             _, registry = _request_json(f"{origin}/registry")
             entries = {entry.get("alias"): entry for entry in registry.get("registry", registry).get("ppus") or []}
+            if set(entries) != all_aliases or any(
+                entries[alias].get("endpoint") != endpoint
+                or entries[alias].get("lifecycle") != "commissioned"
+                for alias, endpoint in extras.items()
+            ):
+                raise InstallerAcceptanceError("mixed registry fixture was changed or lost")
             identities = []
             for alias, host in expected.items():
                 endpoint = urlsplit(entries.get(alias, {}).get("endpoint") or "")
@@ -288,8 +304,42 @@ def _runtime_memory_sample(release: Path) -> dict:
     return sample
 
 
+def _seed_mixed_registry_fixture() -> dict[str, str]:
+    """CI-only: reproduce a preserved commissioned registry, never claim live hardware."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise InstallerAcceptanceError("mixed registry fixture is restricted to disposable CI")
+    _stop_services()
+    registry = Path(os.environ["ProgramData"]) / "Plasma" / "state" / "manager-registry.json"
+    data = json.loads(registry.read_text(encoding="utf-8"))
+    records = data["ppus"]
+    if (data.get("schema_version") != 1
+            or {item["alias"] for item in records} != {f"mock-ppu-{i:02d}" for i in range(1, 9)}
+            or len(records) != 8):
+        raise InstallerAcceptanceError("expected the eight clean MSI registry records before seeding")
+    # Closed local endpoints: never contact a real PPU or external server.
+    # Keep the exact installed identities; model the owner's retained public
+    # records, including their commissioned lifecycle, without forging credentials.
+    fixtures = {
+        "installer-incompatible-https": f"https://127.0.0.1:{_free_port()}",
+        "installer-offline-ppu": f"http://127.0.0.1:{_free_port()}",
+    }
+    stamp = records[0]["updated_at"]
+    for alias, endpoint in fixtures.items():
+        records.append({"alias": alias, "endpoint": endpoint, "lifecycle": "commissioned",
+                        "registered_at": stamp, "updated_at": stamp})
+    registry.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    _start_services()
+    return fixtures
+
+
 def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
     identities = _managed_mock_identity()
+    extras = {}
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        extras = _seed_mixed_registry_fixture()
+        if _managed_mock_identity(extra_registry=extras) != identities:
+            raise InstallerAcceptanceError("mixed registry fixture changed installed Mock enrollment")
+        print("Windows installer mixed commissioned HTTPS/offline registry fixture: READY", flush=True)
     cli = e2e / "node_modules" / "@playwright" / "test" / "cli.js"
     if not cli.is_file():
         raise InstallerAcceptanceError(f"pinned Browser acceptance dependency not prepared: {cli}")
@@ -347,7 +397,7 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
     if os.environ.get("GITHUB_ACTIONS") == "true":
         _reproduce_inherited_credential_acl(Path(os.environ["ProgramData"]) / "Plasma")
     _start_services()
-    if _managed_mock_identity() != identities:
+    if _managed_mock_identity(extra_registry=extras) != identities:
         raise InstallerAcceptanceError("Windows SCM restart changed Mock fleet enrollment identity or generation")
     status, batch = _request_json(
         f"http://127.0.0.1:{CONSOLE_PORT}/api/manager/programming/batches/{proof['batch_id']}")

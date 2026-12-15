@@ -251,3 +251,12 @@ Start is still unadmitted permits a separate **VOID UNADMITTED START** action
 through the existing authorized BFF/Manager API. The Manager atomically refuses
 an admitted Start. The Console releases its hold only after confirmed
 NOT_ACCEPTED; it never resubmits a Batch.
+
+The disposable Windows CI preserves two additional commissioned registry
+records (closed loopback HTTPS and HTTP endpoints) alongside the eight
+authenticated Mock PPUs before the 64-Site Browser Batch. Neither fixture
+is selected or contacted for programming. Both remain in the registry through
+restart. Browser acceptance also issues an unconsumed Start, restores a held
+Console session, explicitly reconciles and voids it, proves NOT_ACCEPTED with
+no Batch POST, then submits the single real Mock Batch. These are test
+fixtures only, not operator migration or deployment instructions.

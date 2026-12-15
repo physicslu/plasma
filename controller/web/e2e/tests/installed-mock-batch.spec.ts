@@ -58,6 +58,39 @@ test("Control Station executes a real managed Mock Site Batch and writes durable
     }, { timeout: 30_000 }).toMatchObject({ paired: true, device_authenticated: true, ppu_class: "mock" });
   }
   const operations = ["erase", "program", "verify"];
+  if (installed) {
+    // Issue only a real Start token, never a Batch, then reproduce a Console
+    // session that lost the Start answer. No API interception or fake journal.
+    const held = await page.evaluate(async (alias) => {
+      const response = await fetch(`/api/manager/programming/starts?ppu_alias=${encodeURIComponent(alias)}`, {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({kind: "batch"}),
+      });
+      if (!response.ok) throw new Error(`issue Start returned HTTP ${response.status}`);
+      const answer = await response.json();
+      const id = answer.start?.start_id;
+      if (typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id)) throw new Error("missing Start identity");
+      sessionStorage.setItem("plasma-managed-production-start-v1", id);
+      return id;
+    }, targets[0].ppu_alias);
+    await page.reload();
+    const reconcile = workspace.getByTestId("reconcile-managed-start");
+    const voidButton = workspace.getByTestId("void-managed-start");
+    await expect(reconcile).toBeVisible({timeout: 30_000});
+    await expect(voidButton).toHaveCount(0);
+    await reconcile.click();
+    await expect(voidButton).toBeVisible();
+    expect(traffic.batches).toEqual([]);
+    await voidButton.click();
+    await expect(reconcile).toHaveCount(0);
+    const response = await request.get(`/api/manager/programming/starts/${held}`);
+    expect(response.ok()).toBeTruthy();
+    expect((await response.json()).reconciliation).toMatchObject({
+      start_id: held, kind: "batch", state: "NOT_ACCEPTED",
+      reason: "START_VOIDED_BEFORE_ADMISSION", run: null, batch: null,
+    });
+    expect(traffic.batches).toEqual([]);
+  }
   const start = workspace.getByRole("button", { name: /START PROGRAMMING/ });
   await expect(start).toBeEnabled({ timeout: 30_000 });
   expect(traffic.batches).toEqual([]);
