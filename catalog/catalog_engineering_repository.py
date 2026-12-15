@@ -1716,8 +1716,14 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
             raise DeviceCatalogIntegrityError("stored result changed without applicable engineering evidence")
     if any(before_results[k][4]["catalog_level"] == 3 for k in affected & old.keys()):
         raise DeviceCatalogIntegrityError("L3 revision requires separately authorized revocation")
-    report = {"qualified": [], "unchanged": len((old.keys() & current.keys()) - affected),
-              "software_provider_initializations": sum(load is not None for _, load, _, _ in load_scope)}
+    report = {
+        "qualified": [],
+        "unchanged": len((old.keys() & current.keys()) - affected),
+        "software_provider_initializations": sum(
+            load is not None and not candidate for _, load, candidate, _ in load_scope),
+        "candidate_route_initializations": sum(
+            load is not None and candidate for _, load, candidate, _ in load_scope),
+    }
     if removed:
         report["withdrawn"] = [[old[k].vendor, old[k].identifier] for k in sorted(removed)]
     if not (added or affected):

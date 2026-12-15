@@ -82,7 +82,7 @@ def test_git_delta_noop_does_not_start_software_qualification(monkeypatch) -> No
     path = default_catalog_manifest_path()
     result = validate_accepted_catalog_delta(path, path, set())
     assert result == {"qualified": [], "unchanged": get_default_device_catalog().size,
-                      "software_provider_initializations": 0}
+                      "software_provider_initializations": 0, "candidate_route_initializations": 0}
 
 
 def test_git_delta_rejects_unknown_engineering_input_before_provider(monkeypatch) -> None:
@@ -109,6 +109,7 @@ def test_git_delta_ci_consumers_reuse_existing_results(monkeypatch) -> None:
     assert validate_accepted_catalog_delta(path, path, _CATALOG_CI_CONSUMERS) == {
         "qualified": [], "unchanged": get_default_device_catalog().size,
         "software_provider_initializations": 0,
+        "candidate_route_initializations": 0,
     }
 
 
