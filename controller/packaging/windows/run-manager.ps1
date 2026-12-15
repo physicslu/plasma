@@ -68,6 +68,8 @@ if (-not (Test-Path -LiteralPath $env:PLASMA_CATALOG_SQLITE_DB)) {
     & $python -I -B $runtime --seed-catalog $env:PLASMA_CATALOG_SQLITE_DB
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
+# Keep the immutable release clean for MSI uninstall, including Mock grandchildren.
+$env:PYTHONDONTWRITEBYTECODE = '1'
 $env:PLASMA_WINDOWS_MOCK_ROOT = Join-Path $programDataRoot 'mock-ppu'
 & $python -I -B $runtime --config $configPath
 exit $LASTEXITCODE

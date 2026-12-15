@@ -79,6 +79,9 @@ def test_windows_service_launchers_only_use_bundled_runtimes() -> None:
     assert "[switch]$PreflightOnly" in manager
     assert "manager.pyz" not in manager
     assert "manager-venv" in manager
+    assert manager.index("$env:PYTHONDONTWRITEBYTECODE = '1'") < manager.index(
+        "& $python -I -B $runtime --config $configPath"
+    )
 
     assert "Resolve-BundledNode" in console
     assert "..\\host-runtime\\node\\node.exe" in console
