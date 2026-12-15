@@ -54,6 +54,14 @@ fields that changed (`patch`). For an object field, such as a Run's
 `steps` or `attempts`, only its changed or appended items are written. An
 unchanged state writes nothing.
 
+Each write names the retained keys (`members`) and only the entities that
+may have changed since the last durable write; only those are compared, so
+its cost follows the change, not the retained history (G1-A). A durable entity whose key is not
+in `members` is dropped; a changed entity that is not a member is refused. The Manager marks a Run or start record changed
+where it changes it and clears the marks only after the write is durable;
+a running Batch is always compared whole, a finished Batch only when it was
+changed.
+
 **Deduplication (JR06).** A complete receipt is stored once, in its Run's
 records. A Cycle History, Production History or transaction record that
 carries the same receipt (`receipt`, `transaction_receipts`) stores only
