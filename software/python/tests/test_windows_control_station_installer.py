@@ -720,6 +720,43 @@ def test_native_manager_credentials_survive_reload_and_refuse_broadened_acl(tmp_
         BootstrapCredentialStore(path)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows inherited DACLs")
+def test_native_installer_restricts_only_known_inherited_credential_acl(tmp_path):
+    import os
+    import subprocess
+    from plasma_core import windows_state
+    from plasma_manager.bootstrap import BootstrapCredentialStore, BootstrapCredentialError
+
+    icacls = str(Path(os.environ["SystemRoot"]) / "System32/icacls.exe")
+    sid = windows_state.current_sid()
+    root = tmp_path / "old-install-state"
+    root.mkdir()
+    subprocess.run([icacls, str(root), "/grant:r", f"*{sid}:(OI)(CI)(F)",
+                    "*S-1-5-32-544:(OI)(CI)(F)", "*S-1-5-32-545:(OI)(CI)(RX)"],
+                   check=True, capture_output=True, timeout=10)
+    subprocess.run([icacls, str(root), "/inheritance:r"], check=True, capture_output=True, timeout=10)
+    source = tmp_path / "synthetic-private-credentials.json"
+    store = BootstrapCredentialStore(source)
+    store.set("native-mock", "ppu-device-native-test-0001", "n" * 40,
+              generation=2, controller_id="native-test-controller")
+    payload = source.read_bytes()
+    credential = root / "bootstrap-credentials.json"
+    credential.write_bytes(payload)
+    with pytest.raises(BootstrapCredentialError, match="cannot load Bootstrap credentials"):
+        BootstrapCredentialStore(credential)
+    assert windows_state.restrict_inherited_credential_acl(credential)
+    assert not windows_state.restrict_inherited_credential_acl(credential)
+    assert credential.read_bytes() == payload
+    assert BootstrapCredentialStore(credential).public_state("native-mock") == store.public_state("native-mock")
+    subprocess.run([icacls, str(credential), "/grant", "*S-1-1-0:F"],
+                   check=True, capture_output=True, timeout=10)
+    with pytest.raises(OSError, match="unexpected access grants"):
+        windows_state.restrict_inherited_credential_acl(credential)
+    with pytest.raises(BootstrapCredentialError, match="cannot load Bootstrap credentials"):
+        BootstrapCredentialStore(credential)
+    assert credential.read_bytes() == payload
+
+
 def test_installed_mock_reopens_durable_replay_floor_after_batch(tmp_path):
     from plasma_core.errors import PlasmaError
     from plasma_core.job_logging import OutputManager, atomic_write_json

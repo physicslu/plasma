@@ -146,6 +146,18 @@ def run_with_manager(main, *, root, control_plane, config) -> None:
     if sys.platform != "win32" or not ipaddress.ip_address(host).is_loopback:
         raise OSError("installed native Mock requires a native loopback Manager")
     ppu_count, site_count = mock_fleet_size(Path(config).parent / "mock-fleet.yaml")
+    # The MSI preserves ProgramData. Before loading the canonical credential
+    # store, narrowly repair the observed inherited installer ACL, never an
+    # arbitrary configured path or foreign identity.
+    from plasma_core import windows_state
+    product = Path(os.environ["ProgramData"]) / "Plasma"
+    registry = settings.get("registry_state_path", os.environ.get("PLASMA_MANAGER_REGISTRY_STATE_PATH_FALLBACK"))
+    if (windows_state.current_sid() == "S-1-5-18"
+            and Path(root).absolute() == product / "mock-ppu"
+            and registry is not None
+            and Path(registry) == product / "state" / "manager-registry.json"):
+        if windows_state.restrict_inherited_credential_acl(product / "state" / "bootstrap-credentials.json"):
+            print("Windows existing Bootstrap credential DACL restricted; review prior credential exposure", flush=True)
     job_name = "Local\\plasma-mock-" + uuid.uuid4().hex
     job = _create_job(job_name)
     stopped = threading.Event()

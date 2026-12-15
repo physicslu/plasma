@@ -397,8 +397,8 @@ class BootstrapCredentialStore:
                     pass
             raise BootstrapCredentialError(f"cannot persist Bootstrap credentials: {self.path}") from exc
 
-    @classmethod
-    def _load(cls, path: Path) -> dict[str, BootstrapCredential]:
+    @staticmethod
+    def _read_payload(path: Path):
         try:
             if sys.platform == "win32":
                 from plasma_core import windows_state
@@ -412,6 +412,11 @@ class BootstrapCredentialStore:
             raise BootstrapCredentialError(f"cannot load Bootstrap credentials: {path}") from exc
         if mode & 0o077:
             raise BootstrapCredentialError("Bootstrap credential file must be mode 0600 or stricter")
+        return payload
+
+    @classmethod
+    def _load(cls, path: Path) -> dict[str, BootstrapCredential]:
+        payload = cls._read_payload(path)
         schema = payload.get("schema_version") if isinstance(payload, dict) else None
         if schema not in (BOOTSTRAP_CREDENTIAL_SCHEMA, _LEGACY_CREDENTIAL_SCHEMA):
             raise BootstrapCredentialError("unsupported Bootstrap credential schema")
@@ -447,7 +452,7 @@ class BootstrapCredentialStore:
     @staticmethod
     def _load_classes(path: Path, credentials: Mapping[str, BootstrapCredential]) -> dict[str, str]:
         try:
-            raw = json.loads(path.read_text(encoding="utf-8")).get("ppu_classes", {})
+            raw = BootstrapCredentialStore._read_payload(path).get("ppu_classes", {})
         except (OSError, ValueError, AttributeError) as exc:
             raise BootstrapCredentialError(f"cannot load Bootstrap credentials: {path}") from exc
         if not isinstance(raw, dict) or any(
@@ -461,7 +466,7 @@ class BootstrapCredentialStore:
         if self.path is None or not self.path.exists():
             return False
         try:
-            schema = json.loads(self.path.read_text(encoding="utf-8")).get("schema_version")
+            schema = self._read_payload(self.path).get("schema_version")
         except (OSError, ValueError, AttributeError) as exc:
             raise BootstrapCredentialError(f"cannot load Bootstrap credentials: {self.path}") from exc
         if schema == BOOTSTRAP_CREDENTIAL_SCHEMA:

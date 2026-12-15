@@ -10,6 +10,7 @@ from ctypes import wintypes as w
 import os
 from pathlib import Path
 import re
+import stat
 import sys
 
 if sys.platform != "win32":
@@ -83,8 +84,8 @@ def protect_new_directory(path: Path) -> None:
     validate_path(path)
 
 
-def validate_dacl(acl) -> None:
-    """Compare actual ACE SIDs; SDDL aliases such as LA are host dependent."""
+def _allowed_aces(acl) -> list[tuple[str, int, int]]:
+    """Return simple allow ACEs only; deny/unknown ACE types fail closed."""
     class AclSize(c.Structure):
         _fields_ = [("AceCount", w.DWORD), ("AclBytesInUse", w.DWORD), ("AclBytesFree", w.DWORD)]
     security.GetAclInformation.argtypes = [c.c_void_p, c.c_void_p, w.DWORD, c.c_int]
@@ -94,14 +95,25 @@ def validate_dacl(acl) -> None:
     info = AclSize()
     if not acl or not security.GetAclInformation(acl, c.byref(info), c.sizeof(info), 2) or not info.AceCount:
         raise OSError("Windows private state has no restricted DACL")
-    expected = current_sid()
+    entries = []
     for index in range(info.AceCount):
         ace = c.c_void_p()
         if not security.GetAce(acl, index, c.byref(ace)):
             raise c.WinError(c.get_last_error())
         # ACCESS_ALLOWED_ACE: BYTE type, BYTE flags, WORD size, DWORD mask, SID.
-        if c.c_ubyte.from_address(ace.value).value != 0 or _sid_string(ace.value + 8) != expected:
-            raise OSError("Windows private state grants access outside its service identity")
+        if c.c_ubyte.from_address(ace.value).value != 0:
+            raise OSError("Windows private state contains an unsupported ACE")
+        entries.append((_sid_string(ace.value + 8),
+                        c.c_ubyte.from_address(ace.value + 1).value,
+                        w.DWORD.from_address(ace.value + 4).value))
+    return entries
+
+
+def validate_dacl(acl) -> None:
+    """Compare actual ACE SIDs; SDDL aliases such as LA are host dependent."""
+    expected = current_sid()
+    if any(sid != expected for sid, _, _ in _allowed_aces(acl)):
+        raise OSError("Windows private state grants access outside its service identity")
 
 
 def validate_fd(fd: int) -> None:
@@ -169,6 +181,91 @@ def open_private(path: Path, flags: int, mode: int = 0o600) -> int:
 def validate_path(path: Path) -> None:
     fd = open_private(path, os.O_RDONLY)
     os.close(fd)
+
+
+def restrict_inherited_credential_acl(path: Path) -> bool:
+    """Tighten the known older installer ACL on one existing credential file.
+
+    Invoked only at the installed service boundary, not as a fallback in
+    generic private-state reads. Never change owner, content, or directory
+    permissions. Foreign explicit grants, unknown owners, writable Users
+    grants, hard links and reparse points are not eligible for repair.
+    """
+    import msvcrt
+
+    path = path.absolute()
+    if not os.path.lexists(path):
+        return False
+    for parent in path.parents:
+        if getattr(parent.lstat(), "st_file_attributes", 0) & 0x400:
+            raise OSError("credential ACL repair refuses a reparse ancestor")
+    create = kernel.CreateFileW
+    create.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, c.c_void_p, w.DWORD, w.DWORD, w.HANDLE]
+    create.restype = w.HANDLE
+    # GENERIC_READ | WRITE_DAC; no write-data, delete or replacement access.
+    # Deny concurrent writes/replacement during this handle-bound operation.
+    handle = create(str(path), 0x80040000, 1, None, 3, 0x02200000, None)
+    if handle == c.c_void_p(-1).value:
+        raise c.WinError(c.get_last_error())
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except BaseException:
+        kernel.CloseHandle(handle)
+        raise
+    owner, acl, descriptor = c.c_void_p(), c.c_void_p(), c.c_void_p()
+    new_descriptor = c.c_void_p()
+    try:
+        metadata = os.fstat(fd)
+        if (not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1
+                or getattr(metadata, "st_file_attributes", 0) & 0x400):
+            raise OSError("credential ACL repair requires a private regular non-linked file")
+        error = security.GetSecurityInfo(handle, 1, 5, c.byref(owner), None,
+                                         c.byref(acl), None, c.byref(descriptor))
+        if error:
+            raise c.WinError(error)
+        sid = current_sid()
+        if not owner or _sid_string(owner) not in {sid, "S-1-5-32-544"}:
+            raise OSError("credential ACL repair refuses an untrusted owner")
+        entries = _allowed_aces(acl)
+        if all(ace_sid == sid for ace_sid, _, _ in entries):
+            validate_fd(fd)
+            return False
+        if not any(ace_sid == sid for ace_sid, _, _ in entries):
+            raise OSError("credential ACL repair requires an existing service grant")
+        for ace_sid, flags, mask in entries:
+            if ace_sid == sid:
+                continue
+            # Match only inherited Administrators and read/execute Users
+            # grants from the prior ProgramData installation. No write-data,
+            # WRITE_DAC, WRITE_OWNER or DELETE rights for ordinary Users.
+            if not flags & 0x10 or not (
+                ace_sid == "S-1-5-32-544"
+                or (ace_sid == "S-1-5-32-545" and not mask & ~0x1200A9)
+            ):
+                raise OSError("credential ACL repair refuses unexpected access grants")
+        if not security.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                f"D:P(A;;FA;;;{sid})", 1, c.byref(new_descriptor), None):
+            raise c.WinError(c.get_last_error())
+        present, defaulted, new_acl = w.BOOL(), w.BOOL(), c.c_void_p()
+        if not security.GetSecurityDescriptorDacl(
+                new_descriptor, c.byref(present), c.byref(new_acl), c.byref(defaulted)):
+            raise c.WinError(c.get_last_error())
+        setter = security.SetSecurityInfo
+        setter.argtypes = [w.HANDLE, c.c_int, w.DWORD, c.c_void_p,
+                           c.c_void_p, c.c_void_p, c.c_void_p]
+        setter.restype = w.DWORD
+        # DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION.
+        error = setter(handle, 1, 0x80000004, None, None, new_acl, None)
+        if error:
+            raise c.WinError(error)
+        validate_fd(fd)
+        return True
+    finally:
+        if new_descriptor:
+            kernel.LocalFree(new_descriptor)
+        if descriptor:
+            kernel.LocalFree(descriptor)
+        os.close(fd)
 
 
 def replace(source: Path, destination: Path, *, replace_existing: bool = True) -> None:
