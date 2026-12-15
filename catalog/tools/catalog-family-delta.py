@@ -228,6 +228,50 @@ def device_basic_delta(base, head, before, after, status, root):
     return selected
 
 
+def software_replay_delta(base, head, status, root, before=None, after=None):
+    """Select reviewed F7/G4 software replay from its own Git-locked inputs."""
+    # These runners import the Catalog/evidence root and their own Provider;
+    # G4 also checks page/bank metadata through the product projector.
+    # Changing unrelated workflows does not change any of those inputs.
+    shared = {
+        "release/plasma-openocd-engine.json",
+        "release/plasma-openocd-engine-artifacts.json",
+        "software/python/plasma_web/device_catalog.py",
+        "software/python/plasma_web/runtime_evidence_root.py",
+        "catalog/__init__.py",
+        "catalog/qualification/__init__.py",
+        "software/python/plasma_web/__init__.py",
+        ".github/workflows/ic-support-validation.yml",
+    }
+    changed = {item[-1] for item in status}
+    selected = set()
+    for family in ("STM32F7", "STM32G4"):
+        stem = family.lower()
+        packet = f"data/ic-support/research/{stem}-qualification-candidates-v1.json"
+        paths = shared | set(FAMILY_EVIDENCE[family]) | {
+            f"catalog/qualification/{stem}_qualification.py",
+            f"data/device-catalog/research/{stem}-commercial-icpn.csv",
+        }
+        if family == "STM32G4":
+            paths.add("controller/storage/src/plasma_web/catalog_product_projection/__init__.py")
+        # A changed/removed packet is always an affected raw replay. Read
+        # both revisions otherwise, so a modified profile cannot disappear.
+        for rev in (base, head):
+            document = json.loads(git("show", rev + ":" + packet, cwd=root))
+            profiles = document["reviewed_profiles"]
+            if not isinstance(profiles, dict) or not profiles or not all(
+                    posixpath.normpath(path) == path
+                    and path.startswith("data/ic-support/profiles/")
+                    and re.fullmatch("[0-9a-f]{40}", digest)
+                    for path, digest in profiles.items()):
+                raise ValueError("unresolved raw software replay profile ownership")
+            paths.update(profiles)
+        maker = ("STMicroelectronics", family)
+        if changed & paths or (before or {}).get(maker) != (after or {}).get(maker):
+            selected.add(family)
+    return selected
+
+
 def plan(base, head, root=ROOT):
     try:
         if not re.fullmatch("[0-9a-f]{40}", base) or not re.fullmatch("[0-9a-f]{40}", head):
@@ -241,8 +285,15 @@ def plan(base, head, root=ROOT):
         if owned.keys() & display.keys():
             raise ValueError("ambiguous Device Basic and qualification dependency owners")
         owned.update(display)
-        return select(before, after,
-                      [item[-1] for item in status if item[-1] != QUALIFICATION_INDEX], owned)
+        result = select(before, after,
+                        [item[-1] for item in status if item[-1] != QUALIFICATION_INDEX], owned)
+        # Preserve broad product policy checks and fail-closed unknown
+        # ownership; separately route these two raw historic replays.
+        if result["mode"] == "all" and result["reason"] != "shared manifest metadata changed":
+            selected = software_replay_delta(base, head, status, root, old, new)
+            result["staging"] = [family for family in result["staging"]
+                                 if family not in ("STM32F7", "STM32G4") or family in selected]
+        return result
     except (ValueError, KeyError, TypeError, AttributeError, OSError, ImportError,
             subprocess.CalledProcessError) as exc:
         return {"mode": "all", "reason": str(exc), "staging": list(FAMILIES)}
@@ -430,6 +481,33 @@ def self_test():
             "total_staging": len(FAMILIES), "nxp_only": len(nxp_plan["staging"]),
             "stm32f3_only": len(st_plan["staging"]), "shared": len(shared_plan["staging"]),
         }, sort_keys=True))
+    with tempfile.TemporaryDirectory(prefix="plasma-historical-replay-") as directory:
+        repo = Path(directory)
+        git("init", "-q", cwd=repo)
+        git("config", "user.name", "Catalog Delta Test", cwd=repo)
+        git("config", "user.email", "catalog-delta@example.invalid", cwd=repo)
+        for family in ("stm32f7", "stm32g4"):
+            path = f"data/ic-support/research/{family}-qualification-candidates-v1.json"
+            target = repo / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((ROOT / path).read_bytes())
+        git("add", ".", cwd=repo)
+        git("commit", "-qm", "Owned raw staging sources", cwd=repo)
+        ref = git("rev-parse", "HEAD", cwd=repo).strip()
+        assert software_replay_delta(ref, ref, [
+            ("M", ".github/workflows/openocd-software-qualification.yml")
+        ], repo) == set()
+        assert software_replay_delta(ref, ref, [
+            ("M", "catalog/qualification/stm32f7_qualification.py")
+        ], repo) == {"STM32F7"}
+        assert software_replay_delta(ref, ref, [
+            ("M", "release/plasma-openocd-engine.json")
+        ], repo) == {"STM32F7", "STM32G4"}
+        assert software_replay_delta(ref, ref, [], repo, {
+            ("STMicroelectronics", "STM32G4"): "previous"
+        }, {
+            ("STMicroelectronics", "STM32G4"): "changed"
+        }) == {"STM32G4"}
     print("CATALOG_FAMILY_DELTA_SELF_TEST_PASS")
 
 
