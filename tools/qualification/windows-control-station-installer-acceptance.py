@@ -567,35 +567,77 @@ def _assert_os_offline(release: Path) -> None:
 
 def _create_inherited_acl_fixture_directory(
         path: Path, service_sid: str, *, users_write: bool = False, foreign_full_control: bool = False) -> None:
-    """Create a disposable fixture with an exact protected, inheritable DACL.
+    """Create a disposable directory with exactly the requested inherited ACL.
 
-    icacls /grant:r replaces grants for named trustees only. It can leave
-    other explicit ACEs on a newly created directory, which then propagate
-    to its children. Construct the full DACL at creation instead of modifying
-    a directory with a host-dependent default security descriptor.
+    Use the same native CreateDirectoryW security-attributes mechanism as the
+    existing qualified private-directory primitive, not a shell or .NET
+    overload. Verify the actual directory DACL, not just the input SDDL.
     """
+    import ctypes as c
+    from ctypes import wintypes as w
+    from plasma_core.windows_state import _allowed_aces
+
     if path.exists() or path.is_symlink() or not re.fullmatch(r"S-1-[0-9]+(?:-[0-9]+)+", service_sid):
         raise InstallerAcceptanceError("ACL fixture requires a new directory and a valid service SID")
     path.parent.mkdir(parents=True, exist_ok=True)
-    users_rights = "0x1301bf" if users_write else "0x1200a9"
+    users_mask = 0x1301BF if users_write else 0x1200A9
+    expected = {(service_sid, 3, 0x1F01FF), ("S-1-5-32-544", 3, 0x1F01FF),
+                ("S-1-5-32-545", 3, users_mask)}
     sddl = (f"D:P(A;OICI;FA;;;{service_sid})(A;OICI;FA;;;BA)"
-            f"(A;OICI;{users_rights};;;BU)")
+            f"(A;OICI;0x{users_mask:x};;;BU)")
     if foreign_full_control:
+        expected.add(("S-1-1-0", 3, 0x1F01FF))
         sddl += "(A;OICI;FA;;;WD)"
-    directory = str(path).replace("'", "''")
-    expected_count = 4 if foreign_full_control else 3
-    _powershell(
-        "$ErrorActionPreference='Stop'; "
-        f"$path='{directory}'; "
-        "$acl=New-Object System.Security.AccessControl.DirectorySecurity; "
-        f"$acl.SetSecurityDescriptorSddlForm('{sddl}', "
-        "[System.Security.AccessControl.AccessControlSections]::Access); "
-        "[void][System.IO.Directory]::CreateDirectory($path,$acl); "
-        "$actual=Get-Acl -LiteralPath $path; "
-        f"if (-not $actual.AreAccessRulesProtected -or $actual.Access.Count -ne {expected_count} "
-        "-or @($actual.Access | Where-Object IsInherited).Count -ne 0) "
-        "{ throw 'disposable ACL fixture directory did not have the requested protected ACE set' }"
-    )
+
+    class SecurityAttributes(c.Structure):
+        _fields_ = [("nLength", w.DWORD), ("lpSecurityDescriptor", c.c_void_p),
+                    ("bInheritHandle", w.BOOL)]
+
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    security = c.WinDLL("advapi32", use_last_error=True)
+    convert = security.ConvertStringSecurityDescriptorToSecurityDescriptorW
+    convert.argtypes = [w.LPCWSTR, w.DWORD, c.POINTER(c.c_void_p), c.POINTER(w.DWORD)]
+    convert.restype = w.BOOL
+    create = kernel.CreateDirectoryW
+    create.argtypes = [w.LPCWSTR, c.POINTER(SecurityAttributes)]
+    create.restype = w.BOOL
+    free = kernel.LocalFree
+    free.argtypes, free.restype = [c.c_void_p], c.c_void_p
+    descriptor = c.c_void_p()
+    if not convert(sddl, 1, c.byref(descriptor), None):
+        raise InstallerAcceptanceError(f"fixture SDDL conversion failed: WinError {c.get_last_error()}")
+    try:
+        attrs = SecurityAttributes(c.sizeof(SecurityAttributes), descriptor, False)
+        if not create(str(path), c.byref(attrs)):
+            raise InstallerAcceptanceError(f"fixture CreateDirectoryW failed: WinError {c.get_last_error()}")
+    finally:
+        free(descriptor)
+
+    actual, acl = c.c_void_p(), c.c_void_p()
+    query = security.GetNamedSecurityInfoW
+    query.argtypes = [w.LPCWSTR, c.c_int, w.DWORD, c.c_void_p, c.c_void_p,
+                      c.POINTER(c.c_void_p), c.c_void_p, c.POINTER(c.c_void_p)]
+    query.restype = w.DWORD
+    # SE_FILE_OBJECT, DACL_SECURITY_INFORMATION.
+    error = query(str(path), 1, 4, None, None, c.byref(acl), None, c.byref(actual))
+    if error:
+        raise InstallerAcceptanceError(f"fixture GetNamedSecurityInfoW failed: WinError {error}")
+    try:
+        control, revision = w.WORD(), w.DWORD()
+        get_control = security.GetSecurityDescriptorControl
+        get_control.argtypes = [c.c_void_p, c.POINTER(w.WORD), c.POINTER(w.DWORD)]
+        get_control.restype = w.BOOL
+        if not get_control(actual, c.byref(control), c.byref(revision)):
+            raise InstallerAcceptanceError(f"fixture descriptor control query failed: WinError {c.get_last_error()}")
+        entries = _allowed_aces(acl)
+        if not control.value & 0x1000 or len(entries) != len(expected) or set(entries) != expected:
+            # Report only counts and flags, never the runner's account SID.
+            raise InstallerAcceptanceError(
+                f"fixture DACL mismatch: protected={bool(control.value & 0x1000)}, "
+                f"expected={len(expected)}, actual={len(entries)}, "
+                f"flags/masks={[(flags, hex(mask)) for _, flags, mask in entries]}")
+    finally:
+        free(actual)
 
 
 def _seed_inherited_credential_fixture(program_data: Path) -> None:
