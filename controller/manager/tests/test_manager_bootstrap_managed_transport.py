@@ -6,6 +6,7 @@ import pytest
 
 from plasma_manager.bootstrap import (
     BootstrapCredentialStore,
+    BootstrapEndpointError,
     BootstrapHttpClient,
     BootstrapManagerError,
     MANAGED_BOOTSTRAP_PATH_PREFIX,
@@ -17,6 +18,7 @@ from plasma_manager.bootstrap import (
 )
 from plasma_manager.config import PPURegistryEntry
 from plasma_manager.registry import PPURegistryStore
+from plasma_manager.shared_control import SharedControlError
 from plasma_manager.verified_bootstrap import VerifiedManagerBootstrapCoordinator
 
 
@@ -223,3 +225,48 @@ def test_authenticated_status_timeout_after_public_read(tmp_path, monkeypatch):
     pairing = coordinator.status("managed-ppu")["pairing"]
     assert pairing["authentication"] == "UNAVAILABLE"
     assert pairing["device_match"] is False
+
+
+@pytest.mark.parametrize("managed", [False, True])
+def test_mixed_registry_transport_refusal_is_target_local(tmp_path, monkeypatch, managed):
+    if managed:
+        _managed(monkeypatch)
+    else:
+        monkeypatch.delenv(MANAGED_BOOTSTRAP_TRANSPORT_ENV, raising=False)
+    good = MANAGED_ORIGIN if managed else "http://127.0.0.1:18080"
+    bad = "http://127.0.80.2:18080" if managed else MANAGED_ORIGIN
+    registry = PPURegistryStore((
+        PPURegistryEntry(endpoint=good, alias="healthy"),
+        PPURegistryEntry(endpoint=bad, alias="incompatible"),
+        PPURegistryEntry(endpoint="http://192.0.2.1:18080", alias="offline"),
+    ), tmp_path / "registry.json")
+    credentials = BootstrapCredentialStore(tmp_path / "credentials.json")
+    credentials.set("healthy", DEVICE_ID, TOKEN)
+    credentials.set("incompatible", DEVICE_ID, TOKEN)
+    FakeBootstrapClient.instances.clear()
+    coordinator = VerifiedManagerBootstrapCoordinator(
+        registry, credentials, 2.0, client_factory=FakeBootstrapClient,
+    )
+    coordinator.shared_control_check()
+    assert not FakeBootstrapClient.instances  # shared check performs no PPU I/O
+    assert coordinator.status("healthy")["pairing"]["device_authenticated"] is True
+    count = len(FakeBootstrapClient.instances)
+    with pytest.raises(BootstrapEndpointError):
+        coordinator.status("incompatible")
+    with pytest.raises(BootstrapEndpointError):
+        coordinator.assets("incompatible")
+    assert len(FakeBootstrapClient.instances) == count
+    monkeypatch.setenv(MANAGED_BOOTSTRAP_TRANSPORT_ENV, "invalid-global-policy")
+    with pytest.raises(SharedControlError, match="BOOTSTRAP_SHARED_AUTHORITY"):
+        coordinator.shared_control_check()
+
+
+def test_shared_credential_store_failure_remains_global(tmp_path, monkeypatch):
+    coordinator = ManagerBootstrapCoordinator(
+        _registry(tmp_path), BootstrapCredentialStore(tmp_path / "credentials.json"), 2.0,
+    )
+    def fail(_alias):
+        raise OSError("fixture storage failure")
+    monkeypatch.setattr(coordinator.credentials, "public_state", fail)
+    with pytest.raises(SharedControlError, match="BOOTSTRAP_SHARED_AUTHORITY_OSError"):
+        coordinator.shared_control_check()

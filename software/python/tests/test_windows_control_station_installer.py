@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,25 @@ def _load_acceptance():
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def test_installed_mock_fleet_defaults_and_bounds(tmp_path):
+    from plasma_server.mock_ppu._windows_job import mock_fleet_size
+    from plasma_server.mock_ppu._windows_pipe import native_mock_host
+
+    config = tmp_path / "mock-fleet.yaml"
+    assert mock_fleet_size(config) == (8, 8)
+    config.write_text("ppus: 3\nsites_per_ppu: 5\n", encoding="utf-8")
+    assert mock_fleet_size(config) == (3, 5)
+    for raw in ("ppus: 0\nsites_per_ppu: 8", "ppus: 9\nsites_per_ppu: 8",
+                "ppus: true\nsites_per_ppu: 8", "ppus: 8\nsites_per_ppu: 9",
+                "ppus: 8", "ppus: 8\nsites_per_ppu: 8\nextra: 1"):
+        config.write_text(raw, encoding="utf-8")
+        with pytest.raises(ValueError, match="mock-fleet|fleet counts"):
+            mock_fleet_size(config)
+    assert native_mock_host("127.0.0.1")
+    assert all(native_mock_host(f"127.0.80.{n}") for n in range(1, 9))
+    assert not any(native_mock_host(host) for host in ("0.0.0.0", "192.168.1.1", "127.0.80.9", "localhost"))
 
 
 def test_windows_installer_contract_constants_are_pinned() -> None:
@@ -78,6 +98,9 @@ def test_windows_service_launchers_only_use_bundled_runtimes() -> None:
     assert "[switch]$PreflightOnly" in manager
     assert "manager.pyz" not in manager
     assert "manager-venv" in manager
+    assert manager.index("$env:PYTHONDONTWRITEBYTECODE = '1'") < manager.index(
+        "& $python -I -B $runtime --config $configPath"
+    )
 
     assert "Resolve-BundledNode" in console
     assert "..\\host-runtime\\node\\node.exe" in console
@@ -264,3 +287,571 @@ def test_upgrade_requires_actual_durable_registry_and_config(tmp_path):
     registry.write_bytes(b'{"ppus":[{}]}')
     with pytest.raises(acceptance.InstallerAcceptanceError, match="modified preserved"):
         acceptance._verify_upgrade_state(tmp_path, snapshot)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows kernel Job Objects")
+def test_native_mock_job_kills_its_child_when_the_supervisor_stops(tmp_path):
+    import ctypes as c
+    from ctypes import wintypes as w
+    import subprocess
+    import time
+
+    # Use a disposable supervisor: joining its job must never capture pytest
+    # or the installed Manager. Its only child is our test-controlled process.
+    child_pid = tmp_path / "child.pid"
+    script = """
+import pathlib, subprocess, sys
+from plasma_server.mock_ppu._windows_job import own_launcher_process_tree
+own_launcher_process_tree()
+own_launcher_process_tree()
+child = subprocess.Popen(
+    [sys.executable, "-c", "import time; time.sleep(45)"],
+    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+target = pathlib.Path(sys.argv[1])
+staging = target.with_suffix(".tmp")
+staging.write_text(str(child.pid), encoding="ascii")
+staging.replace(target)
+child.wait()
+"""
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    kernel.OpenProcess.restype = w.HANDLE
+    kernel.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
+    kernel.WaitForSingleObject.restype = w.DWORD
+    kernel.TerminateProcess.argtypes = [w.HANDLE, w.UINT]
+    kernel.TerminateProcess.restype = w.BOOL
+    kernel.CloseHandle.argtypes = [w.HANDLE]
+    kernel.CloseHandle.restype = w.BOOL
+    handle = None
+    with subprocess.Popen([sys.executable, "-c", script, str(child_pid)], stderr=subprocess.PIPE) as launcher:
+        try:
+            deadline = time.monotonic() + 15
+            while not child_pid.is_file() and launcher.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            if launcher.poll() is not None:
+                pytest.fail(launcher.stderr.read().decode(errors="replace"))
+            assert child_pid.is_file(), "native supervisor never started its child"
+            # Keep the kernel handle for exactly this child across supervisor exit.
+            handle = kernel.OpenProcess(0x00100001, False, int(child_pid.read_text(encoding="ascii")))
+            assert handle, c.WinError(c.get_last_error())
+            assert kernel.WaitForSingleObject(handle, 0) == 258  # WAIT_TIMEOUT: child still live
+            launcher.kill()  # abrupt stop: no cooperative Python cleanup can satisfy this test
+            launcher.wait(timeout=5)
+            assert kernel.WaitForSingleObject(handle, 8_000) == 0
+        finally:
+            if launcher.poll() is None:
+                launcher.kill()
+                launcher.wait(timeout=5)
+            if handle:
+                if kernel.WaitForSingleObject(handle, 0) == 258:
+                    kernel.TerminateProcess(handle, 1)
+                kernel.CloseHandle(handle)
+
+
+def test_windows_mock_pipe_address_is_instance_scoped_and_local():
+    from plasma_server.mock_ppu._windows_pipe import pipe_address
+
+    address = pipe_address("a" * 32, "runtime")
+    assert address == "\\\\.\\pipe\\plasma-mock-" + "a" * 32 + "-runtime"
+    assert pipe_address("a" * 32, "admission") != address
+    for instance, role in (("server\\pipe", "runtime"), ("a" * 32, "deployment"),
+                           ("a" * 32, "runtime\\.."), ("A" * 32, "runtime")):
+        with pytest.raises(ValueError, match="pipe identity"):
+            pipe_address(instance, role)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows named-pipe ACLs")
+def test_native_mock_pipe_has_only_its_service_sid_and_refuses_first_instance_conflict():
+    import _winapi
+    import csv
+    import ctypes as c
+    from ctypes import wintypes as w
+    import os
+    import secrets
+    import subprocess
+    from plasma_server.mock_ppu._windows_pipe import open_server_handle, pipe_address
+
+    # Verify the effective kernel ACL, not merely the SDDL template.
+    sid = next(csv.reader(
+        subprocess.check_output(
+            [str(Path(os.environ["SystemRoot"]) / "System32" / "whoami.exe"),
+             "/user", "/fo", "csv", "/nh"], text=True).splitlines()
+    ))[1]
+    advapi = c.WinDLL("advapi32", use_last_error=True)
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    advapi.GetSecurityInfo.argtypes = [
+        w.HANDLE, c.c_int, w.DWORD, c.c_void_p, c.c_void_p,
+        c.c_void_p, c.c_void_p, c.POINTER(c.c_void_p),
+    ]
+    advapi.GetSecurityInfo.restype = w.DWORD
+    advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [
+        c.c_void_p, w.DWORD, w.DWORD, c.POINTER(w.LPWSTR), c.POINTER(w.DWORD),
+    ]
+    advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW.restype = w.BOOL
+    kernel.LocalFree.argtypes = [c.c_void_p]
+    kernel.LocalFree.restype = c.c_void_p
+    instance = secrets.token_hex(16)
+    handle = open_server_handle(instance, "runtime", first=True)
+    descriptor = c.c_void_p()
+    sddl = w.LPWSTR()
+    client = None
+    connect = None
+    try:
+        assert advapi.GetSecurityInfo(handle, 1, 4, None, None, None, None,
+                                     c.byref(descriptor)) == 0  # SE_FILE_OBJECT, DACL
+        assert advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            descriptor, 1, 4, c.byref(sddl), None)
+        from plasma_core import windows_state as state
+        assert state.current_sid() == sid  # independent whoami identity
+        dacl = sddl.value
+        assert dacl.startswith("D:P(A;;") and dacl.count("(") == 1
+        present, defaulted, acl = w.BOOL(), w.BOOL(), c.c_void_p()
+        assert state.security.GetSecurityDescriptorDacl(descriptor, c.byref(present), c.byref(acl), c.byref(defaulted))
+        assert present.value
+        state.validate_dacl(acl)  # compare real SIDs, including native LA/SY rendering
+        with pytest.raises(OSError) as conflict:
+            open_server_handle(instance, "runtime", first=True)
+        assert conflict.value.winerror == 5
+        connect = _winapi.ConnectNamedPipe(handle, overlapped=True)
+        client = _winapi.CreateFile(pipe_address(instance, "runtime"), 0xC0000000,
+                                     0, 0, 3, _winapi.FILE_FLAG_OVERLAPPED, 0)
+        assert _winapi.WaitForSingleObject(connect.event, 5_000) == 0
+        assert connect.GetOverlappedResult(False)[1] == 0
+    finally:
+        if connect is not None:
+            connect.cancel()
+        if client is not None:
+            _winapi.CloseHandle(client)
+        _winapi.CloseHandle(handle)
+        if sddl:
+            kernel.LocalFree(c.cast(sddl, c.c_void_p))
+        if descriptor:
+            kernel.LocalFree(descriptor)
+
+
+def test_windows_mock_runtime_refuses_physical_sites_or_package_actions(tmp_path):
+    from types import SimpleNamespace
+    from plasma_server.runtime_control import RuntimeControlError, RuntimeControlServer
+
+    mock = SimpleNamespace(config=SimpleNamespace(sites=[SimpleNamespace(interface="mock")]))
+    physical = SimpleNamespace(config=SimpleNamespace(sites=[
+        SimpleNamespace(interface="mock"), SimpleNamespace(interface="swd"),
+    ]))
+    with pytest.raises(RuntimeControlError, match="only Mock Sites"):
+        RuntimeControlServer(physical, None, mock_windows_instance="a" * 32)
+    with pytest.raises(RuntimeControlError, match="package actions"):
+        RuntimeControlServer(mock, None, object(), mock_windows_instance="a" * 32)
+    with pytest.raises(RuntimeControlError, match="cannot expose Unix control"):
+        RuntimeControlServer(mock, tmp_path / "socket", mock_windows_instance="a" * 32)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows native Runtime named pipe")
+def test_windows_mock_runtime_pipe_keeps_connection_lease_and_denies_package_actions():
+    import asyncio
+    import secrets
+    from types import SimpleNamespace
+    from plasma_server.mock_ppu._windows_pipe import pipe_address
+    from plasma_server.runtime_control import RuntimeControlServer, RuntimeQuiesceGate
+
+    async def verify():
+        # Exercise the real Runtime protocol and lease implementation. This is
+        # transport coverage, not evidence of MSI or Manager programming.
+        gate = RuntimeQuiesceGate()
+        instance = secrets.token_hex(16)
+        manager = SimpleNamespace(
+            config=SimpleNamespace(sites=[SimpleNamespace(interface="mock")]),
+            acquire_asset_set_quiesce=gate.acquire_held,
+            release_runtime_quiesce=gate.release,
+        )
+        control = RuntimeControlServer(manager, None, mock_windows_instance=instance)
+        await control.start()
+
+        async def client(operation):
+            loop = asyncio.get_running_loop()
+            reader = asyncio.StreamReader()
+            protocol = asyncio.StreamReaderProtocol(reader)
+            transport, _ = await loop.create_pipe_connection(
+                lambda: protocol, pipe_address(instance, "runtime"))
+            writer = asyncio.StreamWriter(transport, protocol, reader, loop)
+            writer.write(json.dumps({"operation": operation}).encode() + b"\n")
+            await writer.drain()
+            return writer, json.loads(await asyncio.wait_for(reader.readline(), 5))
+
+        try:
+            writer, result = await client("hold_asset_activation")
+            assert result["ok"] and gate.active()
+            assert result["result"]["lease_kind"] == "connection_held"
+            denied, result = await client("package_action")
+            assert result["ok"] is False
+            assert result["error"]["message"] == "package actions are not enabled on this Runtime"
+            denied.close()
+            await denied.wait_closed()
+            assert gate.active(), "a different request cannot release the held lease"
+            writer.close()
+            await writer.wait_closed()
+            for _ in range(50):
+                if not gate.active():
+                    break
+                await asyncio.sleep(0.02)
+            assert not gate.active(), "Windows pipe disconnect must release the Runtime lease"
+        finally:
+            await control.close()
+
+    asyncio.run(verify())
+
+
+def test_windows_mock_gateway_cannot_choose_the_unauthenticated_host_lab_mode(tmp_path, capsys):
+    from plasma_web import gateway_phase3
+
+    with pytest.raises(SystemExit) as error:
+        gateway_phase3.main(argv=[
+            "--mock-windows-instance", "a" * 32, "--host-lab-unauthenticated-writes",
+        ])
+    assert error.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit) as error:
+        gateway_phase3.main(argv=[
+            "--mock-windows-instance", "a" * 32, "--host", "0.0.0.0",
+            "--plasma-host", "127.0.0.1", "--ppu-config", str(tmp_path / "not-opened.yaml"),
+        ])
+    assert error.value.code == 2
+    assert "canonical loopback Mock Runtime" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows state ACL and byte-range locks")
+def test_native_mock_state_rejects_foreign_acl_reparse_and_competing_writer(tmp_path, monkeypatch):
+    import os
+    import subprocess
+    from plasma_core import windows_state as state
+
+    monkeypatch.setenv("PLASMA_MOCK_WINDOWS_INSTANCE", "b" * 32)
+    root = tmp_path / "private"
+    state.protect_new_directory(root)
+    lock = root / "writer.lock"
+    fd = state.open_private(lock, os.O_RDWR | os.O_CREAT)
+    os.write(fd, b"protected-state")
+    try:
+        state.flock(fd, state.LOCK_EX | state.LOCK_NB)
+        code = """
+import os, sys
+from pathlib import Path
+from plasma_core import windows_state as state
+fd = state.open_private(Path(sys.argv[1]), os.O_RDWR)
+try:
+    state.flock(fd, state.LOCK_EX | state.LOCK_NB)
+except BlockingIOError:
+    sys.exit(17)
+finally:
+    os.close(fd)
+"""
+        assert subprocess.run([sys.executable, "-c", code, str(lock)], timeout=10).returncode == 17
+    finally:
+        os.close(fd)
+    assert subprocess.run([sys.executable, "-c", code, str(lock)], timeout=10).returncode == 0
+    link = root / "untrusted-link"
+    link.symlink_to(lock)
+    with pytest.raises(OSError, match="reparse"):
+        state.open_private(link, os.O_RDONLY)
+    subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32/icacls.exe"),
+                    str(lock), "/grant", "*S-1-1-0:F"], check=True, capture_output=True, timeout=10)
+    with pytest.raises(OSError, match="outside its service identity"):
+        state.open_private(lock, os.O_RDONLY)
+    with pytest.raises(OSError, match="outside its service identity"):
+        state.open_private(lock, os.O_WRONLY | os.O_TRUNC)
+    assert lock.read_bytes() == b"protected-state"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows journal ACLs")
+def test_native_b3_reconciles_private_coordinator_journal(tmp_path, monkeypatch):
+    import os
+    import subprocess
+    from plasma_core import windows_state
+    from .ppu_control_plane_fixture import staged_control_plane
+
+    monkeypatch.setenv("PLASMA_MOCK_WINDOWS_INSTANCE", "c" * 32)
+    plane = staged_control_plane()
+    modules = []
+    for role in ("deployment", "service"):
+        spec = importlib.util.spec_from_file_location(
+            f"native_b3_{role}", plane / f"ppu-bootstrap-{role}.py")
+        assert spec and spec.loader
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        modules.append(module)
+    engine, service = modules
+    root = tmp_path / "bootstrap"
+    windows_state.protect_new_directory(root)
+    paths = service.ServicePaths(state_root=root)
+    # The API journal is polled while B3 publishes its next state. It must
+    # read from the native ACL-validated handle, not reopen the pathname.
+    api_path = paths.deployment_record
+    api_record = {"schema_version": 1, "transaction_id": "1" * 32,
+                  "upload_id": "2" * 32, "state": "queued"}
+    service._atomic_json(api_path, api_record)
+    original_read_text = Path.read_text
+
+    def reject_api_path_reopen(path, *args, **kwargs):
+        if path == api_path:
+            pytest.fail("private API journal was reopened by pathname")
+        return original_read_text(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", reject_api_path_reopen)
+        assert service._deployment_api_record(paths) == api_record
+        api_record["state"] = "running"
+        service._atomic_json(api_path, api_record)
+        assert service._deployment_api_record(paths) == api_record
+
+    # A failed native journal rename must never launch the B3 runner again.
+    # Inject only the filesystem error; the real native publication and
+    # private-handle read still execute on retry.
+    original_replace = service._replace
+    replacements = []
+
+    def transient_replace(source, destination):
+        replacements.append((source, destination))
+        if len(replacements) == 1:
+            raise __import__("ctypes").WinError(32)
+        return original_replace(source, destination)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "_replace", transient_replace)
+        api_record["state"] = "recovery_required"
+        service._atomic_json(api_path, api_record)
+        assert service._deployment_api_record(paths) == api_record
+        assert len(replacements) == 2 and replacements[0] == replacements[1]
+
+    def permanent_replace(source, destination):
+        raise __import__("ctypes").WinError(5)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "_replace", permanent_replace)
+        with pytest.raises(OSError):
+            service._atomic_json(api_path, {**api_record, "state": "succeeded"})
+        assert service._deployment_api_record(paths) == api_record
+    subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32/icacls.exe"),
+                    str(api_path), "/grant", "*S-1-1-0:F"], check=True, capture_output=True, timeout=10)
+    with pytest.raises(service.BootstrapServiceError, match="cannot read bootstrap state"):
+        service._deployment_api_record(paths)
+
+    journal = engine.Journal(paths.coordinator_journal)
+    assert journal.read() is None
+    assert service._read_coordinator_journal(paths) is None
+    api_tx, engine_tx, digest = "a" * 32, "b" * 32, "d" * 64
+    record = engine.DeploymentRecord(
+        1, engine_tx, "received", 0, 0.0, 0.0, "bundle.zip",
+        release_id="native-b3", artifact_sha256=digest, kind="bundle",
+        api_transaction_id=api_tx,
+    )
+    journal.write(record, "received")
+    journal.write(record, "asset_set_active")
+    assert paths.coordinator_journal.stat().st_mode & 0o077  # Windows synthesized mode, not its ACL.
+    assert journal.read() == record
+    evidence = {"result": "PASS", "mode": "activate", "stage": "bundle_install_and_activate",
+                "ready": False, "archive_sha256": digest, "transaction": {"transaction_id": engine_tx},
+                "active_asset_set": {"asset_set_sha256": digest}}
+    args = {"previous_coordinator_id": None, "runner_result": evidence,
+            "fpga_load": False, "mode": "activate"}
+    assert service._reconcile_b3_install_result(paths, api_transaction_id=api_tx, **args) == {
+        "api_transaction_id": api_tx, "coordinator_transaction_id": engine_tx,
+        "coordinator_release_id": "native-b3", "coordinator_state": "asset_set_active",
+    }
+    with pytest.raises(service.BootstrapServiceError, match="B3_COORDINATOR_RECEIPT_UNRECONCILED"):
+        service._reconcile_b3_install_result(paths, api_transaction_id="e" * 32, **args)
+    path = paths.coordinator_journal
+    original = path.read_bytes()
+    subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32/icacls.exe"),
+                    str(path), "/grant", "*S-1-1-0:F"], check=True, capture_output=True, timeout=10)
+    with pytest.raises(engine.DeploymentError, match="deployment journal is unreadable"):
+        journal.read()
+    with pytest.raises(service.BootstrapServiceError, match="Coordinator journal is unavailable"):
+        service._reconcile_b3_install_result(paths, api_transaction_id=api_tx, **args)
+    assert path.read_bytes() == original
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires the native Windows Mock PPU stack")
+@pytest.mark.parametrize("fleet_size,site_count", [(1, 1), (2, 3)])
+def test_native_mock_stack_starts_canonical_runtime_bootstrap_and_authenticated_gateway(
+        tmp_path, fleet_size, site_count):
+    import subprocess
+    import time
+    from urllib.request import ProxyHandler, build_opener
+
+    from plasma_server.mock_ppu import MockPPUSpec, fleet_specs
+
+    spec = importlib.util.spec_from_file_location("native_mock_plane_builder", REPO_ROOT / "scripts/ppu-runtime.py")
+    builder = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = builder
+    spec.loader.exec_module(builder)
+    plane = builder.stage_control_plane(REPO_ROOT, tmp_path / "control-plane")
+    logs = tmp_path / "logs"
+    devices = fleet_specs(MockPPUSpec(tmp_path / "device", plane, sites=site_count, host="127.0.0.1"), fleet_size)
+    assert len({item.gateway_url for item in devices}) == fleet_size
+    assert len({item.root for item in devices}) == fleet_size
+    direct = build_opener(ProxyHandler({}))
+    with (tmp_path / "supervisor.log").open("w+b") as output:
+        launcher = subprocess.Popen([
+            sys.executable, "-m", "plasma_server.mock_ppu", "serve", "--root", str(tmp_path / "device"),
+            "--control-plane", str(plane), "--host", "127.0.0.1",
+            "--fleet-size", str(fleet_size), "--sites", str(site_count), "--log-dir", str(logs),
+            "--mock-runtime-profile", str(tmp_path / "settings.yaml"),
+        ], stdout=output, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 90
+            observed = {}
+            while time.monotonic() < deadline and launcher.poll() is None:
+                try:
+                    for device in devices:
+                        with direct.open(f"{device.bootstrap_url}/v1/status", timeout=2) as response:
+                            status = json.load(response)
+                        with direct.open(f"{device.gateway_url}/api/auth/challenge", timeout=2) as response:
+                            challenge = json.load(response)
+                        with direct.open(f"{device.gateway_url}/api/status", timeout=2) as response:
+                            runtime = json.load(response)
+                        if status["operation"]["operation_state"] != "IDLE":
+                            break
+                        assert challenge
+                        assert status["target"]["platform"] == "mock"
+                        assert runtime["ppu"]["ppu_id"] == device.device_id
+                        assert runtime["ppu"]["site_count"] == site_count
+                        assert runtime["ppu"]["enabled_site_count"] == site_count
+                        observed[device.alias] = device.device_id
+                    else:
+                        with direct.open(f"{devices[0].gateway_url}/api/mock/runtime", timeout=2) as response:
+                            settings = json.load(response)
+                        assert settings["ok"] is True
+                        assert settings["mock_runtime"]["enabled"] is True
+                        assert len(set(observed.values())) == fleet_size
+                        break
+                except (OSError, KeyError):
+                    pass
+                time.sleep(0.1)
+            else:
+                output.seek(0)
+                evidence = output.read().decode(errors="replace")
+                for log in logs.glob("*.log"):
+                    evidence += log.read_text(encoding="utf-8", errors="replace")[-6000:]
+                pytest.fail(f"native canonical Mock fleet never became IDLE: {observed}\n{evidence}")
+        finally:
+            launcher.kill()
+            launcher.wait(timeout=10)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows credential ownership and ACLs")
+def test_native_manager_credentials_survive_reload_and_refuse_broadened_acl(tmp_path):
+    import os
+    import subprocess
+    from plasma_core import windows_state
+    from plasma_manager.bootstrap import BootstrapCredentialStore, BootstrapCredentialError
+
+    path = tmp_path / "bootstrap-credentials.json"
+    store = BootstrapCredentialStore(path)
+    store.set("native-mock", "ppu-device-native-test-0001", "n" * 40,
+              generation=2, controller_id="native-test-controller")
+    store.record_class("native-mock", "mock")
+    windows_state.validate_path(path)
+    restored = BootstrapCredentialStore(path)
+    assert restored.credential_for("native-mock") == ("ppu-device-native-test-0001", "n" * 40)
+    assert restored.public_state("native-mock") == store.public_state("native-mock")
+    assert "token" not in restored.public_state("native-mock")
+    link = tmp_path / "credential-link.json"
+    link.symlink_to(path)
+    with pytest.raises(BootstrapCredentialError, match="cannot load Bootstrap credentials"):
+        BootstrapCredentialStore(link)
+    subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32/icacls.exe"),
+                    str(path), "/grant", "*S-1-1-0:F"], check=True, capture_output=True, timeout=10)
+    with pytest.raises(BootstrapCredentialError, match="cannot load Bootstrap credentials"):
+        BootstrapCredentialStore(path)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows ACL policy")
+def test_native_inherited_credential_read_execute_mask_never_accepts_write():
+    from plasma_core.windows_state import _file_read_execute_only
+
+    for mask in (0x1200A9, 0x120089, 0xA0000000, 0x80000000, 0x20000000):
+        assert _file_read_execute_only(mask)
+    for extra in (0x40000000, 0x10000000, 0x00000002, 0x00000004,
+                  0x00000010, 0x00000100, 0x00010000, 0x00040000,
+                  0x00080000, 0x02000000, 0x04000000):
+        assert not _file_read_execute_only(0x1200A9 | extra)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows inherited DACLs")
+def test_native_installer_restricts_only_known_inherited_credential_acl(tmp_path):
+    import os
+    import subprocess
+    from plasma_core import windows_state
+    from plasma_manager.bootstrap import BootstrapCredentialStore, BootstrapCredentialError
+
+    icacls = str(Path(os.environ["SystemRoot"]) / "System32/icacls.exe")
+    sid = windows_state.current_sid()
+    fixture = _load_acceptance()
+    root = tmp_path / "old-install-state"
+    fixture._create_inherited_acl_fixture_directory(root, sid)
+    source = tmp_path / "synthetic-private-credentials.json"
+    store = BootstrapCredentialStore(source)
+    store.set("native-mock", "ppu-device-native-test-0001", "n" * 40,
+              generation=2, controller_id="native-test-controller")
+    payload = source.read_bytes()
+    credential = root / "bootstrap-credentials.json"
+    credential.write_bytes(payload)
+    with pytest.raises(BootstrapCredentialError, match="cannot load Bootstrap credentials"):
+        BootstrapCredentialStore(credential)
+    assert windows_state.restrict_inherited_credential_acl(credential)
+    assert not windows_state.restrict_inherited_credential_acl(credential)
+    assert credential.read_bytes() == payload
+    assert BootstrapCredentialStore(credential).public_state("native-mock") == store.public_state("native-mock")
+    subprocess.run([icacls, str(credential), "/grant", "*S-1-1-0:F"],
+                   check=True, capture_output=True, timeout=10)
+    with pytest.raises(OSError, match="unexpected access grants"):
+        windows_state.restrict_inherited_credential_acl(credential)
+    with pytest.raises(BootstrapCredentialError, match="cannot load Bootstrap credentials"):
+        BootstrapCredentialStore(credential)
+    assert credential.read_bytes() == payload
+
+    # Reproduce the same directory inheritance, but now grant Users write.
+    # The repair must refuse it even though the account is otherwise known.
+    writable_root = tmp_path / "writable-users-state"
+    fixture._create_inherited_acl_fixture_directory(writable_root, sid, users_write=True)
+    writable = writable_root / "bootstrap-credentials.json"
+    writable.write_bytes(payload)
+    with pytest.raises(OSError, match="unexpected access grants"):
+        windows_state.restrict_inherited_credential_acl(writable)
+    with pytest.raises(BootstrapCredentialError, match="cannot load Bootstrap credentials"):
+        BootstrapCredentialStore(writable)
+    assert writable.read_bytes() == payload
+
+    # Reproduce #579's actual rejected class: inherited foreign Full Control.
+    # The exact foreign SID was intentionally not logged by the product.
+    foreign_root = tmp_path / "foreign-inherited-state"
+    fixture._create_inherited_acl_fixture_directory(foreign_root, sid, foreign_full_control=True)
+    foreign = foreign_root / "bootstrap-credentials.json"
+    foreign.write_bytes(payload)
+    with pytest.raises(OSError, match=r"unexpected access grants \(role=foreign, flags=0x10, mask=0x001f01ff\)"):
+        windows_state.restrict_inherited_credential_acl(foreign)
+    with pytest.raises(BootstrapCredentialError, match="cannot load Bootstrap credentials"):
+        BootstrapCredentialStore(foreign)
+    assert foreign.read_bytes() == payload
+
+
+def test_installed_mock_reopens_durable_replay_floor_after_batch(tmp_path):
+    from plasma_core.errors import PlasmaError
+    from plasma_core.job_logging import OutputManager, atomic_write_json
+
+    output = OutputManager(tmp_path)
+    latest_job = "job-20260101-124500-00000001"
+    older_job = "job-20260101-120000-00000002"
+    clock = datetime(2026, 1, 1, 12, 45, tzinfo=timezone.utc).timestamp()
+    atomic_write_json(tmp_path / latest_job / "job_state.json", {"state": "success"})
+
+    # Runtime startup rebuilds the receipt index and persists its admission floor.
+    output.maintain_receipts(now=clock)
+    assert output.replay_floor() == clock - output.admission_window_s
+    reopened = OutputManager(tmp_path)
+    reopened.maintain_receipts(now=clock)
+    assert reopened.replay_floor() == output.replay_floor()
+    with pytest.raises(PlasmaError, match="BELOW_REPLAY_FLOOR"):
+        reopened.check_job_admission(older_job, now=clock)
+    assert (tmp_path / latest_job / "job_state.json").is_file()

@@ -4,6 +4,8 @@ import ipaddress
 import json
 import os
 import tempfile
+import sys
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -43,6 +45,10 @@ MANAGED_BOOTSTRAP_RUNTIME_GATEWAY_HOST_ENV = "PLASMA_MANAGER_BOOTSTRAP_RUNTIME_G
 
 class BootstrapManagerError(RuntimeError):
     """Raised when Manager cannot safely control a registered PPU Bootstrap."""
+
+
+class BootstrapEndpointError(BootstrapManagerError):
+    """This registered PPU is incompatible with the configured transport."""
 
 
 class BootstrapCredentialError(BootstrapManagerError):
@@ -108,17 +114,17 @@ def bootstrap_endpoint_for_gateway(gateway_endpoint: str) -> str:
     canonical = normalize_endpoint(gateway_endpoint)
     parsed = urlsplit(canonical)
     if parsed.hostname is None:
-        raise BootstrapManagerError("registered Plasma Gateway endpoint has no host")
+        raise BootstrapEndpointError("registered Plasma Gateway endpoint has no host")
 
     if _managed_bootstrap_transport_enabled():
         if parsed.scheme != "https":
-            raise BootstrapManagerError(
+            raise BootstrapEndpointError(
                 "managed Bootstrap transport requires the protected HTTPS Gateway origin"
             )
         return canonical
 
     if parsed.scheme != "http":
-        raise BootstrapManagerError(
+        raise BootstrapEndpointError(
             "Bootstrap transport supports the controlled private HTTP commissioning link only"
         )
     host = parsed.hostname
@@ -211,7 +217,7 @@ class BootstrapCredentialStore:
     """Manager-owned device secrets, separate from public registry state."""
 
     def __init__(self, path: Path | None) -> None:
-        self.path = path.resolve() if path is not None else None
+        self.path = (path.absolute() if sys.platform == "win32" else path.resolve()) if path is not None else None
         self._lock = RLock()
         self._credentials: dict[str, BootstrapCredential] = {}
         # Learned from the enrolled device's MACed status; kept beside (not in)
@@ -370,15 +376,23 @@ class BootstrapCredentialStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary: Path | None = None
         try:
-            fd, name = tempfile.mkstemp(prefix=f".{self.path.name}.", suffix=".tmp", dir=self.path.parent)
-            temporary = Path(name)
+            if sys.platform == "win32":
+                from plasma_core import windows_state
+                temporary = self.path.with_name(f".{self.path.name}.{uuid.uuid4().hex}.tmp")
+                fd = windows_state.open_private(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+            else:
+                fd, name = tempfile.mkstemp(prefix=f".{self.path.name}.", suffix=".tmp", dir=self.path.parent)
+                temporary = Path(name)
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
                 json.dump(payload, stream, indent=2, sort_keys=True)
                 stream.write("\n")
                 stream.flush()
                 os.fsync(stream.fileno())
             temporary.chmod(0o600)
-            os.replace(temporary, self.path)
+            if sys.platform == "win32":
+                windows_state.replace(temporary, self.path)
+            else:
+                os.replace(temporary, self.path)
             self.path.chmod(0o600)
         except OSError as exc:
             if temporary is not None:
@@ -388,15 +402,26 @@ class BootstrapCredentialStore:
                     pass
             raise BootstrapCredentialError(f"cannot persist Bootstrap credentials: {self.path}") from exc
 
-    @classmethod
-    def _load(cls, path: Path) -> dict[str, BootstrapCredential]:
+    @staticmethod
+    def _read_payload(path: Path):
         try:
-            mode = path.stat().st_mode & 0o777
-            payload = json.loads(path.read_text(encoding="utf-8"))
+            if sys.platform == "win32":
+                from plasma_core import windows_state
+                with os.fdopen(windows_state.open_private(path, os.O_RDONLY), "rb") as stream:
+                    payload = json.load(stream)
+                mode = 0  # The native owner/DACL check above is authoritative.
+            else:
+                mode = path.stat().st_mode & 0o777
+                payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise BootstrapCredentialError(f"cannot load Bootstrap credentials: {path}") from exc
         if mode & 0o077:
             raise BootstrapCredentialError("Bootstrap credential file must be mode 0600 or stricter")
+        return payload
+
+    @classmethod
+    def _load(cls, path: Path) -> dict[str, BootstrapCredential]:
+        payload = cls._read_payload(path)
         schema = payload.get("schema_version") if isinstance(payload, dict) else None
         if schema not in (BOOTSTRAP_CREDENTIAL_SCHEMA, _LEGACY_CREDENTIAL_SCHEMA):
             raise BootstrapCredentialError("unsupported Bootstrap credential schema")
@@ -432,7 +457,7 @@ class BootstrapCredentialStore:
     @staticmethod
     def _load_classes(path: Path, credentials: Mapping[str, BootstrapCredential]) -> dict[str, str]:
         try:
-            raw = json.loads(path.read_text(encoding="utf-8")).get("ppu_classes", {})
+            raw = BootstrapCredentialStore._read_payload(path).get("ppu_classes", {})
         except (OSError, ValueError, AttributeError) as exc:
             raise BootstrapCredentialError(f"cannot load Bootstrap credentials: {path}") from exc
         if not isinstance(raw, dict) or any(
@@ -446,7 +471,7 @@ class BootstrapCredentialStore:
         if self.path is None or not self.path.exists():
             return False
         try:
-            schema = json.loads(self.path.read_text(encoding="utf-8")).get("schema_version")
+            schema = self._read_payload(self.path).get("schema_version")
         except (OSError, ValueError, AttributeError) as exc:
             raise BootstrapCredentialError(f"cannot load Bootstrap credentials: {self.path}") from exc
         if schema == BOOTSTRAP_CREDENTIAL_SCHEMA:
@@ -668,7 +693,8 @@ class ManagerBootstrapCoordinator:
                 self.credentials.record_for(alias)
             for record in records:
                 self.credentials.public_state(record.alias)
-                bootstrap_endpoint_for_gateway(record.endpoint)
+                # Endpoint compatibility belongs to the individual PPU.
+                # A registered peer must not prevent unrelated Batch admission.
 
     def _entry(self, alias: str):
         normalized = normalize_registry_alias(alias)
@@ -680,7 +706,7 @@ class ManagerBootstrapCoordinator:
 
     def _live(self, alias: str):
         normalized, record = self._entry(alias)
-        with shared_boundary("BOOTSTRAP_CLIENT_CONFIGURATION"):
+        with shared_boundary("BOOTSTRAP_CLIENT_CONFIGURATION", local_refusals=(BootstrapEndpointError,)):
             endpoint = bootstrap_endpoint_for_gateway(record.endpoint)
             client = self.client_factory(endpoint, self.timeout_s)
         status, payload = client.status()
@@ -695,7 +721,7 @@ class ManagerBootstrapCoordinator:
         normalized, record = self._entry(alias)
         with shared_boundary("CREDENTIAL_READ", local_refusals=(BootstrapCredentialError,)):
             enrolled = self.credentials.record_for(normalized)
-        with shared_boundary("BOOTSTRAP_CLIENT_CONFIGURATION"):
+        with shared_boundary("BOOTSTRAP_CLIENT_CONFIGURATION", local_refusals=(BootstrapEndpointError,)):
             client = self.client_factory(bootstrap_endpoint_for_gateway(record.endpoint), self.timeout_s)
         client.expected_generation = enrolled.generation
         return normalized, record, client, enrolled.device_id, enrolled.token

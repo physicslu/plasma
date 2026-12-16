@@ -34,18 +34,29 @@ from __future__ import annotations
 import collections
 import copy
 import errno
-import fcntl
 import hashlib
 import json
 import os
 import re
 import secrets
+import shutil
 import threading
 import time
 import weakref
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping
+
+if os.name == "nt":
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    from plasma_core import windows_state as fcntl
+else:
+    import fcntl
+
+_BINARY = getattr(os, "O_BINARY", 0)
 
 SCHEMA = "plasma.manager.event-log.v2"
 DIRECTORY_NAME = "production-log"
@@ -83,8 +94,7 @@ class ProductionLogError(RuntimeError):
 
 
 def _statvfs_free(path: Path) -> int:
-    stat = os.statvfs(path)
-    return stat.f_bavail * stat.f_frsize
+    return shutil.disk_usage(path).free
 
 
 def _utcnow() -> datetime:
@@ -108,16 +118,75 @@ def _fsync_directory(path: Path) -> None:
         os.close(fd)
 
 
+def _stat_named_file(path: Path) -> os.stat_result:
+    if os.name != "nt":
+        return os.stat(path, follow_symlinks=False)
+
+    # CPython 3.12's path stat on Windows reports creation time as ctime,
+    # while fstat reports NT change time. Open only metadata, without following
+    # a reparse point, then use fstat for both the name and the write handle.
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    create.restype = wintypes.HANDLE
+    # FILE_READ_ATTRIBUTES, share read/write/delete, OPEN_EXISTING,
+    # FILE_FLAG_OPEN_REPARSE_POINT. No content access or share-mode changes
+    # to the journal's write handle.
+    handle = create(str(path), 0x80, 0x7, None, 3, 0x00200000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | _BINARY)
+    except OSError:
+        close = kernel.CloseHandle
+        close.argtypes = (wintypes.HANDLE,)
+        close.restype = wintypes.BOOL
+        close(handle)
+        raise
+    try:
+        info = os.fstat(fd)
+        # Do not accept an object without a stable file identity, a directory,
+        # or a final-component reparse point as the journal or HEAD.
+        if not info.st_ino or info.st_file_attributes & (0x10 | 0x400):
+            raise OSError(f"not an identifiable ordinary file: {path}")
+        return info
+    finally:
+        os.close(fd)
+
+
+def _create_log_file(path: Path) -> None:
+    if os.name != "nt":
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_APPEND, 0o600)
+        os.close(fd)
+        return
+    # Publish the new name without replacing a collision. The actual
+    # LOG.OPEN event is subsequently appended and flushed before publishing HEAD.
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _BINARY, 0o600)
+    try:
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        fcntl.replace(temporary, path, replace_existing=False)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def _atomic_write(path: Path, data: bytes) -> None:
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
-        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _BINARY, 0o600)
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        _fsync_directory(path.parent)
+        if os.name == "nt":
+            fcntl.replace(temporary, path)
+        else:
+            os.replace(temporary, path)
+            _fsync_directory(path.parent)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
@@ -460,7 +529,7 @@ class ProductionLog:
 
     # ------------------------------------------------------------ lifecycle
     def _acquire_directory_lock(self) -> None:
-        fd = os.open(self.directory / LOCK_NAME, os.O_RDWR | os.O_CREAT, 0o600)
+        fd = os.open(self.directory / LOCK_NAME, os.O_RDWR | os.O_CREAT | _BINARY, 0o600)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
@@ -590,8 +659,7 @@ class ProductionLog:
                 raise OSError("no active production log")
             fd_stat = os.fstat(self._fd)
             stamp = self._file_stamp(fd_stat)
-            named = self._file_stamp(os.stat(self.directory / self._file,
-                                             follow_symlinks=False))
+            named = self._file_stamp(_stat_named_file(self.directory / self._file))
             if (stamp != named or fd_stat.st_nlink != 1
                     or fd_stat.st_size != expected_size
                     or (unchanged and stamp != self._active_stamp)):
@@ -614,8 +682,7 @@ class ProductionLog:
 
     def _check_head(self) -> None:
         try:
-            if self._file_stamp(os.stat(self.directory / HEAD_NAME,
-                                         follow_symlinks=False)) != self._head_stamp:
+            if self._file_stamp(_stat_named_file(self.directory / HEAD_NAME)) != self._head_stamp:
                 raise OSError("HEAD was changed or replaced")
         except OSError as exc:
             self._failure = "PRODUCTION_LOG_HEAD_CHANGED"
@@ -850,11 +917,9 @@ class ProductionLog:
             if newest is not None and file_order(name) <= file_order(newest):
                 continue
             try:
-                fd = os.open(self.directory / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL
-                             | os.O_APPEND, 0o600)
+                _create_log_file(self.directory / name)
             except FileExistsError:
                 continue
-            os.close(fd)
             return name
         raise ProductionLogError("PRODUCTION_LOG_NAME_EXHAUSTED", stamp)
 
@@ -887,7 +952,7 @@ class ProductionLog:
                 self.verify_durable()
             try:
                 name = self._next_name()
-                fd = os.open(self.directory / name, os.O_WRONLY | os.O_APPEND)
+                fd = os.open(self.directory / name, os.O_WRONLY | os.O_APPEND | _BINARY)
             except OSError as exc:
                 self._failure = f"PRODUCTION_LOG_ROTATION_{type(exc).__name__}"
                 raise ProductionLogError(self._failure, str(exc)) from exc
@@ -907,12 +972,12 @@ class ProductionLog:
                 self._pending_since = self.monotonic()
                 self._sync()
                 self._opening_bytes = self._size
-                _fsync_directory(self.directory)
+                if os.name != "nt":
+                    _fsync_directory(self.directory)
                 _atomic_write(self.directory / HEAD_NAME, _dumps(
                     {"schema": SCHEMA, "file": name,
                      "updated_at": self.clock().isoformat()}) + b"\n")
-                self._head_stamp = self._file_stamp(os.stat(
-                    self.directory / HEAD_NAME, follow_symlinks=False))
+                self._head_stamp = self._file_stamp(_stat_named_file(self.directory / HEAD_NAME))
                 self.verify_durable()
             except (OSError, ProductionLogError) as exc:
                 if self._failure is None:
