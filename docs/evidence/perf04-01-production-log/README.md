@@ -1,7 +1,6 @@
 # PERF-04-01 evidence: Unified Production Log (host-only)
 
-Design: Unified Production Log v1 (Issue #1665), superseded by UEL-01
-`docs/architecture/unified-event-log-v2.md`. This evidence is historical.
+Design: `docs/architecture/unified-production-log-v1.md`. Tracking: Issue #1665.
 
 **Scope.** Host-only. The Manager engine is real; PPU execution uses the PR
 #1658 source-native EventGateway timing model. Physical PPU, Z2, FPGA, DUT,
