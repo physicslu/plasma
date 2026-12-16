@@ -76,7 +76,13 @@ test("Engineering Job Log is newest-first and Download .log exports the same ord
   const path = await download.path();
   expect(path).not.toBeNull();
   const fileText = await readFile(path!, "utf8");
-  expect(fileText).toBe(`${visibleLines.join("\n")}\n`);
+  // Same lines, same order. Manager lines are downloaded exactly as the log
+  // file holds them (ASCII, \uXXXX, TAB + JSON); the screen decodes the summary.
+  const identity = (line: string) => line.split(" ").slice(0, 2).join(" ");
+  const fileLines = fileText.replace(/\n$/, "").split("\n");
+  expect(fileLines.map(identity)).toEqual(visibleLines.map(identity));
+  expect(fileLines.filter(line => line.includes("OPERATOR.TARGET_SELECTED"))
+    .every(line => line.includes("[TARGET] SELECT \\u00b7 PPU ") && line.includes("\t{"))).toBe(true);
 
   await page.getByRole("button", { name: "清除", exact: true }).click();
   await expect(entries).toHaveCount(0);

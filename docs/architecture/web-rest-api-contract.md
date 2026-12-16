@@ -351,23 +351,22 @@ including evicted/restarted Jobs. Overflow is explicit and stays pending.
 
 ### Controller production history storage boundary
 
-Since PERF-04-01 (`unified-production-log-v1.md`), Controller Batch Cycle
+Since UEL-01 (`unified-event-log-v2.md`), Controller Batch Cycle
 History, Production History, transaction evidence and the Run/Batch working
-set are one append-only, Controller-local production log:
-`production-log/YYYYMMDD_HHMMSS.jsonl` (UTC; 64 MiB default per file,
+set are one append-only, Controller-local event log:
+`production-log/YYYYMMDD_HHMMSS.log` (UTC; 64 MiB default per file,
 configurable; new file at Manager start, UTC day change, size limit or user
-request). Pre-PERF-04-01 journals and the `programming-history/` archive
-are not read; their presence refuses Manager start-up. These files are
+request). Pre-PERF-04-01 journals, v1 `.jsonl` log files and the
+`programming-history/` archive are not read; their presence refuses Manager start-up. These files are
 independent of Batch working-set pruning and PPU Receipt retention. The Log
 Window can load historical dates from `GET /api/programming/history?date=YYYY-MM-DD&offset=0&limit=200`;
 existing per-Batch `/cycles` queries fall back to history after the Batch
 leaves the working set. Restart, PPU replacement and PPU receipt cleanup never
-remove production records. There is no total size cap and no automatic
-deletion: the user lists, downloads and deletes files through
-`/api/programming/production-log/files`, and the Manager refuses to delete
-the ACTIVE file or any file that Recovery, an UNKNOWN or unacknowledged Run, or
-an unfinished Batch still depends on (409 `production_log_file_protected`).
-Clear Console never deletes a file. Below `min_free_bytes` (256 MiB default),
+remove production records. There is no total size cap and PLASMA never deletes a
+file (D10a): the Console lists and downloads files through
+`/api/programming/production-log/files` (state ACTIVE / IN_USE / HISTORY) and
+the user manages old files on the Control Station file system. There is no
+delete route. Clear Console only hides what the view shows. Below `min_free_bytes` (256 MiB default),
 new Starts and Batches are refused with 507
 `production_log_storage_unavailable`, and in-flight evidence is still written.
 Page limits bound responses; log files legitimately accumulate production

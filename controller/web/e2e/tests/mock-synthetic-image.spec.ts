@@ -1,6 +1,6 @@
 import { confirmProgrammingStart, expandProgrammingSettings } from "./programming-job-test-helpers";
 import { expect, test, type Page } from "@playwright/test";
-import { FIRMWARE, legacyRequests, mockFleet, mockManager, operationsRoute, type MockPpu } from "./managed-programming-helpers";
+import { FIRMWARE, batchFinished, legacyRequests, mockFleet, mockManager, operationsRoute, type MockPpu } from "./managed-programming-helpers";
 import {
   programmingJobAction,
   programmingJobField,
@@ -54,7 +54,7 @@ test("Production on a Mock Site submits the operator Image in the Manager Batch,
   await expect(programmingJobStatusValue(job)).toHaveText("SUCCESS", { timeout: 20_000 });
   await expandProgrammingSettings(page);
   await expect(imageName).toHaveText("mock-site.bin");
-  await expect(page.getByLabel("Production batch log")).toContainText("MOCK RESULT");
+  await expect(page.getByLabel("Production batch log")).toContainText(batchFinished("PASS SITES 1 PASS 1"));
 });
 
 
@@ -200,8 +200,11 @@ for (const mode of ["production", "engineering"] as const) {
   test(`PUI-03 ${mode}: Live excludes existing events, History explicitly loads them, Clear does not delete`, async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
     await mockManager(page);
-    const oldEvent = { seq: 1, at: "2026-12-10T10:00:00Z", category: "BAT", severity: "INFO", message: "COMPLETED BEFORE CONSOLE OPEN" };
-    const newEvent = { seq: 2, at: "2026-12-11T10:00:00Z", category: "BAT", severity: "INFO", message: "NEW AFTER LIVE BOUNDARY" };
+    // UEL-01 v2: one Manager-formatted line per event.
+    const event = (seq: number, at: string, message: string) => ({ seq, at, category: "BAT", severity: "INFO",
+      event: "LOG.NOTE", line: `${at} ${seq} INFO BAT LOG.NOTE ${message}\t{}`, durable: true, message });
+    const oldEvent = event(1, "2026-12-10T10:00:00Z", "COMPLETED BEFORE CONSOLE OPEN");
+    const newEvent = event(2, "2026-12-11T10:00:00Z", "NEW AFTER LIVE BOUNDARY");
     let baseline = false;
     let historyReads = 0;
     const cursors: number[] = [];

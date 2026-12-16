@@ -17,6 +17,7 @@ export type EngineeringLogCategory = OperatorLogCategory;
 
 export type EngineeringLogEntry = {
   id: number;
+  at: number;
   text: string;
   error: boolean;
   category: EngineeringLogCategory;
@@ -70,12 +71,15 @@ export default function EngineeringLogPanel({ logs, onClear, alias = null }: Eng
       .filter(log => !log.text.includes("[SESSION] ACTIVE ·"))
       .map(log => ({
         id: log.id,
+        at: log.at,
         text: engineeringLogText(log),
         level: log.error ? "error" as const : "info" as const,
         category: log.category,
       }));
     return [...localLogs, ...controller.entries].sort((left, right) => {
-      const timeOrder = right.text.slice(0, 8).localeCompare(left.text.slice(0, 8));
+      // Newest first by the instant each line was made (Controller lines carry
+      // UTC, local lines the browser clock); equal instants keep id order.
+      const timeOrder = (right.at ?? 0) - (left.at ?? 0);
       return timeOrder || right.id - left.id;
     });
   }, [logs, controller.entries]);

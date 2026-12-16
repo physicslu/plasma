@@ -57,7 +57,7 @@ CANONICAL_PROFILE_RE = re.compile(r"^/api/programming/profiles/([0-9a-f]{32})$")
 #: PERF-04-01 unified production log: Console events, log files, settings.
 PRODUCTION_LOG = "/api/programming/production-log"
 PRODUCTION_LOG_FILE_RE = re.compile(
-    r"^/api/programming/production-log/files/([0-9]{8}_[0-9]{6}(?:_[0-9]{2,})?\.jsonl)$")
+    r"^/api/programming/production-log/files/([0-9]{8}_[0-9]{6}(?:_[0-9]{2,})?\.log)$")
 #: Retired in PR-C. A Console tab loaded before the Control Station was
 #: upgraded still holds the old JavaScript and will ask for these.
 RETIRED_PROGRAMMING_ACTIONS = (
@@ -141,6 +141,10 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 )
                 if cls.aggregator is not None:
                     cls.aggregator.on_status_observed = cls.programming_workflow.retry_terminal_evidence_acks
+                if cls.poller is not None and hasattr(cls.poller, "after_poll"):
+                    # CR09: pending (non-barrier) lines become durable within
+                    # about one poll round even when the Manager is idle.
+                    cls.poller.after_poll.append(cls.programming_workflow.flush_log)
             return cls.programming_workflow
 
     def _batches(self) -> ProgrammingBatchCoordinator:
@@ -766,7 +770,6 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                     status = {"PRODUCTION_LOG_FILE_NOT_FOUND": HTTPStatus.NOT_FOUND,
                               "PRODUCTION_LOG_FILE_INVALID": HTTPStatus.BAD_REQUEST,
                               "PRODUCTION_LOG_RANGE_INVALID": HTTPStatus.BAD_REQUEST,
-                              "PRODUCTION_LOG_FILE_PROTECTED": HTTPStatus.CONFLICT,
                               }.get(exc.code, HTTPStatus.INSUFFICIENT_STORAGE)
                     raise ProgrammingError(status, exc.code.lower(), str(exc)) from exc
             self._programming_call(run)
@@ -785,7 +788,10 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 elif "before" in query:
                     raise ValueError("before requires date")
                 else:
-                    call(lambda log: log.console(after, limit))
+                    epochs = query.get("epoch") or [None]
+                    if len(epochs) != 1:
+                        raise ValueError("one epoch")
+                    call(lambda log: log.console(after, limit, epochs[0]))
             elif route == "/operator-events" and method == "POST":
                 body = self._read_json_object()
                 call(lambda log: log.operator_event(body))
@@ -794,8 +800,6 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             elif file_match is not None and method == "GET":
                 offset, limit = integer("offset", 0), integer("limit", 1024 * 1024)
                 call(lambda log: log.read_chunk(file_match.group(1), offset, limit))
-            elif file_match is not None and method == "DELETE":
-                call(lambda log: log.delete_file(file_match.group(1)))
             elif route == "/rotate" and method == "POST":
                 body = self._read_json_object()
                 if body:

@@ -14,6 +14,7 @@ import "./production-log-placement.css";
 export type ProductionLogEntry = {
   id: number;
   time: string;
+  at: number;
   level: "INFO" | "WARN" | "ERROR";
   text: string;
 };
@@ -68,13 +69,16 @@ export default function ProductionLogPanel({ logs, number, title, clearLabel, on
       const classification = productionLogClassification(entry.text);
       return {
         id: entry.id,
+        at: entry.at,
         text: `${entry.time}  [${operatorLogCategoryLabel(classification.category)}] ${classification.message}`,
         level: entry.level.toLowerCase() as OperatorLogEntry["level"],
         category: classification.category,
       };
     });
     return [...localLogs, ...controller.entries].sort((left, right) => {
-      const timeOrder = right.text.slice(0, 8).localeCompare(left.text.slice(0, 8));
+      // Newest first by the instant each line was made (Controller lines carry
+      // UTC, local lines the browser clock); equal instants keep id order.
+      const timeOrder = (right.at ?? 0) - (left.at ?? 0);
       return timeOrder || right.id - left.id;
     });
   }, [logs, controller.entries]);
