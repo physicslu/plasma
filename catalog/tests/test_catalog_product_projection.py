@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from copy import deepcopy
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -12,7 +13,7 @@ from catalog.catalog_engineering_repository import _read_accepted_results, valid
 from plasma_web.device_catalog import DeviceCatalogIntegrityError, default_catalog_manifest_path, get_default_device_catalog
 from catalog.qualification.family_ready import get_default_family_ready_registry
 from catalog.qualification.physical_compatibility import get_default_physical_compatibility_registry
-from software.python.tests.product_catalog_fixture import product_snapshot
+from software.python.tests.product_catalog_fixture import product_qualification, product_snapshot
 
 
 def _source(record):
@@ -556,3 +557,24 @@ def test_h7_source_only_sector_projection_preserves_exact_geometry() -> None:
         assert len(variants) == 1 and variants[0]["bank_mode"] == "single"
         assert len(variants[0]["sectors"]) == count
         validate_product_qualification(row, product)
+
+
+def test_current_stm32_held_qualification_is_not_promoted() -> None:
+    """Preserve the prior exact negative probes without replaying a transaction."""
+    packet = json.loads((Path(__file__).resolve().parents[2] /
+        "release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json").read_text())
+    held = {"STM32F100VET6", "STM32F101RBH6", "STM32F103RBH6R",
+            "STM32F103RBH6RTR", "STM32F105RCT6V", "STM32F105RCT6W"}
+    held.update(row["icpn"] for row in packet["blocked_candidates"])
+    for icpn in held:
+        q = product_qualification("STMicroelectronics", icpn)
+        assert q["catalog_level"] == 1
+        assert not q["job_selectable"]
+
+
+def test_catalog_fingerprint_streaming_preserves_canonical_digest():
+    from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository, _digest
+    for metadata, rows in [({}, []), ({"vendor": "測試", "count": 2},
+                            [("st", "abc", '{"x":"\\n"}', None),
+                             ("nxp", "xyz", '{"x":"µ"}', "{}")])]:
+        assert CatalogSqliteShadowRepository._fingerprint(metadata, rows) == _digest({"metadata": metadata, "rows": rows})
