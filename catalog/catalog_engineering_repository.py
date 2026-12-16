@@ -367,11 +367,14 @@ def _validate_l2_applicability(self, record: DeviceCatalogRecord, q: dict[str, A
     if isinstance(applicability, dict) and applicability.get("ordering_authority_id"):
         self._validate_data_only_l2(record, q, reviewed)
         return
+    from plasma_web.device_catalog import get_default_device_catalog
     from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
 
-    registry = get_default_programming_qualification_registry()
-    canonical = registry._catalog.resolve(record.vendor, record.identifier)
-    if canonical is not None and any(
+    catalog = get_default_device_catalog()
+    canonical = catalog.resolve(record.vendor, record.identifier)
+    if canonical is None:
+        raise DeviceCatalogIntegrityError("L2 exact applicability authority missing")
+    if any(
         getattr(record, field) != getattr(canonical, field)
         for field in ("vendor", "identifier", "family", "subfamily", "plasma_series",
                       "package", "pin_count", "flash_size", "temperature_grade",
@@ -379,10 +382,17 @@ def _validate_l2_applicability(self, record: DeviceCatalogRecord, q: dict[str, A
                       "source_authority", "source_reference", "source_type")
     ):
         raise DeviceCatalogIntegrityError("L2 exact ICPN/source applicability is not admitted")
-    admitted = registry.describe(record.vendor, record.identifier)
+    admitted = None
+    if q.get("catalog_level") == 2:
+        admitted = _source_locked_existing_vfq_l2(canonical) or _data_owned_existing_l2(catalog, canonical)
+    elif q.get("catalog_level") == 3:
+        admitted = _source_locked_f1_hil(catalog, canonical)
+        if admitted is None:
+            raise DeviceCatalogIntegrityError("L3 lacks a locked Exact software and physical authority")
+    if admitted is None:
+        admitted = get_default_programming_qualification_registry().describe(record.vendor, record.identifier)
     if admitted.get("state") == "SUPPORTED" and admitted.get("catalog_level") in (2, 3):
-        if (canonical is None
-                or any(q.get(field) != admitted.get(field)
+        if (any(q.get(field) != admitted.get(field)
                        for field in ("schema_version", "registry_id", "provider", "programming",
                                      "operations", "qualification_gaps"))
                 or (q.get("catalog_level") == 3
@@ -453,19 +463,42 @@ def _validate_locked_l2(self, record: DeviceCatalogRecord, q: dict[str, Any],
     source_proof = source["evidence"]["official_datasheet"]
     profile_data = profile["data"]
     geom = geometry["data"]
-    from catalog.qualification.openocd_software_qualification import get_default_openocd_software_qualification_registry
-    admitted_provider = get_default_openocd_software_qualification_registry()
+    from types import SimpleNamespace
+    from catalog.qualification.openocd_software_qualification import (
+        HISTORICAL_PROVIDER, SOURCE_LOCK_REL, OpenOCDSoftwareQualificationRegistry,
+    )
+
+    # The Exact packet locks the documentary source, which in turn locks
+    # its historical OpenOCD authority. Reuse the existing Unified rebind
+    # check on the resulting metadata without opening the historical cohorts.
+    try:
+        # The immutable v1 source metadata is shared with the reviewed
+        # historical STM32F1 cohort. A new packet cannot replace that anchor.
+        historical_blob = "cd51329857250a24fcb5cc34b14d20076f648462"
+        if source["evidence"]["openocd"]["source_lock_git_blob_sha1"] != historical_blob:
+            raise DeviceCatalogIntegrityError("L2 historical Provider source lock drift")
+        historical_lock = json.loads(read_locked({
+            "path": SOURCE_LOCK_REL, "git_blob_sha1": historical_blob,
+        }))
+        files = historical_lock["files"]
+        historical = {
+            **HISTORICAL_PROVIDER, "version": HISTORICAL_PROVIDER["source_tag"].removeprefix("v"),
+            "target_config": files["target_config"]["path"],
+            "flash_driver": Path(files["flash_driver"]["path"]).stem,
+        }
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise DeviceCatalogIntegrityError("L2 historical Provider source lock unavailable") from exc
     provider_keys = ("provider_id", "version", "source_commit", "runtime_id",
                      "target_config", "flash_driver")
-    # The packet is historical evidence re-bound by the current (Unified)
-    # provider's source lock; it is checked against that historical lock.
-    if (admitted_provider is None
-            or qualification.get("provider_source_lock_id")
-            != admitted_provider.historical_source_lock_id
+    if (historical_lock.get("provider") != HISTORICAL_PROVIDER
+            or qualification.get("provider_source_lock_id") != historical_lock.get("source_lock_id")
             or not isinstance(qualification.get("provider"), dict)
-            or any(qualification["provider"].get(key)
-                   != admitted_provider.historical_provider.get(key) for key in provider_keys)):
+            or any(qualification["provider"].get(key) != historical[key] for key in provider_keys)):
         raise DeviceCatalogIntegrityError("L2 Provider release is not qualified")
+    admitted_provider = SimpleNamespace()
+    OpenOCDSoftwareQualificationRegistry._rebind_to_unified_provider(
+        admitted_provider, root, historical_lock, historical,
+    )
     if (qualification.get("status") != "reviewed_source_only"
             or source.get("status") != "REVIEWED_DOCUMENTARY_EVIDENCE"
             or source_proof.get("documentary_review", {}).get("status") != "VERIFIED"
@@ -595,25 +628,273 @@ def _fetch_official_exact_source(url: str) -> bytes:
     return content
 
 
+def _read_f1_evidence(root: Path, lock: dict[str, str]) -> bytes:
+    from catalog.qualification.openocd_software_qualification import _git_blob_sha1
+
+    path = (root / lock["path"]).resolve()
+    if not path.is_relative_to(root.resolve()):
+        raise DeviceCatalogIntegrityError("L2 F1 source outside authority root")
+    data = path.read_bytes()
+    if _git_blob_sha1(data) != lock["git_blob_sha1"]:
+        raise DeviceCatalogIntegrityError(f"L2 F1 source lock drift: {lock['path']}")
+    return data
+
+
+def _data_owned_existing_l2(catalog: DeviceCatalog, record: DeviceCatalogRecord):
+    """Use the canonical delta resolver for a single data-owned engineering Exact."""
+    from catalog.qualification.data_qualification import affected_source_qualification
+    from catalog.qualification.physical_compatibility import get_default_physical_compatibility_registry
+    from catalog.qualification.family_ready import get_default_family_ready_registry
+    from plasma_web.runtime_evidence_root import default_runtime_evidence_root
+
+    root = default_runtime_evidence_root()
+    if root is None:
+        return None
+    key = record.vendor, record.identifier
+    candidates, _ = affected_source_qualification(
+        root, root, catalog, catalog, set(), (), identity_changes={key},
+    )
+    loads = [load for exact, load, is_candidate, _ in candidates
+             if key in exact and load is not None and not is_candidate]
+    if not loads or get_default_physical_compatibility_registry().verified_for(*key) or (
+            get_default_family_ready_registry().for_exact(*key)):
+        return None
+    if len(loads) != 1:
+        raise DeviceCatalogIntegrityError("L2 ambiguous data-owned Exact source")
+    provider = loads[0]()
+    if set(provider.reviewed_exact_keys) != {key}:
+        raise DeviceCatalogIntegrityError("L2 Provider outside selected Exact source scope")
+    raw = provider.describe(*key)
+    return {**raw, "schema_version": "2.0.0", "state": raw["software_state"],
+            "catalog_level": 2 if raw["software_state"] == "SUPPORTED" else 1,
+            "qualification_gaps": raw.get("qualification_gaps", [])}
+
+
+def _source_locked_existing_vfq_l2(record: DeviceCatalogRecord):
+    """Reconstitute an existing medium-density VFQFPN Exact from original engineering evidence."""
+    from catalog.qualification.openocd_software_qualification import (
+        VFQFPN36_QUALIFICATION_REL, OpenOCDSoftwareQualificationRegistry,
+    )
+    from catalog.qualification.physical_compatibility import get_default_physical_compatibility_registry
+    from catalog.qualification.family_ready import get_default_family_ready_registry
+    from plasma_web.runtime_evidence_root import default_runtime_evidence_root
+
+    if (record.vendor, record.subfamily, record.package, record.pin_count) != (
+            "STMicroelectronics", "STM32F103", "VFQFPN", "36"):
+        return None
+    root = default_runtime_evidence_root()
+    try:
+        packet = json.loads(_read_f1_evidence(root, {
+            "path": VFQFPN36_QUALIFICATION_REL, "git_blob_sha1": "20732afcb8dcd6bdec709c9f429c3281b58742a5",
+        }))
+        exact = next((row for row in packet["records"] if row["icpn"] == record.identifier), None)
+        if exact is None or exact["density"] != "medium":
+            return None
+        identity_bytes = _read_f1_evidence(root, packet["production_catalog"])
+        CatalogEngineeringRepository._validate_exact_content(
+            record, "locked_production_identity", identity_bytes, packet["production_catalog"]["git_blob_sha1"],
+        )
+        for lock in packet["source_locks"]:
+            _read_f1_evidence(root, lock)
+        geometry_id = exact["geometry_profile_id"]
+        _read_f1_evidence(root, {
+            "path": f"data/ic-support/profiles/memory-geometry/{geometry_id}.json",
+            "git_blob_sha1": exact["geometry_git_blob_sha1"],
+        })
+        key = record.vendor, record.identifier
+        if (get_default_physical_compatibility_registry().verified_for(*key)
+                or get_default_family_ready_registry().for_exact(*key)):
+            return None
+        profile = exact["programming_profile_id"]
+        authority = _source_locked_f1_provider(record, profile)
+        if authority.historical_source_lock_id != packet["provider_source_lock_id"]:
+            raise DeviceCatalogIntegrityError("L2 VFQFPN source Provider binding mismatch")
+        group = authority._programming_groups_by_profile[profile]
+        authority._operation_qualification_by_profile = {profile: group["operation_qualification"]}
+        authority._records = {key: {
+            **exact, "software_state": "SUPPORTED", "memory_geometry_profile_id": geometry_id,
+        }}
+        raw = OpenOCDSoftwareQualificationRegistry.describe(authority, *key)
+        return {**raw, "schema_version": "2.0.0", "state": raw["software_state"],
+                "catalog_level": 2, "qualification_gaps": raw.get("qualification_gaps", [])}
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise DeviceCatalogIntegrityError("L2 VFQFPN source authority unavailable") from exc
+
+
+def _source_locked_f1_provider(record: DeviceCatalogRecord, profile_id: str, *, hil: bool = False):
+    """Resolve one STM32F103 route through immutable reviewed release sources."""
+    from types import SimpleNamespace
+    from catalog.qualification.openocd_software_qualification import (
+        HISTORICAL_PROVIDER, SOURCE_LOCK_REL, QUALIFICATION_V11_REL, XL_QUALIFICATION_REL,
+        HIGH_QUALIFICATION_REL, MEDIUM_NONLQFP_QUALIFICATION_REL, MEDIUM_QUALIFICATION_REL,
+        OpenOCDSoftwareQualificationRegistry, _git_blob_sha1,
+    )
+    from plasma_web.runtime_evidence_root import default_runtime_evidence_root
+
+    root = default_runtime_evidence_root()
+
+    def read(lock):
+        return _read_f1_evidence(root, lock)
+
+    try:
+        source = json.loads(read({"path": SOURCE_LOCK_REL,
+                                  "git_blob_sha1": "cd51329857250a24fcb5cc34b14d20076f648462"}))
+        # This is the same reviewed v11 Git identity used by the
+        # F102 release's predecessor lock. It grants no runtime access.
+        v11 = json.loads(read({"path": QUALIFICATION_V11_REL,
+                               "git_blob_sha1": "8e2307dfa1f0b36b17d7ba32a3671d4ba5e98498"}))
+        v10 = json.loads(read(v11["existing_qualification"]))
+        xl = profile_id == "stm32f1-xl-density-flash-v0"
+        if xl:
+            if v11["xl_qualification"]["path"] != XL_QUALIFICATION_REL:
+                raise DeviceCatalogIntegrityError("L2 XL qualification source mismatch")
+            packet = json.loads(read(v11["xl_qualification"]))
+        else:
+            path = (HIGH_QUALIFICATION_REL if hil and profile_id == "stm32f1-high-density-flash-v0"
+                    else MEDIUM_QUALIFICATION_REL)
+            v9 = json.loads(read(v10["predecessor_qualification"]))
+            v8 = json.loads(read(v9["predecessor_qualification"]))
+            cohort = next(item for item in v8["cohorts"] if item["qualification_path"] == path)
+            packet = json.loads(read({**cohort, "path": path}))
+        group = packet["manufacturer_programming_group"]
+        if group["manufacturer_evidence"]["programming_profile_id"] != profile_id:
+            raise DeviceCatalogIntegrityError("L2 F1 qualified source profile mismatch")
+        matches = [row for row in packet["records"] if row["icpn"] == record.identifier]
+        if hil and not matches and path == MEDIUM_QUALIFICATION_REL:
+            added_lock = v9["added_cohort"]
+            if added_lock["path"] != MEDIUM_NONLQFP_QUALIFICATION_REL:
+                raise DeviceCatalogIntegrityError("L2 F1 package cohort source mismatch")
+            added = json.loads(read(added_lock))
+            matches = [row for row in added["records"] if row["icpn"] == record.identifier]
+            if matches:
+                if (added["reference_medium_qualification"]["path"] != path
+                        or json.loads(read(added["reference_medium_qualification"])) != packet
+                        or added["reference_programming_group_id"] != group["group_id"]
+                        or added["provider"] != packet["provider"]
+                        or added["provider_source_lock_id"] != packet["provider_source_lock_id"]):
+                    raise DeviceCatalogIntegrityError("L2 F1 package reference lock mismatch")
+                extra_applicability = json.loads(read(added["applicability_authority"]))
+                for lock in extra_applicability["manufacturer_authority"].values():
+                    if isinstance(lock, dict) and "path" in lock and "git_blob_sha1" in lock:
+                        read(lock)
+        if len(matches) > 1:
+            raise DeviceCatalogIntegrityError("L2 ambiguous reviewed F1 Exact ICPN")
+        exact = matches[0] if matches else None
+        if exact and (exact["manufacturer"], exact["base_device"], exact["programming_profile_id"]) != (
+                record.vendor, record.base_device, profile_id):
+            raise DeviceCatalogIntegrityError("L2 reviewed F1 Exact identity mismatch")
+        if xl:
+            for key in ("target_extension_source_lock", "catalog_source_lock",
+                        "ordering_source_lock", "programming_profile"):
+                read(packet[key])
+            read(json.loads(read(packet["manufacturer_source_lock"]))["documentary_review"])
+            if exact:
+                for key in ("geometry", "package_route"):
+                    read(exact[key])
+        else:
+            exact_geometry = (f"data/ic-support/profiles/memory-geometry/"
+                              f"{exact['memory_geometry_profile_id']}.json") if exact else None
+            for key in ("local_evidence_locks", "authority_artifact_locks"):
+                for rel, digest in packet[key].items():
+                    if "/memory-geometry/" in rel and rel != exact_geometry:
+                        continue
+                    read({"path": rel, "git_blob_sha1": digest})
+            if exact_geometry and exact_geometry not in packet["local_evidence_locks"]:
+                raise DeviceCatalogIntegrityError("L2 F1 reviewed Exact geometry lock missing")
+        # Other orders still require their independently reviewed Exact identity
+        # and digest-locked package route in _validate_data_only_l2.
+        historical = packet["provider"]
+        if (source["provider"] != HISTORICAL_PROVIDER
+                or packet["provider_source_lock_id"] != source["source_lock_id"]):
+            raise DeviceCatalogIntegrityError("L2 F1 Provider source lock mismatch")
+        holder = SimpleNamespace(_root=root,
+                                 qualification_id="adr0002-phase2-openocd-012-stm32f103-vfqfpn36-10-v1",
+                                 _programming_groups_by_profile={profile_id: group})
+        OpenOCDSoftwareQualificationRegistry._rebind_to_unified_provider(holder, root, source, historical)
+        key = record.vendor, record.identifier
+        holder._records = {key: exact} if exact is not None else {}
+        holder.reviewed_exact_keys = tuple(holder._records)
+        holder._operation_qualification_by_profile = {profile_id: group["operation_qualification"]}
+        holder.lookup = OpenOCDSoftwareQualificationRegistry.lookup.__get__(holder)
+        holder.describe = OpenOCDSoftwareQualificationRegistry.describe.__get__(holder)
+        return holder
+    except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+        raise DeviceCatalogIntegrityError("L2 scoped F1 Provider source unavailable") from exc
+
+
+def _source_locked_f1_hil(catalog, record):
+    """Resolve the reviewed Exact and, if derived, its original direct HIL anchor."""
+    if (record.vendor, record.subfamily) != ("STMicroelectronics", "STM32F103"):
+        return None
+    from catalog.qualification.family_ready import (
+        FamilyReadyRegistry, MANIFEST_REL, get_default_family_ready_registry,
+    )
+    from catalog.qualification.physical_compatibility import (
+        PhysicalCompatibilityRegistry, get_default_physical_compatibility_registry,
+    )
+    from plasma_web.runtime_evidence_root import default_runtime_evidence_root
+    from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
+
+    scope = [record]
+    medium = "stm32f1-medium-density-flash-v0"
+    profile = medium
+    key = record.vendor, record.identifier
+    physical = get_default_physical_compatibility_registry()
+    family = get_default_family_ready_registry()
+    derived = family.for_exact(*key)
+    if derived:
+        profile = derived["programming_profile_id"]
+        if profile not in (medium, "stm32f1-high-density-flash-v0"):
+            return None
+        anchor_id = derived["anchor_configuration_id"]
+        anchors = [k for k in physical.exact_keys for q in physical.verified_for(*k)
+                   if q["configuration_id"] == anchor_id and q["verification_type"] == "PPU_SITE"]
+        if len(anchors) != 1 or (anchor := catalog.resolve(*anchors[0])) is None:
+            raise DeviceCatalogIntegrityError("L3 Exact lacks a unique admitted direct HIL anchor")
+        scope.append(anchor)
+    elif not physical.verified_for(*key):
+        return None
+    providers = tuple(_source_locked_f1_provider(row, profile if row == record else medium, hil=True)
+                      for row in scope)
+    if any(not provider.reviewed_exact_keys for provider in providers):
+        return None
+    root = default_runtime_evidence_root()
+    scoped_family = []
+    if derived:
+        # The loaded factory already verified the current manifest. Retain only
+        # the target from that same original group, with its real guide and anchor.
+        try:
+            manifest = json.loads((root / MANIFEST_REL).read_bytes())
+            source = next(g for g in manifest["family_groups"] if g["group_id"] == derived["group_id"])
+            source_profile = next(p for p in source["profiles"]
+                                  if p["programming_profile_id"] == profile and record.identifier in p["exact_icpns"])
+        except (OSError, ValueError, KeyError, StopIteration, TypeError) as exc:
+            raise DeviceCatalogIntegrityError("L3 Exact Family Ready source unavailable") from exc
+        scoped_family = [{**source, "profiles": [{**source_profile, "exact_icpns": [record.identifier]}]}]
+    configurations = [item for row in scope for item in physical.verified_for(row.vendor, row.identifier)]
+    return ProgrammingQualificationRegistry(
+        DeviceCatalog(scope, status="production"), providers,
+        physical_compatibility=PhysicalCompatibilityRegistry(configurations, root=root),
+        family_ready=FamilyReadyRegistry(scoped_family, root=root),
+    ).describe(*key)
+
+
 def _validate_data_only_l2(self, record: DeviceCatalogRecord, q: dict[str, Any],
                            reviewed: dict[str, Any]) -> None:
     """Data-only medium-density applicability; no exact static qualification allowlist."""
     from catalog.qualification.openocd_software_qualification import (
-        APPLICABILITY_REL, get_default_openocd_software_qualification_registry,
-        _git_blob_sha1,
+        APPLICABILITY_REL, _git_blob_sha1,
     )
 
-    provider = get_default_openocd_software_qualification_registry()
-    if provider is None or q.get("catalog_level") != 2:
+    if q.get("catalog_level") != 2:
         raise DeviceCatalogIntegrityError("L2 requires a source-validated Provider applicability")
-    profile_id = q.get("programming", {}).get("programming_profile_id")
-    group = provider._programming_groups_by_profile.get(profile_id)
-    if not isinstance(group, dict):
-        raise DeviceCatalogIntegrityError("L2 Provider/Profile/geometry/operations lack exact applicability")
-    if (group.get("manufacturer") != record.vendor
-            or group.get("series") != record.subfamily):
-        raise DeviceCatalogIntegrityError("L2 Provider programming group drift")
-    root = provider._root
+    from plasma_web.runtime_evidence_root import default_runtime_evidence_root
+
+    # Do not initialize an OpenOCD provider to learn whether an unauthenticated
+    # package / ordering assertion even belongs to this Exact ICPN.
+    root = default_runtime_evidence_root()
+    if root is None:
+        raise DeviceCatalogIntegrityError("L2 manufacturer applicability source unavailable")
     route_lock = reviewed.get("applicability", {}).get("package_route_source")
     if (not isinstance(route_lock, dict) or not isinstance(route_lock.get("path"), str)
             or not isinstance(route_lock.get("sha256"), str)):
@@ -639,6 +920,26 @@ def _validate_data_only_l2(self, record: DeviceCatalogRecord, q: dict[str, Any],
         raise DeviceCatalogIntegrityError("L2 manufacturer applicability source unavailable") from exc
     if _git_blob_sha1(ordering_bytes) != ordering_blob:
         raise DeviceCatalogIntegrityError("L2 manufacturer ordering source lock drift")
+    if (record.vendor != applicability["manufacturer"] or record.family != applicability["family"]
+            or route_authority.get("catalog_package") != record.package
+            or route_authority.get("pin_count") != record.pin_count):
+        raise DeviceCatalogIntegrityError("L2 manufacturer identity/geometry conflicts with ordering authority")
+    if (route_authority.get("schema_version") != "catalog-package-route-authority-v1"
+            or route_authority.get("status") != "reviewed_source_only"
+            or route_authority.get("manufacturer") != record.vendor
+            or route_authority.get("series") != record.subfamily
+            or not isinstance(route_authority.get("exact_icpns"), list)
+            or record.identifier not in route_authority["exact_icpns"]):
+        raise DeviceCatalogIntegrityError("L2 package route lacks data-only applicability review")
+
+    profile_id = q.get("programming", {}).get("programming_profile_id")
+    provider = _source_locked_f1_provider(record, profile_id)
+    group = provider._programming_groups_by_profile.get(profile_id)
+    if not isinstance(group, dict):
+        raise DeviceCatalogIntegrityError("L2 Provider/Profile/geometry/operations lack exact applicability")
+    if (group.get("manufacturer") != record.vendor
+            or group.get("series") != record.subfamily):
+        raise DeviceCatalogIntegrityError("L2 Provider programming group drift")
     band = next((item for item in bands
                  if item["name"] == group["density_class"]), None)
     match = re.fullmatch(re.escape(record.subfamily) +
@@ -650,9 +951,7 @@ def _validate_data_only_l2(self, record: DeviceCatalogRecord, q: dict[str, Any],
     flash_kib = band["flash_kib"].get(flash_code)
     package = band.get("package_pin_overrides", {}).get(f"{package_code}/{pin_code}",
                                                band["package"].get(package_code))
-    if (record.vendor != applicability["manufacturer"]
-            or record.family != applicability["family"]
-            or record.base_device != f"{record.subfamily}{pin_code}{flash_code}"
+    if (record.base_device != f"{record.subfamily}{pin_code}{flash_code}"
             or record.pin_count != str(band["pin_count"].get(pin_code))
             or record.package != package or record.flash_size != f"{flash_kib} KiB"
             or record.temperature_grade != band["temperature_c"].get(temperature_code)
@@ -663,16 +962,8 @@ def _validate_data_only_l2(self, record: DeviceCatalogRecord, q: dict[str, Any],
             or record.target_config != provider.provider["target_config"]):
         raise DeviceCatalogIntegrityError("L2 manufacturer identity/geometry conflicts with ordering authority")
     # A separate, digest-locked package review must cover this exact part.
-    if (route_authority.get("schema_version") != "catalog-package-route-authority-v1"
-            or route_authority.get("status") != "reviewed_source_only"
-            or route_authority.get("manufacturer") != record.vendor
-            or route_authority.get("series") != record.subfamily
-            or route_authority.get("density_class") != group["density_class"]
-            or route_authority.get("provider_source_lock_id") != provider.historical_source_lock_id
-            or route_authority.get("catalog_package") != record.package
-            or route_authority.get("pin_count") != record.pin_count
-            or not isinstance(route_authority.get("exact_icpns"), list)
-            or record.identifier not in route_authority["exact_icpns"]):
+    if (route_authority.get("density_class") != group["density_class"]
+            or route_authority.get("provider_source_lock_id") != provider.historical_source_lock_id):
         raise DeviceCatalogIntegrityError("L2 package route lacks data-only applicability review")
     package_route = route_authority.get("package_route")
     geometry_source_key = route_authority.get("geometry_source_lock_key")
@@ -1129,6 +1420,14 @@ def _accepted_identity_digest(record: DeviceCatalogRecord) -> str:
     return _digest(asdict(replace(record, catalog_revision_sha256=None)))
 
 
+def accepted_result_shard(manifest: Path, manufacturer: str, family: str) -> Path:
+    """Canonical Git accepted-result owner; a manufacturer and family form the key."""
+    for segment in (manufacturer, family):
+        if not segment or segment in {".", ".."} or "/" in segment or "\\" in segment:
+            raise DeviceCatalogIntegrityError("invalid accepted result owner")
+    return manifest.parent / "accepted" / manufacturer.casefold() / (family.casefold() + ".json")
+
+
 def _read_accepted_results(path: Path, catalog: DeviceCatalog):
     from catalog.qualification.data_qualification import _strict_json
     from plasma_web.device_catalog import _git_blob_sha
@@ -1137,8 +1436,7 @@ def _read_accepted_results(path: Path, catalog: DeviceCatalog):
     accepted = {}
     verified = {}
     expected = {
-        (row.vendor.casefold(), row.family.casefold()): path.parent / "accepted" /
-        row.vendor.casefold() / (row.family.casefold() + ".json")
+        (row.vendor.casefold(), row.family.casefold()): accepted_result_shard(path, row.vendor, row.family)
         for row in catalog.records
     }
     actual = set((path.parent / "accepted").glob("*/*.json"))
@@ -1246,10 +1544,14 @@ _CATALOG_CI_CONSUMERS = frozenset({
 
 
 def _candidate_binding_matches_source(binding, owner, changed_sources, root):
+    return owner in changed_sources and _candidate_binding_has_locked_owner(binding, owner, root)
+
+
+def _candidate_binding_has_locked_owner(binding, owner, root):
     from plasma_web.device_catalog import _git_blob_sha
 
     path, sep, digest = binding.partition("@")
-    if not sep or path != owner or path not in changed_sources:
+    if not sep or path != owner:
         return False
     source = root / path
     if not source.is_file() and Path(path).parent == Path("catalog/qualification") and Path(path).suffix == ".py":
@@ -1258,6 +1560,53 @@ def _candidate_binding_matches_source(binding, owner, changed_sources, root):
         source = files("catalog.qualification").joinpath(Path(path).name)
     return source.is_file() and _git_blob_sha(source.read_bytes()) == digest
 
+
+_MICROCHIP_ORIGINAL_IDENTITIES = {
+    "PIC32MX": ("catalog/qualification/microchip_pic32mx_route_evidence.py",
+                "data/device-catalog/research/microchip-phase1-remaining2441-exact-identity-v1.csv"),
+    "SAML1X": ("catalog/qualification/microchip_saml1x_route_evidence.py",
+               "data/device-catalog/research/microchip-saml1x-122-original-mcp-identity-v1.csv"),
+}
+_SAML1X_ORIGINAL_BLOB = "78aed7469e0edea4bcd0aa13d77aea3631796ede"
+
+
+def _retained_microchip_exact_route(row, previous, binding, accepted_binding, changed_sources, root):
+    """Retain a verified route only after independently checking unchanged Exact identity."""
+    owner, original = _MICROCHIP_ORIGINAL_IDENTITIES.get(row.family, (None, None))
+    if (row.vendor != "Microchip" or not owner or binding != accepted_binding
+            or not previous.source_reference or not row.source_reference):
+        return False
+    prefix = previous.source_reference + "; "
+    return (row.source_reference.startswith(prefix)
+            and re.fullmatch(r"https://(?:www[.]microchip[.]com|ww1[.]microchip[.]com)/[^;|\s]+",
+                             row.source_reference[len(prefix):]) is not None
+            and replace(row, source_reference=previous.source_reference,
+                        catalog_revision_sha256=previous.catalog_revision_sha256) == previous
+            and not changed_sources.intersection({
+                owner, "catalog/qualification/microchip_phase1_admission_guard.py",
+                "catalog/qualification/route_evidence_admission.py", original,
+            })
+            and _candidate_binding_has_locked_owner(accepted_binding["binding"], owner, root))
+
+
+def _original_mcp_identity(root, family, exact, cache):
+    """Read independent frozen manufacturer identity; a catalog candidate cannot supply it."""
+    from catalog.qualification.data_qualification import locked_csv
+    from catalog.qualification.microchip_phase1_admission_guard import PIC32_SOURCE_INDEX_BLOB
+    def read(source, digest):
+        if source not in cache:
+            _, path = _MICROCHIP_ORIGINAL_IDENTITIES[source]
+            cache[source] = locked_csv(root, path, digest)
+        return cache[source]
+
+    original = read("PIC32MX", PIC32_SOURCE_INDEX_BLOB)
+    if family == "SAML1X":
+        reviewed = read("SAML1X", _SAML1X_ORIGINAL_BLOB)
+        if exact in reviewed:
+            if exact in original:
+                raise DeviceCatalogIntegrityError("ambiguous original Microchip Exact identity")
+            return reviewed[exact]
+    return original.get(exact, {})
 
 def _validate_exact_identity_source(row, previous, authority_hosts, known_routes, engine,
                                     *, mcp_identity=None):
@@ -1426,6 +1775,21 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
                     parsed = urlsplit(link.group())
                     if parsed.hostname and parsed.username is None and parsed.password is None:
                         fallback_hosts[row.vendor].add(parsed.hostname.removeprefix("www."))
+    original_mcp = {}
+    # Register the original identity source as evidence, not a new route.
+    # The new archive cannot change the predecessor identity or its route owner.
+    saml_owner, saml_original = _MICROCHIP_ORIGINAL_IDENTITIES["SAML1X"]
+    if saml_original in touched:
+        from catalog.qualification.data_qualification import locked_csv
+        source = locked_csv(new_root, saml_original, _SAML1X_ORIGINAL_BLOB)
+        trusted = {old[k].identifier: (old[k], proof) for k, (_, _, _, proof, q) in before_results.items()
+                   if q["catalog_level"] == 1 and old[k].vendor == "Microchip" and old[k].family == "SAML1X"
+                   and _candidate_binding_has_locked_owner(proof["binding"], saml_owner, old_root)}
+        if not source or source.keys() != trusted.keys() or saml_owner in touched:
+            raise DeviceCatalogIntegrityError("original SAML1X identity archive lacks trusted Exact ownership")
+        for name, (row, _) in trusted.items():
+            _validate_exact_identity_source(row, row, set(), set(), None, mcp_identity=source[name])
+        touched.remove(saml_original)
     load_scope, refreshed = (), {}
     if touched or changed_exact:
         from catalog.qualification.data_qualification import affected_source_qualification, qualification_dependency_owners
@@ -1483,8 +1847,14 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
             raise DeviceCatalogIntegrityError("stored result changed without applicable engineering evidence")
     if any(before_results[k][4]["catalog_level"] == 3 for k in affected & old.keys()):
         raise DeviceCatalogIntegrityError("L3 revision requires separately authorized revocation")
-    report = {"qualified": [], "unchanged": len((old.keys() & current.keys()) - affected),
-              "software_provider_initializations": sum(load is not None for _, load, _, _ in load_scope)}
+    report = {
+        "qualified": [],
+        "unchanged": len((old.keys() & current.keys()) - affected),
+        "software_provider_initializations": sum(
+            load is not None and not candidate for _, load, candidate, _ in load_scope),
+        "candidate_route_initializations": sum(
+            load is not None and candidate for _, load, candidate, _ in load_scope),
+    }
     if removed:
         report["withdrawn"] = [[old[k].vendor, old[k].identifier] for k in sorted(removed)]
     if not (added or affected):
@@ -1515,7 +1885,7 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
             providers.append(binding)
     scoped = DeviceCatalog((current[k] for k in sorted(added | affected)), status="production")
     registry = ProgrammingQualificationRegistry(scoped, tuple(providers), candidate_registries=tuple(candidates))
-    nxp_display, mcp_identities = None, None
+    nxp_display = None
     for key in sorted(added | affected):
         row = current[key]
         q = registry.describe(row.vendor, row.identifier)
@@ -1525,6 +1895,12 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
         if proof["source_revision_sha256"] != stamp:
             raise DeviceCatalogIntegrityError("Exact source revision stamp mismatch")
         new_candidate = False
+        retained_microchip_mcp = (key in changed_exact and key not in dependency_paths
+                              and prior_q.get("catalog_level") == 1 and q["catalog_level"] == 0
+                              and _retained_microchip_exact_route(row, old[key], proof, old_proof,
+                                                              changed_sources, new_root))
+        if retained_microchip_mcp:
+            q = {**prior_q, "route_evidence": "backend_candidate_registry"}
         if q["catalog_level"] >= 2:
             permitted = dependency_paths.get(key, set())
             prior_files = set(old_proof.get("data", ()))
@@ -1580,14 +1956,13 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
             # independently prove their own official identity and route.
             if q["catalog_level"] < 2:
                 mcp_identity = None
-                if new_candidate and row.vendor == "Microchip":
-                    if mcp_identities is None:
-                        from catalog.qualification.data_qualification import locked_csv
-                        from catalog.qualification.microchip_phase1_admission_guard import PIC32_SOURCE_INDEX_BLOB
-                        mcp_identities = locked_csv(
-                            old_root, "data/device-catalog/research/microchip-phase1-remaining2441-exact-identity-v1.csv",
-                            PIC32_SOURCE_INDEX_BLOB)
-                    mcp_identity = mcp_identities.get(row.identifier, {})
+                # MCP Exact identity is also valid at L0. It must match the
+                # predecessor's independent original index, not a route or URL
+                # inferred from the candidate order code.
+                new_mcp_identity = (key in added and q["catalog_level"] == 0
+                                    and "original_response_sha256=" in (row.source_reference or ""))
+                if row.vendor == "Microchip" and (new_candidate or retained_microchip_mcp or new_mcp_identity):
+                    mcp_identity = _original_mcp_identity(old_root, row.family, row.identifier, original_mcp)
                 _validate_exact_identity_source(
                     row, old.get(key), authority_hosts[row.vendor] or fallback_hosts[row.vendor],
                     known_routes, engine, mcp_identity=mcp_identity)

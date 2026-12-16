@@ -292,7 +292,7 @@ def validate_p1_path_filter_contracts() -> None:
     require(repository_contracts, '"**/*.md"', owner="REPO docs contract")
     require(
         read("openocd-software-qualification.yml"),
-        '"release/openocd-qualification/**"',
+        '"release/openocd-qualification/*stm32f1*.json"',
         owner="OpenOCD qualification remains independent",
     )
 
@@ -980,9 +980,9 @@ def main() -> int:
     )
     for token in (
         '"release/plasma-openocd-engine.json"',
-        '"release/openocd-qualification/**"',
+        '"release/openocd-qualification/*stm32f1*.json"',
         '"catalog/qualification/openocd_software_qualification.py"',
-        '"catalog/tests/test_openocd_software_qualification_v1.py"',
+        '"catalog/research/test_openocd_software_qualification_v1.py"',
         '"data/device-catalog/research/stm32f1-commercial-icpn.csv"',
         '"data/device-catalog/research/stm32f1-commercial-icpn-v2.csv"',
         '"data/device-catalog/research/stm32f1-ordering-authority-v2.4.json"',
@@ -992,7 +992,8 @@ def main() -> int:
         '"data/ic-support/profiles/memory-geometry/stm32f103vb-128k-v0.json"',
         '"data/ic-support/openocd-comparison/stm32f103c8t6-openocd-v0.12.0-v1.json"',
         '"data/ic-support/benchmarks/stm32f103c/vendor-neutral-admission-contract-v1.json"',
-        '"data/ic-support/profiles/programming/stm32f1-medium-density-flash-v0.json"',
+        '"data/ic-support/profiles/programming/stm32f1*.json"',
+        '"catalog/research/test_stm32f103_low_density_v10_candidate.py"',
         '"data/ic-support/bindings/stm32f103c-pilot-v0.json"',
     ):
         require(
@@ -1001,6 +1002,7 @@ def main() -> int:
             owner="SW/PPU OpenOCD software qualification",
         )
     for token in (
+        '"release/openocd-qualification/**"',
         '"data/ic-support/**"',
         '"data/device-catalog/research/*-commercial-icpn.csv"',
     ):
