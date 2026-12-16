@@ -31,9 +31,19 @@ the Runtime and the Bootstrap control plane:
    Root file was restored. A failed restore leaves the tree unpinned (refused
    by the Root and by Site admission) and the deployment `recovery_required`;
    the existing Force / device-local repair runs a new full transaction.
-4. Every Root operation (`trusted_local()`) re-verifies the tree against its
-   manifest using the Bootstrap's `ppu_privileged_source.py`
-   (`ROOT_CODE_CLOSURE_UNVERIFIED`): a mixed or unpinned tree fails closed.
+4. Every consumer verifies the tree with the one existing verifier
+   (`ppu_privileged_source.verify_source`, the Bootstrap's copy): manifest
+   present, every pinned SHA256, no other file (no `__pycache__`).
+   - Root entry: every operation (`trusted_local()` → `verify_code_closure`,
+     `ROOT_CODE_CLOSURE_UNVERIFIED`), fresh `python -B -m` process.
+   - Site admission (engine, unchanged): root-owned tree and root-private
+     manifest, then the Root's `trusted_local()` before the reload fence, Site
+     lock or record; fresh `python -I -B` process per admission.
+   - Bootstrap B2 (long-running service): verifies before import
+     (`FPGA_ROOT_CODE_UNVERIFIED`), drops any cached `pl.hil` Root modules,
+     imports without bytecode, requires every Root module to come from the
+     tree (`FPGA_ROOT_MANIFEST_PARSER_UNTRUSTED`) and the manifest digest and
+     identity to be unchanged after import (`FPGA_ROOT_CODE_CHANGED`).
 5. After `runtime_active` the retired standalone-upgrade state
    (`fpga-root.{previous,next,retired,rejected}`, `fpga-root.transaction.json`),
    `/usr/local/libexec/plasma/z2-path2-root-entry` and the Root-closure copies
@@ -65,6 +75,22 @@ existing owner-operation scheme, not publisher authenticity: SHA256 and CI PASS
 do not prove who published a release.
 
 ## First migration
+
+**A first Runtime update PASS is not a completed P1 migration.**
+
+| After | Runtime + Bootstrap control plane (Root entry, B2, verifier) | Root code tree | Per-operation closure check | libexec entry, Bootstrap closure copy |
+|---|---|---|---|---|
+| 1st update (pre-P1 Coordinator) | P1 | **pre-P1** (main's bytes and manifest, unchanged) | **not active** (main's Root code; install-time verification only, as before) | still present (unused) |
+| 2nd update (P1 Coordinator) | P1 | P1 | active | removed |
+
+The P1 Root entry differs from main's only in comments (same commands, tree
+and interpreter flags) and needs nothing from P1 Root code. The P1 B2
+verifies main's tree with the existing verifier and loads main's parser.
+Migration is complete when the manifest's file digests equal the release's
+`runtime/root-code` SHA256SUMS entries and
+`/usr/local/libexec/plasma/z2-path2-root-entry` is absent. The second
+ordinary Runtime update completes it; no manual file change, upgrade tool or
+compatibility layer.
 
 - main's Coordinator installs the P1 release with the release's own
   `_copy_scripts`; it snapshots and restores only the Bootstrap files, and P1

@@ -136,7 +136,9 @@ def staged_control_plane() -> Path:
         _STAGED_CONTROL_PLANE = tool.stage_control_plane(repo, work / "control-plane")
         # The protected Root code tree beside it, as on a device
         # (/opt/plasma/bootstrap -> /opt/plasma/privileged/fpga-root).
-        tool._build_root_code(repo, work / "privileged" / "fpga-root")
+        tree = work / "privileged" / "fpga-root"
+        tool._build_root_code(repo, tree)
+        pin_root_tree(tree)
     return _STAGED_CONTROL_PLANE
 
 
@@ -151,3 +153,48 @@ def control_plane_or_script(name: str) -> Path:
     found = sorted((repo / "ps").rglob(name))
     assert len(found) == 1, f"expected exactly one PS source for {name}: {found}"
     return found[0]
+
+
+def root_owned_view(monkeypatch, tree: Path) -> None:
+    """Host confinement only: ``tree`` and its ancestors are seen (lstat) as
+    root-owned and not group/other-writable, as a protected Root tree is on a
+    PPU, so the real Root code verifier (expected_uid=0) runs unchanged.
+    Nothing else's ownership is altered; contents, inode and times are real."""
+    import os
+
+    tree = Path(tree)
+    chain = {str(p) for p in (tree, *tree.parents)}
+    real = os.stat
+
+    def stat(path, *args, follow_symlinks=True, **kwargs):
+        st = real(path, *args, follow_symlinks=follow_symlinks, **kwargs)
+        text = "" if isinstance(path, int) else os.fspath(path)
+        if follow_symlinks or not (text in chain or text.startswith(str(tree) + "/")):
+            return st
+        values = list(st)
+        values[0] = st.st_mode & ~0o022
+        values[4] = 0
+        return os.stat_result(values, {"st_mtime_ns": st.st_mtime_ns,
+                                       "st_ctime_ns": st.st_ctime_ns})
+    monkeypatch.setattr(os, "stat", stat)
+
+
+def pin_root_tree(tree: Path) -> None:
+    """Pin ``tree`` as the Coordinator leaves it: directories 0755, files
+    0644, root-private manifest written last by the verifier's own format."""
+    import importlib.util
+    import os
+    tree = Path(tree)
+    for path in (tree, *tree.rglob("*")):
+        if path.name != ".plasma-privileged-code.json":
+            path.chmod(0o755 if path.is_dir() else 0o644)
+    spec = importlib.util.spec_from_file_location(
+        "ppu_control_plane_fixture_root_verifier",
+        Path(__file__).resolve().parents[3] / "ps/root/ppu_privileged_source.py")
+    verifier = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(verifier)
+    manifest = tree / verifier.MANIFEST
+    temporary = manifest.with_name(manifest.name + ".new")
+    temporary.write_bytes(verifier.manifest_bytes(tree))
+    temporary.chmod(0o600)
+    os.replace(temporary, manifest)

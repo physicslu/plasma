@@ -23,7 +23,9 @@ from pathlib import Path
 
 import pytest
 
-from .ppu_control_plane_fixture import real_control_plane, staged_control_plane, verify_real_control_plane
+from .ppu_control_plane_fixture import (
+    pin_root_tree, real_control_plane, root_owned_view, staged_control_plane, verify_real_control_plane,
+)
 from .test_ppu_bootstrap_deployment import _paths, _request, deployment
 from .test_ppu_full_copy_deployment import FullCopyInstaller, _coordinator, _seed_device, _tree
 
@@ -524,6 +526,162 @@ def test_root_refuses_an_unprotected_verifier(tmp_path):
     verifier_file.write_text("raise SystemExit('must never run')\n")
     with pytest.raises(Exception, match="Unprotected"):
         root.verify_code_closure(tmp_path, verifier_file)
+
+
+# ------------------------------------- G2-R02: Root parser trust, per consumer
+
+
+def _device_b2(tmp_path, monkeypatch):
+    """B2 as installed: <opt>/plasma/bootstrap/{ppu_fpga_qualification,
+    ppu_privileged_source}.py beside <opt>/plasma/privileged/fpga-root."""
+    bootstrap = tmp_path / "opt/plasma/bootstrap"
+    bootstrap.mkdir(parents=True)
+    for name in ("ppu_fpga_qualification.py", "ppu_privileged_source.py"):
+        shutil.copyfile(staged_control_plane() / name, bootstrap / name)
+    tree = tmp_path / "opt/plasma/privileged/fpga-root"
+    shutil.copytree(real_control_plane()[1] / "root-code", tree)
+    pin_root_tree(tree)
+    root_owned_view(monkeypatch, tree)
+    for name in ("pl", "pl.hil", "pl.hil.fpga_image_root", "pl.hil.fpga_image_guard",
+                 "pl.hil.fpga_image_admission"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    spec = importlib.util.spec_from_file_location("dep1817_device_b2", bootstrap / "ppu_fpga_qualification.py")
+    b2 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(b2)
+    return b2, tree
+
+
+@pytest.mark.parametrize("case,code", [
+    ("manifest_missing", "MANIFEST_MISSING"),
+    ("hash_mismatch", "HASH_MISMATCH"),
+    ("mixed_version", "HASH_MISMATCH"),
+    ("extra_module", "EXTRA_FILE_DENIED"),
+    ("stale_bytecode", "EXTRA_FILE_DENIED"),
+])
+def test_b2_parser_refuses_an_unverified_root_tree_before_import(tmp_path, monkeypatch, case, code):
+    b2, tree = _device_b2(tmp_path, monkeypatch)
+    guard = tree / "pl/hil/fpga_image_guard.py"
+    if case == "manifest_missing":           # also: a failed restore leaves it unpinned
+        (tree / MANIFEST).unlink()
+    elif case == "hash_mismatch":
+        guard.write_bytes(guard.read_bytes() + b"# edited\n")
+    elif case == "mixed_version":            # one module from another release
+        guard.write_bytes(guard.read_bytes().replace(b"from __future__", b"from  __future__", 1))
+    elif case == "extra_module":
+        (tree / "pl/hil/sitecustomize.py").write_text("import os\n")
+        (tree / "pl/hil/sitecustomize.py").chmod(0o644)
+    elif case == "stale_bytecode":
+        (tree / "pl/hil/__pycache__").mkdir(mode=0o755)
+        (tree / "pl/hil/__pycache__").chmod(0o755)
+        (tree / "pl/hil/__pycache__/fpga_image_guard.cpython-312.pyc").write_bytes(b"stale")
+        (tree / "pl/hil/__pycache__/fpga_image_guard.cpython-312.pyc").chmod(0o644)
+    with pytest.raises(b2.FpgaQualificationDenied, match=f"FPGA_ROOT_CODE_UNVERIFIED:.*{code}"):
+        b2.load_root_manifest_parser()
+    assert "pl.hil.fpga_image_root" not in sys.modules
+
+
+def test_b2_parser_is_never_a_cached_module_of_an_earlier_tree(tmp_path, monkeypatch):
+    b2, tree = _device_b2(tmp_path, monkeypatch)
+    first = b2.load_root_manifest_parser()
+    assert not hasattr(sys.modules["pl.hil.fpga_image_admission"], "B2_RELEASE_MARK")
+    # The next release replaces the tree (long-running Bootstrap, no restart).
+    admission = tree / "pl/hil/fpga_image_admission.py"
+    admission.write_bytes(admission.read_bytes() + b"\nB2_RELEASE_MARK = 2\n")
+    pin_root_tree(tree)
+    second = b2.load_root_manifest_parser()
+    assert second is not first
+    assert sys.modules["pl.hil.fpga_image_admission"].B2_RELEASE_MARK == 2
+    assert Path(second.__file__) == tree / "pl/hil/fpga_image_root.py"
+    assert not list(tree.rglob("__pycache__"))
+
+
+def test_b2_parser_refuses_a_tree_replaced_while_it_was_imported(tmp_path, monkeypatch):
+    b2, tree = _device_b2(tmp_path, monkeypatch)
+    real = b2.importlib.import_module
+
+    def concurrent_update(name, *args, **kwargs):
+        module = real(name, *args, **kwargs)
+        pin_root_tree(tree)  # a Coordinator transaction wrote the manifest again
+        return module
+    monkeypatch.setattr(b2.importlib, "import_module", concurrent_update)
+    with pytest.raises(b2.FpgaQualificationDenied, match="FPGA_ROOT_CODE_CHANGED"):
+        b2.load_root_manifest_parser()
+
+
+def test_b2_parser_refuses_a_module_resolved_outside_the_root_tree(tmp_path, monkeypatch):
+    b2, tree = _device_b2(tmp_path, monkeypatch)
+    real = b2.importlib.import_module
+    elsewhere = tmp_path / "elsewhere/pl/hil"
+    elsewhere.mkdir(parents=True)
+    shutil.copyfile(tree / "pl/hil/fpga_image_guard.py", elsewhere / "fpga_image_guard.py")
+
+    def shadowed(name, *args, **kwargs):
+        module = real(name, *args, **kwargs)
+        spec = importlib.util.spec_from_file_location("pl.hil.fpga_image_guard",
+                                                      elsewhere / "fpga_image_guard.py")
+        stray = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stray)
+        sys.modules["pl.hil.fpga_image_guard"] = stray
+        return module
+    monkeypatch.setattr(b2.importlib, "import_module", shadowed)
+    with pytest.raises(b2.FpgaQualificationDenied, match="FPGA_ROOT_MANIFEST_PARSER_UNTRUSTED"):
+        b2.load_root_manifest_parser()
+
+
+def test_root_and_admission_refuse_a_tree_left_unpinned_by_a_failed_restore(tmp_path, monkeypatch):
+    _seed_device(tmp_path)
+    code_root = _seed_pinned_old_closure(tmp_path)
+    real_write = deployment._write_private_atomic
+
+    def disk_error(path, payload, mode):
+        if path.name == "fpga_image_guard.py":
+            raise OSError("disk error")
+        real_write(path, payload, mode)
+    monkeypatch.setattr(deployment, "_write_private_atomic", disk_error)
+    with pytest.raises(deployment.DeploymentError, match="restore failed"):
+        _coordinator(tmp_path, FullCopyInstaller()).execute(_request(tmp_path))
+    monkeypatch.setattr(deployment, "_write_private_atomic", real_write)
+    root = _root_module()
+    _host_verifier(root, monkeypatch)
+    with pytest.raises(root.ImageDeploymentDenied, match="MANIFEST_MISSING"):
+        root.verify_code_closure(code_root)
+    admission = _site_admission(code_root, monkeypatch)
+    with pytest.raises(Exception):
+        admission.verify_protected_tree(code_root)
+
+
+def test_site_admission_rechecks_the_closure_before_any_fence_or_record():
+    """Site admission's own check is ownership + private manifest; the
+    per-file SHA256 check is the Root's trusted_local() -> verify_code_closure,
+    which runs before the reload fence, the Site lock or the record."""
+    text = (ROOT / "scripts/z2/plasma_swd_site_admission.py").read_text()
+    admit = text[text.index("def admit("):]
+    order = [admit.index(token) for token in (
+        "verify_protected_tree()", "from pl.hil import fpga_image_root", "root.trusted_local()",
+        "port.exclusive(", "_write_private(")]
+    assert order == sorted(order)
+    root = (ROOT / "pl/hil/fpga_image_root.py").read_text()
+    trusted = root[root.index("def trusted_local("):]
+    assert trusted.index("verify_code_closure()") < trusted.index("\ndef ", 1)
+    # Every consumer is a fresh process (no module cache): Root entry -B -m,
+    # Site admission -I -B per admission.
+    adapter = (ROOT / "ps/runtime/ppu_site_adapter_abi5.py").read_text()
+    assert '[str(self.python), "-I", "-B", str(self.admission), "admit", str(site)]' in adapter
+    assert '"$python" -B -m "$module"' in (ROOT / "ps/root/z2/plasma-path2-root-entry").read_text()
+
+
+def test_root_refuses_stale_bytecode_in_its_tree(tmp_path, monkeypatch):
+    _seed_device(tmp_path)
+    code_root = _seed_pinned_old_closure(tmp_path)
+    root = _root_module()
+    _host_verifier(root, monkeypatch)
+    (code_root / "pl/hil/__pycache__").mkdir()
+    (code_root / "pl/hil/__pycache__").chmod(0o755)
+    (code_root / "pl/hil/__pycache__/fpga_image_guard.cpython-312.pyc").write_bytes(b"stale")
+    (code_root / "pl/hil/__pycache__/fpga_image_guard.cpython-312.pyc").chmod(0o644)
+    with pytest.raises(root.ImageDeploymentDenied, match="EXTRA_FILE_DENIED"):
+        root.verify_code_closure(code_root)
 
 
 # ----------------------------- D-1: Root code changes reuse owner authorization

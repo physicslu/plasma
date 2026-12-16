@@ -10,6 +10,10 @@ from pathlib import Path
 
 # Standalone unittest and pytest importlib collection use the same test-only helpers.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# Bytecode never lands beside imported sources (the staged protected Root tree
+# is verified file by file, exactly as on a PPU, where the Root runs with -B).
+import tempfile as _tempfile  # noqa: E402
+sys.pycache_prefix = _tempfile.mkdtemp(prefix="plasma-test-pycache-")
 
 import pytest
 
@@ -24,6 +28,14 @@ from .ppu_control_plane_fixture import staged_control_plane
 # modules still resolve from the checkout portion.
 sys.path.insert(0, str(staged_control_plane()))
 sys.path.insert(0, str(staged_control_plane().parent / "privileged" / "fpga-root"))
+
+
+@pytest.fixture(autouse=True)
+def _staged_root_tree_is_root_owned(monkeypatch):
+    """Host confinement only: the staged protected Root tree is seen as
+    root-owned, as on a PPU, so the real Root code verifier runs unchanged."""
+    from .ppu_control_plane_fixture import root_owned_view
+    root_owned_view(monkeypatch, staged_control_plane().parent / "privileged" / "fpga-root")
 
 
 @pytest.fixture(scope="session")
