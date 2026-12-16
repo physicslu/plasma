@@ -32,8 +32,8 @@ The development Blue Pill is wired to **PMODB = Site 2** (owner confirmed
 - The FPGA Image is loaded and held by the protected Root Loader: Root Journal
   `status=IMAGE`, current Boot ID, FPGA Manager `operating`, and the Root
   `test` identity check passes for both Sites (`0x00050001`, `0x00050002`).
-- The Root code closure in `/opt/plasma/bootstrap` (installed by every Runtime
-  update since #1817 P1) and `ppu_privileged_source.py` reports `VERIFIED_NOT_EXECUTED`
+- The privileged code root `/opt/plasma/privileged/fpga-root` (installed by
+  every Runtime update since #1817 P1) and `ppu_privileged_source.py` reports `VERIFIED_NOT_EXECUTED`
   (file SHA256 is checked at install time; there is no Git source pin or
   `PROTECTED_FILES` table any more). The Root journal is
   `/var/lib/plasma-privileged/fpga-deployment-state.json` and every ancestor
@@ -173,7 +173,7 @@ could otherwise rename or replace a root-owned child directory.
 | Item | Path / value |
 |---|---|
 | Root Entry | `/opt/plasma/bootstrap/z2/plasma-path2-root-entry` (#1817 P1): `download\|test\|restore` (no argument), `bundle-load <asset_set_sha256>` |
-| Privileged code root | `/opt/plasma/bootstrap`, `.plasma-privileged-code.json` (written last by the control-plane copy), 5 code files |
+| Privileged code root | `/opt/plasma/privileged/fpga-root`, `.plasma-privileged-code.json` (root `0600`, written last by the Coordinator, #1817 P1), 5 code files |
 | Root journal | `/var/lib/plasma-privileged/fpga-deployment-state.json` (dir root `0700`, file `0600`) |
 | Bundle authority | Retired after this contract: per-request Owner Operation Authorization (`ppu-owner-operation-authorization.md`). The Z2 file `/etc/plasma/ppu-bundle-authority.json` (v2) stays in place but unused until an approved Bootstrap refresh |
 | Site admission record | schema `plasma.swd.ps-admission.v2` (`trusted_code_sha256`, code-manifest stat identity) |

@@ -379,8 +379,7 @@ def test_root_entry_bundle_load_accepts_only_set_sha(argv, code):
 def test_root_entry_trusts_immutable_code_not_git_commit_pin():
     shell = ENTRY.read_text()
     assert 'bundle-load)' in shell
-    assert 'root=/opt/plasma/bootstrap' in shell
-    assert 'privileged' not in shell.split('module=')[0].split('root=')[1]
+    assert 'root=/opt/plasma/privileged/fpga-root' in shell
     assert 'for file in "$python"; do' in shell
     assert '"$python" -B "$verifier"' not in shell
     assert '"$python" -B -m "$module" "$operation" ${asset_set:+"$asset_set"}' in shell

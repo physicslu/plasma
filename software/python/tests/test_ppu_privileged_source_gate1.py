@@ -108,21 +108,6 @@ def test_privileged_source_cli_denies_parameters_and_unprivileged(monkeypatch, c
     assert "PRIVILEGED_CODE_ROOT_REQUIRED" in capsys.readouterr().err
 
 
-def test_closure_verification_ignores_the_rest_of_the_bootstrap_tree(tmp_path, monkeypatch):
-    # #1817 P1: the closure lives inside /opt/plasma/bootstrap beside other
-    # control-plane files; only its own subtrees are pinned exhaustively.
-    root = fixture(tmp_path, monkeypatch)
-    for name in ("ppu-bootstrap-service.py", "z2/plasma-path2-root-entry"):
-        (root / name).parent.mkdir(exist_ok=True)
-        (root / name).write_text("# other control-plane file\n")
-    assert check(root)["status"] == "VERIFIED_NOT_EXECUTED"
-    stray = root / "software/python/plasma_interfaces/configuration_owner.py"
-    stray.write_text("# not in the Root closure\n")
-    stray.chmod(0o644)
-    with pytest.raises(source.PrivilegedSourceDenied, match="EXTRA_FILE_DENIED"):
-        check(root)
-
-
 def test_manifest_bytes_pins_exactly_the_installed_closure(tmp_path, monkeypatch):
     root = fixture(tmp_path, monkeypatch)
     (root / source.MANIFEST).write_bytes(source.manifest_bytes(root))
@@ -134,7 +119,6 @@ def test_manifest_bytes_pins_exactly_the_installed_closure(tmp_path, monkeypatch
         check(root)
 
 
-def test_verifier_default_root_is_the_bootstrap_control_plane():
-    assert source.CODE_ROOT == Path("/opt/plasma/bootstrap")
-    assert source.CODE_TREES == ("pl", "software/python/plasma_interfaces")
-    assert all(rel.startswith(source.CODE_TREES) for rel in source.CODE_FILES)
+def test_verifier_default_root_is_the_one_protected_root_tree():
+    # #1817 P1 option C: one active Root tree, installed by the Coordinator.
+    assert source.CODE_ROOT == Path("/opt/plasma/privileged/fpga-root")

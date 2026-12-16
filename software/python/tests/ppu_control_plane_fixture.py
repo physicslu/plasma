@@ -72,10 +72,20 @@ def real_control_plane():
         runtime_tool = _script("ppu-runtime.py", "ppu_control_plane_fixture_runtime_tool")
         runtime = Path(tempfile.mkdtemp(prefix="plasma-full-copy-runtime-"))
         protocol = runtime_tool._build_control_plane(root, runtime / "control-plane")
+        runtime_tool._build_root_code(root, runtime / "root-code")
         _REAL = (core, runtime, {"control_plane": {
             "path": "control-plane", "manifest": "control-plane-manifest.json",
             "site_worker_protocol": protocol}})
     return _REAL
+
+
+def release_with_root_code(extract_to: Path) -> Path:
+    """A verified-release root whose runtime/root-code is the repo's real
+    Root code closure, as the release builder ships it (#1817 P1)."""
+    import shutil
+    _core, runtime, _manifest = real_control_plane()
+    shutil.copytree(runtime / "root-code", Path(extract_to) / "runtime" / "root-code")
+    return Path(extract_to)
 
 
 def verify_real_control_plane(_verified=None):
@@ -124,6 +134,9 @@ def staged_control_plane() -> Path:
         work = Path(tempfile.mkdtemp(prefix="ppu-control-plane-"))
         atexit.register(shutil.rmtree, work, True)
         _STAGED_CONTROL_PLANE = tool.stage_control_plane(repo, work / "control-plane")
+        # The protected Root code tree beside it, as on a device
+        # (/opt/plasma/bootstrap -> /opt/plasma/privileged/fpga-root).
+        tool._build_root_code(repo, work / "privileged" / "fpga-root")
     return _STAGED_CONTROL_PLANE
 
 

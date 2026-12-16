@@ -365,18 +365,9 @@ jobs:
             ps/runtime/ppu_site_recovery.py \
             ps/bootstrap/ppu_fpga_qualification.py \
             "$root/scripts/"
-          # B2 static FPGA qualification reuses the protected Root parser.
-          mkdir -p "$root/scripts/pl/hil"
-          cp \
-            pl/hil/fpga_image_root.py \
-            pl/hil/fpga_image_guard.py \
-            pl/hil/fpga_image_admission.py \
-            "$root/scripts/pl/hil/"
-          # Immutable privileged Root source is shipped as source-only data.
-          mkdir -p "$root/scripts/software/python/plasma_interfaces" "$root/scripts/z2"
-          cp software/python/plasma_interfaces/__init__.py \
-             software/python/plasma_interfaces/linux_mmio.py \
-             "$root/scripts/software/python/plasma_interfaces/"
+          # Root entry and Site admission sources. The Root code closure is
+          # never part of the Bootstrap: the Runtime release installs it.
+          mkdir -p "$root/scripts/z2"
           cp ps/root/z2/plasma-path2-root-entry \
              scripts/z2/plasma_iic_site_admission.py \
              scripts/z2/plasma_spi_site_admission.py \
@@ -440,7 +431,8 @@ jobs:
           test -f "$sandbox/opt/plasma/bootstrap/ppu-bundle-install-policy.json"
           test -f "$sandbox/opt/plasma/bootstrap/ppu_fpga_qualification.py"
           test ! -e "$sandbox/opt/plasma/bootstrap/ppu-fpga-image-contracts.json"
-          test -f "$sandbox/opt/plasma/bootstrap/pl/hil/fpga_image_root.py"
+          # #1817 P1: the Root code closure is never part of the Bootstrap tree.
+          test ! -e "$sandbox/opt/plasma/bootstrap/pl"
           test "$(stat -c '%a' "$sandbox/opt/plasma/bootstrap/ppu-bundle-install-policy.json")" = "600"
           test ! -e "$sandbox/opt/plasma/current"
           grep -q 'ppu-bootstrap-service.py serve --host 192.168.2.99 --port 18081' \

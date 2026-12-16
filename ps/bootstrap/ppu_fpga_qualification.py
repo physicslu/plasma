@@ -26,19 +26,23 @@ def _require(condition: bool, code: str) -> None:
         raise FpgaQualificationDenied(code)
 
 
+def root_code_root() -> Path:
+    """The one protected Root code tree (#1817 P1), never a Bootstrap copy:
+    beside the installed Bootstrap, /opt/plasma/bootstrap ->
+    /opt/plasma/privileged/fpga-root (the Coordinator's root_code_root)."""
+    return Path(__file__).resolve().parent.parent / "privileged" / "fpga-root"
+
+
 def load_root_manifest_parser():
-    """Import the installed protected Root parser, or the checkout copy."""
-    here = Path(__file__).resolve().parent
-    for base in (here, here.parent):
-        candidate = base / "pl" / "hil" / "fpga_image_root.py"
-        if candidate.is_file() and not candidate.is_symlink():
-            break
-    else:
+    """Import the Root Image Manifest parser from the protected Root tree."""
+    base = root_code_root()
+    candidate = base / "pl" / "hil" / "fpga_image_root.py"
+    if not candidate.is_file() or candidate.is_symlink():
         raise FpgaQualificationDenied("FPGA_ROOT_MANIFEST_PARSER_MISSING")
     if str(base) not in sys.path:
         sys.path.insert(0, str(base))
-    # The Root closure is pinned file by file (#1817 P1): importing it here,
-    # in the Bootstrap service, must never leave bytecode beside it.
+    # The Root closure is pinned file by file: importing it here, in the
+    # Bootstrap service, must never leave bytecode beside it.
     previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True
     try:
         module = importlib.import_module("pl.hil.fpga_image_root")

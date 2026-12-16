@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Verify the Root FPGA code closure installed in the Bootstrap control plane.
+"""Verify the protected Root FPGA code closure.
 
 The closure is installed, snapshotted and rolled back by the Bootstrap
-deployment transaction (#1817 P1); the manifest is written last, so a
-partially replaced closure never verifies. It is an integrity gate, NOT
-Bundle authority, publisher authenticity, FPGA permission or qualification.
+Deployment Coordinator (#1817 P1), manifest last, so a partially replaced
+closure never verifies. It verifies the precise root-owned installed bytes:
+an integrity gate, NOT Bundle authority, publisher authenticity, FPGA
+hardware permission, or hardware qualification.
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ import stat
 import sys
 from pathlib import Path
 
-CODE_ROOT = Path("/opt/plasma/bootstrap")
+CODE_ROOT = Path("/opt/plasma/privileged/fpga-root")
 MANIFEST = ".plasma-privileged-code.json"
 SCHEMA = "plasma.ppu.privileged-code.v1"
 CODE_FILES = frozenset({
@@ -26,9 +27,6 @@ CODE_FILES = frozenset({
     "software/python/plasma_interfaces/__init__.py",
     "software/python/plasma_interfaces/linux_mmio.py",
 })
-# Only these subtrees hold Root-importable code; the rest of the Bootstrap
-# tree is not on the Root import path except as top-level names.
-CODE_TREES = ("pl", "software/python/plasma_interfaces")
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 
 
@@ -81,24 +79,26 @@ def verify_source(root: Path = CODE_ROOT, *, expected_uid: int = 0) -> dict:
                     for v in data["files"].values()),
             "PRIVILEGED_CODE_MANIFEST_INVALID")
 
-    # The whole Root import closure is pinned, not just the entry module. No
-    # unlisted .py, .pyc, symlink or special file is accepted in its subtrees.
-    observed = {MANIFEST}
-    for tree in CODE_TREES:
-        for directory, dirs, files in os.walk(root / tree, followlinks=False):
-            parent = Path(directory)
-            _trusted(parent, uid=expected_uid, directory=True)
-            for name in dirs:
-                _trusted(parent / name, uid=expected_uid, directory=True)
-            for name in files:
-                src = parent / name
-                _trusted(src, uid=expected_uid, directory=False)
-                relative = src.relative_to(root).as_posix()
-                require(relative in CODE_FILES, "PRIVILEGED_CODE_EXTRA_FILE_DENIED")
-                observed.add(relative)
-                require(hashlib.sha256(src.read_bytes()).hexdigest() ==
-                        data["files"][relative],
-                        "PRIVILEGED_CODE_HASH_MISMATCH")
+    # The whole installed Python import closure is pinned, not just the
+    # entry module. No unlisted .py, .pyc, symlink, or special file is accepted.
+    observed = set()
+    for directory, dirs, files in os.walk(root, followlinks=False):
+        parent = Path(directory)
+        _trusted(parent, uid=expected_uid, directory=True)
+        for name in dirs:
+            _trusted(parent / name, uid=expected_uid, directory=True)
+        for name in files:
+            src = parent / name
+            _trusted(src, uid=expected_uid, directory=False)
+            relative = src.relative_to(root).as_posix()
+            require(relative in CODE_FILES or relative == MANIFEST,
+                    "PRIVILEGED_CODE_EXTRA_FILE_DENIED")
+            observed.add(relative)
+            if relative == MANIFEST:
+                continue
+            require(hashlib.sha256(src.read_bytes()).hexdigest() ==
+                    data["files"][relative],
+                    "PRIVILEGED_CODE_HASH_MISMATCH")
     require(observed == CODE_FILES | {MANIFEST},
             "PRIVILEGED_CODE_INVENTORY_MISMATCH")
     return {
@@ -110,12 +110,12 @@ def verify_source(root: Path = CODE_ROOT, *, expected_uid: int = 0) -> dict:
     }
 
 
+
 def manifest_bytes(root: Path) -> bytes:
     """The manifest of the closure as installed; written after every file."""
     return (json.dumps({"schema": SCHEMA, "files": {
         relative: hashlib.sha256((root / relative).read_bytes()).hexdigest()
         for relative in sorted(CODE_FILES)}}, indent=2, sort_keys=True) + "\n").encode()
-
 
 def main(argv: list[str]) -> int:
     # No user-provided path, UID, file, executable or package command.

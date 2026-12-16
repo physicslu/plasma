@@ -239,7 +239,7 @@ class Contracts(unittest.TestCase):
         path = Path(__file__).resolve().parents[2] / 'ps/root/z2/plasma-path2-root-entry'
         code = path.read_text()
         self.assertIn('module=pl.hil.fpga_image_root', code)
-        self.assertIn('root=/opt/plasma/bootstrap', code)
+        self.assertIn('root=/opt/plasma/privileged/fpga-root', code)
         self.assertNotIn('verifier=/opt/plasma/bootstrap/ppu_privileged_source.py', code)
         self.assertNotIn('.plasma-path2-source-commit', code)
         self.assertNotIn('.plasma-path2-source-sha256', code)

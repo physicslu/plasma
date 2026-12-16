@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from .ppu_control_plane_fixture import verify_real_control_plane
+from .ppu_control_plane_fixture import release_with_root_code, verify_real_control_plane
 from .ppu_control_plane_fixture import staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -52,7 +52,7 @@ class FakeInstaller:
             raise RuntimeError("bad digest")
         Path(extract_to).mkdir(parents=True)
         return SimpleNamespace(release_id="1.2.3-aaaaaaaaaaaa", archive_sha256="d" * 64,
-                               git_sha="a" * 40)
+                               git_sha="a" * 40, root=release_with_root_code(extract_to))
 
     def verify_control_plane(self, verified):
         return verify_real_control_plane(verified)

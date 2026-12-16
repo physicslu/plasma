@@ -236,7 +236,7 @@
 
 ## Deployment
 
-- **Current** · `Host-only` · `#1817 P1` — [PPU Root FPGA code: one update path](deployment/ppu-root-code-unified-update.md)：Root FPGA code 與 Root Entry 併入 Bootstrap control plane，由一般 Runtime 更新在同一 Coordinator 交易中替換、驗證與回復；退役獨立的 Root 升級工具；未部署 Z2。
+- **Current** · `Host-only` · `#1817 P1` — [PPU Root FPGA code: one update path](deployment/ppu-root-code-unified-update.md)：唯一的 Root code tree `/opt/plasma/privileged/fpga-root` 由一般 Runtime 更新在同一 Coordinator 交易中安裝、驗證、Snapshot 與回復；退役獨立的 Root 升級工具；Engine 與 Catalog 不變；未部署 Z2。
 - **Current** — [PPU Deployment — Start Here](deployment/ppu-deployment-start-here.md)：PPU 只有兩條部署路線——**A. 正式部署**（Console → Bootstrap API（`/v1/uploads` 上傳 → `POST /v1/deployments`），單一 Coordinator；Factory Bootstrap 為前置步驟、`plasmactl z2-ps` 為內部執行器、Bundle v3 為內容格式）與 **B. 工程部署**（SWPC `ppu-deploy` over SSH，僅供開發）——以及部署順序。
 - **Current** · `Gate 1` · `Host-only` — [Owner Operation Authorization — user-programmable Bundles](deployment/ppu-owner-operation-authorization.md)：已配對 Console → Manager → PPU 對每個 B2／B3／Runtime 操作簽發綁定 Device、Bundle SHA256、Transaction、Action 的授權；退役逐 Bundle SHA256 白名單（Authority v2）。FPGA 靜態資格、Target、Owner Lock、Journal、Recovery 不變；`execution_permitted=false`。
 - **Current** · `Host-only` — [PPU Bootstrap mutual request authentication (LOM-P2A-1)](deployment/ppu-bootstrap-request-authentication.md)：Bootstrap 憑證不再以 Bearer 明文傳送；每個請求以單次 PPU nonce 做 HMAC，PPU 以回應 MAC 證明自身身分。不含加密機密性、不含本機 enrollment（LOM-P2A-2）；Z2 實機 NOT_RUN。

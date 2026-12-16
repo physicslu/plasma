@@ -8,7 +8,7 @@ def sha(p):
 def perm(p):
     try: s=os.lstat(p); return [s.st_uid, oct(stat.S_IMODE(s.st_mode))]
     except Exception as e: return "ERR:"+type(e).__name__
-CODE="/opt/plasma/bootstrap"; J="/var/lib/plasma-privileged/fpga-deployment-state.json"
+CODE="/opt/plasma/privileged/fpga-root"; J="/var/lib/plasma-privileged/fpga-deployment-state.json"
 LEGACY_AUTH="/etc/plasma/ppu-bundle-authority.json"; PY="/opt/plasma/python/3.12.13/bin/python3"
 st={}
 try: st=json.load(open(J))

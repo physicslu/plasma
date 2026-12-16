@@ -619,11 +619,14 @@ def native_runtime_preflight(*, version=None, machine=None,
          "NATIVE_ARMV7_PYTHON_RUNTIME_REQUIRED")
 
 
-def verify_code_closure(root: Path = ROOT) -> dict:
+# The one closure verifier, installed with the Bootstrap control plane.
+CODE_VERIFIER = Path("/opt/plasma/bootstrap/ppu_privileged_source.py")
+
+
+def verify_code_closure(root: Path = ROOT, source: Path = CODE_VERIFIER) -> dict:
     """The imported Root closure must equal its pinned manifest, written last
-    by the Bootstrap control-plane copy (#1817 P1): a half-replaced or
+    by the Deployment Coordinator (#1817 P1): a half-replaced or
     rolled-back-but-unpinned closure fails closed before any operation."""
-    source = root / "ppu_privileged_source.py"
     guard.protected(source)
     spec = importlib.util.spec_from_file_location("plasma_root_code_verifier", source)
     need(spec is not None and spec.loader is not None, "ROOT_CODE_VERIFIER_UNAVAILABLE")

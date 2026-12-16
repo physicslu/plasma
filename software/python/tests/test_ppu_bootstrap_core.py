@@ -463,11 +463,13 @@ def test_factory_image_is_reproducible_sealed_and_carries_no_device_state(tmp_pa
     assert not list(image.rglob("controller*.json")) and not list(image.rglob("*token*"))
     target = json.loads((image / "etc/plasma/ppu-package-target.json").read_text())
     assert target == {"board": "pynq-z2", "fpga_part": "xc7z020clg400-1", "platform": "linux-armv7"}
-    # #1817 P1: the Root closure is part of the Bootstrap tree, pinned by
-    # its manifest; there is no second tree and no second entry.
+    # #1817 P1: no Root code in the image. The first Runtime deploy's
+    # Coordinator installs /opt/plasma/privileged/fpga-root; the Bootstrap
+    # tree never carries a copy and there is no second Root entry.
     assert not (image / "opt/plasma/privileged").exists()
     assert not (image / "usr/local/libexec/plasma/z2-path2-root-entry").exists()
-    assert (image / "opt/plasma/bootstrap/.plasma-privileged-code.json").is_file()
+    assert not (image / "opt/plasma/bootstrap/.plasma-privileged-code.json").exists()
+    assert not (image / "opt/plasma/bootstrap/pl").exists()
     assert not any((image / "var/lib/plasma-privileged").iterdir())
     wants = image / "etc/systemd/system/multi-user.target.wants"
     assert [p.name for p in wants.iterdir()] == ["plasma-factory-first-boot.service"]
