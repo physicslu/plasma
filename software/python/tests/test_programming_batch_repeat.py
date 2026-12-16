@@ -22,7 +22,7 @@ from plasma_manager.programming_batch import (
 )
 
 from .test_programming_batch_targets import MultiplexGateway, rig, with_start
-from .test_manager_journal_serialization import store_journal, stored_journal
+from .event_log_fixture import crash_after, event, lines, store_journal, stored_journal
 
 WAIT = 10.0
 
@@ -393,24 +393,29 @@ def test_fail_without_verified_safe_off_counts_but_never_releases(tmp_path):
 def test_continue_journal_failure_is_refused_and_nothing_runs(tmp_path):
     s = Session(tmp_path, repeat=3)
     seq = s.awaiting()["cycle"]["continue_seq"]
-    def broken(*_a, **_k):
-        raise OSError("disk full")
-    original = s.batches._write_journal_locked
+    log = s.workflow.production_log
+    original = log.append
+
+    def broken(events, **kwargs):
+        if any(item["event"] == "BATCH.CONTINUE" for item in events):
+            raise OSError("disk full")
+        return original(events, **kwargs)
     # Restore persistence before the background lane can terminalize.
     with s.batches._lock:
-        s.batches._write_journal_locked = broken
+        log.append = broken
         try:
             with pytest.raises(ProgrammingError) as caught:
                 s.cont(seq=seq)
             assert caught.value.status == 503
             assert s.batches._control_failure is not None
         finally:
-            s.batches._write_journal_locked = original
+            log.append = original
     batch = s.done()
     assert batch["failure_domain"] == "SHARED_CONTROL_FAILURE"
     assert batch["units"][0]["cycle"]["continued_seq"] == 0
     assert len(s.gateway.posts) == 1
     assert s.ledger("continue") == []
+    assert not [line for line in lines(tmp_path) if line["event"] == "BATCH.CONTINUE"]
     restarted = reload(s)
     assert restarted.status_batch(s.batch_id)["batch"]["units"][0]["cycle"]["continued_seq"] == 0
     assert not any(r["type"] == "continue"
@@ -420,6 +425,12 @@ def test_continue_journal_failure_is_refused_and_nothing_runs(tmp_path):
 def reload(s):
     return ProgrammingBatchCoordinator(s.workflow, journal_path=s.tmp_path / "batches.json",
                                        sleep=lambda _s: None, spawn=lambda _t: None)
+
+
+def retire(s):
+    """The crashed process: its lane thread may still run in this test, but
+    its writes can no longer reach the log the restarted Manager owns."""
+    s.batches.production_log = None
 
 
 def test_manager_restart_while_paused_ends_the_session_without_resend(tmp_path):
@@ -432,29 +443,38 @@ def test_manager_restart_while_paused_ends_the_session_without_resend(tmp_path):
     assert unit["reason"] == "MANAGER_RESTARTED_SESSION_ENDED"
     assert (unit["cycle"]["settled"], unit["cycle"]["remaining"]) == (1, 3)
     assert len(restarted.cycle_records(s.batch_id)["records"]) == 1
+    retire(s)
     s.batches.request_stop_batch(s.batch_id, {"stop": "STOP_QUEUING"})
     s.done()
     assert len(s.gateway.posts) == 1
 
 
-def test_restart_between_segment_and_journal_counts_the_cycle_once(tmp_path):
+def restart(s):
+    """A new Manager process on the durable log: a fresh workflow and
+    coordinator (the old process's in-memory state is gone)."""
+    from plasma_manager.programming import BundleProgrammingWorkflow
+    retire(s)
+    w = s.workflow
+    w.production_log.close()
+    workflow = BundleProgrammingWorkflow(
+        coordinator=w.coordinator, registry=w.registry,
+        gateway_client_factory=w.gateway_client_factory, gate=w.gate,
+        request_timeout_s=w.request_timeout_s, routes_root=w.routes_root,
+        journal_path=w.journal_path, sleep=lambda _s: None,
+        spawn=lambda target: target(), poll_interval_s=0.0)
+    return ProgrammingBatchCoordinator(workflow, journal_path=s.tmp_path / "batches.json",
+                                       sleep=lambda _s: None, spawn=lambda _t: None)
+
+
+def test_crash_after_cycle_settled_counts_the_cycle_once(tmp_path):
+    """CYCLE.SETTLED carries the Cycle record and the Site's counters in one
+    line: a crash right after it can never count the Cycle twice or lose it."""
     s = Session(tmp_path, repeat=2)
     s.awaiting()
     s.batches.request_stop_batch(s.batch_id, {"stop": "STOP_QUEUING"})
     s.done()
-    # Rewind the main record to "Cycle 1 in flight": the crash came after the
-    # segment append and before the main journal write.
-    path = tmp_path / "batches.json"
-    data = stored_journal(path)
-    record = next(b for b in data["batches"] if b["batch_id"] == s.batch_id)
-    record.update(outcome=None, state="running", execution_status="RUNNING",
-                  stop_requested=False, finished_at=None)
-    unit = record["units"][0]
-    unit.update(outcome=None, status="RUNNING")
-    unit["cycle"].update(settled=0, **{"pass": 0}, last=None, state="ACTIVE",
-                         continue_seq=0, disposition=None)
-    store_journal(path, data)
-    restarted = reload(s)
+    crash_after(tmp_path, event("CYCLE.SETTLED"))
+    restarted = restart(s)
     unit = restarted.status_batch(s.batch_id)["batch"]["units"][0]
     assert (unit["cycle"]["settled"], unit["cycle"]["pass"]) == (1, 1)
     assert unit["outcome"] == "PARTIAL"
@@ -860,6 +880,7 @@ def test_restart_mid_session_counts_archived_and_live_attempts_once(tmp_path):
     # Cycle 1 archived, Cycle 2 settled and still held: 2 attempts, not 3.
     assert batch["cycles"]["attempts"] == 2 and batch["cycles"]["settled"] == 2
     assert batch["outcome"] == "PARTIAL" and batch["cycles"]["remaining"] == 2
+    retire(s)
     s.batches.request_stop_batch(s.batch_id, {"stop": "STOP_QUEUING"})
     s.done()
 
@@ -910,7 +931,11 @@ def test_t21_status_and_history_reads_stay_bounded(tmp_path, monkeypatch):
 
     def full_read(*_a, **_k):
         raise AssertionError("a poll must not re-read the whole Cycle History")
-    monkeypatch.setattr(restarted, "_ledger_records", full_read)
+    # A finished Batch is read back from the log once (D3), and its history
+    # lines are located once; later polls and pages never scan again.
+    restarted.status_batch(s.batch_id)
+    restarted.cycle_records(s.batch_id, 0, 1)
+    monkeypatch.setattr(restarted.production_log, "scan", full_read)
     began = time.monotonic()
     for _ in range(50):
         view = restarted.status_batch(s.batch_id)["batch"]
@@ -937,40 +962,28 @@ def test_t21_status_and_history_reads_stay_bounded(tmp_path, monkeypatch):
 def test_torn_history_line_keeps_a_stable_cursor(tmp_path):
     s = Session(tmp_path, repeat=3, replace_ic_before_next_cycle=False)
     s.done()
-    # Simulate a crashed writer, not external modification of a live writer.
-    # Reopen the shared persistence owner before reconstructing the coordinator.
-    from plasma_manager.production_log import ProductionLog
-    log = s.batches.production_log
-    directory = log.directory
-    active = directory / log._file
-    log.close()
+    before = s.batches.cycle_records(s.batch_id, 0, 100)
+    # A crashed writer: half a line at the end (T3), never a record.
+    log = s.workflow.production_log
+    active = log.directory / log._file
     with active.open("ab") as stream:
-        stream.write(b'{"seq": 0, "kind": "ledger", "torn')  # crash mid-append
-    s.workflow.production_log = ProductionLog(directory)
-    restarted = reload(s)
-    with restarted._lock:
-        restarted._ledger_append_locked(s.batch_id, {"type": "probe", "batch_id": s.batch_id})
-        restarted._persist_locked()
+        stream.write(b'2026-12-15T00:00:00+00:00 999 INFO DAT CYCLE.SETTLED torn')
+    restarted = restart(s)
     live = restarted.cycle_records(s.batch_id, 0, 100)
-    # A torn line was never committed: it is not a record and takes no seq.
-    assert [r["seq"] for r in live["records"]] == [0, 1, 2, 3] and live["total"] == 4
-    assert live["records"][-1]["type"] == "probe"
-    again = reload(s).cycle_records(s.batch_id, 0, 100)
-    assert again["records"] == live["records"] and again["total"] == 4
+    assert live["records"] == before["records"] and live["total"] == before["total"] == 3
+    again = restart(s).cycle_records(s.batch_id, 0, 100)
+    assert again["records"] == live["records"]
 
 
-def test_settled_cycle_history_and_batch_state_share_one_durable_group(tmp_path):
+def test_settled_cycle_history_and_site_state_are_one_line(tmp_path):
     s = Session(tmp_path, repeat=1)
     assert s.done()["outcome"] == "PASS"
-    log = s.batches.production_log
-    records = [json.loads(line) for path in log.directory.glob("*.jsonl")
-               for line in path.read_text().splitlines()]
-    cycle = next(record for record in records
-                 if record.get("kind") == "ledger"
-                 and record.get("data", {}).get("type") == "cycle")
-    group = cycle["group"]
-    assert any(record.get("kind") == "unit" and record.get("group") == group
-               for record in records)
+    settled = [line for line in lines(tmp_path) if line["event"] == "CYCLE.SETTLED"]
+    assert len(settled) == 1
+    data = settled[0]["data"]
+    # The history record and the Site change it explains: one atomic line.
+    assert data["entity"] == "unit" and "cycle" in data["set"]
+    assert data["record"]["type"] == "cycle" and data["record"]["outcome"] == "PASS"
     assert reload(s).cycle_records(s.batch_id)["records"][0]["outcome"] == "PASS"
 
 
@@ -1012,9 +1025,8 @@ def test_daily_controller_archive_survives_batch_and_ppu_history_loss(tmp_path, 
     from plasma_manager import production_log as pl
 
     class FixedClockLog(pl.ProductionLog):
-        # Open the log file on the fixed date too: its file name selects the
-        # day query window, so a wall-clock-named file made this test depend
-        # on the date it ran (it failed from 2026-12-08 on).
+        # The file name selects the day query window: open it on the fixed
+        # date too, so the test never depends on the date it runs.
         def __init__(self, directory, **kwargs):
             kwargs.setdefault("clock", lambda: datetime.fromisoformat(stamp["now"]))
             super().__init__(directory, **kwargs)
@@ -1025,30 +1037,29 @@ def test_daily_controller_archive_survives_batch_and_ppu_history_loss(tmp_path, 
     assert s.done()["outcome"] == "PASS"
     history_before = s.batches.cycle_records(s.batch_id)
     first = s.batches.controller_history("2026-12-06")
-    assert first["total"] == 2  # complete transaction debug backup + settled Cycle
+    # The settled Cycle only: the Controller keeps no second "debug backup"
+    # copy of the PPU evidence (D5; SITE.TERMINAL exists for UNKNOWN/BLOCKED).
+    assert first["total"] == 1
     cycle_record = next(record for record in first["records"] if record["type"] == "cycle")
     assert cycle_record["outcome"] == "PASS"
-    assert cycle_record["transaction_receipts"][0]["ppu_id"]
-    # One copy: the Cycle History page is the same record, minus archive fields.
+    # One copy: the Cycle History page is the same record.
     assert history_before["records"][0]["cycle_id"] == cycle_record["cycle_id"]
-    assert "transaction_receipts" not in history_before["records"][0]
-    # Model independent short-term Batch retention and replacement of the PPU.
+    # The Batch leaves memory and the PPU loses its jobs: the log still answers.
     with s.batches._lock:
         s.batches._batches.pop(s.batch_id)
-        s.batches._persist_locked()          # the Batch leaves the working set
     s.gateway.jobs.clear()
     archived = s.batches.cycle_records(s.batch_id)
     assert archived["records"][0]["receipt"] == history_before["records"][0]["receipt"]
-    restarted = reload(s)
-    assert restarted.controller_history("2026-12-06") == first
+    restarted = restart(s)
+    assert restarted.controller_history("2026-12-06")["records"] == first["records"]
     stamp["now"] = "2026-12-07T08:00:00+00:00"
     restarted.production_log.clock = lambda: datetime.fromisoformat(stamp["now"])
     with restarted._lock:
-        restarted._ledger_append_locked(s.batch_id, {"type": "probe", "batch_id": s.batch_id})
-        restarted._persist_locked()
-    assert restarted.controller_history("2026-12-06") == first
+        restarted._archive_controller_record({"type": "probe", "batch_id": s.batch_id,
+                                              "at": stamp["now"]})
+    restarted.production_log.flush_pending()
+    assert restarted.controller_history("2026-12-06")["records"] == first["records"]
     assert restarted.controller_history("2026-12-07")["total"] == 1
-    assert any(e["message"].startswith("PROBE") for e in restarted.production_log.console()["events"])
     with pytest.raises(ProgrammingError):
         restarted.controller_history("../../private")
 
@@ -1058,20 +1069,16 @@ def test_torn_history_append_is_never_a_record_and_history_stays_readable(tmp_pa
     s.done()
     from plasma_manager.programming_batch import _now
     day = _now()[:10]
-    # Simulate a crashed writer, not external modification of a live writer.
-    # Reopen the shared persistence owner before reconstructing the coordinator.
-    from plasma_manager.production_log import ProductionLog
-    log = s.batches.production_log
-    directory = log.directory
-    active = directory / log._file
-    log.close()
+    before = s.batches.controller_history(day)["records"]
+    log = s.workflow.production_log
+    active = log.directory / log._file
     with active.open("ab") as stream:
         stream.write(b'{"broken":')  # crash mid-append
-    s.workflow.production_log = ProductionLog(directory)
-    restarted = reload(s)
+    restarted = restart(s)
     with restarted._lock:
         restarted._archive_controller_record({"type": "probe", "batch_id": s.batch_id,
                                               "marker": "after-torn", "at": _now()})
-    page = reload(s).controller_history(day)
+    restarted.production_log.flush_pending()
+    page = restarted.controller_history(day)
     assert sum(r.get("marker") == "after-torn" for r in page["records"]) == 1
-    assert page["total"] == 3  # transaction, Cycle, probe
+    assert page["records"][:len(before)] == before and page["total"] == len(before) + 1

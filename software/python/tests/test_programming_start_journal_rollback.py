@@ -18,7 +18,7 @@ from plasma_manager.programming import (
     MANAGER_SCOPE, BundleProgrammingWorkflow, CONFIRM_TOKEN, ProgrammingError, VOID_TOKEN,
 )
 
-from .test_manager_journal_serialization import store_journal, stored_journal
+from .event_log_fixture import store_journal, stored_journal
 from .test_bundle_programming_workflow import (
     ALIAS, FakeCoordinator, FakeGateway, OPS_RESOURCE_SHA, READ_BODY, image, make,
 )

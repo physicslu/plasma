@@ -1,6 +1,6 @@
 import { confirmProgrammingStart } from "./programming-job-test-helpers";
 import { expect, test, type Page } from "@playwright/test";
-import { legacyRequests, mockManager, Z2 } from "./managed-programming-helpers";
+import { batchFinished, legacyRequests, mockManager, runResult, siteEnded, Z2 } from "./managed-programming-helpers";
 import { chooseTestTarget } from "./production-console-helpers";
 import {
   programmingJob,
@@ -41,7 +41,7 @@ test("Engineering log records the Manager Batch Programming Image submission wit
   await programmingJobOperation(job, "verify").uncheck();
   await confirmProgrammingStart(programmingJobAction(job, "start"));
 
-  await expect(log).toContainText("[RESULT] PASS", { timeout: 20_000 });
+  await expect(log).toContainText(batchFinished("PASS"), { timeout: 20_000 });
   expect(counters.batches).toHaveLength(1);
   expect(legacyRequests(counters)).toEqual([]);
   expect(counters.requests.filter(entry => /programming-assets|cache/i.test(entry))).toEqual([]);
@@ -49,11 +49,10 @@ test("Engineering log records the Manager Batch Programming Image submission wit
   expect(body.operations).toEqual(["program"]);
   expect(Buffer.from(String(body.image_base64), "base64").equals(IMAGE)).toBe(true);
 
-  await expect(log).toContainText("[USR] [IMG] SELECT IMAGE · observable.bin · 1048576 B");
-  await expect(log).toContainText("[USR] [START] PROGRAM · PPU z2");
-  await expect(log).toContainText(/\[DAT\] \[LOCK\] IMAGE · observable\.bin · 1048576 B · SHA256 [0-9a-f]{64}/);
-  await expect(log).toContainText(/\[BAT\] \[BATCH\] [0-9a-f]{32} · 1 Site\(s\)/);
-  await expect(log).toContainText("[PPU] [RUN] PASS");
+  // D1: the browser-reported selection and the Manager's own Batch and Run lines.
+  await expect(log).toContainText("USR OPERATOR.IMAGE_SELECTED PPU z2 [IMG] SELECT IMAGE · observable.bin · 1048576 B");
+  await expect(log).toContainText(/USR BATCH\.ACCEPTED BATCH [0-9a-f]{32} ACCEPTED 1 Sites ICPN \S+ REPEAT 1/);
+  await expect(log).toContainText(runResult("PASS", "", "1"));
   await expect(log).not.toContainText("CACHE CHECK");
   await expect(log).not.toContainText("CACHE HIT");
 });
@@ -81,8 +80,8 @@ test("a running Engineering Batch exposes the whole-Batch stop and locks per-Sit
   await expect.poll(() => counters.stops).toEqual([JSON.stringify({ stop: "STOP_QUEUING" })]);
   const log = page.getByLabel("Engineering job log");
   await expect(log).toContainText("the running Job is not cancelled");
-  await expect(log).toContainText(/\[RESULT\] FAIL · STOP_REQUESTED_/, { timeout: 20_000 });
-  await expect(log).toContainText("[SITE RESULT] SITE-01 · FAIL · STOP_REQUESTED_NO_FURTHER_ATTEMPT");
+  await expect(log).toContainText(batchFinished("FAIL STOP_REQUESTED_"), { timeout: 20_000 });
+  await expect(log).toContainText(siteEnded(1, "FAIL STOP_REQUESTED_NO_FURTHER_ATTEMPT"));
   // No per-Site cancel, abort or PPU-local Batch request ever left the Browser.
   expect(counters.mutations.filter(entry => /cancel|abort/i.test(entry))).toEqual([]);
   expect(legacyRequests(counters)).toEqual([]);

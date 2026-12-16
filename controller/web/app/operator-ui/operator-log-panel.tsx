@@ -14,6 +14,14 @@ export type OperatorLogEntry = {
   text: string;
   level: OperatorLogLevel;
   category: OperatorLogCategory;
+  /** Epoch ms the line was made: merged Console and Controller lines sort on it. */
+  at?: number;
+  /** Controller lines only: their sequence, JSON part and exact file line. */
+  seq?: number;
+  detail?: string;
+  line?: string;
+  /** PENDING: not fsynced yet; LOST: not in the log after a restart (CR06). */
+  durability?: "PENDING" | "LOST";
 };
 
 export const OPERATOR_LOG_CATEGORIES: OperatorLogCategory[] = [
@@ -113,7 +121,8 @@ export function OperatorLogPanel({
 
   function downloadLog() {
     if (!displayed.length) return;
-    const content = `${displayed.map(entry => entry.text).join("\n")}\n`;
+    // Controller lines are downloaded exactly as the log file holds them.
+    const content = `${displayed.map(entry => entry.line ?? entry.text).join("\n")}\n`;
     const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
     const url = window.URL.createObjectURL(blob);
     const anchor = document.createElement("a");
@@ -175,8 +184,10 @@ export function OperatorLogPanel({
               key={`${log.category}-${log.id}`}
               data-level={log.level}
               data-category={log.category}
+              data-durability={log.durability}
             >
-              {log.text}
+              {log.durability ? `[${log.durability}] ` : ""}{log.text}
+              {log.detail ? <details><summary>JSON</summary>{log.detail}</details> : null}
             </span>
           ))
           : history && !loadedDay ? (zh ? "選擇日期以讀取歷史紀錄。" : "Select a date to load history.") : emptyText}

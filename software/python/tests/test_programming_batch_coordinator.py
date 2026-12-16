@@ -19,7 +19,7 @@ from .test_bundle_programming_workflow import (
     ALIAS, FakeCoordinator, FakeGateway, OPS_RESOURCE_SHA, image, make, ops_body,
 )
 from .test_programming_batch_targets import MultiplexGateway
-from .test_manager_journal_serialization import store_journal, stored_journal
+from .event_log_fixture import crash_after, event, stored_journal
 
 FULL = ["erase", "program", "verify"]
 
@@ -69,8 +69,8 @@ def test_batch_and_durable_cycle_publish_coalesced_invalidations(tmp_path):
     assert broker.wait(subscriber, 0) == {"resync"}
     start(batches, ALIAS, body())
     assert broker.wait(subscriber, 0) == {"batch", "cycle"}
-    assert any('"kind":"ledger"' in path.read_text()
-               for path in (tmp_path / "production-log").glob("*.jsonl"))
+    assert any(" CYCLE.SETTLED " in path.read_text()
+               for path in (tmp_path / "production-log").glob("*.log"))
 
 
 # ------------------------------------------------------------------ policy
@@ -339,42 +339,59 @@ def test_manager_restart_never_resubmits_and_closes_the_batch_conservatively(tmp
     assert (batch["outcome"], batch["reason"]) == ("BLOCKED", "MANAGER_RESTARTED_BEFORE_SUBMISSION")
     assert gateway.posts == []
 
-    # 2) Stopped while an attempt was in flight: the outcome is unknown.
-    root = tmp_path / "inflight"
-    held = []
-    batches, workflow, gateway = rig(root)
-    workflow.spawn = held.append  # the run never executes (Manager dies)
-    batches.spawn = lambda target: held.append(target)
-    started = start(batches, ALIAS, body(retry_limit=2))
-    batch_job = held.pop()
-
     class Died(BaseException):
         pass
 
-    def die(_seconds):
+    def die(*_args, **_kwargs):
         raise Died()
 
-    batches.sleep = die
-    with pytest.raises(Died):
-        batch_job()
-    # A new Manager process loads both journals.
     from .test_bundle_programming_workflow import make as remake
-    coord = FakeCoordinator(active_sha="e" * 64)
-    gateway2 = FakeGateway(image=image(), coordinator=coord,
-                           resource_for=lambda _a: OPS_RESOURCE_SHA)
-    workflow2, _c, _g = remake(root, coordinator=coord, gateway=gateway2)
-    reloaded = ProgrammingBatchCoordinator(workflow2, journal_path=root / "batches.json")
+
+    def crashed(root, *, intent):
+        """The Manager dies after starting the attempt's Run: before it
+        dispatched anything, or right after its RUN.INTENT was durable."""
+        held = []
+        batches, workflow, gateway = rig(root)
+        workflow.spawn = held.append
+        batches.spawn = lambda target: held.append(target)
+        started = start(batches, ALIAS, body(retry_limit=2))
+        batch_job = held.pop()
+        batches.sleep = die
+        with pytest.raises(Died):
+            batch_job()
+        if intent:
+            # The Run went on; the crash point is right after its durable
+            # RUN.INTENT (every durable state is a prefix of the log).
+            held.pop()()
+            crash_after(root, event("RUN.INTENT"))
+        # A new Manager process loads the event log.
+        coord = FakeCoordinator(active_sha="e" * 64)
+        gateway2 = FakeGateway(image=image(), coordinator=coord,
+                               resource_for=lambda _a: OPS_RESOURCE_SHA)
+        workflow2, _c, _g = remake(root, coordinator=coord, gateway=gateway2)
+        reloaded = ProgrammingBatchCoordinator(workflow2, journal_path=root / "batches.json")
+        return reloaded, started, gateway, gateway2
+
+    # 2) R3: the attempt's Run never wrote RUN.INTENT, so no Job was sent.
+    reloaded, started, gateway, gateway2 = crashed(tmp_path / "accepted", intent=False)
+    batch = reloaded.status_batch(started["batch"]["batch_id"])["batch"]
+    assert (batch["outcome"], batch["units"][0]["reason"]) == (
+        "BLOCKED", "MANAGER_RESTARTED_BEFORE_SUBMISSION")
+    assert gateway.posts == [] and gateway2.posts == []
+
+    # 3) RUN.INTENT was durable: the Job may have reached the PPU - unknown.
+    reloaded, started, _gateway, gateway2 = crashed(tmp_path / "inflight", intent=True)
     batch = reloaded.status_batch(started["batch"]["batch_id"])["batch"]
     assert (batch["outcome"], batch["reason"]) == (
         "OUTCOME_UNKNOWN", "MANAGER_RESTARTED_DURING_ATTEMPT")
     assert len(batch["attempts"]) == 1 and batch["attempts"][0]["outcome"] == "OUTCOME_UNKNOWN"
-    assert gateway.posts == [] and gateway2.posts == []  # nothing was (re)submitted
+    assert gateway2.posts == []                                   # nothing was resubmitted
     # A Batch started while that PPU is latched is admitted and submits nothing.
     reloaded.spawn = lambda target: target()
     again = start(reloaded, ALIAS, body())["batch"]
     assert again["outcome"] == "BLOCKED"
     assert again["units"][0]["reason"] == "ADMISSION_OUTCOME_UNKNOWN_UNRESOLVED"
-    assert gateway.posts == [] and gateway2.posts == []
+    assert gateway2.posts == []
 
 
 def test_a_batch_journal_file_is_never_read_and_refuses_to_start(tmp_path):

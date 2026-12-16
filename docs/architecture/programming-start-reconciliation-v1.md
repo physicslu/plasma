@@ -33,8 +33,8 @@ before.
 ## Journal
 
 No second ledger. The existing run journal (`bundle-programming-runs.json`;
-since PERF-04-01 the `run` / `start` entities of the production log,
-`unified-production-log-v1.md`, with the same records and write order)
+since UEL-01 the `run` / `start` entities of the event log,
+`unified-event-log-v2.md`, written as `START.*` / `RUN.*` events)
 gains one additive key, `starts`: one admission record per issued `start_id`
 (`kind`, `ppu_alias`, `site_id`, `ppu_id`, `operation`, `job_binding_sha256`,
 `state`, `run_id` / `batch_id`). The Batch journal record gains `start_id`.

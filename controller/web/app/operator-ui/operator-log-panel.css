@@ -141,7 +141,7 @@
   text-align: left;
 }
 
-.operatorLogFiles tr[data-state="PROTECTED"] td:nth-child(3),
+.operatorLogFiles tr[data-state="IN_USE"] td:nth-child(3),
 .operatorLogFiles tr[data-state="ACTIVE"] td:nth-child(3) {
   color: var(--amber);
 }
@@ -161,4 +161,17 @@
     height: 220px;
     min-height: 220px;
   }
+}
+
+.operatorLogCard pre span[data-durability] {
+  opacity: 0.7;
+}
+
+.operatorLogCard pre span[data-durability="LOST"] {
+  text-decoration: line-through;
+}
+
+.operatorLogCard pre details {
+  display: inline;
+  margin-left: 6px;
 }

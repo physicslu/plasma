@@ -1,9 +1,9 @@
-// PERF-04-01: the Controller's unified production log, as the EMode and
-// PMode Console read and manage it. Browser -> same-origin BFF -> Manager.
-// The Manager's append-only JSONL files are the single authoritative record;
-// the Console only ever reads them, starts a new file, or deletes a file the
-// Manager reports CLOSED (no Recovery dependency). Clear Console is view-only
-// and never reaches this module.
+// UEL-01: the Controller's unified event log, as the EMode and PMode Console
+// read it. Browser -> same-origin BFF -> Manager. The Manager formats every
+// line once; the Console shows that same line (summary, then its JSON on
+// demand) and never composes a production record of its own. Files are only
+// read or rotated here: the user manages them on the Control Station (D10).
+// Clear Console is view-only and never reaches this module.
 
 import type { OperatorLogCategory, OperatorLogEntry, OperatorLogLevel } from "./operator-log-panel";
 
@@ -15,25 +15,32 @@ export type ProductionLogEvent = {
   at: string;
   category: OperatorLogCategory;
   severity: "INFO" | "WARN" | "ERROR";
-  message: string;
+  event: string;
+  /** The exact line of the log file (without its newline). */
+  line: string;
+  /** False until the line is fsynced: shown PENDING (CR06). */
+  durable: boolean;
 };
 
 export type ProductionLogEvents = {
   events: ProductionLogEvent[];
+  epoch?: string;
   last_seq: number;
+  durable_seq?: number;
+  recovered_last_seq?: number;
+  oldest_pending_age_s?: number | null;
   next_after: number;
   next_before?: number | null;
   active_file: string | null;
   failure: string | null;
 };
 
-export type ProductionLogFileState = "ACTIVE" | "PROTECTED" | "CLOSED";
+/** IN_USE: still needed by an open transaction or Batch (do not remove). */
+export type ProductionLogFileState = "ACTIVE" | "IN_USE" | "HISTORY";
 export type ProductionLogFile = {
   name: string;
   size: number;
   state: ProductionLogFileState;
-  deletable: boolean;
-  reason: string | null;
 };
 
 export class ProductionLogError extends Error {
@@ -85,8 +92,9 @@ export function recordConsoleEvent(alias: string | null, mode: "EMode" | "PMode"
   }).catch(notSaved);
 }
 
-export function getProductionLogEvents(after: number, limit = 500): Promise<ProductionLogEvents> {
-  return call(`events?after=${after}&limit=${limit}`);
+export function getProductionLogEvents(after: number, limit = 500,
+  epoch: string | null = null): Promise<ProductionLogEvents> {
+  return call(`events?after=${after}&limit=${limit}${epoch ? `&epoch=${encodeURIComponent(epoch)}` : ""}`);
 }
 
 export function getProductionLogHistory(date: string, before = 0, limit = 500): Promise<ProductionLogEvents> {
@@ -101,10 +109,6 @@ export async function startNewProductionLogFile(alias: string): Promise<string> 
   return (await call<{ file: string }>(`rotate?${acting(alias)}`, { method: "POST", body: "{}" })).file;
 }
 
-export async function deleteProductionLogFile(name: string, alias: string): Promise<void> {
-  await call(`files/${encodeURIComponent(name)}?${acting(alias)}`, { method: "DELETE" });
-}
-
 /** The whole file, read in bounded chunks (the file may grow while read). */
 export async function downloadProductionLogFile(name: string): Promise<Blob> {
   const parts: string[] = [];
@@ -116,7 +120,7 @@ export async function downloadProductionLogFile(name: string): Promise<Blob> {
     if (chunk.eof || chunk.next_offset <= offset) break;
     offset = chunk.next_offset;
   }
-  return new Blob(parts, { type: "application/x-ndjson" });
+  return new Blob(parts, { type: "text/plain;charset=utf-8" });
 }
 
 const LEVEL: Record<ProductionLogEvent["severity"], OperatorLogLevel> = {
@@ -126,11 +130,21 @@ const LEVEL: Record<ProductionLogEvent["severity"], OperatorLogLevel> = {
 /** Above any local Console sequence, so keys and ordering never collide. */
 export const PRODUCTION_LOG_ID_BASE = 1_000_000_000;
 
+/** The ASCII summary as the operator reads it: the Manager escapes non-ASCII as \uXXXX. */
+const shownSummary = (head: string) =>
+  head.replace(/\\u([0-9a-f]{4})/g, (_, code: string) => String.fromCharCode(parseInt(code, 16)));
+
+/** The Manager's line, split once at its single TAB (D1); downloads keep the exact line. */
 export function productionLogEntry(event: ProductionLogEvent): OperatorLogEntry {
-  const time = new Date(event.at).toLocaleTimeString("en-GB", { hour12: false });
+  const tab = event.line.indexOf("\t");
   return {
     id: PRODUCTION_LOG_ID_BASE + event.seq,
-    text: `${time}  [${event.category.padEnd(3, " ")}] ${event.message}`,
+    seq: event.seq,
+    at: Date.parse(event.at),
+    text: shownSummary(tab < 0 ? event.line : event.line.slice(0, tab)),
+    detail: tab < 0 ? undefined : event.line.slice(tab + 1),
+    line: event.line,
+    durability: event.durable ? undefined : "PENDING",
     level: LEVEL[event.severity] ?? "info",
     category: event.category,
   };
