@@ -1,0 +1,37 @@
+name: ICPN-56 one-time runner probe
+on:
+  push:
+    branches: [agent/icpn56-t07-ephemeral-trace]
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify isolated transport and process instrumentation
+        run: |
+          set -euo pipefail
+          python --version
+          strace -V | head -n 1
+          strace -f -e trace=process -o "$RUNNER_TEMP/t07-preflight.strace" python - <<'PY'
+          import socket, subprocess, sys, tempfile
+          from pathlib import Path
+          with tempfile.TemporaryDirectory(dir="/tmp") as root:
+              with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+                  address = str(Path(root)/"probe.sock")
+                  server.bind(address)
+                  server.listen()
+                  with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                      client.connect(address)
+                      with server.accept()[0] as peer:
+                          client.sendall(b"ICPN56")
+                          assert peer.recv(6) == b"ICPN56"
+              subprocess.run([sys.executable, "-c", "print('child observed')"], check=True)
+          print("AF_UNIX bind/listen/connect PASS")
+          PY
+          grep -E 'execve|clone|vfork' "$RUNNER_TEMP/t07-preflight.strace"
+          test "$(grep -c 'execve(' "$RUNNER_TEMP/t07-preflight.strace")" -ge 2
