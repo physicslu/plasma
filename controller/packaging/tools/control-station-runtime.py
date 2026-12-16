@@ -394,7 +394,13 @@ def _manager_entrypoint(*, legacy_fixture: bool = False) -> str:
         f"    CatalogSqliteShadowRepository(Path(sys.argv[2])).seed_product_snapshot(_catalog / {PRODUCT_CATALOG_FILE!r}, expected_revision=_revision, actor='control-station-installer')\n"
         "    sys.exit(0)\n"
         + ("from plasma_manager.bootstrap_server import legacy_fixture_main as main\n"
-         if legacy_fixture else "from plasma_manager.asgi import main\n") + "main()\n"
+         if legacy_fixture else "from plasma_manager.asgi import main\n") + (
+            "if sys.platform == 'win32' and os.environ.get('PLASMA_WINDOWS_MOCK_ROOT'):\n"
+            "    from plasma_server.mock_ppu._windows_job import run_with_manager\n"
+            "    run_with_manager(main, root=Path(os.environ['PLASMA_WINDOWS_MOCK_ROOT']), "
+            "control_plane=Path(__file__).resolve().parent / 'mock-control-plane', "
+            "config=sys.argv[sys.argv.index('--config') + 1])\n"
+            "else:\n    main()\n")
     )
 
 
@@ -569,6 +575,12 @@ def _build_wheel_runtime(repo_root: Path, output_dir: Path, wheelhouse: Path,
     launcher = _manager_entrypoint()
     (manager / "run-manager.py").write_text(launcher, encoding="utf-8")
     platform_name, architecture = host_target()
+    if platform_name == "windows":
+        spec = importlib.util.spec_from_file_location("plasma_mock_control_plane_packaging", repo_root / "scripts" / "ppu-runtime.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        module.stage_control_plane(repo_root, manager / "mock-control-plane")
     manifest = _runtime_manifest(
         node_requirement=node_requirement, python_requirement=python_requirement,
         pyyaml_version="",

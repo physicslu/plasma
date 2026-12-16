@@ -18,19 +18,19 @@ the PPU control-plane scripts (``--control-plane``).
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import os
 import signal
 import subprocess
 import sys
 import time
+import uuid
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Mapping
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
 import yaml
 
@@ -45,6 +45,7 @@ DEFAULT_HOST = "127.0.80.1"
 DEFAULT_GATEWAY_PORT = 18080
 DEFAULT_SERVER_PORT = 18082
 BOOTSTRAP_PORT = 18081
+_NATIVE_DIRECT_HTTP = build_opener(ProxyHandler({})) if os.name == "nt" else None
 
 # The built-in Mock Programming Route (committed under data/opf/
 # programming-routes). A real ICPN so the Catalog IC selection can name it;
@@ -128,7 +129,7 @@ class MockPPUSpec:
             "lock": root / "launcher.lock",
             "output": root / f"{self.device_id}-output",
         }
-        for key in ("runtime_socket", "admission_socket"):
+        for key in (() if os.name == "nt" else ("runtime_socket", "admission_socket")):
             if len(str(paths[key])) > MAX_UNIX_SOCKET_PATH:
                 raise MockPPUError(f"Unix socket path too long for AF_UNIX: {paths[key]}")
         return paths
@@ -136,10 +137,17 @@ class MockPPUSpec:
 
 def _write_private_json(path: Path, payload: Mapping[str, Any]) -> None:
     partial = path.with_name(path.name + ".part")
-    fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    if os.name == "nt":
+        from plasma_core import windows_state as _windows_state
+        fd = _windows_state.open_private(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+    else:
+        fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(payload, sort_keys=True) + "\n")
-    os.replace(partial, path)
+    if os.name == "nt":
+        _windows_state.replace(partial, path)
+    else:
+        os.replace(partial, path)
 
 
 def runtime_config(spec: MockPPUSpec) -> dict[str, Any]:
@@ -190,9 +198,9 @@ def provision(spec: MockPPUSpec) -> dict[str, Path]:
     if not 1 <= spec.sites <= 64:
         raise MockPPUError("a Mock PPU has 1 to 64 Sites")
     paths = spec.paths()
-    paths["root"].mkdir(mode=0o700, parents=True, exist_ok=True)
+    paths["root"].mkdir(mode=0o777 if sys.platform == "win32" else 0o700, parents=True, exist_ok=True)
     paths["root"].chmod(0o700)
-    paths["runtime_dir"].mkdir(mode=0o700, parents=True, exist_ok=True)
+    paths["runtime_dir"].mkdir(mode=0o777 if sys.platform == "win32" else 0o700, parents=True, exist_ok=True)
     paths["runtime_dir"].chmod(0o700)
     paths["config"].write_text(yaml.safe_dump(runtime_config(spec), sort_keys=False),
                                encoding="utf-8")
@@ -214,19 +222,23 @@ def provision(spec: MockPPUSpec) -> dict[str, Path]:
         "product_version": "0.2.1", "git_sha": MOCK_RELEASE_SHA}) + "\n", encoding="utf-8")
     current = paths["product"] / "current"
     if not current.is_symlink():
-        current.symlink_to(release)
+        current.symlink_to(release, target_is_directory=True)
     for stale in (paths["runtime_socket"], paths["admission_socket"]):
         if stale.is_socket():
             stale.unlink()
     return paths
 
 
-def runtime_command(spec: MockPPUSpec) -> list[str]:
+def runtime_command(spec: MockPPUSpec, *, windows_instance: str | None = None) -> list[str]:
     paths = spec.paths()
+    if os.name == "nt" and not windows_instance:
+        raise MockPPUError("Windows Runtime requires its own pipe instance")
+    transport = (["--mock-windows-instance", windows_instance]
+                 if windows_instance else ["--runtime-control-socket", str(paths["runtime_socket"])])
     return [
         sys.executable, "-m", "plasma_server.runtime_server",
         "--config", str(paths["config"]),
-        "--runtime-control-socket", str(paths["runtime_socket"]),
+        *transport,
         "--mock-asset-set-product-root", str(paths["product"]),
         "--mock-asset-set-control-plane", str(spec.control_plane),
         "--operation-state", str(paths["operation_state"]),
@@ -257,8 +269,10 @@ def bootstrap_command(spec: MockPPUSpec) -> list[str]:
     ]
 
 
-def gateway_command(spec: MockPPUSpec) -> list[str]:
+def gateway_command(spec: MockPPUSpec, *, windows_instance: str | None = None) -> list[str]:
     paths = spec.paths()
+    if os.name == "nt" and not windows_instance:
+        raise MockPPUError("Windows Gateway requires its own pipe instance")
     # Read downloads are served from the same Job output directory the
     # Runtime writes. Every write is bound to the PPU controller (G13).
     return [
@@ -267,7 +281,8 @@ def gateway_command(spec: MockPPUSpec) -> list[str]:
         "--plasma-host", spec.host, "--plasma-port", str(spec.server_port),
         "--output-root", str(paths["output"]),
         "--ppu-config", str(paths["config"]),
-        "--controller-admission-socket", str(paths["admission_socket"]),
+        *(["--mock-windows-instance", windows_instance]
+          if windows_instance else ["--controller-admission-socket", str(paths["admission_socket"])]),
         *spec.gateway_args,
     ]
 
@@ -281,7 +296,8 @@ def _request(method: str, url: str, body: Mapping[str, Any] | None = None, *,
     if data is not None:
         headers["Content-Type"] = "application/json"
     try:
-        with urlopen(Request(url, data=data, method=method, headers=headers),
+        opener = _NATIVE_DIRECT_HTTP.open if _NATIVE_DIRECT_HTTP is not None else urlopen
+        with opener(Request(url, data=data, method=method, headers=headers),
                      timeout=timeout) as response:
             payload = json.load(response)
             status = int(response.status)
@@ -391,13 +407,28 @@ class Stack:
         self.log_dir = log_dir
         self.processes: list[tuple[str, subprocess.Popen[bytes]]] = []
         self._lock_fd: int | None = None
+        self._windows_instance: str | None = None
 
     def _acquire_root(self) -> None:
         root = self.spec.root
-        root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        fd = os.open(self.spec.paths()["lock"], os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        if os.name == "nt":
+            from plasma_core import windows_state as locking
+            from ._windows_job import own_launcher_process_tree
+            from ._windows_pipe import native_mock_host
+            if not native_mock_host(self.spec.host):
+                raise MockPPUError("Windows Mock supervisor requires its private loopback endpoint")
+            own_launcher_process_tree()
+            self._windows_instance = uuid.uuid4().hex
+            if not root.exists():
+                locking.protect_new_directory(root)
+            locking.validate_path(root)
+            fd = locking.open_private(self.spec.paths()["lock"], os.O_RDWR | os.O_CREAT)
+        else:
+            import fcntl as locking
+            root.mkdir(mode=0o777 if sys.platform == "win32" else 0o700, parents=True, exist_ok=True)
+            fd = os.open(self.spec.paths()["lock"], os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            locking.flock(fd, locking.LOCK_EX | locking.LOCK_NB)
         except BlockingIOError:
             os.close(fd)
             raise MockPPUError(f"another launcher already runs this Mock PPU ({root})") from None
@@ -409,6 +440,8 @@ class Stack:
             self.log_dir.mkdir(parents=True, exist_ok=True)
             output = (self.log_dir / f"{self.spec.alias}-{name}.log").open("ab")
         env = dict(os.environ, PYTHONUNBUFFERED="1")
+        if self._windows_instance is not None:
+            env["PLASMA_MOCK_WINDOWS_INSTANCE"] = self._windows_instance
         process = subprocess.Popen(command, env=env, stdout=output,
                                    stderr=subprocess.STDOUT if output else None,
                                    start_new_session=True)
@@ -425,23 +458,40 @@ class Stack:
     def start(self, *, timeout_s: float = 60.0) -> None:
         self._acquire_root()
         paths = provision(self.spec)
-        self._spawn("runtime", runtime_command(self.spec))
+        self._spawn("runtime", runtime_command(self.spec, windows_instance=self._windows_instance))
         # The Runtime control socket exists before the Bootstrap starts, so
         # the controller enrolls in NORMAL (not RECOVERY_ONLY) mode.
-        _wait(paths["runtime_socket"].exists, label="Runtime control socket",
+        _wait((lambda: self._windows_ready("runtime")) if os.name == "nt"
+              else paths["runtime_socket"].exists, label="Runtime control endpoint",
               timeout_s=timeout_s, alive=self.assert_alive)
         self._spawn("bootstrap", bootstrap_command(self.spec))
-        _wait(paths["admission_socket"].exists, label="Bootstrap admission socket",
+        _wait((lambda: self._windows_ready("admission")) if os.name == "nt"
+              else paths["admission_socket"].exists, label="Bootstrap admission endpoint",
               timeout_s=timeout_s, alive=self.assert_alive)
-        self._spawn("gateway", gateway_command(self.spec))
+        self._spawn("gateway", gateway_command(self.spec, windows_instance=self._windows_instance))
         _wait(lambda: gateway_ready(self.spec), label="Gateway ready",
               timeout_s=timeout_s, alive=self.assert_alive)
+
+    def _windows_ready(self, role: str) -> bool:
+        from ._windows_pipe import MockPipeConnection
+        if self._windows_instance is None:
+            raise MockPPUError("Windows Mock pipe instance was not allocated")
+        connection = MockPipeConnection(self._windows_instance, role, timeout_s=1)
+        try:
+            message = {"operation": "status"} if role == "runtime" else {"op": "challenge"}
+            reply = json.loads(connection.exchange(json.dumps(message).encode() + b"\n", 65536))
+            return isinstance(reply, dict) and (reply.get("ok") is True if role == "runtime" else bool(reply))
+        finally:
+            connection.close()
 
     def stop(self, timeout_s: float = 10.0) -> None:
         for _name, process in reversed(self.processes):
             if process.poll() is None:
                 try:
-                    os.killpg(process.pid, signal.SIGTERM)
+                    if os.name == "nt":
+                        process.terminate()
+                    else:
+                        os.killpg(process.pid, signal.SIGTERM)
                 except ProcessLookupError:
                     pass
         deadline = time.monotonic() + timeout_s
@@ -450,7 +500,10 @@ class Stack:
                 time.sleep(0.05)
             if process.poll() is None:
                 try:
-                    os.killpg(process.pid, signal.SIGKILL)
+                    if os.name == "nt":
+                        process.kill()
+                    else:
+                        os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
                 process.wait()
@@ -467,6 +520,9 @@ def fleet_specs(spec: MockPPUSpec, count: int) -> tuple[MockPPUSpec, ...]:
     if count == 1:
         return (spec,)
     prefix, _, last = spec.host.rpartition(".")
+    if sys.platform == "win32" and spec.host == "127.0.0.1":
+        # Keep the first installed device's endpoint, registry and credential.
+        prefix, last = "127.0.80", "1"
     if prefix != "127.0.80" or not last.isdecimal() or not 1 <= int(last) <= 254 - count + 1:
         raise MockPPUError("Mock fleet requires dedicated 127.0.80.x loopback addresses")
     result = [spec]
@@ -528,7 +584,14 @@ def serve(spec: MockPPUSpec, manager_url: str | None, *, log_dir: Path | None = 
     stacks: list[Stack] = []
     try:
         stacks = [Stack(item, log_dir=log_dir) for item in fleet_specs(spec, fleet_size)]
-        if len(stacks) == 1:
+        if os.name == "nt":
+            # Each Bootstrap and its deployment subprocess inherit a distinct
+            # named-pipe instance. Do not share a process-global instance ID
+            # among multiple PPUs. Reuse the same canonical Stack, not a new
+            # Mock engine. The supervisor owns every child through its Job.
+            for stack in stacks:
+                stack.start()
+        elif len(stacks) == 1:
             stacks[0].start()
         else:
             start_shared_fleet(stacks)
@@ -571,7 +634,10 @@ def serve(spec: MockPPUSpec, manager_url: str | None, *, log_dir: Path | None = 
             for _name, process in stack.processes:
                 if process.poll() is None:
                     try:
-                        os.killpg(process.pid, signal.SIGTERM)
+                        if os.name == "nt":
+                            process.terminate()
+                        else:
+                            os.killpg(process.pid, signal.SIGTERM)
                     except ProcessLookupError:
                         pass
         # The first Stack owns every shared role child. Wait for them
@@ -595,7 +661,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--fleet-size", type=int, default=1)
     run.add_argument("--mock-runtime-profile", type=Path, default=None,
                      help="Shared Manager Batch Mock settings, served only by the first Gateway")
-    run.add_argument("--host", default=DEFAULT_HOST)
+    run.add_argument("--host", default="127.0.0.1" if os.name == "nt" else DEFAULT_HOST)
     run.add_argument("--gateway-port", type=int, default=DEFAULT_GATEWAY_PORT)
     run.add_argument("--server-port", type=int, default=DEFAULT_SERVER_PORT)
     run.add_argument("--manager-url", default=None,

@@ -23,7 +23,6 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
-import fcntl
 import functools
 import hashlib
 import hmac
@@ -45,6 +44,23 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable, Mapping, Sequence
+
+if sys.platform == "win32":
+    from plasma_core import windows_state as fcntl
+    from plasma_server.mock_ppu._windows_pipe import mock_instance, runtime_call
+    mock_instance()  # Refuse native physical Bootstrap/deployment entry points.
+    _open = fcntl.open_private
+    _replace = fcntl.replace
+else:
+    import fcntl
+    def _open(*args, **kwargs):
+        return os.open(*args, **kwargs)
+
+    def _replace(*args, **kwargs):
+        return os.replace(*args, **kwargs)
+_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
+
 from urllib.parse import urlparse
 
 API_VERSION = "1"
@@ -184,7 +200,7 @@ def _restart_fence_shared(paths: ServicePaths) -> int | None:
     """
     try:
         paths.state_root.mkdir(parents=True, exist_ok=True)
-        fd = os.open(paths.restart_fence, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+        fd = _open(paths.restart_fence, os.O_RDWR | os.O_CREAT | _CLOEXEC, 0o600)
     except OSError as exc:
         sys.stderr.write(f"plasma-bootstrap restart fence unavailable: {exc}\n")
         return None
@@ -251,9 +267,25 @@ def _atomic_json(path: Path, payload: Mapping[str, Any], mode: int = 0o600) -> N
         stream.flush()
         os.fsync(stream.fileno())
     temporary.chmod(mode)
-    os.replace(temporary, path)
+    if sys.platform == "win32":
+        # MoveFileExW can refuse a replacement during a brief overlapping
+        # reader/Windows scanner open. Retry only this SAME flushed journal
+        # publication, never the deployment or a device mutation. Permanent
+        # ACL/permission failures still fail closed after a bounded interval.
+        for attempt in range(6):
+            try:
+                _replace(temporary, path)
+                return
+            except OSError as exc:
+                code = getattr(exc, "winerror", None)
+                if code not in (5, 32, 33) or attempt == 5:
+                    raise
+                if attempt == 0:
+                    sys.stderr.write(f"plasma-bootstrap journal replace contention: winerror={code}\n")
+                time.sleep(0.05 * (attempt + 1))
+    _replace(temporary, path)
     try:
-        directory_fd = os.open(path.parent, os.O_RDONLY)
+        directory_fd = _open(path.parent, os.O_RDONLY)
     except OSError:
         return
     try:
@@ -273,6 +305,21 @@ def _read_json(path: Path) -> dict[str, Any]:
 
 
 def _read_private_json(path: Path) -> dict[str, Any]:
+    if sys.platform == "win32":
+        # Use the very handle whose DACL/reparse status was checked. Reopening
+        # the path via Path.read_text loses that binding and uses CRT sharing
+        # rather than the native reader's explicit FILE_SHARE_DELETE policy.
+        try:
+            fd = _open(path, os.O_RDONLY | _NOFOLLOW | _CLOEXEC)
+            with os.fdopen(fd, "r", encoding="utf-8") as stream:
+                if not _private_regular_file(stream.fileno()):
+                    raise BootstrapServiceError("bootstrap state is not a private regular file")
+                payload = json.load(stream)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise BootstrapServiceError(f"cannot read bootstrap state {path}: {exc}") from exc
+        if not isinstance(payload, dict):
+            raise BootstrapServiceError(f"bootstrap state must be a JSON object: {path}")
+        return payload
     try:
         metadata = path.stat()
     except OSError as exc:
@@ -280,6 +327,12 @@ def _read_private_json(path: Path) -> dict[str, Any]:
     if metadata.st_mode & 0o077:
         raise BootstrapServiceError(f"bootstrap state permissions are too broad: {path}")
     return _read_json(path)
+
+
+def _private_regular_file(fd: int) -> bool:
+    """Only for descriptors from _open; it already validates the Windows DACL."""
+    mode = os.fstat(fd).st_mode
+    return stat.S_ISREG(mode) and (sys.platform == "win32" or not mode & 0o077)
 
 
 def _deployment_api_record(paths: ServicePaths) -> dict[str, Any] | None:
@@ -327,13 +380,12 @@ def _runtime_deployment_state(paths: ServicePaths, runtime: Mapping[str, Any],
             pass
     if runtime.get("state") != "runtime_absent":
         try:
-            fd = os.open(paths.coordinator_lock, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            fd = _open(paths.coordinator_lock, os.O_RDONLY | _NOFOLLOW | _CLOEXEC)
         except OSError:
             return {"schema": "plasma.ppu.runtime-deployment-state.v1",
                     "state": "outcome_unknown", "source": "unverified"}
         try:
-            info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+            if not _private_regular_file(fd):
                 return {"schema": "plasma.ppu.runtime-deployment-state.v1",
                         "state": "outcome_unknown", "source": "unverified"}
             try:
@@ -536,15 +588,14 @@ def _read_coordinator_journal(paths: ServicePaths) -> dict[str, Any] | None:
     """Bounded, non-following read of the existing Coordinator's private journal."""
     path = paths.coordinator_journal
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fd = _open(path, os.O_RDONLY | _NOFOLLOW | _CLOEXEC)
     except FileNotFoundError:
         return None  # First deployment: the Coordinator has no journal yet.
     except OSError as exc:
         raise BootstrapServiceError("deployment Coordinator journal is unavailable") from exc
     try:
         with os.fdopen(fd, "rb") as stream:
-            metadata = os.fstat(stream.fileno())
-            if not stat.S_ISREG(metadata.st_mode) or metadata.st_mode & 0o077:
+            if not _private_regular_file(stream.fileno()):
                 raise BootstrapServiceError("deployment Coordinator journal is not a private regular file")
             try:
                 raw = stream.read(MAX_COORDINATOR_JOURNAL_BYTES + 1)
@@ -702,10 +753,9 @@ def _recover_interrupted_api_deployment(paths: ServicePaths) -> dict[str, Any] |
         # or still-owned attempt. The caller has no live deployment worker.
         if record["state"] == "queued" or (isinstance(journal, dict) and journal.get("kind") == "ppu-runtime"):
             try:
-                fd = os.open(paths.coordinator_lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+                fd = _open(paths.coordinator_lock, os.O_RDWR | os.O_CREAT | _NOFOLLOW | _CLOEXEC, 0o600)
                 with os.fdopen(fd, "rb") as lock_stream:
-                    info = os.fstat(lock_stream.fileno())
-                    if stat.S_ISREG(info.st_mode) and not info.st_mode & 0o077:
+                    if _private_regular_file(lock_stream.fileno()):
                         fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                         if (record["state"] == "queued"
                                 and "previous_coordinator_sha256" in record
@@ -827,7 +877,7 @@ def _supersede_api_record(paths: ServicePaths, record: Mapping[str, Any]) -> dic
     """Force over an unresolved Runtime API record: the exact record is kept
     verbatim as evidence; it is never cleared, edited or replayed."""
     root = paths.state_root / "deployment-superseded"
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    root.mkdir(mode=0o777 if sys.platform == "win32" else 0o700, parents=True, exist_ok=True)
     target = root / f"api-{record['transaction_id']}.json"
     if not target.exists():
         _atomic_json(target, record)
@@ -884,7 +934,7 @@ def create_upload(paths: ServicePaths, *, size: object, sha256: object) -> dict[
     upload_id = uuid.uuid4().hex
     upload = _upload_paths(paths, upload_id)
     paths.uploads_root.mkdir(parents=True, exist_ok=True)
-    fd = os.open(upload.partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    fd = _open(upload.partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     os.close(fd)
     payload = {
         "schema_version": 1,
@@ -974,7 +1024,7 @@ def commit_upload(paths: ServicePaths, upload_id: str) -> dict[str, Any]:
     actual = _sha256(upload.partial)
     if not isinstance(expected, str) or not hmac.compare_digest(actual, expected):
         raise BootstrapServiceError("complete upload SHA-256 mismatch")
-    os.replace(upload.partial, upload.committed)
+    _replace(upload.partial, upload.committed)
     upload.committed.chmod(0o400)
     upload.sidecar.write_text(f"{actual}  {upload.committed.name}\n", encoding="utf-8")
     upload.sidecar.chmod(0o400)
@@ -1193,13 +1243,17 @@ def _trusted_package_target(paths: ServicePaths) -> dict[str, str]:
         info = path.stat()
     except OSError as exc:
         raise BootstrapServiceError("PACKAGE_TARGET_PROFILE_UNAVAILABLE") from exc
-    if (not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077
-            or info.st_uid != os.geteuid()):
+    if sys.platform == "win32":
+        fcntl.validate_path(path)
+    if (not stat.S_ISREG(info.st_mode) or (sys.platform != "win32"
+            and (info.st_mode & 0o077 or info.st_uid != os.geteuid()))):
         raise BootstrapServiceError("PACKAGE_TARGET_PROFILE_UNTRUSTED")
     profile = _read_private_json(path)
     if (set(profile) != {"platform", "board", "fpga_part"}
             or any(type(value) is not str for value in profile.values())):
         raise BootstrapServiceError("PACKAGE_TARGET_PROFILE_INVALID")
+    if sys.platform == "win32" and profile.get("platform") != MOCK_PLATFORM:
+        raise BootstrapServiceError("NATIVE_WINDOWS_REQUIRES_MOCK_PLATFORM")
     return profile
 
 
@@ -1220,8 +1274,10 @@ def _trusted_b3_install_policy(paths: ServicePaths) -> dict[str, Any]:
         info = path.stat()
     except OSError as exc:
         raise BootstrapServiceError("B3_INSTALL_POLICY_NOT_INSTALLED") from exc
-    if (not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077
-            or info.st_uid != os.geteuid()):
+    if sys.platform == "win32":
+        fcntl.validate_path(path)
+    if (not stat.S_ISREG(info.st_mode) or (sys.platform != "win32"
+            and (info.st_mode & 0o077 or info.st_uid != os.geteuid()))):
         raise BootstrapServiceError("B3_INSTALL_POLICY_UNTRUSTED")
     policy = _read_private_json(path)
     if (set(policy) != {"schema", "mode", "modes", "actions"}
@@ -1594,7 +1650,8 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             return True
         return journal is not None and journal.get("state") not in COORDINATOR_SAFE_RESTART_STATES
 
-    def _start_worker(self, worker: Callable[[], None], owner_id: str) -> None:
+    def _start_worker(self, worker: Callable[[], None], owner_id: str,
+                      transaction_id: str) -> None:
         """Run a deployment worker holding the restart fence shared until its
         terminal record is written. The admitting request already holds it, so
         the restart guard cannot slip in between admission and this hold."""
@@ -1603,6 +1660,33 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         def held() -> None:
             try:
                 worker()
+            except Exception as exc:
+                # Includes failure of the very first queued -> running
+                # journal write, outside the runner's own try/except. Never
+                # leave an abandoned in-flight transaction apparently active.
+                # A worker failure is NOT proof that the device was untouched.
+                error = type(exc).__name__
+                code = getattr(exc, "winerror", None)
+                sys.stderr.write(
+                    f"plasma-bootstrap deployment worker failed: transaction={transaction_id} "
+                    f"type={error} winerror={code}\n")
+                try:
+                    current = _deployment_api_record(self.bootstrap_paths)
+                    if (current is not None and current["transaction_id"] == transaction_id
+                            and current["state"] in DEPLOYMENT_API_IN_FLIGHT_STATES):
+                        self.operation_gate.transition("RECOVERY", reason="deployment worker failed",
+                                                       owner_id=owner_id)
+                        current.update(state="recovery_required",
+                                       error_code="deployment_worker_unreconciled", error=error,
+                                       result=None, updated_at_epoch_s=time.time())
+                        _atomic_json(self.bootstrap_paths.deployment_record, current)
+                except Exception as publication_error:
+                    # Keep the original journal as evidence; the operation
+                    # gate below remains fail-closed even if storage is down.
+                    sys.stderr.write(
+                        "plasma-bootstrap deployment worker recovery publication failed: "
+                        f"transaction={transaction_id} type={type(publication_error).__name__} "
+                        f"winerror={getattr(publication_error, 'winerror', None)}\n")
             finally:
                 # A worker that died before its terminal transition never
                 # leaves DEPLOYMENT held: unresolved is RECOVERY, not IDLE.
@@ -1901,8 +1985,10 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         enables it, the PS-GPIO enrollment button watcher."""
         module = self.controller_module
         try:
-            self.admission_server = module.AdmissionServer(self.bootstrap_paths.admission_socket,
-                                                           self.engine)
+            self.admission_server = (module.WindowsAdmissionServer(self.engine)
+                                     if sys.platform == "win32" else
+                                     module.AdmissionServer(self.bootstrap_paths.admission_socket,
+                                                            self.engine))
         except OSError as exc:
             # Gateway writes then fail closed (503); Bootstrap recovery stays reachable.
             sys.stderr.write(f"plasma-controller admission socket unavailable: {exc}\n")
@@ -2188,7 +2274,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             record["updated_at_epoch_s"] = time.time()
             self._finish_deployment(record, owner_record["id"])
 
-        self._start_worker(worker, owner_record["id"])
+        self._start_worker(worker, owner_record["id"], transaction_id)
         return record
 
     def plan_job_fpga(self, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -2334,7 +2420,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             record["updated_at_epoch_s"] = time.time()
             self._finish_deployment(record, operation["id"])
 
-        self._start_worker(worker, operation["id"])
+        self._start_worker(worker, operation["id"], transaction_id)
         return record
 
     def start_deployment(self, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -2487,7 +2573,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             record["updated_at_epoch_s"] = time.time()
             self._finish_deployment(record, owner["id"])
 
-        self._start_worker(worker, owner["id"])
+        self._start_worker(worker, owner["id"], transaction_id)
         return record
 
 
@@ -2537,7 +2623,7 @@ def _current_release_target(paths: ServicePaths) -> str | None:
 
 def _file_sha256(path: Path) -> str | None:
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fd = _open(path, os.O_RDONLY | _NOFOLLOW | _CLOEXEC)
     except FileNotFoundError:
         return None
     with os.fdopen(fd, "rb") as stream:
@@ -2749,7 +2835,7 @@ def _reconcile_locked(server: Any, paths: ServicePaths, engine: Any, tx: str,
         "boot_id": engine.boot_id,
     }
     evidence_path = paths.reconciliation_root / f"{tx}.json"
-    paths.reconciliation_root.mkdir(mode=0o700, exist_ok=True)
+    paths.reconciliation_root.mkdir(mode=0o777 if sys.platform == "win32" else 0o700, exist_ok=True)
     try:
         existing = _read_private_json(evidence_path) if evidence_path.exists() else None
     except BootstrapServiceError:
@@ -3338,10 +3424,10 @@ def arm_mock_enrollment_ticket(server: "BootstrapHTTPServer", ticket_file: Path)
         sys.stderr.write(f"mock enrollment ticket not armed: {exc}\n")
         return False
     partial = ticket_file.with_name(ticket_file.name + ".part")
-    fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    fd = _open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _NOFOLLOW, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(ticket)
-    os.replace(partial, ticket_file)
+    _replace(partial, ticket_file)
     return True
 
 
@@ -3365,6 +3451,11 @@ def create_server(args: argparse.Namespace) -> BootstrapHTTPServer:
         site_recovery_script=args.site_recovery_script,
         gateway_port=args.gateway_port,
     )
+    if sys.platform == "win32":
+        from plasma_server.mock_ppu._windows_pipe import native_mock_host
+        if not native_mock_host(args.host):
+            raise BootstrapServiceError("native Mock Bootstrap must bind its dedicated loopback")
+        _trusted_package_target(paths)  # Native service may never serve a physical target.
     base = _load_script(paths.bootstrap_script, "plasma_ppu_bootstrap_base")
     server = BootstrapHTTPServer((args.host, args.port), paths=paths, base_module=base)
     try:

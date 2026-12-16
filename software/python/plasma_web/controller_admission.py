@@ -43,9 +43,22 @@ class AdmissionUnavailable(RuntimeError):
 
 
 class ControllerAdmissionConnection:
-    """One request = one Unix-socket connection (its lifetime is the fence hold)."""
+    """One request = one local connection; its lifetime holds the fence."""
 
-    def __init__(self, path: Path, timeout_s: float = 15.0) -> None:
+    def __init__(self, path: Path | None, timeout_s: float = 15.0, *,
+                 mock_windows_instance: str | None = None) -> None:
+        self._pipe = None
+        if mock_windows_instance is not None:
+            if path is not None:
+                raise AdmissionUnavailable("ambiguous local controller admission transport")
+            from plasma_server.mock_ppu._windows_pipe import MockPipeConnection
+            try:
+                self._pipe = MockPipeConnection(mock_windows_instance, "admission", timeout_s=timeout_s)
+            except (OSError, ValueError) as exc:
+                raise AdmissionUnavailable("controller admission service is unavailable") from exc
+            return
+        if path is None:
+            raise AdmissionUnavailable("controller admission service is not configured")
         self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self._sock.settimeout(timeout_s)
         try:
@@ -57,8 +70,12 @@ class ControllerAdmissionConnection:
 
     def call(self, message: Mapping[str, Any]) -> dict[str, Any]:
         try:
-            self._sock.sendall(json.dumps(message, sort_keys=True).encode() + b"\n")
-            line = self._reader.readline(_LINE_LIMIT)
+            request = json.dumps(message, sort_keys=True).encode() + b"\n"
+            if self._pipe is not None:
+                line = self._pipe.exchange(request, _LINE_LIMIT)
+            else:
+                self._sock.sendall(request)
+                line = self._reader.readline(_LINE_LIMIT)
         except OSError as exc:
             raise AdmissionUnavailable("controller admission service failed") from exc
         if not line:
@@ -69,6 +86,9 @@ class ControllerAdmissionConnection:
         return reply
 
     def close(self) -> None:
+        if self._pipe is not None:
+            self._pipe.close()
+            return
         try:
             self._reader.close()
         finally:
@@ -79,19 +99,27 @@ class ControllerWriteAdmissionMixin:
     """Must precede every handler class that implements ``do_POST`` in the MRO."""
 
     controller_admission_socket: Path | None = None
+    mock_windows_admission_instance: str | None = None
     host_lab_unauthenticated_writes: bool = False
     _admission: ControllerAdmissionConnection | None = None
     _admitted_raw_body: bytes | None = None
 
     @classmethod
     def configure_controller_admission(cls, *, socket_path: Path | None,
-                                       host_lab_unauthenticated_writes: bool) -> None:
-        if (socket_path is None) == (not host_lab_unauthenticated_writes):
+                                       host_lab_unauthenticated_writes: bool,
+                                       mock_windows_instance: str | None = None) -> None:
+        if sum((socket_path is not None, mock_windows_instance is not None,
+                host_lab_unauthenticated_writes)) != 1:
             raise RuntimeError(
-                "Gateway writes need exactly one of --controller-admission-socket "
-                "(PPU) or --host-lab-unauthenticated-writes (host lab)")
+                "Gateway writes require exactly one local controller admission transport or explicit host lab mode")
         cls.controller_admission_socket = socket_path
+        cls.mock_windows_admission_instance = mock_windows_instance
         cls.host_lab_unauthenticated_writes = host_lab_unauthenticated_writes
+
+    def _open_controller_admission(self) -> ControllerAdmissionConnection:
+        if self.mock_windows_admission_instance is None:
+            return ControllerAdmissionConnection(self.controller_admission_socket)
+        return ControllerAdmissionConnection(None, mock_windows_instance=self.mock_windows_admission_instance)
 
     # -- inventory: every POST route the Gateway dispatches (G13)
     def controller_operation(self, path: str) -> str | None:
@@ -138,9 +166,10 @@ class ControllerWriteAdmissionMixin:
         self._admission_refusal(status, str(code), **extra)
 
     def do_GET(self) -> None:  # noqa: N802
-        if urlparse(self.path).path == CHALLENGE_PATH and self.controller_admission_socket is not None:
+        if urlparse(self.path).path == CHALLENGE_PATH and (
+                self.controller_admission_socket is not None or self.mock_windows_admission_instance is not None):
             try:
-                connection = ControllerAdmissionConnection(self.controller_admission_socket)
+                connection = self._open_controller_admission()
                 try:
                     reply = connection.call({"op": "challenge"})
                 finally:
@@ -154,8 +183,7 @@ class ControllerWriteAdmissionMixin:
 
     def do_POST(self) -> None:  # noqa: N802
         self._admission, self._admitted_raw_body = None, None
-        socket_path = self.controller_admission_socket
-        if socket_path is None:
+        if self.controller_admission_socket is None and self.mock_windows_admission_instance is None:
             if self.host_lab_unauthenticated_writes:
                 super().do_POST()  # type: ignore[misc]
                 return
@@ -167,7 +195,7 @@ class ControllerWriteAdmissionMixin:
             self._admission_refusal(HTTPStatus.FORBIDDEN, "CONTROLLER_OPERATION_UNCLASSIFIED")
             return
         try:
-            connection = ControllerAdmissionConnection(socket_path)
+            connection = self._open_controller_admission()
         except AdmissionUnavailable:
             self._admission_refusal(HTTPStatus.SERVICE_UNAVAILABLE, "CONTROLLER_ADMISSION_UNAVAILABLE")
             return

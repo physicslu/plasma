@@ -15,7 +15,7 @@ from .models import (ErrorDetail, JobResult, iso_now, job_id_timestamp, validate
 from .enums import JobState, Operation
 
 
-def atomic_write_bytes(path: Path, data: bytes) -> None:
+def atomic_write_bytes(path: Path, data: bytes, *, sync_parent: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
@@ -23,7 +23,14 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        temporary.replace(path)
+        if sync_parent and os.name == "nt":
+            from .windows_state import replace
+
+            replace(temporary, path)  # write-through rename of the flushed file
+        else:
+            temporary.replace(path)
+            if sync_parent:
+                _fsync_directory(path.parent)
     except OSError as exc:
         try:
             temporary.unlink(missing_ok=True)
@@ -36,9 +43,9 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
         ) from exc
 
 
-def atomic_write_json(path: Path, value: dict[str, Any]) -> None:
+def atomic_write_json(path: Path, value: dict[str, Any], *, sync_parent: bool = False) -> None:
     data = json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n"
-    atomic_write_bytes(path, data)
+    atomic_write_bytes(path, data, sync_parent=sync_parent)
 
 
 def _fsync_directory(path: Path) -> None:
@@ -227,16 +234,21 @@ class OutputManager:
         floor = self.replay_floor()
         candidate = int(min(now, self._newest) - self.admission_window_s)
         if candidate > floor:
-            atomic_write_json(self.root / REPLAY_FLOOR_FILE, {"replay_floor_utc": candidate})
-            _fsync_directory(self.root)
+            atomic_write_json(self.root / REPLAY_FLOOR_FILE, {"replay_floor_utc": candidate},
+                              sync_parent=True)
             self._floor = floor = float(candidate)
         return floor
 
     def _prune(self, name: str) -> None:
         """Remove a below-floor record; the atomic rename ends it, a crash resumes."""
         trash = self.root / (PRUNING_PREFIX + name)
-        os.rename(self.root / name, trash)
-        _fsync_directory(self.root)
+        if os.name == "nt":
+            from .windows_state import replace
+
+            replace(self.root / name, trash, replace_existing=False)
+        else:
+            os.rename(self.root / name, trash)
+            _fsync_directory(self.root)
         shutil.rmtree(trash)
 
     def job_directory(self, job_id: str) -> Path:
@@ -513,12 +525,7 @@ class OutputManager:
             # ID's timestamp (forever for a legacy non-canonical ID). The storage
             # budget includes these markers; if protected data fills it, new
             # admission stops instead of forgetting a still-admissible ID.
-            atomic_write_json(retired, {"job_id": directory.name, "ack": ack})
-            parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(parent)
-            finally:
-                os.close(parent)
+            atomic_write_json(retired, {"job_id": directory.name, "ack": ack}, sync_parent=True)
             for child in directory.iterdir():
                 if child.name != retired.name:
                     child.unlink()

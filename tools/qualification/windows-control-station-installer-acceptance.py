@@ -12,11 +12,12 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Sequence
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
 MANAGER_SERVICE = "PlasmaManager"
@@ -111,8 +112,9 @@ def _console_asset_paths(html: str) -> tuple[str, ...]:
     return tuple(sorted({match.group(1) for match in _ASSET_REF_RE.finditer(html)}))
 
 
-def _assert_console_static_assets() -> None:
-    root_url = f"http://127.0.0.1:{CONSOLE_PORT}/"
+def _assert_console_static_assets(route: str = "/",
+                                  marker: str = 'data-route-marker="Choose a Demo"') -> None:
+    root_url = f"http://127.0.0.1:{CONSOLE_PORT}{route}"
     try:
         with _DIRECT_HTTP.open(Request(root_url, headers={"Accept": "text/html"}), timeout=2) as response:
             status = int(response.status)
@@ -127,8 +129,8 @@ def _assert_console_static_assets() -> None:
     except (LookupError, UnicodeDecodeError) as exc:
         raise InstallerAcceptanceError(f"Console HTML could not be decoded as {charset}: {exc}") from exc
 
-    if 'data-route-marker="Choose a Demo"' not in html:
-        raise InstallerAcceptanceError("Console root did not resolve to the Control Station product entry")
+    if marker not in html:
+        raise InstallerAcceptanceError(f"Console route {route} did not render its packaged marker")
     if "SITE MATRIX" in html or "PPU CONTROL" in html:
         raise InstallerAcceptanceError("Console root still exposes the retired Single PPU Programming UI")
 
@@ -160,6 +162,31 @@ def _assert_console_static_assets() -> None:
             )
 
 
+def _assert_packaged_mock(venv_python: Path) -> None:
+    # Scope: the installed Console route and portable Mock provider. The
+    # standalone Mock PPU / PS supervisor still runs separately on POSIX.
+    _assert_console_static_assets("/fleet/mock", 'data-mock-only="true"')
+    probe = r'''import asyncio, tempfile
+from plasma_core.mock_image_store import SharedImageStore
+from plasma_interfaces import MockInterface
+
+async def run(root):
+    mock = MockInterface(flash_size=4096, progress_steps=1, image_store=SharedImageStore(root))
+    image = bytes(range(256))
+    await mock.erase()
+    await mock.program(image)
+    await mock.verify(image)
+    assert await mock.read(0, len(image)) == image
+    await mock.erase()
+    assert await mock.read(0, len(image)) == bytes([255]) * len(image)
+
+with tempfile.TemporaryDirectory(prefix="plasma-msi-mock-") as root:
+    asyncio.run(run(root))
+'''
+    _run([str(venv_python), "-I", "-B", "-c", probe], timeout=20)
+    print("Windows installer /fleet/mock assets and installed Mock provider E/P/V/Read: PASS", flush=True)
+
+
 def _assert_clean_install_managed_routing() -> None:
     status, payload = _request_json(f"http://127.0.0.1:{CONSOLE_PORT}/api/manager/ppu")
     if status != 503:
@@ -175,6 +202,226 @@ def _assert_clean_install_managed_routing() -> None:
         raise InstallerAcceptanceError(
             f"clean-install managed routing returned an unexpected error contract: {payload}"
         )
+
+
+def _managed_mock_identity(deadline_s: float = 180, *,
+                           extra_registry: dict[str, str] | None = None
+                           ) -> tuple[tuple[str, str, str, int, int], ...]:
+    """Require eight authenticated Mock devices plus only the declared offline fixtures."""
+    origin = f"http://127.0.0.1:{CONSOLE_PORT}/api/manager"
+    expected = {f"mock-ppu-{i:02d}": f"127.0.80.{i}" if i != 1 else "127.0.0.1"
+                for i in range(1, 9)}
+    extras = extra_registry or {}
+    all_aliases = set(expected) | set(extras)
+    deadline = time.monotonic() + deadline_s
+    while time.monotonic() < deadline:
+        try:
+            _, fleet = _request_json(f"http://127.0.0.1:{CONSOLE_PORT}/api/fleet")
+            ppus = fleet.get("ppus")
+            if not isinstance(ppus, list) or len(ppus) != len(all_aliases):
+                time.sleep(0.5)
+                continue
+            by_alias = {ppu.get("alias"): ppu for ppu in ppus}
+            if set(by_alias) != all_aliases:
+                raise InstallerAcceptanceError("MSI fleet aliases do not match the exact acceptance fixture")
+            if any(by_alias[alias].get("ppu_class") == "mock"
+                   or by_alias[alias].get("transport_state") != "unreachable"
+                   for alias in extras):
+                time.sleep(0.5)
+                continue
+            ppus = [by_alias[alias] for alias in expected]
+            if not all(
+                ppu.get("ppu_class") == "mock"
+                and ppu.get("execution_state") == "ready"
+                and ppu.get("transport_state") == "reachable"
+                and ppu.get("identity_conflict") is False
+                and (ppu.get("observation") or {}).get("state") == "current"
+                and (ppu.get("current_capacity") or {}).get("site_count") == 8
+                and (ppu.get("current_capacity") or {}).get("enabled_site_count") == 8
+                and (ppu.get("topology") or {}).get("source") == "current"
+                and [site.get("site_id") for site in (ppu.get("topology") or {}).get("sites") or []]
+                    == list(range(1, 9))
+                for ppu in ppus
+            ):
+                time.sleep(0.5)
+                continue
+            _, registry = _request_json(f"{origin}/registry")
+            entries = {entry.get("alias"): entry for entry in registry.get("registry", registry).get("ppus") or []}
+            if set(entries) != all_aliases or any(
+                entries[alias].get("endpoint") != endpoint
+                or entries[alias].get("lifecycle") != "commissioned"
+                for alias, endpoint in extras.items()
+            ):
+                raise InstallerAcceptanceError("mixed registry fixture was changed or lost")
+            identities = []
+            for alias, host in expected.items():
+                endpoint = urlsplit(entries.get(alias, {}).get("endpoint") or "")
+                if (endpoint.scheme != "http" or endpoint.hostname != host or endpoint.port != 18080
+                        or endpoint.username is not None or endpoint.password is not None):
+                    raise InstallerAcceptanceError("installed Mock registry endpoint is not its assigned native PPU")
+                status, response = _request_json(f"{origin}/registry/{quote(alias, safe='')}/bootstrap", timeout=10)
+                pairing = response.get("pairing") or {}
+                device, controller = pairing.get("device_id"), pairing.get("controller_id")
+                generation = pairing.get("controller_generation")
+                if not (status == 200 and pairing.get("paired") is True
+                        and pairing.get("device_authenticated") is True and pairing.get("ppu_class") == "mock"
+                        and isinstance(device, str) and device and isinstance(controller, str) and controller
+                        and type(generation) is int and generation > 0):
+                    break
+                identities.append((alias, device, controller, generation, endpoint.port))
+            if len(identities) == 8 and len({item[1] for item in identities}) == 8:
+                return tuple(identities)
+        except InstallerAcceptanceError:
+            # Only read-only observation is repeated during initial enrollment.
+            pass
+        time.sleep(0.5)
+    raise InstallerAcceptanceError("clean MSI did not report 8 authenticated ready Mock PPUs x 8 Sites")
+
+
+def _runtime_memory_sample(release: Path) -> dict:
+    prefix = (str(release) + chr(92)).replace("'", "''")
+    result = _powershell(
+        f"$prefix='{prefix}'; "
+        "$all=@(Get-CimInstance Win32_Process -ErrorAction Stop); "
+        "$ids=[System.Collections.Generic.HashSet[uint32]]::new(); "
+        "foreach ($item in $all) { if ($item.ExecutablePath -and "
+        "$item.ExecutablePath.StartsWith($prefix, 'OrdinalIgnoreCase') -and "
+        "$item.Name -in @('plasma-manager-service.exe','plasma-console-service.exe')) "
+        "{ [void]$ids.Add($item.ProcessId) } }; "
+        "if ($ids.Count -ne 2) { throw 'installed SCM service ownership roots not found' }; "
+        "do { $before=$ids.Count; foreach ($item in $all) { "
+        "if ($ids.Contains($item.ParentProcessId)) { [void]$ids.Add($item.ProcessId) } } "
+        "} while ($ids.Count -ne $before); "
+        "$p=@($all | Where-Object { $ids.Contains($_.ProcessId) }); "
+        "@{processes=$p.Count; working_set_bytes=($p | Measure-Object WorkingSetSize -Sum).Sum; "
+        "private_bytes=($p | Measure-Object PrivatePageCount -Sum).Sum} | ConvertTo-Json -Compress"
+    )
+    sample = json.loads(result.stdout)
+    if sample.get("processes", 0) <= 0 or any(
+            type(sample.get(key)) not in (int, float) or sample[key] <= 0
+            for key in ("working_set_bytes", "private_bytes")):
+        raise InstallerAcceptanceError("installed runtime memory measurement unavailable")
+    return sample
+
+
+def _seed_mixed_registry_fixture() -> dict[str, str]:
+    """CI-only: reproduce a preserved commissioned registry, never claim live hardware."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise InstallerAcceptanceError("mixed registry fixture is restricted to disposable CI")
+    _stop_services()
+    registry = Path(os.environ["ProgramData"]) / "Plasma" / "state" / "manager-registry.json"
+    data = json.loads(registry.read_text(encoding="utf-8"))
+    records = data["ppus"]
+    if (data.get("schema_version") != 1
+            or {item["alias"] for item in records} != {f"mock-ppu-{i:02d}" for i in range(1, 9)}
+            or len(records) != 8):
+        raise InstallerAcceptanceError("expected the eight clean MSI registry records before seeding")
+    # Closed local endpoints: never contact a real PPU or external server.
+    # Keep the exact installed identities; model the owner's retained public
+    # records, including their commissioned lifecycle, without forging credentials.
+    fixtures = {
+        "installer-incompatible-https": f"https://127.0.0.1:{_free_port()}",
+        "installer-offline-ppu": f"http://127.0.0.1:{_free_port()}",
+    }
+    stamp = records[0]["updated_at"]
+    for alias, endpoint in fixtures.items():
+        records.append({"alias": alias, "endpoint": endpoint, "lifecycle": "commissioned",
+                        "registered_at": stamp, "updated_at": stamp})
+    registry.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    _start_services()
+    return fixtures
+
+
+def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
+    identities = _managed_mock_identity()
+    extras = {}
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        extras = _seed_mixed_registry_fixture()
+        if _managed_mock_identity(extra_registry=extras) != identities:
+            raise InstallerAcceptanceError("mixed registry fixture changed installed Mock enrollment")
+        print("Windows installer mixed commissioned HTTPS/offline registry fixture: READY", flush=True)
+    cli = e2e / "node_modules" / "@playwright" / "test" / "cli.js"
+    if not cli.is_file():
+        raise InstallerAcceptanceError(f"pinned Browser acceptance dependency not prepared: {cli}")
+    samples = [_runtime_memory_sample(release)]
+    stopped = threading.Event()
+    sample_errors = []
+
+    def observe_memory():
+        while not stopped.wait(2):
+            try:
+                samples.append(_runtime_memory_sample(release))
+            except (InstallerAcceptanceError, ValueError) as exc:
+                sample_errors.append(type(exc).__name__)
+                return
+
+    sampler = threading.Thread(target=observe_memory, daemon=True)
+    sampler.start()
+    try:
+        result = subprocess.run(
+            [str(node), str(cli), "test", "--config=playwright.mock-cd.config.ts",
+             "installed-mock-batch.spec.ts", "--reporter=line"],
+            cwd=e2e, env={**os.environ, "CI": "1", "MOCK_CD_WEB_URL": f"http://127.0.0.1:{CONSOLE_PORT}",
+                          "PLASMA_INSTALLED_MOCK_FLEET": "8x8"},
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+            errors="replace", check=False, timeout=660,
+        )
+    finally:
+        stopped.set()
+        sampler.join(timeout=65)
+    # Playwright emits Unicode even when a redirected Windows console uses cp1252.
+    output_encoding = sys.stdout.encoding or "utf-8"
+    print(result.stdout.rstrip().encode(output_encoding, "backslashreplace").decode(output_encoding), flush=True)
+    proofs = re.findall(r"Installed Control Station Mock Batch: (\{[^\r\n]+\})", result.stdout)
+    if result.returncode or len(proofs) != 1:
+        raise InstallerAcceptanceError("installed Windows Browser Batch did not return one passing proof")
+    proof = json.loads(proofs[0])
+    expected = {(item[0], site) for item in identities for site in range(1, 9)}
+    jobs = proof.get("jobs", [])
+    if (proof["outcome"] != "PASS" or proof["operations"] != ["erase", "program", "verify"]
+            or not re.fullmatch(r"[0-9a-f]{32}", proof["batch_id"])
+            or len(jobs) != 64 or {(job["ppu_alias"], job["site_id"]) for job in jobs} != expected
+            or len({job["job_id"] for job in jobs}) != 64
+            or len({job["run_id"] for job in jobs}) != 64
+            or not all(job["safe_off"] is True and re.fullmatch(r"[0-9a-f]{64}", job["evidence_sha256"]) for job in jobs)):
+        raise InstallerAcceptanceError("installed Windows Browser Batch proof did not cover all 64 Mock Sites")
+    if sampler.is_alive() or sample_errors or len(samples) < 2:
+        raise InstallerAcceptanceError("installed runtime memory sampling did not complete")
+    print("Windows installed Mock 8x8 memory (sampled cohort, not an OS peak): " + json.dumps({
+        "samples": len(samples), "idle": samples[0],
+        "max_working_set_bytes": max(s["working_set_bytes"] for s in samples),
+        "max_private_bytes": max(s["private_bytes"] for s in samples),
+        "max_processes": max(s["processes"] for s in samples),
+    }), flush=True)
+    _stop_services()
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        _reproduce_inherited_credential_acl(Path(os.environ["ProgramData"]) / "Plasma")
+    _start_services()
+    if _managed_mock_identity(extra_registry=extras) != identities:
+        raise InstallerAcceptanceError("Windows SCM restart changed Mock fleet enrollment identity or generation")
+    status, batch = _request_json(
+        f"http://127.0.0.1:{CONSOLE_PORT}/api/manager/programming/batches/{proof['batch_id']}")
+    batch = batch.get("batch", batch)
+    if (status != 200 or batch.get("batch_id") != proof["batch_id"] or batch.get("outcome") != "PASS"
+            or len(batch.get("units", [])) != 64):
+        raise InstallerAcceptanceError("the 64-Site Browser Batch terminal result did not survive Windows SCM restart")
+    print("Windows installer 8x8 authenticated Mock registration, Browser Batch and restart recovery: PASS", flush=True)
+    return 18080
+
+
+def _assert_managed_mock_uninstalled(release: Path, gateway_port: int) -> None:
+    prefix = (str(release) + chr(92)).replace("'", "''")
+    _powershell(
+        f"$prefix='{prefix}'; "
+        "$left=Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object "
+        "{ $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, 'OrdinalIgnoreCase') }; "
+        "if ($left) { throw ('Uninstall left installed runtime processes: ' + ($left.ProcessId -join ', ')) }; "
+        "$hosts=@('127.0.0.1') + @(1..8 | ForEach-Object { '127.0.80.' + $_ }); "
+        f"$listener=Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object "
+        f"{{ $_.LocalPort -in @({gateway_port},18081,18082) -and $_.LocalAddress -in $hosts }}; "
+        "if ($listener) { throw 'Uninstall left a Windows Mock service listening' }"
+    )
+    print("Windows installer Mock Gateway and owned runtime process cleanup: PASS", flush=True)
 
 
 def _free_port() -> int:
@@ -368,7 +615,108 @@ def _assert_os_offline(release: Path) -> None:
     print("Windows OS firewall denies packaged Manager and BFF Internet; loopback services: PASS", flush=True)
 
 
-def run_acceptance(msi: Path) -> None:
+def _create_inherited_acl_fixture_directory(
+        path: Path, service_sid: str, *, users_write: bool = False, foreign_full_control: bool = False) -> None:
+    """Create a disposable directory with exactly the requested inherited ACL.
+
+    Use the same native CreateDirectoryW security-attributes mechanism as the
+    existing qualified private-directory primitive, not a shell or .NET
+    overload. Verify the actual directory DACL, not just the input SDDL.
+    """
+    import ctypes as c
+    from ctypes import wintypes as w
+    from plasma_core.windows_state import _allowed_aces
+
+    if path.exists() or path.is_symlink() or not re.fullmatch(r"S-1-[0-9]+(?:-[0-9]+)+", service_sid):
+        raise InstallerAcceptanceError("ACL fixture requires a new directory and a valid service SID")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    users_mask = 0x1301BF if users_write else 0x1200A9
+    expected = {(service_sid, 3, 0x1F01FF), ("S-1-5-32-544", 3, 0x1F01FF),
+                ("S-1-5-32-545", 3, users_mask)}
+    sddl = (f"D:P(A;OICI;FA;;;{service_sid})(A;OICI;FA;;;BA)"
+            f"(A;OICI;0x{users_mask:x};;;BU)")
+    if foreign_full_control:
+        expected.add(("S-1-1-0", 3, 0x1F01FF))
+        sddl += "(A;OICI;FA;;;WD)"
+
+    class SecurityAttributes(c.Structure):
+        _fields_ = [("nLength", w.DWORD), ("lpSecurityDescriptor", c.c_void_p),
+                    ("bInheritHandle", w.BOOL)]
+
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    security = c.WinDLL("advapi32", use_last_error=True)
+    convert = security.ConvertStringSecurityDescriptorToSecurityDescriptorW
+    convert.argtypes = [w.LPCWSTR, w.DWORD, c.POINTER(c.c_void_p), c.POINTER(w.DWORD)]
+    convert.restype = w.BOOL
+    create = kernel.CreateDirectoryW
+    create.argtypes = [w.LPCWSTR, c.POINTER(SecurityAttributes)]
+    create.restype = w.BOOL
+    free = kernel.LocalFree
+    free.argtypes, free.restype = [c.c_void_p], c.c_void_p
+    descriptor = c.c_void_p()
+    if not convert(sddl, 1, c.byref(descriptor), None):
+        raise InstallerAcceptanceError(f"fixture SDDL conversion failed: WinError {c.get_last_error()}")
+    try:
+        attrs = SecurityAttributes(c.sizeof(SecurityAttributes), descriptor, False)
+        if not create(str(path), c.byref(attrs)):
+            raise InstallerAcceptanceError(f"fixture CreateDirectoryW failed: WinError {c.get_last_error()}")
+    finally:
+        free(descriptor)
+
+    actual, acl = c.c_void_p(), c.c_void_p()
+    query = security.GetNamedSecurityInfoW
+    query.argtypes = [w.LPCWSTR, c.c_int, w.DWORD, c.c_void_p, c.c_void_p,
+                      c.POINTER(c.c_void_p), c.c_void_p, c.POINTER(c.c_void_p)]
+    query.restype = w.DWORD
+    # SE_FILE_OBJECT, DACL_SECURITY_INFORMATION.
+    error = query(str(path), 1, 4, None, None, c.byref(acl), None, c.byref(actual))
+    if error:
+        raise InstallerAcceptanceError(f"fixture GetNamedSecurityInfoW failed: WinError {error}")
+    try:
+        control, revision = w.WORD(), w.DWORD()
+        get_control = security.GetSecurityDescriptorControl
+        get_control.argtypes = [c.c_void_p, c.POINTER(w.WORD), c.POINTER(w.DWORD)]
+        get_control.restype = w.BOOL
+        if not get_control(actual, c.byref(control), c.byref(revision)):
+            raise InstallerAcceptanceError(f"fixture descriptor control query failed: WinError {c.get_last_error()}")
+        entries = _allowed_aces(acl)
+        if not control.value & 0x1000 or len(entries) != len(expected) or set(entries) != expected:
+            # Report only counts and flags, never the runner's account SID.
+            raise InstallerAcceptanceError(
+                f"fixture DACL mismatch: protected={bool(control.value & 0x1000)}, "
+                f"expected={len(expected)}, actual={len(entries)}, "
+                f"flags/masks={[(flags, hex(mask)) for _, flags, mask in entries]}")
+    finally:
+        free(actual)
+
+
+def _seed_inherited_credential_fixture(program_data: Path) -> None:
+    """Prepare the known previous ProgramData directory ACL, with no credentials."""
+    if os.environ.get("GITHUB_ACTIONS") != "true" or program_data.exists():
+        raise InstallerAcceptanceError("credential ACL fixture requires a clean disposable CI host")
+    _create_inherited_acl_fixture_directory(program_data / "state", "S-1-5-18")
+
+
+def _reproduce_inherited_credential_acl(program_data: Path) -> None:
+    """On the stopped disposable CI install only, reproduce the user's old ACL.
+
+    The credentials belong only to this CI Mock fleet. Do not read or log them.
+    The service must retain all eight authenticated enrollments and the Batch.
+    """
+    if os.environ.get("GITHUB_ACTIONS") != "true" or any(
+            _service_state(name) != "Stopped" for name in (MANAGER_SERVICE, CONSOLE_SERVICE)):
+        raise InstallerAcceptanceError("credential ACL fixture requires stopped disposable CI services")
+    credential = program_data / "state" / "bootstrap-credentials.json"
+    if not credential.is_file() or credential.is_symlink():
+        raise InstallerAcceptanceError("native Mock credential fixture missing or linked")
+    system32 = Path(os.environ["SystemRoot"]) / "System32"
+    # Only this synthetic file's owner and DACL, never operator state.
+    _run([str(system32 / "takeown.exe"), "/f", str(credential), "/a"])
+    _run([str(system32 / "icacls.exe"), str(credential), "/reset"])
+    print("Windows stopped CI Mock fleet credential inherited ACL fixture prepared", flush=True)
+
+
+def run_acceptance(msi: Path, *, mock_browser_tests: Path | None = None) -> None:
     if sys.platform != "win32":
         raise InstallerAcceptanceError("Windows installer acceptance requires Windows")
     msi = msi.resolve()
@@ -377,6 +725,8 @@ def run_acceptance(msi: Path) -> None:
 
     program_files = Path(os.environ["ProgramFiles"])
     program_data = Path(os.environ["ProgramData"]) / "Plasma"
+    if mock_browser_tests is not None and os.environ.get("GITHUB_ACTIONS") == "true":
+        _seed_inherited_credential_fixture(program_data)
     log_path = msi.with_suffix(".install.log")
     install = _run(["msiexec.exe", "/i", str(msi), "/qn", "/norestart", "/l*v", str(log_path)], check=False, timeout=180)
     if install.returncode != 0:
@@ -408,6 +758,17 @@ def run_acceptance(msi: Path) -> None:
     _assert_os_offline(release)
     _assert_console_static_assets()
     _assert_clean_install_managed_routing()
+    _assert_packaged_mock(venv_python)
+    gateway_port = (_assert_managed_mock_batch(bundled_node, mock_browser_tests.resolve(), release)
+                    if mock_browser_tests is not None else None)
+    if mock_browser_tests is not None and os.environ.get("GITHUB_ACTIONS") == "true":
+        # The startup diagnostic is nonsecret and confirms that the fixture
+        # reached the native repair boundary, rather than merely disappearing.
+        marker = "Windows existing Bootstrap credential DACL restricted"
+        if not any(marker in log.read_text(encoding="utf-8", errors="replace")
+                   for log in (program_data / "logs").glob("plasma-manager-service.out*")):
+            raise InstallerAcceptanceError("installed service did not report inherited credential ACL repair")
+        print("Windows installed service inherited credential ACL repair: PASS", flush=True)
     print("Windows installer self-contained runtime binding: PASS", flush=True)
     print("Windows installer initial SCM launch: PASS", flush=True)
     print("Windows installer Control Station product entry and static assets: PASS", flush=True)
@@ -448,6 +809,8 @@ def run_acceptance(msi: Path) -> None:
         raise InstallerAcceptanceError(f"msiexec uninstall failed with {uninstall.returncode}; log={uninstall_log}")
     if _service_state(MANAGER_SERVICE) is not None or _service_state(CONSOLE_SERVICE) is not None:
         raise InstallerAcceptanceError("uninstall left SCM services registered")
+    if gateway_port is not None:
+        _assert_managed_mock_uninstalled(release, gateway_port)
     if release.exists():
         remaining = sorted(str(path.relative_to(release)) for path in release.rglob("*"))
         excerpt = "\n".join(remaining[:100])
@@ -460,7 +823,18 @@ def run_acceptance(msi: Path) -> None:
     if (program_data / "config" / "manager.yaml").read_text(encoding="utf-8") != mutable_config:
         raise InstallerAcceptanceError("uninstall mutated persistent Manager configuration")
     print("Windows installer basic uninstall with mutable config preservation: PASS", flush=True)
-    shutil.rmtree(program_data, ignore_errors=True)
+    if mock_browser_tests is not None:
+        # Keep the completed native phase, including its private enrollment and
+        # durable Batch evidence. The genuine pinned legacy fixture must not
+        # be asked to load credentials it never supported on Windows.
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            retained = program_data.with_name("Plasma-native-smoke-retained")
+            if retained.exists() or program_data.is_symlink():
+                raise InstallerAcceptanceError("native acceptance state archive already exists or is untrusted")
+            program_data.rename(retained)  # Same volume; no credential reads or deletion.
+            print(f"Completed native acceptance state retained at {retained}", flush=True)
+    else:
+        shutil.rmtree(program_data, ignore_errors=True)
 
 
 
@@ -526,6 +900,18 @@ def run_upgrade_acceptance(msi: Path, previous: Path, candidate_sha: str, failur
     mutable = Path(os.environ["ProgramData"]) / "Plasma"
     if mutable.exists() or any((program_files / "Plasma/releases").glob("*/windows-installer.json")):
         raise InstallerAcceptanceError("upgrade acceptance requires the clean disposable host after native smoke")
+    retained = mutable.with_name("Plasma-native-smoke-retained")
+    if retained.exists():
+        if os.environ.get("GITHUB_ACTIONS") != "true" or retained.is_symlink():
+            raise InstallerAcceptanceError("native/legacy fixture state isolation requires the disposable CI host")
+        _assert_managed_mock_uninstalled(program_files / "Plasma" / "releases", 18080)
+        # Carry forward only the public registry, byte for byte. The native
+        # PPU identity, credentials and Production Log stay untouched in the
+        # completed phase; no legacy reader, conversion or data reset ships.
+        registry = (retained / "state/manager-registry.json").read_bytes()
+        (mutable / "state").mkdir(parents=True)
+        (mutable / "state/manager-registry.json").write_bytes(registry)
+        print("Legacy fixture uses separate state with the exact retained public registry", flush=True)
     _write_smoke_config(mutable)
     def install(artifact: Path) -> None:
         log = artifact.with_suffix(".upgrade-install.log")
@@ -604,16 +990,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--previous-msi", type=Path)
     parser.add_argument("--candidate-sha")
     parser.add_argument("--failure-msi", type=Path)
+    parser.add_argument("--mock-browser-tests", type=Path, help="existing Playwright workspace with pinned browsers installed")
     args = parser.parse_args(argv)
     if bool(args.previous_msi) != bool(args.candidate_sha):
         parser.error("--previous-msi and --candidate-sha must be supplied together")
     if args.failure_msi and not args.previous_msi:
         parser.error("--failure-msi requires a previous release")
+    if args.mock_browser_tests and args.previous_msi:
+        parser.error("--mock-browser-tests requires a clean installation rather than an upgrade")
     try:
         if args.previous_msi:
             run_upgrade_acceptance(args.msi, args.previous_msi, args.candidate_sha, args.failure_msi)
         else:
-            run_acceptance(args.msi)
+            run_acceptance(args.msi, mock_browser_tests=args.mock_browser_tests)
     except InstallerAcceptanceError as exc:
         print(f"windows-control-station-installer-acceptance: {exc}", file=sys.stderr)
         uninstall_log = args.msi.resolve().with_suffix(".uninstall.log")
@@ -624,12 +1013,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             ))]
             print("--- MSI uninstall actions ---", file=sys.stderr)
             print("\n".join(relevant[-100:]), file=sys.stderr)
-        log_root = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Plasma" / "logs"
-        if log_root.is_dir():
-            for path in sorted(log_root.glob("*")):
-                if path.is_file():
-                    print(f"--- {path.name} ---", file=sys.stderr)
-                    print(path.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
+        data_root = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Plasma"
+        for directory in ("logs", "mock-logs"):
+            log_root = data_root / directory
+            if log_root.is_dir():
+                for path in sorted(log_root.glob("*")):
+                    if path.is_file():
+                        print(f"--- {directory}/{path.name} ---", file=sys.stderr)
+                        log = path.read_text(encoding="utf-8", errors="replace")
+                        # Preserve early nonsecret worker diagnostics even if
+                        # hundreds of authenticated status polls fill the tail.
+                        if directory == "mock-logs" and path.name.endswith("-bootstrap.log"):
+                            markers = ("plasma-bootstrap deployment worker failed:",
+                                       "plasma-bootstrap deployment worker recovery publication failed:",
+                                       "plasma-bootstrap journal replace contention:")
+                            diagnostics = [line for line in log.splitlines()
+                                           if line.startswith(markers)]
+                            if diagnostics:
+                                print("--- Bootstrap worker/journal diagnostics ---", file=sys.stderr)
+                                print("\n".join(diagnostics[-30:]), file=sys.stderr)
+                        print(log[-12000:], file=sys.stderr)
         return 2
     print("Windows Control Station Installer Pilot: PASS")
     return 0

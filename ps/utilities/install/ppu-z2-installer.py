@@ -13,14 +13,12 @@ software node and cannot load PL, control target power, or program a real IC.
 from __future__ import annotations
 
 import argparse
-import grp
 import hashlib
 import ipaddress
 import importlib.util
 import json
 import os
 import platform
-import pwd
 import shutil
 import stat
 import subprocess
@@ -35,6 +33,11 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Callable, Mapping, Sequence
+
+if sys.platform != "win32":
+    import grp
+    import pwd
+
 
 CONTROLLER_ADMISSION_SOCKET = "/run/plasma-bootstrap/controller-admission.sock"
 MIN_PYTHON = (3, 11, 0)
@@ -1472,7 +1475,7 @@ def install_verified_bundle_v3(
         # An installed Asset Set may be pinned by future Jobs; never destroy
         # or rewrite it during a repeated B3 transaction.
         required = set(expected_files) | {"b3-install.json", "manifest.json"}
-        observed = {str(item.relative_to(target)) for item in target.rglob("*")
+        observed = {item.relative_to(target).as_posix() for item in target.rglob("*")
                     if not item.is_dir()}
         if observed != required or previous.get("files_verified") != len(expected_files):
             raise Z2InstallerError("B3_EXISTING_ASSET_SET_UNTRUSTED")
@@ -1561,7 +1564,12 @@ def install_verified_bundle_v3(
         # delete an existing set, even in development mode.
         if target.exists():
             raise Z2InstallerError("B3_STAGED_SET_CONFLICT")
-        os.replace(candidate, target)
+        if sys.platform == "win32":
+            from plasma_core import windows_state as _windows_state
+            _windows_state.validate_path(base)
+            _windows_state.replace(candidate, target)
+        else:
+            os.replace(candidate, target)
         installed = True
         for name, item in expected_files.items():
             file = target / name
@@ -1571,11 +1579,12 @@ def install_verified_bundle_v3(
                 raise Z2InstallerError("B3_INSTALLED_FILE_VERIFICATION_FAILED")
         if json.loads((target / "b3-install.json").read_text(encoding="utf-8")) != receipt:
             raise Z2InstallerError("B3_INSTALL_RECEIPT_MISMATCH")
-        directory = os.open(base, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        if sys.platform != "win32":
+            directory = os.open(base, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
         return {"result": "PASS", **receipt, "path": str(target)}
     except Exception:
         # Keep a failed candidate for forensic inspection. Recovery guard stays

@@ -131,7 +131,7 @@ def test_runtime_entrypoint_requires_the_socket_and_no_package_actions(
     from plasma_server import runtime_server
 
     monkeypatch.setattr(runtime_server, "load_config", lambda path: _config(tmp_path))
-    with pytest.raises(SystemExit, match="requires --runtime-control-socket"):
+    with pytest.raises(SystemExit, match="requires local Runtime control and no package actions"):
         asyncio.run(runtime_server._run(
             tmp_path / "ppu.yaml", socket and tmp_path / socket, actions and tmp_path / actions,
             (tmp_path / "product", CONTROL_PLANE)))

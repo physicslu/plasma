@@ -36,7 +36,7 @@ import {
   siteLabel, sourceFileReadiness, localizedSourceFileReason,
   type ManagedTopology, type ProgrammingSource, type RoutesState,
 } from "../programming/managed-programming";
-import { getProgrammingBatch, getStartReconciliation, normalizeOperations,
+import { getProgrammingBatch, getStartReconciliation, normalizeOperations, voidStart,
   continueProgrammingBatch, operationsTakeImage, stopProgrammingBatch,
   type ProgrammingBatch, type SequenceOperation,
 } from "../engineering/bundle-programming-api";
@@ -357,6 +357,8 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   const [finalization, setFinalization] = useJobSetting<CompletionPolicy>(`${jobMode}.finalization`, "NO_RESET");
   const [profileViews, setProfileViews] = useState<ProgrammingProfileView[]>([]);
   const [managedStartHold, setManagedStartHold] = useState<string | null>(null);
+  const [voidableStart, setVoidableStart] = useState<string | null>(null);
+  const [reconcilingStart, setReconcilingStart] = useState(false);
   const [managedBatchRecoveryId, setManagedBatchRecoveryId] = useState<string | null>(null);
   const recoveryPending = Boolean(managedStartHold || managedBatchRecoveryId);
   const managedStartLock = useRef(false);
@@ -835,6 +837,12 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     return selected.length ? [{ ...active, siteIds: selected }] : [];
   }), [visibleBatchSelection, productionTargets]);
 
+  // An ISSUED Batch Start has no Manager-owned Target Set. Its void uses
+  // the existing BFF declared-PPU capability boundary, not a Site selection.
+  // After a full reload Job settings are empty by design; use a visible,
+  // class-scoped Manager PPU as the Console authority without selecting Sites.
+  const voidAuthorityAlias = batchTargets[0]?.target.ppu_id ?? managedTopology?.ppus[0]?.alias;
+
   const groupedProductionTargets = useMemo(() => {
     if (!catalog) return [];
     return catalog.facilities.map(facility => ({
@@ -1174,14 +1182,34 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     }
   }
 
-  /** Operator-initiated read-only reconciliation of a lost Manager Start. */
-  async function reconcileHeldManagerStart() {
+  /** Reconcile read-only; only a separate explicit click may void an unadmitted Start. */
+  async function reconcileHeldManagerStart(action: "RECONCILE" | "VOID" = "RECONCILE") {
     const held = managedStartHold ?? readManagedStart();
-    if (!held || !catalog) return;
+    if (!held || !catalog || batchRunning || managedStartLock.current) return;
+    if (action === "VOID" && voidableStart !== held) return;
+    managedStartLock.current = true;
+    setReconcilingStart(true);
+    setVoidableStart(null);
     try {
-      const reconciled = await getStartReconciliation(held);
+      let reconciled = await getStartReconciliation(held);
       if (reconciled.start_id !== held || reconciled.kind !== "batch") {
         throw new Error("Manager answered for a different Start or transaction kind");
+      }
+      const unadmitted = reconciled.state === "ACCEPTANCE_PENDING"
+        && reconciled.reason === "START_STILL_ADMISSIBLE"
+        && !reconciled.run && !reconciled.batch && !reconciled.identity?.targets;
+      if (action === "VOID" && unadmitted) {
+        if (!voidAuthorityAlias) throw new Error("No visible PPU authority for this Console; Start hold retained");
+        reconciled = await voidStart(held, voidAuthorityAlias);
+        if (reconciled.start_id !== held || reconciled.kind !== "batch"
+            || reconciled.state !== "NOT_ACCEPTED"
+            || reconciled.reason !== "START_VOIDED_BEFORE_ADMISSION"
+            || reconciled.run || reconciled.batch) {
+          throw new Error("Manager did not prove the Start was voided before admission");
+        }
+        appendLog(`[START] VOIDED · ${held} · never admitted`);
+      } else if (unadmitted) {
+        setVoidableStart(held);
       }
       if (reconciled.state === "NOT_ACCEPTED") {
         clearManagedStart();
@@ -1221,6 +1249,9 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
       appendLog(`[START] RECONCILED · ${held} · Batch ${batch.batch_id} · ${batch.outcome ?? "RUNNING"}`);
     } catch (reason) {
       setOperatorWarning(`Start ${held} still unresolved: ${reason instanceof Error ? reason.message : "unknown"} · no resubmission`);
+    } finally {
+      managedStartLock.current = false;
+      setReconcilingStart(false);
     }
   }
 
@@ -1535,10 +1566,18 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
             />
 
             {managedStartHold && !batchRunning && (
-              <button className="ppuSiteButton" type="button" data-testid="reconcile-managed-start"
-                onClick={() => void reconcileHeldManagerStart()}>
-                RECONCILE MANAGER START
-              </button>
+              <>
+                <button className="ppuSiteButton" type="button" data-testid="reconcile-managed-start"
+                  disabled={reconcilingStart || !catalog} onClick={() => void reconcileHeldManagerStart()}>
+                  RECONCILE MANAGER START
+                </button>
+                {voidableStart === managedStartHold && (
+                  <button className="ppuSiteButton" type="button" data-testid="void-managed-start"
+                    disabled={reconcilingStart || !voidAuthorityAlias} onClick={() => void reconcileHeldManagerStart("VOID")}>
+                    VOID UNADMITTED START
+                  </button>
+                )}
+              </>
             )}
             {!batchReadiness.ready && !batchRunning && managedReadiness.reason && (
               <div className="factoryWarning" role="status" data-testid="managed-readiness">

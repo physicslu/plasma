@@ -11,6 +11,8 @@ from __future__ import annotations
 import errno
 import json
 import os
+import subprocess
+import sys
 from datetime import datetime, timedelta
 
 import pytest
@@ -172,6 +174,22 @@ def test_an_incomplete_group_is_never_half_applied(tmp_path):
     assert again.entities("run")["r1"]["state"] == "accepted"
 
 
+@pytest.mark.skipif(os.name != "nt", reason="native Windows file metadata")
+def test_windows_named_and_open_log_stamp_match_after_append(tmp_path):
+    path = tmp_path / "test.log"
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_EXCL | os.O_BINARY
+    line = pl.format_line("2026-12-15T10:00:00+00:00", 1, "INFO", "SYS", "LOG.OPEN", "test", {})
+    with os.fdopen(os.open(path, flags, 0o600), "wb") as handle:
+        first = pl.ProductionLog._file_stamp(pl._stat_named_file(path))
+        handle.write(line)
+        handle.flush()
+        os.fsync(handle.fileno())
+        current = pl.ProductionLog._file_stamp(os.fstat(handle.fileno()))
+        assert current == pl.ProductionLog._file_stamp(pl._stat_named_file(path))
+        assert current[:2] == first[:2] and current[1] != 0
+        assert current[2] == len(line) and current[-1] == 1
+
+
 @pytest.mark.parametrize("damage", ["middle", "last_complete", "gap"])
 def test_corruption_inside_the_log_refuses_recovery(tmp_path, damage):
     """T1 (Rev.2.1): a bad line that is not a torn tail is never skipped -
@@ -249,12 +267,21 @@ def test_live_external_log_damage_blocks_new_work_and_ack(tmp_path, damage):
     log = opened(tmp_path)
     log.append([new_run("r1")], barrier=True)
     path = active(log)
-    if damage == "unlink":
-        path.unlink()
-    elif damage == "replace":
-        replacement = path.with_suffix(".replacement")
-        replacement.write_bytes(path.read_bytes())
-        os.replace(replacement, path)
+    if damage in ("unlink", "replace"):
+        try:
+            if damage == "unlink":
+                path.unlink()
+            else:
+                replacement = path.with_suffix(".replacement")
+                replacement.write_bytes(path.read_bytes())
+                os.replace(replacement, path)
+        except PermissionError:
+            if os.name != "nt":
+                raise
+            # NTFS may deny name mutation while the writer holds it open.
+            log.verify_durable()
+            assert log.entities("run")["r1"]["state"] == "accepted"
+            return
     elif damage == "same_inode":
         st = path.stat()
         os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1000000000))
@@ -334,6 +361,27 @@ def test_one_writer_per_directory(tmp_path):
         first.append([new_run("r2")])
     assert caught.value.code == "PRODUCTION_LOG_SUPERSEDED"
     assert second.entities("run")["r1"]["state"] == "accepted"
+    # Real cross-process contention on each native platform (not an
+    # in-process flock simulation). Closing the writer must release ownership.
+    code = """
+import sys
+from pathlib import Path
+from plasma_manager.production_log import ProductionLog, ProductionLogError
+try:
+    log = ProductionLog(Path(sys.argv[1]))
+except ProductionLogError as exc:
+    print(exc.code)
+    raise SystemExit(9)
+log.close()
+"""
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(str(p) for p in sys.path if p)}
+    args = [sys.executable, "-c", code, str(second.directory)]
+    denied = subprocess.run(args, env=env, capture_output=True, text=True, timeout=30)
+    assert denied.returncode == 9 and denied.stdout.strip() == "PRODUCTION_LOG_LOCKED", denied.stderr
+    second.close()
+    acquired = subprocess.run(args, env=env, capture_output=True, text=True, timeout=30)
+    assert acquired.returncode == 0, acquired.stderr
+
 
 
 def test_v1_log_files_are_refused_not_migrated(tmp_path):
