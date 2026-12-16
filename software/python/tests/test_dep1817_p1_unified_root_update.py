@@ -546,8 +546,7 @@ def _device_b2(tmp_path, monkeypatch):
                  "pl.hil.fpga_image_admission"):
         monkeypatch.delitem(sys.modules, name, raising=False)
     monkeypatch.setattr(sys, "path", list(sys.path))
-    # As on a PPU: no test-wide pycache prefix hides bytecode written beside the tree.
-    monkeypatch.setattr(sys, "pycache_prefix", None)
+    # As on a PPU: bytecode writing on in the service process; B2 must not write it.
     monkeypatch.setattr(sys, "dont_write_bytecode", False)
     spec = importlib.util.spec_from_file_location("dep1817_device_b2", bootstrap / "ppu_fpga_qualification.py")
     b2 = importlib.util.module_from_spec(spec)

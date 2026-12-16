@@ -69,10 +69,13 @@ def load_root_manifest_parser():
     if not candidate.is_file() or candidate.is_symlink():
         raise FpgaQualificationDenied("FPGA_ROOT_MANIFEST_PARSER_MISSING")
     before = _verify_root_code(base)
-    # A long-running Bootstrap may hold an earlier tree's modules (and the
-    # packages that cache them as attributes): import them afresh.
-    for name in ("pl", "pl.hil", *ROOT_CODE_MODULES):
+    # A long-running Bootstrap may hold an earlier tree's modules (also as
+    # attributes of the cached pl.hil package): import them afresh.
+    package = sys.modules.get("pl.hil")
+    for name in ROOT_CODE_MODULES:
         sys.modules.pop(name, None)
+        if package is not None and hasattr(package, name.rpartition(".")[2]):
+            delattr(package, name.rpartition(".")[2])
     if str(base) in sys.path:
         sys.path.remove(str(base))
     sys.path.insert(0, str(base))
