@@ -32,7 +32,7 @@ FILES = (
 REMOTE = r'''
 import hashlib,json,stat,subprocess,re
 from pathlib import Path
-root=Path("/opt/plasma/bootstrap")
+root=Path("/opt/plasma/privileged/fpga-root")
 files=("pl/hil/fpga_image_root.py","pl/hil/fpga_image_admission.py","pl/hil/fpga_image_guard.py")
 def bounded(root_path, max_size):
     p=Path(root_path)
@@ -100,7 +100,7 @@ try:
     native_code = """
 import json,sys,types
 from pathlib import Path
-source=Path('/opt/plasma/bootstrap')
+source=Path('/opt/plasma/privileged/fpga-root')
 sys.path.insert(0,str(source))
 from pl.hil import fpga_image_root as root, fpga_image_admission as admission
 def any_symbol(code,symbol):

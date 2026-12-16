@@ -11,19 +11,18 @@
       "artifact_sha256": "ab10b1306fab516a5c227fb0e48682778e4370909078823c7bb69a66947e95de"
     },
     "armv7l": {
-      "engine_id": "0.12.0+dev-5088db4c9154-9351a8834ed5be29",
-      "payload_sha256": "9351a8834ed5be297c1def76e4b42442698afaa594e46ebc17da60c70b666e11",
+      "engine_id": "0.12.0+dev-5088db4c9154-a6f5c8d07442abea",
+      "payload_sha256": "a6f5c8d07442abeac645f319dd2089e11062f98b0df5aad73eee830f3a15a5dc",
       "binary_sha256": "18b027e6fd939e94877c4dc588831311de4cd5725de37bfdbf9bf588fae27e29",
-      "admission_sha256": "a8975cfa0b289c47fab63dc94ca756ff9f5f19c202ecbce7b468b7b96b042b69",
+      "admission_sha256": "042166c22d0bbb1417d5162c0393a64c301cdef9a84fc8471e851f29d7e7051f",
       "build_inputs_sha256": "26c116ecbea58b46f36e978f5721d42e06f25bf0c7e4015824f20d8faee27bfc",
-      "artifact_sha256": "e32880b5e24f1d0d5817168b935cff43546c83903338dec9003a1f58aeaa5df1"
+      "artifact_sha256": "e82607d4e53d1d6699438873d053ffc956e4c881c1b75533c512d63292fb9d3c"
     }
   },
   "provenance": {
     "reproducibility_run": "47061008476",
     "independent_replicas": 2,
     "x86_64_also_reproduced_on": "CI replicas a/b only (IP-2D re-pin; no SWPC local compile)",
-    "note": "Current Ubuntu toolchain package revisions changed archive metadata only. CI run 47061008476 built byte-identical replicas and passed both architecture qualification jobs; binary_sha256, payload_sha256 and engine_id stayed unchanged. This pin update is for artifact bytes.",
-    "armv7l_repin_1817_p1": "Admission-only repack (#1817 P1 moved Site admission's Root path): sealed compile reused, binary_sha256 and build_inputs_sha256 unchanged; identity from CI run 49565592012. Reproducibility run 49560781515 cold-compiled byte-identical replicas a/b with a different binary (94a10b29...) under current toolchain packages; not pinned."
+    "note": "Current Ubuntu toolchain package revisions changed archive metadata only. CI run 47061008476 built byte-identical replicas and passed both architecture qualification jobs; binary_sha256, payload_sha256 and engine_id stayed unchanged. This pin update is for artifact bytes."
   }
 }

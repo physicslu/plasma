@@ -34,8 +34,7 @@ import sys
 import time
 from pathlib import Path
 
-# Root closure installed by the Bootstrap control plane (#1817 P1).
-PROTECTED_ROOT = Path("/opt/plasma/bootstrap")
+PROTECTED_ROOT = Path("/opt/plasma/privileged/fpga-root")
 RECORD_DIR = Path("/run/plasma-z2-swd05")
 RECORD_TTL_S = 300
 SCHEMA = "plasma.swd.ps-admission.v4"
@@ -66,8 +65,8 @@ def _private_root_file(path: Path) -> os.stat_result:
 def verify_protected_tree(root: Path = PROTECTED_ROOT) -> str:
     """Check fixed, Linux-root-owned installed sources, without runtime rehash.
 
-    File SHA256 verification of the closure runs in the Root's
-    trusted_local(); SWD retains code-manifest stat identity and owner locks.
+    File SHA256 qualification belongs to the install-time provisioner.
+    SWD retains code-manifest stat identity and hardware owner locks.
     """
     need(root.is_absolute() and ".." not in root.parts,
          "PRIVILEGED_CODE_ROOT_INVALID")
