@@ -48,7 +48,7 @@ class Contracts(unittest.TestCase):
         for forbidden in ('/usr/local/libexec/plasma/z2-path2-f1b-bridge',
                           'z2-path2-f1b.approved-sha', 'importlib', 'exec_module'):
             self.assertNotIn(forbidden, source)
-        self.assertEqual(t.ROOT_ENTRY, '/usr/local/libexec/plasma/z2-path2-root-entry')
+        self.assertEqual(t.ROOT_ENTRY, '/opt/plasma/bootstrap/z2/plasma-path2-root-entry')
         self.assertEqual(t.MARK, 'PLASMA_PATH2_STAGE=')
         self.assertNotIn('F1B_IMAGE_NOT_LOADED', source)
         self.assertIn('StrictHostKeyChecking=yes', source)

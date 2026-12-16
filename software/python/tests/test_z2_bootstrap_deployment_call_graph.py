@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from .ppu_control_plane_fixture import verify_real_control_plane
+from .ppu_control_plane_fixture import release_with_root_code, verify_real_control_plane
 from .ppu_control_plane_fixture import staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -58,7 +58,7 @@ class QualificationInstaller:
     def verify_release(self, artifact, *, sidecar, extract_to):
         Path(extract_to).mkdir(parents=True)
         return SimpleNamespace(release_id="1.2.3-cccccccccccc", archive_sha256="d" * 64,
-                               git_sha="c" * 40)
+                               git_sha="c" * 40, root=release_with_root_code(extract_to))
 
     def verify_control_plane(self, verified):
         return verify_real_control_plane(verified)
@@ -122,6 +122,9 @@ def _qualification_coordinator(tmp_path: Path, installer: QualificationInstaller
             runtime_state_root=tmp_path / "var" / "lib" / "plasma",
             log_root=tmp_path / "var" / "log" / "plasma",
             systemd_root=tmp_path / "etc" / "systemd" / "system",
+            root_lock_dir=tmp_path / "run" / "plasma-z2-swd05",
+            reload_fence=tmp_path / "run" / "lock" / "plasma-mmio.lock",
+            legacy_root_entry=tmp_path / "libexec" / "z2-path2-root-entry",
         ),
         installer=installer,
         transaction_id_factory=lambda: "qualification-tx",

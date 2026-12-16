@@ -51,7 +51,9 @@ INSTALL = "bundle.install"
 ACTIVATE = "bundle.activate"
 ACTIVATE_FPGA_LOAD = "bundle.activate-fpga-load"
 EXECUTE = "asset.execute"
-ACTIONS = frozenset({ADMIT, INSTALL, ACTIVATE, ACTIVATE_FPGA_LOAD, EXECUTE})
+# #1817 P1: every Runtime release also replaces the Root FPGA code closure.
+RUNTIME_DEPLOY = "runtime.deploy"
+ACTIONS = frozenset({ADMIT, INSTALL, ACTIVATE, ACTIVATE_FPGA_LOAD, EXECUTE, RUNTIME_DEPLOY})
 FIELDS = frozenset({
     "schema", "action", "device_id", "subject_sha256", "transaction_id",
     "package_identity_sha256", "mac",

@@ -191,6 +191,13 @@ def test_update_refuses_reentered_identity_but_first_install_preserves_inputs(tm
     coordinator = ManagerBootstrapCoordinator(_registry(tmp_path), store, 2.0, client_factory=Installed)
     with pytest.raises(BootstrapManagerError, match="unsupported Manager deployment fields"):
         coordinator.start_deployment("z2", {"upload_id": "a" * 32, "ppu_id": "untrusted"})
-    status, _ = coordinator.start_deployment("z2", {"upload_id": "a" * 32})
+    with pytest.raises(BootstrapManagerError, match="archive_sha256 is invalid"):
+        coordinator.start_deployment("z2", {"upload_id": "a" * 32})
+    status, _ = coordinator.start_deployment("z2", {"upload_id": "a" * 32, "archive_sha256": "b" * 64})
     assert status == 202
-    assert set(Installed.instances[-1].calls[-1][2]) == {"upload_id", "gateway_host"}
+    sent = Installed.instances[-1].calls[-1][2]
+    assert set(sent) == {"upload_id", "gateway_host", "authorization"}
+    # #1817 P1: the Runtime release carries the paired owner's operation.
+    assert sent["authorization"]["action"] == "runtime.deploy"
+    assert sent["authorization"]["subject_sha256"] == "b" * 64
+    assert sent["authorization"]["transaction_id"] == "a" * 32

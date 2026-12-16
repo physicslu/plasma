@@ -308,3 +308,46 @@ def test_compare_requires_independent_outputs_only_when_requested(
         assert trace.read_text().splitlines() == ["verify", "check-pin"] * (2 if force else 1)
         assert ("cold=true" in out.read_text()) == (mode_a == "COLD_COMPILE")
         assert ("independent cold replicas identical" in result.stdout) is force
+
+
+def _compile_identity(work: Path) -> dict:
+    import sys
+    output = work / "key-output"
+    output.write_text("")
+    bin_dir = work.parent / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    if not (bin_dir / "python").exists():
+        (bin_dir / "python").symlink_to(sys.executable)
+    subprocess.run(["bash", "-c", engine_step("Compile identity (cache key, known before building)")],
+                   cwd=work, check=True,
+                   env=dict(os.environ, ARCH="armv7l", GITHUB_OUTPUT=str(output),
+                            PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}"))
+    return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+
+def test_pinned_artifact_with_another_admission_is_never_reused(tmp_path) -> None:
+    """#1817 P1: build_inputs exclude the packaged admission, so the pinned
+    artifact may be reused only when the source admission is the pinned one.
+    A changed admission repacks the reused compile (no recompile) and then
+    fails the exact pin check instead of shipping the old admission."""
+    work = tmp_path / "work"
+    (work / "scripts/z2").mkdir(parents=True)
+    (work / "release").mkdir()
+    (work / "scripts/openocd-runtime.py").symlink_to(ROOT / "scripts/openocd-runtime.py")
+    for rel in ("release/plasma-openocd-engine.json", "release/plasma-openocd-engine-artifacts.json",
+                "scripts/z2/plasma_swd_site_admission.py"):
+        (work / rel).write_bytes((ROOT / rel).read_bytes())
+    assert _compile_identity(work)["pin_matches"] == "true"
+    admission = work / "scripts/z2/plasma_swd_site_admission.py"
+    admission.write_text(admission.read_text() + "# moved Root path\n")
+    identity = _compile_identity(work)
+    assert identity["pin_matches"] == "false"
+    pins = json.loads((ROOT / "release/plasma-openocd-engine-artifacts.json").read_text())
+    assert identity["build_inputs_sha256"] == pins["artifacts"]["armv7l"]["build_inputs_sha256"]
+    for name in ("Restore the pinned ARMv7 engine artifact",
+                 "Restore qualified ARMv7 artifact by immutable pin"):
+        section = ENGINE_WORKFLOW.split("      - name: " + name, 1)[1].split("\n      - name:", 1)[0]
+        assert "steps.key.outputs.pin_matches == 'true'" in section
+    compile_restore = ENGINE_WORKFLOW.split(
+        "      - name: Restore sealed ARMv7 compile by exact input identity", 1)[1].split("\n      - name:", 1)[0]
+    assert "pin_matches" not in compile_restore and "build_inputs_sha256" in compile_restore

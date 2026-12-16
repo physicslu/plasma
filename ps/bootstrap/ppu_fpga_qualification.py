@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import importlib.util
 import re
 import sys
 import zipfile
@@ -26,23 +27,72 @@ def _require(condition: bool, code: str) -> None:
         raise FpgaQualificationDenied(code)
 
 
+def root_code_root() -> Path:
+    """The one protected Root code tree (#1817 P1), never a Bootstrap copy:
+    beside the installed Bootstrap, /opt/plasma/bootstrap ->
+    /opt/plasma/privileged/fpga-root (the Coordinator's root_code_root)."""
+    return Path(__file__).resolve().parent.parent / "privileged" / "fpga-root"
+
+
+ROOT_CODE_MODULES = ("pl.hil.fpga_image_root", "pl.hil.fpga_image_guard",
+                     "pl.hil.fpga_image_admission")
+
+
+def _verify_root_code(base: Path) -> tuple:
+    """The Root's own closure verifier (ppu_privileged_source.py beside this
+    Bootstrap, the Root's CODE_VERIFIER): manifest present and root-private,
+    every pinned file present with its SHA256, nothing else in the tree."""
+    source = Path(__file__).with_name("ppu_privileged_source.py")
+    spec = importlib.util.spec_from_file_location("plasma_b2_root_code_verifier", source)
+    if spec is None or spec.loader is None:
+        raise FpgaQualificationDenied("FPGA_ROOT_CODE_VERIFIER_MISSING")
+    verifier = importlib.util.module_from_spec(spec)
+    previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(verifier)
+        report = verifier.verify_source(base)
+        manifest = (base / verifier.MANIFEST).stat(follow_symlinks=False)
+    except (verifier.PrivilegedSourceDenied, OSError) as exc:
+        raise FpgaQualificationDenied(f"FPGA_ROOT_CODE_UNVERIFIED:{exc}") from exc
+    finally:
+        sys.dont_write_bytecode = previous
+    return (report["code_manifest_sha256"], manifest.st_dev, manifest.st_ino,
+            manifest.st_size, manifest.st_mtime_ns, manifest.st_ctime_ns)
+
+
 def load_root_manifest_parser():
-    """Import the installed protected Root parser, or the checkout copy."""
-    here = Path(__file__).resolve().parent
-    for base in (here, here.parent):
-        candidate = base / "pl" / "hil" / "fpga_image_root.py"
-        if candidate.is_file() and not candidate.is_symlink():
-            break
-    else:
+    """Import the Root Image Manifest parser from the protected Root tree,
+    only as verified now: never a cached module, never a tree that changed
+    (manifest digest or identity) while it was imported."""
+    base = root_code_root()
+    candidate = base / "pl" / "hil" / "fpga_image_root.py"
+    if not candidate.is_file() or candidate.is_symlink():
         raise FpgaQualificationDenied("FPGA_ROOT_MANIFEST_PARSER_MISSING")
-    if str(base) not in sys.path:
-        sys.path.insert(0, str(base))
+    before = _verify_root_code(base)
+    # A long-running Bootstrap may hold an earlier tree's modules (also as
+    # attributes of the cached pl.hil package): import them afresh.
+    package = sys.modules.get("pl.hil")
+    for name in ROOT_CODE_MODULES:
+        sys.modules.pop(name, None)
+        if package is not None and hasattr(package, name.rpartition(".")[2]):
+            delattr(package, name.rpartition(".")[2])
+    if str(base) in sys.path:
+        sys.path.remove(str(base))
+    sys.path.insert(0, str(base))
+    # The Root closure is pinned file by file: importing it here, in the
+    # Bootstrap service, must never leave bytecode beside it.
+    previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True
     try:
         module = importlib.import_module("pl.hil.fpga_image_root")
     except ImportError as exc:
         raise FpgaQualificationDenied("FPGA_ROOT_MANIFEST_PARSER_MISSING") from exc
-    _require(Path(module.__file__).resolve() == candidate.resolve(),
+    finally:
+        sys.dont_write_bytecode = previous
+    _require(all(Path(sys.modules[name].__file__).resolve() ==
+                 (base / (name.replace(".", "/") + ".py")).resolve()
+                 for name in ROOT_CODE_MODULES),
              "FPGA_ROOT_MANIFEST_PARSER_UNTRUSTED")
+    _require(_verify_root_code(base) == before, "FPGA_ROOT_CODE_CHANGED")
     return module
 
 

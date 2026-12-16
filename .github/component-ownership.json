@@ -321,7 +321,6 @@
     {"source": "ps/bootstrap/ppu-enroll.py", "component": "ppu.ps.bootstrap"},
     {"source": "tools/qualification/ppu-network-phase1-acceptance.py", "component": "tools.qualification"},
     {"source": "tools/qualification/ppu-network-phase2-acceptance.py", "component": "tools.qualification"},
-    {"source": "ps/root/ppu-privileged-source-install.py", "component": "ppu.ps.root"},
     {"source": "scripts/ppu-release.py", "component": "tools.packaging"},
     {"source": "scripts/ppu-runtime.py", "component": "tools.packaging"},
     {"source": "ps/utilities/install/ppu-z2-installer.py", "component": "ppu.ps.install"},
@@ -1928,10 +1927,6 @@
         {
           "legacy": "scripts/ppu_opf_site_session.py",
           "canonical": "ps/providers/ppu_opf_site_session.py"
-        },
-        {
-          "legacy": "scripts/ppu-privileged-source-install.py",
-          "canonical": "ps/root/ppu-privileged-source-install.py"
         },
         {
           "legacy": "scripts/ppu_privileged_source.py",

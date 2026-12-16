@@ -141,6 +141,7 @@ def test_managed_coordinator_keeps_public_reachability_separate_from_device_bind
         "managed-ppu",
         {
             "upload_id": "a" * 32,
+            "archive_sha256": "b" * 64,
         },
     )
 
@@ -151,7 +152,9 @@ def test_managed_coordinator_keeps_public_reachability_separate_from_device_bind
     assert operation == "start_deployment"
     assert token == TOKEN
     assert body is not None
+    authorization = body.pop("authorization")
     assert body == {"upload_id": "a" * 32, "gateway_host": "10.42.0.2"}
+    assert (authorization["action"], authorization["subject_sha256"]) == ("runtime.deploy", "b" * 64)
 
 
 def test_managed_deployment_requires_manager_owned_private_runtime_gateway_host(

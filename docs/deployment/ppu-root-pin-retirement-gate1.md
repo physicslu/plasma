@@ -21,8 +21,11 @@ Owner-authorized Gate 1 change. No privilege escalation, real Root execution or 
 
 ## Owner-operated single-machine replacement (PR #1252)
 
+*(Superseded by #1817 P1: the same tree is now installed, snapshotted and
+rolled back by every Runtime update's Coordinator transaction and re-verified
+by each Root operation — see [ppu-root-code-unified-update.md](ppu-root-code-unified-update.md).)*
 The reviewed, root-owned source tree under
-`/opt/plasma/privileged/fpga-root` is provisioned and SHA256-verified **once
+`/opt/plasma/privileged/fpga-root` was provisioned and SHA256-verified **once
 during controlled installation** (`ppu-privileged-source-install.py`).
 The Root Entry does not rehash every reviewed Python source on each FPGA
 operation. It only accepts a fixed command allowlist, fixed source path,

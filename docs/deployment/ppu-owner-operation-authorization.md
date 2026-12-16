@@ -28,7 +28,7 @@ Schema `plasma.ppu.owner-operation-authorization.v1`
 ```json
 {
   "schema": "plasma.ppu.owner-operation-authorization.v1",
-  "action": "bundle.admit | bundle.install | bundle.activate | bundle.activate-fpga-load | asset.execute",
+  "action": "bundle.admit | bundle.install | bundle.activate | bundle.activate-fpga-load | asset.execute | runtime.deploy",
   "device_id": "ppu-device-<hex>",
   "subject_sha256": "<exact Bundle archive == Asset Set SHA256>",
   "transaction_id": "<B1 upload_id | current B2 transaction_id | Runtime job_id>",
@@ -47,6 +47,7 @@ Schema `plasma.ppu.owner-operation-authorization.v1`
 | B3 `activate`, no FPGA load | `bundle.activate` | current B2 `transaction_id` | same, explicit mode |
 | B3 `activate` + FPGA load | `bundle.activate-fpga-load` | current B2 `transaction_id` | same, explicit mode and `fpga_load:true` |
 | Runtime Dispatch | `asset.execute` (+ `package_identity_sha256`) | Runtime `job_id` (== Job lease) | Active Set SHA256, Package identity |
+| Runtime update (also replaces the Root FPGA code, #1817 P1) | `runtime.deploy` | `upload_id` | committed upload's archive SHA256 |
 
 Each stage verifies its **own** fresh authorization against facts the PPU
 derived (device identity from `/etc/machine-id`, the bytes it hashed, its own

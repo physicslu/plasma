@@ -43,14 +43,12 @@ def bootstrap_sources():
     function = next(node for node in ast.parse(source).body
                     if isinstance(node, ast.FunctionDef) and node.name == "control_plane_files")
     expected = ast.parse(
-        'return (*REQUIRED_SCRIPTS, *B3_FILES, '
-        '*(f"pl/hil/{name}" for name in ROOT_PARSER_FILES), *PRIVILEGED_SOURCE_INPUTS)'
+        'return (*REQUIRED_SCRIPTS, *B3_FILES, *PRIVILEGED_SOURCE_INPUTS)'
     ).body[0]
     returns = [node for node in ast.walk(function) if isinstance(node, ast.Return)]
     require(len(returns) == 1 and ast.dump(returns[0]) == ast.dump(expected),
             "Bootstrap inventory implementation changed; review projection")
     relative = (*literal("REQUIRED_SCRIPTS", source), *literal("B3_FILES", source),
-                *("pl/hil/" + name for name in literal("ROOT_PARSER_FILES", source)),
                 *literal("PRIVILEGED_SOURCE_INPUTS", source))
     require(len(relative) == len(set(relative)), "duplicate Bootstrap inventory")
     # RAO M2-01: installed names stay flat; each resolves to exactly one PS source root.

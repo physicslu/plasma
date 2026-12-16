@@ -17,11 +17,27 @@ from .ppu_control_plane_fixture import staged_control_plane
 
 # RAO M2-01: PS control-plane sources live under ps/<root>/ and are installed flat.
 # Modules imported by name (ppu_site_worker, ppu_unified_deployment, ...) resolve
-# from the staged installed layout, exactly as on the PPU. It goes first so the
-# protected Root parser portion of the pl.hil namespace (fpga_image_root/guard/
-# admission) is the copy the Bootstrap trusts beside itself; other pl.hil modules
-# still resolve from the checkout portion.
+# from the staged installed layout, exactly as on the PPU. The staged protected
+# Root code tree beside it (#1817 P1: <install>/../privileged/fpga-root) goes
+# first, so the Root portion of the pl.hil namespace (fpga_image_root/guard/
+# admission) is the copy the Bootstrap's B2 qualification trusts; other pl.hil
+# modules still resolve from the checkout portion.
 sys.path.insert(0, str(staged_control_plane()))
+sys.path.insert(0, str(staged_control_plane().parent / "privileged" / "fpga-root"))
+
+
+@pytest.fixture(autouse=True)
+def _staged_root_tree_is_root_owned(monkeypatch):
+    """Host confinement only: the staged protected Root tree is seen as
+    root-owned, as on a PPU, so the real Root code verifier runs unchanged."""
+    import shutil
+    from .ppu_control_plane_fixture import root_owned_view
+    tree = staged_control_plane().parent / "privileged" / "fpga-root"
+    # On a PPU the Root runs with -B; this test process may have imported the
+    # staged tree with bytecode on, so drop it before the tree is verified.
+    for cache in list(tree.rglob("__pycache__")):
+        shutil.rmtree(cache, ignore_errors=True)
+    root_owned_view(monkeypatch, tree)
 
 
 @pytest.fixture(scope="session")
