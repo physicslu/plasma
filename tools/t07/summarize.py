@@ -6,14 +6,27 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 seen, starts, events, execs = set(), collections.Counter(), collections.Counter(), collections.Counter()
-for file in sorted(root.glob("*.strace*")):
+pending = {}
+for file in sorted(root.glob("*.strace.*")):
+    pid = int(file.suffix[1:])
     for line in file.read_text(errors="replace").splitlines():
-        m = re.match(r'(\d+)\s+execve\("([^"]+)".*', line)
-        if m and (" = 0" in line or "<unfinished ...>" in line):
-            pid, exe = m.groups()
-            if re.fullmatch(r"(?:python(?:[0-9]+(?:\.[0-9]+)*)?|pytest|pip[0-9.]*)", Path(exe).name):
-                execs[int(pid)] += 1
-                seen.add((int(pid), Path(exe).name))
+        m = re.match(r'execve\("([^"]+)"', line) or re.match(r'execveat\([^,]+, "([^"]+)"', line)
+        if m:
+            exe = Path(m[1]).name
+            if not re.fullmatch(r"(?:python(?:[0-9]+(?:\.[0-9]+)*)?|pytest|pip[0-9.]*)", exe):
+                continue
+            if "<unfinished ...>" in line:
+                assert pid not in pending
+                pending[pid] = exe
+            elif re.search(r"\)\s+= 0$", line):
+                execs[pid] += 1
+                seen.add((pid, exe))
+        elif re.match(r"<\.\.\. execve(?:at)? resumed>", line) and pid in pending:
+            exe = pending.pop(pid)
+            if re.search(r"\s+= 0$", line):
+                execs[pid] += 1
+                seen.add((pid, exe))
+assert not pending, ("unresolved Python execve", pending)
 for file in sorted(root.glob("python.*.jsonl")):
     for line in file.read_text().splitlines():
         item = json.loads(line)

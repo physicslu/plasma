@@ -76,15 +76,20 @@ jobs:
         test -f "$T/sitecustomize.py"
         stdlib="$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')"
         test ! -e "$stdlib/sitecustomize.py"
-        cp "$T/sitecustomize.py" "$stdlib/sitecustomize.py"
+        purelib="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+        cp "$T/sitecustomize.py" "$stdlib/icpn56_t07_observer.py"
+        printf 'import icpn56_t07_observer\n' > "$stdlib/sitecustomize.py"
+        cp "$stdlib/sitecustomize.py" "$T/sitecustomize.py"
+        # .pth runs before the pip isolated-build sitecustomize overrides the default.
+        printf 'import icpn56_t07_observer\n' > "$purelib/icpn56_t07_observer.pth"
         {
           git show --quiet --format='checkout=%H tree=%T parents=%P'
           cat /etc/os-release
           python --version
           strace --version
-          sha256sum "$T/sitecustomize.py" "$T/summarize.py"
+          sha256sum "$stdlib/icpn56_t07_observer.py" "$T/summarize.py"
         } | tee "$D/environment.txt"
-        ICPN56_TRACE="$C" PYTHONPATH="$T:${PYTHONPATH:-}" strace -f -qq -s 0 -e trace=process -o "$C/control.strace" \
+        ICPN56_TRACE="$C" PYTHONPATH="$T:${PYTHONPATH:-}" strace -ff -q -s 0 -e trace=process -o "$C/control.strace" \
           python controller/packaging/tools/control-station-runtime.py validate-catalog-delta --base-sha 7a7429abeafd9e3137892c48210890e30748a577 > "$C/result.json"
         python "$T/summarize.py" "$C" control
         {
@@ -98,7 +103,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         bash scripts/tests/test-repository-secret-safety.sh
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Enforce installed-package Runtime Data Root contract
       run: |
@@ -108,7 +113,7 @@ jobs:
         python tools/ci/runtime-data-root-contract.py --self-test
         python tools/ci/runtime-data-root-contract.py
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Test local AI launcher
       run: |
@@ -117,7 +122,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         bash scripts/tests/test-local-ai-harness.sh
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Test deployment config migration
       run: |
@@ -126,7 +131,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         bash scripts/tests/test-plasmactl-config.sh
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Test Engineering Mock deployment wiring
       run: |
@@ -135,7 +140,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         bash scripts/tests/test-plasmactl-engineering-mock.sh
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Install package
       run: |
@@ -144,7 +149,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         python -m pip install -e "./software/python[dev]"
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Scope Controller wheelhouse acceptance
       id: wheelhouse-scope
@@ -176,7 +181,7 @@ jobs:
         echo "required=$required" >> "$GITHUB_OUTPUT"
         echo "Controller product wheelhouse acceptance required: $required" >> "$GITHUB_STEP_SUMMARY"
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
     - name: Resolve and lock Controller dependency and build-backend wheels
       if: steps.wheelhouse-scope.outputs.required == 'true'
       id: controller-inputs
@@ -206,7 +211,7 @@ jobs:
         echo "key=$key" >> "$GITHUB_OUTPUT"
         echo "Controller resolved inputs cache: $mode" >> "$GITHUB_STEP_SUMMARY"
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
     - name: Build Controller candidate offline wheelhouse (connected publisher)
       if: steps.wheelhouse-scope.outputs.required == 'true'
       id: controller-wheelhouse
@@ -237,16 +242,16 @@ jobs:
         echo "key=$key" >> "$GITHUB_OUTPUT"
         echo "Controller wheelhouse component cache: $mode" >> "$GITHUB_STEP_SUMMARY"
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
     - name: Install Controller wheelhouse with OS network denied (host-only)
       if: steps.wheelhouse-scope.outputs.required == 'true'
       run: |
-        sudo unshare --net -- env "ICPN56_TRACE=$ICPN56_TRACE" "PYTHONPATH=$PYTHONPATH" strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/namespace.XXXXXXXX.strace")" "$(command -v python)" controller/utilities/install/control-station-wheelhouse.py install \
+        sudo unshare --net -- env "ICPN56_TRACE=$ICPN56_TRACE" "PYTHONPATH=$PYTHONPATH" strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/namespace.XXXXXXXX.strace")" "$(command -v python)" controller/utilities/install/control-station-wheelhouse.py install \
           --wheelhouse "$RUNNER_TEMP/controller-wheelhouse" --venv "$RUNNER_TEMP/controller-offline-venv"
     - name: Smoke installed Manager ASGI with loopback only (host-only)
       if: steps.wheelhouse-scope.outputs.required == 'true'
       run: |
-        sudo unshare --net -- env "ICPN56_TRACE=$ICPN56_TRACE" "PYTHONPATH=$PYTHONPATH" strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/namespace.XXXXXXXX.strace")" bash -c 'ip link set lo up; exec "$@"' _ \
+        sudo unshare --net -- env "ICPN56_TRACE=$ICPN56_TRACE" "PYTHONPATH=$PYTHONPATH" strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/namespace.XXXXXXXX.strace")" bash -c 'ip link set lo up; exec "$@"' _ \
           "$(command -v python)" controller/utilities/install/control-station-wheelhouse.py smoke \
           --venv "$RUNNER_TEMP/controller-offline-venv"
     - name: Install portable PLASMA Unified CLI (host only)
@@ -256,7 +261,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         python -m pip install -e "./utilities/plasmactl"
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Test portable PLASMA Unified CLI (host only)
       run: |
@@ -265,7 +270,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         python -m pytest -q utilities/plasmactl/tests
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Deny Site admission and revocation without Root ownership (host-only)
       shell: bash
@@ -286,7 +291,7 @@ jobs:
         fi
         grep -F '"code": "REVOKE_DENIED"' "$RUNNER_TEMP/site-revoke.json"
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
     - name: Restore exact producer Product SQLite with archive digest
       env:
         GH_TOKEN: ${{ github.token }}
@@ -296,20 +301,25 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         set -euo pipefail
         target="$RUNNER_TEMP/product-catalog"
-        mkdir -p "$target"
-        archive="$RUNNER_TEMP/catalog-16952449019.zip"
+                archive="$RUNNER_TEMP/catalog-16952449019.zip"
         gh api repos/physicslu/plasma/actions/artifacts/16952449019/zip > "$archive"
         printf '%s  %s\n' 8e0fc698400246127f67ab7176e8d856fd5e31314bf4a78ddc0511b5ce80e320 "$archive" | sha256sum --check --strict
         python - "$archive" "$target" <<'INNER'
-        import hashlib, pathlib, sqlite3, sys, zipfile
+        import hashlib, importlib.util, pathlib, sqlite3, sys, tempfile
         archive, target = map(pathlib.Path, sys.argv[1:])
-        with zipfile.ZipFile(archive) as z:
-            for name in ("product.sqlite3", "product-revision.json"):
-                members = [m for m in z.namelist() if pathlib.PurePosixPath(m).name == name]
-                if len(members) == 0 and name == "product-revision.json":
-                    continue
-                assert len(members) == 1, (name,z.namelist())
-                (target / name).write_bytes(z.read(members[0]))
+        fn = pathlib.Path.cwd() / "tools/ci/component-artifact-cache.py"
+        spec = importlib.util.spec_from_file_location("t07_component_cache", fn)
+        cache = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = cache
+        spec.loader.exec_module(cache)
+        with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+            sealed = pathlib.Path(temp) / "sealed"
+            sealed.mkdir()
+            cache.download_sealed_zip(archive.read_bytes(), sealed)
+            receipt = cache.unpack(sealed, target, cache.component_inputs(cache.ROOT, "icpn-catalog"),
+                                   source_sha="5ab23245ccf2fa2b32e2ad5b9326455ba7ef2317",
+                                   repository="physicslu/plasma", run_id=49693684512, run_attempt=1)
+        print("Verified producer receipt:", receipt)
         db = target / "product.sqlite3"
         with sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True) as conn:
             assert conn.execute("pragma integrity_check").fetchall() == [("ok",)]
@@ -321,7 +331,7 @@ jobs:
         sha256sum "$target/product.sqlite3" | tee "$ICPN56_TRACE/product-database-sha256.txt"
         echo "PLASMA_PRODUCT_CATALOG_DIR=$target" >> "$GITHUB_ENV"
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Run pytest (PS / Python only; PL covered by pl-*.yml)
       run: |
@@ -330,7 +340,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         python -m pytest -c software/python/pyproject.toml -q software/python/tests controller/manager/tests --plasma-ci-suite=general --durations=30
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Verify actual Controller cold-to-warm component bytes
       if: steps.wheelhouse-scope.outputs.required == 'true'
@@ -369,7 +379,7 @@ jobs:
                 assert mode in ("HIT", "PROMOTED")
         PY
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
     - name: Upload Controller component receipts
       if: steps.wheelhouse-scope.outputs.required == 'true'
       uses: actions/upload-artifact@v4
@@ -432,15 +442,20 @@ jobs:
         test -f "$T/sitecustomize.py"
         stdlib="$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')"
         test ! -e "$stdlib/sitecustomize.py"
-        cp "$T/sitecustomize.py" "$stdlib/sitecustomize.py"
+        purelib="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+        cp "$T/sitecustomize.py" "$stdlib/icpn56_t07_observer.py"
+        printf 'import icpn56_t07_observer\n' > "$stdlib/sitecustomize.py"
+        cp "$stdlib/sitecustomize.py" "$T/sitecustomize.py"
+        # .pth runs before the pip isolated-build sitecustomize overrides the default.
+        printf 'import icpn56_t07_observer\n' > "$purelib/icpn56_t07_observer.pth"
         {
           git show --quiet --format='checkout=%H tree=%T parents=%P'
           cat /etc/os-release
           python --version
           strace --version
-          sha256sum "$T/sitecustomize.py" "$T/summarize.py"
+          sha256sum "$stdlib/icpn56_t07_observer.py" "$T/summarize.py"
         } | tee "$D/environment.txt"
-        ICPN56_TRACE="$C" PYTHONPATH="$T:${PYTHONPATH:-}" strace -f -qq -s 0 -e trace=process -o "$C/control.strace" \
+        ICPN56_TRACE="$C" PYTHONPATH="$T:${PYTHONPATH:-}" strace -ff -q -s 0 -e trace=process -o "$C/control.strace" \
           python controller/packaging/tools/control-station-runtime.py validate-catalog-delta --base-sha 7a7429abeafd9e3137892c48210890e30748a577 > "$C/result.json"
         python "$T/summarize.py" "$C" control
         {
@@ -459,7 +474,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         python -m pip install -e 'software/python[dev]'
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Validate Mock CD source and safety contracts
       run: |
@@ -468,7 +483,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         python -m pytest -q software/python/tests/test_mock_cd_contract.py --plasma-ci-suite=mock-cd
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Install Web runtime
       working-directory: controller/web
@@ -478,7 +493,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         npm ci
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Restore exact producer Product SQLite with archive digest
       env:
@@ -489,20 +504,25 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         set -euo pipefail
         target="$RUNNER_TEMP/product-catalog"
-        mkdir -p "$target"
-        archive="$RUNNER_TEMP/catalog-16952449019.zip"
+                archive="$RUNNER_TEMP/catalog-16952449019.zip"
         gh api repos/physicslu/plasma/actions/artifacts/16952449019/zip > "$archive"
         printf '%s  %s\n' 8e0fc698400246127f67ab7176e8d856fd5e31314bf4a78ddc0511b5ce80e320 "$archive" | sha256sum --check --strict
         python - "$archive" "$target" <<'INNER'
-        import hashlib, pathlib, sqlite3, sys, zipfile
+        import hashlib, importlib.util, pathlib, sqlite3, sys, tempfile
         archive, target = map(pathlib.Path, sys.argv[1:])
-        with zipfile.ZipFile(archive) as z:
-            for name in ("product.sqlite3", "product-revision.json"):
-                members = [m for m in z.namelist() if pathlib.PurePosixPath(m).name == name]
-                if len(members) == 0 and name == "product-revision.json":
-                    continue
-                assert len(members) == 1, (name,z.namelist())
-                (target / name).write_bytes(z.read(members[0]))
+        fn = pathlib.Path.cwd() / "tools/ci/component-artifact-cache.py"
+        spec = importlib.util.spec_from_file_location("t07_component_cache", fn)
+        cache = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = cache
+        spec.loader.exec_module(cache)
+        with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+            sealed = pathlib.Path(temp) / "sealed"
+            sealed.mkdir()
+            cache.download_sealed_zip(archive.read_bytes(), sealed)
+            receipt = cache.unpack(sealed, target, cache.component_inputs(cache.ROOT, "icpn-catalog"),
+                                   source_sha="5ab23245ccf2fa2b32e2ad5b9326455ba7ef2317",
+                                   repository="physicslu/plasma", run_id=49693684512, run_attempt=1)
+        print("Verified producer receipt:", receipt)
         db = target / "product.sqlite3"
         with sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True) as conn:
             assert conn.execute("pragma integrity_check").fetchall() == [("ok",)]
@@ -514,7 +534,7 @@ jobs:
         sha256sum "$target/product.sqlite3" | tee "$ICPN56_TRACE/product-database-sha256.txt"
         echo "PLASMA_PRODUCT_CATALOG_DIR=$target" >> "$GITHUB_ENV"
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Run ephemeral Plasma full-stack acceptance
       env:
@@ -526,7 +546,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         python demo/tools/mock-cd.py
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Publish acceptance summary
       if: ${{ always() }}
@@ -540,7 +560,7 @@ jobs:
           echo '{"result":"INFRA_FAILURE","error":"acceptance.json was not produced"}'
         fi
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Upload Mock CD acceptance artifact
       if: ${{ always() }}
@@ -602,15 +622,20 @@ jobs:
         test -f "$T/sitecustomize.py"
         stdlib="$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')"
         test ! -e "$stdlib/sitecustomize.py"
-        cp "$T/sitecustomize.py" "$stdlib/sitecustomize.py"
+        purelib="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+        cp "$T/sitecustomize.py" "$stdlib/icpn56_t07_observer.py"
+        printf 'import icpn56_t07_observer\n' > "$stdlib/sitecustomize.py"
+        cp "$stdlib/sitecustomize.py" "$T/sitecustomize.py"
+        # .pth runs before the pip isolated-build sitecustomize overrides the default.
+        printf 'import icpn56_t07_observer\n' > "$purelib/icpn56_t07_observer.pth"
         {
           git show --quiet --format='checkout=%H tree=%T parents=%P'
           cat /etc/os-release
           python --version
           strace --version
-          sha256sum "$T/sitecustomize.py" "$T/summarize.py"
+          sha256sum "$stdlib/icpn56_t07_observer.py" "$T/summarize.py"
         } | tee "$D/environment.txt"
-        ICPN56_TRACE="$C" PYTHONPATH="$T:${PYTHONPATH:-}" strace -f -qq -s 0 -e trace=process -o "$C/control.strace" \
+        ICPN56_TRACE="$C" PYTHONPATH="$T:${PYTHONPATH:-}" strace -ff -q -s 0 -e trace=process -o "$C/control.strace" \
           python controller/packaging/tools/control-station-runtime.py validate-catalog-delta --base-sha 7a7429abeafd9e3137892c48210890e30748a577 > "$C/result.json"
         python "$T/summarize.py" "$C" control
         {
@@ -631,7 +656,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         python -m pip install -e 'software/python[dev]'
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Validate Mock Browser source and safety contracts
       run: |
@@ -640,7 +665,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         python -m pytest -q software/python/tests/test_mock_cd_browser_contract.py --plasma-ci-suite=mock-browser
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Install Web runtime
       working-directory: controller/web
@@ -650,7 +675,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         npm ci
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Install Playwright runtime
       run: |
@@ -659,7 +684,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         npm --prefix controller/web/e2e ci
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Install visual regression CJK font
       run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
@@ -671,7 +696,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         cd controller/web/e2e && npx playwright install chromium
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Prepare disposable Mock SSE admission credentials
       run: |
@@ -697,7 +722,7 @@ jobs:
                 stream.write(f"{name}={value}\n")
         PY
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Restore exact producer Product SQLite with archive digest
       env:
@@ -708,20 +733,25 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         set -euo pipefail
         target="$RUNNER_TEMP/product-catalog"
-        mkdir -p "$target"
-        archive="$RUNNER_TEMP/catalog-16952449019.zip"
+                archive="$RUNNER_TEMP/catalog-16952449019.zip"
         gh api repos/physicslu/plasma/actions/artifacts/16952449019/zip > "$archive"
         printf '%s  %s\n' 8e0fc698400246127f67ab7176e8d856fd5e31314bf4a78ddc0511b5ce80e320 "$archive" | sha256sum --check --strict
         python - "$archive" "$target" <<'INNER'
-        import hashlib, pathlib, sqlite3, sys, zipfile
+        import hashlib, importlib.util, pathlib, sqlite3, sys, tempfile
         archive, target = map(pathlib.Path, sys.argv[1:])
-        with zipfile.ZipFile(archive) as z:
-            for name in ("product.sqlite3", "product-revision.json"):
-                members = [m for m in z.namelist() if pathlib.PurePosixPath(m).name == name]
-                if len(members) == 0 and name == "product-revision.json":
-                    continue
-                assert len(members) == 1, (name,z.namelist())
-                (target / name).write_bytes(z.read(members[0]))
+        fn = pathlib.Path.cwd() / "tools/ci/component-artifact-cache.py"
+        spec = importlib.util.spec_from_file_location("t07_component_cache", fn)
+        cache = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = cache
+        spec.loader.exec_module(cache)
+        with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+            sealed = pathlib.Path(temp) / "sealed"
+            sealed.mkdir()
+            cache.download_sealed_zip(archive.read_bytes(), sealed)
+            receipt = cache.unpack(sealed, target, cache.component_inputs(cache.ROOT, "icpn-catalog"),
+                                   source_sha="5ab23245ccf2fa2b32e2ad5b9326455ba7ef2317",
+                                   repository="physicslu/plasma", run_id=49693684512, run_attempt=1)
+        print("Verified producer receipt:", receipt)
         db = target / "product.sqlite3"
         with sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True) as conn:
             assert conn.execute("pragma integrity_check").fetchall() == [("ok",)]
@@ -733,7 +763,7 @@ jobs:
         sha256sum "$target/product.sqlite3" | tee "$ICPN56_TRACE/product-database-sha256.txt"
         echo "PLASMA_PRODUCT_CATALOG_DIR=$target" >> "$GITHUB_ENV"
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Start persistent Mock CD stack
       env:
@@ -741,9 +771,9 @@ jobs:
         MOCK_CD_COMMIT: 99b3109bd5f21aa03d808cbd23b6ccdcd7442c26
       run: |
         mkdir -p artifacts/mock-cd-browser/stack
-        strace -f -qq -s 0 -e trace=process -o "$ICPN56_TRACE/browser-stack.strace" bash -c 'echo $$ > artifacts/mock-cd-browser/stack-driver.pid; exec python demo/tools/mock-cd-browser-stack.py' > artifacts/mock-cd-browser/stack-driver.log 2>&1 &
+        strace -ff -q -s 0 -e trace=process -o "$ICPN56_TRACE/browser-stack.strace" bash -c 'echo $$ > artifacts/mock-cd-browser/stack-driver.pid; exec python demo/tools/mock-cd-browser-stack.py' > artifacts/mock-cd-browser/stack-driver.log 2>&1 &
         echo $! > artifacts/mock-cd-browser/stack-tracer.pid
-        strace -f -qq -s 0 -e trace=process -o "$ICPN56_TRACE/browser-readiness.strace" python - <<'PY'
+        strace -ff -q -s 0 -e trace=process -o "$ICPN56_TRACE/browser-readiness.strace" python - <<'PY'
         import json
         import os
         import time
@@ -789,7 +819,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         npx playwright test --config=playwright.mock-cd.config.ts
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Publish browser acceptance summary
       if: ${{ always() }}
@@ -843,7 +873,7 @@ jobs:
         print(path.read_text(encoding="utf-8"))
         PY
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Stop Mock CD browser stack
       if: ${{ always() }}
@@ -889,7 +919,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         exit 1
         __ICPN56_ORIGINAL_RUN__
-        strace -f -qq -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Reconcile Python interpreters with operating-system child trace
       if: always()
