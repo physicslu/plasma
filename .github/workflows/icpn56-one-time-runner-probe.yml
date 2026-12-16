@@ -1,4 +1,4 @@
-name: ICPN-56 one-time PS timing and wheel receipt controls
+name: ICPN-56 paired PS timing and wheel controls
 'on':
   push:
     branches:
@@ -359,15 +359,6 @@ jobs:
         __ICPN56_ORIGINAL_RUN__
         strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
-    - name: Run pytest (PS / Python only; PL covered by pl-*.yml)
-      run: |
-        set -euo pipefail
-        script="$(mktemp "$RUNNER_TEMP/icpn56-step.XXXXXXXX")"
-        cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
-        python -m pytest -c software/python/pyproject.toml -q software/python/tests controller/manager/tests --plasma-ci-suite=general --durations=30 -k 'test_independent_sites_can_execute_concurrently or test_independent_sites_overlap_and_persist_terminal_updates or test_acked_terminal_run_is_held_until_its_lane_consumes_it'
-        __ICPN56_ORIGINAL_RUN__
-        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
-      shell: bash
     - name: Verify actual Controller cold-to-warm component bytes
       if: steps.wheelhouse-scope.outputs.required == 'true'
       shell: bash
@@ -406,6 +397,26 @@ jobs:
         PY
         __ICPN56_ORIGINAL_RUN__
         strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+    - name: PS timing control without ptrace or Python observer
+      id: native-timing
+      continue-on-error: true
+      env:
+        ICPN56_OBSERVER_OFF: '1'
+      run: |
+        python -m pytest -c software/python/pyproject.toml -q software/python/tests controller/manager/tests --plasma-ci-suite=general --durations=30 -k 'test_independent_sites_can_execute_concurrently or test_independent_sites_overlap_and_persist_terminal_updates or test_acked_terminal_run_is_held_until_its_lane_consumes_it'
+    - name: PS timing control with only the Python observer
+      id: python-timing
+      continue-on-error: true
+      run: |
+        python -m pytest -c software/python/pyproject.toml -q software/python/tests controller/manager/tests --plasma-ci-suite=general --durations=30 -k 'test_independent_sites_can_execute_concurrently or test_independent_sites_overlap_and_persist_terminal_updates or test_acked_terminal_run_is_held_until_its_lane_consumes_it'
+    - name: Report paired timing outcomes without suppressing disagreement
+      if: always()
+      env:
+        NATIVE_TIMING: ${{ steps.native-timing.outcome }}
+        PYTHON_TIMING: ${{ steps.python-timing.outcome }}
+      run: |
+        printf 'Native PS timing control: %s\nPython-observer timing control: %s\n' "$NATIVE_TIMING" "$PYTHON_TIMING"
+        test "$NATIVE_TIMING" = success && test "$PYTHON_TIMING" = success
     - name: Upload Controller component receipts
       if: steps.wheelhouse-scope.outputs.required == 'true'
       uses: actions/upload-artifact@v4
@@ -423,7 +434,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: icpn56-t07-ps-timing-and-wheel-99b3109
+        name: icpn56-t07-ps-paired-99b3109
         path: |-
           ${{ runner.temp }}/icpn56-trace/
           ${{ runner.temp }}/icpn56-control/

@@ -6,7 +6,7 @@ import sys
 import threading
 
 root = os.environ.get("ICPN56_TRACE") or "__ICPN56_DEFAULT_TRACE__"
-if root:
+if root and os.environ.get("ICPN56_OBSERVER_OFF") != "1":
     def emit(row):
         b = (json.dumps(row, ensure_ascii=True, separators=(",", ":")) + "\n").encode()
         fd = os.open(os.path.join(root, f"python.{os.getpid()}.jsonl"),
