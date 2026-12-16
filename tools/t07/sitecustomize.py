@@ -5,7 +5,7 @@ import os
 import sys
 import threading
 
-root = os.environ.get("ICPN56_TRACE")
+root = os.environ.get("ICPN56_TRACE") or "__ICPN56_DEFAULT_TRACE__"
 if root:
     def emit(row):
         b = (json.dumps(row, ensure_ascii=True, separators=(",", ":")) + "\n").encode()

@@ -40,7 +40,7 @@ jobs:
   ps:
     runs-on: ubuntu-24.04
     needs: preflight
-    timeout-minutes: 28
+    timeout-minutes: 38
     steps:
     - uses: actions/checkout@v4
       with:
@@ -77,12 +77,17 @@ jobs:
         stdlib="$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')"
         test ! -e "$stdlib/sitecustomize.py"
         purelib="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
-        cp "$T/sitecustomize.py" "$stdlib/icpn56_t07_observer.py"
+        sed "s|__ICPN56_DEFAULT_TRACE__|$D|" "$T/sitecustomize.py" > "$stdlib/icpn56_t07_observer.py"
         cp "$stdlib/icpn56_t07_observer.py" "$T/icpn56_t07_observer.py"
         printf 'import icpn56_t07_observer\n' > "$stdlib/sitecustomize.py"
         cp "$stdlib/sitecustomize.py" "$T/sitecustomize.py"
         # .pth runs before the pip isolated-build sitecustomize overrides the default.
         printf 'import icpn56_t07_observer\n' > "$purelib/icpn56_t07_observer.pth"
+        systemuser="$(/usr/bin/python3 -m site --user-site)"
+        mkdir -p "$systemuser"
+        test ! -e "$systemuser/icpn56_t07_observer.py"
+        cp "$T/icpn56_t07_observer.py" "$systemuser/icpn56_t07_observer.py"
+        printf 'import icpn56_t07_observer\n' > "$systemuser/icpn56_t07_observer.pth"
         {
           git show --quiet --format='checkout=%H tree=%T parents=%P'
           cat /etc/os-release
@@ -90,7 +95,7 @@ jobs:
           strace --version
           sha256sum "$stdlib/icpn56_t07_observer.py" "$T/summarize.py"
         } | tee "$D/environment.txt"
-        ICPN56_TRACE="$C" PYTHONPATH="$T:${PYTHONPATH:-}" strace -ff -q -s 0 -e trace=process -o "$C/control.strace" \
+        ICPN56_TRACE="$C" PYTHONPATH="$T:${PYTHONPATH:-}" strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$C/control.strace" \
           python controller/packaging/tools/control-station-runtime.py validate-catalog-delta --base-sha 7a7429abeafd9e3137892c48210890e30748a577 > "$C/result.json"
         python "$T/summarize.py" "$C" control
         {
@@ -104,7 +109,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         bash scripts/tests/test-repository-secret-safety.sh
         __ICPN56_ORIGINAL_RUN__
-        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Enforce installed-package Runtime Data Root contract
       run: |
@@ -114,7 +119,7 @@ jobs:
         python tools/ci/runtime-data-root-contract.py --self-test
         python tools/ci/runtime-data-root-contract.py
         __ICPN56_ORIGINAL_RUN__
-        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Test local AI launcher
       run: |
@@ -123,7 +128,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         bash scripts/tests/test-local-ai-harness.sh
         __ICPN56_ORIGINAL_RUN__
-        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Test deployment config migration
       run: |
@@ -132,7 +137,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         bash scripts/tests/test-plasmactl-config.sh
         __ICPN56_ORIGINAL_RUN__
-        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Test Engineering Mock deployment wiring
       run: |
@@ -141,7 +146,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         bash scripts/tests/test-plasmactl-engineering-mock.sh
         __ICPN56_ORIGINAL_RUN__
-        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Install package
       run: |
@@ -150,7 +155,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         python -m pip install -e "./software/python[dev]"
         __ICPN56_ORIGINAL_RUN__
-        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Scope Controller wheelhouse acceptance
       id: wheelhouse-scope
@@ -182,7 +187,7 @@ jobs:
         echo "required=$required" >> "$GITHUB_OUTPUT"
         echo "Controller product wheelhouse acceptance required: $required" >> "$GITHUB_STEP_SUMMARY"
         __ICPN56_ORIGINAL_RUN__
-        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
     - name: Resolve and lock Controller dependency and build-backend wheels
       if: steps.wheelhouse-scope.outputs.required == 'true'
       id: controller-inputs
@@ -212,7 +217,7 @@ jobs:
         echo "key=$key" >> "$GITHUB_OUTPUT"
         echo "Controller resolved inputs cache: $mode" >> "$GITHUB_STEP_SUMMARY"
         __ICPN56_ORIGINAL_RUN__
-        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
     - name: Build Controller candidate offline wheelhouse (connected publisher)
       if: steps.wheelhouse-scope.outputs.required == 'true'
       id: controller-wheelhouse
@@ -243,16 +248,16 @@ jobs:
         echo "key=$key" >> "$GITHUB_OUTPUT"
         echo "Controller wheelhouse component cache: $mode" >> "$GITHUB_STEP_SUMMARY"
         __ICPN56_ORIGINAL_RUN__
-        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
     - name: Install Controller wheelhouse with OS network denied (host-only)
       if: steps.wheelhouse-scope.outputs.required == 'true'
       run: |
-        sudo unshare --net -- env "ICPN56_TRACE=$ICPN56_TRACE" "PYTHONPATH=$PYTHONPATH" strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/namespace.XXXXXXXX.strace")" "$(command -v python)" controller/utilities/install/control-station-wheelhouse.py install \
+        sudo unshare --net -- env "ICPN56_TRACE=$ICPN56_TRACE" "PYTHONPATH=$PYTHONPATH" strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/namespace.XXXXXXXX.strace")" "$(command -v python)" controller/utilities/install/control-station-wheelhouse.py install \
           --wheelhouse "$RUNNER_TEMP/controller-wheelhouse" --venv "$RUNNER_TEMP/controller-offline-venv"
     - name: Smoke installed Manager ASGI with loopback only (host-only)
       if: steps.wheelhouse-scope.outputs.required == 'true'
       run: |
-        sudo unshare --net -- env "ICPN56_TRACE=$ICPN56_TRACE" "PYTHONPATH=$PYTHONPATH" strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/namespace.XXXXXXXX.strace")" bash -c 'ip link set lo up; exec "$@"' _ \
+        sudo unshare --net -- env "ICPN56_TRACE=$ICPN56_TRACE" "PYTHONPATH=$PYTHONPATH" strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/namespace.XXXXXXXX.strace")" bash -c 'ip link set lo up; exec "$@"' _ \
           "$(command -v python)" controller/utilities/install/control-station-wheelhouse.py smoke \
           --venv "$RUNNER_TEMP/controller-offline-venv"
     - name: Install portable PLASMA Unified CLI (host only)
@@ -262,7 +267,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         python -m pip install -e "./utilities/plasmactl"
         __ICPN56_ORIGINAL_RUN__
-        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Test portable PLASMA Unified CLI (host only)
       run: |
@@ -271,7 +276,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         python -m pytest -q utilities/plasmactl/tests
         __ICPN56_ORIGINAL_RUN__
-        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Deny Site admission and revocation without Root ownership (host-only)
       shell: bash
@@ -292,7 +297,7 @@ jobs:
         fi
         grep -F '"code": "REVOKE_DENIED"' "$RUNNER_TEMP/site-revoke.json"
         __ICPN56_ORIGINAL_RUN__
-        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
     - name: Restore exact producer Product SQLite with archive digest
       env:
         GH_TOKEN: ${{ github.token }}
@@ -352,7 +357,7 @@ jobs:
         sha256sum "$target/product.sqlite3" | tee "$ICPN56_TRACE/product-database-sha256.txt"
         echo "PLASMA_PRODUCT_CATALOG_DIR=$target" >> "$GITHUB_ENV"
         __ICPN56_ORIGINAL_RUN__
-        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Run pytest (PS / Python only; PL covered by pl-*.yml)
       run: |
@@ -361,7 +366,7 @@ jobs:
         cat > "$script" <<'__ICPN56_ORIGINAL_RUN__'
         python -m pytest -c software/python/pyproject.toml -q software/python/tests controller/manager/tests --plasma-ci-suite=general --durations=30
         __ICPN56_ORIGINAL_RUN__
-        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
       shell: bash
     - name: Verify actual Controller cold-to-warm component bytes
       if: steps.wheelhouse-scope.outputs.required == 'true'
@@ -383,7 +388,7 @@ jobs:
         spec.loader.exec_module(cache)
         root = Path(os.environ["RUNNER_TEMP"])
         resolved = root / "controller-resolved-inputs"
-        identity = dict(source_sha=os.environ["GITHUB_SHA"], repository=os.environ["GITHUB_REPOSITORY"],
+        identity = dict(source_sha=cache.git(cache.ROOT, "rev-parse", "HEAD").decode().strip(), repository=os.environ["GITHUB_REPOSITORY"],
                         run_id=int(os.environ["GITHUB_RUN_ID"]), run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
         for component, mode, folder, sealed, dep in (
             (cache.CONTROLLER_INPUTS, os.environ["INPUT_MODE"], resolved, root / "controller-inputs-sealed", None),
@@ -400,7 +405,7 @@ jobs:
                 assert mode in ("HIT", "PROMOTED")
         PY
         __ICPN56_ORIGINAL_RUN__
-        strace -ff -q -s 0 -e trace=process -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
+        strace -ff -q -s 0 -e trace=process,openat,openat2 -o "$(mktemp "$ICPN56_TRACE/step.XXXXXXXX.strace")" bash --noprofile --norc -e -o pipefail "$script"
     - name: Upload Controller component receipts
       if: steps.wheelhouse-scope.outputs.required == 'true'
       uses: actions/upload-artifact@v4
