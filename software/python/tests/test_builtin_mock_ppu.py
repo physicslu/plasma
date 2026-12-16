@@ -384,6 +384,8 @@ def test_default_install_writes_and_enables_the_mock_ppu_unit(tmp_path: Path) ->
     assert "--fleet-size 8 --mock-runtime-profile" in text
     assert "After=plasma-local-manager.service" in text and "Restart=on-failure" in text
     assert "KillMode=mixed" in text
+    # The fleet roles inherit the launcher environment (G1-F arena bound).
+    assert "Environment=MALLOC_ARENA_MAX=2" in text
     assert "RuntimeDirectory=plasma-mock-ppu\nRuntimeDirectoryMode=0700" in text
     assert "SYSTEMCTL --user enable plasma-mock-ppu.service" in events
 

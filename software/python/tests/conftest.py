@@ -46,6 +46,107 @@ def _provision_legacy_phase_rest_catalog(
     monkeypatch.setenv("PLASMA_CATALOG_SQLITE_DB", str(database))
 
 
+def _journal_residue(kind_values: dict, state: dict) -> list[str]:
+    """``kind[key.field]`` where the durable image differs from memory."""
+    import json
+    found = []
+    for kind, values in kind_values.items():
+        current, durable = json.loads(json.dumps(values)), state.get(kind, {})
+        for key in sorted(set(current) | set(durable)):
+            now, then = current.get(key) or {}, durable.get(key) or {}
+            found += [f"{kind}[{key}.{name}]" for name in sorted(set(now) | set(then))
+                      if now.get(name) != then.get(name)]
+    return found
+
+
+@pytest.fixture(autouse=True)
+def _dirty_set_journal_equivalence(monkeypatch: pytest.MonkeyPatch):
+    """G1-A: after every durable journal write, the production log must equal
+    the full working set. A change whose entity was not marked dirty shows up
+    here as residue. Test-only: production never runs this comparison."""
+    try:
+        from plasma_manager import production_log, programming, programming_batch
+    except ImportError:
+        yield
+        return
+    import json
+    import threading
+    residue: list[str] = []
+    #: What each thread's latest successful sync was given (its barrier).
+    synced: dict[int, dict] = {}
+    log_sync = production_log.ProductionLog.sync
+
+    def recorded_sync(self, changed, **kwargs):
+        before = json.loads(json.dumps(changed))
+        written = log_sync(self, changed, **kwargs)
+        # Lanes change a running Batch's units without this lock; a value
+        # that moved during the write is marked so (None), never assumed.
+        after = json.loads(json.dumps(changed))
+        synced[threading.get_ident()] = {
+            kind: {key: value if after.get(kind, {}).get(key) == value else None
+                   for key, value in values.items()} for kind, values in before.items()}
+        return written
+
+    workflow_write = programming.BundleProgrammingWorkflow._write_journal_locked
+    batch_write = programming_batch.ProgrammingBatchCoordinator._write_journal_locked
+
+    def checked_workflow(self, *args, **kwargs):
+        workflow_write(self, *args, **kwargs)
+        if self.production_log is not None:
+            starts = sorted(self._starts.values(), key=lambda s: s["issued_at"])
+            residue.extend(f"workflow:{kind}" for kind in _journal_residue({
+                "run": {r.run_id: r.journal_dict() for r in self._runs.values()},
+                "start": {s["start_id"]: programming._journal_start(s) for s in starts},
+            }, self.production_log._state))
+
+    def checked_batch(self, *args, **kwargs):
+        batch_write(self, *args, **kwargs)
+        if self.production_log is not None:
+            owned = list(self._batches.values())
+            kept = sorted((b for b in owned if b["outcome"] not in (None, "OUTCOME_UNKNOWN")),
+                          key=lambda b: b["created_at"])[-programming_batch.MAX_BATCHES_RETAINED:]
+            kept += [b for b in owned if b["outcome"] in (None, "OUTCOME_UNKNOWN")]
+            # A finished Batch is compared only when marked dirty, so its
+            # durable image must equal memory now. A running Batch needs no
+            # mark: this very barrier must have carried its head and every
+            # unit (always checked), and stored exactly the value it was given
+            # (checked unless a lane provably changed that unit during the
+            # write: lanes change a running Batch outside this lock).
+            state = self.production_log._state
+            given = synced.pop(threading.get_ident(), {})
+            heads, units, members = {}, {}, {"batch": set(), "unit": set()}
+            for batch in kept:
+                head, parts = production_log.split_batch(batch)
+                members["batch"].add(batch["batch_id"])
+                members["unit"].update(parts)
+                if batch["outcome"] not in (None, "OUTCOME_UNKNOWN"):
+                    heads[batch["batch_id"]] = head
+                    units.update(parts)
+                    continue
+                carried = {"batch": [batch["batch_id"]], "unit": list(parts)}
+                for kind, keys in carried.items():
+                    for key in keys:
+                        if key not in given.get(kind, {}):
+                            residue.append(f"batch:running {kind}[{key}] not carried")
+                        elif (given[kind][key] is not None
+                              and given[kind][key] != state.get(kind, {}).get(key)):
+                            residue.append(f"batch:running {kind}[{key}] stored differently")
+            residue.extend(f"batch:{kind}:members" for kind in members
+                           if members[kind] != set(state.get(kind, {})))
+            residue.extend(f"batch:{kind}" for kind in _journal_residue(
+                {"batch": heads, "unit": units},
+                {kind: {key: state.get(kind, {}).get(key) for key in values}
+                 for kind, values in (("batch", heads), ("unit", units))}))
+
+    monkeypatch.setattr(production_log.ProductionLog, "sync", recorded_sync)
+    monkeypatch.setattr(programming.BundleProgrammingWorkflow, "_write_journal_locked",
+                        checked_workflow)
+    monkeypatch.setattr(programming_batch.ProgrammingBatchCoordinator, "_write_journal_locked",
+                        checked_batch)
+    yield
+    assert not residue, f"journal writes left unwritten changes: {sorted(set(residue))}"
+
+
 # CI routing keeps slow packaging and ICPN/SQLite qualification out of the
 # ordinary SW/PPU regression. Local pytest (no --plasma-ci-suite) still runs all
 # tests. The categories are disjoint and own the test selection in one place.

@@ -528,8 +528,11 @@ def test_upgrade_restarts_running_services_and_migrates_legacy_empty_sites(
 
     calls = _run_install(tmp_path, monkeypatch, paths)
 
-    enable = calls.index(("enable", "--now", "plasma-web.service"))
+    # DPS-03 R3: an upgrade enables without --now, so the one restart starts the pair once;
+    # DPS-04 P2: in one call without the implicit reload.
+    enable = calls.index(("enable", "--no-reload", "plasma-server.service", "plasma-web.service"))
     assert calls[enable + 1] == ("restart", "plasma-server.service", "plasma-web.service")
+    assert [call for call in calls if call[0] == "enable"] == [calls[enable]]
     migrated = (paths.config_root / "ppu.yaml").read_text(encoding="utf-8")
     assert "sites: []" not in migrated
     assert 'id: "kept-id"' in migrated  # identity preserved, not re-rendered
@@ -658,10 +661,26 @@ def test_full_copy_activates_through_the_preserving_installer() -> None:
 
 def test_fresh_install_does_not_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _run_install(tmp_path, monkeypatch, _install_paths(tmp_path))
-    assert ("enable", "--now", "plasma-server.service") in calls
+    assert ("enable", "--no-reload", "--now", "plasma-server.service", "plasma-web.service") in calls
+    assert calls.index(("daemon-reload",)) < calls.index(
+        ("enable", "--no-reload", "--now", "plasma-server.service", "plasma-web.service"))
     assert ("is-active", "--quiet", "plasma-site-worker.service") in calls
     assert ("is-active", "--quiet", "plasma-package-control.service") in calls
     assert not [call for call in calls if call[0] == "restart"]
+
+
+def test_identical_unit_file_is_not_rewritten_and_a_change_is(tmp_path: Path) -> None:
+    """DPS-04 P2: an identical rewrite would mark the unit NeedDaemonReload."""
+    unit = tmp_path / "plasma-web.service"
+    installer._write_unit_text(unit, "[Unit]\n")
+    inode = unit.stat().st_ino
+    installer._write_unit_text(unit, "[Unit]\n")
+    assert unit.stat().st_ino == inode
+    installer._write_unit_text(unit, "[Unit]\n", 0o640)
+    assert unit.stat().st_ino != inode and (unit.stat().st_mode & 0o777) == 0o640
+    inode = unit.stat().st_ino
+    installer._write_unit_text(unit, "[Unit]\nDescription=changed\n", 0o640)
+    assert unit.stat().st_ino != inode and unit.read_text() == "[Unit]\nDescription=changed\n"
 
 
 @pytest.mark.parametrize(

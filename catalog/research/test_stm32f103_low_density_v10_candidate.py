@@ -2,11 +2,8 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from pathlib import Path
-import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "ci"))
 from catalog.qualification.stm32f103_low_density_candidate import (
     ROOT, EXPECTED, EXCLUDED, LowDensityEvidenceError,
     audit_candidate, load_snapshot, verify_snapshot,

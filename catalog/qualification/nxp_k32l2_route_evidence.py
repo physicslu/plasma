@@ -74,7 +74,8 @@ _ALGORITHMS = {
 
 
 def qualification_rows(catalog: DeviceCatalog):
-    return tuple(r for r in catalog.records if (r.vendor, r.family) == ("NXP", "K32L2"))
+    return tuple(r for r in catalog.records
+                 if (r.vendor, r.family) == ("NXP", "K32L2") and r.identifier in _ORDERS)
 
 
 def admitted_nxp_k32l2_programming_routes(catalog: DeviceCatalog) -> AdmittedRouteCandidateRegistry:

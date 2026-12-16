@@ -5,7 +5,7 @@ qualification. Never use archived P0/P1 priority as promotion authority.
 """
 from __future__ import annotations
 
-from catalog_admission_expectations import manifest_count, nxp_l1_count
+from catalog_admission_expectations import accepted_level_counts, manifest_count, nxp_l1_count
 
 import csv
 import hashlib
@@ -152,9 +152,10 @@ class NxpLpc11U6xL1AdmissionTests(unittest.TestCase):
             self.assertFalse(q["job_selectable"])
         report = framework.report
         nxp = next(x for x in report["manufacturers"] if x["manufacturer"] == "NXP")
-        self.assertEqual(nxp["catalog_level_counts"], {"0": 46, "1": nxp_l1_count() - 159, "2": 159, "3": 0})
+        levels = accepted_level_counts("NXP")
+        self.assertEqual(nxp["catalog_level_counts"], levels)
         self.assertEqual(nxp["selector_visible_exact_icpns"], nxp_l1_count())
-        self.assertEqual(nxp["job_selectable_exact_icpns"], 159)
+        self.assertEqual(nxp["job_selectable_exact_icpns"], levels["2"] + levels["3"])
 
     def test_no_fuzzy_material_admission_and_tamper_evidence_detection(self) -> None:
         for icpn in ("LPC11U68JBD48", "LPC11U68", "LPC11U68JBD48Z"):

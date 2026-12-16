@@ -11,7 +11,7 @@ from http.client import HTTPConnection
 from urllib.parse import quote
 
 from product_catalog_fixture import seed_product_catalog, product_level_counts, product_qualification
-from plasma_web.device_catalog import get_default_device_catalog
+from plasma_web.device_catalog import default_catalog_manifest_path, get_default_device_catalog
 from plasma_manager.server import PlasmaManagerHandler, PlasmaManagerHTTPServer
 from plasma_web.gateway import _validated_target_claim
 
@@ -536,12 +536,13 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
         self.assertEqual(result["backend"]["target_config"], "tcl/target/stm32g0x.cfg")
         self.assertEqual(result["physical_validation"]["engineering_status"], "no_evidence")
 
-    def test_microchip_phase1_catalog_is_lookup_only_but_cannot_gate_programming_job(self) -> None:
+    def test_microchip_catalog_lookup_does_not_gate_programming_job(self) -> None:
         # Catalog is still a research/Console selector. REST Job admission
         # never loads it. Actual Runtime operation capabilities are separate.
         catalog = get_default_device_catalog()
         rows = [r for r in catalog.records if r.vendor == "Microchip"]
-        self.assertEqual(len(rows), 1015)
+        sources = json.loads(default_catalog_manifest_path().read_bytes())["sources"]
+        self.assertEqual(len(rows), sum(s["row_count"] for s in sources if s["manufacturer"] == "Microchip"))
         for row in rows:
             with self.subTest(icpn=row.identifier):
                 # The Job `target` is an exact-target CLAIM, accepted
@@ -658,7 +659,7 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
                 self.assertFalse(q["execution_authorized"])
                 self.assertFalse(q["physical_programming_qualified"])
         # Verify actual customer-facing gateway and L2 isolation for a bounded
-        # sample. Job rejection of all 1015 Microchip codes is a separate test.
+        # sample. The Microchip Job target contract is a separate test.
         for code in (rows[0].identifier, rows[len(rows) // 2].identifier,
                      rows[-1].identifier):
             status, payload = self.request(

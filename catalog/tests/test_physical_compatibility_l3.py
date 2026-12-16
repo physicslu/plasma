@@ -5,7 +5,7 @@ The production default is separately authenticated against preserved receipts.
 """
 from __future__ import annotations
 
-from catalog_admission_expectations import manifest_count
+from catalog_admission_expectations import accepted_level_counts
 
 import hashlib
 import json
@@ -20,7 +20,6 @@ from catalog.qualification.physical_compatibility import (
     get_default_physical_compatibility_registry,
 )
 from catalog.qualification.family_ready import FamilyReadyRegistry, get_default_family_ready_registry
-from catalog.qualification.openocd_software_qualification import get_default_openocd_software_qualification_registry
 from catalog.qualification.programming_qualification import (
     ProgrammingQualificationRegistry,
 )
@@ -231,20 +230,52 @@ def _family_groups() -> list[dict]:
 
 
 def _real_family_registry(groups: list[dict]) -> ProgrammingQualificationRegistry:
-    provider = get_default_openocd_software_qualification_registry()
-    assert provider is not None
-    return ProgrammingQualificationRegistry(
-        get_default_device_catalog(), (provider,),
-        physical_compatibility=get_default_physical_compatibility_registry(),
-        family_ready=FamilyReadyRegistry(groups, root=Path(__file__).resolve().parents[2]),
+    from catalog.catalog_engineering_repository import _accepted_identity_digest, _read_accepted_results
+    from plasma_web.device_catalog import default_catalog_manifest_path
+
+    catalog = get_default_device_catalog()
+    physical = get_default_physical_compatibility_registry()
+    family = FamilyReadyRegistry(groups, root=Path(__file__).resolve().parents[2])
+    approved = _read_accepted_results(default_catalog_manifest_path(), catalog)
+    exacts = {}
+    for key in family.exact_keys | physical.exact_keys:
+        entry = approved.get(key)
+        if entry is None:
+            continue
+        record = catalog.resolve(*key)
+        _, _, identity, proof, qualification = entry
+        if record is not None and qualification["catalog_level"] >= 2:
+            assert identity == _accepted_identity_digest(record)
+            assert proof["data"] and proof["binding"] == qualification["registry_id"]
+            assert qualification["execution_authorized"] is False
+            exacts[(record.vendor, record.identifier)] = {
+                **qualification, "software_state": qualification["state"],
+            }
+
+    class ReviewedSoftware:
+        reviewed_exact_keys = tuple(exacts)
+
+        def lookup(self, manufacturer, icpn):
+            return exacts.get((manufacturer, icpn))
+
+        def describe(self, manufacturer, icpn):
+            return exacts[(manufacturer, icpn)]
+
+    scoped = DeviceCatalog(
+        (record for key in family.exact_keys | physical.exact_keys
+         if (record := catalog.resolve(*key)) is not None),
+        status="production",
     )
+    return ProgrammingQualificationRegistry(scoped, (ReviewedSoftware(),),
+                                            physical_compatibility=physical, family_ready=family)
 
 
 def test_l3_exact_family_allowlist_77_once_and_separate_hil_from_inference():
     from software.python.tests.product_catalog_fixture import product_level_counts, product_qualification
     families = get_default_family_ready_registry()
     assert len(families.exact_keys) == 76
-    assert product_level_counts() == {"0": 149, "1": manifest_count() - 149 - 2303 - 77, "2": 2303, "3": 77}
+    assert product_level_counts() == accepted_level_counts()
+    assert product_level_counts()["3"] == 1 + len(families.exact_keys)
 
     blue_pill = product_qualification("STMicroelectronics", "STM32F103C8T6")
     assert blue_pill["ppu_readiness_source"] == "DIRECT_HIL"

@@ -184,7 +184,7 @@ class ManagerRequest:
         self._raw_response(
             status,
             {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"},
-            json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
         )
 
     def _raw_response(self, status: int, headers: dict[str, str], body: bytes) -> None:

@@ -755,6 +755,14 @@ observed implementation results are still NOT_RUN.
   authority. The ledger binds their original files, not substitute evidence
   invented from the Product projection. Catalog visibility never grants
   execution authorization.
+  The historical SAML1X MCP identity source is a frozen projection of 12
+  original manufacturer responses, independently replayed for its 122
+  Exact orders, Base Devices and response SHA-256 digests. Its source bytes
+  were retrieved from [original MCP archive A](https://github.com/physicslu/plasma/actions/runs/38348043707/artifacts/11790626653)
+  and [original MCP archive B](https://github.com/physicslu/plasma/actions/runs/38357451545/artifacts/11793569461)
+  and cross-checked with [the original replay receipt](https://github.com/physicslu/plasma/actions/runs/38839700821/artifacts/12020846682).
+  The frozen Git identity source is retained independently from the live
+  Catalog and cannot grant a new programming route or authorize execution.
 - For ordinary admission, commit the actual engineering sources and affected
   accepted outcomes on the approved branch. From that clean checkout, run
   `python controller/packaging/tools/control-station-runtime.py validate-catalog-delta --base-sha <trusted-base-sha>`.

@@ -20,6 +20,11 @@ preflight = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(preflight)
 
 
+def sync_all(log, entities, **kwargs):
+    """The whole working set changed: every entity is a member and compared."""
+    return log.sync(entities, members={kind: list(values) for kind, values in entities.items()},
+                    **kwargs)
+
 def store(root: Path, **lists: list) -> None:
     """Replace the Manager's durable runs/starts/batches through the real
     production-log writer. Entity keys are positional, so a fixture may hold
@@ -38,7 +43,7 @@ def store(root: Path, **lists: list) -> None:
                                   "unit_count": len(parts)}
                 units.update({f"b{i}#{j}": dict(u) for j, u in enumerate(parts)})
             entities.update(batch=heads, unit=units)
-        log.sync(entities)
+        sync_all(log, entities)
     finally:
         log.close()
 

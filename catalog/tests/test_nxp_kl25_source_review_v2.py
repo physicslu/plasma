@@ -6,14 +6,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from plasma_web.device_catalog import DeviceCatalogIntegrityError, get_default_device_catalog
+from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError
 from catalog.qualification.nxp_kl25_qualification import (
     NxpKl25QualificationProvider,
-    get_default_nxp_kl25_qualification_provider,
 )
 from software.python.tests.product_catalog_fixture import product_qualification
 
 ROOT = Path(__file__).resolve().parents[2]
+SOURCE_CATALOG = ROOT / "data/device-catalog/research/nxp-kl25-commercial-icpn.csv"
 REL = "data/device-catalog/research/nxp-kl25-current-source-review-v2.json"
 
 
@@ -35,7 +35,7 @@ class Kl25CurrentSourceReviewV2Tests(unittest.TestCase):
             "tcl/target/swj-dp.tcl",
             "src/flash/nor/kinetis.c",
         })
-        provider = get_default_nxp_kl25_qualification_provider()
+        provider = NxpKl25QualificationProvider(DeviceCatalog.from_csv(SOURCE_CATALOG), ROOT)
         self.assertIsNotNone(provider)
         raw = provider.describe("NXP", "MKL25Z128VLK4")
         self.assertEqual(raw["software_state"], "CANDIDATE")
@@ -54,7 +54,7 @@ class Kl25CurrentSourceReviewV2Tests(unittest.TestCase):
             **module.BLOBS, REL: "0" * 40,
         }):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "Git blob mismatch"):
-                NxpKl25QualificationProvider(get_default_device_catalog(), ROOT)
+                NxpKl25QualificationProvider(DeviceCatalog.from_csv(SOURCE_CATALOG), ROOT)
 
     def test_spoofed_runtime_or_qualification_cannot_promote(self) -> None:
         from catalog.qualification import nxp_kl25_qualification as module
@@ -79,7 +79,7 @@ class Kl25CurrentSourceReviewV2Tests(unittest.TestCase):
             with self.subTest(edit=edit.__code__.co_firstlineno):
                 with patch.object(module, "_read_locked", side_effect=fake_read):
                     with self.assertRaises(DeviceCatalogIntegrityError):
-                        NxpKl25QualificationProvider(get_default_device_catalog(), ROOT)
+                        NxpKl25QualificationProvider(DeviceCatalog.from_csv(SOURCE_CATALOG), ROOT)
 
     def test_source_review_fcf_boundary_policy_is_closed(self) -> None:
         doc = json.loads((ROOT / REL).read_text(encoding="utf-8"))

@@ -23,6 +23,11 @@
       "manufacturer": "NXP",
       "family": "LPC81X",
       "descriptor": "nxp/lpc81x.json"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "LPC82X",
+      "descriptor": "nxp/lpc822.json"
     }
   ]
 }

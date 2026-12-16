@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from catalog_admission_expectations import nxp_lpc111x_l2_keys, manifest_count, nxp_l1_count
+from catalog_admission_expectations import accepted_results, manifest_count, nxp_l1_count
 
+import csv
 import os
 import tempfile
 import unittest
@@ -11,7 +12,6 @@ from unittest.mock import patch
 
 from catalog.catalog_engineering_repository import publish_product_catalog
 from plasma_web.device_catalog import default_catalog_manifest_path
-from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
 from plasma_web.device_catalog import get_default_device_catalog
 from plasma_web.legacy_device_selector import _device_search_payload
 from catalog.qualification.nxp_manufacturer_device_evidence import (
@@ -29,7 +29,9 @@ class NXPManufacturerDeviceTests(unittest.TestCase):
         cls.catalog = get_default_device_catalog()
         cls.evidence = get_default_nxp_manufacturer_device_evidence()
         cls.nxp = [r for r in cls.catalog.records if r.vendor == "NXP"]
-        cls.new = [r for r in cls.nxp if r.family in {"MCX", "K32L2"}]
+        with (_root() / EVIDENCE_RELATIVE_PATH).open(encoding="utf-8", newline="") as fp:
+            exact = {row["icpn"] for row in csv.DictReader(fp)}
+        cls.new = [r for r in cls.nxp if r.identifier in exact]
         # Offline test fixture: runtime Selector always consumes a qualified SQLite revision.
         cls._sqlite_temporary = tempfile.TemporaryDirectory(prefix="plasma-selector-regression-")
         cls.addClassCleanup(cls._sqlite_temporary.cleanup)
@@ -103,11 +105,11 @@ class NXPManufacturerDeviceTests(unittest.TestCase):
             record = self.catalog.resolve("NXP", item["identifier"])
             self.assertIsNotNone(record)
             self.assertEqual(item["family"], record.family)
-            promoted = item["identifier"] in nxp_lpc111x_l2_keys()
-            self.assertEqual(item["catalog_level"], 2 if promoted else 1)
-            self.assertEqual(item["catalog_level_state"], "PROGRAMMABLE" if promoted else "PROGRAMMING_CANDIDATE")
-            self.assertIs(item["job_selectable"], promoted)
-            if item["family"] == "MCX":
+            qualification = accepted_results()[("nxp", record.identifier.casefold())][4]
+            for field in ("catalog_level", "catalog_level_state", "job_selectable"):
+                self.assertEqual(item[field], qualification[field])
+            device_profile = self.evidence.resolve_exact(record)
+            if device_profile is not None:
                 self.assertEqual(item["nxp_manufacturer_device_profile"]["icpn"], item["identifier"])
                 self.assertFalse(item["nxp_manufacturer_device_profile"]["programming_profile_authority"])
             else:
@@ -115,18 +117,47 @@ class NXPManufacturerDeviceTests(unittest.TestCase):
             self.assertIsNone(item["selected_profile"])
             self.assertEqual(item["physical_validation"]["ppu_status"], "no_evidence")
 
-        # The 212 MCX/K32L2 exact identities remain admitted; only the
-        # reviewed 119 MCX A and 31 MCX N route candidates enter L1, not K32L2.
-        self.assertEqual(sum(r.family in {"MCX", "K32L2"} for r in self.nxp), 212)
+    def test_historical_discovery_still_requires_independent_admission(self) -> None:
+        from catalog.catalog_engineering_repository import (
+            _accepted_identity_digest, _read_accepted_results, _validate_exact_identity_source,
+        )
+        from catalog.qualification.backend_source_reference import load_pinned_upstream
+        from catalog.qualification.data_qualification import locked_csv
+        from plasma_web.device_catalog import DeviceCatalogIntegrityError
 
-    def test_new_unqualified_discovery_skus_not_added_to_production(self) -> None:
-        import csv
-        with (_root() / "data/device-catalog/research/nxp-new-148-active-discovery-v5.csv").open(
-                encoding="utf-8", newline="") as fp:
-            candidates = [r["icpn"] for r in csv.DictReader(fp)]
+        root = _root()
+        candidates = locked_csv(root, "data/device-catalog/research/nxp-new-148-active-discovery-v5.csv",
+                                "6dd73128a55cf1fef70c75fdb02059d0d6429cfa")
         self.assertEqual(len(candidates), 148)
-        self.assertTrue(all(self.catalog.resolve("NXP", sku) is None
-                            for sku in candidates))
+        accepted = _read_accepted_results(default_catalog_manifest_path(), self.catalog)
+        engine = load_pinned_upstream(root)
+        self.assertIsNotNone(engine)
+        for exact, candidate in candidates.items():
+            with self.subTest(exact=exact):
+                self.assertEqual(candidate["production_catalog_authorized"], "false")
+                self.assertEqual(candidate["programming_profile_qualified"], "false")
+                current = self.catalog.resolve("NXP", exact)
+                result = accepted.get(("nxp", exact.casefold()))
+                if result is None:
+                    self.assertIsNone(current)
+                    continue
+                self.assertIsNotNone(current)
+                self.assertEqual(result[:3], (exact, current.family.casefold(),
+                                              _accepted_identity_digest(current)))
+                _validate_exact_identity_source(current, None, {"nxp.com"}, set(), engine)
+                self.assertTrue(current.mapping_status == "mapped" or result[3]["binding"])
+                self.assertGreaterEqual(result[4]["catalog_level"], 1)
+                self.assertIs(result[4]["execution_authorized"], False)
+
+        witness = self.catalog.resolve("NXP", "LPC822M101JDH20J")
+        _validate_exact_identity_source(witness, None, {"nxp.com"}, set(), engine)
+        with self.assertRaisesRegex(DeviceCatalogIntegrityError, "manufacturer identity"):
+            _validate_exact_identity_source(replace(witness, source_reference=""), None,
+                                            {"nxp.com"}, set(), engine)
+        with self.assertRaisesRegex(DeviceCatalogIntegrityError, "version-pinned route"):
+            wrong_pin = witness.source_reference.replace(engine["source_commit"], "0" * 40)
+            _validate_exact_identity_source(replace(witness, source_reference=wrong_pin), None,
+                                            {"nxp.com"}, set(), engine)
 
 
 if __name__ == "__main__":
