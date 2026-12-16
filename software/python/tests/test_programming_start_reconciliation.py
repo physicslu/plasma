@@ -587,3 +587,29 @@ def test_a_consumed_start_whose_record_vanished_unexpectedly_still_blocks_prefli
     journal = preflight.check_transactions(tmp_path)
     with pytest.raises(preflight.Blocked, match="admitted Batch record missing"):
         preflight.check_start_reconciliation(journal, "http://manager")
+
+
+def test_start_records_stay_bounded_at_the_retention_cap(tmp_path, monkeypatch):
+    """UEL-01 AC09: past MAX_STARTS_RETAINED the Start records in RAM, in the
+    open set and in every new file's LOG.OPEN stay at the cap, through
+    rotations and a restart; an evicted Start reconciles as never provable
+    (OUTCOME_UNKNOWN START_NOT_RECORDED), never as not accepted."""
+    from .event_log_fixture import lines
+    cap = 8
+    monkeypatch.setattr(programming, "MAX_STARTS_RETAINED", cap)
+    workflow, coord, gateway = ops_workflow(tmp_path)
+    issued, sizes = [], []
+    for round_ in range(4):
+        issued += [issue(workflow) for _ in range(cap)]
+        workflow.production_log.rotate("test")
+        sizes.append((len(workflow._starts),
+                      len(workflow.production_log._open.get("start", {}))))
+    assert sizes == [(cap, cap)] * 4
+    log = lines(workflow.journal_path)
+    opens = [item["data"]["open"].get("start", {}) for item in log if item["event"] == "LOG.OPEN"]
+    assert [len(starts) for starts in opens[1:]] == [cap] * 4
+    assert sum(item["event"] == "START.CLOSED" for item in log) == len(issued) - cap
+    restarted, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)
+    assert sorted(restarted._starts) == sorted(issued[-cap:])
+    view = rec(restarted, issued[0])
+    assert (view["state"], view["reason"]) == ("OUTCOME_UNKNOWN", "START_NOT_RECORDED")

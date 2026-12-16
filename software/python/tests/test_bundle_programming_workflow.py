@@ -30,7 +30,7 @@ from plasma_manager.programming import (  # noqa: E402
     _receipt_verdict,
     _site_worker_failure,
 )
-from plasma_manager.programming_batch import terminal_evidence  # noqa: E402
+from plasma_manager.programming_batch import retry_eligibility, terminal_evidence  # noqa: E402
 from plasma_manager.server import PPUOperationGate  # noqa: E402
 from plasma_opf import bundle_v3, profile_v2  # noqa: E402
 try:  # imported as tests.<module> by pytest, and by name from sibling tests
@@ -2008,6 +2008,64 @@ def test_restart_with_unverifiable_evidence_rebuilds_no_trusted_receipt(tmp_path
     assert "job_id" not in receipt and FROM_EVIDENCE not in receipt
     assert terminal_evidence(restarted._runs[run["run_id"]].as_dict()) == (
         False, "NO_TRUSTED_TERMINAL_JOB_STATE")
+
+
+def test_receipt_rebuild_reads_evidence_only_at_restart(tmp_path):
+    """D5 read cost: normal programming reads no evidence (first ACK uses the
+    group it just wrote); a restart reads one line per loaded verdict Run."""
+    workflow, coord, gateway = make(tmp_path)
+    for _ in range(3):
+        run_once(workflow)
+    assert workflow.production_log.stats["evidence_reads"] == 0
+    restarted, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)
+    assert len(restarted._runs) == 3
+    assert restarted.production_log.stats["evidence_reads"] == 3
+
+
+def test_unverifiable_evidence_keeps_identity_and_never_acks_or_releases(tmp_path):
+    """D5 recovery safety: a definite FAIL with SAFE_OFF verified whose ACK is
+    still pending, its evidence altered on disk, then a restart. Identity,
+    ownership and the lane hold stay; Retry is refused; every ACK retry
+    re-verifies, logs RUN.EVIDENCE_INVALID and sends nothing."""
+    workflow, coord, gateway = make(tmp_path, gateway=FakeGateway(image=image(), job_final="failed"))
+    relay = gateway.relay
+
+    def lost(method, path, **kwargs):
+        if method == "POST" and path.endswith("/evidence-ack"):
+            raise TimeoutError("ACK response lost")
+        return relay(method, path, **kwargs)
+    gateway.relay = lost
+    _planned, run = run_once(workflow)
+    before = workflow._runs[run["run_id"]]
+    assert run["outcome"] == "FAIL" and before.receipt["evidence_ack_pending"] is True
+    assert retry_eligibility(before.as_dict())[0] is True
+    _logged, evidence = _result_and_evidence(workflow.journal_path)
+    path = workflow.journal_path.parent / production_log.DIRECTORY_NAME / evidence["file"]
+    data = bytearray(path.read_bytes())
+    line = data[evidence["offset"]:evidence["offset"] + evidence["length"]]
+    data[evidence["offset"] + line.index(b'"job_id":"', line.index(b'"evidence":')) + 10] ^= 1
+    path.write_bytes(bytes(data))
+    sent = []
+
+    def recorded(method, path, **kwargs):
+        if method == "POST" and path.endswith("/evidence-ack"):
+            sent.append(path)
+        return relay(method, path, **kwargs)
+    gateway.relay = recorded
+    restarted, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)
+    loaded = restarted._runs[run["run_id"]]
+    assert (loaded.alias, loaded.site, loaded.job_submission_count) == (
+        before.alias, before.site, before.job_submission_count)
+    assert loaded.journal_dict()["plan"] == before.journal_dict()["plan"]   # logged identity
+    assert loaded.plan["execution_owner_id"] == TEST_BATCH
+    assert loaded.lane_held and "job_id" not in loaded.receipt
+    assert retry_eligibility(loaded.as_dict()) == (False, "NO_TRUSTED_TERMINAL_JOB_STATE")
+    for _ in range(3):
+        restarted.retry_terminal_evidence_acks(restarted._record(ALIAS).endpoint)
+    invalid = [item for item in lines(restarted.journal_path)
+               if item["event"] == "RUN.EVIDENCE_INVALID"]
+    assert sent == [] and len(invalid) == 3
+    assert loaded.receipt["evidence_ack_pending"] is True
 
 
 @pytest.mark.parametrize("job_state", ["success", "failed"])
