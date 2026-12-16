@@ -1,5 +1,13 @@
 # PLASMA Catalog Database v1 + Data-only Publication Contract
 
+> **Historical design and investigation only.** The Engineering SQLite writer,
+> stage/publish/export and whole-Registry projection described below are retired
+> by #1824. Do not run the historical commands. Formal Product v5 is published
+> from Git Accepted Results via `control-station-runtime.py publish-catalog`.
+> Retain existing Engineering DB/sidecar evidence in place until its custodian
+> verifies preservation independently of the Product database.
+
+
 - **Status:** Gate 1 design contract approved by owner (2026-11-18); Gate 2 is the single PR merge approval. This document is an architectural contract, **not** an implemented or deployed database.
 - **Scope:** Canonical Exact ICPN Catalog, IC Selector, engineering qualification, geometry, Provider compatibility and Controller-local overlays. This is a Catalog data-plane change, **not** a change to PPU programming execution, Bundle v3 or FPGA.
 - **Normative dependencies:** [ADR-0002](../adr/0002-openocd-software-qualified-catalog-visibility.md), [IC Selector](ic-selector.md), [Unified Bundle-driven Programming](unified-bundle-driven-programming-decision-2026-11-04.md), [OPF Operations](opf-programming-operations-v1.md).
