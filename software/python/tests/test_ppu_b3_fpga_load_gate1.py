@@ -345,7 +345,7 @@ def test_root_loader_runs_entry_outside_bootstrap_sandbox_with_set_sha_only():
     argv = engine.root_bundle_load_argv("a" * 64)
     assert argv[0] == "/usr/bin/systemd-run"
     assert {"--wait", "--pipe", "--collect"} <= set(argv)
-    assert argv[-3:] == ["/usr/local/libexec/plasma/z2-path2-root-entry",
+    assert argv[-3:] == ["/opt/plasma/bootstrap/z2/plasma-path2-root-entry",
                          "bundle-load", "a" * 64]
     assert not any(re.fullmatch(r"[0-9a-f]{40}", item) for item in argv)
 

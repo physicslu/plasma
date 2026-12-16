@@ -37,7 +37,6 @@ REQUIRED_SCRIPTS = (
     "ppu_asset_set.py",
     "ppu_asset_execution.py",
     "ppu_privileged_source.py",
-    "ppu-privileged-source-install.py",
     # DPS-01 POST reuses the existing Runtime local readiness check beside
     # the Bootstrap (the same file the Kit tool runs).
     "ppu_runtime_local_readiness.py",
@@ -60,13 +59,16 @@ REQUIRED_SCRIPTS = (
     "ppu_provider_options.py",
 )
 
-# B2 static FPGA qualification reuses the ONE protected Root Image Manifest
-# parser. It ships beside the Bootstrap as <install_root>/pl/hil; importing it
-# has no FPGA, firmware or hardware side effect.
-ROOT_PARSER_FILES = (
-    "fpga_image_root.py",
-    "fpga_image_guard.py",
-    "fpga_image_admission.py",
+# The protected Root FPGA code closure (#1817 P1). It is NOT part of the
+# Bootstrap tree: the Runtime release carries it as runtime/root-code and the
+# Deployment Coordinator installs it into /opt/plasma/privileged/fpga-root,
+# the one tree the Root Entry, Site admission and B2 qualification import.
+ROOT_CODE_FILES = (
+    "pl/hil/fpga_image_root.py",
+    "pl/hil/fpga_image_guard.py",
+    "pl/hil/fpga_image_admission.py",
+    "software/python/plasma_interfaces/__init__.py",
+    "software/python/plasma_interfaces/linux_mmio.py",
 )
 
 # Generic Bundle v3 B3 capability ships inside the SAME Bootstrap layer.
@@ -79,8 +81,6 @@ B3_FILES = (
 
 # Immutable privileged Root source inputs shipped as source-only data.
 PRIVILEGED_SOURCE_INPUTS = (
-    "software/python/plasma_interfaces/__init__.py",
-    "software/python/plasma_interfaces/linux_mmio.py",
     "z2/plasma-path2-root-entry",
     # Native IIC source closure only; this does not provision a live adapter.
     "z2/plasma_iic_site_admission.py",
@@ -94,6 +94,11 @@ PRIVILEGED_SOURCE_INPUTS = (
 # control plane, this identity record binds the Bootstrap tree to that Runtime
 # release. A separate factory install/refresh would silently break that binding.
 CONTROL_PLANE_IDENTITY = "control-plane.json"
+# Fixed device facts for factory provisioning, never inferred from a Bundle.
+FACTORY_TARGETS = {
+    "pynq-z2": {"platform": "linux-armv7", "board": "pynq-z2",
+                "fpga_part": "xc7z020clg400-1"},
+}
 
 
 class BootstrapInstallError(RuntimeError):
@@ -154,9 +159,13 @@ def control_plane_files() -> tuple[str, ...]:
     The PPU Runtime release ships exactly this set (same commit) and the
     deployment coordinator installs it with ``_copy_scripts``.
     """
-    return (*REQUIRED_SCRIPTS, *B3_FILES,
-            *(f"pl/hil/{name}" for name in ROOT_PARSER_FILES),
-            *PRIVILEGED_SOURCE_INPUTS)
+    return (*REQUIRED_SCRIPTS, *B3_FILES, *PRIVILEGED_SOURCE_INPUTS)
+
+
+def root_code_files() -> tuple[str, ...]:
+    """The Root code closure the Runtime release ships beside the control
+    plane (runtime/root-code); repository paths equal installed paths."""
+    return ROOT_CODE_FILES
 
 
 @dataclass(frozen=True)
@@ -176,41 +185,9 @@ def _load_base(path: Path):
     return module
 
 
-def _root_parser_source(source_root: Path) -> Path:
-    """Factory bundle layout first (<scripts>/pl/hil), then a source checkout."""
-    for base in (source_root, source_root.parent):
-        folder = base / "pl" / "hil"
-        if all((folder / name).is_file() for name in ROOT_PARSER_FILES):
-            return folder
-    raise BootstrapInstallError("factory bundle is missing the Root FPGA Image Manifest parser")
-
-
-def _copy_root_parser(source_root: Path, install_root: Path) -> None:
-    source = _root_parser_source(source_root)
-    destination_root = install_root / "pl" / "hil"
-    for folder in (install_root / "pl", destination_root):
-        if folder.is_symlink():
-            raise BootstrapInstallError("factory Bootstrap destination symlink denied")
-        folder.mkdir(exist_ok=True)
-        folder.chmod(0o755)
-    for name in ROOT_PARSER_FILES:
-        if (source / name).is_symlink() or source.is_symlink():
-            raise BootstrapInstallError("factory Bootstrap source symlink denied")
-        destination = destination_root / name
-        temporary = destination.with_name(destination.name + ".new")
-        if destination.is_symlink() or temporary.is_symlink():
-            raise BootstrapInstallError("factory Bootstrap destination symlink denied")
-        shutil.copyfile(source / name, temporary)
-        temporary.chmod(0o644)
-        os.replace(temporary, destination)
-
-
 def _copy_privileged_source_inputs(source_root: Path, install_root: Path) -> None:
-    """Ship immutable FPGA Source inputs; NOT a root-loader activation.
-
-    Provisioning under /opt/plasma/privileged is an explicit step after an
-    operator qualifies the Z2 runtime, Root Guard and recovery boundary.
-    """
+    """Ship immutable Root entry and Site admission sources; NOT a
+    root-loader activation and never the Root code closure (#1817 P1)."""
     for relative in PRIVILEGED_SOURCE_INPUTS:
         sources = [
             source_root / relative,
@@ -241,7 +218,6 @@ def _copy_scripts(source_root: Path, install_root: Path) -> None:
     for name in REQUIRED_SCRIPTS:
         if not (source_root / name).is_file():
             raise BootstrapInstallError(f"factory bundle is missing required script: {name}")
-    _root_parser_source(source_root)
     install_root.mkdir(parents=True, exist_ok=True)
     install_root.chmod(0o755)
     # The factory grants only explicit B3 modes for owner-admitted Bundles;
@@ -281,8 +257,30 @@ def _copy_scripts(source_root: Path, install_root: Path) -> None:
             mode = 0o755
         temporary.chmod(mode)
         os.replace(temporary, destination)
-    _copy_root_parser(source_root, install_root)
     _copy_privileged_source_inputs(source_root, install_root)
+
+
+def _provision_factory_target(board: str, *, target: Path, state_dir: Path) -> dict:
+    """Fresh-device PPU target profile and empty Root FPGA state directory.
+    Exclusive create; an existing different profile is a conflict."""
+    if board not in FACTORY_TARGETS:
+        raise BootstrapInstallError("factory board is not supported")
+    content = (json.dumps(FACTORY_TARGETS[board], sort_keys=True) + "\n").encode()
+    if target.exists() or target.is_symlink():
+        if target.is_symlink() or target.read_bytes() != content:
+            raise BootstrapInstallError("factory PPU target profile conflict")
+    else:
+        target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(content)
+            os.fsync(stream.fileno())
+    if state_dir.is_symlink():
+        raise BootstrapInstallError("factory Root state directory symlink denied")
+    state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    state_dir.chmod(0o700)
+    return {"result": "PROVISIONED_NOT_EXECUTED", "board": board, "target": str(target),
+            "state_dir": str(state_dir), "fpga_loaded": False, "dut": "NOT_RUN"}
 
 
 ENROLL_BOOT_UNIT = "plasma-enroll-boot.service"
@@ -370,12 +368,12 @@ def install_bootstrap(
     _copy_scripts(source_root, paths.install_root)
     factory = None
     if factory_board is not None:
-        # Reuse the protected source provisioner; never call the Root entry or
-        # load an FPGA here. Factory preparation is a local root-only operation.
-        provisioner = _load_base(paths.install_root / "ppu-privileged-source-install.py")
+        # Never call the Root entry or load an FPGA here.
         try:
-            factory = provisioner.provision_factory(factory_board)
-        except (OSError, RuntimeError) as exc:
+            factory = _provision_factory_target(
+                factory_board, target=Path("/etc/plasma/ppu-package-target.json"),
+                state_dir=Path("/var/lib/plasma-privileged"))
+        except OSError as exc:
             raise BootstrapInstallError(f"factory Root provisioning failed: {exc}") from exc
     paths.state_root.mkdir(parents=True, exist_ok=True)
     paths.state_root.chmod(0o700)
@@ -569,15 +567,11 @@ def _build_factory_image(
     device = InstallPaths()
     install_root = image_root / device.install_root.relative_to("/")
     _copy_scripts(source_root, install_root)
-    provisioner = _load_base(install_root / "ppu-privileged-source-install.py")
-    rooted = {name: image_root / Path(value).relative_to("/") for name, value in {
-        "destination": "/opt/plasma/privileged/fpga-root", "state_dir": "/var/lib/plasma-privileged",
-        "entry": "/usr/local/libexec/plasma/z2-path2-root-entry",
-        "target": "/etc/plasma/ppu-package-target.json"}.items()}
     try:
-        factory = provisioner.provision_factory(board, factory_root=install_root, _test_uid=_test_uid,
-                                                **rooted)
-    except (OSError, RuntimeError) as exc:
+        factory = _provision_factory_target(
+            board, target=image_root / "etc/plasma/ppu-package-target.json",
+            state_dir=image_root / "var/lib/plasma-privileged")
+    except OSError as exc:
         raise BootstrapInstallError(f"factory Root provisioning failed: {exc}") from exc
     library = _stage_fpga_library(image_root, install_root, fpga_bundles)
     base = _load_base(install_root / "ppu-bootstrap.py")

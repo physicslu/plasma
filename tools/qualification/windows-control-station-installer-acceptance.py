@@ -383,7 +383,7 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
             or len(jobs) != 64 or {(job["ppu_alias"], job["site_id"]) for job in jobs} != expected
             or len({job["job_id"] for job in jobs}) != 64
             or len({job["run_id"] for job in jobs}) != 64
-            or not all(job["safe_off"] is True and re.fullmatch(r"[0-9a-f]{64}", job["record_id"]) for job in jobs)):
+            or not all(job["safe_off"] is True and re.fullmatch(r"[0-9a-f]{64}", job["evidence_sha256"]) for job in jobs)):
         raise InstallerAcceptanceError("installed Windows Browser Batch proof did not cover all 64 Mock Sites")
     if sampler.is_alive() or sample_errors or len(samples) < 2:
         raise InstallerAcceptanceError("installed runtime memory sampling did not complete")

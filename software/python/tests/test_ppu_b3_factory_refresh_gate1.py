@@ -41,10 +41,6 @@ def generic_factory_sources(tmp_path):
     source.mkdir(parents=True)
     for name in (*installer.REQUIRED_SCRIPTS, *installer.B3_FILES):
         shutil.copyfile(control_plane_or_script(name), source / name)
-    # Factory bundle layout: <scripts>/pl/hil holds the Root Manifest parser.
-    (source / "pl" / "hil").mkdir(parents=True)
-    for name in installer.ROOT_PARSER_FILES:
-        shutil.copyfile(ROOT / "pl" / "hil" / name, source / "pl" / "hil" / name)
     for relative in installer.PRIVILEGED_SOURCE_INPUTS:
         original = ROOT / relative if relative.startswith("software/") else control_plane_or_script(relative)
         destination = source / relative
@@ -86,9 +82,9 @@ def test_generic_b3_factory_refresh_preserves_bootstrap_enrollment(tmp_path):
     assert (paths.install_root / "ppu-bootstrap-service.py").read_bytes() == service.read_bytes()
     assert (paths.install_root / POLICY_FILE).stat().st_mode & 0o777 == 0o600
     assert not (paths.install_root / "ppu-fpga-image-contracts.json").exists()
-    for name in installer.ROOT_PARSER_FILES:
-        assert ((paths.install_root / "pl" / "hil" / name).read_bytes()
-                == (ROOT / "pl" / "hil" / name).read_bytes())
+    # #1817 P1: the Root code closure never ships in the Bootstrap tree.
+    assert not (paths.install_root / "pl").exists()
+    assert not (paths.install_root / "software" / "python").exists()
 
 
 def test_generic_b3_refresh_requires_existing_factory(tmp_path):

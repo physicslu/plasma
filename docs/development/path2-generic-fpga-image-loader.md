@@ -44,7 +44,7 @@ Download/Test/Restore Stage or a privileged Root call.
 HISTORICAL ONLY: owner-pinned Path 2 z2-root-operation Work Order
  -> trusted-main Development Dispatcher (B1)
  -> existing SWPC Runner and enrolled, pinned SSH/sudo transport
- -> existing /usr/local/libexec/plasma/z2-path2-root-entry
+ -> existing Root entry (now /opt/plasma/bootstrap/z2/plasma-path2-root-entry, #1817 P1)
  -> code-selected reviewed hardware implementation (B2)
  -> exact Z2 boot/image/result receipt (B3)
 ```

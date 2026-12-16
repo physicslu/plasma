@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { getManagerEventsStatus, managerEventRevision, managerTopicRevision, observeManagerEvents, subscribeManagerEventsStatus, waitForManagerEvents } from "../manager-events";
+import { getManagerEventsStatus, managerEventRevision, observeManagerEvents, subscribeManagerEventsStatus, waitForManagerEvents } from "../manager-events";
 import type { BatchReadinessCode } from "../batch-readiness";
 import { beginBatchExecutionActivity, notifyBatchExecutionActivityChanged } from "../batch-execution-activity";
 import type { DeviceSearchResult } from "../device-catalog-api";
@@ -23,25 +23,22 @@ import type {
   PPUStatus,
   SiteSnapshot,
 } from "../plasma-api";
-import { programmingRunLogLines, timeSyncLogLines } from "../programming/programming-run-log";
 import {
-  safeOffLabel,
-  batchStatistics, cycleHistoryLogLines, snapshotStatistics, statisticsKpis, statisticsLogLine,
-  statisticsMeta, type BatchStatistics,
+  batchStatistics, snapshotStatistics, statisticsKpis, statisticsMeta, type BatchStatistics,
 } from "../programming/batch-statistics";
 import { PROGRAMMING_SOURCE_ACCEPT } from "../operator-ui/programming-source-selector";
 import {
   continueMarkKey, sitesToContinue,
   loadManagedTopology, loadProgrammingRoutes,
   ManagedProgrammingBlocked, ManagedStartOutcomeUnknown,
-  PROGRAMMING_OPERATION_LABELS, attemptVerdict, batchSiteVerdict, routeDeclaring, routeSequenceOperations,
-  loadUnitRun, managedCycleHistory, runManagedBatch, runOfUnit, unitCycleLabel,
+  PROGRAMMING_OPERATION_LABELS, routeDeclaring, routeSequenceOperations,
+  runManagedBatch,
   siteLabel, sourceFileReadiness, localizedSourceFileReason,
   type ManagedTopology, type ProgrammingSource, type RoutesState,
 } from "../programming/managed-programming";
 import { getProgrammingBatch, getStartReconciliation, normalizeOperations, voidStart,
   continueProgrammingBatch, operationsTakeImage, stopProgrammingBatch,
-  type ProgrammingBatch, type ProgrammingRun, type SequenceOperation,
+  type ProgrammingBatch, type SequenceOperation,
 } from "../engineering/bundle-programming-api";
 import { terminalServerBatchStates } from "../batch-snapshot";
 import type {
@@ -364,8 +361,6 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   const [reconcilingStart, setReconcilingStart] = useState(false);
   const [managedBatchRecoveryId, setManagedBatchRecoveryId] = useState<string | null>(null);
   const recoveryPending = Boolean(managedStartHold || managedBatchRecoveryId);
-  // Factory Log is a read-only view of the Manager's per-Site Job/Receipt truth.
-  const loggedRecords = useRef(new Map<string, string>());
   const managedStartLock = useRef(false);
   const managedContinueLock = useRef(false);
 
@@ -375,12 +370,6 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   const recoveryAbortRef = useRef<AbortController | null>(null);
   const runtimeRecoveryGenerationRef = useRef(0);
   const terminalBatchRef = useRef<string | null>(null);
-  // Site run lines read from the Manager by run_id; the TERMINAL line waits for them.
-  const unitLogsRef = useRef<Promise<unknown>>(Promise.resolve());
-  // Cycle History reader of the observed Repeat Batch (Batch Statistics v1).
-  const cycleHistoryRef = useRef<{
-    batchId: string; settled: number; revision: number; topology: ManagedTopology | null; sync: () => Promise<void>;
-  } | null>(null);
   const initialProductionSet = useRef(productionSet);
   const initialBatchSelection = useRef(batchSelection);
 
@@ -388,6 +377,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     setLogs(current => [...current, {
       id: ++logSequence.current,
       time: nowTime(),
+      at: Date.now(),
       level,
       text: message,
     }].slice(-500));
@@ -404,118 +394,6 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
       setManagedStartHold(null);
     }
   }, []);
-
-  /**
-   * Never treat a Batch-level HTTP result as a Site PASS.
-   *
-   * The Manager runs Sites in concurrent lanes while a Batch carries one
-   * current_run, so each finished Site's run is read by its run_id and that
-   * Site's lines are logged together once it is loaded.
-   */
-  const logManagedBatch = useCallback((batch: ProgrammingBatch, topology: ManagedTopology | null) => {
-    for (const line of timeSyncLogLines(batch)) {
-      const key = `${batch.batch_id}:time-sync:${line.alias}`;
-      if (loggedRecords.current.has(key)) continue;
-      loggedRecords.current.set(key, "");
-      appendLog(line.text, line.failed ? "WARN" : "INFO");
-    }
-    // Every settled Cycle of a Repeat Batch reaches the Factory Log from the
-    // Manager's Cycle History by cursor - also Cycles that started and ended
-    // between two polls, after a reconnect or after a reload (a new reader
-    // rebuilds from the first record).
-    if (batch.policy.repeat > 1) {
-      let history = cycleHistoryRef.current;
-      if (history?.batchId !== batch.batch_id) {
-        const repeat = batch.policy.repeat;
-        const reader = managedCycleHistory(batch.batch_id, record => {
-          // The latest topology, not the one of the first poll (may be null).
-          const ppu = cycleHistoryRef.current?.topology?.ppus.find(item => item.alias === record.ppu_alias);
-          const label = `PPU ${record.ppu_alias} · PPU ID ${ppu?.ppuId ?? "unknown"} · ${siteLabel(record.site_id)}`;
-          for (const line of cycleHistoryLogLines(record, repeat, label)) {
-            appendLog(line.text, line.failed ? "WARN" : "INFO");
-          }
-        });
-        history = { batchId: batch.batch_id, settled: -1, revision: -1, topology, sync: () => reader.sync() };
-        cycleHistoryRef.current = history;
-      }
-      if (topology) history.topology = topology;
-      const settled = batch.cycles?.settled ?? 0;
-      const cycleRevision = managerTopicRevision("cycle");
-      if (settled !== history.settled || cycleRevision !== history.revision || batch.outcome != null) {
-        history.settled = settled;
-        history.revision = cycleRevision;
-        const tracked = history;
-        const read = history.sync().catch(() => {
-          tracked.settled = -1;
-          appendLog("[CYCLE HISTORY] not loaded from the Manager; the Manager keeps it", "WARN");
-        });
-        unitLogsRef.current = Promise.allSettled([unitLogsRef.current, read]);
-      }
-    }
-    for (const unit of batch.units) {
-      const last = unit.attempts[unit.attempts.length - 1] ?? null;
-      const key = `${batch.batch_id}:${unit.ppu_alias}:${unit.site_id}`;
-      const ppu = topology?.ppus.find(item => item.alias === unit.ppu_alias);
-      const interfaceName = ppu?.sites.find(site => site.site_id === unit.site_id)?.interface ?? "unknown";
-      const label = `PPU ${unit.ppu_alias} · PPU ID ${ppu?.ppuId ?? "unknown"} · ${siteLabel(unit.site_id)}`;
-      // Site Lane waiting for the operator (Replace IC / FAIL review): once per pause.
-      const cycle = unit.cycle;
-      if (unit.outcome == null && cycle?.state === "AWAITING_CONTINUE") {
-        const waitKey = `${key}:wait:${cycle.continue_seq}`;
-        if (!loggedRecords.current.has(waitKey)) {
-          loggedRecords.current.set(waitKey, "");
-          appendLog(`[SITE] ${label} · ${unitCycleLabel(unit) ?? "AWAITING_CONTINUE"}`,
-            cycle.wait_reason === "REPLACE_IC" ? "INFO" : "WARN");
-        }
-      }
-      // Each finished attempt's run once (Run Outcome), keyed by its run: a
-      // Repeat Cycle restarts at attempt 1. The Site line once, when settled.
-      const runKey = last?.outcome != null ? `${key}:run:${last.run_id ?? `${last.cycle_index ?? 1}:${last.attempt}`}` : null;
-      const siteKey = unit.outcome != null ? `${key}:site` : null;
-      const logRun = runKey != null && !loggedRecords.current.has(runKey);
-      const logSite = siteKey != null && !loggedRecords.current.has(siteKey);
-      if (!logRun && !logSite) continue;
-      const runSeen = runKey != null && !logRun;
-      if (runKey) loggedRecords.current.set(runKey, "");
-      if (siteKey) loggedRecords.current.set(siteKey, "");
-      const logUnit = (latestRun: ProgrammingRun | null, loadFailed: boolean) => {
-        const verdict = batchSiteVerdict(batch, unit, latestRun);
-        // An open Site Lane (Repeat, Retry) is judged on its last run alone;
-        // a settled one on the Site verdict. Neither relaxes the evidence.
-        const evidence = unit.outcome == null ? attemptVerdict(batch, unit, latestRun) : verdict;
-        let evidenceLogged = runSeen;
-        if (logRun && latestRun?.outcome != null) {
-          if (latestRun.outcome === "PASS" && evidence.verdict !== "PASS") {
-            appendLog(`[EVIDENCE] MANAGER RUN PASS REJECTED · ${evidence.reason ?? "unverified receipt"} · ${label}`, "ERROR");
-          } else if (unit.outcome != null || evidence.verdict !== "PASS" || batch.policy.repeat <= 1) {
-            // These lines carry the Site interface [EVIDENCE] line already.
-            // A verified PASS Cycle of a Repeat lane is logged by Cycle History.
-            for (const line of programmingRunLogLines(latestRun, { executionInterface: interfaceName })) {
-              appendLog(`${line} · ${label}`, evidence.verdict === "PASS" ? "INFO" : "ERROR");
-            }
-            evidenceLogged = true;
-          }
-        } else if (logRun && loadFailed) {
-          appendLog(`[RUN] Run ${last?.run_id ?? "—"} · receipt not loaded from the Manager · ${label}`, "WARN");
-        }
-        if (!logSite) return;
-        appendLog(`[SITE] ${label} · ${verdict.verdict} · Run ${last?.run_id ?? "—"} · Job ${last?.job_id ?? "—"} · SAFE_OFF ${safeOffLabel(last?.safe_off_state, last?.safe_off)}${verdict.reason ?? unit.reason ? " · " + (verdict.reason ?? unit.reason) : ""}`,
-          verdict.verdict === "PASS" ? "INFO" : "WARN");
-        if ((unit.outcome === "PASS" || unit.outcome === "FAIL") && !evidenceLogged) {
-          appendLog(interfaceName === "mock"
-            ? `[EVIDENCE] MOCK RESULT · Site interface mock · ${label} · never a hardware qualification`
-            : `[EVIDENCE] Site interface: ${interfaceName} · ${label}`);
-        }
-      };
-      const held = runOfUnit(batch, unit);
-      if (held || !last?.run_id) {
-        logUnit(held, false);
-      } else {
-        const loaded = loadUnitRun(batch, unit).then(run => logUnit(run, run == null), () => logUnit(null, true));
-        unitLogsRef.current = Promise.allSettled([unitLogsRef.current, loaded]);
-      }
-    }
-  }, [appendLog]);
 
   const beginActivity = useCallback(() => {
     if (activityReleaseRef.current) return;
@@ -552,20 +430,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     terminalBatchRef.current = snapshot.batch_id;
     pollGenerationRef.current += 1;
     recoveryAbortRef.current?.abort();
-    const stats = snapshotStatistics({
-      mock: snapshot.mock, sites: snapshot.sites, repeat: snapshot.execution_policy.repeat_count,
-      replaceIc: snapshot.execution_policy.replace_ic_before_next_cycle !== false,
-    });
-    const terminal = `[BAT] TERMINAL · ${snapshot.state.toUpperCase()} · PASS ${stats.passCycles} · FAIL ${stats.failCycles} · ERROR ${snapshot.site_counts.error ?? 0} · CANCELLED ${snapshot.site_counts.cancelled ?? 0} · STOPPED ${snapshot.site_counts.stopped ?? 0} · Job Attempts ${stats.jobAttempts ?? "—"} · Retry ${stats.retryAttempts ?? "—"}`;
-    const level = snapshot.state === "error" ? "ERROR" : snapshot.state === "cancelled" || snapshot.state === "partial" ? "WARN" : "INFO";
-    // The terminal snapshot is applied just before its Site lines are logged in
-    // the same handler; wait (one microtask, then any run_id reads) so the
-    // TERMINAL line follows every Site's run lines.
-    void Promise.resolve().then(() => unitLogsRef.current).then(() => {
-      appendLog(terminal, level);
-      appendLog(statisticsLogLine(stats), level);
-    });
-  }, [appendLog, endActivity]);
+  }, [endActivity]);
 
   const applyBatchSnapshot = useCallback((next: ServerBatchSnapshot, sourceCatalog: EngineeringTargetCatalog) => {
     setBatchSnapshot(next);
@@ -634,7 +499,6 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
           // clears the ordinary active Batch ID. Reload must never unlock it.
           recordObservedStart(current, snapshot);
           applyBatchSnapshot(snapshot, sourceCatalog);
-          logManagedBatch(current, topology);
           if (current.outcome != null) return;
         } catch (reason) {
           failures += 1;
@@ -652,7 +516,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
       controller.abort();
       if (recoveryAbortRef.current === controller) recoveryAbortRef.current = null;
     }
-  }, [appendLog, applyBatchSnapshot, logManagedBatch, recordObservedStart, requiredPpuClass]);
+  }, [appendLog, applyBatchSnapshot, recordObservedStart, requiredPpuClass]);
 
   const loadSelectionRuntimes = useCallback(async (sourceCatalog: EngineeringTargetCatalog, selection: SelectionMap) => {
     const generation = ++runtimeRecoveryGenerationRef.current;
@@ -817,10 +681,6 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
               recordObservedStart(managerTruth, restored);
               applyBatchSnapshot(restored, nextCatalog);
               setManagedBatchRecoveryId(null);
-              // Completed historical Batches remain available in History and
-              // receipt lookup. Only unresolved/active transactions replay
-              // recovery evidence into the current Live view.
-              if (needsStartHold(managerTruth, restored)) logManagedBatch(managerTruth, restoredTopology);
               if (!terminalServerBatchStates.has(restored.state)) {
                 beginActivity();
                 const generation = ++pollGenerationRef.current;
@@ -876,7 +736,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
       runtimeRecoveryGenerationRef.current += 1;
       endActivity();
     };
-  }, [appendLog, applyBatchSnapshot, beginActivity, endActivity, loadSelectionRuntimes, logManagedBatch, mockOnly, observeForeignBatch, pollManagedBatch, recordObservedStart, setBatchSelection, setDraftSelection, setProductionSet, visibleTopology, workspaceHydrated]);
+  }, [appendLog, applyBatchSnapshot, beginActivity, endActivity, loadSelectionRuntimes, mockOnly, observeForeignBatch, pollManagedBatch, recordObservedStart, setBatchSelection, setDraftSelection, setProductionSet, visibleTopology, workspaceHydrated]);
 
   // Refresh the visible tree as well as readiness; a reclassified PPU
   // must not remain selectable. Subscription lifetime depends on availability.
@@ -1218,7 +1078,6 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     setManagedFile(null);
     setBatchSnapshot(null);
     clearManagedBatch();
-    loggedRecords.current.clear();
     setOperatorWarning(null);
     const notice = `[SOURCE] ${next.toUpperCase()} · previous file and results cleared`;
     recordConsoleEvent(batchTargets[0]?.target.ppu_id ?? null, "PMode", "SOURCE_SELECTED", notice,
@@ -1269,7 +1128,6 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     setOperatorWarning(null);
     terminalBatchRef.current = null;
     setBatchObservationState("connected");
-    loggedRecords.current.clear();
     beginActivity();
     try {
       // Re-read the enrollment-proven class before requesting even a Start ID.
@@ -1280,7 +1138,6 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
       if (!targets.every(target => fresh.ppus.some(ppu => ppu.alias === target.ppu_alias))) {
         throw new Error("PPU class or enrollment changed; review the selection before START. Nothing was submitted.");
       }
-      appendLog(`[BAT] START MANAGER · ${targets.length} PPUs · ${batchCounts.sites} Sites · ${managedChosen.join(" → ").toUpperCase()} · ${icpn} · Retry ${retryValue ?? 0} · Stop ${thresholdValue ?? "never"} · Repeat ${repeatValue ?? 1} Cycle(s)/Site · ${replaceIc ? "replace IC each Cycle" : "same-IC Debug"}`);
       await runManagedBatch(request, {
         onStartId: startId => {
           clearManagedBatch();
@@ -1297,7 +1154,6 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
           if (observeForeignBatch(next, snapshot)) return;
           setManagedBatchRecoveryId(null);
           applyBatchSnapshot(snapshot, catalog);
-          logManagedBatch(next, fresh);
           recordObservedStart(next, snapshot, true);
         },
         onPollError: message => {
@@ -1375,7 +1231,6 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
       const snapshot = managedProductionSnapshot(batch, managedTopology);
       if (observeForeignBatch(batch, snapshot)) return;
       applyBatchSnapshot(snapshot, catalog);
-      logManagedBatch(batch, managedTopology);
       if (batch.outcome == null) {
         writeManagedStart(held);
         setManagedStartHold(held);
@@ -1634,7 +1489,6 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                   setManagedFile(file);
                   setBatchSnapshot(null);
                   clearManagedBatch();
-                  loggedRecords.current.clear();
                   const notice = file ? `[IMG] SELECTED ${programmingSource.toUpperCase()} · ${file.name} · ${file.size} bytes` : "[IMG] CLEAR";
                   recordConsoleEvent(batchTargets[0]?.target.ppu_id ?? null, "PMode", "IMAGE_SELECTED", notice,
                     () => appendLog(`${notice} · [NOT SAVED]`));

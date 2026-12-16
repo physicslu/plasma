@@ -224,8 +224,9 @@ where exposure is possible.
 The existing Windows workflow tests the actual MSI with Internet denied to its
 executables. Its clean-install Browser acceptance selects the registered Mock
 eight PPUs and all 64 Sites and submits one real Erase/Program/Verify Batch
-through Manager, then checks all distinct Job receipts and durable Production
-Log transactions, sampled SCM-owned process-tree working set/private bytes
+through Manager, then checks the durable Unified Event Log v2 Batch result and
+each Run's evidence against its exact Job receipt, sampled SCM-owned process-tree
+working set/private bytes
 (excluding the separate Browser test runner), the same eight enrollments and
 Batch after restart with the reproduced inherited credential ACL on the
 disposable CI fixture, and removal of owned processes/listeners after uninstall.
@@ -235,6 +236,10 @@ provider E/P/V/Read smoke remains separate coverage. Native Windows acceptance
 requires a passing run bound to the candidate's exact source SHA; Linux Browser
 results and earlier MSI artifacts do not prove this expanded acceptance. None
 of these checks qualifies physical programming or sudden-power-loss durability.
+The installer does not migrate or reinterpret prior v1 production journals:
+the v2 Manager refuses them. The Windows Mock control plane is packaged from
+the canonical source closure; it does not install a second privileged Root
+code tree or expose a real-hardware deployment authority.
 
 
 ### Mixed registry and Start reconciliation (WM19–WM25)

@@ -12,7 +12,6 @@ import { getManagerPpuBootstrap, sha256Hex, type ManagerBootstrapStatus } from "
 import {
   continueProgrammingBatch,
   getProgrammingBatch,
-  getProgrammingBatchCycles,
   getProgrammingRoutes,
   getProgrammingRun,
   getReadOutput,
@@ -36,8 +35,8 @@ import {
 import { getManagerFleet, getManagerRegistry, type ManagerRegistryPayload } from "../engineering/ppu-registry-api";
 import type { FleetPPUView, FleetSiteView, FleetWebPayload } from "../fleet/fleet-contract";
 import {
-  batchStatistics, cycleHistoryReader, safeOffLabel, SITE_DENIED_BEFORE_HARDWARE, unitCycleTally,
-  type BatchStatistics, type CycleHistoryRecord,
+  batchStatistics, safeOffLabel, SITE_DENIED_BEFORE_HARDWARE, unitCycleTally,
+  type BatchStatistics,
 } from "./batch-statistics";
 
 export type { ProgrammingBatch, ProgrammingOperation, ProgrammingPlan, ProgrammingRoute, ProgrammingRun, ProgrammingSource, StopPolicy };
@@ -812,7 +811,7 @@ export type BatchVerdict = RunVerdict | "PARTIAL" | "STOPPED";
  * publishes for its last attempt: a PASS attempt, SAFE_OFF verified and a
  * confirmed Job Binding. The Batch carries one `current_run` while its Site
  * lanes run concurrently, so the caller may hold THIS Site's run either from
- * that field or read by run_id (`loadUnitRun`); when it holds it, the
+ * that field or read by run_id (`loadAttemptRun`); when it holds it, the
  * receipt must pass `runVerdict` for exactly the requested list on exactly
  * this PPU and Site as well. A Site that has moved out of the current run is
  * judged on the Manager's record of it - never downgraded for being past.
@@ -850,12 +849,6 @@ export function attemptVerdict(
   return { verdict: attempt.outcome, reason: attempt.reason };
 }
 
-/** Batch verdict: the Manager's aggregate (U9: the Manager is the authority). */
-export function batchVerdict(batch: ProgrammingBatch): { verdict: BatchVerdict; reason: string | null } {
-  if (batch.outcome == null) return { verdict: "RUNNING", reason: null };
-  return { verdict: batch.outcome, reason: batch.reason };
-}
-
 /**
  * Batch Statistics v1 of a Manager Batch - the one projection both Consoles
  * show. Cycles come from each Site's Manager counters (a one-Cycle Site from
@@ -883,17 +876,6 @@ export function managedBatchStatistics(batch: ProgrammingBatch): BatchStatistics
     sitesCompleted: batch.cycles?.sites_completed
       ?? batch.units.filter(unit => unit.outcome != null).length,
   });
-}
-
-/**
- * Incremental reader of one Batch's Cycle History through the BFF: each
- * record once, in Manager order, resuming at its cursor after missed polls
- * or a reconnect. A new reader (browser refresh) rebuilds from the start.
- */
-export function managedCycleHistory(
-  batchId: string, deliver: (record: CycleHistoryRecord) => void,
-) {
-  return cycleHistoryReader((offset, limit) => getProgrammingBatchCycles(batchId, offset, limit), deliver);
 }
 
 /**
@@ -926,15 +908,6 @@ export async function loadAttemptRun(
   const held = batch.current_run;
   const run = held && held.run_id === runId ? held : await fetchRun(alias, runId);
   return run.run_id === runId && run.ppu_alias === alias && run.site_id === siteId ? run : null;
-}
-
-/** The run of a Site's last attempt (see `loadAttemptRun`). */
-export function loadUnitRun(
-  batch: ProgrammingBatch, unit: ProgrammingBatchUnit,
-  fetchRun?: (alias: string, runId: string) => Promise<ProgrammingRun>,
-): Promise<ProgrammingRun | null> {
-  const attempt = unit.attempts[unit.attempts.length - 1];
-  return loadAttemptRun(batch, unit.ppu_alias, unit.site_id, attempt?.run_id, fetchRun);
 }
 
 export type RunVerdict = "RUNNING" | "PASS" | "FAIL" | "BLOCKED" | "OUTCOME_UNKNOWN";

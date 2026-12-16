@@ -2,7 +2,7 @@ import { confirmProgrammingStart, expandProgrammingSettings } from "./programmin
 import { expect, test, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import {
-  BUNDLE, FIRMWARE, RESOURCE_SHA, Z2, legacyRequests, mockManager, sha,
+  BUNDLE, FIRMWARE, RESOURCE_SHA, Z2, batchFinished, legacyRequests, mockManager, runResult, sha, siteEnded,
   type Counters, type MockPpu, type RunScript,
 } from "./managed-programming-helpers";
 
@@ -92,7 +92,7 @@ test("one Manager Start and ONE canonical Batch serves two PPUs with separate Jo
   await expect(site(page, "z2", 2)).toHaveAttribute("data-site-state", "success");
   await expect(site(page, "line2", 2)).toHaveAttribute("data-site-state", "success");
   await expect(summary(page)).toContainText("100.0%");
-  await expect(factoryLog(page)).toContainText("[EVIDENCE] Site interface: openocd");
+  await expect(factoryLog(page)).toContainText(batchFinished("PASS SITES 2 PASS 2"));
   expect(legacyRequests(counters)).toEqual([]);
   await expect(page.locator("[data-receipt-site]")).toHaveCount(0);
 });
@@ -354,26 +354,22 @@ test("concurrent Site lanes: every Site gets its own Manager run receipt and one
   await finished(page);
   await expect(site(page, "z2", 1)).toHaveAttribute("data-site-state", "success");
   await expect(site(page, "z2", 2)).toHaveAttribute("data-site-state", "success");
+  // D1: every Site's own Manager Run line and Site end, each exactly once.
   const log = factoryLog(page);
+  await expect(log).toContainText(batchFinished("PASS SITES 2 PASS 2"));
   for (const siteId of [1, 2]) {
-    const label = `PPU z2 · PPU ID z2-hil · SITE-0${siteId}`;
-    await expect(log).toContainText(new RegExp(`\\[RUN\\] PASS · Run [0-9a-f]{32} · Job \\S+ · SAFE_OFF VERIFIED.* · ${label}`));
-    await expect(log).toContainText(new RegExp(`\\[RECEIPT\\] Job \\S+ · Operations .* · ${label}`));
-    await expect(log).toContainText(`[SITE] ${label} · PASS`);
+    await expect(log).toContainText(runResult("PASS", " JOB \\S+ SAFE_OFF VERIFIED", String(siteId)));
+    await expect(log).toContainText(siteEnded(siteId, "PASS ATTEMPTS 1"));
   }
-  const text = await log.innerText();
+  const lines = await log.locator("span").allInnerTexts();
   for (const siteId of [1, 2]) {
-    const evidence = `[EVIDENCE] Site interface: openocd · PPU z2 · PPU ID z2-hil · SITE-0${siteId}`;
-    expect(text.split(evidence).length - 1).toBe(1);
+    expect(lines.filter(line => runResult("PASS", "", String(siteId)).test(line))).toHaveLength(1);
   }
-  // The [RUN] line names the target once (the appended label), not twice.
-  expect(text).not.toMatch(/· PPU z2 · Site \d+ · SAFE_OFF/);
-  // The Log shows the newest line first: TERMINAL is written after every
-  // Site's run lines, including a Site whose run was read by run_id.
-  await expect(log).toContainText("[BAT] TERMINAL · SUCCESS");
+  // The Log shows the newest line first: the Manager writes BATCH.FINISHED
+  // after every Site's Run and Site lines.
   const ordered = await log.innerText();
-  expect(ordered.indexOf("[BAT] TERMINAL")).toBeLessThan(ordered.indexOf("[RUN] PASS"));
-  expect(ordered.indexOf("[BAT] TERMINAL")).toBeLessThan(ordered.indexOf("[SITE] PPU z2"));
+  expect(ordered.indexOf("BATCH.FINISHED")).toBeLessThan(ordered.indexOf("RUN.RESULT"));
+  expect(ordered.indexOf("BATCH.FINISHED")).toBeLessThan(ordered.indexOf("SITE.ENDED"));
   expect(counters.batches).toHaveLength(1);
   expect(counters.jobs).toHaveLength(2);
 });
@@ -531,8 +527,11 @@ const bindingOf = (siteId: number) => sha(String(siteId + 2));
 async function repeatManager(page: Page, options: { repeat?: number; replaceIc?: boolean; sites?: number[] } = {}) {
   const repeat = options.repeat ?? 10;
   const sites = options.sites ?? [1, 2];
-  await mockManager(page, { ppus: [{ ...Z2, enabledSites: sites }] });
+  const { managerLog } = await mockManager(page, { ppus: [{ ...Z2, enabledSites: sites }] });
   const batchId = "7".repeat(32);
+  // The lines the Manager writes for these transitions (UEL-01 D1).
+  const severity = (value: string | null) => value === "OUTCOME_UNKNOWN" ? "ERROR" : value === "FAIL" ? "WARN" : "INFO";
+  const where = (siteId: number) => `BATCH ${batchId} PPU z2 SITE ${siteId}`;
   const lanes: ScriptedLane[] = sites.map(siteId => ({ siteId, attempts: [{ cycle: 1, attempt: 1, outcome: null }], outcome: null,
     cycle: { index: 1, state: "ACTIVE", settled: 0, pass: 0, fail: 0, continueSeq: 0, continuedSeq: 0, waitReason: null } }));
   const history: Array<Record<string, unknown>> = [];
@@ -643,6 +642,9 @@ async function repeatManager(page: Page, options: { repeat?: number; replaceIc?:
     const passed = last.outcome === "PASS";
     item.cycle.settled += 1;
     if (passed) item.cycle.pass += 1; else item.cycle.fail += 1;
+    const retries = cycleAttempts.length - 1;
+    managerLog(severity(last.outcome), "PPU", "CYCLE.SETTLED", `${where(siteId)} CYCLE ${item.cycle.index} ${last.outcome}`
+      + (retries ? ` ${retries} retry` : "") + (passed ? "" : " JOB_NOT_SUCCESS"), { batch_id: batchId, site_id: siteId });
     history.push({ seq: history.length, type: "cycle", batch_id: batchId, ppu_alias: "z2", site_id: siteId,
       cycle_index: item.cycle.index, outcome: last.outcome, reason: passed ? null : "JOB_NOT_SUCCESS",
       attempts: cycleAttempts.map(a => ({ ...attemptOf(item, a) })),
@@ -652,12 +654,17 @@ async function repeatManager(page: Page, options: { repeat?: number; replaceIc?:
       item.cycle.state = "AWAITING_CONTINUE";
       item.cycle.continueSeq += 1;
       item.cycle.waitReason = passed ? "REPLACE_IC" : "FAIL_REVIEW";
+      managerLog("INFO", "PPU", "CYCLE.AWAIT", `${where(siteId)} AWAITING CONTINUE ${item.cycle.continueSeq} ${item.cycle.waitReason}`,
+        { batch_id: batchId, site_id: siteId });
     } else if (next === "ACTIVE") {
       item.cycle.index += 1;
       item.attempts.push({ cycle: item.cycle.index, attempt: 1, outcome: null });
     } else {
       item.cycle.state = "ENDED";
       item.outcome = passed ? "PASS" : "FAIL";
+      managerLog(severity(item.outcome), "PPU", "SITE.ENDED", `${where(siteId)} ${item.outcome}`
+        + ` CYCLES PASS ${item.cycle.pass} FAIL ${item.cycle.fail} SETTLED ${item.cycle.settled}/${repeat} ATTEMPTS ${item.attempts.length}`,
+      { batch_id: batchId, site_id: siteId });
     }
   };
   /** Operator Continue reached the Manager: the next Cycle starts on that Site only. */
@@ -666,6 +673,8 @@ async function repeatManager(page: Page, options: { repeat?: number; replaceIc?:
     history.push({ seq: history.length, type: "continue", batch_id: batchId, ppu_alias: "z2", site_id: siteId,
       continue_seq: item.cycle.continueSeq, after_cycle_index: item.cycle.index, wait_reason: item.cycle.waitReason });
     item.cycle.continuedSeq = item.cycle.continueSeq;
+    managerLog("INFO", "PPU", "BATCH.CONTINUE", `${where(siteId)} CONTINUE ${item.cycle.continueSeq} by operator`,
+      { batch_id: batchId, site_id: siteId });
     item.cycle.state = "ACTIVE";
     item.cycle.waitReason = null;
     item.cycle.index += 1;
@@ -673,7 +682,11 @@ async function repeatManager(page: Page, options: { repeat?: number; replaceIc?:
   };
   const finishAttempt = (siteId: number, result: "PASS" | "FAIL" | "OUTCOME_UNKNOWN", tamper?: Tamper) => {
     const item = lane(siteId);
-    Object.assign(item.attempts[item.attempts.length - 1], { outcome: result, tamper });
+    const attempt = item.attempts[item.attempts.length - 1];
+    Object.assign(attempt, { outcome: result, tamper });
+    managerLog(severity(result), "PPU", "RUN.RESULT", `RUN ${runIdOf(siteId, attempt)} PPU z2 SITE ${siteId} ${result}`
+      + (result === "FAIL" ? " JOB_NOT_SUCCESS" : result === "OUTCOME_UNKNOWN" ? " JOB_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT" : "")
+      + ` JOB ${jobIdOf(siteId, attempt)}` + (result === "OUTCOME_UNKNOWN" ? "" : " SAFE_OFF VERIFIED"), { run_id: runIdOf(siteId, attempt) });
   };
   const retry = (siteId: number) => {
     const item = lane(siteId);
@@ -682,7 +695,11 @@ async function repeatManager(page: Page, options: { repeat?: number; replaceIc?:
     item.attempts.push({ cycle: last.cycle, attempt: last.attempt + 1, outcome: null });
   };
   return { lane, settle, resume, finishAttempt, retry, continues, runReads,
-    end: (value: string) => { outcome = value; } };
+    end: (value: string) => {
+      outcome = value;
+      managerLog(severity(value), "DAT", "BATCH.FINISHED", `BATCH ${batchId} ${value} SITES ${lanes.length}`
+        + ` ${value} ${lanes.filter(item => item.outcome === value).length}`, { batch_id: batchId });
+    } };
 }
 
 async function startRepeat(page: Page, repeat = "10", replaceIc = true) {
@@ -701,25 +718,30 @@ const errorLines = (page: Page) => factoryLog(page).locator('span[data-level="er
 /** Let the 250 ms poll run several times over an unchanged Manager view. */
 const settlePolls = (page: Page) => page.waitForTimeout(1500);
 
-test("Repeat 10: Cycle 1 PASS while each Site Lane is open is not an Evidence ERROR; each wait is logged once", async ({ page }) => {
+// D1: the Factory Log shows the Manager's own Cycle lines (CYCLE.SETTLED,
+// CYCLE.AWAIT, BATCH.CONTINUE, SITE.ENDED, BATCH.FINISHED); the Browser composes none.
+const cycleSettled = (siteId: number, rest: string) =>
+  new RegExp(`CYCLE\\.SETTLED BATCH [0-9a-f]{32} PPU z2 SITE ${siteId} ${rest}`);
+const cycleAwait = (siteId: number, rest: string) =>
+  new RegExp(`CYCLE\\.AWAIT BATCH [0-9a-f]{32} PPU z2 SITE ${siteId} AWAITING CONTINUE ${rest}`);
+
+test("Repeat 10: Cycle 1 PASS while each Site Lane is open is not an ERROR; each wait is logged once", async ({ page }) => {
   const manager = await repeatManager(page);
   await startRepeat(page);
   manager.finishAttempt(1, "PASS");
   manager.finishAttempt(2, "PASS");
   // Site 1: Cycle 1 settled, its Lane still RUNNING (before the wait); Site 2: waiting for a replaced IC.
   manager.settle(2, "AWAITING_CONTINUE");
-  await expect(factoryLog(page)).toContainText(/\[CYCLE 1\/10\] PPU z2 .* SITE-02 · PASS/);
-  await expect(factoryLog(page)).toContainText(/\[SITE\] PPU z2 .* SITE-02 · Cycle 1\/10 · PASS 1 .* REPLACE IC · press Start/);
+  await expect(factoryLog(page)).toContainText(cycleSettled(2, "CYCLE 1 PASS"));
+  await expect(factoryLog(page)).toContainText(cycleAwait(2, "1 REPLACE_IC"));
   manager.settle(1, "AWAITING_CONTINUE");
-  await expect(factoryLog(page)).toContainText(/\[CYCLE 1\/10\] PPU z2 .* SITE-01 · PASS/);
-  await expect(factoryLog(page)).toContainText(/SITE-01 · Cycle 1\/10 .* REPLACE IC · press Start/);
+  await expect(factoryLog(page)).toContainText(cycleSettled(1, "CYCLE 1 PASS"));
+  await expect(factoryLog(page)).toContainText(cycleAwait(1, "1 REPLACE_IC"));
   await settlePolls(page);
-  await expect(factoryLog(page)).not.toContainText("PASS REJECTED");
-  await expect(factoryLog(page)).not.toContainText(/\[SITE\] .* · RUNNING/);
   expect(await errorLines(page)).toEqual([]);
   // Same polling events never repeat a line.
-  expect(await logLines(page, /\[CYCLE 1\/10\]/)).toHaveLength(2);
-  expect(await logLines(page, /REPLACE IC · press Start/)).toHaveLength(2);
+  expect(await logLines(page, /CYCLE\.SETTLED .* CYCLE 1 /)).toHaveLength(2);
+  expect(await logLines(page, /CYCLE\.AWAIT/)).toHaveLength(2);
   // Each Site is continued on its own; the other keeps waiting.
   await page.getByLabel(/SITE-02 IC replaced$/).check();
   await page.getByRole("button", { name: /CONTINUE z2 SITE-02$/ }).click();
@@ -728,79 +750,59 @@ test("Repeat 10: Cycle 1 PASS while each Site Lane is open is not an Evidence ER
   manager.resume(2);
   manager.finishAttempt(2, "PASS");
   manager.settle(2, "AWAITING_CONTINUE");
-  await expect(factoryLog(page)).toContainText(/\[CYCLE 2\/10\] PPU z2 .* SITE-02 · PASS/);
-  await expect(factoryLog(page)).toContainText(/\[CONTINUE\] PPU z2 .* SITE-02 · after Cycle 1 · REPLACE_IC/);
-  expect(await logLines(page, /SITE-01 · Cycle .* REPLACE IC · press Start/)).toHaveLength(1);
-  expect(await logLines(page, /SITE-02 · Cycle 2\/10 .* REPLACE IC · press Start/)).toHaveLength(1);
+  await expect(factoryLog(page)).toContainText(cycleSettled(2, "CYCLE 2 PASS"));
+  await expect(factoryLog(page)).toContainText(/BATCH\.CONTINUE BATCH [0-9a-f]{32} PPU z2 SITE 2 CONTINUE 1/);
+  expect(await logLines(page, /CYCLE\.AWAIT .* SITE 1 /)).toHaveLength(1);
+  expect(await logLines(page, /CYCLE\.AWAIT .* SITE 2 AWAITING CONTINUE 2 /)).toHaveLength(1);
   expect(manager.continues).toHaveLength(1);
-  // A reload rebuilds the Log from the Manager: still no Evidence ERROR, no duplicates.
+  // After a reload, Live starts at the Manager's high-water mark: nothing
+  // already logged is shown again (History is the explicit view), no ERROR.
   await page.reload();
-  await expect(factoryLog(page)).toContainText(/\[CYCLE 2\/10\] PPU z2 .* SITE-02 · PASS/);
+  await expect(factoryLog(page)).toBeVisible();
   await settlePolls(page);
   expect(await errorLines(page)).toEqual([]);
-  expect(await logLines(page, /\[CYCLE 1\/10\]/)).toHaveLength(2);
-  expect(await logLines(page, /\[CYCLE 2\/10\]/)).toHaveLength(1);
+  expect(await logLines(page, /CYCLE\.SETTLED/)).toHaveLength(0);
 });
 
-test("Repeat same-IC Debug: PASS Cycles continue without a Continue; each Cycle's run is judged by run_id", async ({ page }) => {
+test("Repeat same-IC Debug: PASS Cycles continue without a Continue", async ({ page }) => {
   const manager = await repeatManager(page, { repeat: 3, replaceIc: false });
   await startRepeat(page, "3", false);
   manager.finishAttempt(1, "PASS");
   manager.settle(1, "ACTIVE");
   manager.finishAttempt(2, "PASS");
   manager.settle(2, "ACTIVE");
-  await expect(factoryLog(page)).toContainText(/\[CYCLE 1\/3\] PPU z2 .* SITE-02 · PASS/);
-  // Cycle 2 restarts at attempt 1: its run is a different record, judged on its own.
+  await expect(factoryLog(page)).toContainText(cycleSettled(2, "CYCLE 1 PASS"));
+  // Cycle 2 restarts at attempt 1: its run is a different record.
   manager.finishAttempt(2, "PASS");
   await settlePolls(page);
   expect(manager.continues).toEqual([]);
-  expect(await logLines(page, /PASS REJECTED/)).toHaveLength(0);
-  expect((await errorLines(page)).filter(line => line.includes("SITE-01"))).toEqual([]);
-  await expect(factoryLog(page)).not.toContainText("press Start");
+  await expect.poll(async () => (await logLines(page, /RUN\.RESULT .* SITE 2 PASS/)).length).toBe(2);
+  expect((await errorLines(page)).filter(line => line.includes("SITE 1"))).toEqual([]);
+  await expect(factoryLog(page)).not.toContainText("CYCLE.AWAIT");
 });
 
 test("Repeat with Retry: a FAIL attempt then a legal Retry PASS keeps both in the Log", async ({ page }) => {
   const manager = await repeatManager(page);
   await startRepeat(page);
   manager.finishAttempt(1, "FAIL");
-  await expect(factoryLog(page)).toContainText(/\[RUN\] FAIL · JOB_NOT_SUCCESS .* SITE-01/);
+  await expect(factoryLog(page)).toContainText(runResult("FAIL", " JOB_NOT_SUCCESS", "1"));
   manager.retry(1);
   manager.finishAttempt(1, "PASS");
   manager.settle(1, "AWAITING_CONTINUE");
-  await expect(factoryLog(page)).toContainText(/\[CYCLE 1\/10\] PPU z2 .* SITE-01 · PASS .* attempts 2/);
-  await expect(factoryLog(page)).toContainText(/\[ATTEMPT 1\] Cycle 1\/10 PPU z2 .* SITE-01 · FAIL .* RETRY/);
-  await expect(factoryLog(page)).toContainText(/\[ATTEMPT 2\] Cycle 1\/10 PPU z2 .* SITE-01 · PASS/);
+  await expect(factoryLog(page)).toContainText(cycleSettled(1, "CYCLE 1 PASS 1 retry"));
+  await expect(factoryLog(page)).toContainText(runResult("PASS", "", "1"));
   await settlePolls(page);
-  await expect(factoryLog(page)).not.toContainText("PASS REJECTED");
-  expect(await logLines(page, /\[RUN\] FAIL · JOB_NOT_SUCCESS/)).toHaveLength(1);
+  expect(await logLines(page, /RUN\.RESULT .* FAIL JOB_NOT_SUCCESS/)).toHaveLength(1);
 });
-
-// U9: the Manager judges the receipt; the Browser only refuses a record that
-// names another Site (ATTEMPT_IDENTITY_MISMATCH).
-for (const [tamper, reason] of [
-  ["identity", "ATTEMPT_IDENTITY_MISMATCH"],
-] as const) {
-  test(`Repeat: an open Site Lane still rejects a Manager PASS with ${reason}, only on that Site`, async ({ page }) => {
-    const manager = await repeatManager(page);
-    await startRepeat(page);
-    manager.finishAttempt(1, "PASS");
-    // Site 2 is NOT the Batch's current_run: its run is read by run_id.
-    manager.finishAttempt(2, "PASS", tamper);
-    await expect(factoryLog(page)).toContainText(new RegExp(`MANAGER RUN PASS REJECTED · ${reason} · PPU z2 .* SITE-02`));
-    await settlePolls(page);
-    expect(await logLines(page, /PASS REJECTED/)).toHaveLength(1);
-    expect((await errorLines(page)).filter(line => line.includes("SITE-01"))).toEqual([]);
-  });
-}
 
 test("Repeat: OUTCOME_UNKNOWN on an open Lane is reported, never PASS, and nothing is resubmitted", async ({ page }) => {
   const manager = await repeatManager(page);
   await startRepeat(page);
   manager.finishAttempt(2, "OUTCOME_UNKNOWN");
-  await expect(factoryLog(page)).toContainText(/\[RUN\] OUTCOME UNKNOWN .* SITE-02/);
+  await expect(factoryLog(page)).toContainText(runResult("OUTCOME_UNKNOWN", "", "2"));
   await settlePolls(page);
-  expect(await logLines(page, /SITE-02 · PASS|\[CYCLE 1\/10\] .* SITE-02/)).toEqual([]);
-  expect(await logLines(page, /\[RUN\] OUTCOME UNKNOWN/)).toHaveLength(1);
+  expect(await logLines(page, /SITE 2 PASS|CYCLE\.SETTLED .* SITE 2 /)).toEqual([]);
+  expect(await logLines(page, /RUN\.RESULT .* OUTCOME_UNKNOWN/)).toHaveLength(1);
   expect(manager.continues).toEqual([]);
 });
 
@@ -815,9 +817,9 @@ test("Repeat ends: the final Site and Batch outcomes are logged once", async ({ 
   }
   manager.end("PASS");
   await finished(page);
-  await expect(factoryLog(page)).toContainText(/\[BAT\] TERMINAL · SUCCESS/);
-  expect(await logLines(page, /\[SITE\] PPU z2 .* · PASS · Run/)).toHaveLength(2);
-  expect(await logLines(page, /\[CYCLE [12]\/2\]/)).toHaveLength(4);
+  await expect(factoryLog(page)).toContainText(batchFinished("PASS SITES 2 PASS 2"));
+  expect(await logLines(page, /SITE\.ENDED .* PASS CYCLES PASS 2 FAIL 0 SETTLED 2\/2/)).toHaveLength(2);
+  expect(await logLines(page, /CYCLE\.SETTLED/)).toHaveLength(4);
   expect(await errorLines(page)).toEqual([]);
 });
 

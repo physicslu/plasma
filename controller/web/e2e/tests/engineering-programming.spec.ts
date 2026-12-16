@@ -1,7 +1,6 @@
 import { confirmProgrammingStart, expandProgrammingSettings } from "./programming-job-test-helpers";
-import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { legacyRequests, mockFleet, mockManager } from "./managed-programming-helpers";
+import { batchFinished, legacyRequests, mockFleet, mockManager } from "./managed-programming-helpers";
 import { chooseTestTarget } from "./production-console-helpers";
 import {
   programmingJob,
@@ -22,7 +21,6 @@ async function openProgramming(page: Page) {
   await expect(page.getByTestId("managed-backend")).toContainText("ONLINE");
 }
 
-const sha256 = (buffer: Buffer) => createHash("sha256").update(buffer).digest("hex");
 
 test.beforeEach(async ({ page }) => {
   // These workflow tests assert English UI copy; locale is explicit, not an implicit default.
@@ -72,8 +70,9 @@ test("Engineering Erase Batch targets exactly the selected Facility, PPU and Sit
   expect(counters.batches[0].body.targets).toEqual([{ ppu_alias: "mock-facility-02-ppu-03", site_ids: [6] }]);
   expect(counters.batches[0].body.operations).toEqual(["erase"]);
   expect(legacyRequests(counters)).toEqual([]);
-  await expect(page.getByLabel("Engineering job log")).toContainText("[USR] [START] ERASE · PPU mock-facility-02-ppu-03 (mock-facility-02-ppu-03) · SITE-06 (1 Site)");
-  await expect(page.getByLabel("Engineering job log")).toContainText("[RESULT] PASS", { timeout: 20_000 });
+  await expect(page.getByLabel("Engineering job log")).toContainText(
+    /USR BATCH\.ACCEPTED BATCH [0-9a-f]{32} ACCEPTED 1 Sites ICPN \S+ REPEAT 1 RETRY 0 STOP never/);
+  await expect(page.getByLabel("Engineering job log")).toContainText(batchFinished("PASS SITES 1 PASS 1"), { timeout: 20_000 });
 });
 
 test("the Programming Image is self-contained in every Manager Batch", async ({ page }) => {
@@ -88,7 +87,7 @@ test("the Programming Image is self-contained in every Manager Batch", async ({ 
   const runBatch = async (count: number) => {
     await confirmProgrammingStart(programmingJobAction(job, "start"));
     await expect.poll(() => counters.batches.length).toBe(count);
-    await expect(log.locator("span").filter({ hasText: "[RESULT] PASS" })).toHaveCount(count, { timeout: 20_000 });
+    await expect(log.locator("span").filter({ hasText: batchFinished("PASS") })).toHaveCount(count, { timeout: 20_000 });
     await expect(programmingJobAction(job, "start")).toBeEnabled();
   };
 
@@ -104,8 +103,8 @@ test("the Programming Image is self-contained in every Manager Batch", async ({ 
   expect(images[1].equals(imageA)).toBe(true); // re-sent in full, never a cache reference
   expect(images[2].equals(imageB)).toBe(true);
   for (const batch of counters.batches) expect(batch.body).not.toHaveProperty("session_id");
-  await expect(log).toContainText(`[DAT] [LOCK] IMAGE · A.bin · 32768 B · SHA256 ${sha256(imageA)}`);
-  await expect(log).toContainText(`[DAT] [LOCK] IMAGE · B.bin · 32768 B · SHA256 ${sha256(imageB)}`);
+  await expect(log).toContainText("[IMG] SELECT IMAGE · A.bin · 32768 B");
+  await expect(log).toContainText("[IMG] SELECT IMAGE · B.bin · 32768 B");
   expect(legacyRequests(counters)).toEqual([]);
   expect(counters.requests.filter(entry => /programming-assets/.test(entry))).toEqual([]);
 });

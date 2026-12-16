@@ -49,6 +49,7 @@ jobs:
           import hashlib
           import json
           import os
+          from collections import Counter
           from pathlib import Path
 
           root = Path(os.environ['RUNNER_TEMP']) / 'icpn-backend-provenance'
@@ -63,7 +64,12 @@ jobs:
           assert observed == expected
           assert summary['production_mapped'] == sum(v == 'mapped' for v in expected.values())
           assert summary['production_no_mapping'] == sum(v == 'no_mapping' for v in expected.values())
-          assert summary['research_candidates_not_mapped'] == {'STM32C5': 172, 'STM32H5': 190}
+          research = {(r.vendor, r.identifier): r.family for r in catalog.records
+                      if r.vendor == 'STMicroelectronics' and r.mapping_status == 'no_mapping'
+                      and r.family in {'STM32C5', 'STM32H5'}}
+          assert {(r['manufacturer'], r['icpn']): r['family'] for r in records
+                  if r['research_candidate'] is not None} == research
+          assert summary['research_candidates_not_mapped'] == Counter(research.values())
           assert hashlib.sha256(blob).hexdigest() == summary['records_jsonl_sha256']
           h5 = json.loads((root / 'h5-example.json').read_text())
           f3 = json.loads((root / 'f3-example.json').read_text())

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Verify the factory-provisioned, immutable privileged FPGA code closure.
+"""Verify the protected Root FPGA code closure.
 
-Unlike the retired Path 2 Git-commit pin, this verifies the precise,
-root-owned installed code bytes. It is a provenance/integrity gate, NOT
-Bundle authority, FPGA hardware permission, or hardware qualification.
+The closure is installed, snapshotted and rolled back by the Bootstrap
+Deployment Coordinator (#1817 P1), manifest last, so a partially replaced
+closure never verifies. It verifies the precise root-owned installed bytes:
+an integrity gate, NOT Bundle authority, publisher authenticity, FPGA
+hardware permission, or hardware qualification.
 """
 from __future__ import annotations
 
@@ -107,6 +109,13 @@ def verify_source(root: Path = CODE_ROOT, *, expected_uid: int = 0) -> dict:
         "fpga_loaded": False,
     }
 
+
+
+def manifest_bytes(root: Path) -> bytes:
+    """The manifest of the closure as installed; written after every file."""
+    return (json.dumps({"schema": SCHEMA, "files": {
+        relative: hashlib.sha256((root / relative).read_bytes()).hexdigest()
+        for relative in sorted(CODE_FILES)}}, indent=2, sort_keys=True) + "\n").encode()
 
 def main(argv: list[str]) -> int:
     # No user-provided path, UID, file, executable or package command.

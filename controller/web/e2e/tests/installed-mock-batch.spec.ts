@@ -8,12 +8,24 @@ import { confirmProgrammingStart } from "./programming-job-test-helpers";
 const logs = "/api/manager/programming/production-log/files";
 
 type DurableEntry = {
-  kind: string;
-  key: string;
+  event: string;
   seq: number;
-  set?: { outcome?: string };
-  data?: { outcome?: string; run_id?: string; job_id?: string; record_id?: string };
+  data: {
+    entity?: string;
+    key?: string;
+    close?: boolean;
+    set?: { outcome?: string };
+    evidence?: { outcome?: string; run_id?: string; job_id?: string; ppu_alias?: string; site_id?: number };
+    evidence_sha256?: string;
+  };
 };
+
+function parseDurableEvent(line: string): DurableEntry {
+  const tab = line.indexOf("\t");
+  const header = /^(\S+) (\d+) (INFO|WARN|ERROR) (USR|NET|DAT|PPU|SYS) ([A-Z][A-Z0-9_]*(?:\.[A-Z][A-Z0-9_]*)+) /.exec(line);
+  if (!header || tab < header[0].length) throw new Error("Malformed Unified Event Log v2 record");
+  return { seq: Number(header[2]), event: header[5], data: JSON.parse(line.slice(tab + 1)) };
+}
 
 async function durableRecords(request: APIRequestContext): Promise<DurableEntry[]> {
   const listing = await request.get(logs);
@@ -26,7 +38,7 @@ async function durableRecords(request: APIRequestContext): Promise<DurableEntry[
     const { data, eof } = await response.json() as { data: string; eof: boolean };
     // This acceptance runs against a clean installation, not an operator's history.
     expect(eof, `clean acceptance log ${name} fits in one chunk`).toBe(true);
-    records.push(...data.split("\n").filter(Boolean).map(line => JSON.parse(line) as DurableEntry));
+    records.push(...data.split("\n").filter(Boolean).map(parseDurableEvent));
   }
   return records;
 }
@@ -205,17 +217,22 @@ test("Control Station executes a real managed Mock Site Batch and writes durable
   expect(traffic.legacy).toEqual([]);
 
   const records = await durableRecords(request);
-  const terminal = records.findLast(record =>
-    record.kind === "batch" && record.key === batchId && (record.set ?? record.data)?.outcome === "PASS");
-  expect(terminal, "durable terminal Batch record").toBeDefined();
+  const terminal = records.findLast(({ event, data }) =>
+    event === "BATCH.FINISHED" && data.entity === "batch" && data.key === batchId
+    && data.close === true && data.set?.outcome === "PASS");
+  expect(terminal, "durable terminal Batch event").toBeDefined();
   const jobs = runs.map(({ unit, attempt, run }) => {
-    const transaction = records.findLast(record =>
-      record.kind === "transaction" && record.key === run.run_id &&
-      record.data?.job_id === attempt.job_id && record.data?.outcome === "PASS");
-    expect(transaction?.data?.record_id, "durable Job transaction digest").toMatch(/^[a-f0-9]{64}$/);
+    const record = records.findLast(({ event, data }) =>
+      event === "RUN.EVIDENCE" && data.entity === "run" && data.key === run.run_id
+      && data.evidence?.run_id === run.run_id && data.evidence.job_id === attempt.job_id
+      && data.evidence.ppu_alias === unit.ppu_alias && data.evidence.site_id === unit.site_id
+      && data.evidence.outcome === "PASS");
+    const digest = record?.data.evidence_sha256;
+    expect(digest, "durable Run evidence digest").toMatch(/^[a-f0-9]{64}$/);
+    expect(digest).toBe(run.receipt?.controller_debug_sha256);
+    expect(record!.seq).toBeLessThan(terminal!.seq);
     return { run_id: run.run_id, job_id: attempt.job_id, ppu_alias: unit.ppu_alias,
-      site_id: unit.site_id, transaction_seq: transaction!.seq, record_id: transaction!.data!.record_id,
-      safe_off: true };
+      site_id: unit.site_id, evidence_seq: record!.seq, evidence_sha256: digest, safe_off: true };
   });
   const evidence = {
     batch_id: batchId, operations, outcome: batch.outcome, batch_seq: terminal!.seq, jobs,

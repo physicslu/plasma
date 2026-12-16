@@ -309,10 +309,10 @@ def test_controller_daily_history_http_route(manager):
 LOG = "/api/programming/production-log"
 
 
-def test_production_log_routes_list_download_rotate_delete_and_settings(manager, tmp_path):
-    """PERF-04-01: the Console's log routes; Clear Console has none, and only
-    a CLOSED file can be deleted (the ACTIVE one holds the Recovery checkpoint)."""
-    from plasma_manager.production_log import ProductionLog
+def test_production_log_routes_list_download_rotate_and_settings(manager, tmp_path):
+    """UEL-01: the Console's log routes. The Console line is the file line;
+    no route deletes a file or an event (D10: the user manages files)."""
+    from plasma_manager.production_log import ProductionLog, parse_line
 
     call, workflow, _poller, _batches = manager
     assert call("GET", f"{LOG}/files")[0] == 503   # no log open: unavailable, not empty
@@ -320,6 +320,7 @@ def test_production_log_routes_list_download_rotate_delete_and_settings(manager,
     try:
         status, events = call("GET", f"{LOG}/events?after=0&limit=10")
         assert status == 200 and events["events"][0]["category"] == "SYS"
+        assert events["epoch"] == log.epoch and "durable_seq" in events
         assert call("GET", f"{LOG}/events?limit=0")[0] == 400
         assert call("GET", f"{LOG}/events?after=-1")[0] == 400
         event = {"mode": "EMode", "event": "TARGET_SELECTED",
@@ -331,16 +332,18 @@ def test_production_log_routes_list_download_rotate_delete_and_settings(manager,
         assert call("POST", f"{LOG}/operator-events", {**event, "detail": "x" * 401})[0] == 400
         assert call("POST", f"{LOG}/operator-events", {**event, "detail": "bad\nline"})[0] == 400
         entries = call("GET", f"{LOG}/events?limit=2000")[1]["events"]
-        assert any(e["seq"] == saved["seq"] and e["category"] == "USR"
-                   and e["message"] == "PPU z2 selected" for e in entries)
-        # The Console shows the operator's line; the durable record keeps the attribution.
-        records = [json.loads(line) for path in (tmp_path / "production-log").glob("*.jsonl")
-                   for line in path.read_text().splitlines() if line.strip()]
-        assert any(r.get("seq") == saved["seq"] and r.get("data") == {
-            "origin": "browser_reported", "mode": "EMode", "event": "TARGET_SELECTED",
-            "ppu_alias": "z2", "detail": "PPU z2 selected"} for r in records)
+        shown = next(e for e in entries if e["seq"] == saved["seq"])
+        assert shown["category"] == "USR" and shown["event"] == "OPERATOR.TARGET_SELECTED"
+        # The Console line IS the file line; the JSON keeps the attribution.
+        log.flush_pending()
+        file_lines = [line for path in (tmp_path / "production-log").glob("*.log")
+                      for line in path.read_text().splitlines()]
+        assert shown["line"] in file_lines
+        record = parse_line(shown["line"].encode())
+        assert record["data"] == {"origin": "browser_reported", "mode": "EMode",
+                                  "ppu_alias": "z2", "detail": "PPU z2 selected"}
         assert log.entities("run") == {}
-        day = next(e["at"][:10] for e in entries if e["seq"] == saved["seq"])
+        day = shown["at"][:10]
         assert call("GET", f"{LOG}/events?date=2026-02-31")[0] == 400
         assert call("GET", f"{LOG}/events?before=1")[0] == 400
         assert call("GET", f"{LOG}/events?date={day}&after=1")[0] == 400
@@ -351,11 +354,11 @@ def test_production_log_routes_list_download_rotate_delete_and_settings(manager,
         first = call("GET", f"{LOG}/files")[1]["files"]
         assert [f["state"] for f in first] == ["ACTIVE"]
         active = first[0]["name"]
-        status, payload = call("DELETE", f"{LOG}/files/{active}")
-        assert status == 409 and payload["error"]["code"] == "production_log_file_protected"
+        assert call("DELETE", f"{LOG}/files/{active}")[0] == 404          # D10: no delete
 
         status, chunk = call("GET", f"{LOG}/files/{active}?offset=0&limit=16")
         assert status == 200 and chunk["next_offset"] == 16 and not chunk["eof"]
+        assert call("GET", f"{LOG}/files/20000101_000000.log")[0] == 404
         assert call("GET", f"{LOG}/files/20000101_000000.jsonl")[0] == 404
         assert call("GET", f"{LOG}/files/HEAD.json")[0] == 404
         assert call("GET", f"{LOG}/files/{active}?limit=0")[0] == 400
@@ -364,10 +367,8 @@ def test_production_log_routes_list_download_rotate_delete_and_settings(manager,
         status, payload = call("POST", f"{LOG}/rotate", {})
         assert status == 200 and payload["file"] != active
         states = {f["name"]: f["state"] for f in call("GET", f"{LOG}/files")[1]["files"]}
-        assert states == {active: "CLOSED", payload["file"]: "ACTIVE"}
-        status, payload = call("DELETE", f"{LOG}/files/{active}")
-        assert status == 200 and payload["deleted"] is True
-        assert not (tmp_path / "production-log" / active).exists()
+        assert states == {active: "HISTORY", payload["file"]: "ACTIVE"}
+        assert (tmp_path / "production-log" / active).exists()
 
         assert call("GET", f"{LOG}/settings")[1]["settings"]["max_file_bytes"] == 64 * 1024 * 1024
         assert call("PUT", f"{LOG}/settings", {"max_file_bytes": 1})[0] == 400
@@ -376,9 +377,8 @@ def test_production_log_routes_list_download_rotate_delete_and_settings(manager,
         # No route clears or rewrites events.
         assert call("DELETE", f"{LOG}/events")[0] == 404
         assert call("POST", f"{LOG}/events", {})[0] == 404
-        messages = [e["message"] for e in call("GET", f"{LOG}/events?limit=2000")[1]["events"]]
-        assert any("LOG FILE DELETED" in m for m in messages)
-        assert any("LOG SETTINGS" in m for m in messages)
+        names = [e["event"] for e in call("GET", f"{LOG}/events?limit=2000")[1]["events"]]
+        assert "LOG.SETTINGS" in names and names.count("LOG.OPEN") == 2
     finally:
         log.close()
         workflow.production_log = None

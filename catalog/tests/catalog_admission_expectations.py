@@ -16,26 +16,38 @@ def mapped_count(vendor=None):
 
 
 @lru_cache(maxsize=1)
-def _accepted_l2_counts():
+def accepted_results():
     from catalog.catalog_engineering_repository import _read_accepted_results
 
-    catalog = get_default_device_catalog()
-    accepted = _read_accepted_results(default_catalog_manifest_path(), catalog)
+    return _read_accepted_results(default_catalog_manifest_path(), get_default_device_catalog())
+
+
+@lru_cache(maxsize=1)
+def _accepted_counts():
+    accepted = accepted_results()
     return Counter(
-        (row.vendor, row.mapping_status == "mapped")
-        for row in catalog.records
-        if accepted[(row.vendor.casefold(), row.identifier.casefold())][4]["catalog_level"] == 2
+        (row.vendor, row.mapping_status == "mapped",
+         accepted[(row.vendor.casefold(), row.identifier.casefold())][4]["catalog_level"])
+        for row in get_default_device_catalog().records
     )
 
 
+def accepted_level_counts(vendor=None, *, mapped=None):
+    """Independent live level expectations from the accepted Git ledger."""
+    levels = {str(level): 0 for level in range(4)}
+    for (owner, is_mapped, level), count in _accepted_counts().items():
+        if (vendor is None or owner == vendor) and (mapped is None or is_mapped == mapped):
+            levels[str(level)] += count
+    return levels
+
+
 def accepted_l2_count(vendor=None, *, mapped=None):
-    """Check live totals against accepted Exact results, not the SQLite projection."""
-    return sum(count for (owner, is_mapped), count in _accepted_l2_counts().items()
-               if (vendor is None or owner == vendor) and (mapped is None or is_mapped == mapped))
+    return accepted_level_counts(vendor, mapped=mapped)["2"]
 
 
 def nxp_l1_count():
-    return manifest_count("NXP") - 46
+    counts = accepted_level_counts("NXP")
+    return sum(counts[str(level)] for level in (1, 2, 3))
 
 
 # Independent expected set from frozen L1 identity/driver inventory.
@@ -67,6 +79,41 @@ def copy_verified_selector_fixture(target):
     copyfile(artifact, target)
     CatalogSqliteShadowRepository(target).read_product_snapshot(expected_revision=revision)
     return revision
+
+
+
+def frozen_route_catalog(relative_source):
+    """Read an original cohort, using the strict production route assertions."""
+    from plasma_web.device_catalog import DeviceCatalog
+
+    manifest = default_catalog_manifest_path()
+    frozen = DeviceCatalog.from_csv(manifest.parent / relative_source)
+    return DeviceCatalog(frozen.records, catalog_id=frozen.catalog_id, status="production")
+
+
+def assert_frozen_l1_selector(test, query, expected, *, promoted=()):
+    """Check the reviewed orders, not the number of today's family results."""
+    from plasma_web.legacy_device_selector import _device_search_payload
+
+    def pages(levels=(1, 2, 3)):
+        limit = 100
+        def fetch(offset):
+            return _device_search_payload(query, limit, offset, levels=levels)
+        first = fetch(0)
+        yield from first["results"]
+        for offset in range(limit, first["total_count"], limit):
+            yield from fetch(offset)["results"]
+
+    selected = [item for item in pages() if item["identifier"] in expected]
+    test.assertEqual({item["identifier"] for item in selected}, expected)
+    test.assertEqual(len(selected), len(expected))
+    promoted = set(promoted)
+    test.assertTrue(promoted <= expected)
+    for item in selected:
+        qualified = item["identifier"] in promoted
+        test.assertEqual(item["catalog_level"], 2 if qualified else 1)
+        test.assertEqual(item["job_selectable"], qualified)
+    test.assertEqual(expected.intersection(item["identifier"] for item in pages((2, 3))), promoted)
 
 
 def nxp_lpc111x_l2_keys():

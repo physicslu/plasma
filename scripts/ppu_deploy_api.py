@@ -419,10 +419,14 @@ class BootstrapAPIClient:
             if any(type(value) is not str or not value for value in
                    (gateway_host, ppu_id, facility_id, display_name)):
                 raise DeploymentAPIError("API_RUNTIME_IDENTITY_REQUIRED")
+            if type(archive_sha256) is not str or not _HEX64.fullmatch(archive_sha256):
+                raise DeploymentAPIError("API_OWNER_ARCHIVE_SHA256_REQUIRED")
             body = {
                 "kind": kind, "upload_id": upload_id,
                 "gateway_host": gateway_host, "ppu_id": ppu_id,
                 "facility_id": facility_id, "display_name": display_name,
+                # The release replaces the Root FPGA code closure (#1817 P1).
+                "authorization": self._authorize("runtime.deploy", archive_sha256, upload_id),
             }
         else:
             if any(value is not None for value in

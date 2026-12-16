@@ -398,7 +398,7 @@ def ppu_submit(manager_config: Path, alias: str, artifact: Path | None, digest: 
             if (not isinstance(committed, dict) or committed.get("upload_id") != upload_id
                     or committed.get("state") != "committed" or committed.get("sha256") != digest):
                 raise ManagerUnknown("commit receipt identity mismatch")
-            payload = ({"upload_id": upload_id, **(first_install or {}),
+            payload = ({"upload_id": upload_id, "archive_sha256": digest, **(first_install or {}),
                         **({"force": True} if force else {})} if kind == "ppu-runtime" else
                        {"kind": "bundle", "upload_id": upload_id, "archive_sha256": digest})
             journal.save(stage="deployment", submission="OUTCOME_UNKNOWN", deployment_post_count=1)

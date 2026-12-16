@@ -62,7 +62,8 @@ jobs:
           python -m pytest -q
           software/python/tests/test_windows_control_station_installer.py
           software/python/tests/test_control_station_runtime.py
-          software/python/tests/test_manager_journal_serialization.py
+          software/python/tests/test_manager_event_log.py
+          software/python/tests/test_manager_event_log_faults.py
       - name: Install Web build dependencies
         working-directory: controller/web
         run: npm ci

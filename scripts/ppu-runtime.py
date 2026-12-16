@@ -82,6 +82,9 @@ CATALOG_ONLY_MODULES = (
 CONTROL_PLANE_DIR = "control-plane"
 CONTROL_PLANE_MANIFEST = "control-plane-manifest.json"
 CONTROL_PLANE_SCHEMA = "plasma.ppu.control-plane.v1"
+# #1817 P1: the protected Root code closure ships beside the control plane,
+# never inside it; the Deployment Coordinator installs it into its own tree.
+ROOT_CODE_DIR = "root-code"
 SITE_ADAPTER_MODULE = "ppu_site_adapter_abi5.py"
 RUNTIME_SITE_WORKER_CLIENT = "plasma_interfaces/site_worker_c3.py"
 
@@ -185,6 +188,18 @@ def _build_control_plane(repo_root: Path, destination: Path) -> str:
     (destination / CONTROL_PLANE_MANIFEST).write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return protocol
+
+
+def _build_root_code(repo_root: Path, destination: Path) -> None:
+    installer = _bootstrap_installer(repo_root)
+    for relative in installer.root_code_files():
+        source = repo_root / relative
+        if source.is_symlink() or not source.is_file():
+            raise PPURuntimePackagingError(f"Root code source is missing: {relative}")
+        target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        target.chmod(0o644)
 
 
 def _read_json(path: Path) -> dict[str, object]:
@@ -437,6 +452,7 @@ def build_runtime(*, repo_root: Path, output_dir: Path,
             (repo_root / "software" / "python" / RUNTIME_SITE_WORKER_CLIENT).read_text(encoding="utf-8"),
             "PROTOCOL")
         worker_protocol = _build_control_plane(repo_root, output_dir / CONTROL_PLANE_DIR)
+        _build_root_code(repo_root, output_dir / ROOT_CODE_DIR)
         if pin_router_compiler is not None:
             native = _load_script(repo_root / "software/python/plasma_interfaces/pin_router.py",
                                   "plasma_pin_router_build")

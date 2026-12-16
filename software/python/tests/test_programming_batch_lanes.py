@@ -12,7 +12,7 @@ from plasma_manager.programming import ProgrammingError
 from plasma_manager.programming_batch import ProgrammingBatchCoordinator
 from .test_bundle_programming_workflow import FakeGateway, image
 from .test_programming_batch_targets import MultiplexGateway, rig, one, with_start
-from .test_manager_journal_serialization import store_journal, stored_journal
+from .event_log_fixture import lines, stored_journal
 
 WAIT = 10
 
@@ -717,22 +717,18 @@ def test_journal_failure_never_submits_peer_or_retry(tmp_path, journal):
     h = Harness(tmp_path, (1, 2))
     gateway = h.gateways["z2"]
     armed = threading.Event()
-    if journal == "batch":
-        original = h.batches._write_journal_locked
-        def persist():
-            if armed.is_set():
-                failed.set()
-                raise OSError("journal unavailable")
-            original()
-        h.batches._write_journal_locked = persist
-    else:
-        original = h.workflow._write_journal_locked
-        def persist():
-            if armed.is_set():
-                failed.set()
-                raise OSError("journal unavailable")
-            original()
-        h.workflow._write_journal_locked = persist
+    log = h.workflow.production_log
+    original = log.append
+    kinds = {"batch": {"batch", "unit"}, "run": {"run"}}[journal]
+
+    def persist(events, **kwargs):
+        # After the first POST, every write of the chosen component fails.
+        if armed.is_set() and any(item["data"].get("entity") in kinds for item in events):
+            failed.set()
+            raise OSError("journal unavailable")
+        return original(events, **kwargs)
+
+    log.append = persist
     failed = threading.Event()
     original_plan = h.workflow.plan
     def plan(alias, body, **kw):
@@ -764,25 +760,25 @@ def test_journal_failure_never_submits_peer_or_retry(tmp_path, journal):
         assert batch["outcome"] == "OUTCOME_UNKNOWN"
 
 
-@pytest.mark.parametrize("state, expected", [("planned", "BLOCKED"), ("starting", "OUTCOME_UNKNOWN")])
-def test_crash_boundary_without_run_answer_never_resubmits(tmp_path, state, expected):
+@pytest.mark.parametrize("state", ["planned", "starting"])
+def test_crash_boundary_without_run_answer_never_resubmits(tmp_path, state):
+    """R3: an attempt that has no Run never had a RUN.INTENT, so no Job was
+    sent: a restart concludes BLOCKED (never resubmits, never latches)."""
     pending = []
     batches, workflow, gateways, _ = rig(tmp_path, spawn_batch=pending.append)
     started = batches.start_batch(with_start(workflow, [one("z2", 1, 2)]))
     batch = batches._batches[started["batch"]["batch_id"]]
-    batch["units"][0]["attempts"].append({"attempt": 1, "state": state, "plan_id": "lost-plan", "run_id": None})
+    unit = batch["units"][0]
+    unit["attempts"].append({"attempt": 1, "state": state, "plan_id": "lost-plan", "run_id": None})
     with batches._lock:
-        batches._persist_locked()
+        batches._emit_locked([batches._unit_event(batch, unit, "ATTEMPT.STARTED", "test",
+                                                  fields=("attempts",))])
     restarted = ProgrammingBatchCoordinator(workflow, journal_path=tmp_path / "batches.json")
     final = restarted.status_batch(batch["batch_id"])["batch"]
-    assert [u["outcome"] for u in final["units"]] == [expected, "BLOCKED"]
+    assert [u["outcome"] for u in final["units"]] == ["BLOCKED", "BLOCKED"]
+    assert final["units"][0]["reason"] == "MANAGER_RESTARTED_BEFORE_SUBMISSION"
     assert gateways["z2"].posts == []
-    if state == "starting":
-        assert restarted._site_block("z2", 2)[1] == "OUTCOME_UNKNOWN_UNRESOLVED"
-        restarted.spawn = lambda target: target()
-        another = restarted.start_batch(with_start(workflow, [one("z2", 2)]))["batch"]
-        assert another["outcome"] == "BLOCKED" and gateways["z2"].posts == []
-
+    assert restarted._site_block("z2", 1) is None
 
 
 def test_stop_during_plan_prevents_start_and_does_not_fabricate_cancellation(tmp_path):
@@ -1089,7 +1085,7 @@ def test_acked_terminal_run_is_held_until_its_lane_consumes_it(tmp_path, monkeyp
         while len(set(acked)) < 8 and time.monotonic() < deadline:
             time.sleep(0.005)
         assert len(set(acked)) == 8, "every PPU ACK completed before any lane consumed"
-        held = stored_journal((tmp_path / "runs.json"))["runs"]
+        held = stored_journal(tmp_path / "runs.json", open_only=True)["runs"]
         # ACK retired PPU Status evidence only; the Manager Run is still owned.
         assert {r["run_id"] for r in held} >= set(acked)
         if stop:
@@ -1104,10 +1100,10 @@ def test_acked_terminal_run_is_held_until_its_lane_consumes_it(tmp_path, monkeyp
     assert all(a["job_id"] and a["safe_off"] is True for u in batch["units"] for a in u["attempts"])
     # Protection ends once the Batch consumed and archived every Run.
     assert not any(r.lane_held for r in h.workflow._runs.values())
-    assert len(stored_journal((tmp_path / "runs.json"))["runs"]) <= 1
+    assert stored_journal(tmp_path / "runs.json", open_only=True)["runs"] == []
     day = stored_journal((tmp_path / "batches.json"))["batches"][0]["finished_at"][:10]
     history = h.batches.controller_history(day, limit=1000)["records"]
-    archived = {r["job_id"] for rec in history for r in rec.get("transaction_receipts", [])}
+    archived = {a["job_id"] for rec in history for a in rec.get("attempts", [])}
     assert {a["job_id"] for u in batch["units"] for a in u["attempts"]} <= archived
 
 
@@ -1147,7 +1143,7 @@ def test_restart_after_ack_before_lane_consumption_settles_from_held_runs(tmp_pa
     assert [u["outcome"] for u in batch["units"]] == ["PASS"] * 4
     assert len(h.gateways["z2"].posts) == posts
     assert not any(r.lane_held for r in restarted._runs.values())
-    assert len(stored_journal((crashed / "runs.json"))["runs"]) <= 1
+    assert stored_journal(crashed / "runs.json", open_only=True)["runs"] == []
 
 
 def test_lane_hold_never_retires_unknown_or_unacknowledged_runs(tmp_path, monkeypatch):
@@ -1190,7 +1186,7 @@ def test_multi_cycle_retention_boundary_keeps_every_transaction(tmp_path, monkey
         jobs += [r["job_id"] for r in h.batches.cycle_records(batch["batch_id"], limit=100)["records"]
                  for r in r.get("attempts", [])]
         assert not any(r.lane_held for r in h.workflow._runs.values())
-        assert len(stored_journal((tmp_path / "runs.json"))["runs"]) <= 1
+        assert stored_journal(tmp_path / "runs.json", open_only=True)["runs"] == []
     assert len(jobs) == len(set(jobs)) == 72 == len(h.gateways["z2"].posts)
 
 
@@ -1223,8 +1219,10 @@ def test_inflight_ack_is_not_backlog_and_is_never_sent_twice(tmp_path, monkeypat
     assert batch["outcome"] == "PASS" and batch["counts"]["attempts"] == 4
     assert len(calls) == len(set(calls)) == 4
     day = batch["finished_at"][:10]
-    records = h.batches.controller_history(day, limit=1000)["records"]
-    debug = [r["job_id"] for r in records if r.get("type") == "transaction"]
+    del day
+    # Each Job's PPU evidence is written once (RUN.EVIDENCE), never twice.
+    debug = [line["data"]["evidence"]["job_id"] for line in lines(tmp_path / "runs.json")
+             if line["event"] == "RUN.EVIDENCE"]
     assert len(debug) == len(set(debug)) == 4
 
 

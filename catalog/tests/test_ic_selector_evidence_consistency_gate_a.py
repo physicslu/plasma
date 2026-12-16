@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from catalog_admission_expectations import accepted_results
 import os
 import tempfile
 import unittest
@@ -19,9 +20,19 @@ class ICSelectorEvidenceConsistencyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.catalog = get_default_device_catalog()
-        # This source-only contract belongs to the two frozen Gate-A cohorts.
+        # Gate A is about the active source-only bindings, not a permanent
+        # count or qualification level for everyone in the named families.
+        route_owners = {
+            "catalog/qualification/microchip_pic32mx_route_evidence.py": "PIC32MX",
+            "catalog/qualification/microchip_saml1x_route_evidence.py": "SAML1X",
+        }
+        cls.gate_a = {
+            exact: route_owners[owner]
+            for (vendor, exact), (_, _, _, proof, _) in accepted_results().items()
+            if vendor == "microchip" and (owner := proof["binding"].partition("@")[0]) in route_owners
+        }
         cls.microchip = [r for r in cls.catalog.records if r.vendor == "Microchip"
-                         and r.family in {"PIC32MX", "SAML1X"}]
+                         and r.identifier.casefold() in cls.gate_a]
         # Offline test fixture: runtime Selector always consumes a qualified SQLite revision.
         cls._sqlite_temporary = tempfile.TemporaryDirectory(prefix="plasma-selector-regression-")
         cls.addClassCleanup(cls._sqlite_temporary.cleanup)
@@ -32,9 +43,7 @@ class ICSelectorEvidenceConsistencyTests(unittest.TestCase):
         cls.addClassCleanup(cls._sqlite_environment.stop)
 
     def test_frozen_gate_a_upstream_evidence_and_job_denied(self):
-        self.assertEqual(len(self.microchip), 1015)
-        self.assertEqual(sum(r.family == "PIC32MX" for r in self.microchip), 893)
-        self.assertEqual(sum(r.family == "SAML1X" for r in self.microchip), 122)
+        self.assertEqual({r.identifier.casefold(): r.family for r in self.microchip}, self.gate_a)
         for row in self.microchip:
             with self.subTest(icpn=row.icpn):
                 evidence = microchip_upstream_openocd_evidence(row)

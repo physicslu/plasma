@@ -149,13 +149,17 @@ jobs:
             --inputs release/plasma-openocd-engine.json --architecture "$ARCH" \
             | python -c 'import json,sys; print(json.load(sys.stdin)["build_inputs_sha256"])')"
           echo "build_inputs_sha256=$key" >> "$GITHUB_OUTPUT"
-          read -r pinned_bi pinned_artifact < <(python -c '
+          read -r pinned_bi pinned_artifact pinned_admission < <(python -c '
           import json,sys
           p=json.load(open("release/plasma-openocd-engine-artifacts.json"))["artifacts"][sys.argv[1]]
-          print(p["build_inputs_sha256"],p["artifact_sha256"])' "$ARCH")
+          print(p["build_inputs_sha256"],p["artifact_sha256"],p["admission_sha256"])' "$ARCH")
           [[ "$pinned_artifact" =~ ^[0-9a-f]{64}$ ]]
           echo "artifact_sha256=$pinned_artifact" >> "$GITHUB_OUTPUT"
-          if [ "$key" = "$pinned_bi" ]; then
+          # The packaged admission is outside build_inputs: a pinned artifact
+          # carrying another admission is never reused (repack, not recompile).
+          admission="$(python -c 'import json; print(json.load(open("release/plasma-openocd-engine.json"))["packaging"]["admission"])')"
+          source_admission="$(sha256sum "$admission" | cut -d' ' -f1)"
+          if [ "$key" = "$pinned_bi" ] && [ "$source_admission" = "$pinned_admission" ]; then
             echo "pin_matches=true" >> "$GITHUB_OUTPUT"
           else
             echo "pin_matches=false" >> "$GITHUB_OUTPUT"

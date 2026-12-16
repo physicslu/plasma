@@ -7,15 +7,17 @@ on:
     paths:
       - "release/plasma-openocd-engine.json"
       - "release/plasma-openocd-engine-artifacts.json"
-      - "release/openocd-qualification/**"
+      # This historical test owns STM32F1 source packets, not all qualification releases.
+      - "release/openocd-qualification/*stm32f1*.json"
+      - "docs/architecture/stm32f103-high-xl-l2-data-only-gap-audit-20261127.md"
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
-      - "data/ic-support/profiles/programming/stm32f1-xl-density-flash-v0.json"
+      - "data/ic-support/profiles/programming/stm32f1*.json"
       - "data/ic-support/profiles/memory-geometry/stm32f103*"
       - "catalog/qualification/openocd_software_qualification.py"
       - "catalog/qualification/programming_qualification.py"
-      - "catalog/tests/test_openocd_software_qualification_v1.py"
-      - "catalog/tests/test_programming_qualification.py"
-      - "data/device-catalog/production/icpn-v1-manifest.json"
+      - "catalog/research/test_openocd_software_qualification_v1.py"
+      - "catalog/research/test_stm32f103_low_density_v10_candidate.py"
+      - "catalog/qualification/stm32f103_low_density_candidate.py"
       - "data/device-catalog/research/stm32f1-commercial-icpn.csv"
       - "data/device-catalog/research/stm32f1-commercial-icpn-v2.csv"
       - "data/device-catalog/research/stm32f1-ordering-authority-v2.4.json"
@@ -36,12 +38,11 @@ on:
       - "data/ic-support/profiles/memory-geometry/stm32f103ze-512k-v0.json"
       - "data/ic-support/openocd-comparison/stm32f103c8t6-openocd-v0.12.0-v1.json"
       - "data/ic-support/openocd-comparison/stm32f103-high-density-openocd-v0.12.0-v1.json"
+      - "data/ic-support/benchmarks/stm32f103c/source-lock.json"
       - "data/ic-support/benchmarks/stm32f103c/vendor-neutral-admission-contract-v1.json"
       - "data/ic-support/benchmarks/stm32f103-high-density/programming-review-v1.json"
       - "data/ic-support/benchmarks/stm32f103-high-density/programming-review-v2.json"
       - "data/ic-support/benchmarks/stm32f103-high-density/programming-review-v3.json"
-      - "data/ic-support/profiles/programming/stm32f1-medium-density-flash-v0.json"
-      - "data/ic-support/profiles/programming/stm32f1-high-density-flash-v0.json"
       - "data/ic-support/bindings/stm32f103c-pilot-v0.json"
       - "data/ic-support/manufacturer-baseline/stm32f103c8t6-manufacturer-only-v1.json"
       - "data/ic-support/execution-ir/stm32f103c-programming-execution-ir-v0.json"
@@ -50,15 +51,17 @@ on:
     paths:
       - "release/plasma-openocd-engine.json"
       - "release/plasma-openocd-engine-artifacts.json"
-      - "release/openocd-qualification/**"
+      # This historical test owns STM32F1 source packets, not all qualification releases.
+      - "release/openocd-qualification/*stm32f1*.json"
+      - "docs/architecture/stm32f103-high-xl-l2-data-only-gap-audit-20261127.md"
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
-      - "data/ic-support/profiles/programming/stm32f1-xl-density-flash-v0.json"
+      - "data/ic-support/profiles/programming/stm32f1*.json"
       - "data/ic-support/profiles/memory-geometry/stm32f103*"
       - "catalog/qualification/openocd_software_qualification.py"
       - "catalog/qualification/programming_qualification.py"
-      - "catalog/tests/test_openocd_software_qualification_v1.py"
-      - "catalog/tests/test_programming_qualification.py"
-      - "data/device-catalog/production/icpn-v1-manifest.json"
+      - "catalog/research/test_openocd_software_qualification_v1.py"
+      - "catalog/research/test_stm32f103_low_density_v10_candidate.py"
+      - "catalog/qualification/stm32f103_low_density_candidate.py"
       - "data/device-catalog/research/stm32f1-commercial-icpn.csv"
       - "data/device-catalog/research/stm32f1-commercial-icpn-v2.csv"
       - "data/device-catalog/research/stm32f1-ordering-authority-v2.4.json"
@@ -79,12 +82,11 @@ on:
       - "data/ic-support/profiles/memory-geometry/stm32f103ze-512k-v0.json"
       - "data/ic-support/openocd-comparison/stm32f103c8t6-openocd-v0.12.0-v1.json"
       - "data/ic-support/openocd-comparison/stm32f103-high-density-openocd-v0.12.0-v1.json"
+      - "data/ic-support/benchmarks/stm32f103c/source-lock.json"
       - "data/ic-support/benchmarks/stm32f103c/vendor-neutral-admission-contract-v1.json"
       - "data/ic-support/benchmarks/stm32f103-high-density/programming-review-v1.json"
       - "data/ic-support/benchmarks/stm32f103-high-density/programming-review-v2.json"
       - "data/ic-support/benchmarks/stm32f103-high-density/programming-review-v3.json"
-      - "data/ic-support/profiles/programming/stm32f1-medium-density-flash-v0.json"
-      - "data/ic-support/profiles/programming/stm32f1-high-density-flash-v0.json"
       - "data/ic-support/bindings/stm32f103c-pilot-v0.json"
       - "data/ic-support/manufacturer-baseline/stm32f103c8t6-manufacturer-only-v1.json"
       - "data/ic-support/execution-ir/stm32f103c-programming-execution-ir-v0.json"
@@ -117,7 +119,7 @@ jobs:
           python -m py_compile \
             catalog/qualification/openocd_software_qualification.py \
             catalog/qualification/programming_qualification.py
-          python catalog/tests/test_openocd_software_qualification_v1.py
-          python catalog/tests/test_programming_qualification.py
+          python -m unittest catalog.research.test_openocd_software_qualification_v1 \
+            catalog.research.test_stm32f103_low_density_v10_candidate
       - name: Validate reusable SHA-pinned Engine evidence
         run: python catalog/tools/validate-engine-qualification-evidence.py

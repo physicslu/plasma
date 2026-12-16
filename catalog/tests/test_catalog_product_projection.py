@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from copy import deepcopy
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -12,7 +13,7 @@ from catalog.catalog_engineering_repository import _read_accepted_results, valid
 from plasma_web.device_catalog import DeviceCatalogIntegrityError, default_catalog_manifest_path, get_default_device_catalog
 from catalog.qualification.family_ready import get_default_family_ready_registry
 from catalog.qualification.physical_compatibility import get_default_physical_compatibility_registry
-from software.python.tests.product_catalog_fixture import product_snapshot
+from software.python.tests.product_catalog_fixture import product_qualification, product_snapshot
 
 
 def _source(record):
@@ -82,7 +83,7 @@ def test_git_delta_noop_does_not_start_software_qualification(monkeypatch) -> No
     path = default_catalog_manifest_path()
     result = validate_accepted_catalog_delta(path, path, set())
     assert result == {"qualified": [], "unchanged": get_default_device_catalog().size,
-                      "software_provider_initializations": 0}
+                      "software_provider_initializations": 0, "candidate_route_initializations": 0}
 
 
 def test_git_delta_rejects_unknown_engineering_input_before_provider(monkeypatch) -> None:
@@ -109,6 +110,7 @@ def test_git_delta_ci_consumers_reuse_existing_results(monkeypatch) -> None:
     assert validate_accepted_catalog_delta(path, path, _CATALOG_CI_CONSUMERS) == {
         "qualified": [], "unchanged": get_default_device_catalog().size,
         "software_provider_initializations": 0,
+        "candidate_route_initializations": 0,
     }
 
 
@@ -164,6 +166,44 @@ def test_new_candidate_binding_requires_actual_blob_and_exact_scope(tmp_path) ->
     assert not _candidate_binding_matches_source(f"{path}@{'0' * 40}", path, {path}, tmp_path)
 
 
+@pytest.mark.parametrize("part", ("PIC32MX110F016B-I/ML", "ATSAML10D14A-MF"))
+def test_retained_microchip_exact_route_requires_its_unchanged_locked_owner(part) -> None:
+    from catalog.catalog_engineering_repository import (
+        _MICROCHIP_ORIGINAL_IDENTITIES, _original_mcp_identity,
+        _retained_microchip_exact_route, _validate_exact_identity_source,
+    )
+    from plasma_web.device_catalog import _git_blob_sha
+
+    manifest = default_catalog_manifest_path()
+    root = manifest.parents[3]
+    catalog = get_default_device_catalog()
+    exact = catalog.resolve("Microchip", part)
+    proof = _read_accepted_results(manifest, catalog)[("microchip", exact.identifier.casefold())][3]
+    candidate = replace(exact, source_reference=exact.source_reference +
+                        f"; https://www.microchip.com/en-us/product/{exact.base_device}")
+    identity = _original_mcp_identity(root, exact.family, exact.identifier, {})
+    _validate_exact_identity_source(candidate, exact, set(), set(), None, mcp_identity=identity)
+    assert _retained_microchip_exact_route(candidate, exact, proof, proof, set(), root)
+
+    # A valid blob identifies file bytes, not the authority to review this order.
+    other_family = "PIC32MX" if exact.family == "SAML1X" else "SAML1X"
+    wrong_path, _ = _MICROCHIP_ORIGINAL_IDENTITIES[other_family]
+    guard_path = "catalog/qualification/microchip_phase1_admission_guard.py"
+    wrong = {**proof, "binding": f"{wrong_path}@{_git_blob_sha((root / wrong_path).read_bytes())}"}
+    assert not _retained_microchip_exact_route(candidate, exact, wrong, proof, set(), root)
+    assert not _retained_microchip_exact_route(candidate, exact, wrong, wrong, set(), root)
+    assert not _retained_microchip_exact_route(
+        replace(candidate, base_device=exact.base_device + "OTHER"), exact, proof, proof, set(), root)
+    assert not _retained_microchip_exact_route(candidate, exact, proof, proof, {guard_path}, root)
+    with pytest.raises(DeviceCatalogIntegrityError, match="original locked Exact record"):
+        _validate_exact_identity_source(
+            candidate, exact, set(), set(), None,
+            mcp_identity={**identity, "original_mcp_response_sha256_refs": "0" * 64})
+    assert not _retained_microchip_exact_route(
+        replace(candidate, source_reference=candidate.source_reference.replace(
+            "www.microchip.com", "www.microchip.example")), exact, proof, proof, set(), root)
+
+
 def test_new_mcp_candidate_must_match_original_locked_exact_base_and_digest() -> None:
     from catalog.catalog_engineering_repository import _validate_exact_identity_source
     from catalog.qualification.data_qualification import locked_csv
@@ -195,6 +235,81 @@ def test_new_mcp_candidate_must_match_original_locked_exact_base_and_digest() ->
     ):
         with pytest.raises(DeviceCatalogIntegrityError, match="original locked Exact record"):
             verify(**change)
+
+
+
+def test_mcp_exact_identity_can_admit_l0_without_a_programming_route(tmp_path) -> None:
+    import csv
+    import hashlib
+
+    from catalog.catalog_engineering_repository import _accepted_identity_digest
+    from catalog.qualification.programming_qualification import (
+        ProgrammingQualificationRegistry, _k10_m100_qualification_sources,
+    )
+    from plasma_web.catalog_product_projection import project_product_display
+    from plasma_web.device_catalog import ADMITTED_CANONICAL_FIELDS, DeviceCatalog, _git_blob_sha
+
+    manifest = default_catalog_manifest_path()
+    root = manifest.parents[3]
+    rel = manifest.relative_to(root)
+    actual = json.loads(manifest.read_bytes())
+    reviewed = next(x for x in actual["sources"] if x["family"] == "SAML1X")
+    source_dir = "data/device-catalog/research/"
+    archive = source_dir + "microchip-phase1-remaining2441-exact-identity-v1.csv"
+    shared = sorted({name for paths, _ in _k10_m100_qualification_sources(root) for name in paths})
+    for target in (tmp_path / "before", tmp_path / "after"):
+        for name in (archive, *shared, "data/ic-support/device-basic/stm32g0-device-basic-v1.json",
+                     (manifest.parent / reviewed["path"]).resolve().relative_to(root).as_posix(),
+                     "data/device-catalog/production/accepted/microchip/saml1x.json"):
+            path = target / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((root / name).read_bytes())
+        methods = target / "data/device-catalog/qualification/manifest.json"
+        methods.parent.mkdir(parents=True)
+        methods.write_text('{"schema_version":1,"families":[]}', encoding="utf-8")
+        (target / rel).write_text(json.dumps({**actual, "sources": [reviewed]}), encoding="utf-8")
+    before, after = (tmp_path / side / rel for side in ("before", "after"))
+    exact, base = "ATSAMC20E15A-ANT", "ATSAMC20E15A"
+    with (root / archive).open(newline="", encoding="utf-8") as f:
+        receipt = next(x for x in csv.DictReader(f) if x["icpn"] == exact)
+    path = after.parent.parent / "research" / "samc20-acceptance-probe.csv"
+    shard = after.parent / "accepted/microchip/samc20.json"
+
+    def verify(digest):
+        with path.open("w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=ADMITTED_CANONICAL_FIELDS)
+            w.writeheader()
+            w.writerow(dict.fromkeys(ADMITTED_CANONICAL_FIELDS, "") | {
+                "manufacturer": "Microchip", "icpn": exact, "base_device": base,
+                "family": "SAMC20", "series": "SAMC20E", "package": "TQFP",
+                "pin_count": "32", "flash_size": "32 KiB", "temperature_grade": "-40..105 C",
+                "mapping_status": "no_mapping", "source_authority": "Microchip Technology official",
+                "source_type": "microchip_official_mcp_exact_ordering",
+                "verification_status": "verified_microchip_mcp_exact_ordering",
+                "source_reference": f"partNumber={exact}; basePartNumber={base}; "
+                                    f"original_response_sha256={digest}; "
+                                    f"https://www.microchip.com/en-us/product/{base}",
+            })
+        data = path.read_bytes()
+        added = dict(manufacturer="Microchip", family="SAMC20", path="../research/" + path.name,
+                     row_count=1, git_blob_sha=_git_blob_sha(data), sha256=hashlib.sha256(data).hexdigest())
+        after.write_text(json.dumps({**actual, "sources": [reviewed, added]}), encoding="utf-8")
+        row = DeviceCatalog.from_manifest(after).resolve("Microchip", exact)
+        previous = DeviceCatalog.from_manifest(before)
+        registry = ProgrammingQualificationRegistry(DeviceCatalog((row,), status="production"), ())
+        result = project_product_qualification(row, registry.describe("Microchip", exact))
+        assert result["catalog_level"] == 0 and not result["execution_authorized"]
+        proof = dict(binding="", data={}, source_revision_sha256=row.catalog_revision_sha256)
+        display = project_product_display(row, {"backend_providers": []})
+        shard.write_text(json.dumps([[result, proof, [[exact, _accepted_identity_digest(row), display]]]]),
+                         encoding="utf-8")
+        report = validate_accepted_catalog_delta(before, after, {rel.as_posix(), source_dir + path.name})
+        assert report == dict(qualified=[["Microchip", exact]], unchanged=previous.size,
+                              software_provider_initializations=0, candidate_route_initializations=0)
+
+    verify(receipt["original_mcp_response_sha256_refs"])
+    with pytest.raises(DeviceCatalogIntegrityError, match="original locked Exact record"):
+        verify("0" * 64)
 
 
 def test_git_delta_allows_real_order_without_peer_but_requires_source_and_route() -> None:
@@ -442,3 +557,24 @@ def test_h7_source_only_sector_projection_preserves_exact_geometry() -> None:
         assert len(variants) == 1 and variants[0]["bank_mode"] == "single"
         assert len(variants[0]["sectors"]) == count
         validate_product_qualification(row, product)
+
+
+def test_current_stm32_held_qualification_is_not_promoted() -> None:
+    """Preserve the prior exact negative probes without replaying a transaction."""
+    packet = json.loads((Path(__file__).resolve().parents[2] /
+        "release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json").read_text())
+    held = {"STM32F100VET6", "STM32F101RBH6", "STM32F103RBH6R",
+            "STM32F103RBH6RTR", "STM32F105RCT6V", "STM32F105RCT6W"}
+    held.update(row["icpn"] for row in packet["blocked_candidates"])
+    for icpn in held:
+        q = product_qualification("STMicroelectronics", icpn)
+        assert q["catalog_level"] == 1
+        assert not q["job_selectable"]
+
+
+def test_catalog_fingerprint_streaming_preserves_canonical_digest():
+    from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository, _digest
+    for metadata, rows in [({}, []), ({"vendor": "測試", "count": 2},
+                            [("st", "abc", '{"x":"\\n"}', None),
+                             ("nxp", "xyz", '{"x":"µ"}', "{}")])]:
+        assert CatalogSqliteShadowRepository._fingerprint(metadata, rows) == _digest({"metadata": metadata, "rows": rows})

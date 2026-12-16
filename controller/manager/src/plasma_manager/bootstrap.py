@@ -19,6 +19,7 @@ from .client import PPUHTTPError, PPUHttpClient
 from .config import normalize_endpoint
 from .registry import PPURegistryStore, RegistryEntryNotFound, normalize_registry_alias
 from .owner_authorization import (
+    RUNTIME_DEPLOY,
     ADMIT,
     INSTALL,
     ACTIVATE,
@@ -973,7 +974,7 @@ class ManagerBootstrapCoordinator:
 
         # ``force`` (DPS-01): an explicit RECOVERY -> DEPLOYMENT repair the
         # PPU admits only from RECOVERY under its own safety checks.
-        allowed = {"upload_id", "force"}
+        allowed = {"upload_id", "archive_sha256", "force"}
         runtime = _payload.get("runtime")
         if isinstance(runtime, dict) and runtime.get("state") == "runtime_absent":
             allowed |= {"ppu_id", "facility_id", "display_name"}
@@ -981,5 +982,10 @@ class ManagerBootstrapCoordinator:
         if unexpected:
             raise BootstrapManagerError(f"unsupported Manager deployment fields: {', '.join(sorted(unexpected))}")
         request = dict(body)
+        upload_id = _hex_field(request.get("upload_id"), 32, "Runtime upload_id")
+        # The release replaces the Root FPGA code closure too (#1817 P1): the
+        # same explicit owner operation as a Bundle, bound to the exact bytes.
         request["gateway_host"] = _runtime_gateway_host(record.endpoint)
+        digest = _hex_field(request.pop("archive_sha256", None), 64, "Runtime archive_sha256")
+        request["authorization"] = _issue(token, RUNTIME_DEPLOY, device_id, digest, upload_id)
         return client.start_deployment(token, device_id, request)

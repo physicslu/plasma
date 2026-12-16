@@ -46,7 +46,7 @@ class BridgeContracts(unittest.TestCase):
     def test_transport_has_only_fixed_target_and_root_stage_command(self):
         s = FILE.read_text()
         self.assertIn('STAGE_NAME = re.compile(', s)
-        self.assertIn('ROOT_ENTRY = "/usr/local/libexec/plasma/z2-path2-root-entry"', s)
+        self.assertIn('ROOT_ENTRY = "/opt/plasma/bootstrap/z2/plasma-path2-root-entry"', s)
         self.assertIn('"StrictHostKeyChecking=yes"', s)
         self.assertIn('"SOURCE_SHA_INVALID"', s)
         self.assertNotIn("shell=True", s)

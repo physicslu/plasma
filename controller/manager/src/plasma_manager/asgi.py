@@ -75,7 +75,6 @@ _PROGRAMMING_ROUTES = (
     ("/api/programming/production-log/operator-events", "POST", "Record a browser-reported Console event"),
     ("/api/programming/production-log/files", "GET", "List production log files"),
     ("/api/programming/production-log/files/{name}", "GET", "Download production log file chunk"),
-    ("/api/programming/production-log/files/{name}", "DELETE", "Delete closed production log file"),
     ("/api/programming/production-log/rotate", "POST", "Start a new production log file"),
     ("/api/programming/production-log/settings", "GET", "Production log settings"),
     ("/api/programming/production-log/settings", "PUT", "Update production log settings"),
@@ -303,6 +302,10 @@ def serve(config: ManagerConfig) -> None:
         if poller.invalidations is not None:
             poller.invalidations.close()
         poller.stop(timeout_s=max(5.0, config.request_timeout_s * 4 + 1.0))
+        # CR09: a clean shutdown leaves no pending event-log line behind.
+        workflow = ConfiguredManagerRequest.programming_workflow
+        if workflow is not None:
+            workflow.flush_log()
 
 
 def main(argv: list[str] | None = None) -> None:
