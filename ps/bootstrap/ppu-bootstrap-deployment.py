@@ -2810,11 +2810,8 @@ class DeploymentCoordinator:
                 current.mkdir(mode=0o755, exist_ok=True)
                 current.chmod(0o755)
             _write_private_atomic(target / relative, payload, 0o644)
-        # Bytecode is never part of the pinned closure (the Root runs with -B).
-        for cache in sorted(target.rglob("__pycache__")):
-            if cache.is_dir() and not cache.is_symlink():
-                shutil.rmtree(cache)
-        # A file an earlier closure had and this one does not (snapshotted).
+        # Anything not in this closure goes: a file an earlier closure had
+        # (snapshotted) and bytecode, never pinned (the Root runs with -B).
         for path in sorted(target.rglob("*"), reverse=True):
             relative = path.relative_to(target).as_posix()
             if path.is_dir() and not path.is_symlink():
