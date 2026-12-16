@@ -2,8 +2,9 @@
 # Protected FPGA Package Action entry (filename retained pending Z2 migration).
 # No Git Source Commit Pin, /root/plasma-path2-approved, dynamic executable
 # name, project selection, shell command or Bundle-selected script.
-# The installed privileged Python closure is independently root-owned and
-# provisioned/verified at install time before the existing Root FPGA Loader.
+# The privileged Python closure is installed, snapshotted and rolled back by
+# the Bootstrap Deployment Coordinator (#1817 P1); fpga_image_root re-verifies
+# its pinned manifest before any operation.
 set -euo pipefail
 asset_set=''
 case "${1:-}" in

@@ -11,7 +11,19 @@ from types import SimpleNamespace
 
 import pytest
 from .ppu_control_plane_fixture import control_plane_or_script
+from .ppu_owner_authorization_fixture import authorize, machine_id_file
 from . import ppu_operation_state
+
+
+def _runtime_request(paths, upload_id: str = "a" * 32) -> dict:
+    """#1817 P1: a Runtime release also replaces the Root code closure, so it
+    carries the paired owner's runtime.deploy operation over the exact bytes."""
+    meta = bootstrap._upload_paths(paths, upload_id).meta
+    meta.parent.mkdir(parents=True, exist_ok=True)
+    meta.write_text(json.dumps({"state": "committed", "sha256": "e" * 64}), encoding="utf-8")
+    return {"upload_id": upload_id, "gateway_host": "127.0.0.1",
+            "ppu_id": "ppu-01", "facility_id": "lab", "display_name": "PPU",
+            "authorization": authorize(paths, "runtime.deploy", "e" * 64, upload_id)}
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -117,7 +129,7 @@ def _coordinator_record(paths, state: str) -> Path:
 
 @pytest.mark.parametrize("state", sorted(bootstrap.COORDINATOR_SAFE_RESTART_STATES))
 def test_bootstrap_api_preflight_accepts_only_safe_coordinator_journal(tmp_path: Path, state: str) -> None:
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap")
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path))
     bootstrap._admit_coordinator_journal(paths)  # First install has no journal.
     _coordinator_record(paths, state)
     bootstrap._admit_coordinator_journal(paths)
@@ -129,7 +141,7 @@ def test_bootstrap_api_preflight_accepts_only_safe_coordinator_journal(tmp_path:
 def test_bootstrap_api_preflight_rejects_active_or_unsafe_coordinator_state(
     tmp_path: Path, state: str,
 ) -> None:
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap")
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path))
     record = _coordinator_record(paths, state)
     original = record.read_bytes()
     with pytest.raises(bootstrap.BootstrapServiceError, match="active, unknown or requires recovery"):
@@ -138,7 +150,7 @@ def test_bootstrap_api_preflight_rejects_active_or_unsafe_coordinator_state(
 
 
 def test_bootstrap_api_preflight_rejects_corrupt_or_untrusted_journal(tmp_path: Path) -> None:
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap")
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path))
     journal = _coordinator_record(paths, "runtime_active")
     journal.chmod(0o644)
     with pytest.raises(bootstrap.BootstrapServiceError, match="private regular file"):
@@ -175,19 +187,14 @@ def test_bootstrap_api_preflight_rejects_corrupt_or_untrusted_journal(tmp_path: 
 
 
 def test_bootstrap_api_rejects_coordinator_recovery_before_queueing(tmp_path: Path) -> None:
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap")
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path))
     _coordinator_record(paths, "recovery_required")
-    upload_id = "a" * 32
-    upload = bootstrap._upload_paths(paths, upload_id)
-    upload.meta.parent.mkdir(parents=True, exist_ok=True)
-    upload.meta.write_text('{"state":"committed"}', encoding="utf-8")
     server = object.__new__(bootstrap.BootstrapHTTPServer)
     server.bootstrap_paths = paths
     ppu_operation_state.idle(server)
     server.deployment_thread = None
     server.mutation_lock = threading.RLock()
-    request = {"upload_id": upload_id, "gateway_host": "127.0.0.1",
-               "ppu_id": "ppu-01", "facility_id": "lab", "display_name": "PPU"}
+    request = _runtime_request(paths)
     with pytest.raises(bootstrap.BootstrapServiceError, match="requires recovery"):
         server.start_deployment(request)
     assert not paths.deployment_record.exists()  # No queued API transaction was created.
@@ -205,7 +212,7 @@ def _active_runtime_journal(paths, *, state="runtime_active", kind="ppu-runtime"
 
 
 def test_host_only_api_coordinator_transaction_reconciliation(tmp_path: Path) -> None:
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap")
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path))
     _active_runtime_journal(paths)
     api_id = "f" * 32
     binding = bootstrap._reconcile_runtime_result(
@@ -233,7 +240,7 @@ def test_host_only_api_coordinator_transaction_reconciliation(tmp_path: Path) ->
     {"api_id": None},
 ])
 def test_host_only_reconciliation_rejects_mismatched_journal(tmp_path: Path, override: dict) -> None:
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap")
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path))
     journal = _active_runtime_journal(paths, **override)
     before = journal.read_bytes()
     with pytest.raises(bootstrap.BootstrapServiceError, match="not reconciled"):
@@ -246,7 +253,7 @@ def test_host_only_reconciliation_rejects_mismatched_journal(tmp_path: Path, ove
 
 
 def test_host_only_reconciliation_rejects_missing_or_untrusted_evidence(tmp_path: Path) -> None:
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap")
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path))
     good_result = {"result": "PASS", "kit_release_id": "0.4.0-abcdef123456"}
     with pytest.raises(bootstrap.BootstrapServiceError, match="receipt is missing"):
         bootstrap._reconcile_runtime_result(
@@ -283,14 +290,8 @@ def _host_only_server(paths, runner):
 
 
 def _submit_host_only_runtime(server, paths):
-    upload_id = "a" * 32
-    upload = bootstrap._upload_paths(paths, upload_id)
-    upload.meta.parent.mkdir(parents=True, exist_ok=True)
-    upload.meta.write_text('{"state":"committed"}', encoding="utf-8")
-    response = server.start_deployment({
-        "upload_id": upload_id, "gateway_host": "127.0.0.1",
-        "ppu_id": "ppu-01", "facility_id": "lab", "display_name": "PPU",
-    })
+    response = server.start_deployment(_runtime_request(paths))
+    assert response["owner_authorization"]["action"] == "runtime.deploy"
     assert server.deployment_thread is not None
     server.deployment_thread.join(timeout=5)
     assert not server.deployment_thread.is_alive()
@@ -298,7 +299,7 @@ def _submit_host_only_runtime(server, paths):
 
 
 def test_api_worker_persists_exact_coordinator_receipt(tmp_path: Path) -> None:
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap")
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path))
     handoff = []
 
     def runner(paths, upload_id, request):
@@ -322,7 +323,7 @@ def test_api_worker_persists_exact_coordinator_receipt(tmp_path: Path) -> None:
 def test_bootstrap_runner_passes_internal_api_id_to_verified_kit(tmp_path: Path, monkeypatch) -> None:
     kit_tool = tmp_path / "ppu-bootstrap-kit.py"
     kit_tool.write_text("# inert fixture", encoding="utf-8")
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", kit_tool=kit_tool)
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path), kit_tool=kit_tool)
     upload = bootstrap._upload_paths(paths, "a" * 32)
     upload.meta.parent.mkdir(parents=True, exist_ok=True)
     upload.meta.write_text('{"state":"committed"}', encoding="utf-8")
@@ -349,7 +350,7 @@ def test_bootstrap_runner_passes_internal_api_id_to_verified_kit(tmp_path: Path,
 
 @pytest.mark.parametrize("failure", ["missing", "wrong-api", "wrong-release", "stale-id", "exception"])
 def test_api_worker_requires_recovery_on_unreconciled_result(tmp_path: Path, failure: str) -> None:
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap")
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path))
     if failure == "stale-id":
         _active_runtime_journal(paths, api_id=None)
 
@@ -372,17 +373,11 @@ def test_api_worker_requires_recovery_on_unreconciled_result(tmp_path: Path, fai
     # DPS-01: the unresolved outcome put the PPU in RECOVERY ...
     assert ppu_operation_state.state(paths) == "RECOVERY"
     with pytest.raises(bootstrap.BootstrapServiceError, match="OPERATION_STATE_RECOVERY"):
-        server.start_deployment({
-            "upload_id": "a" * 32, "gateway_host": "127.0.0.1",
-            "ppu_id": "ppu-01", "facility_id": "lab", "display_name": "PPU",
-        })
+        server.start_deployment(_runtime_request(paths))
     # ... and the durable record still fences a normal deployment by itself.
     ppu_operation_state.publish(paths)
     with pytest.raises(bootstrap.BootstrapServiceError, match="requires explicit recovery"):
-        server.start_deployment({
-            "upload_id": "a" * 32, "gateway_host": "127.0.0.1",
-            "ppu_id": "ppu-01", "facility_id": "lab", "display_name": "PPU",
-        })
+        server.start_deployment(_runtime_request(paths))
 
 
 # --- verified pre-install refusal and installed-Bootstrap (#1722) kit compat ---
@@ -402,7 +397,7 @@ def _product_current(paths, target="releases/0.2.1-old"):
 
 @pytest.mark.parametrize("mutate", [None, "journal", "current"])
 def test_api_worker_classifies_only_a_proven_preinstall_refusal_as_failed(tmp_path: Path, mutate):
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", product_root=tmp_path / "opt")
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path), product_root=tmp_path / "opt")
     _coordinator_record(paths, "runtime_active")
     _product_current(paths)
 
@@ -423,7 +418,7 @@ def test_api_worker_classifies_only_a_proven_preinstall_refusal_as_failed(tmp_pa
 
 
 def test_api_worker_keeps_any_other_engine_failure_recovery_required(tmp_path: Path):
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", product_root=tmp_path / "opt")
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path), product_root=tmp_path / "opt")
     _coordinator_record(paths, "runtime_active")
     _product_current(paths)
 
@@ -446,7 +441,7 @@ def test_api_worker_takes_terminal_failure_only_from_the_bound_coordinator_journ
     """DEP-B B07-03: a refused or rolled-back Runtime update is a terminal
     failure, not an unknown outcome, only when the Coordinator journal written
     under its flock names THIS API transaction in a consistent terminal state."""
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", product_root=tmp_path / "opt")
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path), product_root=tmp_path / "opt")
     _coordinator_record(paths, "runtime_active")
     _product_current(paths)
 
@@ -475,7 +470,7 @@ def test_api_worker_takes_terminal_failure_only_from_the_bound_coordinator_journ
 def test_runner_maps_only_kit_exit_3_to_not_executed(tmp_path: Path, monkeypatch, returncode, expected):
     tool = tmp_path / "ppu-bootstrap-kit.py"
     tool.write_text("# inert fixture", encoding="utf-8")
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", kit_tool=tool)
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path), kit_tool=tool)
     upload = bootstrap._upload_paths(paths, "a" * 32)
     upload.meta.parent.mkdir(parents=True, exist_ok=True)
     upload.meta.write_text('{"state":"committed"}', encoding="utf-8")
@@ -886,7 +881,7 @@ def test_fpga_fenced_recovery_refuses_without_writing(tmp_path: Path, case, code
 @pytest.mark.parametrize("held", [True, False])
 def test_interrupted_api_closes_only_exact_unlocked_coordinator_failure(tmp_path, bound, held):
     import fcntl
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap")
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path))
     paths.state_root.mkdir()
     tx = "a" * 32
     bootstrap._atomic_json(paths.deployment_record, {
@@ -909,7 +904,7 @@ def test_interrupted_api_closes_only_exact_unlocked_coordinator_failure(tmp_path
 @pytest.mark.parametrize("phase", ["queued", "running"])
 @pytest.mark.parametrize("changed", ["journal", "current", None])
 def test_interrupted_before_worker_only_closes_unchanged_queued_record(tmp_path, phase, changed):
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", product_root=tmp_path / "opt")
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path), product_root=tmp_path / "opt")
     paths.state_root.mkdir()
     tx = "a" * 32
     prior = bootstrap._file_sha256(paths.coordinator_journal)
@@ -927,7 +922,7 @@ def test_interrupted_before_worker_only_closes_unchanged_queued_record(tmp_path,
 
 @pytest.mark.parametrize("phase", ["staging", "verified", "recovery_required", "verify_failed"])
 def test_os_phase_never_proves_runtime_completion_or_safe_failure(tmp_path, phase):
-    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap")
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path))
     paths.state_root.mkdir()
     tx = "a" * 32
     bootstrap._atomic_json(paths.deployment_record, {

@@ -619,6 +619,25 @@ def native_runtime_preflight(*, version=None, machine=None,
          "NATIVE_ARMV7_PYTHON_RUNTIME_REQUIRED")
 
 
+# The one closure verifier, installed with the Bootstrap control plane.
+CODE_VERIFIER = Path("/opt/plasma/bootstrap/ppu_privileged_source.py")
+
+
+def verify_code_closure(root: Path = ROOT, source: Path = CODE_VERIFIER) -> dict:
+    """The imported Root closure must equal its pinned manifest, written last
+    by the Deployment Coordinator (#1817 P1): a half-replaced or
+    rolled-back-but-unpinned closure fails closed before any operation."""
+    guard.protected(source)
+    spec = importlib.util.spec_from_file_location("plasma_root_code_verifier", source)
+    need(spec is not None and spec.loader is not None, "ROOT_CODE_VERIFIER_UNAVAILABLE")
+    verifier = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(verifier)
+    try:
+        return verifier.verify_source(root)
+    except (verifier.PrivilegedSourceDenied, OSError) as exc:
+        raise ImageDeploymentDenied("ROOT_CODE_CLOSURE_UNVERIFIED:" + str(exc)) from exc
+
+
 def trusted_local() -> None:
     need(os.geteuid() == 0, "ROOT_REQUIRED")
     native_runtime_preflight()
@@ -627,6 +646,7 @@ def trusted_local() -> None:
                  ROOT / "pl/hil/fpga_image_admission.py",
                  ROOT / "software/python/plasma_interfaces/linux_mmio.py"):
         guard.protected(path, file=path != ROOT)
+    verify_code_closure()
     guard.OWNER_DIR.mkdir(mode=0o700, exist_ok=True)
     guard.protected(guard.OWNER_DIR, file=False)
 

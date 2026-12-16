@@ -37,7 +37,7 @@ SCHEMA_VERSION = 1
 SAFE_RESTART_STATES = {"runtime_active", "package_active", "bundle_installed", "asset_set_active", "rolled_back", "verify_failed", "fpga_loaded", "fpga_load_denied", "fpga_identity_failed"}
 # B3 fpga_load: fixed protected Root Entry and its root-owned source pin.
 # Neither path is ever taken from HTTP, the Bundle or the caller.
-ROOT_ENTRY = Path("/usr/local/libexec/plasma/z2-path2-root-entry")
+ROOT_ENTRY = Path("/opt/plasma/bootstrap/z2/plasma-path2-root-entry")
 SYSTEMD_RUN = Path("/usr/bin/systemd-run")
 ROOT_STAGED_ASSET_SETS = Path("/opt/plasma/assets/staged")
 ROOT_BUNDLE_LOAD_TIMEOUT_S = 600
@@ -52,6 +52,17 @@ QUALIFICATION_HEALTH_FAILURE = "qualification-injected post-activation health-ch
 # PR-B Full-Copy: the Runtime release's same-commit control plane is installed
 # into the Bootstrap tree inside the SAME transaction, lock and journal.
 CONTROL_PLANE_IDENTITY = "control-plane.json"
+# #1817 P1: the one protected Root code tree. The Runtime release carries its
+# closure as runtime/root-code (outside the control plane); this transaction
+# installs it, manifest last, and snapshots / restores it with the Bootstrap.
+ROOT_CODE_RELEASE_DIR = "root-code"
+ROOT_CODE_MANIFEST = ".plasma-privileged-code.json"
+# Retired standalone Root upgrade state beside the tree, and the copies of the
+# Root closure the Bootstrap tree used to carry; removed after a commit.
+LEGACY_ROOT_SIBLINGS = ("fpga-root.previous", "fpga-root.next", "fpga-root.retired",
+                        "fpga-root.rejected", "fpga-root.transaction.json")
+RETIRED_BOOTSTRAP_PATHS = ("pl", "software/python/plasma_interfaces", ROOT_CODE_MANIFEST,
+                           "ppu-privileged-source-install.py")
 CONTROL_PLANE_IDENTITY_SCHEMA = "plasma.ppu.control-plane-identity.v1"
 CONTROL_PLANE_SNAPSHOT_SCHEMA = "plasma.ppu.control-plane-snapshot.v1"
 CONTROL_PLANE_SERVICES = ("plasma-package-control.service", "plasma-site-worker.service")
@@ -86,6 +97,12 @@ class DeploymentPaths:
     runtime_state_root: Path = Path("/var/lib/plasma")
     log_root: Path = Path("/var/log/plasma")
     systemd_root: Path = Path("/etc/systemd/system")
+    # Root FPGA lock and PPU reload fence (pl/hil/fpga_image_guard.py): held
+    # while the Root code tree or the Root entry is replaced or restored.
+    root_lock_dir: Path = Path("/run/plasma-z2-swd05")
+    reload_fence: Path = Path("/run/lock/plasma-mmio.lock")
+    # Retired Root entry, removed after a committed P1 release.
+    legacy_root_entry: Path = Path("/usr/local/libexec/plasma/z2-path2-root-entry")
 
     @property
     def journal(self) -> Path:
@@ -98,6 +115,11 @@ class DeploymentPaths:
     @property
     def bootstrap_install_root(self) -> Path:
         return self.product_root / "bootstrap"
+
+    @property
+    def root_code_root(self) -> Path:
+        """The one protected Root code tree (#1817 P1)."""
+        return self.product_root / "privileged" / "fpga-root"
 
     @property
     def control_plane_snapshots(self) -> Path:
@@ -612,6 +634,21 @@ def _write_private_atomic(path: Path, payload: bytes, mode: int) -> None:
         os.close(fd)
     os.chmod(temporary, mode)
     os.replace(temporary, path)
+
+
+def _root_code_verifier(plane: Any) -> ModuleType:
+    """The release's own closure verifier (CODE_FILES, manifest format),
+    compiled from the verified bytes without writing bytecode beside them."""
+    source = plane.root / "ppu_privileged_source.py"
+    name = "plasma_ppu_root_code_verifier_release"
+    module = ModuleType(name)
+    module.__file__ = str(source)
+    sys.modules[name] = module
+    try:
+        exec(compile(source.read_bytes(), str(source), "exec"), module.__dict__)
+    finally:
+        sys.modules.pop(name, None)
+    return module
 
 
 RUNTIME_CONTROL_SOCKET = Path("/run/plasma-server/control.sock")
@@ -2615,24 +2652,39 @@ class DeploymentCoordinator:
                     shutil.rmtree(old)
             target = snapshots / transaction_id
             target.mkdir(mode=0o700)
-            entries: list[dict[str, Any]] = []
-            for relative in sorted({*plane.files, CONTROL_PLANE_IDENTITY}):
-                path = install_root / relative
-                if path.is_symlink():
-                    raise DeploymentError(f"CONTROL_PLANE_DESTINATION_SYMLINK:{relative}")
-                if not path.exists():
-                    entries.append({"path": relative, "existed": False})
-                    continue
-                if not path.is_file():
-                    raise DeploymentError(f"CONTROL_PLANE_DESTINATION_NOT_FILE:{relative}")
-                stored = target / "files" / relative
-                stored.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(path, stored)
-                entries.append({"path": relative, "existed": True,
-                                "mode": stat.S_IMODE(path.stat().st_mode),
-                                "sha256": _file_sha256(stored)})
+            def capture(base: Path, store: Path, names) -> list[dict[str, Any]]:
+                entries: list[dict[str, Any]] = []
+                for relative in sorted(names):
+                    path = base / relative
+                    if path.is_symlink():
+                        raise DeploymentError(f"CONTROL_PLANE_DESTINATION_SYMLINK:{relative}")
+                    if not path.exists():
+                        entries.append({"path": relative, "existed": False})
+                        continue
+                    if not path.is_file():
+                        raise DeploymentError(f"CONTROL_PLANE_DESTINATION_NOT_FILE:{relative}")
+                    stored = store / relative
+                    stored.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(path, stored)
+                    entries.append({"path": relative, "existed": True,
+                                    "mode": stat.S_IMODE(path.stat().st_mode),
+                                    "sha256": _file_sha256(stored)})
+                return entries
+
+            entries = capture(install_root, target / "files", {*plane.files, CONTROL_PLANE_IDENTITY})
+            root_code = self.paths.root_code_root
+            if root_code.is_symlink() or root_code.parent.is_symlink():
+                raise DeploymentError("ROOT_CODE_ROOT_SYMLINK")
+            # Every file now in the tree (a later release may drop one), not
+            # only the new closure: rollback restores the tree exactly.
+            present = {path.relative_to(root_code).as_posix() for path in root_code.rglob("*")
+                       if "__pycache__" not in path.parts and not path.is_dir()} \
+                if root_code.is_dir() else set()
+            code_entries = capture(root_code, target / "root-code",
+                                   {*_root_code_verifier(plane).CODE_FILES, ROOT_CODE_MANIFEST, *present})
             index = {"schema": CONTROL_PLANE_SNAPSHOT_SCHEMA, "transaction_id": transaction_id,
-                     "install_root": str(install_root), "entries": entries}
+                     "install_root": str(install_root), "entries": entries,
+                     "root_code_root": str(root_code), "root_code": code_entries}
             _write_private_atomic(target / "index.json",
                                   (json.dumps(index, indent=2, sort_keys=True) + "\n").encode(), 0o600)
         except Exception as exc:
@@ -2645,6 +2697,31 @@ class DeploymentCoordinator:
         The copy itself is the existing Bootstrap installer's ``_copy_scripts``
         shipped in the same verified release (no second installer).
         """
+        with self._root_code_fence(blocking=False):
+            return self._install_control_plane_fenced(plane, verified, transaction_id)
+
+    @contextmanager
+    def _root_code_fence(self, *, blocking: bool):
+        """No Root operation or Site admission runs while the Root closure,
+        its manifest and the Root entry are replaced or restored."""
+        handles: list[int] = []
+        try:
+            for path in (self.paths.root_lock_dir / "supervisor.lock", self.paths.reload_fence):
+                path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+                handles.append(fd)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+                except BlockingIOError as exc:
+                    # Before any file changed: a refusal, not a rollback.
+                    raise _ControlPlaneNotMutated(f"ROOT_CODE_FENCE_BUSY:{path.name}") from exc
+            yield
+        finally:
+            for fd in reversed(handles):
+                os.close(fd)
+
+    def _install_control_plane_fenced(self, plane: Any, verified: Any,
+                                      transaction_id: str) -> dict[str, Any]:
         install_root = self.paths.bootstrap_install_root
         source = plane.root / "ppu-bootstrap-installer.py"
         # Compiled from the verified bytes without writing __pycache__ into
@@ -2673,6 +2750,7 @@ class DeploymentCoordinator:
             raise DeploymentError(
                 f"CONTROL_PLANE_INSTALL_UNVERIFIED:{first} "
                 f"(install_root={install_root} mismatched={len(mismatches)}/{len(plane.files)}: {details})")
+        self._install_root_code(plane, verified)
         identity = {
             "schema": CONTROL_PLANE_IDENTITY_SCHEMA,
             "release_id": verified.release_id,
@@ -2687,35 +2765,127 @@ class DeploymentCoordinator:
                               (json.dumps(identity, indent=2, sort_keys=True) + "\n").encode(), 0o644)
         return identity
 
+    def _install_root_code(self, plane: Any, verified: Any) -> None:
+        """Replace the protected Root code tree with the release's closure.
+
+        Runs inside this transaction (snapshot taken, Root lock and reload
+        fence held). The manifest is removed first and written last: until
+        then neither the Root nor a Site admission accepts the tree.
+        """
+        verifier = _root_code_verifier(plane)
+        files = sorted(verifier.CODE_FILES)
+        source = verified.root / "runtime" / ROOT_CODE_RELEASE_DIR
+        if source.is_symlink() or not source.is_dir():
+            raise DeploymentError("ROOT_CODE_RELEASE_MISSING")
+        shipped = {path.relative_to(source).as_posix() for path in source.rglob("*")
+                   if not path.is_dir()}
+        if shipped != set(files):
+            raise DeploymentError(
+                f"ROOT_CODE_RELEASE_INVALID: extra={sorted(shipped - set(files))} "
+                f"missing={sorted(set(files) - shipped)}")
+        target = self.paths.root_code_root
+        for directory in (target.parent, target):
+            if directory.is_symlink():
+                raise DeploymentError("ROOT_CODE_ROOT_SYMLINK")
+            directory.mkdir(mode=0o755, parents=True, exist_ok=True)
+            directory.chmod(0o755)
+        manifest = target / ROOT_CODE_MANIFEST
+        if manifest.is_symlink():
+            raise DeploymentError("ROOT_CODE_ROOT_SYMLINK")
+        if manifest.exists():
+            manifest.unlink()
+            _fsync_directory(target)
+        expected: dict[str, str] = {}
+        for relative in files:
+            src = source / relative
+            if src.is_symlink() or not src.is_file():
+                raise DeploymentError(f"ROOT_CODE_RELEASE_INVALID: {relative}")
+            payload = src.read_bytes()
+            expected[relative] = hashlib.sha256(payload).hexdigest()
+            current = target
+            for part in Path(relative).parts[:-1]:
+                current = current / part
+                if current.is_symlink():
+                    raise DeploymentError("ROOT_CODE_ROOT_SYMLINK")
+                current.mkdir(mode=0o755, exist_ok=True)
+                current.chmod(0o755)
+            _write_private_atomic(target / relative, payload, 0o644)
+        # Anything not in this closure goes: a file an earlier closure had
+        # (snapshotted) and bytecode, never pinned (the Root runs with -B).
+        for path in sorted(target.rglob("*"), reverse=True):
+            relative = path.relative_to(target).as_posix()
+            if path.is_dir() and not path.is_symlink():
+                if not any(path.iterdir()):
+                    path.rmdir()
+            elif relative not in expected and relative != ROOT_CODE_MANIFEST:
+                path.unlink()
+        # Root-private: the Site admission refuses a group/other-readable manifest.
+        _write_private_atomic(manifest, verifier.manifest_bytes(target), 0o600)
+        _fsync_directory(target)
+        try:
+            pinned = json.loads(manifest.read_bytes())["files"]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise DeploymentError(f"ROOT_CODE_MANIFEST_UNVERIFIED: {exc}") from exc
+        if pinned != expected:
+            raise DeploymentError("ROOT_CODE_MANIFEST_NOT_RELEASE")
+
     def _restore_control_plane(self, snapshot: Path) -> None:
         """Put back exactly the snapshot (files absent before are removed)."""
+        # Waits for a running Root operation; a restore is never skipped.
+        with self._root_code_fence(blocking=True):
+            self._restore_control_plane_fenced(snapshot)
+
+    def _restore_control_plane_fenced(self, snapshot: Path) -> None:
         try:
             index = json.loads((snapshot / "index.json").read_text(encoding="utf-8"))
             if (not isinstance(index, dict) or index.get("schema") != CONTROL_PLANE_SNAPSHOT_SCHEMA
                     or index.get("install_root") != str(self.paths.bootstrap_install_root)
-                    or not isinstance(index.get("entries"), list)):
+                    or not isinstance(index.get("entries"), list)
+                    or index.get("root_code_root") != str(self.paths.root_code_root)
+                    or not isinstance(index.get("root_code"), list)):
                 raise DeploymentError("snapshot index invalid")
         except (OSError, ValueError) as exc:
             raise DeploymentError(f"CONTROL_PLANE_RESTORE_FAILED: {exc}") from exc
-        install_root = self.paths.bootstrap_install_root
         errors: list[str] = []
-        for entry in index["entries"]:
-            relative = entry.get("path") if isinstance(entry, dict) else None
-            if not isinstance(relative, str) or relative.startswith("/") or ".." in Path(relative).parts:
-                errors.append(f"invalid entry {entry!r}")
-                continue
-            path = install_root / relative
-            try:
-                if entry.get("existed") is True:
-                    payload = (snapshot / "files" / relative).read_bytes()
-                    if hashlib.sha256(payload).hexdigest() != entry.get("sha256"):
-                        raise DeploymentError("snapshot copy digest mismatch")
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    _write_private_atomic(path, payload, int(entry["mode"]) & 0o7777)
-                elif path.is_symlink() or path.exists():
-                    path.unlink()
-            except Exception as exc:  # collect every failure; never stop half way
-                errors.append(f"{relative}: {exc}")
+
+        def put_back(base: Path, store: Path, entries: list) -> None:
+            for entry in entries:
+                relative = entry.get("path") if isinstance(entry, dict) else None
+                if not isinstance(relative, str) or relative.startswith("/") or ".." in Path(relative).parts:
+                    errors.append(f"invalid entry {entry!r}")
+                    continue
+                path = base / relative
+                try:
+                    if entry.get("existed") is True:
+                        payload = (store / relative).read_bytes()
+                        if hashlib.sha256(payload).hexdigest() != entry.get("sha256"):
+                            raise DeploymentError("snapshot copy digest mismatch")
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        _write_private_atomic(path, payload, int(entry["mode"]) & 0o7777)
+                    elif path.is_symlink() or path.exists():
+                        path.unlink()
+                except Exception as exc:  # collect every failure; never stop half way
+                    errors.append(f"{relative}: {exc}")
+
+        put_back(self.paths.bootstrap_install_root, snapshot / "files", index["entries"])
+        # Root code: the manifest goes first and comes back last, so a restore
+        # that stops half way leaves a tree that never verifies.
+        code_root = self.paths.root_code_root
+        manifest = code_root / ROOT_CODE_MANIFEST
+        try:
+            if manifest.is_symlink() or manifest.exists():
+                manifest.unlink()
+        except OSError as exc:
+            errors.append(f"{ROOT_CODE_MANIFEST}: {exc}")
+        code = [e for e in index["root_code"]
+                if not (isinstance(e, dict) and e.get("path") == ROOT_CODE_MANIFEST)]
+        pinned = [e for e in index["root_code"] if e not in code]
+        before = len(errors)
+        put_back(code_root, snapshot / "root-code", code)
+        if len(errors) == before:
+            # Only a fully restored closure gets its manifest back; otherwise
+            # the tree stays unpinned and refused until a new transaction.
+            put_back(code_root, snapshot / "root-code", pinned)
         if errors:
             raise DeploymentError("CONTROL_PLANE_RESTORE_FAILED: " + "; ".join(errors[:8]))
 
@@ -2729,6 +2899,32 @@ class DeploymentCoordinator:
         """Runtime-activation rollback hook: old files back, Worker on them."""
         self._restore_control_plane(snapshot)
         self._restart_control_plane_services()
+
+    def _remove_legacy_root_tree(self, plane: Any) -> None:
+        """After a committed release: delete the retired standalone Root
+        upgrade state, the old Root entry and the Root-closure copies the
+        Bootstrap tree used to carry. Never the active Root tree, never the
+        Root FPGA journal (/var/lib/plasma-privileged); never fails a commit."""
+        root_code = self.paths.root_code_root
+        install_root = self.paths.bootstrap_install_root
+        retired = [root_code.parent / name for name in LEGACY_ROOT_SIBLINGS]
+        retired.append(self.paths.legacy_root_entry)
+        for relative in RETIRED_BOOTSTRAP_PATHS:
+            # Never a path the current control plane installs.
+            if not any(name == relative or name.startswith(relative + "/") for name in plane.files):
+                retired.append(install_root / relative)
+        for path in retired:
+            try:
+                if path.is_symlink() or path.is_file():
+                    path.unlink()
+                elif path.is_dir():
+                    shutil.rmtree(path)
+            except OSError as exc:
+                print(f"plasma-legacy-root-cleanup {path}: {type(exc).__name__}", file=sys.stderr)
+        try:
+            (install_root / "software/python").rmdir()
+        except OSError:
+            pass
 
     @staticmethod
     def _changed_files(snapshot: Path, plane: Any) -> list[str]:
@@ -2873,6 +3069,8 @@ class DeploymentCoordinator:
                 snapshot = self._snapshot_control_plane(record.transaction_id, plane)
                 try:
                     identity = self._install_control_plane(plane, verified, record.transaction_id)
+                except _ControlPlaneNotMutated:
+                    raise
                 except Exception as exc:
                     raise _ControlPlaneInstallFailed(str(exc)) from exc
                 changed = self._changed_files(snapshot, plane)
@@ -2982,6 +3180,7 @@ class DeploymentCoordinator:
             quiesce_runtime_for_restart(self.runtime_control_socket, release_token=quiesce["token"])
         self._finish_engine_selection(record.transaction_id)
         self.journal.write(record, "runtime_active")
+        self._remove_legacy_root_tree(plane)
         # Evidence only: the Kit tool copies this line into the API record result.
         print("plasma-deployment-phases " + json.dumps(self.journal.phase_durations_ms, sort_keys=True),
               file=sys.stderr)
