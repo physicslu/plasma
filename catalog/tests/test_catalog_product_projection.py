@@ -238,7 +238,7 @@ def test_new_mcp_candidate_must_match_original_locked_exact_base_and_digest() ->
 
 
 
-def test_mcp_exact_identity_can_admit_l0_without_a_programming_route(tmp_path) -> None:
+def test_mcp_exact_identity_can_admit_l0_without_a_programming_route(tmp_path, monkeypatch) -> None:
     import csv
     import hashlib
 
@@ -275,7 +275,7 @@ def test_mcp_exact_identity_can_admit_l0_without_a_programming_route(tmp_path) -
     path = after.parent.parent / "research" / "samc20-acceptance-probe.csv"
     shard = after.parent / "accepted/microchip/samc20.json"
 
-    def verify(digest):
+    def verify(digest, *, stamp=None, reject_before_provider=False):
         with path.open("w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=ADMITTED_CANONICAL_FIELDS)
             w.writeheader()
@@ -299,17 +299,68 @@ def test_mcp_exact_identity_can_admit_l0_without_a_programming_route(tmp_path) -
         registry = ProgrammingQualificationRegistry(DeviceCatalog((row,), status="production"), ())
         result = project_product_qualification(row, registry.describe("Microchip", exact))
         assert result["catalog_level"] == 0 and not result["execution_authorized"]
-        proof = dict(binding="", data={}, source_revision_sha256=row.catalog_revision_sha256)
+        proof = dict(binding="", data={}, source_revision_sha256=stamp)
         display = project_product_display(row, {"backend_providers": []})
         shard.write_text(json.dumps([[result, proof, [[exact, _accepted_identity_digest(row), display]]]]),
                          encoding="utf-8")
-        report = validate_accepted_catalog_delta(before, after, {rel.as_posix(), source_dir + path.name})
+        with monkeypatch.context() as patch:
+            if reject_before_provider:
+                from catalog.qualification import programming_qualification
+
+                def forbidden(*args, **kwargs):
+                    pytest.fail("invalid provenance reached qualification scope or initialization")
+
+                patch.setattr(programming_qualification, "qualification_source_bindings", forbidden)
+                patch.setattr(programming_qualification, "ProgrammingQualificationRegistry", forbidden)
+            report = validate_accepted_catalog_delta(before, after, {rel.as_posix(), source_dir + path.name})
         assert report == dict(qualified=[["Microchip", exact]], unchanged=previous.size,
                               software_provider_initializations=0, candidate_route_initializations=0)
 
-    verify(receipt["original_mcp_response_sha256_refs"])
+    identity_digest = receipt["original_mcp_response_sha256_refs"]
+    verify(identity_digest)
+    aggregate = DeviceCatalog.from_manifest(after).revision_sha256
+    for stamp in ("f" * 64, aggregate, identity_digest):
+        with pytest.raises(DeviceCatalogIntegrityError, match="Exact source revision stamp mismatch"):
+            verify(identity_digest, stamp=stamp, reject_before_provider=True)
+    for stamp in ("invalid", False):
+        with pytest.raises(DeviceCatalogIntegrityError, match="missing stored qualification binding"):
+            verify(identity_digest, stamp=stamp, reject_before_provider=True)
     with pytest.raises(DeviceCatalogIntegrityError, match="original locked Exact record"):
         verify("0" * 64)
+
+
+@pytest.mark.parametrize(("original", "replacement"), [("a" * 64, None), (None, "a" * 64),
+                                                        ("a" * 64, "b" * 64)])
+def test_git_delta_rejects_restamping_an_existing_exact(tmp_path, monkeypatch, original, replacement) -> None:
+    from catalog.qualification import programming_qualification
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("restamping reached qualification scope or initialization")
+
+    monkeypatch.setattr(programming_qualification, "qualification_source_bindings", forbidden)
+    monkeypatch.setattr(programming_qualification, "ProgrammingQualificationRegistry", forbidden)
+    manifest = default_catalog_manifest_path()
+    raw = json.loads(manifest.read_bytes())
+    source = next(entry for entry in raw["sources"] if entry["family"] == "LPC84X"
+                  and entry["manufacturer"] == "NXP")
+    shard = Path("accepted/nxp/lpc84x.json")
+    manifests = []
+    for side, stamp in (("prior", original), ("candidate", replacement)):
+        target = tmp_path / side / manifest.relative_to(manifest.parents[3])
+        target.parent.mkdir(parents=True)
+        target.write_text(json.dumps({**raw, "sources": [source]}))
+        csv_path = target.parent / source["path"]
+        csv_path.parent.mkdir(parents=True, exist_ok=True)
+        csv_path.write_bytes((manifest.parent / source["path"]).read_bytes())
+        groups = json.loads((manifest.parent / shard).read_bytes())
+        groups[0][1]["source_revision_sha256"] = stamp
+        dst = target.parent / shard
+        dst.parent.mkdir(parents=True)
+        dst.write_text(json.dumps(groups))
+        manifests.append(target)
+
+    with pytest.raises(DeviceCatalogIntegrityError, match="Exact source revision stamp mismatch"):
+        validate_accepted_catalog_delta(*manifests, set())
 
 
 def test_git_delta_allows_real_order_without_peer_but_requires_source_and_route() -> None:

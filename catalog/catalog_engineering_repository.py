@@ -53,8 +53,9 @@ def _read_accepted_results(path: Path, catalog: DeviceCatalog):
             if (not exact_rows or "product_display" in result
                     or not isinstance(proof, dict) or set(proof) != {"data", "binding", "source_revision_sha256"}
                     or not isinstance(proof["data"], dict) or not isinstance(proof["binding"], str)
-                    or not isinstance(proof["source_revision_sha256"], str)
-                    or not _SHA256.fullmatch(proof["source_revision_sha256"])):
+                    or (proof["source_revision_sha256"] is not None
+                        and (not isinstance(proof["source_revision_sha256"], str)
+                             or not _SHA256.fullmatch(proof["source_revision_sha256"])))):
                 raise DeviceCatalogIntegrityError("missing stored qualification binding")
             for relative, sha in proof["data"].items():
                 evidence = Path(relative)
@@ -346,6 +347,10 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
 
     added = current.keys() - old.keys()
     changed = {key for key in current.keys() & old.keys() if results[key] != before_results[key]}
+    for key in sorted(added | changed):
+        expected_stamp = None if key in added else before_results[key][3]["source_revision_sha256"]
+        if results[key][3]["source_revision_sha256"] != expected_stamp:
+            raise DeviceCatalogIntegrityError("Exact source revision stamp mismatch")
     touched = set(changed_sources)
     old_root, new_root = base_manifest.parents[3], manifest.parents[3]
     changed_exact = set()
@@ -443,7 +448,6 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
         _, _, _, prior_proof, prior_q = before_results[key]
         _, _, _, proof, q = results[key]
         if (q != prior_q or proof["binding"] != prior_proof["binding"]
-                or proof["source_revision_sha256"] != prior_proof["source_revision_sha256"]
                 or proof["data"].keys() != prior_proof["data"].keys()
                 or any(path not in paths and digest != proof["data"][path]
                        for path, digest in prior_proof["data"].items())):
@@ -494,9 +498,6 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
         q = registry.describe(row.vendor, row.identifier)
         proof = results[key][3]
         old_proof, prior_q = before_results[key][3:] if key in old else ({}, {})
-        stamp = row.catalog_revision_sha256 if key in added else old_proof["source_revision_sha256"]
-        if proof["source_revision_sha256"] != stamp:
-            raise DeviceCatalogIntegrityError("Exact source revision stamp mismatch")
         new_candidate = False
         retained_microchip_mcp = (key in changed_exact and key not in dependency_paths
                               and prior_q.get("catalog_level") == 1 and q["catalog_level"] == 0

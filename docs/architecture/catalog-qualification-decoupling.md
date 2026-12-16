@@ -749,7 +749,13 @@ observed implementation results are still NOT_RUN.
   Exact identity digest to its accepted qualification and display. Shared
   results and original-source bindings are grouped; no SQLite file is
   committed. The row's source revision is retained separately from the
-  aggregate Manifest revision.
+  aggregate Manifest revision. New Exact orders carry a null
+  `source_revision_sha256`; Git admission history, Exact identity, source
+  ownership and locked qualification evidence establish their provenance.
+  Keep that field unchanged on subsequent updates and promotions, including
+  historical non-null stamps. Null is not a replacement digest and is
+  displayed as absent. The aggregate Manifest revision and Product SQLite
+  fingerprint remain independently verified.
 - Original engineering evidence, the Provider's versioned locks, and raw
   Physical Compatibility / Family Ready sources retain their current
   authority. The ledger binds their original files, not substitute evidence
