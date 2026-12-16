@@ -466,7 +466,24 @@ class CatalogSqliteShadowRepository:
             write = geometry["program_unit_bytes"]
             start = int(geometry["main_flash_start"], 0)
             valid = all(type(n) is int and n > 0 for n in (size, write)) and start >= 0
-            if geometry.get("erase_unit") == "sector":
+            if geometry.get("erase_unit") == "sector" and geometry.get("program_unit") == "iap_copy":
+                # ROM IAP uses fixed sector numbers, not STM32 FLASH_CR encodings.
+                # Keep the physical numbering when the qualified range reserves sector zero.
+                erase = geometry["erase_unit_bytes"]
+                variants = geometry["variants"]
+                valid = (valid and type(erase) is int and erase > 0 and erase % write == 0
+                         and isinstance(variants, list) and len(variants) == 1
+                         and variants[0]["bank_mode"] == "single"
+                         and start % erase == 0 and size % erase == 0)
+                sectors = variants[0]["sectors"]
+                valid = (valid and isinstance(sectors, list) and len(sectors) == size // erase
+                         and all(type(sector[name]) is int
+                                 for sector in sectors for name in ("size_bytes", "bank", "logical_index"))
+                         and all(sector == {
+                             "address": f"0x{start + index * erase:08X}", "size_bytes": erase,
+                             "bank": 1, "logical_index": start // erase + index,
+                         } for index, sector in enumerate(sectors)))
+            elif geometry.get("erase_unit") == "sector":
                 variants = geometry["variants"]
                 valid = valid and isinstance(variants, list) and bool(variants)
                 valid = valid and len({v["bank_mode"] for v in variants}) == len(variants)

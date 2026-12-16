@@ -1,15 +1,13 @@
 from dataclasses import replace
 from pathlib import Path
-import csv
 import json
 import os
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from catalog_admission_expectations import copy_verified_selector_fixture
-from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, default_catalog_manifest_path, get_default_device_catalog
-from plasma_web.legacy_device_selector import _device_search_payload
+from catalog_admission_expectations import assert_frozen_l1_selector, copy_verified_selector_fixture, frozen_route_catalog
+from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, default_catalog_manifest_path
 from catalog.qualification.nxp_k10_route_evidence import PROVIDER_ID, admitted_nxp_k10_programming_routes
 from software.python.tests.product_catalog_fixture import product_qualification, product_snapshot
 
@@ -21,12 +19,9 @@ M100_144_KEYS = ('MK10DN512VLQ10', 'MK10DN512VMD10', 'MK10DX128VLQ10', 'MK10DX12
 class K10L1AdmissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.catalog = get_default_device_catalog()
-
-        manifest = default_catalog_manifest_path()
-        with (manifest.parent / "../research/nxp-k10-64-commercial-l1-v1.csv").open() as source:
-            cls.expected = {r["icpn"] for r in csv.DictReader(source)}
-        cls.rows = [r for r in cls.catalog.records if (r.vendor, r.family) == ("NXP", "K10")]
+        cls.catalog = frozen_route_catalog("../research/nxp-k10-64-commercial-l1-v1.csv")
+        cls.rows = list(cls.catalog.records)
+        cls.expected = {row.identifier for row in cls.rows}
         temporary = tempfile.TemporaryDirectory()
         cls.addClassCleanup(temporary.cleanup)
         db = Path(temporary.name) / "selector.sqlite3"
@@ -99,19 +94,9 @@ class K10L1AdmissionTests(unittest.TestCase):
             self.assertFalse(q["execution_authorized"])
 
     def test_public_selector_round_trip_and_exact_job_filter(self):
-        observed = set()
-        for offset in (0,):
-            found = _device_search_payload("NXP K10", 100, offset)
-            self.assertEqual(found["total_count"], 64)
-            for item in found["results"]:
-                row = self.catalog.resolve("NXP", item["identifier"])
-                m50 = row.base_device in {"K10DX32M5", "K10DX64M5", "K10DX128M5"}
-                promoted = m50 or row.identifier in M100_144_KEYS or row.identifier == M100_100_EXACT
-                self.assertEqual(item["catalog_level"], 2 if promoted else 1)
-                self.assertEqual(item["job_selectable"], promoted)
-                observed.add(item["identifier"])
-        self.assertEqual(observed, self.expected)
-        self.assertEqual(_device_search_payload("NXP K10", 100, levels=(2, 3))["total_count"], 22)
+        m50 = {r.identifier for r in self.rows if r.base_device in {"K10DX32M5", "K10DX64M5", "K10DX128M5"}}
+        assert_frozen_l1_selector(self, "NXP K10", self.expected,
+                                  promoted=m50 | set(M100_144_KEYS) | {M100_100_EXACT})
 
     def test_qualification_source_lock_and_exact_exclusions(self):
         from catalog.qualification import programming_qualification as mod

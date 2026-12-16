@@ -30,10 +30,6 @@ from catalog.qualification.openocd_software_qualification import (
     get_default_openocd_software_qualification_registry,
 )
 
-
-def _current_source_lock_id() -> str:
-    """Route references name the current (Unified) provider source lock."""
-    return get_default_openocd_software_qualification_registry().source_lock_id
 from plasma_web import legacy_device_selector as selector
 from catalog import catalog_engineering_display as engineering_display
 
@@ -364,12 +360,22 @@ def test_l1_to_l2_requires_evidence_and_known_provider_profile(publisher_fixture
 
 
 def test_l1_to_l2_uses_existing_exact_provider_applicability(tmp_path: Path, monkeypatch) -> None:
-    registry = get_default_programming_qualification_registry()
+    from catalog.catalog_engineering_repository import _read_accepted_results
+    from catalog.qualification.openocd_software_qualification import OpenOCDSoftwareQualificationRegistry
+    from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
+
+    def unscoped(*args, **kwargs):
+        raise AssertionError("whole Registry initialized for an existing Exact review")
+    monkeypatch.setattr(OpenOCDSoftwareQualificationRegistry, "__init__", unscoped)
+    monkeypatch.setattr(ProgrammingQualificationRegistry, "__init__", unscoped)
     catalog = get_default_device_catalog()
+    approved = _read_accepted_results(default_catalog_manifest_path(), catalog)
     # Use an approved L2 exact ICPN, not the direct HIL anchor on which
     # existing Family Ready L3 rows depend.
     record = next(row for row in catalog.records if row.identifier == "STM32F103T8U6")
-    supported = registry.describe(record.vendor, record.identifier)
+    supported = dict(approved[(record.vendor.casefold(), record.identifier.casefold())][4])
+    supported.pop("product_display")
+    supported["qualification_gaps"] = []
     assert supported["catalog_level"] == 2
     assert not supported["verified_configurations"]
     l1 = json.loads(json.dumps(supported))
@@ -409,6 +415,18 @@ def test_l1_to_l2_uses_existing_exact_provider_applicability(tmp_path: Path, mon
     with pytest.raises(DeviceCatalogIntegrityError, match="L2 cannot claim physical qualification"):
         repo.stage_revision([{"record": asdict(record), "qualification": bad}], actor="owner")
     _reviewed_l2_packet(record, l2, evidence_path)
+    from plasma_web.runtime_evidence_root import default_runtime_evidence_root
+    geometry_id = l2["programming"]["memory_geometry_profile_id"]
+    geometry = (default_runtime_evidence_root()
+                / f"data/ic-support/profiles/memory-geometry/{geometry_id}.json").resolve()
+    read = Path.read_bytes
+    def tampered(path):
+        data = read(path)
+        return data + b" " if path == geometry else data
+    with monkeypatch.context() as isolated:
+        isolated.setattr(Path, "read_bytes", tampered)
+        with pytest.raises(DeviceCatalogIntegrityError, match="F1 source lock drift"):
+            repo.stage_revision([{"record": asdict(record), "qualification": l2}], actor="owner")
     stage = repo.stage_revision([{"record": asdict(record), "qualification": l2}], actor="owner")
     source_bytes = evidence_path.read_bytes()
     evidence_path.write_text("tampered", encoding="utf-8")
@@ -448,26 +466,79 @@ def test_l1_to_l2_uses_existing_exact_provider_applicability(tmp_path: Path, mon
     assert not (tmp_path / "invalid.sqlite3").exists()
 
 
-def test_rollback_rejects_cross_revision_l3_loss_without_audit(tmp_path: Path) -> None:
-    registry = get_default_programming_qualification_registry()
+@pytest.mark.parametrize("exact,origin", [
+    ("STM32F103C8T6", "DIRECT_HIL"),
+    ("STM32F103CBT6", "FAMILY_DERIVED"),
+    ("STM32F103CBU6", "FAMILY_DERIVED"),
+    ("STM32F103RCT6", "FAMILY_DERIVED"),
+])
+def test_existing_l3_engineering_reads_only_exact_and_hil_anchor(tmp_path, monkeypatch, exact, origin):
+    from catalog import catalog_engineering_repository as engineering
+    from catalog.qualification import programming_qualification as software
+    from plasma_web.catalog_product_projection import project_product_qualification
+
     catalog = get_default_device_catalog()
-    record = next(row for row in catalog.records if row.identifier == "STM32F103C8T6")
-    supported = registry.describe(record.vendor, record.identifier)
-    l1 = json.loads(json.dumps(supported))
-    l1.update(catalog_level=1, catalog_level_state="PROGRAMMING_CANDIDATE", state="CANDIDATE",
-              reviewed=False, job_selectable=False, provider=None, programming=None,
-              operations={}, ppu_ready=False, socket_ready=False, verified_configurations=[])
-    class L1Baseline:
-        _catalog = catalog
-        def describe(self, manufacturer, exact_icpn):
-            return l1 if (manufacturer, exact_icpn) == (record.vendor, record.identifier) else _accepted_describe(manufacturer, exact_icpn)
+    row = catalog.resolve("STMicroelectronics", exact)
+    accepted = _accepted_describe(row.vendor, exact)
+    construct = software.ProgrammingQualificationRegistry.__init__
+
+    def scoped_init(self, selection, *args, **kwargs):
+        members = {r.identifier for r in selection.records}
+        assert members == {exact, "STM32F103C8T6"}
+        construct(self, selection, *args, **kwargs)
+
+    monkeypatch.setattr(software.ProgrammingQualificationRegistry, "__init__", scoped_init)
+    result = engineering._source_locked_f1_hil(catalog, row)
+    assert result["ppu_readiness_source"] == origin and result["execution_authorized"] is False
+    assert project_product_qualification(row, result) == accepted
+    repo = engineering.CatalogEngineeringRepository(tmp_path / "engineering.sqlite3")
+    repo._validate_l2_applicability(row, result, {})
+    with pytest.raises(DeviceCatalogIntegrityError, match="lack exact applicability"):
+        repo._validate_l2_applicability(row, {**result, "ppu_readiness_source": "FORGED"}, {})
+
+
+def test_rollback_rejects_cross_revision_l3_loss_without_audit(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from catalog.catalog_engineering_repository import _read_accepted_results
+    from catalog.qualification.physical_compatibility import get_default_physical_compatibility_registry
+    from plasma_web.catalog_product_projection import project_product_qualification
+
+    catalog = get_default_device_catalog()
+    manifest = default_catalog_manifest_path()
+    approved = _read_accepted_results(manifest, catalog)
+    record = catalog.resolve("STMicroelectronics", "STM32F103C8T6")
+    assert record is not None
+    key = (record.vendor.casefold(), record.identifier.casefold())
+    supported = approved[key][4]
+    physical = get_default_physical_compatibility_registry().verified_for(record.vendor, record.identifier)
+    assert supported["catalog_level"] == 3 and supported["execution_authorized"] is False
+    assert physical and project_product_qualification(record, {
+        **supported, "verified_configurations": physical,
+    }) == supported
+
+    def accepted(vendor, exact):
+        q = dict(approved[(vendor.casefold(), exact.casefold())][4])
+        q.pop("product_display")
+        return q
+
+    def previous(vendor, exact):
+        q = accepted(vendor, exact)
+        if (vendor.casefold(), exact.casefold()) == key:
+            q.update(catalog_level=1, catalog_level_state="PROGRAMMING_CANDIDATE", state="CANDIDATE",
+                     reviewed=False, job_selectable=False, provider=None, programming=None,
+                     operations={}, ppu_ready=False, socket_ready=False, verified_configurations=[],
+                     ppu_readiness_source=None, family_ready=None)
+        return q
+
+    # This test owns rollback, not new L3 admission. Start from two real
+    # Engineering revisions with the current L3 result locked in Git.
     repo = CatalogEngineeringRepository(tmp_path / "rollback-l3.sqlite3")
-    older = repo.import_verified_manifest(default_catalog_manifest_path(), qualification_registry=L1Baseline())
-    l3 = json.loads(json.dumps(supported))
-    _reviewed_l2_packet(record, l3, tmp_path / "l3-reviewed.json")
-    active = repo.publish_staged(
-        repo.stage_revision([{"record": asdict(record), "qualification": l3}], actor="owner"), actor="owner"
-    )
+    older = repo.import_verified_manifest(
+        manifest, qualification_registry=SimpleNamespace(_catalog=catalog, describe=previous))
+    active = repo.import_verified_manifest(
+        manifest, qualification_registry=SimpleNamespace(_catalog=catalog, describe=accepted))
+    assert active != older and repo.read_active().qualifications[key]["catalog_level"] == 3
     with sqlite3.connect(repo.path) as conn:
         audit_before = conn.execute("SELECT count(*) FROM catalog_audit_events").fetchone()[0]
     with pytest.raises(DeviceCatalogIntegrityError, match="L3 revision"):
@@ -477,26 +548,64 @@ def test_rollback_rejects_cross_revision_l3_loss_without_audit(tmp_path: Path) -
         assert conn.execute("SELECT count(*) FROM catalog_audit_events").fetchone()[0] == audit_before
 
 
+
+@pytest.mark.parametrize("profile", ("stm32f1-medium-density-flash-v0", "stm32f1-high-density-flash-v0"))
+def test_package_route_lock_rejected_before_any_openocd_provider(profile, tmp_path, monkeypatch):
+    from catalog.catalog_engineering_repository import _validate_data_only_l2
+    from catalog.qualification import openocd_software_qualification
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("resolver initialized an OpenOCD provider before checking the package authority")
+
+    monkeypatch.setattr(openocd_software_qualification,
+                        "get_default_openocd_software_qualification_registry", unexpected)
+    row = get_default_device_catalog().resolve("STMicroelectronics", "STM32F103T8U6")
+    repo = CatalogEngineeringRepository(tmp_path / "candidate.sqlite3")
+    q = {"catalog_level": 2, "programming": {"programming_profile_id": profile}}
+    path = "release/openocd-qualification/catalog-stm32f103-medium-vfqfpn36-route-v1.json"
+    lock = {"path": path, "sha256": "0" * 64}
+    evidence = {"applicability": {"package_route_source": lock}}
+    with monkeypatch.context() as early:
+        early.setattr("catalog.catalog_engineering_repository._source_locked_f1_provider", unexpected)
+        with pytest.raises(DeviceCatalogIntegrityError, match="package route source lock drift"):
+            _validate_data_only_l2(repo, row, q, evidence)
+
+    if profile == "stm32f1-high-density-flash-v0":
+        root = default_catalog_manifest_path().parents[3]
+        lock["sha256"] = hashlib.sha256((root / path).read_bytes()).hexdigest()
+        with pytest.raises(DeviceCatalogIntegrityError, match="qualified source profile mismatch"):
+            _validate_data_only_l2(repo, replace(row, package="UFQFPN"), q, evidence)
+
+
 def test_historical_ufqfpn36_route_rejects_corrected_vfqfpn36_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, publisher_baseline, clone_publisher_baseline,
 ) -> None:
     from catalog.qualification.openocd_software_qualification import (
-        APPLICABILITY_REL, get_default_openocd_software_qualification_registry,
+        APPLICABILITY_REL, MEDIUM_QUALIFICATION_REL, UNIFIED_SOURCE_LOCK_REL,
+        VFQFPN36_QUALIFICATION_REL, OpenOCDSoftwareQualificationRegistry,
     )
 
-    registry = get_default_programming_qualification_registry()
-    provider = get_default_openocd_software_qualification_registry()
-    assert provider is not None
-    record = registry._catalog.resolve("STMicroelectronics", "STM32F103T8U6")
-    assert record is not None and registry.describe(record.vendor, record.identifier)["catalog_level"] == 2
-    assert (record.vendor, record.identifier) in provider.reviewed_exact_keys
+    from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
+    from plasma_web.runtime_evidence_root import default_runtime_evidence_root
+
+    def unscoped(*args, **kwargs):
+        raise AssertionError("whole Registry initialized for a scoped ordering validation")
+    monkeypatch.setattr(OpenOCDSoftwareQualificationRegistry, "__init__", unscoped)
+    monkeypatch.setattr(ProgrammingQualificationRegistry, "__init__", unscoped)
+    root = default_runtime_evidence_root()
+    medium = json.loads((root / MEDIUM_QUALIFICATION_REL).read_text())
+    unified = json.loads((root / UNIFIED_SOURCE_LOCK_REL).read_text())
+    exacts = json.loads((root / VFQFPN36_QUALIFICATION_REL).read_text())
+    record = get_default_device_catalog().resolve("STMicroelectronics", "STM32F103T8U6")
+    assert record is not None and _accepted_describe(record.vendor, record.identifier)["catalog_level"] == 2
+    assert record.identifier in {item['icpn'] for item in exacts['records']}
     repo = CatalogEngineeringRepository(tmp_path / "data-only-l2.sqlite3")
     clone_publisher_baseline(repo.path)
     _, initial = publisher_baseline
     initial_l3 = {key: value for key, value in repo.read_active().qualifications.items()
                   if value["catalog_level"] == 3}
     # A pure data revision can be published while the product software stays fixed.
-    l1 = json.loads(json.dumps(registry.describe(record.vendor, record.identifier)))
+    l1 = json.loads(json.dumps(_accepted_describe(record.vendor, record.identifier)))
     l1.update(state="CANDIDATE", reviewed=False, catalog_level=1,
               catalog_level_state="PROGRAMMING_CANDIDATE", job_selectable=False,
               provider=None, programming=None, operations={})
@@ -504,7 +613,7 @@ def test_historical_ufqfpn36_route_rejects_corrected_vfqfpn36_identity(
     l1_revision = repo.publish_staged(stage_l1, actor="owner")
     assert l1_revision != initial
 
-    reference = registry.describe("STMicroelectronics", "STM32F103C8T6")
+    reference = _accepted_describe("STMicroelectronics", "STM32F103C8T6")
     l2 = json.loads(json.dumps(reference))
     geometry_id = "stm32f103t8-64k-catalog-v1"
     l2.update(registry_id="catalog-data-only-openocd-stm32f103-medium-v1",
@@ -524,27 +633,26 @@ def test_historical_ufqfpn36_route_rejects_corrected_vfqfpn36_identity(
     exact_evidence_id = repo.acquire_exact_evidence(record, kind="manufacturer_https", source_revision="st-page-v1")
     assert repo.acquire_exact_evidence(record, kind="manufacturer_https", source_revision="st-page-v1") == exact_evidence_id
     assert fetches == [source_url]
-    applicability = json.loads((provider._root / APPLICABILITY_REL).read_text(encoding="utf-8"))
+    applicability = json.loads((root / APPLICABILITY_REL).read_text(encoding="utf-8"))
     ordering_lock = applicability["manufacturer_authority"]["ordering"]
-    authority = json.loads((provider._root / ordering_lock["path"]).read_text(encoding="utf-8"))
+    authority = json.loads((root / ordering_lock["path"]).read_text(encoding="utf-8"))
     packet_path = tmp_path / "data-only-reviewed.json"
     _reviewed_l2_packet(record, l2, packet_path)
     packet = json.loads(packet_path.read_text(encoding="utf-8"))
     packet["official_exact_source"] = {"kind": "manufacturer_https", "url": source_url,
                                        "sha256": hashlib.sha256(official_bytes).hexdigest(),
                                        "evidence_id": exact_evidence_id}
-    group = provider._programming_groups_by_profile["stm32f1-medium-density-flash-v0"]
+    group = medium["manufacturer_programming_group"]
     route_path = "release/openocd-qualification/catalog-stm32f103-medium-vfqfpn36-route-v1.json"
-    route_bytes = (provider._root / route_path).read_bytes()
+    route_bytes = (root / route_path).read_bytes()
     route = json.loads(route_bytes)
     packet["applicability"] = {
         "base_device": record.base_device,
         "density_class": "medium",
         "ordering_authority_id": authority["authority_id"],
         "ordering_source_blob": ordering_lock["git_blob_sha1"],
-        "provider_source_lock_id": provider.historical_source_lock_id,
-        "programming_group_id": provider._programming_groups_by_profile[
-            "stm32f1-medium-density-flash-v0"]["group_id"],
+        "provider_source_lock_id": medium['provider_source_lock_id'],
+        "programming_group_id": group["group_id"],
         "geometry_id": geometry_id,
         "package_route_source": {"path": route_path,
                                  "sha256": hashlib.sha256(route_bytes).hexdigest()},
@@ -552,10 +660,10 @@ def test_historical_ufqfpn36_route_rejects_corrected_vfqfpn36_identity(
     }
     packet["fact_references"] = {
         "identity": f"{source_url}#{record.identifier}",
-        "route": f"{provider.source_lock_id}#{provider.provider['target_config']}",
+        "route": f"{unified['source_lock_id']}#{unified['provider']['target_config']}",
         "geometry": (f"{record.source_reference}#DS5319 Rev 20;"
                      f"st_pm0075_rev2:{group['manufacturer_evidence']['source_lock']['st_pm0075_rev2']}"),
-        "operations": f"{provider.qualification_id}#{group['group_id']}",
+        "operations": f"{reference['registry_id']}#{group['group_id']}",
     }
     def stage_packet(candidate: dict, *, candidate_record=record) -> str:
         packet_path.write_text(json.dumps(candidate), encoding="utf-8")
@@ -574,18 +682,28 @@ def test_historical_ufqfpn36_route_rejects_corrected_vfqfpn36_identity(
             if value["catalog_level"] == 3} == initial_l3
 
 
-def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
+def test_xl_exact_twenty_isolated_publish_and_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from collections import Counter
     from catalog.qualification.openocd_software_qualification import (
-        APPLICABILITY_REL, XL_QUALIFICATION_REL,
-        get_default_openocd_software_qualification_registry,
+        APPLICABILITY_REL, UNIFIED_SOURCE_LOCK_REL, XL_QUALIFICATION_REL,
+        OpenOCDSoftwareQualificationRegistry,
     )
 
-    registry = get_default_programming_qualification_registry()
-    provider = get_default_openocd_software_qualification_registry()
-    assert provider is not None
+    from catalog.catalog_engineering_repository import _read_accepted_results
+    from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
+    from plasma_web.runtime_evidence_root import default_runtime_evidence_root
+
+    def unscoped(*args, **kwargs):
+        raise AssertionError("whole Registry initialized for a scoped XL transaction")
+    monkeypatch.setattr(OpenOCDSoftwareQualificationRegistry, "__init__", unscoped)
+    monkeypatch.setattr(ProgrammingQualificationRegistry, "__init__", unscoped)
     catalog = get_default_device_catalog()
-    xl = json.loads((provider._root / XL_QUALIFICATION_REL).read_text())
+    root = default_runtime_evidence_root()
+    approved = _read_accepted_results(default_catalog_manifest_path(), catalog)
+    xl = json.loads((root / XL_QUALIFICATION_REL).read_text())
+    unified = json.loads((root / UNIFIED_SOURCE_LOCK_REL).read_text())
     exacts = {item["icpn"] for item in xl["records"]}
     assert len(exacts) == 20
 
@@ -613,15 +731,17 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
               for key, value in snapshot.qualifications.items()
               if value["catalog_level"] == 3}
     group = xl["manufacturer_programming_group"]
-    applicability = json.loads((provider._root / APPLICABILITY_REL).read_text())
+    applicability = json.loads((root / APPLICABILITY_REL).read_text())
     ordering_lock = applicability["manufacturer_authority"]["ordering"]
-    ordering = json.loads((provider._root / ordering_lock["path"]).read_text())
+    ordering = json.loads((root / ordering_lock["path"]).read_text())
     identity_lock = applicability["manufacturer_authority"]["production_exact_identity"]
     changes = []
     for item in xl["records"]:
         record = catalog.resolve("STMicroelectronics", item["icpn"])
         assert record is not None
-        q = json.loads(json.dumps(registry.describe(record.vendor, record.identifier)))
+        q = json.loads(json.dumps(approved[(record.vendor.casefold(), record.identifier.casefold())][4]))
+        q.pop("product_display")
+        q["qualification_gaps"] = []
         assert q["catalog_level"] == 2 and q["execution_authorized"] is False
         size = item["main_flash_size_bytes"] // 1024
         geometry_id = f"{record.base_device.lower()}-{size}k-catalog-v1"
@@ -638,7 +758,7 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
             "exact_icpn": record.identifier, "evidence_id": evidence_id,
         }
         route_lock = item["package_route"]
-        route_bytes = (provider._root / route_lock["path"]).read_bytes()
+        route_bytes = (root / route_lock["path"]).read_bytes()
         assert hashlib.sha1(b"blob " + str(len(route_bytes)).encode() + b"\0" +
                             route_bytes).hexdigest() == route_lock["git_blob_sha1"]
         route = json.loads(route_bytes)
@@ -646,7 +766,7 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
             "base_device": record.base_device, "density_class": "xl",
             "ordering_authority_id": ordering["authority_id"],
             "ordering_source_blob": ordering_lock["git_blob_sha1"],
-            "provider_source_lock_id": provider.historical_source_lock_id,
+            "provider_source_lock_id": xl['provider_source_lock_id'],
             "programming_group_id": group["group_id"],
             "geometry_id": geometry_id,
             "package_route_source": {"path": route_lock["path"],
@@ -655,17 +775,26 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
         }
         packet["fact_references"] = {
             "identity": f"{identity_lock['path']}#{record.identifier}",
-            "route": f"{provider.source_lock_id}#{provider.provider['target_config']}",
+            "route": f"{unified['source_lock_id']}#{unified['provider']['target_config']}",
             "geometry": (f"{record.source_reference}#{ordering['records']['STM32F103']['bands'][-1]['document']};"
                          f"st_pm0068_documentary_review:"
                          f"{group['manufacturer_evidence']['source_lock']['st_pm0068_documentary_review']}"),
-            "operations": f"{provider.qualification_id}#{group['group_id']}",
+            "operations": f"{q['registry_id']}#{group['group_id']}",
         }
         packet_path.write_text(json.dumps(packet))
         q["publication_evidence"]["source_sha256"] = hashlib.sha256(packet_path.read_bytes()).hexdigest()
         changes.append({"record": asdict(record), "qualification": q})
 
     assert len(repo.validate_changes(changes)) == 20
+    geometry = (root / xl["records"][0]["geometry"]["path"]).resolve()
+    read = Path.read_bytes
+    def tampered(path):
+        result = read(path)
+        return result + b" " if path == geometry else result
+    with monkeypatch.context() as isolated:
+        isolated.setattr(Path, "read_bytes", tampered)
+        with pytest.raises(DeviceCatalogIntegrityError, match="F1 source lock drift"):
+            repo.validate_changes([changes[0]])
     bad_capacity = json.loads(json.dumps(changes[0]))
     bad_capacity["qualification"]["programming"]["flash_geometry"]["main_flash_size_bytes"] += 2048
     with pytest.raises(DeviceCatalogIntegrityError, match="reviewed facts|geometry"):
@@ -707,12 +836,15 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from collections import Counter
-    from catalog.qualification.openocd_software_qualification import _git_blob_sha1
+    from catalog.qualification.openocd_software_qualification import UNIFIED_SOURCE_LOCK_REL, _git_blob_sha1
+    from catalog.catalog_engineering_repository import _read_accepted_results
     from plasma_web.runtime_evidence_root import default_runtime_evidence_root
 
-    registry = get_default_programming_qualification_registry()
     catalog = get_default_device_catalog()
+    manifest = default_catalog_manifest_path()
+    approved = _read_accepted_results(manifest, catalog)
     root = default_runtime_evidence_root()
+    engine_lock = json.loads((root / UNIFIED_SOURCE_LOCK_REL).read_bytes())
     qualification = json.loads((root / "release/openocd-qualification/"
                                 "openocd-0.12.0-stm32f103-low-density-12-v1.json").read_text())
     qualification_sha = hashlib.sha256((root / "release/openocd-qualification/"
@@ -758,7 +890,10 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
     group = qualification["manufacturer_programming_group"]
     changes = []
     for record in records:
-        candidate = json.loads(json.dumps(registry.describe(record.vendor, record.identifier)))
+        candidate = json.loads(json.dumps(approved[(record.vendor.casefold(), record.identifier.casefold())][4]))
+        candidate.pop("product_display")
+        qualified = next(r for r in qualification["records"] if r["icpn"] == record.identifier)
+        candidate["qualification_gaps"] = qualified["qualification_blockers"]
         candidate["catalog_level"] = 2
         candidate["catalog_level_state"] = "PROGRAMMABLE"
         packet_path = tmp_path / (record.identifier + ".json")
@@ -784,7 +919,7 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
         }
         packet["fact_references"] = {
             "identity": f"{identity_lock['path']}#{record.identifier}",
-            "route": f"{_current_source_lock_id()}#{record.target_config}",
+            "route": f"{engine_lock['source_lock_id']}#{record.target_config}",
             "geometry": f"{app_row['geometry_profile_path']}#{app_row['geometry_git_blob_sha1']}",
             "operations": f"{qualification['qualification_id']}#{group['group_id']}",
         }
@@ -868,7 +1003,9 @@ def test_locked_source_admits_new_profile_without_python_exact_registry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clone_publisher_baseline,
 ) -> None:
     """A second source-locked Profile uses the same Publisher with no ID dispatch."""
-    from catalog.qualification.openocd_software_qualification import _git_blob_sha1
+    from catalog.qualification.openocd_software_qualification import (
+        ENGINE_INPUTS_REL, SOURCE_LOCK_REL, UNIFIED_SOURCE_LOCK_REL, _git_blob_sha1,
+    )
     from plasma_web.runtime_evidence_root import default_runtime_evidence_root
 
     source_root = default_runtime_evidence_root()
@@ -880,7 +1017,6 @@ def test_locked_source_admits_new_profile_without_python_exact_registry(
     record = get_default_device_catalog().resolve("STMicroelectronics", "STM32F103C4T6A")
     assert record is not None
     new_profile_id = "independent-locked-profile-v1"
-    registry = get_default_programming_qualification_registry()
     repo = CatalogEngineeringRepository(tmp_path / "new-profile.sqlite3")
     clone_publisher_baseline(repo.path)
     before = repo.read_active()
@@ -916,12 +1052,20 @@ def test_locked_source_admits_new_profile_without_python_exact_registry(
     qualification_bytes = json.dumps(qualification, sort_keys=True).encode()
     write_source("release/openocd-qualification/independent-profile-qualification-v1.json",
                  qualification_bytes)
-    for relative in (qualification["source_lock"]["path"],
+    engine_lock = json.loads((source_root / UNIFIED_SOURCE_LOCK_REL).read_bytes())
+    for relative in (UNIFIED_SOURCE_LOCK_REL, ENGINE_INPUTS_REL, SOURCE_LOCK_REL,
+                     engine_lock["xl_target_source_lock"], qualification["source_lock"]["path"],
                      app["production_catalog"]["path"],
                      app["records"][0]["geometry_profile_path"]):
         write_source(relative, (source_root / relative).read_bytes())
 
-    candidate = json.loads(json.dumps(registry.describe(record.vendor, record.identifier)))
+    # Seed only the proposal from protected Git. The Publisher still verifies
+    # the raw packet, immutable Provider locks and exact memory Geometry.
+    from catalog.catalog_engineering_repository import _read_accepted_results
+    accepted = _read_accepted_results(default_catalog_manifest_path(), get_default_device_catalog())
+    candidate = json.loads(json.dumps(accepted[(record.vendor.casefold(), record.identifier.casefold())][4]))
+    candidate.pop("product_display")
+    candidate["qualification_gaps"] = qualification["records"][0]["qualification_blockers"]
     candidate["programming"]["programming_profile_id"] = new_profile_id
     packet_path = tmp_path / "independent-profile-reviewed.json"
     _reviewed_l2_packet(record, candidate, packet_path)
@@ -945,7 +1089,7 @@ def test_locked_source_admits_new_profile_without_python_exact_registry(
         "geometry_git_blob_sha1": exact["geometry_git_blob_sha1"],
         "exact_applicability_git_blob_sha1": _git_blob_sha1(app_bytes)}
     packet["fact_references"] = {"identity": f"{identity_lock['path']}#{record.identifier}",
-        "route": f"{_current_source_lock_id()}#{record.target_config}",
+        "route": f"{engine_lock['source_lock_id']}#{record.target_config}",
         "geometry": f"{exact['geometry_profile_path']}#{exact['geometry_git_blob_sha1']}",
         "operations": f"{qualification['qualification_id']}#{group['group_id']}"}
     packet_path.write_text(json.dumps(packet))
@@ -966,8 +1110,20 @@ def test_locked_source_admits_new_profile_without_python_exact_registry(
     packet["applicability"]["qualification_sha256"] = hashlib.sha256(qualification_bytes).hexdigest()
     packet_path.write_text(json.dumps(packet))
     candidate["publication_evidence"]["source_sha256"] = hashlib.sha256(packet_path.read_bytes()).hexdigest()
+    historical_path = fixture_root / SOURCE_LOCK_REL
+    original_historical = historical_path.read_bytes()
+    historical_path.write_bytes(original_historical + b" ")
+    with pytest.raises(DeviceCatalogIntegrityError, match="L2 source lock drift"):
+        repo.stage_revision([{"record": asdict(record), "qualification": candidate}], actor="owner")
+    historical_path.write_bytes(original_historical)
     with patch("catalog.qualification.programming_qualification.get_default_programming_qualification_registry",
-               side_effect=AssertionError("static Exact registry used by Publisher")):
+               side_effect=AssertionError("static Exact registry used by Publisher")), patch(
+        "catalog.qualification.openocd_software_qualification.OpenOCDSoftwareQualificationRegistry.__init__",
+        side_effect=AssertionError("whole OpenOCD cohort initialized by locked Exact Publisher"),
+    ), patch(
+        "catalog.qualification.openocd_software_qualification.get_default_openocd_software_qualification_registry",
+        side_effect=AssertionError("full OpenOCD Registry requested by locked Exact Publisher"),
+    ):
         stage = repo.stage_revision([{"record": asdict(record), "qualification": candidate}],
                                     actor="owner")
         revision = repo.publish_staged(stage, actor="owner")
@@ -1564,10 +1720,9 @@ def test_current_product_update_rollback_and_profile_recovery(representative_pub
 def test_data_only_display_retains_exact_manufacturer_baseline_without_route_escalation() -> None:
     # Exercise display preparation only: the synthetic changed qualification
     # below is not an approved promotion or publication.
-    registry = get_default_programming_qualification_registry()
-    record = registry._catalog.resolve("STMicroelectronics", "STM32F103C8T6")
+    record = get_default_device_catalog().resolve("STMicroelectronics", "STM32F103C8T6")
     assert record is not None
-    canonical = registry.describe(record.vendor, record.identifier)
+    canonical = _accepted_describe(record.vendor, record.identifier)
     original = engineering_display.prepare_product_display(record, canonical)
     assert original["selected_profile"]["icpn"] == record.identifier
     published = replace(record, catalog_revision_sha256="1" * 64)
@@ -1589,32 +1744,68 @@ def test_data_only_display_retains_exact_manufacturer_baseline_without_route_esc
 
 
 
-def test_current_l2_batch_transaction_contract(tmp_path: Path) -> None:
+@pytest.mark.parametrize("exact", [
+    ("STMicroelectronics", "STM32F205RBT6"),
+    ("NXP", "LPC822M101JDH20J"),
+])
+def test_existing_data_owned_l2_validates_only_selected_order(
+    tmp_path, monkeypatch, clone_publisher_baseline, exact,
+) -> None:
+    from catalog.catalog_engineering_repository import _read_accepted_results
+    from catalog.qualification.openocd_software_qualification import OpenOCDSoftwareQualificationRegistry
+    from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
+
+    def unscoped(*args, **kwargs):
+        raise AssertionError("whole Registry initialized for a data-owned Exact")
+    monkeypatch.setattr(OpenOCDSoftwareQualificationRegistry, "__init__", unscoped)
+    monkeypatch.setattr(ProgrammingQualificationRegistry, "__init__", unscoped)
+    catalog = get_default_device_catalog()
+    record = catalog.resolve(*exact)
+    assert record is not None
+    accepted = _read_accepted_results(default_catalog_manifest_path(), catalog)
+    q = dict(accepted[(record.vendor.casefold(), record.identifier.casefold())][4])
+    q.pop("product_display")
+    assert q["catalog_level"] == 2
+    q["qualification_gaps"] = []
+    _reviewed_l2_packet(record, q, tmp_path / "reviewed-exact.json")
+    repo = CatalogEngineeringRepository(tmp_path / "engineering.sqlite3")
+    clone_publisher_baseline(repo.path)
+    change = {"record": asdict(record), "qualification": q}
+    assert len(repo.validate_changes([change])) == 1
+    stage = repo.stage_revision([change], actor="scoped-exact-test")
+    assert repo.publish_staged(stage, actor="scoped-exact-test") == repo.read_active().revision_sha256
+    key = tuple(x.casefold() for x in exact)
+    active = repo.read_active().qualifications[key]
+    assert active["catalog_level"] == 2 and active["execution_authorized"] is False
+    if q["programming"]["flash_geometry"]["program_unit"] == "iap_copy":
+        # A forged contiguous read range cannot renumber a reserved ROM IAP sector.
+        bad = json.loads(json.dumps(q))
+        bad["programming"]["flash_geometry"]["variants"][0]["sectors"][0]["logical_index"] -= 1
+        _reviewed_l2_packet(record, bad, tmp_path / "bad-sector.json")
+        with pytest.raises(DeviceCatalogIntegrityError, match="invalid L2 flash geometry"):
+            repo.validate_changes([{"record": asdict(record), "qualification": bad}])
+
+
+def test_current_l2_batch_transaction_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """One representative multi-record transaction, not a historical cohort replay."""
     from collections import Counter
     from copy import deepcopy
 
-    catalog = get_default_device_catalog()
-    registry = get_default_programming_qualification_registry()
-    # Exercise fixed erase units, page counts and variable sector geometry.
-    # Select current, already qualified examples rather than a frozen batch.
-    def representative(predicate, excluded=()):
-        for row in catalog.records:
-            if row.vendor != "STMicroelectronics" or row.identifier in excluded:
-                continue
-            q = product_qualification(row.vendor, row.identifier)
-            geometry = (q.get("programming") or {}).get("flash_geometry") or {}
-            if q["catalog_level"] == 2 and predicate(geometry):
-                return row
-        raise AssertionError("missing current L2 geometry representative")
+    from catalog.catalog_engineering_repository import _read_accepted_results
+    from catalog.qualification.openocd_software_qualification import OpenOCDSoftwareQualificationRegistry
+    from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
 
-    fixed = representative(lambda g: type(g.get("erase_unit_bytes")) is int and not g.get("variants"))
-    paged = representative(lambda g: type(g.get("page_count")) is int and not g.get("variants"),
-                           (fixed.identifier,))
-    sector = representative(lambda g: bool(g.get("variants"))
-                            and len(g["variants"][0].get("sectors", [])) > 1,
-                            (fixed.identifier, paged.identifier))
-    rows = [fixed, paged, sector]
+    def unscoped(*args, **kwargs):
+        raise AssertionError("whole Registry initialized for the scoped transaction")
+    monkeypatch.setattr(OpenOCDSoftwareQualificationRegistry, "__init__", unscoped)
+    monkeypatch.setattr(ProgrammingQualificationRegistry, "__init__", unscoped)
+    catalog = get_default_device_catalog()
+    accepted = _read_accepted_results(default_catalog_manifest_path(), catalog)
+    # The transaction contract needs two distinct fixed page geometries and
+    # one variable sector map, not a replay of full device-family evidence.
+    rows = [catalog.resolve("STMicroelectronics", name)
+            for name in ("STM32F103T8U6", "STM32F103TBU6", "STM32F205RBT6")]
+    assert all(row is not None for row in rows)
     keys = {(r.vendor.casefold(), r.identifier.casefold()) for r in rows}
 
     class BeforeBatch:
@@ -1644,7 +1835,9 @@ def test_current_l2_batch_transaction_contract(tmp_path: Path) -> None:
     repo.put_local_profile("controller-a", rows[0].vendor, rows[0].identifier, profile, actor="owner")
     changes = []
     for row in rows:
-        q = deepcopy(registry.describe(row.vendor, row.identifier))
+        q = dict(accepted[(row.vendor.casefold(), row.identifier.casefold())][4])
+        q.pop("product_display")
+        q["qualification_gaps"] = []
         _reviewed_l2_packet(row, q, tmp_path / f"{row.identifier}.json")
         changes.append({"record": asdict(row), "qualification": q})
     assert len(repo.validate_changes(changes)) == len(keys)

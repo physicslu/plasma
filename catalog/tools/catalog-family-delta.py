@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
+import io
 import json
 import os
 import posixpath
@@ -87,6 +89,20 @@ def select(before, after, changed, qualification_owners=None):
         for table in (old, new):
             for key, (path, _) in table.items():
                 path_keys.setdefault(path, set()).add(key)
+        # Derived accepted shards are not fresh qualification inputs.
+        # Recognize only actual manifest owners by the same path rule as the
+        # canonical Exact validator; unknown families/paths still select all.
+        from catalog.catalog_engineering_repository import accepted_result_shard
+        from plasma_web.device_catalog import DeviceCatalogIntegrityError
+        for key in old.keys() | new.keys():
+            try:
+                path = accepted_result_shard(Path(MANIFEST), *key).as_posix()
+            except DeviceCatalogIntegrityError as exc:
+                raise ValueError("invalid accepted result shard owner") from exc
+            owners = path_keys.setdefault(path, set())
+            if owners and owners != {key}:
+                raise ValueError("ambiguous accepted result shard owner: " + path)
+            owners.add(key)
         affected = {key for key in old.keys() | new.keys() if old.get(key) != new.get(key)}
         # Narrow only explicitly reviewed packet/lock/test inputs.
         staging_inputs = dict(qualification_owners or {})
@@ -108,7 +124,7 @@ def select(before, after, changed, qualification_owners=None):
         # selected; the global catalog loader separately validates actual bytes.
         return {"mode": "scoped", "affected": [list(k) for k in sorted(affected)],
                 "staging": [f for f in FAMILIES if ("STMicroelectronics", f) in affected]}
-    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+    except (ValueError, KeyError, TypeError, AttributeError, ImportError) as exc:
         return {"mode": "all", "reason": str(exc), "staging": list(FAMILIES)}
 
 
@@ -118,7 +134,7 @@ def git(*args, cwd=ROOT):
 
 def _qualification_resolver():
     # Also used by the staging workflow before optional project installation.
-    for path in (ROOT, ROOT / "software/python"):
+    for path in (ROOT, ROOT / "software/python", ROOT / "controller/storage/src"):
         if str(path) not in sys.path:
             sys.path.insert(0, str(path))
     from catalog.qualification.data_qualification import qualification_dependency_owners
@@ -141,7 +157,12 @@ def qualification_delta(base, head, before, after, status, root):
     old, new = snapshot(base, before), snapshot(head, after)
     if any(new.get(path) != claim for path, claim in old.items()):
         raise ValueError("existing qualification dependency ownership changed")
-    added_families = set(after) - set(before)
+    # A previously admitted L0/L1 family can receive its first independently
+    # source-locked L2 descriptor without adding an identity family.
+    def descriptor_owners(claims):
+        return {owner for role, owners in claims.values() if role == "descriptor" for owner in owners}
+
+    added_families = (set(after) - set(before)) | (descriptor_owners(new) - descriptor_owners(old))
     for path, (role, owners) in new.items():
         if path not in old and role != "shared" and not set(owners) <= added_families:
             raise ValueError("unresolved new qualification owner: " + path)
@@ -166,6 +187,91 @@ def qualification_delta(base, head, before, after, status, root):
     return selected
 
 
+def device_basic_delta(base, head, before, after, status, root):
+    """Route validated display data; the Exact gate still proves changed bindings."""
+    from catalog.research.ic_support import ICSupportIntegrityError
+    from catalog.research.manufacturer_device_basic import DEVICE_BASIC_GLOB, ManufacturerDeviceBasicResolver
+    from catalog.qualification.data_qualification import git_blob
+
+    def snapshot(revision, manifest, path, profile):
+        read = lambda name: subprocess.check_output(["git", "show", revision + ":" + name], cwd=root)
+        profile.write_bytes(read(path))
+        try:
+            resolver = ManufacturerDeviceBasicResolver.from_file(profile)
+        except ICSupportIntegrityError as exc:
+            raise ValueError("unverified Device Basic profile: " + path) from exc
+        owner = (resolver.manufacturer, resolver.family)
+        source, descriptor = manifest[owner]
+        blob = read(source)
+        if git_blob(blob) != descriptor["git_blob_sha"] or hashlib.sha256(blob).hexdigest() != descriptor["sha256"]:
+            raise ValueError("unverified Device Basic Catalog owner: " + source)
+        rows = list(csv.DictReader(io.StringIO(blob.decode("utf-8"))))
+        exact = {row["icpn"] for row in rows}
+        if not (len(exact) == len(rows) == descriptor["row_count"] and
+                set(resolver.bound_icpns) <= exact):
+            raise ValueError("unbound Device Basic exact identity: " + path)
+        return owner
+
+    selected = {}
+    for operation, path in status:
+        profile = Path(path)
+        if profile.parent != Path("data/ic-support/device-basic") or not profile.match(DEVICE_BASIC_GLOB):
+            continue
+        if operation != "M":
+            raise ValueError("unresolved new or removed Device Basic owner: " + path)
+        with tempfile.TemporaryDirectory(prefix="plasma-device-basic-") as work:
+            staged = Path(work) / profile.name
+            owner = snapshot(base, before, path, staged)
+            if snapshot(head, after, path, staged) != owner:
+                raise ValueError("changed Device Basic profile owner: " + path)
+        selected[path] = (owner,)
+    return selected
+
+
+def software_replay_delta(base, head, status, root, before=None, after=None):
+    """Select reviewed F7/G4 software replay from its own Git-locked inputs."""
+    # These runners import the Catalog/evidence root and their own Provider;
+    # G4 also checks page/bank metadata through the product projector.
+    # Changing unrelated workflows does not change any of those inputs.
+    shared = {
+        "release/plasma-openocd-engine.json",
+        "release/plasma-openocd-engine-artifacts.json",
+        "software/python/plasma_web/device_catalog.py",
+        "software/python/plasma_web/runtime_evidence_root.py",
+        "catalog/__init__.py",
+        "catalog/qualification/__init__.py",
+        "software/python/plasma_web/__init__.py",
+        ".github/workflows/ic-support-validation.yml",
+    }
+    changed = {item[-1] for item in status}
+    selected = set()
+    for family in ("STM32F7", "STM32G4"):
+        stem = family.lower()
+        packet = f"data/ic-support/research/{stem}-qualification-candidates-v1.json"
+        paths = shared | set(FAMILY_EVIDENCE[family]) | {
+            f"catalog/qualification/{stem}_qualification.py",
+            f"data/device-catalog/research/{stem}-commercial-icpn.csv",
+        }
+        if family == "STM32G4":
+            paths.add("controller/storage/src/plasma_web/catalog_product_projection/__init__.py")
+        # A changed/removed packet is always an affected raw replay. Read
+        # both revisions otherwise, so a modified profile cannot disappear.
+        for rev in (base, head):
+            document = json.loads(git("show", rev + ":" + packet, cwd=root))
+            profiles = document["reviewed_profiles"]
+            if not isinstance(profiles, dict) or not profiles or not all(
+                    posixpath.normpath(path) == path
+                    and path.startswith("data/ic-support/profiles/")
+                    and re.fullmatch("[0-9a-f]{40}", digest)
+                    for path, digest in profiles.items()):
+                raise ValueError("unresolved raw software replay profile ownership")
+            paths.update(profiles)
+        maker = ("STMicroelectronics", family)
+        if changed & paths or (before or {}).get(maker) != (after or {}).get(maker):
+            selected.add(family)
+    return selected
+
+
 def plan(base, head, root=ROOT):
     try:
         if not re.fullmatch("[0-9a-f]{40}", base) or not re.fullmatch("[0-9a-f]{40}", head):
@@ -173,9 +279,21 @@ def plan(base, head, root=ROOT):
         before = json.loads(git("show", base + ":" + MANIFEST, cwd=root))
         after = json.loads(git("show", head + ":" + MANIFEST, cwd=root))
         status = _changed_status(base, head, root)
-        owned = qualification_delta(base, head, descriptors(before), descriptors(after), status, root)
-        return select(before, after,
-                      [item[-1] for item in status if item[-1] != QUALIFICATION_INDEX], owned)
+        old, new = descriptors(before), descriptors(after)
+        owned = qualification_delta(base, head, old, new, status, root)
+        display = device_basic_delta(base, head, old, new, status, root)
+        if owned.keys() & display.keys():
+            raise ValueError("ambiguous Device Basic and qualification dependency owners")
+        owned.update(display)
+        result = select(before, after,
+                        [item[-1] for item in status if item[-1] != QUALIFICATION_INDEX], owned)
+        # Preserve broad product policy checks and fail-closed unknown
+        # ownership; separately route these two raw historic replays.
+        if result["mode"] == "all" and result["reason"] != "shared manifest metadata changed":
+            selected = software_replay_delta(base, head, status, root, old, new)
+            result["staging"] = [family for family in result["staging"]
+                                 if family not in ("STM32F7", "STM32G4") or family in selected]
+        return result
     except (ValueError, KeyError, TypeError, AttributeError, OSError, ImportError,
             subprocess.CalledProcessError) as exc:
         return {"mode": "all", "reason": str(exc), "staging": list(FAMILIES)}
@@ -249,7 +367,8 @@ def self_test():
     dq = _qualification_resolver()(lambda name: (ROOT / name).read_bytes(), set(src))
     for path, (role, owners) in dq.items():
         if role != "shared":
-            assert select(m, m, [path], {path: owners})["affected"] == [list(owner) for owner in owners]
+            result = select(m, m, [path], {path: owners})
+            assert result.get("affected") == [list(owner) for owner in owners], result
     assert dq["data/device-catalog/qualification/nxp/lpc11ux.json"][1] == (
         ("NXP", "LPC11U2X"), ("NXP", "LPC11UXX"))
     qualification_routing_self_test(m, dq)
@@ -265,6 +384,12 @@ def self_test():
     assert st_policy_required(select(m, m, [src[st][0]]))
     microchip = next(key for key in src if key[0] == "Microchip")
     assert not st_policy_required(select(m, m, [src[microchip][0]]))
+    from catalog.catalog_engineering_repository import accepted_result_shard
+    for owner, expected in ((nxp, []), (microchip, []), (st, [st[1]])):
+        shard = accepted_result_shard(Path(MANIFEST), *owner).as_posix()
+        result = select(m, m, [shard])
+        assert result["affected"] == [list(owner)] and result["staging"] == expected
+    assert select(m, m, ["data/device-catalog/production/accepted/nxp/unknown.json"])["mode"] == "all"
     assert st_policy_required(select(m, m, ["unclassified-source"]))
     assert st_policy_required({"mode": "scoped"})
     assert st_policy_required({"mode": "scoped", "affected": []})
@@ -356,6 +481,33 @@ def self_test():
             "total_staging": len(FAMILIES), "nxp_only": len(nxp_plan["staging"]),
             "stm32f3_only": len(st_plan["staging"]), "shared": len(shared_plan["staging"]),
         }, sort_keys=True))
+    with tempfile.TemporaryDirectory(prefix="plasma-historical-replay-") as directory:
+        repo = Path(directory)
+        git("init", "-q", cwd=repo)
+        git("config", "user.name", "Catalog Delta Test", cwd=repo)
+        git("config", "user.email", "catalog-delta@example.invalid", cwd=repo)
+        for family in ("stm32f7", "stm32g4"):
+            path = f"data/ic-support/research/{family}-qualification-candidates-v1.json"
+            target = repo / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((ROOT / path).read_bytes())
+        git("add", ".", cwd=repo)
+        git("commit", "-qm", "Owned raw staging sources", cwd=repo)
+        ref = git("rev-parse", "HEAD", cwd=repo).strip()
+        assert software_replay_delta(ref, ref, [
+            ("M", ".github/workflows/openocd-software-qualification.yml")
+        ], repo) == set()
+        assert software_replay_delta(ref, ref, [
+            ("M", "catalog/qualification/stm32f7_qualification.py")
+        ], repo) == {"STM32F7"}
+        assert software_replay_delta(ref, ref, [
+            ("M", "release/plasma-openocd-engine.json")
+        ], repo) == {"STM32F7", "STM32G4"}
+        assert software_replay_delta(ref, ref, [], repo, {
+            ("STMicroelectronics", "STM32G4"): "previous"
+        }, {
+            ("STMicroelectronics", "STM32G4"): "changed"
+        }) == {"STM32G4"}
     print("CATALOG_FAMILY_DELTA_SELF_TEST_PASS")
 
 

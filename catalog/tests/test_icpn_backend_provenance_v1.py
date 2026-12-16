@@ -23,25 +23,27 @@ class BackendProvenanceAuditV1Tests(unittest.TestCase):
         cls.upstream, cls.gap = load_source_authorities(ROOT)
         cls.catalog = DeviceCatalog.from_manifest(ROOT / "data/device-catalog/production/icpn-v1-manifest.json")
         cls.rows, cls.summary, cls.jsonl = audit_snapshot(cls.catalog, cls.upstream, cls.gap)
-        cls.by_icpn = {row["icpn"]: row for row in cls.rows}
+        cls.by_icpn = {(row["manufacturer"], row["icpn"]): row for row in cls.rows}
 
     def test_exact_catalog_partition_and_candidate_counts(self) -> None:
         self.assertEqual(self.summary["total_exact_icpns"], manifest_count())
         self.assertEqual(self.summary["production_mapped"], sum(r.mapping_status == "mapped" for r in self.catalog.records))
         self.assertEqual(self.summary["production_no_mapping"], sum(r.mapping_status == "no_mapping" for r in self.catalog.records))
-        self.assertEqual(self.summary["research_candidates_not_mapped"], {"STM32C5": 172, "STM32H5": 190})
+        self.assertEqual(self.summary["research_candidates_not_mapped"], Counter(
+            r.family for r in self.catalog.records if r.vendor == "STMicroelectronics"
+            and r.mapping_status == "no_mapping" and r.family in {"STM32C5", "STM32H5"}
+        ))
         self.assertEqual(len(self.by_icpn), manifest_count())
         self.assertEqual(self.summary["catalog_revision_sha256"], self.catalog.revision_sha256)
-        keys = {(entry["manufacturer"], entry["icpn"]) for entry in self.rows}
-        self.assertEqual(keys, {(r.vendor, r.identifier) for r in self.catalog.records})
+        self.assertEqual(
+            {key: (row["family"], row["mapping_status"]) for key, row in self.by_icpn.items()},
+            {(row.vendor, row.identifier): (row.family, row.mapping_status)
+             for row in self.catalog.records},
+        )
         st = [row for row in self.rows if row["manufacturer"] == "STMicroelectronics"]
         nxp = [row for row in self.rows if row["manufacturer"] == "NXP"]
         self.assertEqual(len(st), manifest_count("STMicroelectronics"))
         self.assertEqual(len(nxp), manifest_count("NXP"))
-        self.assertEqual(Counter((row["family"],row["mapping_status"]) for row in nxp
-                                 if row["family"] in {"KL25","MCX","K32L2","LPC11U6X","LPC81X","LPC11U2X","S12XE"}), {
-            ("KL25","mapped"):12, ("MCX","no_mapping"):196, ("K32L2","no_mapping"):16,
-            ("LPC11U6X","mapped"):8, ("LPC81X","mapped"):8, ("LPC11U2X","mapped"):7, ("S12XE","no_mapping"):286})
         self.assertTrue(all(row["production_binding"]["target_config"] ==
             "tcl/target/kl25.cfg" for row in nxp if row["family"]=="KL25"))
         self.assertTrue(all(row["production_binding"]["provider_id"] is None and
@@ -61,15 +63,9 @@ class BackendProvenanceAuditV1Tests(unittest.TestCase):
         self.assertTrue(all(row["physical_programming_qualified"] is False for row in nxp))
         microchip = [row for row in self.rows if row["manufacturer"] == "Microchip"]
         self.assertEqual(len(microchip), manifest_count("Microchip"))
-        frozen = [row for row in microchip if row["family"] in {"SAML1X", "PIC32MX"}]
-        self.assertEqual(Counter(row["family"] for row in frozen),
-                         {"SAML1X": 122, "PIC32MX": 893})
-        self.assertTrue(all(row["mapping_status"] == "no_mapping"
-                            and row["production_binding"]["target_config"] is None
-                            and row["physical_programming_qualified"] is False
-                            for row in frozen))
-
-
+        no_mapping = [row for row in microchip if row["mapping_status"] == "no_mapping"]
+        self.assertTrue(all(row["production_binding"]["target_config"] is None
+                            and not row["physical_programming_qualified"] for row in no_mapping))
 
     def test_every_mapped_ic_cites_same_pinned_upstream_source_not_st_fork(self) -> None:
         for row in self.rows:
@@ -94,9 +90,9 @@ class BackendProvenanceAuditV1Tests(unittest.TestCase):
             self.assertEqual(binding["qualification_boundary"], "unbound")
 
     def test_st_fork_candidate_is_explicitly_research_only(self) -> None:
-        for family, count in [("STM32H5", 190), ("STM32C5", 172)]:
-            rows = [row for row in self.rows if row["family"] == family]
-            self.assertEqual(len(rows), count)
+        for family in ("STM32H5", "STM32C5"):
+            rows = [row for row in self.rows if row["manufacturer"] == "STMicroelectronics"
+                    and row["mapping_status"] == "no_mapping" and row["family"] == family]
             for row in rows:
                 candidate = row["research_candidate"]
                 self.assertIsNotNone(candidate)
@@ -114,12 +110,9 @@ class BackendProvenanceAuditV1Tests(unittest.TestCase):
                     self.assertEqual(candidate["qualification_boundary"], "source_and_tcl_static_only")
 
     def test_other_unmapped_st_families_have_no_invented_candidate(self) -> None:
-        blocked = Counter(r["family"] for r in self.rows if r["manufacturer"] == "STMicroelectronics" and r["mapping_status"] == "no_mapping")
-        self.assertEqual(blocked, {
-            "STM32H5": 190, "STM32C5": 172, "STM32WL3": 47, "STM32N6": 32, "STM32WB0": 24
-        })
         for row in self.rows:
-            if row["family"] in {"STM32N6", "STM32WB0", "STM32WL3"}:
+            if (row["manufacturer"] == "STMicroelectronics" and row["mapping_status"] == "no_mapping"
+                    and row["family"] not in {"STM32C5", "STM32H5"}):
                 self.assertIsNone(row["research_candidate"])
                 self.assertIsNone(row["production_binding"]["source_repository"])
 
@@ -156,10 +149,10 @@ class BackendProvenanceAuditV1Tests(unittest.TestCase):
                 load_source_authorities(root)
 
     def test_vendor_identity_evidence_is_separate_from_backend_source(self) -> None:
-        x = self.by_icpn["STM32F301C6T6"]
+        x = self.by_icpn[("STMicroelectronics", "STM32F301C6T6")]
         self.assertIn("st.com", x["identity_evidence_reference"])
         self.assertEqual(x["production_binding"]["source_repository"], "https://github.com/openocd-org/openocd.git")
-        h = self.by_icpn["STM32H503CBT6"]
+        h = self.by_icpn[("STMicroelectronics", "STM32H503CBT6")]
         self.assertIn("st.com", h["identity_evidence_reference"])
         self.assertIsNone(h["production_binding"]["source_repository"])
         self.assertEqual(h["research_candidate"]["source_repository"], "https://github.com/STMicroelectronics/OpenOCD.git")

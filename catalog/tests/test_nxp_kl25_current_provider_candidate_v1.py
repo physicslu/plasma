@@ -1,7 +1,7 @@
 """Offline, non-executable NXP KL25 exact L1->L2 qualification gate."""
 from __future__ import annotations
 
-from catalog_admission_expectations import accepted_l2_count, mapped_count, nxp_l1_count
+from catalog_admission_expectations import accepted_level_counts
 
 import json
 import unittest
@@ -12,19 +12,20 @@ from catalog.qualification.catalog_promotion_framework import (
     get_default_catalog_promotion_framework, EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER,
     PLASMA_VERIFIED_CONFIGURATION_MISSING,
 )
-from plasma_web.device_catalog import DeviceCatalogIntegrityError, get_default_device_catalog
+from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, get_default_device_catalog
 from catalog.qualification.nxp_kl25_qualification import (
     BLOCKERS, ICPN, NxpKl25QualificationProvider, _read_locked,
-    get_default_nxp_kl25_qualification_provider, get_default_nxp_kl25_source_only_provider,
+    NxpKl25SourceOnlyQualificationProvider,
 )
 from software.python.tests.product_catalog_fixture import product_level_counts, product_qualification
 
 ROOT = Path(__file__).resolve().parents[2]
+SOURCE_CATALOG = ROOT / "data/device-catalog/research/nxp-kl25-commercial-icpn.csv"
 
 
 class NxpKl25CurrentProviderCandidateTests(unittest.TestCase):
     def test_full_source_exact_provider_is_candidate_not_supported(self) -> None:
-        provider = get_default_nxp_kl25_qualification_provider()
+        provider = NxpKl25QualificationProvider(DeviceCatalog.from_csv(SOURCE_CATALOG), ROOT)
         self.assertIsNotNone(provider)
         self.assertEqual(provider.reviewed_exact_keys, (("NXP", ICPN),))
         raw = provider.describe("NXP", ICPN)
@@ -44,7 +45,7 @@ class NxpKl25CurrentProviderCandidateTests(unittest.TestCase):
 
     def test_canonical_level_and_job_execution_remain_fail_closed(self) -> None:
         levels = product_level_counts()
-        self.assertEqual(levels["2"] + levels["3"], accepted_l2_count() + 77)
+        self.assertEqual(levels, accepted_level_counts())
         row = product_qualification("NXP", ICPN)
         self.assertEqual(row["state"], "SUPPORTED")
         self.assertTrue(row["reviewed"])
@@ -62,18 +63,17 @@ class NxpKl25CurrentProviderCandidateTests(unittest.TestCase):
         self.assertEqual(obs["promotion_evidence_class"], EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER)
         self.assertEqual(obs["promotion_blocker"], PLASMA_VERIFIED_CONFIGURATION_MISSING)
         nxp = next(x for x in framework.report["manufacturers"] if x["manufacturer"] == "NXP")
-        l2 = accepted_l2_count("NXP")
-        self.assertEqual(nxp["catalog_level_counts"], {"0": 46, "1": nxp_l1_count() - l2, "2": l2, "3": 0})
-        self.assertEqual(nxp["job_selectable_exact_icpns"], l2)
-        mapped = mapped_count("NXP")
-        l2_mapped = accepted_l2_count("NXP", mapped=True)
+        nxp_levels = accepted_level_counts("NXP")
+        self.assertEqual(nxp["catalog_level_counts"], nxp_levels)
+        self.assertEqual(nxp["job_selectable_exact_icpns"], nxp_levels["2"] + nxp_levels["3"])
+        mapped_l1 = accepted_level_counts("NXP", mapped=True)["1"]
         self.assertEqual(nxp["promotion_blocker_counts"]["L1_TO_L2"], {
-            "BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED": nxp_l1_count() - mapped - (l2 - l2_mapped),
-            "MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED": mapped - l2_mapped,
+            "BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED": nxp_levels["1"] - mapped_l1,
+            "MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED": mapped_l1,
         })
 
     def test_pinned_historical_rejected_review_and_provider_delta(self) -> None:
-        provider = NxpKl25QualificationProvider(get_default_device_catalog(), ROOT)
+        provider = NxpKl25QualificationProvider(DeviceCatalog.from_csv(SOURCE_CATALOG), ROOT)
         self.assertEqual(provider.describe("NXP", ICPN)["software_state"], "CANDIDATE")
         rel = "data/ic-support/benchmarks/nxp-kl25/vendor-neutral-admission-adapter-contract-v1.json"
         review = json.loads(_read_locked(ROOT, rel))
@@ -92,20 +92,20 @@ class NxpKl25CurrentProviderCandidateTests(unittest.TestCase):
 
         with patch.object(module, "_read_locked", side_effect=corrupted):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "FCF safety"):
-                NxpKl25QualificationProvider(get_default_device_catalog(), ROOT)
+                NxpKl25QualificationProvider(DeviceCatalog.from_csv(SOURCE_CATALOG), ROOT)
 
         with patch.object(module, "BLOBS", {**module.BLOBS,
                           "data/device-catalog/research/nxp-kl25-current-source-review-v2.json": "0" * 40}):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "Git blob mismatch"):
-                NxpKl25QualificationProvider(get_default_device_catalog(), ROOT)
+                NxpKl25QualificationProvider(DeviceCatalog.from_csv(SOURCE_CATALOG), ROOT)
 
         with patch.object(module, "UNIFIED_CFG_LOCK",
                           "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json"):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "Unified engine KL25 CFG lock"):
-                NxpKl25QualificationProvider(get_default_device_catalog(), ROOT)
+                NxpKl25QualificationProvider(DeviceCatalog.from_csv(SOURCE_CATALOG), ROOT)
 
     def test_only_twelve_exact_kl25_variants_have_the_bounded_profile(self) -> None:
-        provider = get_default_nxp_kl25_source_only_provider()
+        provider = NxpKl25SourceOnlyQualificationProvider(DeviceCatalog.from_csv(SOURCE_CATALOG), ROOT)
         self.assertIsNotNone(provider)
         self.assertEqual(len(provider.reviewed_exact_keys), 12)
         for family_suffix in ("VFM4", "VFT4", "VLH4", "VLK4"):
@@ -134,7 +134,7 @@ class NxpKl25CurrentProviderCandidateTests(unittest.TestCase):
         from catalog.qualification import nxp_kl25_qualification as module
         with patch.object(module, "SOURCE_ONLY_BLOB", "0" * 40):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "source-only evidence blob mismatch"):
-                module.NxpKl25SourceOnlyQualificationProvider(get_default_device_catalog(), ROOT)
+                module.NxpKl25SourceOnlyQualificationProvider(DeviceCatalog.from_csv(SOURCE_CATALOG), ROOT)
 
 
 if __name__ == "__main__":
