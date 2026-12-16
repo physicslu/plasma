@@ -466,6 +466,37 @@ def test_l1_to_l2_uses_existing_exact_provider_applicability(tmp_path: Path, mon
     assert not (tmp_path / "invalid.sqlite3").exists()
 
 
+@pytest.mark.parametrize("exact,origin", [
+    ("STM32F103C8T6", "DIRECT_HIL"),
+    ("STM32F103CBT6", "FAMILY_DERIVED"),
+    ("STM32F103CBU6", "FAMILY_DERIVED"),
+    ("STM32F103RCT6", "FAMILY_DERIVED"),
+])
+def test_existing_l3_engineering_reads_only_exact_and_hil_anchor(tmp_path, monkeypatch, exact, origin):
+    from catalog import catalog_engineering_repository as engineering
+    from catalog.qualification import programming_qualification as software
+    from plasma_web.catalog_product_projection import project_product_qualification
+
+    catalog = get_default_device_catalog()
+    row = catalog.resolve("STMicroelectronics", exact)
+    accepted = _accepted_describe(row.vendor, exact)
+    construct = software.ProgrammingQualificationRegistry.__init__
+
+    def scoped_init(self, selection, *args, **kwargs):
+        members = {r.identifier for r in selection.records}
+        assert members == {exact, "STM32F103C8T6"}
+        construct(self, selection, *args, **kwargs)
+
+    monkeypatch.setattr(software.ProgrammingQualificationRegistry, "__init__", scoped_init)
+    result = engineering._source_locked_f1_hil(catalog, row)
+    assert result["ppu_readiness_source"] == origin and result["execution_authorized"] is False
+    assert project_product_qualification(row, result) == accepted
+    repo = engineering.CatalogEngineeringRepository(tmp_path / "engineering.sqlite3")
+    repo._validate_l2_applicability(row, result, {})
+    with pytest.raises(DeviceCatalogIntegrityError, match="lack exact applicability"):
+        repo._validate_l2_applicability(row, {**result, "ppu_readiness_source": "FORGED"}, {})
+
+
 def test_rollback_rejects_cross_revision_l3_loss_without_audit(tmp_path: Path) -> None:
     from types import SimpleNamespace
 
