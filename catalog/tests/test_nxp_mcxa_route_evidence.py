@@ -4,7 +4,8 @@ from __future__ import annotations
 from dataclasses import replace
 import unittest
 
-from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, get_default_device_catalog
+from catalog_admission_expectations import frozen_route_catalog
+from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError
 from catalog.qualification.nxp_mcxa_route_evidence import (
     A18X_RM_SHA256, A18X_RM_URL, COHORT_SHA256, PROCESSORS_SHA256, WORKFLOW_SHA256,
     admitted_nxp_mcxa_official_programming_routes,
@@ -15,7 +16,7 @@ from software.python.tests.product_catalog_fixture import product_qualification
 class McxaRouteEvidenceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.catalog = get_default_device_catalog()
+        cls.catalog = frozen_route_catalog("../research/nxp-mcx-196-commercial-v5.csv")
 
     def test_existing_routes_and_eight_exact_a18_orders_are_l1_only(self) -> None:
         routes = admitted_nxp_mcxa_official_programming_routes(self.catalog)

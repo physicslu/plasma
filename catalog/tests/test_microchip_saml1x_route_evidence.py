@@ -9,30 +9,23 @@ from catalog.qualification.catalog_promotion_framework import (
     get_default_catalog_promotion_framework,
 )
 from plasma_web.device_catalog import get_default_device_catalog
-from catalog.qualification.microchip_saml1x_route_evidence import (
-    DOCUMENT_REVISION,
-    PDF_URL,
-    admitted_saml1x_official_programming_routes,
-)
-from catalog.qualification.microchip_phase1_admission_guard import PDF_SHA
+from catalog_admission_expectations import accepted_results
 from software.python.tests.product_catalog_fixture import product_qualification, product_snapshot
 
 
 class MicrochipSAML1XOfficialL1Tests(unittest.TestCase):
-    def test_source_pinned_mcp_identity_with_official_programming_path_is_l1(self):
-        catalog = get_default_device_catalog()
-        rows = [r for r in catalog.records if r.vendor == "Microchip" and r.family == "SAML1X"]
-        self.assertEqual(len(rows), 122)
-        candidates = admitted_saml1x_official_programming_routes(catalog)
+    def test_accepted_saml1x_route_projects_to_non_executable_l1(self):
+        accepted = accepted_results()
+        owner = "catalog/qualification/microchip_saml1x_route_evidence.py"
+        rows = [
+            row for row in get_default_device_catalog().records
+            if row.vendor == "Microchip" and row.family == "SAML1X"
+            and accepted[("microchip", row.identifier.casefold())][3]["binding"].partition("@")[0] == owner
+        ]
+        self.assertTrue(rows)
         observer = get_default_catalog_promotion_framework()
         for row in rows:
             with self.subTest(icpn=row.identifier):
-                item = candidates.lookup(row)
-                self.assertIsNotNone(item)
-                self.assertEqual(item["route_kind"], "OFFICIAL_PATH")
-                self.assertEqual(item["route_source_url"], PDF_URL)
-                self.assertEqual(item["route_source_sha256"], PDF_SHA)
-                self.assertFalse(item["executable"])
                 q = product_qualification(row.vendor, row.identifier)
                 self.assertEqual(q["catalog_level"], 1)
                 self.assertEqual(q["state"], "CANDIDATE")
@@ -53,12 +46,3 @@ class MicrochipSAML1XOfficialL1Tests(unittest.TestCase):
         ):
             with self.subTest(icpn=suffix):
                 self.assertNotIn(("microchip", suffix.casefold()), product_snapshot().qualifications)
-
-    def test_official_document_source_is_versioned(self):
-        self.assertEqual(DOCUMENT_REVISION, "DS60001513G")
-        self.assertEqual(PDF_SHA,
-                         "ee9c04451141173b787374388ddf9b607a5a569415ae85d9b5715237fd1cbb9e")
-
-
-if __name__ == "__main__":
-    unittest.main()

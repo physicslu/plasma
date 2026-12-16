@@ -1,14 +1,14 @@
 from dataclasses import replace
 from pathlib import Path
-import csv
 import os
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from catalog_admission_expectations import copy_verified_selector_fixture
-from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, default_catalog_manifest_path, get_default_device_catalog
-from plasma_web.legacy_device_selector import _device_search_payload
+from catalog_admission_expectations import (
+    assert_frozen_l1_selector, copy_verified_selector_fixture, frozen_route_catalog,
+)
+from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError
 from catalog.qualification.nxp_mpc5602d_route_evidence import PROVIDER_ID, admitted_nxp_mpc5602d_programming_routes
 from software.python.tests.product_catalog_fixture import product_qualification
 
@@ -16,11 +16,9 @@ from software.python.tests.product_catalog_fixture import product_qualification
 class MPC5602DL1AdmissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.catalog = get_default_device_catalog()
-        manifest = default_catalog_manifest_path()
-        with (manifest.parent / "../research/nxp-mpc5602d-17-commercial-l1-v1.csv").open() as source:
-            cls.expected = {r["icpn"] for r in csv.DictReader(source)}
-        cls.rows = [r for r in cls.catalog.records if (r.vendor, r.family) == ("NXP", "MPC5602D")]
+        cls.catalog = frozen_route_catalog("../research/nxp-mpc5602d-17-commercial-l1-v1.csv")
+        cls.rows = list(cls.catalog.records)
+        cls.expected = {row.identifier for row in cls.rows}
         temporary = tempfile.TemporaryDirectory()
         cls.addClassCleanup(temporary.cleanup)
         db = Path(temporary.name) / "selector.sqlite3"
@@ -50,16 +48,7 @@ class MPC5602DL1AdmissionTests(unittest.TestCase):
             self.assertFalse(q["execution_authorized"])
 
     def test_public_selector_round_trip_and_job_filter_exclusion(self):
-        observed = set()
-        for offset in (0,):
-            found = _device_search_payload("NXP MPC5602D", 100, offset)
-            self.assertEqual(found["total_count"], 17)
-            for item in found["results"]:
-                self.assertEqual(item["catalog_level"], 1)
-                self.assertFalse(item["job_selectable"])
-                observed.add(item["identifier"])
-        self.assertEqual(observed, self.expected)
-        self.assertEqual(_device_search_payload("NXP MPC5602D", 100, levels=(2, 3))["total_count"], 0)
+        assert_frozen_l1_selector(self, "NXP MPC5602D", self.expected)
 
     def test_drop_duplicate_tamper_fail_closed(self):
         for records in (

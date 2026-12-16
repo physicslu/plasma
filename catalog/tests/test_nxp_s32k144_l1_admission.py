@@ -70,11 +70,12 @@ class TestNxpS32k144L1Admission(unittest.TestCase):
     def test_source_lock_and_next_family_fail_closed(self):
         from unittest.mock import patch
         from catalog.qualification import programming_qualification as mod
-        from plasma_web.device_catalog import DeviceCatalogIntegrityError
+        from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError
 
         catalog = get_default_device_catalog()
 
-        provider = mod._NxpS32k144SourceOnlyProvider(catalog, ROOT)
+        owned = DeviceCatalog.from_csv(RESEARCH / "nxp-s32k144-26-commercial-l1-v1.csv")
+        provider = mod._NxpS32k144SourceOnlyProvider(owned, ROOT)
         unrelated = [r for r in catalog.records
                      if (r.vendor, r.family) == ("NXP", "S32K146")]
         self.assertEqual(len(unrelated), 22)
@@ -90,7 +91,7 @@ class TestNxpS32k144L1Admission(unittest.TestCase):
                 self.assertFalse(qualified["execution_authorized"])
         with patch.object(mod, "_S32K144_BLOB", "0" * 40):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "S32K144 source lock drift"):
-                mod._NxpS32k144SourceOnlyProvider(get_default_device_catalog(), ROOT)
+                mod._NxpS32k144SourceOnlyProvider(owned, ROOT)
 
     def test_manifest_hashes_the_published_exact_source(self):
         source = RESEARCH / "nxp-s32k144-26-commercial-l1-v1.csv"
