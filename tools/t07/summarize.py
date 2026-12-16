@@ -1,0 +1,37 @@
+import collections
+import json
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+seen, starts, events, execs = set(), collections.Counter(), collections.Counter(), collections.Counter()
+for file in sorted(root.glob("*.strace*")):
+    for line in file.read_text(errors="replace").splitlines():
+        m = re.match(r'(\d+)\s+execve\("([^"]+)".*', line)
+        if m and (" = 0" in line or "<unfinished ...>" in line):
+            pid, exe = m.groups()
+            if re.fullmatch(r"(?:python(?:[0-9]+(?:\.[0-9]+)*)?|pytest|pip[0-9.]*)", Path(exe).name):
+                execs[int(pid)] += 1
+                seen.add((int(pid), Path(exe).name))
+for file in sorted(root.glob("python.*.jsonl")):
+    for line in file.read_text().splitlines():
+        item = json.loads(line)
+        if item[0] == "start":
+            starts[item[1]] += 1
+        if item[0] == "call":
+            events[tuple(item[2:7]) + tuple(item[7]) + (item[8],)] += 1
+missing = {p: n - starts[p] for p, n in execs.items() if starts[p] < n}
+summary = {"python_execs": sum(execs.values()), "python_startups": sum(starts.values()),
+           "missing_python_execs": sorted((p,n,sorted(exe for q,exe in seen if q == p)) for p,n in missing.items()),
+           "target_calls": sum(events.values()),
+           "event_groups": [[*k,v] for k,v in sorted(events.items(), key=lambda kv: repr(kv[0]))]}
+(root / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+print(json.dumps({k:v for k,v in summary.items() if k != "event_groups"}, indent=2))
+if sys.argv[2] == "control":
+    # Runs the unmodified production validator on the 16 affected K32L2 rows.
+    assert not missing, missing
+    assert any(k[1] == "AdmittedRouteCandidateRegistry" and k[2] == "__init__" for k in events)
+    assert len({k[4] for k in events if k[2] == "lookup" and k[4].startswith("K32L2")}) == 16
+else:
+    assert execs and starts and not missing, missing
