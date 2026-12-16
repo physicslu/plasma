@@ -20,12 +20,12 @@ for file in sorted(root.glob("*.strace.*")):
                 pending[pid] = exe
             elif re.search(r"\)\s+= 0$", line):
                 execs[pid] += 1
-                seen.add((pid, exe))
+                seen.add((pid, exe, file.name, line.strip()))
         elif re.match(r"<\.\.\. execve(?:at)? resumed>", line) and pid in pending:
             exe = pending.pop(pid)
             if re.search(r"\s+= 0$", line):
                 execs[pid] += 1
-                seen.add((pid, exe))
+                seen.add((pid, exe, file.name, line.strip()))
 assert not pending, ("unresolved Python execve", pending)
 for file in sorted(root.glob("python.*.jsonl")):
     for line in file.read_text().splitlines():
@@ -36,7 +36,7 @@ for file in sorted(root.glob("python.*.jsonl")):
             events[tuple(item[2:7]) + tuple(item[7]) + (item[8],)] += 1
 missing = {p: n - starts[p] for p, n in execs.items() if starts[p] < n}
 summary = {"python_execs": sum(execs.values()), "python_startups": sum(starts.values()),
-           "missing_python_execs": sorted((p,n,sorted(exe for q,exe in seen if q == p)) for p,n in missing.items()),
+           "missing_python_execs": sorted((p,n,sorted((exe, file, event) for q,exe,file,event in seen if q == p)) for p,n in missing.items()),
            "target_calls": sum(events.values()),
            "event_groups": [[*k,v] for k,v in sorted(events.items(), key=lambda kv: repr(kv[0]))]}
 (root / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
