@@ -66,13 +66,27 @@ if root and os.environ.get("ICPN56_OBSERVER_OFF") != "1":
     if hasattr(sys, "monitoring"):
         m = sys.monitoring
         m.use_tool_id(4, "ICPN56 v1")
+        from types import CodeType
         def monitor(code, offset):
-            filename = code.co_filename.replace("\\", "/")
-            if not ("/catalog/qualification/" in filename or filename.endswith("/catalog/catalog_engineering_repository.py")):
-                return m.DISABLE
             observe(sys._getframe(1))
+        def audit(event, args):
+            if event != "exec" or not args or not isinstance(args[0], CodeType):
+                return
+            top = args[0]
+            path = top.co_filename.replace("\\", "/")
+            if "/catalog/qualification/" not in path and not path.endswith("/catalog/catalog_engineering_repository.py"):
+                return
+            seen = set()
+            pending = [top]
+            while pending:
+                code = pending.pop()
+                if id(code) in seen:
+                    continue
+                seen.add(id(code))
+                m.set_local_events(4, code, m.events.PY_START)
+                pending.extend(v for v in code.co_consts if isinstance(v, CodeType))
         m.register_callback(4, m.events.PY_START, monitor)
-        m.set_events(4, m.events.PY_START)
+        sys.addaudithook(audit)
     else:
         def profile(frame, event, arg):
             if event == "call":

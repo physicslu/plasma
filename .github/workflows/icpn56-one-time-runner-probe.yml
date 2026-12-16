@@ -1,4 +1,4 @@
-name: ICPN-56 paired PS timing and wheel controls
+name: ICPN-56 targeted low-overhead PS controls
 'on':
   push:
     branches:
@@ -404,7 +404,7 @@ jobs:
         ICPN56_OBSERVER_OFF: '1'
       run: |
         python -m pytest -c software/python/pyproject.toml -q software/python/tests controller/manager/tests --plasma-ci-suite=general --durations=30 -k 'test_independent_sites_can_execute_concurrently or test_independent_sites_overlap_and_persist_terminal_updates or test_acked_terminal_run_is_held_until_its_lane_consumes_it'
-    - name: PS timing control with only the Python observer
+    - name: PS timing control with Qualification-only local callbacks
       id: python-timing
       continue-on-error: true
       run: |
@@ -434,7 +434,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: icpn56-t07-ps-paired-99b3109
+        name: icpn56-t07-ps-local-handler-99b3109
         path: |-
           ${{ runner.temp }}/icpn56-trace/
           ${{ runner.temp }}/icpn56-control/
