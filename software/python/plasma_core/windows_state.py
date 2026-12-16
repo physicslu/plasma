@@ -212,8 +212,16 @@ def restrict_inherited_credential_acl(path: Path) -> bool:
     path = path.absolute()
     if not os.path.lexists(path):
         return False
-    for parent in path.parents:
-        if getattr(parent.lstat(), "st_file_attributes", 0) & 0x400:
+    # CPython can return a partial lstat result for a Windows ancestor.
+    # Query the actual attributes, including for the volume root; never
+    # interpret missing attributes as evidence that a path is safe.
+    get_attributes = kernel.GetFileAttributesW
+    get_attributes.argtypes, get_attributes.restype = [w.LPCWSTR], w.DWORD
+    for parent in reversed(path.parents):
+        attributes = get_attributes(str(parent))
+        if attributes == 0xFFFFFFFF:  # INVALID_FILE_ATTRIBUTES
+            raise c.WinError(c.get_last_error())
+        if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
             raise OSError("credential ACL repair refuses a reparse ancestor")
     create = kernel.CreateFileW
     create.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, c.c_void_p, w.DWORD, w.DWORD, w.HANDLE]
