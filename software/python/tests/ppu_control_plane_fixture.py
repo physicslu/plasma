@@ -177,6 +177,11 @@ def root_owned_view(monkeypatch, tree: Path) -> None:
         return os.stat_result(values, {"st_mtime_ns": st.st_mtime_ns,
                                        "st_ctime_ns": st.st_ctime_ns})
     monkeypatch.setattr(os, "stat", stat)
+    # Python < 3.12 pathlib binds os.lstat/os.stat through its accessor.
+    # Resolve os.stat at call time so a test's own later patch still applies.
+    monkeypatch.setattr(Path, "lstat", lambda self: os.stat(self, follow_symlinks=False))
+    monkeypatch.setattr(Path, "stat", lambda self, *, follow_symlinks=True:
+                        os.stat(self, follow_symlinks=follow_symlinks))
 
 
 def pin_root_tree(tree: Path) -> None:
