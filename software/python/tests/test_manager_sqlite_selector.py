@@ -4,6 +4,7 @@ Host-only; no PPU, Z2, DUT, Gateway or live programming is contacted.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import threading
@@ -402,8 +403,7 @@ def test_product_management_separates_local_and_engineering_authority(
                  "acquire_exact_evidence", "publish_staged", "import_verified_manifest",
                  "export_product_snapshot"):
         assert not hasattr(CatalogSqliteShadowRepository, name), name
-    for name in ("_verify_snapshot_evidence", "rollback"):
-        monkeypatch.setattr(CatalogSqliteShadowRepository, name, unexpected)
+    monkeypatch.setattr(CatalogSqliteShadowRepository, "rollback", unexpected)
 
     status, summary = _get(manager_port, "/api/catalog/management")
     assert status == 200
@@ -627,3 +627,77 @@ def test_sql_selector_one_revision_when_a_wal_publication_commits(
         assert after["total_count"] == before["total_count"] - 1
         assert {row["catalog"]["active_revision_sha256"] for row in after["results"]} == {new}
         assert after["catalog_size"] == before["catalog_size"] - 1
+
+
+def test_product_install_rollback_and_verified_recovery_preserve_local_profiles(
+    tmp_path: Path,
+) -> None:
+    """Regression moved from legacy publication to accepted Product-v5 rows."""
+    from plasma_web.catalog_sqlite_repository import _encoded, _identity
+
+    source = product_snapshot()
+    anchor = source.catalog.resolve("STMicroelectronics", "STM32F103C8T6")
+    assert anchor is not None and source.qualifications[_identity(anchor)]["catalog_level"] == 3
+    keep, added = [r for r in source.catalog.records
+                   if r.vendor == "NXP" and source.qualifications[_identity(r)]["catalog_level"] == 1][:2]
+    repo = CatalogSqliteShadowRepository(tmp_path / "installed.sqlite3")
+
+    def artifact(name, records):
+        target = tmp_path / name
+        rows = [(*_identity(r), _encoded(asdict(r)), _encoded(source.qualifications[_identity(r)]))
+                for r in records]
+        revision = repo._write_product_artifact(
+            target, repo._metadata(source.catalog), rows, actor="product-test", action="PRODUCT_EXPORT",
+        )
+        return target, revision
+
+    before, old = artifact("before.sqlite3", (anchor, keep))
+    after, new = artifact("after.sqlite3", (anchor, keep, added))
+    no_anchor, withdrawn = artifact("no-l3.sqlite3", (keep,))
+    # Even a locally supplied correct-format artifact cannot withdraw existing L3.
+    assert repo.seed_product_snapshot(before, expected_revision=old, actor="product-test") == old
+    local = {"profile_id": "local-v1", "official": False, "execution_authorized": False, "catalog_level": 1}
+    repo.put_local_profile("controller-a", keep.vendor, keep.identifier, local, actor="product-test")
+    saved = repo.create_programming_profile(
+        exact_icpn=keep.identifier, display_name="Customer", base_route_id="test", snapshot_json="{}",
+        snapshot_sha256=hashlib.sha256(b"{}").hexdigest(), actor="product-test",
+    )
+    with pytest.raises(DeviceCatalogIntegrityError, match="stale product Catalog parent"):
+        repo.install_product_revision(after, expected_revision=new, expected_parent="0" * 64, actor="product-test")
+    with pytest.raises(DeviceCatalogIntegrityError, match="expected revision mismatch"):
+        repo.install_product_revision(after, expected_revision="0" * 64, expected_parent=old, actor="product-test")
+    with pytest.raises(DeviceCatalogIntegrityError, match="L3 revision"):
+        repo.install_product_revision(no_anchor, expected_revision=withdrawn, expected_parent=old, actor="product-test")
+    assert repo.read_active().revision_sha256 == old
+    assert repo.install_product_revision(after, expected_revision=new, expected_parent=old, actor="product-test") == new
+    assert repo.install_product_revision(after, expected_revision=new, expected_parent=old, actor="product-test") == new
+    assert repo.read_active().catalog.resolve(added.vendor, added.identifier) is not None
+    repo.rollback(old, actor="product-test")
+    assert repo.read_active().catalog.resolve(added.vendor, added.identifier) is None
+    assert repo.get_local_profile("controller-a", keep.vendor, keep.identifier) == local
+    assert repo.programming_profile(saved["profile_id"]) == saved
+
+    backup = tmp_path / "backup.sqlite3"
+    trusted = repo.backup_to(backup)
+    assert trusted == hashlib.sha256(backup.read_bytes()).hexdigest()
+    legacy = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(legacy) as conn:
+        conn.execute("PRAGMA user_version = 4")
+    with pytest.raises(DeviceCatalogIntegrityError, match="clean replacement required"):
+        CatalogSqliteShadowRepository(legacy).read_active()
+    with pytest.raises(DeviceCatalogIntegrityError, match="clean replacement required"):
+        repo.restore_from(legacy, actor="product-test")
+    with pytest.raises(DeviceCatalogIntegrityError, match="trusted backup SHA-256 required"):
+        repo.restore_from(backup, actor="product-test")
+    modified = tmp_path / "modified.sqlite3"
+    modified.write_bytes(backup.read_bytes())
+    with sqlite3.connect(modified) as conn:
+        conn.execute("UPDATE controller_overlays SET profile_json='{}'")
+    with pytest.raises(DeviceCatalogIntegrityError, match="trusted backup SHA-256 mismatch"):
+        repo.restore_from(modified, actor="product-test", expected_backup_sha256=trusted)
+    assert repo.read_active().revision_sha256 == old
+    repo.delete_programming_profile(saved["profile_id"], expected_revision=1, actor="product-test")
+    repo.restore_from(backup, actor="product-test", expected_backup_sha256=trusted)
+    assert repo.programming_profile(saved["profile_id"]) == saved
+    assert repo.get_local_profile("controller-a", keep.vendor, keep.identifier) == local
+    assert len(repo.history()["revisions"]) == 2

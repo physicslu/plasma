@@ -32,11 +32,13 @@ exclusions (`scripts/ppu-runtime.py:CATALOG_ONLY_MODULES`).
 `plasma_web.catalog_sqlite_repository.CatalogSqliteShadowRepository` is the
 Product storage class: it reads only Product schema v5, installs verified
 artifacts, keeps Controller-local records/Profiles, backup/restore and
-rollback. It has no engineering operation and no lazy Research import
-(`ENGINEERING_SCHEMA = False`; engineering hooks fail closed).
-`catalog.catalog_engineering_repository.CatalogEngineeringRepository`
-subclasses it (`ENGINEERING_SCHEMA = True`) and owns import, qualification
-binding, evidence, staging/publication and `export_product_snapshot`.
+rollback. It has no engineering operation, compatibility schema, or lazy
+Research import.
+Engineering SQLite staging, publication, export, and whole-Registry
+projection were retired after the #1824 evidence custody audit. Git Accepted
+Results are the only Product Catalog authority; original source and physical
+evidence remain owned by Research and their Git locks. Previously retained
+Engineering databases and adjacent evidence are not modified by retirement.
 `publish_product_catalog()` is the single Engineering Publisher entry point used
 by `control-station-runtime.py publish-catalog` and by tests.
 
