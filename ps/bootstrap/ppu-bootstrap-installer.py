@@ -314,7 +314,8 @@ def _write_root_code_manifest(install_root: Path) -> None:
     if target.is_symlink() or temporary.is_symlink():
         raise BootstrapInstallError("Root code manifest symlink denied")
     temporary.write_bytes(verifier.manifest_bytes(install_root))
-    temporary.chmod(0o644)
+    # Root-private: the Site admission refuses a group/other-readable manifest.
+    temporary.chmod(0o600)
     os.replace(temporary, target)
 
 

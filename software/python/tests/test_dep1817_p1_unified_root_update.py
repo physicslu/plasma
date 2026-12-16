@@ -111,6 +111,49 @@ def test_runtime_deploy_installs_a_verifiable_root_closure_and_entry(tmp_path, m
     assert {name: path.read_bytes() for name, path in state.items()} == before
 
 
+
+def _site_admission(install: Path, monkeypatch):
+    """The Site admission shipped inside the pinned engine, run on the host:
+    the installing user stands in for uid 0 and directories above the
+    install root for the root-owned parent chain (host confinement only)."""
+    spec = importlib.util.spec_from_file_location(
+        "dep1817_site_admission", ROOT / "scripts/z2/plasma_swd_site_admission.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    real_stat, uid = os.stat, os.getuid()
+
+    def host_as_root(path, st):
+        inside = Path(path) == install or install in Path(path).parents
+        values = list(st[:10])
+        if not inside:
+            values[0] = (st.st_mode & ~0o7777) | 0o755
+        values[4] = 0 if (st.st_uid == uid or not inside) else st.st_uid
+        return os.stat_result(values)
+
+    def fake_stat(path, *args, follow_symlinks=True, **kwargs):
+        st = real_stat(path, *args, follow_symlinks=follow_symlinks, **kwargs)
+        return st if follow_symlinks else host_as_root(path, st)
+
+    monkeypatch.setattr(os, "stat", fake_stat)
+    monkeypatch.setattr(os, "lstat", lambda path: fake_stat(path, follow_symlinks=False))
+    return module
+
+
+def test_site_admission_accepts_the_installed_root_closure(tmp_path, monkeypatch):
+    import hashlib
+    _seed_device(tmp_path)
+    assert _coordinator(tmp_path, FullCopyInstaller()).execute(_request(tmp_path))["result"] == "PASS"
+    install = _paths(tmp_path).bootstrap_install_root
+    manifest = install / MANIFEST
+    assert manifest.stat().st_mode & 0o777 == 0o600
+    admission = _site_admission(install, monkeypatch)
+    assert admission.PROTECTED_ROOT == Path("/opt/plasma/bootstrap")
+    assert admission.verify_protected_tree(install) == hashlib.sha256(manifest.read_bytes()).hexdigest()
+    manifest.chmod(0o644)
+    with pytest.raises(Exception, match="FILE_NOT_ROOT_PRIVATE"):
+        admission.verify_protected_tree(install)
+
+
 @pytest.mark.parametrize("fence", ["root_lock", "reload_fence"])
 def test_root_fence_busy_refuses_before_any_control_plane_change(tmp_path, fence):
     _seed_device(tmp_path)
@@ -184,7 +227,7 @@ def _seed_pinned_old_closure(tmp_path) -> Path:
     for directory in (install, *(p for p in install.rglob("*") if p.is_dir())):
         directory.chmod(0o755)  # as a root-owned factory tree (test umask may be 002)
     (install / MANIFEST).write_bytes(verifier.manifest_bytes(install))
-    (install / MANIFEST).chmod(0o644)
+    (install / MANIFEST).chmod(0o600)
     return install
 
 
