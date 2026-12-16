@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { getManagerEventsStatus, managerTopicRevision, observeManagerEvents, subscribeManagerEventsStatus } from "../manager-events";
+import { getManagerEventsStatus, observeManagerEvents, subscribeManagerEventsStatus } from "../manager-events";
 import { beginBatchExecutionActivity } from "../batch-execution-activity";
 import type { DeviceSearchResult } from "../device-catalog-api";
 import { useI18n } from "../i18n";
@@ -13,21 +13,14 @@ import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
 import { ProgrammingBatchReceiptLookup } from "../operator-ui/programming-run-view";
 import { PROGRAMMING_SOURCE_ACCEPT } from "../operator-ui/programming-source-selector";
 import { recordConsoleEvent, type ConsoleEvent } from "../operator-ui/production-log-api";
-import { programmingRunLogLines, safeOffLogLabel, timeSyncLogLines } from "../programming/programming-run-log";
-import {
-  batchStatistics, cycleHistoryLogLines, statisticsKpis, statisticsLogLine, statisticsMeta,
-  type CycleHistoryRecord,
-} from "../programming/batch-statistics";
+import { batchStatistics, statisticsKpis, statisticsMeta } from "../programming/batch-statistics";
 import {
   awaitingUnits,
   batchSiteVerdict,
-  batchVerdict,
   continueAwaitingSites,
   continueMarkKey,
   sitesToContinue,
-  loadAttemptRun,
   managedBatchStatistics,
-  managedCycleHistory,
   runOfUnit,
   describeBlocked,
   loadManagedTopology,
@@ -200,10 +193,6 @@ function fileFormat(file: File, source: ProgrammingSource): string {
   return extension === "bin" ? "Raw binary (.bin)" : `Binary image (.${extension ?? "no extension"})`;
 }
 
-function hex(value: number): string {
-  return `0x${value.toString(16).toUpperCase().padStart(8, "0")}`;
-}
-
 /** Wall-clock time of a user action (Start); never read while rendering. */
 function wallClock(): number {
   return Date.now();
@@ -279,12 +268,6 @@ export default function ManagedProgrammingWorkspace() {
 
   const startLock = useRef(false);
   const continueLock = useRef(false);
-  // Keyed by Site and attempt: every Site of a Batch has its own attempt 1.
-  const loggedAttempts = useRef(new Map<string, string>());
-  // Plan IDs whose [PLAN] detail lines were written (one set per Site attempt).
-  const loggedPlans = useRef(new Set<string>());
-  const loggedBatchId = useRef<string | null>(null);
-  const loggedTimeSync = useRef(new Set<string>());
   const readUrls = useRef(new Map<number, string>());
   const logSequence = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -292,7 +275,7 @@ export default function ManagedProgrammingWorkspace() {
   const appendLog = useCallback((message: string, error = false, category: EngineeringLogCategory = "SYS") => {
     const time = new Date().toLocaleTimeString("en-GB", { hour12: false });
     setLogs(current => [
-      { id: ++logSequence.current, text: `${time}  [${engineeringLogCategoryLabel(category)}] ${message}`, error, category },
+      { id: ++logSequence.current, at: Date.now(), text: `${time}  [${engineeringLogCategoryLabel(category)}] ${message}`, error, category },
       ...current,
     ].slice(0, MAX_LOG_ENTRIES));
   }, []);
@@ -592,7 +575,6 @@ export default function ManagedProgrammingWorkspace() {
         await requirePhysicalPpus([hold.alias]);
         const acknowledged = await acknowledgeProgrammingRun(hold.alias, runId);
         setUnresolved(current => current?.run_id === runId && acknowledged.acknowledged ? null : current);
-        appendLog(`[ACK] OUTCOME UNKNOWN reconciled by the operator · Run ${runId} · the device result stays unknown`, false, "USR");
         answer = await getStartReconciliation(hold.startId);
         decision = decideStartReconciliation(held, answer);
       } else if (step === "VOID" && decision.action === "VOID") {
@@ -642,10 +624,6 @@ export default function ManagedProgrammingWorkspace() {
   function clearRunState() {
     setLocked(null);
     setBatch(null);
-    loggedAttempts.current = new Map();
-    loggedPlans.current = new Set();
-    loggedBatchId.current = null;
-    loggedTimeSync.current.clear();
     setRun(null);
     setRunContext(null);
     setBlockedMessage(null);
@@ -780,156 +758,29 @@ export default function ManagedProgrammingWorkspace() {
         alias: ppu.alias, siteIds: started, icpn, operations: ["erase"], source, file: null,
         range: eraseRange, ...policy, ...profileFields,
       };
-    const operationLabel = operations.map(item => item.toUpperCase()).join(" → ");
-    // Site interface the PPU reports: a Mock result is never hardware evidence.
-    // Per Site: the interface the PPU reports for the Site that actually ran.
-    // A Mock result is never hardware evidence, whichever Site produced it.
-    const sites = ppu.sites;
-    const interfaceOf = (siteId: number) => sites.find(item => item.site_id === siteId)?.interface ?? null;
     const context: RunContext = { alias: ppu.alias, siteIds: started, startedAt: wallClock(), finishedAt: null };
     const abort = new AbortController();
     abortRef.current = abort;
-    // Run receipts read by run_id log before the Site and Batch results.
-    const pendingRunLogs: Promise<void>[] = [];
-    // Cycle History: settled Cycles the live attempt list no longer holds.
-    const history: { reader: ReturnType<typeof managedCycleHistory> | null; settled: number; revision: number } = {
-      reader: null, settled: -1, revision: -1,
-    };
-    const logHistoryRecord = (record: CycleHistoryRecord, repeat: number, retryLimit: number) => {
-      const label = siteLabel(record.site_id);
-      for (const line of cycleHistoryLogLines(record, repeat, label, attempt => {
-        // An attempt the live poll already logged as finished is not repeated.
-        const key = `${record.site_id}:${record.cycle_index ?? 1}:${attempt.attempt}`;
-        if (loggedAttempts.current.get(key) === "finished") return false;
-        loggedAttempts.current.set(key, "finished");
-        return true;
-      })) {
-        appendLog(line.text.replace(/^\[ATTEMPT (\d+)\]/, `[ATTEMPT $1/${retryLimit + 1}]`), line.failed, "PPU");
-      }
-    };
-    // The [PLAN] detail of one Site attempt, once, labelled with that Site.
-    const logPlan = (siteRun: ProgrammingRun, planId: string) => {
-      const planned = siteRun.plan;
-      if (planned?.plan_id !== planId || loggedPlans.current.has(planId)) return;
-      loggedPlans.current.add(planId);
-      const label = siteLabel(siteRun.site_id);
-      const range = planned.job_binding.range;
-      appendLog(`[PLAN] ${planned.plan_id} · Route ${planned.route.route_id} (${planned.route.provider} → ${planned.route.profile}) · Source ${planned.source} · Operations ${(planned.operations ?? [planned.operation]).join(" → ")} · ${label}`, false, "DAT");
-      appendLog(`[PLAN] Range ${hex(range.address)} + ${range.length} B · Resource SHA256 ${planned.resource.resource_set_sha256} · Job Binding SHA256 ${planned.job_binding_sha256} · ${label}`, false, "DAT");
-      appendLog(`[PLAN] ${planned.activation_required ? "Activation: B1 upload → B2 admit → B3 activate (no FPGA load)" : "Resource Reuse: the PPU verified identical Programming Resources (no B1/B2/B3, no FPGA load)"} · ${label}`, false, "DAT");
-    };
     clearRunState();
     setRunContext(context);
     setPhase("locking");
-    appendLog(`[START] ${operationLabel} · PPU ${ppu.alias} (${ppu.ppuId ?? "—"}) · ${started.map(siteLabel).join(", ")} (${started.length} Site${started.length === 1 ? "" : "s"}) · ${icpn} · ${
-      request.file ? `${source.toUpperCase()} ${request.file.name}` : `no Programming Image · ${hex(request.range.address)} + ${request.range.length} B`
-    } · Retry ${retryLimit} · Stop Policy ${stopPolicy.kind === "never" ? "never" : `${stopPolicy.threshold} failed Site${stopPolicy.threshold === 1 ? "" : "s"}`} · Repeat ${repeatValue} Cycle(s)/Site · ${replaceIc ? "replace IC each Cycle" : "same-IC Debug"} · parallel Site lanes`, false, "USR");
-    appendLog(`[PROFILE] ${selectedProfile?.reference
-      ? `${selectedProfile.view.display_name} · revision ${selectedProfile.reference.revision} · Snapshot SHA256 ${selectedProfile.reference.snapshot_sha256}`
-      : "Built-in (Route-derived)"} · Completion ${finalization}`, false, "USR");
     try {
       await requirePhysicalPpus([request.alias]);
       const final = await runManagedBatch(request, {
         onLocked: input => {
           setLocked(input);
           setPhase("planning");
-          appendLog(`[LOCK] ${input.source.toUpperCase()} · ${input.name} · ${input.size} B · SHA256 ${input.sha256}`, false, "DAT");
         },
         onBatch: next => {
-          if (loggedBatchId.current !== next.batch_id) {
-            loggedBatchId.current = next.batch_id;
-            appendLog(`[BATCH] ${next.batch_id} · ${next.counts.sites} Site(s) · Repeat ${next.policy.repeat} · Retry limit ${next.policy.retry_limit} · Stop Policy ${
-              next.policy.stop_policy.kind === "never"
-                ? "never"
-                : `${next.policy.stop_policy.threshold} failed Site(s)`}`, false, "BAT");
-          }
-          if (!history.reader && next.policy.repeat > 1) {
-            const repeat = next.policy.repeat, retryLimit = next.policy.retry_limit;
-            history.reader = managedCycleHistory(next.batch_id, record => logHistoryRecord(record, repeat, retryLimit));
-          }
-          // Resync/ledger changes also drain the durable cursor when the settled count
-          // is unchanged (e.g. Continue records or an earlier failed history read).
-          const settledNow = next.cycles?.settled ?? 0;
-          const cycleRevision = managerTopicRevision("cycle");
-          if (history.reader && (settledNow !== history.settled || cycleRevision !== history.revision || next.outcome != null)) {
-            history.settled = settledNow;
-            history.revision = cycleRevision;
-            void history.reader.sync().catch(() => { history.settled = -1; });
-          }
           setBatch(next);
-          for (const line of timeSyncLogLines(next)) {
-            const key = `${next.batch_id}:${line.alias}`;
-            if (loggedTimeSync.current.has(key)) continue;
-            loggedTimeSync.current.add(key);
-            appendLog(line.text, line.failed, "PPU");
-          }
           setRun(next.current_run);
           setPhase(next.attempts.length ? "running" : "starting");
           setStatusNote(null);
-          // The Backend plan runs for every attempt; its technical result lives
-          // in the Log and in Receipts & Diagnostics, not in a standing panel.
-          for (const attempt of next.attempts) {
-            const attemptSite = attempt.job_key.site_id;
-            // plan_id: a Cycle re-run after a BLOCKED pause restarts at attempt 1.
-            const attemptKey = `${attemptSite}:${attempt.cycle_index ?? 1}:${attempt.attempt}:${attempt.plan_id}`;
-            const cycleLabel = next.policy.repeat > 1 ? ` Cycle ${attempt.cycle_index ?? 1}/${next.policy.repeat}` : "";
-            const attemptLabel = `[ATTEMPT ${attempt.attempt}/${next.policy.retry_limit + 1}]${cycleLabel} ${siteLabel(attemptSite)}`;
-            const seen = loggedAttempts.current.get(attemptKey);
-            if (seen === undefined) {
-              loggedAttempts.current.set(attemptKey, "planned");
-              appendLog(`${attemptLabel} · Plan ${attempt.plan_id} · Job Binding SHA256 ${attempt.job_binding_sha256}`, false, "DAT");
-            }
-            // Plan details come from the Site's own run: the Batch's current_run
-            // now, or the run read by run_id when the attempt finishes.
-            if (next.current_run?.site_id === attemptSite) logPlan(next.current_run, attempt.plan_id);
-            if (attempt.outcome && seen !== "finished") {
-              loggedAttempts.current.set(attemptKey, "finished");
-              const retry = attempt.retry ? ` · ${attempt.retry.decision === "RETRY" ? "RETRY" : "NO RETRY"} (${attempt.retry.reason})` : "";
-              appendLog(`${attemptLabel} · ${attempt.outcome.replace("_", " ")}${attempt.reason ? ` · ${attempt.reason}` : ""} · Run ${attempt.run_id ?? "—"} · Job ${attempt.job_id ?? "—"} · SAFE_OFF ${safeOffLogLabel(attempt.safe_off, true, attempt.safe_off_state)}${retry}`,
-                attempt.outcome !== "PASS", "PPU");
-              // The Log is the only on-screen operation record: the Manager run
-              // identities and its Receipt summary, never the whole JSON Receipt.
-              // Concurrent lanes: this attempt's run may not be the Batch's
-              // current_run, so it is read from the Manager by its run_id.
-              pendingRunLogs.push(loadAttemptRun(next, request.alias, attemptSite, attempt.run_id).then(finishedRun => {
-                if (!finishedRun) return;
-                logPlan(finishedRun, attempt.plan_id);
-                // A Manager PASS whose Receipt fails `runVerdict` is an error line, as in PMode.
-                const failed = attempt.outcome !== "PASS" || runVerdict(finishedRun).verdict !== "PASS";
-                for (const line of programmingRunLogLines(finishedRun, {
-                  executionInterface: interfaceOf(finishedRun.site_id),
-                })) {
-                  appendLog(`${line} · ${siteLabel(attemptSite)}`, failed, "PPU");
-                }
-              }, () => appendLog(`[RUN] ${siteLabel(attemptSite)} · Run ${attempt.run_id ?? "—"} · receipt not loaded from the Manager`, true, "PPU")));
-            }
-          }
         },
         onPollError: message => setStatusNote(message),
       }, abort.signal);
-      await Promise.allSettled(pendingRunLogs);
-      // Every settled Cycle reaches the Log from the Manager's Cycle History,
-      // including Cycles that started and finished between two polls.
-      await history.reader?.sync().catch(() => appendLog("[CYCLE HISTORY] not loaded from the Manager; the Manager keeps it", true, "PPU"));
-      const { verdict, reason } = batchVerdict(final);
-      for (const unit of final.units) {
-        const site = batchSiteVerdict(final, unit, runOfUnit(final, unit));
-        const cycle = unit.cycle;
-        appendLog(`[SITE RESULT] ${siteLabel(unit.site_id)} · ${site.verdict.replace("_", " ")}${site.reason ? ` · ${site.reason}` : ""}${
-          unit.failure_domain ? ` · ${unit.failure_domain}` : ""}${cycle && cycle.planned > 1
-          ? ` · Cycles PASS ${cycle.pass} · FAIL ${cycle.fail} · settled ${cycle.settled}/${cycle.planned}` : ""} · ${
-          cycle?.attempts ?? unit.attempts.length} attempt(s) · Retry ${cycle?.retry_attempts ?? Math.max(0, unit.attempts.length - 1)}`,
-          site.verdict !== "PASS", "PPU");
-      }
-      const stats = managedBatchStatistics(final);
-      // Site final outcomes (one per Site) and Cycle / attempt totals are
-      // separate numbers: a stopped Site may be PARTIAL with PASS Cycles.
-      appendLog(`[RESULT] ${verdict.replace("_", " ")}${reason ? ` · ${reason}` : ""} · Batch ${final.batch_id} · ${
-        final.counts.sites} Site(s) · Site final PASS ${final.counts.pass} · FAIL ${final.counts.fail} · PARTIAL ${
-        final.counts.partial ?? 0} · BLOCKED ${final.counts.blocked} · UNKNOWN ${final.counts.unknown} · Job Attempts ${
-        stats.jobAttempts ?? "—"} · Retry ${stats.retryAttempts ?? "—"}`,
-        verdict !== "PASS", "PPU");
-      appendLog(statisticsLogLine(stats), stats.failCycles > 0 || stats.remainingCycles > 0, "PPU");
+      // D1: the Batch, its attempts, Cycles and results reach this Log as the
+      // Manager's own event lines; the Console composes no production line.
       if (final.outcome === "OUTCOME_UNKNOWN" && final.current_run) setUnresolved(final.current_run);
     } catch (reason) {
       if (reason instanceof ManagedProgrammingBlocked) {
@@ -1021,20 +872,16 @@ export default function ManagedProgrammingWorkspace() {
       const abort = new AbortController();
       abortRef.current = abort;
       setReadPhase("planning");
-      appendLog(`[READ] START · PPU ${alias} · ${label} · ${icpn} · ${hex(address)} + ${length} B (whole Flash) · ${
-        handle ? `save to ${handle.name}` : "Browser download"} · its own one-Site Batch, not part of the programming Batch`, false, "USR");
       await requirePhysicalPpus([alias]);
       const result = await runManagedRead({ alias, siteId: id, icpn, address, length }, {
-        onPlan: next => appendLog(`[READ] PLAN ${next.plan_id} · Route ${next.route.route_id} · Job Binding SHA256 ${next.job_binding_sha256}`, false, "DAT"),
         onRun: next => setReadPhase(next.outcome == null ? "running" : "saving"),
         onPollError: message => setStatusNote(message),
       }, abort.signal);
       const { verdict, reason } = runVerdict(result.run);
       const output = result.run.receipt?.read_output ?? null;
-      appendLog(`[READ] ${verdict.replace("_", " ")}${reason ? ` · ${reason}` : ""} · ${label} · Run ${result.run.run_id} · Job ${result.run.receipt?.job_id ?? "—"} · SAFE_OFF ${
-        safeOffLogLabel(result.run.receipt?.safe_off, true, result.run.receipt?.safe_off_state)}${
-        output ? ` · ${output.bytes} B · SHA256 ${output.sha256 ?? "—"}` : ""}${result.downloadError ? ` · binary rejected: ${result.downloadError}` : ""}`,
-        verdict !== "PASS" || Boolean(result.downloadError), "PPU");
+      // The READ Run's result is the Manager's RUN.RESULT line; only this
+      // Browser's own check of the downloaded bytes is noted here.
+      if (result.downloadError) appendLog(`[READ] ${label} · binary rejected: ${result.downloadError}`, true);
       if (result.run.outcome === "OUTCOME_UNKNOWN") setUnresolved(result.run);
       if (verdict !== "PASS") {
         finish(verdict === "RUNNING" ? "FAIL" : verdict === "OUTCOME_UNKNOWN" ? "OUTCOME UNKNOWN" : verdict,
@@ -1092,7 +939,6 @@ export default function ManagedProgrammingWorkspace() {
       const next = await acknowledgeProgrammingRun(unresolved.ppu_alias, unresolved.run_id);
       setUnresolved(next.acknowledged ? null : next);
       setRun(current => current?.run_id === next.run_id ? next : current);
-      appendLog(`[ACK] OUTCOME UNKNOWN reconciled · Run ${next.run_id}`, false, "USR");
     } catch (reason) {
       setStatusNote(reason instanceof Error ? reason.message : "Acknowledge failed");
     } finally {

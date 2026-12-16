@@ -18,16 +18,17 @@ const bff = await read("../../controller/bff/src/bootstrap-bff.ts");
 const panel = await read("app/operator-ui/programming-job-panel.tsx");
 const selector = await read("app/operator-ui/programming-source-selector.tsx");
 const view = await read("app/operator-ui/programming-run-view.tsx");
-const runLog = await read("app/programming/programming-run-log.ts");
-
-test("both managed modes show one warning per PPU for a failed Batch time sync", () => {
-  assert.match(runLog, /export function timeSyncLogLines\(batch: ProgrammingBatch\)/);
-  assert.match(runLog, /observation\.status !== "SYNCED" && observation\.status !== "CORRECTED"/);
-  assert.match(emode, /for \(const line of timeSyncLogLines\(next\)\)/);
-  assert.match(emode, /loggedTimeSync\.current\.has\(key\)/);
-  assert.match(pmode, /for \(const line of timeSyncLogLines\(batch\)\)/);
-  assert.match(pmode, /loggedRecords\.current\.has\(key\)/);
-  assert.match(pmode, /line\.failed \? "WARN" : "INFO"/);
+// UEL-01 D1: the Manager is the only formatter of production lines. Both
+// Consoles show its event log (useProductionLogEvents) and compose no
+// Plan / Attempt / Cycle / Site / Result / Statistics / Time-sync line.
+test("D1: neither managed mode composes a production line the Manager log already carries", async () => {
+  assert.equal(await readFile(new URL("app/programming/programming-run-log.ts", root)).then(() => true, () => false), false);
+  for (const source of [emode, pmode]) {
+    assert.doesNotMatch(source, /programmingRunLogLines|timeSyncLogLines|safeOffLogLabel|cycleHistoryLogLines|statisticsLogLine|managedCycleHistory/);
+    assert.doesNotMatch(source, /`\[(PLAN|ATTEMPT|CYCLE|SITE RESULT|RESULT|STATISTICS|TIME SYNC|EVIDENCE|RECEIPT)[\] ]/);
+  }
+  assert.doesNotMatch(pmode, /logManagedBatch|\[BAT\] TERMINAL|\[BAT\] START MANAGER/);
+  assert.doesNotMatch(emode, /\[START\] \$\{operationLabel\}|\[BATCH\] \$\{next\.batch_id\}/);
 });
 
 test("both modes use one source-file readiness rule and PMode retains unknown starts", () => {
@@ -201,12 +202,10 @@ test("EMode sections are numbered 1 / 2 (2-1 … 2-4) / 3 / 4 and no current fea
   assert.match(emode, /const ALL_OPERATIONS: Record<SequenceOperation, boolean> = \{ erase: true, program: true, verify: true \}/);
 });
 
-test("the standing PROGRAMMING PLAN panel is gone; the Backend plan still runs and is logged", () => {
+test("the standing PROGRAMMING PLAN panel is gone; the Backend plan still runs (logged by the Manager)", () => {
   assert.doesNotMatch(emode, /PROGRAMMING PLAN|managed-plan|aria-label="Programming plan"/);
   assert.match(core, /batch = await startProgrammingBatch\(\{[\s\S]{0,200}operation: "read",/);
   assert.match(core, /batch = await startProgrammingBatch\(input, startId\)/);
-  assert.match(emode, /\[PLAN\] \$\{planned\.plan_id\} · Route/);
-  assert.match(emode, /Resource SHA256 \$\{planned\.resource\.resource_set_sha256\} · Job Binding SHA256/);
 });
 
 test("EMode Batch Policy: Repeat / Retry / Stop Policy are decided by the Manager, never the Browser", () => {
@@ -232,8 +231,7 @@ test("EMode Batch Policy: Repeat / Retry / Stop Policy are decided by the Manage
   assert.doesNotMatch(emode, /abortLabel="ABORT"|cancelJob|\/cancel/);
   assert.match(emode, /stopProgrammingBatch\(/);
   assert.doesNotMatch(emode, /siteRetryLimit|site_retry_limit|repeat_count/);
-  // The terminal Log uses the Manager Batch verdict; the Site rows use their own verdicts.
-  assert.match(emode, /const \{ verdict, reason \} = batchVerdict\(final\);/);
+  // The Site rows use their own verdicts (the terminal line is the Manager's BATCH.FINISHED).
   assert.match(emode, /batchSiteVerdict\(batch, unit, runOfUnit\(batch, unit\)\)\.verdict/);
 });
 
@@ -350,7 +348,6 @@ test("PMode retains Factory UI and no Mock is presented as HIL acceptance", () =
 // ------------------------------------------- EMode / PMode UI cleanup (Gate 1)
 
 test("the duplicated result UI is removed from both modes, not hidden", async () => {
-  const runLog = await read("app/programming/programming-run-log.ts");
   // EMode: no BATCH ATTEMPTS table and no standing ProgrammingRunView.
   assert.doesNotMatch(emode, /BATCH ATTEMPTS|batch-attempts|batch-attempt-|data-testid="batch-result"|data-testid="batch-policy"/);
   assert.doesNotMatch(emode, /ProgrammingRunView/);
@@ -364,15 +361,11 @@ test("the duplicated result UI is removed from both modes, not hidden", async ()
   // The shared run view itself stays: the Platform / Bundle Programming page owns it.
   const bundleUi = await read("app/engineering/bundle-programming.tsx");
   assert.match(bundleUi, /<ProgrammingRunView run=\{run\}/);
-  // Both modes write the traceable run record to their Log instead.
-  assert.match(runLog, /export function programmingRunLogLines/);
-  for (const field of ["Run \\$\\{run.run_id\\}", "SAFE_OFF", "Job Binding SHA256", "Resource SHA256"]) {
-    assert.match(runLog, new RegExp(field));
+  // The traceable run record is the Manager's RUN.RESULT / RUN.EVIDENCE line,
+  // shown by both modes' shared production log panel.
+  for (const source of [await read("app/engineering/engineering-log-panel.tsx"), await read("app/fleet/production-log-panel.tsx")]) {
+    assert.match(source, /const controller = useProductionLogEvents\(\);/);
   }
-  assert.match(emode, /programmingRunLogLines\(finishedRun, \{\s*executionInterface: interfaceOf\(finishedRun\.site_id\),\s*\}\)/);
-  assert.match(factory, /programmingRunLogLines\(latestRun, \{ executionInterface: interfaceName \}\)/);
-  // The Log summarises the Manager record; it never prints the whole JSON Receipt.
-  assert.doesNotMatch(runLog, /JSON\.stringify/);
 });
 
 test("EMode and PMode number the same four chapters and the same Programming Job sub-items", async () => {
@@ -405,9 +398,8 @@ test("removing the duplicated UI keeps the Manager evidence and the safety gates
   assert.match(emode, /managed-start-hold/);
   assert.match(emode, /managed-unresolved/);
   assert.match(factory, /Manager Start \$\{managedStartHold\} is unresolved/);
-  assert.match(factory, /runOfUnit\(batch, unit\)/);
+  assert.match(factoryBackend, /runOfUnit\(batch, unit\)/);
   assert.match(factoryBackend, /unit\.outcome === "OUTCOME_UNKNOWN"/);
-  assert.match(factory, /\[SITE\] \$\{label\} · \$\{verdict\.verdict\}/);
 });
 
 // --------------------------------------------------------------------- PR-C
@@ -476,9 +468,8 @@ test("PR-C: EMode selects many Sites of one PPU and sends one Target Set", () =>
 test("PR-C: every Site is judged on its own, and the Batch verdict never replaces a Site's", () => {
   assert.match(core, /export function batchSiteVerdict\(/);
   assert.match(core, /export function runOfUnit\(/);
-  // U9: the Batch verdict is the Manager's aggregate; a Site's is the Manager's
-  // record of THAT Site, refused only when it names another PPU / Site / Batch.
-  assert.match(core, /export function batchVerdict\(batch: ProgrammingBatch\): \{ verdict: BatchVerdict; reason: string \| null \} \{\s*if \(batch\.outcome == null\) return \{ verdict: "RUNNING", reason: null \};\s*return \{ verdict: batch\.outcome, reason: batch\.reason \};/);
+  // U9: a Site's verdict is the Manager's record of THAT Site, refused only
+  // when it names another PPU / Site / Batch.
   assert.match(core, /const attempt = unit\.attempts\[unit\.attempts\.length - 1\];/);
   assert.match(core, /return \{ verdict: "FAIL", reason: "ATTEMPT_IDENTITY_MISMATCH" \};/);
   assert.match(core, /run\.run_id !== attempt\.run_id\) return null;/);
@@ -491,16 +482,11 @@ test("PR-C: every Site is judged on its own, and the Batch verdict never replace
 });
 
 // WP-07 (2026-11-16): the Manager runs Sites of one PPU in concurrent lanes but
-// a Batch carries one current_run, so both pages read each Site's run by its
-// run_id, and EMode keys each attempt by its Site.
-test("concurrent lanes: each Site's run is read by run_id and each attempt is keyed by Site", async () => {
+// a Batch carries one current_run, so a Site's run is read by its run_id.
+test("concurrent lanes: each Site's run is read by run_id", async () => {
   assert.match(core, /export async function loadAttemptRun\(/);
   assert.match(core, /run\.run_id === runId && run\.ppu_alias === alias && run\.site_id === siteId \? run : null/);
-  // Attempts are keyed by Site AND Repeat Cycle: attempt 1 recurs every Cycle.
-  assert.match(emode, /const attemptKey = `\$\{attemptSite\}:\$\{attempt\.cycle_index \?\? 1\}:\$\{attempt\.attempt\}:\$\{attempt\.plan_id\}`;/);
-  assert.match(emode, /loadAttemptRun\(next, request\.alias, attemptSite, attempt\.run_id\)/);
-  assert.match(emode, /await Promise\.allSettled\(pendingRunLogs\);/);
-  assert.match(factory, /loadUnitRun\(batch, unit\)/);
+  assert.match(view, /loadAttemptRun\(batch, unit\.ppu_alias, unit\.site_id, target\.runId\)/);
   // The Console never claims a sequential Batch any more.
   assert.doesNotMatch(emode, /· sequential/);
   // Each Site shows its own progress: the Manager's per-unit projection of
@@ -508,8 +494,6 @@ test("concurrent lanes: each Site's run is read by run_id and each attempt is ke
   assert.match(core, /export function unitStageStatuses\(/);
   assert.match(core, /if \(!last \|\| !own \|\| own\.attempt !== last\.attempt\) return null;/);
   assert.match(await read("app/fleet/managed-factory-backend.ts"), /progress_percent: passed \? 100 : unitProgressPercent\(batch, unit\) \?\? 0,/);
-  // The TERMINAL line waits for Site run lines read by run_id.
-  assert.match(factory, /unitLogsRef\.current = Promise\.allSettled\(\[unitLogsRef\.current, loaded\]\);/);
 });
 
 test("E Mode stage-only progress uses per-Site events and reduced-motion styling", async () => {
@@ -546,7 +530,6 @@ test("T19 Replace IC: 2 Sites x Repeat 10 all PASS is IC-oriented with YIELD", (
   assert.deepEqual([kpi(items, "total-ic"), kpi(items, "processed-ic"), kpi(items, "pass"), kpi(items, "fail"),
     kpi(items, "yield")], [20, 20, 20, 0, "100.0%"]);
   assert.match(stats.statisticsMeta(s), /Job Attempts 20 · Retry 0/);
-  assert.match(stats.statisticsLogLine(s), /operator-replaced, not identified/);
 });
 
 test("T18 Same-IC Debug: 2 Sites x Repeat 10 is Cycle-oriented and never shows YIELD", () => {
@@ -558,7 +541,6 @@ test("T18 Same-IC Debug: 2 Sites x Repeat 10 is Cycle-oriented and never shows Y
   assert.deepEqual([kpi(items, "physical-ic"), kpi(items, "total-cycles"), kpi(items, "settled-cycles"),
     kpi(items, "pass"), kpi(items, "fail"), kpi(items, "cycle-pass-rate")], [2, 20, 20, 20, 0, "100.0%"]);
   assert.equal(items.some(item => /YIELD|TOTAL IC|PROCESSED IC/.test(item.label)), false);
-  assert.match(stats.statisticsLogLine(s), /no YIELD/);
 });
 
 test("Built-in Mock PPU Batch: numbers kept, never under production KPI names (D4)", () => {
@@ -576,7 +558,6 @@ test("Built-in Mock PPU Batch: numbers kept, never under production KPI names (D
     }
     assert.equal(items.some(item => item.key === "yield" || item.label === "YIELD" || item.label === "PASS IC"), false);
     assert.equal(kpi(items, replaceIc ? "mock-yield" : "mock-cycle-pass-rate"), "93.8%");
-    assert.match(stats.statisticsLogLine(s), /^\[STATISTICS\] MOCK \(simulated, not production\) · /);
     assert.match(stats.statisticsMeta(s), /^MOCK PPU · not production · /);
   }
   // A Physical (or unclassified historical) Batch keeps the production names.
@@ -584,7 +565,6 @@ test("Built-in Mock PPU Batch: numbers kept, never under production KPI names (D
     tally: { settled: 1, pass: 1, fail: 0 } });
   assert.equal(physical.mock, false);
   assert.equal(stats.statisticsKpis(physical, "00:00:01")[0].label, "SITES");
-  assert.doesNotMatch(stats.statisticsLogLine(physical), /MOCK/);
 });
 
 test("rates are N/A without a settled Cycle, never 100%", () => {
@@ -602,7 +582,6 @@ test("T06/T07 Stop after the first Cycle: PARTIAL keeps 2 PASS Cycles, 18 remain
   assert.equal(s.passCycles, 2);
   assert.equal(s.remainingCycles, 18);
   assert.match(stats.statisticsMeta(s), /Cycles 2\/20 settled · 18 remaining · Sites completed 0\/2/);
-  assert.match(stats.statisticsLogLine(s), /Cycles PASS 2 · FAIL 0 · settled 2\/20 · remaining 18/);
 });
 
 test("T03/T09 Cycles are the Manager's counters; OUTCOME_UNKNOWN never counts as PASS", () => {
@@ -626,64 +605,14 @@ test("T17 PMode snapshot statistics: same definitions, summed per Site, attempts
   assert.equal(stats.passRate(s.passCycles, s.failCycles), "95.0%");
 });
 
-test("T10/T11/T12 Cycle History reader: cursor, order, no duplicate, catch-up and rebuild", async () => {
-  const records = Array.from({ length: 25 }, (_, seq) => ({ seq, type: "cycle", ppu_alias: "z2", site_id: 1 + (seq % 2), cycle_index: 1 + (seq >> 1) }));
-  let visible = 3;
-  const loads = [];
-  const load = async (offset, limit) => {
-    loads.push([offset, limit]);
-    const page = records.slice(offset, Math.min(visible, offset + limit));
-    return { total: visible, offset, next_offset: offset + page.length, records: page };
-  };
-  const seen = [];
-  const reader = stats.cycleHistoryReader(load, record => seen.push(record.seq), 4);
-  await reader.sync();
-  assert.deepEqual(seen, [0, 1, 2]);
-  await Promise.all([reader.sync(), reader.sync(), reader.sync()]);   // repeated polls
-  assert.deepEqual(seen, [0, 1, 2]);
-  visible = 25;                                                       // many polls missed
-  await reader.sync();
-  assert.deepEqual(seen, [...Array(25).keys()]);
-  assert.equal(reader.cursor, 25);
-  assert.ok(loads.every(([, limit]) => limit === 4));                 // bounded pages only
-  const rebuilt = [];
-  await stats.cycleHistoryReader(load, record => rebuilt.push(record.seq), 10).sync();   // browser refresh
-  assert.deepEqual(rebuilt, seen);
-});
-
-test("Cycle History lines carry Run / Job / SAFE_OFF / Readback / Job Binding and Retry history", () => {
-  const lines = stats.cycleHistoryLogLines({
-    seq: 4, type: "cycle", ppu_alias: "z2", site_id: 2, cycle_index: 3, outcome: "PASS",
-    attempts: [
-      { attempt: 1, run_id: "r1", job_id: "j1", outcome: "FAIL", reason: "VERIFY_MISMATCH", safe_off: true, retry: { decision: "RETRY", reason: "ELIGIBLE" } },
-      { attempt: 2, run_id: "r2", job_id: "j2", outcome: "PASS", reason: null, safe_off: true, retry: null },
-    ],
-    receipt: { run_id: "r2", job_id: "j2", job_state: "completed", safe_off: true, job_binding_confirmed: true,
-      readback_sha256: "ab".repeat(32), job_binding_sha256: "cd".repeat(32) },
-  }, 10, "Site 2").map(line => line.text);
-  assert.match(lines.join("\n"), /\[ATTEMPT 1\] Cycle 3\/10 Site 2 · FAIL · VERIFY_MISMATCH · Run r1 · Job j1 · SAFE_OFF VERIFIED · RETRY/);
-  assert.match(lines.join("\n"), /\[CYCLE 3\/10\] Site 2 · PASS · Run r2 · Job j2 · SAFE_OFF VERIFIED · attempts 2/);
-  assert.match(lines.join("\n"), new RegExp(`Readback SHA256 ${"ab".repeat(32)} · Job Binding confirmed ${"cd".repeat(32)}`));
-});
-
 test("T16 EMode: KPIs, Log totals and Cycle History come from the shared statistics, not the attempt list", () => {
   assert.match(emode, /const kpis = statisticsKpis\(statistics, formatElapsed\(elapsed\)\);/);
   assert.match(emode, /\? managedBatchStatistics\(batch\)/);
   assert.doesNotMatch(emode, /final\.attempts\.length|\{ key: "total-ic", label: "TOTAL IC", value: siteCount \}/);
-  assert.match(emode, /cycle\?\.attempts \?\? unit\.attempts\.length\} attempt\(s\)/);
-  assert.match(emode, /appendLog\(statisticsLogLine\(stats\)/);
-  assert.match(emode, /managedCycleHistory\(next\.batch_id, record => logHistoryRecord/);
-  assert.match(emode, /await history\.reader\?\.sync\(\)/);
   assert.match(core, /jobAttempts: batch\.cycles\?\.attempts \?\? batch\.counts\.attempts/);
-  assert.match(api, /`\$\{PROGRAMMING\}\/batches\/\$\{batchId\}\/cycles\?offset=\$\{offset\}&limit=\$\{limit\}`/);
-  assert.match(bff, /new RegExp\(`\^batches\/\$\{RUN_ID\}\/cycles\$`\),/);
 });
 
-test("T17 PMode: Factory Log reads the Cycle History by cursor and keeps TERMINAL after it", () => {
-  assert.match(factory, /const reader = managedCycleHistory\(batch\.batch_id, record => \{/);
-  assert.match(factory, /cycleHistoryLogLines\(record, repeat, label\)/);
-  assert.match(factory, /unitLogsRef\.current = Promise\.allSettled\(\[unitLogsRef\.current, read\]\);/);
-  assert.match(factory, /Job Attempts \$\{stats\.jobAttempts \?\? "—"\} · Retry \$\{stats\.retryAttempts \?\? "—"\}/);
+test("T17 PMode: Cycle counters come from the shared tally", () => {
   // P Mode's existing PASS / FAIL Cycle counters are kept, now via the shared tally.
   assert.match(factoryBackend, /unitCycleTally/);
   assert.match(factoryBackend, /: batch\.outcome === "PARTIAL" \? "partial"/);
@@ -702,51 +631,13 @@ test("SAFE_OFF label quotes the Manager state and never confuses it with the res
   assert.equal(stats.safeOffLabel("PASS", false), "NOT VERIFIED");
 });
 
-test("A pre-hardware denial is a BLOCKED history line, not a Cycle FAIL", () => {
-  const [line] = stats.cycleHistoryLogLines({
-    seq: 3, type: "blocked_dispatch", ppu_alias: "z2", site_id: 2, cycle_index: 15,
-    reason: stats.SITE_DENIED_BEFORE_HARDWARE,
-    attempts: [{ attempt: 1, run_id: "c5de59", job_id: "job-x", outcome: "BLOCKED",
-      reason: stats.SITE_DENIED_BEFORE_HARDWARE, safe_off: null, safe_off_state: "NOT_TOUCHED" }],
-    receipt: { run_id: "c5de59", job_id: "job-x", job_state: "error", safe_off: null,
-      safe_off_state: "NOT_TOUCHED", job_binding_confirmed: true,
-      site_safety: { class: "PRE_HARDWARE_DENIED", code: "ADMISSION_DENIED:PROC_SCAN_INCOMPLETE" } },
-  }, 20, "Site 2");
-  assert.match(line.text, /^\[BLOCKED\] Cycle 15\/20 Site 2 · denied before hardware · ADMISSION_DENIED:PROC_SCAN_INCOMPLETE/);
-  assert.match(line.text, /SAFE_OFF N\/A · hardware not touched · not counted as a Cycle · press Start to re-run admission/);
-  assert.doesNotMatch(line.text, /FAIL|NOT VERIFIED/);
-  // The existing next-Cycle dispatch block keeps its own wording.
-  const [next] = stats.cycleHistoryLogLines({ seq: 4, type: "blocked_dispatch", ppu_alias: "z2",
-    site_id: 2, cycle_index: 3, reason: "EXECUTION_PPU_BUSY", attempts: [] }, 20, "Site 2");
-  assert.match(next.text, /NEXT CYCLE BLOCKED · EXECUTION_PPU_BUSY · nothing submitted/);
-});
-
-test("Cycle and attempt lines show SAFE_OFF from the receipt state", () => {
-  const lines = stats.cycleHistoryLogLines({
-    seq: 0, type: "cycle", ppu_alias: "z2", site_id: 1, cycle_index: 1, outcome: "FAIL",
-    reason: "JOB_NOT_SUCCESS",
-    attempts: [{ attempt: 2, run_id: "r", job_id: "j", outcome: "FAIL", reason: "JOB_NOT_SUCCESS",
-      safe_off: true, safe_off_state: "VERIFIED", retry: null }],
-    receipt: { run_id: "r", job_id: "j", job_state: "error", safe_off: true,
-      safe_off_state: "VERIFIED", job_binding_confirmed: true },
-  }, 2, "Site 1");
-  assert.ok(lines.every(entry => !/NOT VERIFIED/.test(entry.text)));
-  assert.match(lines[1].text, /\[CYCLE 1\/2\] Site 1 · FAIL · JOB_NOT_SUCCESS .* SAFE_OFF VERIFIED/);
-});
-
 test("Console surfaces use the one SAFE_OFF label; READY stays the PPU Site capability", async () => {
   const core = await read("app/programming/managed-programming.ts");
-  const runLog = await read("app/programming/programming-run-log.ts");
   const workspace = await read("app/engineering/managed-programming-workspace.tsx");
   const factory = await read("app/fleet/factory-console-v2.tsx");
   const view = await read("app/operator-ui/programming-run-view.tsx");
   assert.match(core, /cycle\.wait_reason === SITE_DENIED_BEFORE_HARDWARE\s*\? "BLOCKED · denied before hardware · not counted · press Start to re-run admission"/);
   assert.match(core, /`SAFE_OFF \$\{safeOffLabel\(receipt\?\.safe_off_state, receipt\?\.safe_off\)\}`/);
-  assert.match(runLog, /return safeOffLabel\(state, safeOff, finished\);/);
-  assert.match(workspace, /safeOffLogLabel\(attempt\.safe_off, true, attempt\.safe_off_state\)/);
-  // A re-run Cycle restarts at attempt 1: its Log key includes the plan.
-  assert.match(workspace, /`\$\{attemptSite\}:\$\{attempt\.cycle_index \?\? 1\}:\$\{attempt\.attempt\}:\$\{attempt\.plan_id\}`/);
-  assert.match(factory, /SAFE_OFF \$\{safeOffLabel\(last\?\.safe_off_state, last\?\.safe_off\)\}/);
   assert.match(view, /\{safeOffLabel\(receipt\.safe_off_state, receipt\.safe_off\)\}/);
   for (const source of [core, workspace, factory, view]) {
     assert.doesNotMatch(source, /safe_off === true \? "VERIFIED" : "NOT VERIFIED"/);

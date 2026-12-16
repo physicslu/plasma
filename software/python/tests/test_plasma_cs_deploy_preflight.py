@@ -20,11 +20,6 @@ preflight = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(preflight)
 
 
-def sync_all(log, entities, **kwargs):
-    """The whole working set changed: every entity is a member and compared."""
-    return log.sync(entities, members={kind: list(values) for kind, values in entities.items()},
-                    **kwargs)
-
 def store(root: Path, **lists: list) -> None:
     """Replace the Manager's durable runs/starts/batches through the real
     production-log writer. Entity keys are positional, so a fixture may hold
@@ -43,7 +38,9 @@ def store(root: Path, **lists: list) -> None:
                                   "unit_count": len(parts)}
                 units.update({f"b{i}#{j}": dict(u) for j, u in enumerate(parts)})
             entities.update(batch=heads, unit=units)
-        sync_all(log, entities)
+        log.append([pl.event("TEST.ENTITY", f"{kind} {key}", entity=kind, key=key, new=value)
+                    for kind, table in entities.items() for key, value in table.items()]
+                   or [pl.event("TEST.EMPTY", "nothing")], barrier=True)
     finally:
         log.close()
 
@@ -71,7 +68,9 @@ def state(tmp_path: Path, monkeypatch) -> Path:
         if "/api/programming/starts/" not in url:
             return fake_http(url)
         sid = url.rsplit("/", 1)[1]
-        data = pl.journal_view(tmp_path / "bundle-programming-runs.json")
+        open_state = pl.read_open_state(tmp_path / pl.DIRECTORY_NAME)
+        data = {"runs": list(open_state.get("run", {}).values()),
+                "starts": list(open_state.get("start", {}).values())}
         start = next(x for x in data["starts"] if x["start_id"] == sid)
         view = {"start_id": sid, "kind": start["kind"], "read_only": True, "state": "NOT_ACCEPTED"}
         if start["state"] == "CONSUMED":
@@ -79,7 +78,7 @@ def state(tmp_path: Path, monkeypatch) -> Path:
             if kind == "run":
                 row = next(r for r in data["runs"] if r["run_id"] == start["run_id"])
             else:
-                rows = pl.journal_view(tmp_path / "programming-batches.json")["batches"]
+                rows = preflight.production_log_view(tmp_path)[1]["batches"]
                 row = next(r for r in rows if r["batch_id"] == start["batch_id"])
             view.update(state="OUTCOME_UNKNOWN" if row["outcome"] == "OUTCOME_UNKNOWN" else "TERMINAL_CONFIRMED", outcome=row["outcome"], acknowledged=row.get("acknowledged"))
             view[kind] = row
@@ -198,6 +197,35 @@ def test_consumed_start_requires_matching_batch(state: Path) -> None:
         check(state)
     store(state, batches=[completed_v2_batch()])
     assert check(state)["journal"]["starts"] == 1
+
+
+@pytest.mark.parametrize("kind, outcome, live_state, live_outcome, passes", [
+    ("batch", "PASS", "TERMINAL_CONFIRMED", "PASS", True),
+    ("run", "FAIL", "TERMINAL_CONFIRMED", "FAIL", True),
+    ("run", "OUTCOME_UNKNOWN", "OUTCOME_UNKNOWN", "OUTCOME_UNKNOWN", True),
+    ("batch", "PASS", "TERMINAL_CONFIRMED", "FAIL", False),       # live disagrees
+    ("batch", "PASS", "ACCEPTED_RUNNING", None, False),           # still active
+])
+def test_settled_start_is_proved_by_its_outcome_and_the_live_manager(
+        state: Path, monkeypatch, kind, outcome, live_state, live_outcome, passes) -> None:
+    """UEL-01: a closed Run / Batch left the open set; its start keeps the
+    outcome it ended with (START.SETTLED), which the live Manager confirms."""
+    set_starts(state, [start_record(kind=kind, status="CONSUMED", outcome=outcome,
+                                    **({"batch_id": "batch-1"} if kind == "batch"
+                                       else {"run_id": "run-1"}))])
+
+    def live(url):
+        if "/api/programming/starts/" not in url:
+            return fake_http(url)
+        return {"ok": True, "reconciliation": {
+            "start_id": START_ID, "kind": kind, "read_only": True,
+            "state": live_state, "outcome": live_outcome}}
+    monkeypatch.setattr(preflight, "http_json", live)
+    if passes:
+        assert check(state)["result"] == "PASS"
+    else:
+        with pytest.raises(preflight.Blocked):
+            check(state)
 
 
 def test_consumed_batch_identity_mismatch_blocks(state: Path) -> None:

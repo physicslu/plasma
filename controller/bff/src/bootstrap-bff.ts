@@ -70,7 +70,7 @@ const CYCLE_HISTORY_RESOURCE = new RegExp(`^batches/${RUN_ID}/cycles$`);
 // a CLOSED file, settings) needs the maintenance capability of the PPU this
 // Console acts for, like a Profile. Clear Console never reaches the Manager.
 const LOG_EVENTS = "production-log/events";
-const LOG_FILE = /^production-log\/files\/\d{8}_\d{6}(?:_\d{2,})?\.jsonl$/;
+const LOG_FILE = /^production-log\/files\/\d{8}_\d{6}(?:_\d{2,})?\.log$/;
 const LOG_GET_RESOURCES = [/^production-log\/(?:events|files|settings)$/, LOG_FILE];
 
 /**
@@ -143,7 +143,7 @@ function programmingResourceAllowed(method: string, resource: string): boolean {
       || LOG_GET_RESOURCES.some(pattern => pattern.test(resource));
   }
   if (method === "PUT") return PROFILE_RESOURCE.test(resource) || resource === "production-log/settings";
-  if (method === "DELETE") return PROFILE_RESOURCE.test(resource) || LOG_FILE.test(resource);
+  if (method === "DELETE") return PROFILE_RESOURCE.test(resource);
   if (method !== "POST") return false;
   return resource === "production-log/rotate" || resource === "production-log/operator-events"
     || PROGRAMMING_POST_RESOURCES.some(pattern => pattern.test(resource));

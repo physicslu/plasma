@@ -106,6 +106,12 @@ MAX_BUNDLE_CACHE = 4
 #: that admission just read (no yield in between). Anything older is re-read.
 PLAN_EVIDENCE_MAX_AGE_S = 2.0
 MAX_RUNS_RETAINED = 64
+#: What the event log keeps of a Run's plan. The rest of the plan (Bundle,
+#: Route, Resources, Mock runtime) is Batch- or request-level data that the
+#: Job Binding digests; it is not repeated per Run.
+PERSISTED_PLAN_FIELDS = ("schema", "plan_id", "ppu_alias", "site_id", "operation",
+                         "operations", "execution_owner_id", "job_binding_sha256",
+                         "job_binding", "job_key")
 JOB_TERMINAL = frozenset({"success", "failed", "error", "cancelled", "timeout", "aborted"})
 RUN_TERMINAL = frozenset({"PASS", "FAIL", "OUTCOME_UNKNOWN", "BLOCKED"})
 
@@ -150,6 +156,10 @@ class _StepFailure(Exception):
         self.outcome = outcome
 
 
+class _EvidenceInvalid(Exception):
+    """A Run's evidence line is missing or does not verify: no ACK (CR08)."""
+
+
 class _OutcomeUnknown(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
@@ -188,6 +198,14 @@ def _m0_timing(event: str, **fields: Any) -> None:
         ) + "\n")
     except (OSError, TypeError, ValueError):
         pass  # no diagnostic may change a programming decision
+
+
+def _severity(outcome: Any) -> str:
+    if outcome == "OUTCOME_UNKNOWN":
+        return "ERROR"
+    if outcome in ("FAIL", "BLOCKED", "PARTIAL"):
+        return "WARN"
+    return "INFO"
 
 
 def _journal_start(record: Mapping[str, Any]) -> dict[str, Any]:
@@ -265,6 +283,104 @@ class BatchPreparation:
         self.preparations = 0
 
 
+def _words(*parts: Any) -> str:
+    """A summary from its present parts (no "None" in a Console line)."""
+    return " ".join(str(part) for part in parts
+                    if part is not None and part is not False and part != "")
+
+
+def _run_result_detail(run: "_Run") -> str:
+    """RUN.RESULT summary: what the operator reads for one Job."""
+    receipt, job = run.receipt or {}, run.job or {}
+    job_id = receipt.get("job_id") or job.get("job_id")
+    return _words(run.outcome, run.reason, job_id and f"JOB {job_id}",
+                  receipt.get("safe_off_state") and f"SAFE_OFF {receipt['safe_off_state']}")
+
+
+#: The Flash step fields a Receipt compares, per step (``_Manager._verify``).
+STEP_FIELDS = {"erase": ("erase_address", "erase_length"),
+               "program": ("write_address", "bytes_written", "image_sha256"),
+               "verify": ("verify_address", "bytes_verified", "readback_sha256")}
+#: Marks a logged Receipt that holds the Controller verdict only (D5): the
+#: rest is the PPU's own Job record, rebuilt from the same group's
+#: RUN.EVIDENCE line.
+FROM_EVIDENCE = "from_evidence"
+
+
+def _receipt_from_job(verdict: Mapping[str, Any], job: Mapping[str, Any]) -> dict[str, Any]:
+    """A full Receipt from the Controller ``verdict`` and the PPU's exact
+    Job (RUN.EVIDENCE). It is the Receipt ``_verify`` built whenever the
+    expected values are the ones the PPU proved it ran: a Receipt is only
+    logged as a verdict when this rebuilds it exactly."""
+    result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    details = result.get("details") if isinstance(result.get("details"), dict) else {}
+    source = details.get(job.get("operation"))
+    source = source if isinstance(source, dict) else {}
+    steps = source.get("steps") if isinstance(source.get("steps"), dict) else {}
+    echo = job.get("job_binding") if isinstance(job.get("job_binding"), dict) else {}
+    original = (job.get("original_job_binding")
+                if isinstance(job.get("original_job_binding"), dict) else {})
+    # A read Job has no Flash steps (``operations`` is None).
+    operations = (original.get("operations") if original.get("operation") != "read"
+                  and isinstance(original.get("operations"), list) else None)
+    observed_steps = None
+    if operations is not None:
+        observed_steps = {}
+        for name in operations:
+            step = steps.get(name) if isinstance(steps.get(name), dict) else {}
+            keys = STEP_FIELDS.get(name, ())
+            if name == "erase" and operations == ["erase"]:
+                keys += ("blank_verified", "bytes_verified")
+            observed_steps[name] = {key: step.get(key) for key in keys}
+    verify = steps.get("verify") if isinstance(steps.get("verify"), dict) else {}
+    checked = operations is not None and "verify" in operations
+    receipt = {
+        "job_id": job.get("job_id"), "job_state": job.get("state"),
+        "site_id": job.get("site_id"), "operation": job.get("operation"),
+        "operations": operations,
+        "observed_operations": source.get("operations") if observed_steps is not None else None,
+        "target": original.get("icpn"), "ppu_id": original.get("ppu_id"),
+        "observed_image_sha256": result.get("image_sha256"),
+        "observed_image_size": result.get("image_size"),
+        "readback_sha256": verify.get("readback_sha256") if checked else None,
+        "bytes_verified": verify.get("bytes_verified") if checked else None,
+        "observed_steps": observed_steps, "range": original.get("range"),
+        "expected_resource_set_sha256": original.get("resource_set_sha256"),
+        "observed_resource_set_sha256": echo.get("resource_set_sha256"),
+        "expected_job_binding_sha256": bundle_v3.sha256_hex(bundle_v3.canonical_json(original)),
+        "observed_job_binding_sha256": echo.get("job_binding_sha256"),
+        "expected_image_asset_sha256": original.get("image_asset_sha256"),
+        "observed_image_asset_sha256": echo.get("image_asset_sha256"),
+        "observed_profile_snapshot_sha256": echo.get("profile_snapshot_sha256"),
+        "observed_provider_capabilities_sha256": echo.get("provider_capabilities_sha256"),
+        "observed_execution_plan_sha256": echo.get("execution_plan_sha256"),
+        "observed_target_finalization": echo.get("target_finalization"),
+        "active_asset_set_sha256": echo.get("asset_set_sha256"),
+        "active_generation": echo.get("generation"),
+        "attempts": result.get("attempts"), "error": result.get("error"),
+        "elapsed_ms": result.get("elapsed_ms"),
+    }
+    # The evidence exists only for a confirmed Job: what was expected is
+    # what the PPU proved it ran.
+    for name in ("profile_snapshot_sha256", "provider_capabilities_sha256",
+                 "execution_plan_sha256", "image_sha256", "image_size"):
+        receipt[f"expected_{name}"] = receipt[f"observed_{name}"]
+    receipt["expected_steps"] = observed_steps
+    receipt.update((key, value) for key, value in verdict.items() if key != FROM_EVIDENCE)
+    return receipt
+
+
+def _receipt_verdict(receipt: Mapping[str, Any], job: Mapping[str, Any]) -> dict[str, Any]:
+    """What RUN.RESULT logs as its Receipt (D5): the Controller verdict when
+    the PPU's Job rebuilds the rest exactly, otherwise the whole Receipt."""
+    rebuilt = _receipt_from_job({}, job)
+    verdict = {key: value for key, value in receipt.items()
+               if key not in rebuilt or rebuilt[key] != value}
+    if set(rebuilt) - set(receipt) or _receipt_from_job(verdict, job) != dict(receipt):
+        return dict(receipt)
+    return {**verdict, FROM_EVIDENCE: True}
+
+
 @dataclass
 class _Run:
     run_id: str
@@ -285,6 +401,12 @@ class _Run:
     #: A Batch-owned Run stays retained until its lane consumed it (PERF-03R
     #: B05). PPU evidence ACK only retires PPU Status evidence, never this.
     lane_released: bool = False
+    #: Where this Run's PPU evidence line is (CR08): file, offset, length,
+    #: seq and its sha256, as the log recorded it.
+    evidence_ref: dict[str, Any] | None = None
+    #: The event log closed this Run (memory only): nothing more is logged
+    #: about it and a restart does not load it.
+    closed: bool = False
 
     @property
     def lane_held(self) -> bool:
@@ -303,12 +425,20 @@ class _Run:
         }
 
     def journal_dict(self) -> dict[str, Any]:
-        # Live progress belongs to RAM. A concurrent Site's durable update must
-        # not serialize this Site's stage/percentage into the journal snapshot.
+        # Live progress belongs to RAM: only the Job ID and state are logged
+        # before the Job is terminal.
         data = self.as_dict()
+        del data["auto_retry"]
+        data["plan"] = {key: self.plan[key] for key in PERSISTED_PLAN_FIELDS if key in self.plan}
         job = data["job"]
         if isinstance(job, dict) and job.get("state") not in JOB_TERMINAL:
             data["job"] = {key: job[key] for key in ("job_id", "state") if key in job}
+        receipt = data["receipt"]
+        if isinstance(receipt, dict):
+            # ACK progress and the evidence digest are logged as their own
+            # events (RUN.EVIDENCE, RUN.ACKED), not as receipt rewrites.
+            data["receipt"] = {key: value for key, value in receipt.items() if key not in (
+                "controller_debug_sha256", "evidence_ack")}
         data["lane_released"] = self.lane_released
         return data
 
@@ -324,6 +454,14 @@ class _Run:
         run.job_submission_count = int(data.get("job_submission_count") or 0)
         run.acknowledged = bool(data.get("acknowledged"))
         run.lane_released = bool(data.get("lane_released"))
+        ref = data.get("evidence_ref")
+        run.evidence_ref = dict(ref) if isinstance(ref, dict) else None
+        if isinstance(run.receipt, dict):
+            run.receipt = dict(run.receipt)
+            if run.evidence_ref is not None:
+                run.receipt["controller_debug_sha256"] = run.evidence_ref.get("sha256")
+            if data.get("evidence_ack"):
+                run.receipt.update(evidence_ack_pending=False, evidence_ack=data["evidence_ack"])
         return run
 
 
@@ -469,21 +607,16 @@ class BundleProgrammingWorkflow:
         self._bundle_builds = 0
         self._bundle_build_lock = threading.Lock()
         self._runs: dict[str, _Run] = {}
-        #: Runs / start records changed since their last durable write. Every
-        #: in-memory change marks its entity here; each journal write appends
-        #: only these, so its cost no longer grows with the retained history.
-        self._dirty_runs: set[str] = set()
-        self._dirty_starts: set[str] = set()
         self._read_outputs: dict[str, bytes] = {}
         # Start admission records (journalled) and the Batch start IDs that
         # may still be admitted (memory only, like plans: a restart ends them).
         self._starts: dict[str, dict[str, Any]] = {}
-        #: Batches the Batch coordinator no longer journals. A CONSUMED Batch
-        #: start is pruned together with its Batch, never kept without it.
-        self.pruned_batch_ids: set[str] = set()
         #: Runs whose evidence ACK is being sent now. Such an ACK is not yet a
         #: backlog, and is never sent twice concurrently.
         self._ack_inflight: set[str] = set()
+        #: Runs whose evidence this process just wrote with their RESULT; their
+        #: first ACK sends it without re-reading (R-EV2). Never persisted.
+        self._fresh_evidence: set[str] = set()
         #: Batch start IDs that may still be admitted, by issue time. A Batch
         #: start is Manager-owned and carries no PPU (PR-C, ADR 5.8): the
         #: token is an idempotency guard, never an authority.
@@ -510,19 +643,50 @@ class BundleProgrammingWorkflow:
             raise RuntimeError(f"Production log is unrecoverable; refusing to start: {exc}") from exc
         self.production_log = log
         self._load_records({"runs": list(log.entities("run").values()),
-                            "starts": list(log.entities("start").values())})
+                            "starts": list(log.entities("start").values())},
+                           tail_uncertain=log.tail_uncertain)
 
-    def _load_records(self, data: Any) -> None:
+    def _rebuild_receipt(self, run: _Run) -> None:
+        """A loaded Run's Receipt from its verdict and its evidence line (D5).
+        Evidence that cannot be read or does not verify rebuilds nothing:
+        the Receipt then lacks the Job identity and is never trusted (no
+        Retry release, no ACK)."""
+        receipt = run.receipt
+        if not isinstance(receipt, dict) or not receipt.pop(FROM_EVIDENCE, False):
+            return
+        ref = run.evidence_ref or {}
+        try:
+            record = self.production_log.read_record(ref["file"], ref["offset"], ref["length"])
+            evidence = record["data"]["evidence"]
+            if (record["seq"] != ref["seq"] or evidence.get("run_id") != run.run_id
+                    or production_log.record_digest(evidence) != ref["sha256"]):
+                raise ValueError("evidence identity or digest mismatch")
+            run.receipt = _receipt_from_job(receipt, evidence["job"])
+        except (AttributeError, KeyError, TypeError, ValueError,
+                production_log.ProductionLogError):
+            return
+
+    def _load_records(self, data: Any, *, tail_uncertain: bool = False) -> None:
+        interrupted = []
         try:
             runs = data.get("runs") if isinstance(data, dict) else None
             for item in runs or []:
                 run = _Run.from_dict(item)
+                self._rebuild_receipt(run)
                 if run.outcome is None:
-                    # Manager stopped mid-run: device-side outcome is unknown.
                     run.state = "finished"
-                    run.outcome = "OUTCOME_UNKNOWN"
-                    run.reason = "MANAGER_RESTARTED_DURING_RUN"
-                    self._dirty_runs.add(run.run_id)
+                    if run.job is None and not tail_uncertain:
+                        # R3: the Job POST follows the durable RUN.INTENT; a
+                        # Run without one in a cleanly ended log never sent it.
+                        run.outcome = "BLOCKED"
+                        run.reason = "MANAGER_RESTARTED_BEFORE_SUBMISSION"
+                    else:
+                        # Manager stopped mid-run (or the log tail is not
+                        # provably uncommitted): device-side outcome is unknown.
+                        run.outcome = "OUTCOME_UNKNOWN"
+                        run.reason = ("RECOVERY_TAIL_UNCERTAIN" if tail_uncertain
+                                      else "MANAGER_RESTARTED_DURING_RUN")
+                    interrupted.append(run)
                 self._runs[run.run_id] = run
             starts = data.get("starts") if isinstance(data, dict) else None
             for item in starts or []:
@@ -546,117 +710,184 @@ class BundleProgrammingWorkflow:
                 self._starts[item["start_id"]] = record
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise RuntimeError("Bundle programming journal is unreadable; refusing to start") from exc
+        if interrupted:
+            with self._lock:
+                self._emit_locked([self._run_event(
+                    run, "RUN.RESULT", _run_result_detail(run),
+                    fields=("state", "outcome", "reason")) for run in interrupted])
 
-    def _touch_locked(self, *runs: _Run, starts: Iterable[str] = ()) -> None:
-        """Mark changed entities: the next journal write appends them."""
-        self._dirty_runs.update(run.run_id for run in runs)
-        self._dirty_starts.update(starts)
-
-    def _persist_locked(self, *runs: _Run, starts: Iterable[str] = (),
-                        evidence: Mapping[str, Any] | None = None) -> None:
-        self._touch_locked(*runs, starts=starts)
+    # --------------------------------------------------------- event log
+    def _emit_locked(self, events: list[dict[str, Any]], *,
+                     barrier: bool = False) -> list[dict[str, Any]]:
+        """Append events (lock held). A failure latches: nothing new starts."""
+        if self.production_log is None or not events:
+            return []
+        for item in list(events):
+            data = item["data"]
+            if data.get("entity") == "run" and data.get("close"):
+                start = self._settle_run_start(self._runs.get(data["key"]))
+                if start is not None:
+                    events.append(start)
         try:
-            if evidence is not None:
-                self._write_journal_locked(evidence=evidence)
-            else:
-                self._write_journal_locked()
+            return self.production_log.append(events, barrier=barrier)
         except Exception as exc:
             self._journal_failure = f"RUN_JOURNAL_{type(exc).__name__}"
             raise
 
-    def _write_journal_locked(self, *, evidence: Mapping[str, Any] | None = None) -> None:
-        protected = [r for r in self._runs.values() if r.outcome is None
-                     or r.outcome == "OUTCOME_UNKNOWN" or r.lane_held
-                     or (isinstance(r.receipt, dict)
-                         and r.receipt.get("evidence_ack_pending") is True)]
-        terminal = sorted((r for r in self._runs.values() if r not in protected),
+    @staticmethod
+    def _run_closable(run: _Run) -> bool:
+        """R-RUN-CLOSE: terminal, any UNKNOWN acknowledged, ACK resolved and
+        (Batch-owned) consumed by its lane. Only then may it leave the log's
+        open set; nothing about it is logged afterwards."""
+        return (run.outcome is not None
+                and not (run.outcome == "OUTCOME_UNKNOWN" and not run.acknowledged)
+                and not (isinstance(run.receipt, dict)
+                         and run.receipt.get("evidence_ack_pending") is True)
+                and not run.lane_held)
+
+    def _run_event(self, run: _Run, name: str, detail: str, *, new: bool = False,
+                   fields: Iterable[str] = (), severity: str | None = None,
+                   **extra: Any) -> dict[str, Any]:
+        """One Run event: the entity change it carries is named, never diffed."""
+        data: dict[str, Any] = dict(extra)
+        if not run.closed:
+            data.update(entity="run", key=run.run_id)
+            current = run.journal_dict()
+            if new:
+                data["new"] = current
+            else:
+                data["set"] = {name_: current[name_] for name_ in fields}
+                if self._run_closable(run):
+                    data["close"] = run.closed = True
+        return production_log.event(
+            name, f"RUN {run.run_id} PPU {run.alias} SITE {run.site} {detail}",
+            category="PPU", severity=severity or _severity(run.outcome), **data)
+
+    def _start_event(self, start_id: str, name: str, *, new: bool = False,
+                     fields: Iterable[str] = ()) -> dict[str, Any]:
+        record = _journal_start(self._starts[start_id])
+        data: dict[str, Any] = {"entity": "start", "key": start_id}
+        if new:
+            data["new"] = record
+        else:
+            data["set"] = {field: record.get(field) for field in fields}
+        outcome = record.get("outcome")
+        return production_log.event(
+            name, f"START {start_id} {str(record.get('kind', '')).upper()} {record.get('state')}"
+            + (f" {outcome}" + (f" {record['reason']}" if record.get("reason") else "")
+               if outcome else ""),
+            category="USR", **data)
+
+    def _settle_run_start(self, run: _Run | None) -> dict[str, Any] | None:
+        """START.SETTLED for the external start of a Run that closes: its
+        outcome stays reconcilable after the Run leaves memory (lock held)."""
+        if run is None:
+            return None
+        return self._settle_start_locked(run.plan.get("plan_id"), run.outcome, run.reason)
+
+    def _settle_start_locked(self, start_id: Any, outcome: str | None,
+                             reason: str | None) -> dict[str, Any] | None:
+        record = self._starts.get(start_id) if type(start_id) is str else None
+        if record is None or record.get("state") != "CONSUMED" or record.get("outcome"):
+            return None
+        record.update(outcome=outcome, reason=reason, updated_at=_now())
+        return self._start_event(start_id, "START.SETTLED", fields=("outcome", "reason"))
+
+    def settle_start(self, start_id: Any, outcome: str | None,
+                     reason: str | None) -> dict[str, Any] | None:
+        """START.SETTLED for a finished Batch's start (the caller appends it)."""
+        with self._lock:
+            return self._settle_start_locked(start_id, outcome, reason)
+
+    def _retain_locked(self) -> list[dict[str, Any]]:
+        """Bounded memory: keep active, protected and the latest terminal
+        Runs, and the latest start records. Returns START.CLOSED events for
+        start records that leave the bounded set (the caller appends them)."""
+        protected = [r for r in self._runs.values() if not r.closed]
+        terminal = sorted((r for r in self._runs.values() if r.closed),
                           key=lambda r: r.created_at)[-MAX_RUNS_RETAINED:]
-        runs = terminal + protected
-        # A journalled CONSUMED start always has its admitted record
-        # journalled too: it is pruned with that Run or Batch, never after it.
-        # (A start kept without its record could never reconcile again and
-        # would block every later deployment preflight.) Only a record this
-        # Manager itself pruned qualifies; an admitted record that is merely
-        # absent keeps its start and stays OUTCOME_UNKNOWN.
-        retained_runs = {r.run_id for r in runs}
-        for stale in [s for s in self._starts.values() if s.get("state") == "CONSUMED" and (
-                (s.get("kind") == "run" and s.get("run_id") in self._runs
-                 and s.get("run_id") not in retained_runs)
-                or (s.get("kind") == "batch" and s.get("batch_id") in self.pruned_batch_ids))]:
-            del self._starts[stale["start_id"]]
+        keep = {r.run_id for r in protected + terminal}
+        for run_id in [r for r in self._runs if r not in keep]:
+            del self._runs[run_id]
         starts = sorted(self._starts.values(), key=lambda s: s["issued_at"])
+        events = []
         for stale in starts[:-MAX_STARTS_RETAINED]:
             # A dropped record is never read as "not accepted": an unrecorded
             # start_id reconciles to OUTCOME_UNKNOWN.
             del self._starts[stale["start_id"]]
-        starts = starts[-MAX_STARTS_RETAINED:]
-        if self.production_log is not None:
-            # Membership drops what retention pruned; only entities changed
-            # since the last durable write are compared and appended.
-            self.production_log.sync({
-                "run": {r.run_id: r.journal_dict() for r in runs if r.run_id in self._dirty_runs},
-                "start": {s["start_id"]: _journal_start(s) for s in starts
-                          if s["start_id"] in self._dirty_starts},
-            }, members={"run": retained_runs, "start": [s["start_id"] for s in starts]},
-               evidence=evidence)
-        self._dirty_runs.clear()
-        self._dirty_starts.clear()
-        self._forget_unretained_runs_locked(retained_runs)
+            events.append(production_log.event(
+                "START.CLOSED", f"START {stale['start_id']} retention", category="USR",
+                entity="start", key=stale["start_id"], close=True))
+        return events
+
+    def flush_log(self) -> bool:
+        """Make pending event-log lines durable (poller round, CR09)."""
+        log = self.production_log
+        return False if log is None else log.flush_pending()
 
     def storage_refusal(self) -> str | None:
         """Capacity protection: why new work must not start, or None."""
         log = self.production_log
         return None if log is None else log.admission_refusal()
 
-    def _forget_unretained_runs_locked(self, retained: set[str]) -> None:
-        """Memory keeps what the journal keeps (Manual Repeat, WP-02).
-
-        A long Repeat session creates one terminal run per attempt; keeping
-        every one in memory would grow without bound and make each readiness
-        scan linear in the session length. Active and OUTCOME_UNKNOWN runs
-        are always retained, so no latch or in-flight evidence is dropped.
-        """
-        for run_id in [r for r in self._runs if r not in retained]:
-            del self._runs[run_id]
-
     def release_lane_runs(self, owner_id: str | None = None, *,
                           run_ids: Collection[str] | None = None,
                           active_owners: Collection[str] = ()) -> None:
         """The owning Batch consumed and archived these terminal Runs.
 
-        Only then may ordinary retention prune them. Active Runs are never
-        released; ACK-pending and OUTCOME_UNKNOWN Runs stay protected on their
-        own. ``active_owners`` keeps every Run of a still-running Batch.
+        Only then may they close. Active Runs are never released;
+        ACK-pending and OUTCOME_UNKNOWN Runs stay open on their own.
+        ``active_owners`` keeps every Run of a still-running Batch.
         """
         with self._lock:
-            released = False
+            events = []
             for run in self._runs.values():
                 owner = run.plan.get("execution_owner_id")
                 if (not run.lane_held or run.outcome is None or owner in active_owners
                         or (owner_id is not None and owner != owner_id)
                         or (run_ids is not None and run.run_id not in run_ids)):
                     continue
-                run.lane_released = released = True
-                self._touch_locked(run)
-            if released:
-                self._persist_locked()
+                run.lane_released = True
+                events.append(self._run_event(run, "RUN.LANE_RELEASED", "lane released",
+                                              fields=("lane_released",), severity="INFO"))
+            self._emit_locked(events)
+            self._emit_locked(self._retain_locked())
 
-    def _update(self, run: _Run, *, persist: bool = True, **changes: Any) -> None:
+    def _update(self, run: _Run, *, persist: bool = True,
+                evidence: dict[str, Any] | None = None, **changes: Any) -> None:
+        """Change a Run. ``persist`` logs the change; a terminal change
+        (RUN.RESULT, B2a) is a barrier that also logs the Run's steps and Job,
+        grouped with its ``evidence`` line (B2b) when there is one."""
         with self._lock:
             for key, value in changes.items():
                 setattr(run, key, value)
             run.updated_at = _now()
-            self._touch_locked(run)
             if persist:
-                self._persist_locked()
+                fields = list(changes)
+                if "outcome" in changes:
+                    fields += [f for f in ("state", "steps", "job") if f not in fields]
+                name = "RUN.RESULT" if "outcome" in changes else "RUN.UPDATE"
+                detail = (_run_result_detail(run) if "outcome" in changes
+                          else " ".join(sorted(changes)))
+                events = [self._run_event(run, name, detail, fields=fields)]
+                change = events[0]["data"].get("set") or {}
+                if evidence and isinstance(change.get("receipt"), dict):
+                    # D5: the evidence in this group holds the PPU's record.
+                    change["receipt"] = _receipt_verdict(
+                        change["receipt"], evidence["data"]["evidence"]["job"])
+                written = self._emit_locked(events + ([evidence] if evidence else []),
+                                            barrier="outcome" in changes)
+                if evidence:
+                    self._bind_evidence(run, written[1])
+                    self._fresh_evidence.add(run.run_id)
+                self._emit_locked(self._retain_locked())
 
     def _step(self, run: _Run, name: str, result: str, *, persist: bool = True, **detail: Any) -> None:
+        """Record a step in memory; steps are logged with the Run's result."""
+        del persist
         with self._lock:
             run.steps.append({"step": name, "result": result, "at": _now(), **detail})
             run.updated_at = _now()
-            self._touch_locked(run)
-            if persist:
-                self._persist_locked()
 
     # ------------------------------------------------------------------ helpers
     def _record(self, alias: str):
@@ -1566,15 +1797,22 @@ class BundleProgrammingWorkflow:
                 operations=operations, resource_set_sha256=resource_sha, image=image, image_asset=image_asset,
                 binding=binding, binding_sha256=binding_sha, resource=resource,
                 capabilities=capabilities)
-            # The plan_id is the run's start_id: its issue is journalled so a
-            # start that never arrives can later be proven "not accepted".
+            if preparation is not None:
+                # A Batch-internal plan is no external start (D4): the Batch
+                # start was consumed durably, and R3 proves a Run without a
+                # durable RUN.INTENT unsent.
+                return {"ok": True, "plan": payload}
+            # The plan_id is the run's start_id: its issue is logged durably
+            # so a start that never arrives can later be proven "not accepted".
             self._starts[plan_id] = {
                 "start_id": plan_id, "kind": "run", "ppu_alias": alias, "site_id": site,
                 "ppu_id": ppu_id, "operation": operation, "operations": operations,
                 "job_binding_sha256": binding_sha, "state": "ISSUED",
                 "run_id": None, "batch_id": None, "issued_at": _now(), "updated_at": _now()}
             try:
-                self._persist_locked(starts=[plan_id])
+                # Bounded: the oldest start records leave with START.CLOSED.
+                self._emit_locked([self._start_event(plan_id, "START.ISSUED", new=True)]
+                                  + self._retain_locked(), barrier=True)
             except BaseException:
                 self._plans.pop(plan_id, None)
                 self._starts.pop(plan_id, None)
@@ -1594,6 +1832,7 @@ class BundleProgrammingWorkflow:
 
     def start(self, alias: str, body: Mapping[str, Any], *,
               execution_owner_id: str | None = None,
+              job_key: Mapping[str, Any] | None = None,
               mock_runtime: Mapping[str, Any] | None = None) -> dict[str, Any]:
         if not isinstance(body, Mapping) or set(body) != {"plan_id", "confirm"}:
             raise ProgrammingError(400, "invalid_request", "run requires only plan_id and confirm")
@@ -1632,6 +1871,9 @@ class BundleProgrammingWorkflow:
                                        "an incompatible programming run is in progress on this PPU")
             if execution_owner_id is not None:
                 plan.payload["execution_owner_id"] = execution_owner_id
+                if job_key is not None:
+                    # CR07: the Run names its Batch, PPU, Site, Cycle and attempt.
+                    plan.payload["job_key"] = dict(job_key)
             if mock_runtime is not None:
                 if self.ppu_class(alias) != PPU_CLASS_MOCK or execution_owner_id is None:
                     raise ProgrammingError(403, "mock_runtime_class_required",
@@ -1644,15 +1886,25 @@ class BundleProgrammingWorkflow:
             self._runs[run.run_id] = run
             # Admission is journalled together with the run, before anything
             # is spawned and before the answer (which may be lost) is sent.
-            record = self._starts.setdefault(plan.plan_id, {
-                "start_id": plan.plan_id, "kind": "run", "ppu_alias": alias,
-                "site_id": plan.site, "ppu_id": plan.binding.get("ppu_id"),
-                "operation": plan.operation, "operations": plan.operations,
-                "job_binding_sha256": plan.binding_sha256, "batch_id": None,
-                "issued_at": _now()})
-            record.update(state="CONSUMED", run_id=run.run_id, updated_at=_now())
+            events = [self._run_event(run, "RUN.ACCEPTED", "ACCEPTED", new=True)]
+            known = plan.plan_id in self._starts
+            if execution_owner_id is None or known:
+                # An external (issued) start is consumed durably (B0) before
+                # anything is spawned and before the answer, which may be
+                # lost, is sent. A Batch's own Runs have no start (D4).
+                record = self._starts.setdefault(plan.plan_id, {
+                    "start_id": plan.plan_id, "kind": "run", "ppu_alias": alias,
+                    "site_id": plan.site, "ppu_id": plan.binding.get("ppu_id"),
+                    "operation": plan.operation, "operations": plan.operations,
+                    "job_binding_sha256": plan.binding_sha256, "batch_id": None,
+                    "issued_at": _now()})
+                record.update(state="CONSUMED", run_id=run.run_id, updated_at=_now())
+                events.append(self._start_event(
+                    plan.plan_id, "START.CONSUMED", new=not known,
+                    fields=("state", "run_id", "updated_at")))
             try:
-                self._persist_locked(run, starts=[plan.plan_id])
+                # A Batch Run needs no barrier here: RUN.INTENT is (R3).
+                self._emit_locked(events, barrier=execution_owner_id is None or known)
             except BaseException:
                 # Not journalled: nothing is spawned and no run is kept. The
                 # start record stays CONSUMED in memory (reconciles UNKNOWN).
@@ -1690,7 +1942,9 @@ class BundleProgrammingWorkflow:
                 "job_binding_sha256": None, "state": "ISSUED",
                 "run_id": None, "batch_id": None, "issued_at": _now(), "updated_at": _now()}
             try:
-                self._persist_locked(starts=[start_id])
+                # Bounded: the oldest start records leave with START.CLOSED.
+                self._emit_locked([self._start_event(start_id, "START.ISSUED", new=True)]
+                                  + self._retain_locked(), barrier=True)
             except BaseException:
                 self._pending_batch_starts.pop(start_id, None)
                 self._starts.pop(start_id, None)
@@ -1733,7 +1987,9 @@ class BundleProgrammingWorkflow:
                           targets=[dict(target) for target in targets],
                           site_id=sites[0] if len(sites) == 1 else None,
                           updated_at=_now())
-            self._persist_locked(starts=[start_id])
+            self._emit_locked([self._start_event(
+                start_id, "START.CONSUMED",
+                fields=("state", "batch_id", "operation", "targets", "site_id"))], barrier=True)
 
     def void_start(self, start_id: str, body: Mapping[str, Any]) -> dict[str, Any]:
         """Operator: a start that was never admitted may never be admitted.
@@ -1758,7 +2014,7 @@ class BundleProgrammingWorkflow:
             self._plans.pop(start_id, None)
             self._pending_batch_starts.pop(start_id, None)
             record.update(state="VOIDED", updated_at=_now())
-            self._persist_locked(starts=[start_id])
+            self._emit_locked([self._start_event(start_id, "START.VOIDED", fields=("state",))])
         return self.reconcile_start(start_id)
 
     def reconcile_start(self, start_id: str,
@@ -1867,8 +2123,17 @@ class BundleProgrammingWorkflow:
             if record["state"] == "VOIDED":
                 view.update(state="NOT_ACCEPTED", reason="START_VOIDED_BEFORE_ADMISSION")
             elif record["state"] == "CONSUMED":
-                # Admitted, but the run / Batch record is gone: never "not run".
-                return unknown("ADMITTED_RECORD_MISSING")
+                settled = record.get("outcome")
+                if settled in ("PASS", "FAIL", "PARTIAL", "BLOCKED"):
+                    # The Run / Batch closed; its start kept the outcome.
+                    view.update(state="TERMINAL_CONFIRMED", reason=record.get("reason"),
+                                outcome=settled)
+                elif settled == "OUTCOME_UNKNOWN":
+                    view.update(reason=record.get("reason") or "RUN_OUTCOME_UNKNOWN",
+                                outcome=settled)
+                else:
+                    # Admitted, but the run / Batch record is gone: never "not run".
+                    return unknown("ADMITTED_RECORD_MISSING")
             else:
                 now = self.monotonic()
                 plan_held = self._plans.get(start_id)
@@ -1906,7 +2171,10 @@ class BundleProgrammingWorkflow:
                                        "only OUTCOME_UNKNOWN runs require acknowledgement")
             run.acknowledged = True
             run.updated_at = _now()
-            self._persist_locked(run)
+            self._emit_locked([self._run_event(
+                run, "RUN.UNKNOWN_ACKNOWLEDGED", "OUTCOME_UNKNOWN acknowledged",
+                fields=("acknowledged",))], barrier=True)
+            self._emit_locked(self._retain_locked())
             return {"ok": True, "run": run.as_dict()}
 
     # ---------------------------------------------------------------- execution
@@ -1920,7 +2188,12 @@ class BundleProgrammingWorkflow:
                 run.state, run.outcome = "finished", "OUTCOME_UNKNOWN"
                 run.reason = f"RUN_CONTROL_FAILURE_{type(exc).__name__}"
                 run.updated_at = _now()
-                self._touch_locked(run)
+                try:
+                    self._emit_locked([self._run_event(
+                        run, "RUN.RESULT", _run_result_detail(run),
+                        fields=("state", "outcome", "reason", "steps", "job"))])
+                except Exception:
+                    pass  # failure latch prevents any subsequent Start
 
     def _execute_run(self, run: _Run, plan: _Plan) -> None:
         try:
@@ -1993,7 +2266,9 @@ class BundleProgrammingWorkflow:
                 run.reason = f"UNEXPECTED_{type(exc).__name__}"
                 run.updated_at = _now()
                 try:
-                    self._persist_locked(run)
+                    self._emit_locked([self._run_event(
+                        run, "RUN.RESULT", _run_result_detail(run),
+                        fields=("state", "outcome", "reason", "steps", "job"))])
                 except Exception:
                     pass  # failure latch prevents any subsequent Start
 
@@ -2277,7 +2552,12 @@ class BundleProgrammingWorkflow:
                         "batch_id": payload["execution_owner_id"],
                         "state": "submission_intent"}
                     run.updated_at = _now()
-                self._persist_locked(*(run for run, _, _, _ in entries))
+                # B1: every Submission Intent of this command is durable
+                # before the one POST that may create the Jobs.
+                self._emit_locked([self._run_event(
+                    run, "RUN.INTENT", f"JOB {run.job['job_id']} intent",
+                    fields=("job", "job_submission_count"), severity="INFO")
+                    for run, _, _, _ in entries], barrier=True)
             command = {"jobs": [payload for _, _, payload, _ in entries]}
             image = entries[0][1].image
             if image is not None:
@@ -2385,7 +2665,9 @@ class BundleProgrammingWorkflow:
                                       "result": "ACCEPTED", "at": _now(),
                                       "job_id": job_id})
                     run.updated_at = _now()
-                self._persist_locked(*(run for run, _, _, _ in acknowledged))
+                self._emit_locked([self._run_event(
+                    run, "RUN.SUBMITTED", f"JOB {job_id} {state}", fields=("state", "job"),
+                    severity="INFO") for run, _, job_id, state in acknowledged])
         return results
 
     def _poll_job(self, run: _Run, client: Any, job_id: str) -> dict[str, Any]:
@@ -2437,12 +2719,8 @@ class BundleProgrammingWorkflow:
             # the journal; terminal evidence still crosses the durable barrier.
             with self._lock:
                 terminal = job.get("state") in JOB_TERMINAL
-                if terminal:
-                    self._update(run, job=progress)
-                else:
-                    run.job = progress
-                    run.updated_at = _now()
-                    self._touch_locked(run)
+                run.job = progress
+                run.updated_at = _now()
             if terminal:
                 return job
             if job.get("state") not in ("queued", "running") or self.monotonic() >= deadline:
@@ -2785,6 +3063,10 @@ class BundleProgrammingWorkflow:
             and job.get("operation") == plan.operation
             and job.get("state") in JOB_TERMINAL
             and result.get("state") == job.get("state"))
+        # B2a+B2b: the PPU's exact evidence joins the RESULT in one durable
+        # group, so a torn tail never holds a result without its evidence.
+        evidence = (self._evidence_event(run, client, receipt, outcome)
+                    if receipt["evidence_ack_pending"] else None)
         with self._lock:
             # Claimed in the same step that makes the intent durable, so a
             # concurrent admission never counts this first ACK as backlog.
@@ -2792,7 +3074,8 @@ class BundleProgrammingWorkflow:
             self._ack_inflight.add(run.run_id)
             try:
                 self._update(run, state="finished", outcome=outcome,
-                             reason=None if not failed else failed[0], receipt=receipt)
+                             reason=None if not failed else failed[0], receipt=receipt,
+                             evidence=evidence)
             except BaseException:
                 if claimed:
                     self._ack_inflight.discard(run.run_id)
@@ -2826,6 +3109,47 @@ class BundleProgrammingWorkflow:
             with self._lock:
                 self._ack_inflight.discard(run.run_id)
 
+    def _evidence_event(self, run: _Run, client: Any, receipt: Mapping[str, Any],
+                        outcome: str | None) -> dict[str, Any] | None:
+        """``RUN.EVIDENCE``: the PPU's exact Job plus identity (D5), or None
+        when the PPU's record does not match the receipt (never ACKed)."""
+        if self.journal_path is None or self.production_log is None:
+            return None  # volatile Manager storage cannot authorize PPU cleanup
+        try:
+            exact = self._gateway_get_direct(client, "/api/jobs/" +
+                quote(receipt["job_id"], safe="") + "/receipt").get("job")
+        except Exception:  # noqa: BLE001 - retried by the ACK path
+            return None
+        if (not isinstance(exact, dict) or exact.get("job_id") != receipt["job_id"]
+                or exact.get("site_id") != run.site
+                or exact.get("state") != receipt["job_state"]
+                or (exact.get("job_binding") or {}).get("job_binding_sha256")
+                != receipt["observed_job_binding_sha256"]
+                or not isinstance(exact.get("original_job_binding"), dict)
+                or bundle_v3.sha256_hex(bundle_v3.canonical_json(exact["original_job_binding"]))
+                != receipt["observed_job_binding_sha256"]
+                or not isinstance(exact.get("stage_events"), list)
+                or not isinstance(exact.get("attempt_history"), list)
+                or not isinstance(exact.get("result"), dict)):
+            return None
+        evidence = {"ppu_alias": run.alias, "ppu_id": receipt["ppu_id"],
+                    "site_id": run.site, "job_id": receipt["job_id"],
+                    "run_id": run.run_id, "outcome": outcome, "job": exact}
+        digest = production_log.record_digest(evidence)
+        return production_log.event(
+            "RUN.EVIDENCE", f"RUN {run.run_id} PPU {run.alias} SITE {run.site} JOB "
+            f"{receipt['job_id']} {outcome} sha256 {digest}",
+            category="DAT", severity=_severity(outcome), entity="run", key=run.run_id,
+            ref="evidence_ref", evidence=evidence, evidence_sha256=digest)
+
+    @staticmethod
+    def _bind_evidence(run: _Run, line: Mapping[str, Any]) -> None:
+        """The Run's reference to its durable evidence line (R-EV1)."""
+        digest = line["data"]["evidence_sha256"]
+        run.evidence_ref = {"file": line["file"], "offset": line["offset"],
+                            "length": line["length"], "seq": line["seq"], "sha256": digest}
+        run.receipt["controller_debug_sha256"] = digest
+
     def _ack_terminal_evidence_once(self, run: _Run, client: Any) -> None:
         receipt = run.receipt
         if self._journal_failure is not None:
@@ -2834,48 +3158,30 @@ class BundleProgrammingWorkflow:
                 or receipt.get("evidence_ack_pending") is not True):
             return
         try:
-            if not receipt.get("controller_debug_sha256"):
-                if self.journal_path is None:
-                    return  # volatile Manager storage cannot authorize PPU cleanup
-                exact = self._gateway_get_direct(client, "/api/jobs/" +
-                    quote(receipt["job_id"], safe="") + "/receipt").get("job")
-                if (not isinstance(exact, dict) or exact.get("job_id") != receipt["job_id"]
-                        or exact.get("site_id") != run.site
-                        or exact.get("state") != receipt["job_state"]
-                        or (exact.get("job_binding") or {}).get("job_binding_sha256")
-                        != receipt["observed_job_binding_sha256"]
-                        or not isinstance(exact.get("original_job_binding"), dict)
-                        or bundle_v3.sha256_hex(bundle_v3.canonical_json(exact["original_job_binding"]))
-                        != receipt["observed_job_binding_sha256"]
-                        or not isinstance(exact.get("stage_events"), list)
-                        or not isinstance(exact.get("attempt_history"), list)
-                        or not isinstance(exact.get("result"), dict)):
+            if run.evidence_ref is None:
+                # The evidence could not join the RESULT group (B2b): fetch it now.
+                evidence = self._evidence_event(run, client, receipt, run.outcome)
+                if evidence is None:
                     return
-                if self.production_log is None:
-                    return
-                evidence = {
-                    "type": "transaction", "ppu_alias": run.alias, "ppu_id": receipt["ppu_id"],
-                    "site_id": run.site, "job_id": receipt["job_id"], "run_id": run.run_id,
-                    "outcome": run.outcome, "at": run.updated_at,
-                    "job": exact, "original_job_binding": exact["original_job_binding"],
-                    "receipt": dict(receipt)}
                 with self._lock:
-                    # Full evidence and its digest in the Run are one atomic
-                    # commit: never a digest without evidence, nor a re-append.
-                    receipt["controller_debug_sha256"] = production_log.record_digest(evidence)
-                    try:
-                        self._persist_locked(run, evidence=evidence)
-                    except Exception:
-                        receipt.pop("controller_debug_sha256", None)
-                        raise
-            # Also check on a lost-ACK retry with a previously saved digest.
+                    # B2: evidence and its digest in one durable line before
+                    # any ACK; it is written once and never re-serialized.
+                    self._bind_evidence(run, self._emit_locked([evidence], barrier=True)[0])
+            elif run.run_id in self._fresh_evidence:
+                # R-EV2: the first ACK right after the RESULT+EVIDENCE group
+                # commit sends the evidence it just wrote; it is not re-read.
+                self._fresh_evidence.discard(run.run_id)
+            else:
+                # CR08: any other ACK (retry, restart, across rotation) reads
+                # and verifies that one evidence line first, every time.
+                self._verify_evidence(run)
             if self.production_log is None:
                 return
             self.production_log.verify_durable()
             body = {"ppu_id": receipt["ppu_id"], "site_id": run.site,
                     "job_id": receipt["job_id"], "verified_outcome": run.outcome,
                     "safe_off_verified": receipt["safe_off"] is True,
-                    "debug_evidence_sha256": receipt["controller_debug_sha256"]}
+                    "debug_evidence_sha256": run.evidence_ref["sha256"]}
             status, _, raw = client.relay(
                 "POST", "/api/jobs/" + quote(body["job_id"], safe="") + "/evidence-ack",
                 headers={"Content-Type": "application/json"}, body=json.dumps(body).encode(),
@@ -2884,11 +3190,51 @@ class BundleProgrammingWorkflow:
             if status != 200 or reply.get("ok") is not True:
                 return
         except Exception:
-            return  # durable result remains; lost ACK is safely repeatable
+            # Evidence that does not verify was logged (RUN.EVIDENCE_INVALID);
+            # otherwise the durable result remains and a lost ACK is safely
+            # repeatable. Either way the PPU keeps its Receipt.
+            return
         with self._lock:
             receipt["evidence_ack_pending"] = False
             # EXPIRED: below the PPU replay floor with no PPU record. Nothing is
             # left to release there, but that is not a PPU-verified ACK.
             receipt["evidence_ack"] = ("EXPIRED" if reply.get("evidence_ack") == "EXPIRED"
                                        else "ACKNOWLEDGED")
-            self._persist_locked(run)
+            event = self._run_event(run, "RUN.ACKED", f"EVIDENCE ACK {receipt['evidence_ack']}",
+                                    severity="INFO")
+            if "set" in event["data"]:
+                event["data"]["set"] = {"evidence_ack": receipt["evidence_ack"]}
+            self._emit_locked([event])
+            self._emit_locked(self._retain_locked())
+
+    def _verify_evidence(self, run: _Run) -> None:
+        """Read the Run's evidence line and check its identity and digest
+        (R-EV3). No result is cached: a changed file is seen at once. On any
+        mismatch no ACK is sent and RUN.EVIDENCE_INVALID is logged (R-EV4)."""
+        ref = run.evidence_ref or {}
+        receipt = run.receipt or {}
+        try:
+            record = self.production_log.read_record(ref["file"], ref["offset"], ref["length"])
+            data = record["data"]
+            evidence = data.get("evidence")
+            if (record["seq"] != ref["seq"] or record["event"] != "RUN.EVIDENCE"
+                    or data.get("key") != run.run_id or not isinstance(evidence, dict)
+                    or evidence.get("run_id") != run.run_id
+                    or evidence.get("ppu_id") != receipt.get("ppu_id")
+                    or evidence.get("site_id") != run.site
+                    or evidence.get("job_id") != receipt.get("job_id")
+                    or data.get("evidence_sha256") != ref["sha256"]
+                    or production_log.record_digest(evidence) != ref["sha256"]):
+                raise ValueError("evidence identity or digest mismatch")
+        except (KeyError, TypeError, ValueError, production_log.ProductionLogError) as exc:
+            with self._lock:
+                try:
+                    self._emit_locked([production_log.event(
+                        "RUN.EVIDENCE_INVALID",
+                        f"RUN {run.run_id} PPU {run.alias} SITE {run.site} evidence not "
+                        f"verifiable; no ACK", category="DAT", severity="ERROR",
+                        run_id=run.run_id, evidence_ref=ref, reason=str(exc)[:200])],
+                        barrier=True)
+                except Exception:
+                    pass
+            raise _EvidenceInvalid(str(exc)) from exc

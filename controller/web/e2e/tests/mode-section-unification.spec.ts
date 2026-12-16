@@ -1,6 +1,6 @@
 import { confirmProgrammingStart, expandProgrammingSettings } from "./programming-job-test-helpers";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { FIRMWARE, Z2, mockManager } from "./managed-programming-helpers";
+import { FIRMWARE, Z2, mockManager, runResult } from "./managed-programming-helpers";
 
 // Host-only Console acceptance of the unified EMode / PMode chapter structure
 // (1 SYSTEM SETUP & TARGETING · 2 PROGRAMMING JOB with 2-1 … 2-4 · 3 LIVE SITE
@@ -135,7 +135,7 @@ test("EMode has the four chapters, 2-1 … 2-4, and no duplicated result UI", as
 
   await confirmProgrammingStart(job.getByRole("button", { name: /START PROGRAMMING/ }));
   const log = workspace.getByLabel("Engineering job log");
-  await expect(log).toContainText("[RUN] PASS ·", { timeout: 20_000 });
+  await expect(log).toContainText(runResult("PASS"), { timeout: 20_000 });
 
   // The duplicated engineering result UI is gone; the Log holds the record.
   await expect(workspace.getByTestId("batch-attempts")).toHaveCount(0);
@@ -144,7 +144,7 @@ test("EMode has the four chapters, 2-1 … 2-4, and no duplicated result UI", as
   await expect(workspace.getByLabel("Programming receipt")).toHaveCount(0);
   await expect(workspace.locator(".programmingRunView")).toHaveCount(0);
   await expect(workspace.getByTestId("run-outcome")).toHaveCount(0);
-  await expect(log).toContainText(/Run \S+ · Job \S+/);
+  await expect(log).toContainText(runResult("PASS", " JOB \\S+"));
   await expect(log).toContainText("SAFE_OFF VERIFIED");
   await expect(workspace).not.toContainText("observed_steps");
   // The Site row still carries the Batch verdict.
@@ -212,7 +212,7 @@ for (const width of [1680, 820]) {
     await expect(page.locator(".programmingRunView")).toHaveCount(0);
     // The Factory Log is the single operation record, and it stays traceable.
     const log = page.getByLabel("Production batch log");
-    await expect(log).toContainText(/\[RUN\] PASS · Run \S+ · Job \S+/);
+    await expect(log).toContainText(runResult("PASS", " JOB \\S+"));
     await expect(log).toContainText("SAFE_OFF VERIFIED");
     await expect(page.getByRole("button", { name: "Download .log" })).toBeEnabled();
     await expect(page.locator("main")).not.toContainText("observed_steps");

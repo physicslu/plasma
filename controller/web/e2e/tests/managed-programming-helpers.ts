@@ -184,6 +184,8 @@ export type Counters = {
   mutations: string[];
   /** Browser-reported Console events the mock production log accepted. */
   operatorEvents: Array<{ mode: string; event: string; ppu_alias: string; detail: string }>;
+  /** Append one Manager line to the mock production log (for scripted Managers). */
+  managerLog: (severity: string, category: string, event: string, summary: string, data?: Record<string, unknown>) => number;
 };
 
 // The Manager's allowlist (production_log.operator_event): it, not the
@@ -243,7 +245,8 @@ export async function mockManager(page: Page, options: {
   profileConflict?: boolean;
 } = {}) {
   const ppus = options.ppus ?? [Z2];
-  const counters: Counters = { plans: [], starts: [], downloads: [], batches: [], stops: [], jobs: [], polls: 0, acks: 0, issued: [], reconciles: [], voids: [], requests: [], mutations: [], operatorEvents: [] };
+  const counters: Counters = { plans: [], starts: [], downloads: [], batches: [], stops: [], jobs: [], polls: 0, acks: 0, issued: [], reconciles: [], voids: [], requests: [], mutations: [], operatorEvents: [],
+    managerLog: () => 0 };
   // Journalled start admissions, as the Manager keeps them.
   // A Batch start is issued under no PPU: it gets one only when a Target Set
   // is admitted with it (PR-C, ADR 5.8).
@@ -253,7 +256,7 @@ export async function mockManager(page: Page, options: {
   const startRecords = new Map<string, StartRecord>();
   const pendingBatchStarts = new Set<string>();
   const plans = new Map<string, { alias: string; siteId: number; body: Record<string, unknown>; script: RunScript; payload: Record<string, unknown> }>();
-  const runs = new Map<string, { alias: string; planId: string; polls: number; acknowledged: boolean }>();
+  const runs = new Map<string, { alias: string; planId: string; polls: number; acknowledged: boolean; logged?: boolean }>();
   let sequence = 0;
 
   page.on("request", request => {
@@ -263,13 +266,25 @@ export async function mockManager(page: Page, options: {
     if (request.method() !== "GET" && url.pathname !== OPERATOR_EVENT_PATH) counters.mutations.push(`${request.method()} ${url.pathname}`);
   });
 
-  // The Controller production log: the Console's persisted event feed.
-  const logEvents: Array<{ seq: number; at: string; category: string; severity: string; message: string }> = [];
+  // The Controller production log (UEL-01 v2): one Manager-formatted line per
+  // event, `<at> <seq> <SEV> <CAT> <EVENT> <summary>\t<json>`, ASCII only.
+  const logEvents: Array<{ seq: number; at: string; category: string; severity: string; event: string; line: string; durable: boolean }> = [];
+  const managerLog = (severity: string, category: string, event: string, summary: string, data: Record<string, unknown>) => {
+    const seq = logEvents.length + 1;
+    const at = new Date().toISOString();
+    const ascii = summary.replace(/[^\x20-\x7e]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+    const line = `${at} ${seq} ${severity} ${category} ${event} ${ascii}\t${JSON.stringify(data).replace(/[^\x20-\x7e]/g,
+      char => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`)}`;
+    logEvents.push({ seq, at, category, severity, event, line, durable: true });
+    return seq;
+  };
+  counters.managerLog = (severity, category, event, summary, data = {}) => managerLog(severity, category, event, summary, data);
+  const words = (...parts: unknown[]) => parts.filter(part => part != null && part !== false && part !== "").join(" ");
   await page.route(/\/api\/manager\/programming\/production-log\/events\?/, r => {
     const after = Number(new URL(r.request().url()).searchParams.get("after") ?? 0);
     const events = logEvents.filter(event => event.seq > after);
-    return r.fulfill(json({ events, last_seq: logEvents.length, next_after: logEvents.length,
-      active_file: "20261207_000000.jsonl", failure: null }));
+    return r.fulfill(json({ events, epoch: "e2e", last_seq: logEvents.length, durable_seq: logEvents.length,
+      next_after: logEvents.length, active_file: "20261207_000000.log", failure: null }));
   });
   await page.route(/\/api\/manager\/programming\/production-log\/operator-events\?/, r => {
     const body = r.request().postDataJSON() as Counters["operatorEvents"][number];
@@ -279,9 +294,9 @@ export async function mockManager(page: Page, options: {
       return r.fulfill(json({ ok: false, error: { code: "invalid_operator_event", message: "invalid operator event" } }, 400));
     }
     counters.operatorEvents.push(body);
-    logEvents.push({ seq: logEvents.length + 1, at: new Date().toISOString(),
-      category: mapped[0], severity: mapped[1], message: body.detail });
-    return r.fulfill(json({ seq: logEvents.length }));
+    const seq = managerLog(mapped[1], mapped[0], `OPERATOR.${body.event}`, `PPU ${alias} ${body.detail}`,
+      { origin: "browser_reported", mode: body.mode, ppu_alias: alias, detail: body.detail });
+    return r.fulfill(json({ seq }));
   });
 
   await page.route("**/api/manager/ppu", r => r.fulfill(json({ ok: true, managed: true, configured: true, ppu_alias: ppus[0]?.alias ?? "z2" })));
@@ -476,10 +491,17 @@ export async function mockManager(page: Page, options: {
       ...(outcome === "PASS" || outcome === "FAIL" ? [{ step: "VERIFY_RECEIPT", result: outcome, at: "t" }] : []),
     ];
     const safeOff = script.safeOff ?? true;
+    const reason = outcome === "PASS" ? null : outcome ? script.reason ?? `${outcome}_REASON` : null;
+    if (outcome && !state.logged) {
+      state.logged = true;
+      managerLog(outcome === "PASS" ? "INFO" : outcome === "OUTCOME_UNKNOWN" ? "ERROR" : "WARN", "PPU", "RUN.RESULT",
+        words(`RUN ${runId} PPU ${planned.alias} SITE ${planned.siteId}`, outcome, reason, `JOB ${jobId}`,
+          outcome === "PASS" || outcome === "FAIL" ? `SAFE_OFF ${safeOff ? "VERIFIED" : "NOT_VERIFIED"}` : null),
+        { run_id: runId, ppu_alias: planned.alias, site_id: planned.siteId, outcome, reason, job_id: jobId });
+    }
     return {
       schema: "plasma.manager.bundle-programming-run.v1", run_id: runId, ppu_alias: planned.alias, site_id: planned.siteId,
-      plan: planned.payload, state: outcome ? "finished" : "running", outcome,
-      reason: outcome === "PASS" ? null : outcome ? script.reason ?? `${outcome}_REASON` : null,
+      plan: planned.payload, state: outcome ? "finished" : "running", outcome, reason,
       created_at: "t", updated_at: "t", steps, activation: activation ? { b3_transaction_id: "c".repeat(32) } : {},
       job: { job_id: jobId, state: outcome ? (outcome === "PASS" ? "success" : "failed") : "running", stage: kind,
         progress_percent: outcome ? 100 : 40, attempt: 1, stage_events: stageEvents },
@@ -532,7 +554,7 @@ export async function mockManager(page: Page, options: {
   };
   type MockBatch = {
     alias: string; body: Record<string, unknown>; stopRequested: boolean; startId: string | null;
-    units: MockUnit[]; index: number; outcome: string | null; reason: string | null;
+    units: MockUnit[]; index: number; outcome: string | null; reason: string | null; logged?: boolean;
     lastRunId?: string;
   };
   const batches = new Map<string, MockBatch>();
@@ -721,6 +743,19 @@ export async function mockManager(page: Page, options: {
       : running?.attempts[running.attempts.length - 1]
         ?? [...batch.units].reverse().flatMap(unit => unit.attempts).slice(-1)[0];
     const outcomes = units.map(unit => unit.outcome);
+    if (batch.outcome && !batch.logged) {
+      batch.logged = true;
+      for (const unit of batch.units) {
+        managerLog(unit.outcome === "PASS" ? "INFO" : "WARN", "PPU", "SITE.ENDED",
+          words(`BATCH ${batchId} PPU ${unit.alias} SITE ${unit.siteId}`, unit.outcome, unit.reason, unit.failureDomain,
+            `ATTEMPTS ${unit.attempts.length}`), { batch_id: batchId, ppu_alias: unit.alias, site_id: unit.siteId });
+      }
+      managerLog(batch.outcome === "PASS" ? "INFO" : "WARN", "DAT", "BATCH.FINISHED",
+        words(`BATCH ${batchId}`, batch.outcome, batch.reason, `SITES ${outcomes.length}`,
+          ...["PASS", "FAIL", "PARTIAL", "BLOCKED", "OUTCOME_UNKNOWN"].map(name =>
+            outcomes.filter(outcome => outcome === name).length ? `${name} ${outcomes.filter(outcome => outcome === name).length}` : null)),
+        { batch_id: batchId, outcome: batch.outcome, reason: batch.reason });
+    }
     const record: Record<string, unknown> = {
       schema: "plasma.manager.programming-batch.v1", batch_id: batchId, start_id: batch.startId,
       targets: batch.body.targets, units,
@@ -819,6 +854,12 @@ export async function mockManager(page: Page, options: {
       operation: body.operation ?? "programming",
     });
     batches.set(batchId, batch);
+    // B0, as the Manager writes it (programming_batch._policy_detail).
+    const stopPolicy = body.stop_policy as { kind?: string; threshold?: number } | undefined;
+    managerLog("INFO", "USR", "BATCH.ACCEPTED", words(`BATCH ${batchId} ACCEPTED ${sites.length} Sites`,
+      body.operation, `ICPN ${body.icpn}`, `REPEAT ${body.repeat ?? 1}`, `RETRY ${body.retry_limit ?? 0}`,
+      (stopPolicy?.kind ?? "never") === "never" ? "STOP never" : `STOP after ${stopPolicy?.threshold} failed Sites`),
+    { batch_id: batchId, start_id: startId, targets: body.targets });
     submitAttempt(batch, batch.units[0], String(first.payload.plan_id));
     if (options.concurrentLanes) {
       for (const unit of batch.units.slice(1)) {
@@ -878,6 +919,8 @@ export async function mockManager(page: Page, options: {
     const runId = new URL(r.request().url()).pathname.split("/").slice(-2)[0];
     const state = runs.get(runId)!;
     state.acknowledged = true;
+    managerLog("WARN", "USR", "RUN.UNKNOWN_ACKNOWLEDGED", `RUN ${runId} PPU ${state.alias} SITE ${plans.get(state.planId)!.siteId} OUTCOME_UNKNOWN acknowledged`,
+      { run_id: runId, ppu_alias: state.alias });
     await r.fulfill(json({ ok: true, run: runRecord(runId) }));
   });
 
@@ -975,3 +1018,11 @@ export function legacyRequests(counters: Counters): string[] {
   return counters.requests.filter(entry =>
     /\/api\/manager\/ppu\/|\/api\/engineering\/|\/api\/jobs|\/api\/batches|\/api\/status|\/api\/programming-assets|\/bootstrap\/programming\/(plans|runs)$/.test(entry));
 }
+
+// UEL-01 D1: the Console shows the Manager's own lines. Matchers for the
+// summaries the Manager (and this mock) writes.
+export const runResult = (outcome: string, rest = "", site = "\\d+") =>
+  new RegExp(`RUN\\.RESULT RUN [0-9a-f]{32} PPU \\S+ SITE ${site} ${outcome}${rest}`);
+export const batchFinished = (rest: string) => new RegExp(`BATCH\\.FINISHED BATCH [0-9a-f]{32} ${rest}`);
+export const siteEnded = (site: number, rest: string) =>
+  new RegExp(`SITE\\.ENDED BATCH [0-9a-f]{32} PPU \\S+ SITE ${site} ${rest}`);
