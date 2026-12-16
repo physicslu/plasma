@@ -1976,6 +1976,29 @@ def test_result_logs_the_verdict_and_a_restart_rebuilds_the_receipt(tmp_path):
     assert terminal_evidence(restarted._runs[run["run_id"]].as_dict())[0] is True
 
 
+@pytest.mark.parametrize("job_final,ack_lost", [("success", False), ("failed", True)])
+def test_a_restart_folds_the_same_run_the_manager_held(tmp_path, job_final, ack_lost):
+    """UEL-01 replay invariant (G1-A equivalence, v2): after a terminal Run,
+    the Run a restart folds from the log equals the one the Manager held -
+    every logged field, the rebuilt Receipt and an ACK still pending."""
+    workflow, coord, gateway = make(tmp_path, gateway=FakeGateway(image=image(), job_final=job_final))
+    if ack_lost:
+        relay = gateway.relay
+
+        def lost(method, path, **kwargs):
+            if method == "POST" and path.endswith("/evidence-ack"):
+                raise TimeoutError("ACK response lost")
+            return relay(method, path, **kwargs)
+        gateway.relay = lost
+    _planned, run = run_once(workflow)
+    held = workflow._runs[run["run_id"]].journal_dict()
+    assert held["receipt"]["evidence_ack_pending"] is ack_lost
+    restarted, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)
+    folded = restarted._runs[run["run_id"]].journal_dict()
+    assert {k: v for k, v in folded.items() if k != "updated_at"} == {
+        k: v for k, v in held.items() if k != "updated_at"}
+
+
 def test_a_receipt_the_evidence_cannot_rebuild_is_logged_whole(tmp_path):
     workflow, _coord, _gateway = make(tmp_path)
     _planned, run = run_once(workflow)
