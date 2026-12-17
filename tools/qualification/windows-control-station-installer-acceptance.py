@@ -320,7 +320,10 @@ def _runtime_memory_sample(release: Path) -> dict:
         "$roles=@(foreach ($process in $p) { if ($process.CommandLine -match $match) { "
         "@{role=$Matches[1];pid=$process.ProcessId;parent=$process.ParentProcessId;"
         "image=$process.ExecutablePath} } }); "
-        "@{processes=$p.Count; role_process_candidates=$roles; "
+        "$memory=@(foreach ($process in $p) { "
+        "@{pid=$process.ProcessId;parent=$process.ParentProcessId;image=$process.ExecutablePath;"
+        "name=$process.Name;working_set_bytes=$process.WorkingSetSize;private_bytes=$process.PrivatePageCount} }); "
+        "@{processes=$p.Count; role_process_candidates=$roles; process_memory=$memory; "
         "working_set_bytes=($p | Measure-Object WorkingSetSize -Sum).Sum; "
         "private_bytes=($p | Measure-Object PrivatePageCount -Sum).Sum} | ConvertTo-Json -Compress -Depth 4"
     )
@@ -422,6 +425,8 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
         "samples": len(samples), "idle": samples[0],
         "max_working_set_bytes": max(s["working_set_bytes"] for s in samples),
         "max_private_bytes": max(s["private_bytes"] for s in samples),
+        "working_set_peak_processes": max(samples, key=lambda s: s["working_set_bytes"])["process_memory"],
+        "private_bytes_peak_processes": max(samples, key=lambda s: s["private_bytes"])["process_memory"],
         "max_processes": max(s["processes"] for s in samples),
         "role_workers": expected_roles,
     }), flush=True)

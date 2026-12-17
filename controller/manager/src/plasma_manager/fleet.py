@@ -48,7 +48,7 @@ class FleetAggregator:
             max_age = self.config.poll_interval_s + self.config.request_timeout_s * 4
             if observed is None or monotonic() - observed > max_age:
                 raise PPUTransportError("PPU status observation is unavailable or stale")
-            if observed < after:
+            if observed <= after:
                 return None
             return deepcopy(self._status_recent[endpoint])
 
@@ -62,13 +62,15 @@ class FleetAggregator:
                 return deepcopy(self._status_recent[endpoint])
             # A failed read never turns a stale cache entry into admission
             # evidence. Other PPUs use different locks and remain independent.
+            # A read that crosses admission cannot prove the Job was present.
+            started_at = monotonic()
             try:
                 status = read()
             except Exception:
                 self._status_observed_at.pop(endpoint, None)
                 raise
             self._status_recent[endpoint] = deepcopy(status)
-            self._status_observed_at[endpoint] = monotonic()
+            self._status_observed_at[endpoint] = started_at
             self._status_versions[endpoint] = seen_version + 1
             return status
 
