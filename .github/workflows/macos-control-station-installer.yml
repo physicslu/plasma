@@ -131,17 +131,17 @@ jobs:
           git worktree add --detach "$baseline" d3679f42c0bc4b5e79e5050035691e52e3da3fd5
           cd "$baseline"
           test "$(git rev-parse HEAD)" = d3679f42c0bc4b5e79e5050035691e52e3da3fd5
-          (cd controller/web && npm ci && npm run build:product)
-          python controller/packaging/tools/control-station-runtime.py build \
-            --standalone-console controller/web/dist/standalone \
+          (cd software/web && npm ci && npm run build:product)
+          python scripts/control-station-runtime.py build \
+            --standalone-console software/web/dist/standalone \
             --output-dir "$RUNNER_TEMP/controller-legacy-runtime"
-          python controller/packaging/tools/control-station-release.py \
+          python scripts/control-station-release.py \
             --runtime-dir "$RUNNER_TEMP/controller-legacy-runtime" \
             --output-dir "$RUNNER_TEMP/controller-legacy-release" \
             --platform macos --architecture "$(uname -m)" --git-sha "$(git rev-parse HEAD)"
           release="$(find "$RUNNER_TEMP/controller-legacy-release" -maxdepth 1 -name '*.tar.gz' -print -quit)"
           test -f "$release"
-          python controller/packaging/tools/macos-control-station-pkg.py --release-artifact "$release" \
+          python scripts/macos-control-station-pkg.py --release-artifact "$release" \
             --output-dir "$RUNNER_TEMP/controller-legacy-installer"
       - name: Build non-publishable rollback failure fixture
         run: |
