@@ -31,7 +31,7 @@ from catalog.qualification.stm32f0_qualification import get_default_stm32f0_qual
 from catalog.qualification.stm32g0_qualification import get_default_stm32g0_qualification_provider
 from catalog.qualification.stm32f4_qualification import get_default_stm32f4_qualification_provider
 from catalog.qualification.data_qualification import (
-    MANIFEST as DATA_QUALIFICATION_MANIFEST, load_qualification_providers, lpc_iap_programming,
+    MANIFEST as DATA_QUALIFICATION_MANIFEST, load_qualification_providers, locked_json, lpc_iap_programming,
 )
 from catalog.qualification.stm32f3_qualification import get_default_stm32f3_qualification_provider
 from catalog.qualification.stm32f7_qualification import get_default_stm32f7_qualification_provider
@@ -197,7 +197,7 @@ class _Stm32L4QualificationProvider:
                  and packet["l2_disposition"]["total_supported"] == 196
                  and packet["l2_disposition"]["total_retained_l1"] == 253, "STM32L4 review boundary")
         engine = load(_L4_ENGINE, packet["engine_input_locks"]["manifest_blob_sha1"])["upstream"]
-        artifact = load(_L4_ARTIFACTS, packet["engine_input_locks"]["artifact_pins_blob_sha1"])["artifacts"]
+        artifact = locked_json(root, _L4_ARTIFACTS, packet["engine_input_locks"]["artifact_pins_blob_sha1"])["artifacts"]
         _require(engine["commit"] == _L4_SOURCE and engine["version"] == "0.12.0+dev"
                  and artifact["armv7l"]["engine_id"] ==
                      packet["source_review_discovery"]["no_sram_candidate"]["noinit_receipt"]["proof"]["engine_id"],
@@ -378,7 +378,7 @@ class _Stm32H7QualificationProvider:
             locked(_H7_CATALOG, audit["catalog"]["git_blob_sha"]).decode().splitlines())}
         q = audit["normal_operation_qualification_20261209"]
         engine = json.loads(locked(_L4_ENGINE, "5803cdf387895ff520cd916a98339cf579745cde"))["upstream"]
-        artifact = json.loads(locked(_L4_ARTIFACTS, "502f10b292d04d996e104da66d08a2514e68fdb7"))["artifacts"]
+        artifact = locked_json(root, _L4_ARTIFACTS, "502f10b292d04d996e104da66d08a2514e68fdb7")["artifacts"]
         _require(q["status"] == "REVIEWED_SOURCE_ONLY_PARTIAL" and len(inventory) == 205
                  and q["promoted_l2"] == 17 and q["retained_l1"] == 188 and q["promoted_l3"] == 0
                  and q["physical_programming"] == "NOT_RUN" and not q["runtime_execution_authorized"]
@@ -548,7 +548,8 @@ class _NxpS32k144SourceOnlyProvider:
             return json.loads(raw)
 
         q = load(_S32K144_PACKET, _S32K144_BLOB)
-        prior, engine, artifact = (load(p, q["repo_locks"][p]) for p in (_S32K144_PRIOR, _L4_ENGINE, _L4_ARTIFACTS))
+        prior, engine = (load(p, q["repo_locks"][p]) for p in (_S32K144_PRIOR, _L4_ENGINE))
+        artifact = locked_json(root, _L4_ARTIFACTS, q["repo_locks"][_L4_ARTIFACTS])
         self._entries = {}
         self._packet = q
         route, flash, electrical = (q[k] for k in ("route", "flash", "electrical"))
@@ -649,7 +650,8 @@ class _NxpS32k146SourceOnlyProvider:
             return json.loads(raw)
 
         q = load(_S32K146_PACKET, _S32K146_BLOB)
-        prior, engine, artifact = (load(p, q["repo_locks"][p]) for p in (_S32K146_PRIOR, _L4_ENGINE, _L4_ARTIFACTS))
+        prior, engine = (load(p, q["repo_locks"][p]) for p in (_S32K146_PRIOR, _L4_ENGINE))
+        artifact = locked_json(root, _L4_ARTIFACTS, q["repo_locks"][_L4_ARTIFACTS])
         self._entries = {}
         self._packet = q
         route, flash, electrical = (q[k] for k in ("route", "flash", "electrical"))
@@ -763,7 +765,7 @@ class _NxpLpc11u24LegacySourceOnlyProvider(_NxpLpcIapProjection):
         origin = {r["icpn"]: r for r in csv.DictReader(locked(
             _LPC_U24_ORIGIN, locks[_LPC_U24_ORIGIN]).decode().splitlines())}[_LPC_U24_KEY]
         engine = json.loads(locked(_L4_ENGINE, locks[_L4_ENGINE]))["upstream"]
-        artifacts = json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))["artifacts"]
+        artifacts = locked_json(root, _L4_ARTIFACTS, locks[_L4_ARTIFACTS])["artifacts"]
         r = catalog.resolve("NXP", _LPC_U24_KEY)
         _require(p["status"] == "REVIEWED_SOURCE_ONLY" and p["registry_id"] == _LPC_U24_LOCK
                  and p["source_commit"] == engine["commit"] == _LPC_SOURCE
@@ -844,7 +846,7 @@ class _NxpK10M50DxSourceOnlyProvider:
         prior = {r["icpn"]: r for r in csv.DictReader(locked(
             _K10DX_PRIOR, locks[_K10DX_PRIOR]).decode().splitlines())}
         engine = json.loads(locked(_L4_ENGINE, locks[_L4_ENGINE]))["upstream"]
-        artifacts = json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))["artifacts"]
+        artifacts = locked_json(root, _L4_ARTIFACTS, locks[_L4_ARTIFACTS])["artifacts"]
         scope = p["scope"]
         _require(p["status"] == "REVIEWED_SOURCE_ONLY" and p["registry_id"] == _K10DX_LOCK
                  and p["source_commit"] == engine["commit"] == _L4_SOURCE
@@ -957,7 +959,7 @@ def _k10_m100_source_inputs(root: Path, pin_count: int):
     prior = {r["icpn"]: r for r in csv.DictReader(locked(
         _K10144_PRIOR, locks[_K10144_PRIOR]).decode().splitlines())}
     engine = json.loads(locked(_L4_ENGINE, locks[_L4_ENGINE]))["upstream"]
-    artifacts = json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))["artifacts"]
+    artifacts = locked_json(root, _L4_ARTIFACTS, locks[_L4_ARTIFACTS])["artifacts"]
     keys = {k for k, r in prior.items() if r["series"] == "Kinetis K10 100 MHz" and r["pin_count"] == str(pin_count)}
     if pin_count == 100:
         _require(keys == {_K10100_EXACT}, "K10 M100 100 exact scope drift")

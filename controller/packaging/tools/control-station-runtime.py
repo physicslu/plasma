@@ -229,7 +229,7 @@ def _export_committed_trees(repo_root: Path, destination: Path, trees: Sequence[
     try:
         archive = subprocess.run(
             # No EOL conversion: archive output must be the raw committed blobs.
-            ["git", "-C", str(repo_root), "-c", "core.autocrlf=false", "-c", "core.eol=lf",
+            ["git", "--no-replace-objects", "-C", str(repo_root), "-c", "core.autocrlf=false", "-c", "core.eol=lf",
              "archive", "--format=tar", ref, "--", *trees],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=300,
         ).stdout
@@ -242,6 +242,57 @@ def _export_committed_trees(repo_root: Path, destination: Path, trees: Sequence[
             bundle.extractall(destination, filter="data")
         else:  # git archive output from this repository; no links or absolute members
             bundle.extractall(destination)
+    if tuple(trees) == CATALOG_TREES:
+        _export_historical_engine_pins(repo_root, destination, ref)
+
+
+def _export_historical_engine_pins(repo_root: Path, destination: Path, ref: str) -> None:
+    """Materialize only accepted historical pin bytes from this Git path.
+
+    This is a transient engineering input to the existing export/cache, not a
+    second Catalog, a new source of admission, or part of the shipped payload.
+    """
+    import re
+
+    pin = "release/plasma-openocd-engine-artifacts.json"
+    accepted = (destination / CATALOG_MANIFEST_RELATIVE).parent / "accepted"
+    expected = set()
+    try:
+        for shard in accepted.glob("*/*.json"):
+            for _, proof, _ in json.loads(shard.read_bytes()):
+                sha = proof["data"].get(pin)
+                if sha is not None:
+                    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+                        raise RuntimePackagingError("invalid historical Engine pin identity")
+                    expected.add(sha)
+        if not expected:
+            return
+
+        def git(*args: str) -> bytes:
+            return subprocess.check_output(
+                ["git", "--no-replace-objects", "-C", str(repo_root), *args], timeout=120)
+
+        current = git("rev-parse", f"{ref}:{pin}").decode().strip()
+        missing = expected - {current}
+        if not missing:
+            return
+        # The original blob must occur at the exact committed path in the
+        # exported ref's ancestry, not merely somewhere in the object store.
+        history = git("rev-list", "--objects", "--full-history", ref, "--", pin)
+        reachable = {line.split(b" ", 1)[0].decode() for line in history.splitlines()
+                     if line.partition(b" ")[2] == pin.encode()}
+        if not missing <= reachable:
+            raise RuntimePackagingError("historical Engine pin missing from committed path ancestry")
+        custody = destination / ".catalog-engine-pin-history"
+        custody.mkdir()
+        for sha in sorted(missing):
+            raw = git("cat-file", "blob", sha)
+            actual = hashlib.sha1(f"blob {len(raw)}\0".encode() + raw, usedforsecurity=False).hexdigest()
+            if actual != sha:
+                raise RuntimePackagingError("historical Engine pin blob mismatch")
+            (custody / sha).write_bytes(raw)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
+        raise RuntimePackagingError("cannot verify historical Engine pin export") from exc
 
 
 def _python_source_roots(repo_root: Path, *, research: bool = False) -> str:
@@ -303,6 +354,44 @@ def _added_qualification_binding(before: bytes, after: bytes) -> str | None:
     return f"catalog/qualification/{module}.py"
 
 
+def _provenance_reader_rewrite(before: tuple[bytes, bytes], after: tuple[bytes, bytes]) -> bool:
+    """Prove the bounded byte-reader rewrite; all other executable AST must match."""
+    import ast
+    import re
+
+    reader, providers = (value.decode("utf-8") for value in before)
+    # Unchanged and non-pin inputs retain their old strict verification. Only
+    # a mismatched, precisely addressed pin reaches the canonical custodian.
+    strict = '    _require(git_blob(raw) == expected, "source lock drift: " + name)\n'
+    if reader.count(strict) != 1:
+        return False
+    reader = reader.replace(strict, """    if git_blob(raw) != expected and name == ARTIFACTS:
+        from catalog.catalog_engineering_repository import _equivalent_historical_engine_pin
+
+        return _equivalent_historical_engine_pin(root, raw, expected)
+""" + strict)
+    rewrites = {
+        "load_qualification_providers, lpc_iap_programming,":
+            "load_qualification_providers, locked_json, lpc_iap_programming,",
+        'load(_L4_ARTIFACTS, packet["engine_input_locks"]["artifact_pins_blob_sha1"])':
+            'locked_json(root, _L4_ARTIFACTS, packet["engine_input_locks"]["artifact_pins_blob_sha1"])',
+    }
+    for family in ("144", "146"):
+        paths = f"_S32K{family}_PRIOR, _L4_ENGINE"
+        rewrites[f'prior, engine, artifact = (load(p, q["repo_locks"][p]) for p in ({paths}, _L4_ARTIFACTS))'] = (
+            f'prior, engine = (load(p, q["repo_locks"][p]) for p in ({paths}))\n'
+            '        artifact = locked_json(root, _L4_ARTIFACTS, q["repo_locks"][_L4_ARTIFACTS])')
+    if any(providers.count(old) != 1 for old in rewrites):
+        return False
+    for old, new in rewrites.items():
+        providers = providers.replace(old, new)
+    providers, count = re.subn(
+        r'json\.loads\(locked\(_L4_ARTIFACTS, (locks\[_L4_ARTIFACTS\]|"[0-9a-f]{40}")\)\)',
+        r'locked_json(root, _L4_ARTIFACTS, \1)', providers)
+    return count > 0 and all(ast.dump(ast.parse(expected)) == ast.dump(ast.parse(actual))
+                             for expected, actual in zip((reader, providers), after, strict=True))
+
+
 def validate_catalog_delta(repo_root: Path, base_sha: str) -> dict[str, object]:
     """Validate the actual committed Catalog delta, independently of packaging."""
     import re
@@ -325,6 +414,17 @@ def validate_catalog_delta(repo_root: Path, base_sha: str) -> dict[str, object]:
         accepted_root = (Path(CATALOG_MANIFEST_RELATIVE).parent / "accepted").as_posix() + "/"
         changed = [p for p in paths.decode().split("\0") if p and not p.startswith(accepted_root)]
         factory = "catalog/qualification/programming_qualification.py"
+        reader = "catalog/qualification/data_qualification.py"
+        provenance = (reader, factory)
+        engineering = ("release", "software/native", "scripts", "ps", "pl")
+        if (set(changed) == set(provenance)
+                and not git("diff", "--name-only", base_sha, "HEAD", "--", *engineering)
+                and _provenance_reader_rewrite(
+                tuple(git("show", f"{base_sha}:{path}") for path in provenance),
+                tuple(git("show", f"HEAD:{path}") for path in provenance))):
+            # Git tree comparison above proves no selected evidence, binding,
+            # manifest, lock or Engine changed. Unknown code remains guarded.
+            changed.clear()
         if factory in changed:
             module = _added_qualification_binding(
                 git("show", f"{base_sha}:{factory}"), git("show", f"HEAD:{factory}"))

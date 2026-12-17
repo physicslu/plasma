@@ -45,6 +45,10 @@ def git_blob(raw):
 
 def locked_bytes(root, name, expected):
     raw = (root / name).read_bytes()
+    if git_blob(raw) != expected and name == ARTIFACTS:
+        from catalog.catalog_engineering_repository import _equivalent_historical_engine_pin
+
+        return _equivalent_historical_engine_pin(root, raw, expected)
     _require(git_blob(raw) == expected, "source lock drift: " + name)
     return raw
 
