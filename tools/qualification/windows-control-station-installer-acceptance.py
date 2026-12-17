@@ -14,7 +14,7 @@ import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Sequence
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urljoin, urlsplit
@@ -278,6 +278,29 @@ def _managed_mock_identity(deadline_s: float = 180, *,
     raise InstallerAcceptanceError("clean MSI did not report 8 authenticated ready Mock PPUs x 8 Sites")
 
 
+def _shared_role_workers(release: Path, matches: list[dict]) -> list[str]:
+    """Count executing Runtime/Bootstrap/Gateway, not their native venv shims.
+
+    Every candidate must be a bundled Python worker or its verified same-role
+    venv parent. An extra worker, orphan shim, or unknown image still fails.
+    The cohort memory sample includes both workers and shims.
+    """
+    root = PureWindowsPath(release)
+    runtime = root / "host-runtime" / "python" / "python.exe"
+    redirector = root / "manager-venv" / "Scripts" / "python.exe"
+    workers = [item for item in matches if PureWindowsPath(item["image"] or "") == runtime]
+    shims = [item for item in matches if PureWindowsPath(item["image"] or "") == redirector]
+    roles = sorted(item["role"] for item in workers)
+    if (roles != ["bootstrap", "gateway", "runtime"]
+            or len(workers) + len(shims) != len(matches)
+            or any(sum((worker["parent"] == shim["pid"] and worker["role"] == shim["role"])
+                       for worker in workers) != 1 for shim in shims)):
+        raise InstallerAcceptanceError(
+            "8x8 Mock requires exactly three shared role workers; observed "
+            + json.dumps(matches, sort_keys=True))
+    return roles
+
+
 def _runtime_memory_sample(release: Path) -> dict:
     prefix = (str(release) + chr(92)).replace("'", "''")
     result = _powershell(
@@ -293,11 +316,13 @@ def _runtime_memory_sample(release: Path) -> dict:
         "if ($ids.Contains($item.ParentProcessId)) { [void]$ids.Add($item.ProcessId) } } "
         "} while ($ids.Count -ne $before); "
         "$p=@($all | Where-Object { $ids.Contains($_.ProcessId) }); "
-        "$roles=@($p | Where-Object {$_.CommandLine -match 'plasma_server[.]mock_fleet_role.*--role (runtime|bootstrap|gateway)\\b'}); "
-        "@{processes=$p.Count; role_processes=@($roles | ForEach-Object { "
-        "if ($_.CommandLine -match '--role (runtime|bootstrap|gateway)\\b') { $Matches[1] } }); "
+        "$match='(?:^|\\s)-m\\s+\"?plasma_server[.]mock_fleet_role\"?\\s+--role\\s+\"?(runtime|bootstrap|gateway)\"?(?:\\s|$)'; "
+        "$roles=@(foreach ($process in $p) { if ($process.CommandLine -match $match) { "
+        "@{role=$Matches[1];pid=$process.ProcessId;parent=$process.ParentProcessId;"
+        "image=$process.ExecutablePath} } }); "
+        "@{processes=$p.Count; role_process_candidates=$roles; "
         "working_set_bytes=($p | Measure-Object WorkingSetSize -Sum).Sum; "
-        "private_bytes=($p | Measure-Object PrivatePageCount -Sum).Sum} | ConvertTo-Json -Compress"
+        "private_bytes=($p | Measure-Object PrivatePageCount -Sum).Sum} | ConvertTo-Json -Compress -Depth 4"
     )
     sample = json.loads(result.stdout)
     if sample.get("processes", 0) <= 0 or any(
@@ -347,9 +372,7 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
     if not cli.is_file():
         raise InstallerAcceptanceError(f"pinned Browser acceptance dependency not prepared: {cli}")
     samples = [_runtime_memory_sample(release)]
-    expected_roles = ["bootstrap", "gateway", "runtime"]
-    if sorted(samples[0].get("role_processes", [])) != expected_roles:
-        raise InstallerAcceptanceError("8x8 Mock requires exactly three shared role processes")
+    expected_roles = _shared_role_workers(release, samples[0]["role_process_candidates"])
     stopped = threading.Event()
     sample_errors = []
 
@@ -393,13 +416,14 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
         raise InstallerAcceptanceError("installed Windows Browser Batch proof did not cover all 64 Mock Sites")
     if sampler.is_alive() or sample_errors or len(samples) < 2:
         raise InstallerAcceptanceError("installed runtime memory sampling did not complete")
-    if any(sorted(sample.get("role_processes", [])) != expected_roles for sample in samples):
-        raise InstallerAcceptanceError("8x8 Mock did not retain three shared roles during Batch")
+    for sample in samples[1:]:
+        _shared_role_workers(release, sample["role_process_candidates"])
     print("Windows installed Mock 8x8 memory (sampled cohort, not an OS peak): " + json.dumps({
         "samples": len(samples), "idle": samples[0],
         "max_working_set_bytes": max(s["working_set_bytes"] for s in samples),
         "max_private_bytes": max(s["private_bytes"] for s in samples),
         "max_processes": max(s["processes"] for s in samples),
+        "role_workers": expected_roles,
     }), flush=True)
     _stop_services()
     if os.environ.get("GITHUB_ACTIONS") == "true":

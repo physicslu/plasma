@@ -127,6 +127,25 @@ def test_product_build_applies_version_pinned_vinext_windows_asset_patch() -> No
     assert "Applied pinned vinext Windows static-asset compatibility patch" in build_source
 
 
+def test_installer_count_excludes_only_bound_venv_shims():
+    module = _load_acceptance()
+    release = Path("C:/Program Files/Plasma/releases/test")
+    roles = ["bootstrap", "gateway", "runtime"]
+    workers = [{"role": role, "pid": 200 + i, "parent": 100 + i,
+                "image": str(release / "host-runtime/python/python.exe")}
+               for i, role in enumerate(roles)]
+    shims = [{"role": role, "pid": 100 + i, "parent": 30,
+              "image": str(release / "manager-venv/Scripts/python.exe")}
+             for i, role in enumerate(roles)]
+    assert module._shared_role_workers(release, workers) == roles
+    assert module._shared_role_workers(release, workers + shims) == roles
+    for invalid in (workers[:-1] + shims, workers + shims + [{**workers[0], "pid": 999}],
+                    workers + [{**shims[0], "pid": 999}],
+                    workers + [{**shims[0], "image": "C:/unrelated/python.exe"}]):
+        with pytest.raises(module.InstallerAcceptanceError, match="observed"):
+            module._shared_role_workers(release, invalid)
+
+
 def test_windows_acceptance_requires_packaged_css_and_javascript_assets() -> None:
     module = _load_acceptance()
     html = """
