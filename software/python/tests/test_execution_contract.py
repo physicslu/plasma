@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from plasma_client.client import PlasmaClient
 from plasma_core.enums import JobState, Operation
@@ -15,6 +17,7 @@ from plasma_core.models import (
     JobRequest,
 )
 from plasma_interfaces.mock import MockInterface
+from plasma_server.execution_router import RoutedProgrammingHandler
 from plasma_server.server import PlasmaServer
 from plasma_server.site_manager import SiteManager
 
@@ -242,6 +245,35 @@ class ExecutionContractServerTests(unittest.IsolatedAsyncioTestCase):
         assert self.server is not None
         runtime = self.server.manager.registry.get(request.job_id)
         self.assertIsNotNone(runtime.deadline_monotonic)
+
+    async def test_recoverable_failure_after_job_deadline_is_timeout(self) -> None:
+        client = await self.start_server(site_options={1: {"mock": {
+            "failures": {"program": 1},
+            "failure_recoverable": True,
+        }}})
+        execute = RoutedProgrammingHandler.execute
+
+        async def late_failure(handler, request, callback):
+            try:
+                return await execute(handler, request, callback)
+            except PlasmaError as exc:
+                self.assertEqual(exc.code, ErrorCode.PROGRAM_FAILED)
+                # Delay the event loop in this Mock-only reproducer until the
+                # handler exception and the timeout are both ready.
+                time.sleep(0.152)
+                raise
+
+        request = JobRequest(site_id=1, operation=Operation.PROGRAM,
+                             image=b"late-deadline-image", timeout_s=0.06,
+                             max_retries=3, retry_backoff_s=0.2)
+        with patch.object(RoutedProgrammingHandler, "execute", late_failure):
+            result = (await client.submit(request))["result"]
+        self.assertEqual(result["state"], "timeout")
+        self.assertEqual(result["attempts"], 1)
+        first = result["attempt_history"][0]
+        self.assertFalse(first["retry_scheduled"])
+        self.assertEqual(first["error"]["error_code"], ErrorCode.PROGRAM_FAILED.value)
+        self.assertEqual(result["error"]["error_code"], ErrorCode.OPERATION_TIMEOUT.value)
 
     async def test_interface_shutdown_failure_is_job_error(self) -> None:
         client = await self.start_server(

@@ -444,12 +444,8 @@ class SiteWorker:
                     )
                     break
 
-                retry_scheduled = bool(
-                    not cancelled
-                    and final_error.recoverable
-                    and attempts <= request.max_retries
-                    and time.monotonic() < job_deadline
-                )
+                retry_eligible = not cancelled and final_error.recoverable and attempts <= request.max_retries
+                retry_scheduled = retry_eligible and time.monotonic() < job_deadline
                 attempt_error = ErrorDetail.from_exception(
                     final_error,
                     site_id=request.site_id,
@@ -515,6 +511,15 @@ class SiteWorker:
                         )
                         break
                     continue
+                # A late handler exception can win over wait_for's timeout.
+                # Preserve the attempt error, but report why no retry can run.
+                if retry_eligible and final_error.code is not ErrorCode.OPERATION_TIMEOUT:
+                    final_error = PlasmaError(
+                        ErrorCode.OPERATION_TIMEOUT,
+                        f"operation exceeded {request.timeout_s:.3f} seconds",
+                        recoverable=True,
+                        original_exception=final_error,
+                    )
                 runtime.retry_exhausted = bool(
                     final_error.recoverable and attempts > request.max_retries
                 )
