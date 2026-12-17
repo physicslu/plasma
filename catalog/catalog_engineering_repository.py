@@ -5,8 +5,10 @@ Source-only: never shipped in the Controller wheel or PPU zipapp.
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import re
+import subprocess
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
@@ -31,6 +33,72 @@ def accepted_result_shard(manifest: Path, manufacturer: str, family: str) -> Pat
     return manifest.parent / "accepted" / manufacturer.casefold() / (family.casefold() + ".json")
 
 
+_ENGINE_PIN_PATH = "release/plasma-openocd-engine-artifacts.json"
+
+
+def _engine_pin_dependency_digest(raw: bytes) -> str:
+    """Archive identity is not programming applicability; retain every other pin input."""
+    from catalog.qualification.data_qualification import _strict_json
+
+    pins = _strict_json(raw)
+    if (not isinstance(pins, dict)
+            or pins.get("schema") != "plasma.openocd.unified-engine-artifact-pins.v1"
+            or not isinstance(pins.get("artifacts"), dict)
+            or set(pins["artifacts"]) != {"x86_64", "armv7l"}):
+        raise DeviceCatalogIntegrityError("unproved Engine artifact pin schema")
+    # Only the delivery archive identity and documented descriptive metadata
+    # are excluded. Payload, admission, build inputs, binary, Engine ID and
+    # any additional engineering fields remain in the comparison.
+    pins.pop("comment", None)
+    pins.pop("provenance", None)
+    for artifact in pins["artifacts"].values():
+        if (not isinstance(artifact, dict)
+                or not isinstance(artifact.get("engine_id"), str)
+                or not artifact["engine_id"]
+                or any(not isinstance(artifact.get(key), str) or not _SHA256.fullmatch(artifact[key])
+                       for key in ("artifact_sha256", "payload_sha256", "admission_sha256",
+                                   "build_inputs_sha256", "binary_sha256"))):
+            raise DeviceCatalogIntegrityError("unproved Engine artifact pin fields")
+        artifact.pop("artifact_sha256")
+    return hashlib.sha256(json.dumps(pins, sort_keys=True, separators=(",", ":"),
+                                     allow_nan=False).encode()).hexdigest()
+
+
+def _historical_engine_pin(root, expected):
+    if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{40}", expected):
+        raise DeviceCatalogIntegrityError("invalid historical Engine pin identity")
+    history = root / ".catalog-engine-pin-history" / expected
+    if history.is_file():
+        if history.is_symlink() or not history.resolve().is_relative_to(root.resolve()):
+            raise DeviceCatalogIntegrityError("unsafe historical Engine pin evidence")
+        return history.read_bytes()
+    if (root / ".git").exists():
+        def git(*args):
+            return subprocess.check_output(
+                ["git", "--no-replace-objects", "-C", str(root), *args],
+                stderr=subprocess.DEVNULL, timeout=30)
+        try:
+            if Path(git("rev-parse", "--show-toplevel").decode().strip()).resolve() != root.resolve():
+                raise DeviceCatalogIntegrityError("unproved historical Engine pin source root")
+            reachable = git("rev-list", "--objects", "--full-history", "HEAD", "--", _ENGINE_PIN_PATH)
+            if any(line.partition(b" ") == (expected.encode(), b" ", _ENGINE_PIN_PATH.encode())
+                   for line in reachable.splitlines()):
+                return git("cat-file", "blob", expected)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise DeviceCatalogIntegrityError("cannot authenticate historical Engine pin evidence") from exc
+    raise DeviceCatalogIntegrityError("missing historical Engine pin evidence")
+
+
+def _equivalent_historical_engine_pin(root: Path, current: bytes, expected: str) -> bytes:
+    from plasma_web.device_catalog import _git_blob_sha
+
+    original = _historical_engine_pin(root, expected)
+    if (_git_blob_sha(original) != expected
+            or _engine_pin_dependency_digest(original) != _engine_pin_dependency_digest(current)):
+        raise DeviceCatalogIntegrityError("accepted result source lock drift: " + _ENGINE_PIN_PATH)
+    return original
+
+
 def _read_accepted_results(path: Path, catalog: DeviceCatalog):
     from catalog.qualification.data_qualification import _strict_json
     from plasma_web.device_catalog import _git_blob_sha
@@ -38,6 +106,7 @@ def _read_accepted_results(path: Path, catalog: DeviceCatalog):
     root = path.parents[3]
     accepted = {}
     verified = {}
+    historical_pins = set()
     expected = {
         (row.vendor.casefold(), row.family.casefold()): accepted_result_shard(path, row.vendor, row.family)
         for row in catalog.records
@@ -68,7 +137,14 @@ def _read_accepted_results(path: Path, catalog: DeviceCatalog):
                         raise DeviceCatalogIntegrityError("accepted result evidence outside Catalog source root")
                     verified[relative] = _git_blob_sha(locked.read_bytes())
                 if verified[relative] != sha:
-                    raise DeviceCatalogIntegrityError("accepted result source lock drift: " + relative)
+                    # Historical pin bytes are materialized from the same
+                    # path in the committed Git ancestry by the Publisher.
+                    # The stored proof itself is never rewritten.
+                    if relative != _ENGINE_PIN_PATH or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+                        raise DeviceCatalogIntegrityError("accepted result source lock drift: " + relative)
+                    if sha not in historical_pins:
+                        _equivalent_historical_engine_pin(root, (root / relative).read_bytes(), sha)
+                        historical_pins.add(sha)
             for exact, identity_digest, display in exact_rows:
                 key = (vendor, exact.casefold())
                 if key in accepted:
@@ -398,6 +474,13 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
         for name, (row, _) in trusted.items():
             _validate_exact_identity_source(row, row, set(), set(), None, mcp_identity=source[name])
         touched.remove(saml_original)
+    # _read_accepted_results has independently authenticated every original
+    # lock on both sides. Only a proven archive-only re-pin can leave the
+    # existing Exact dependency resolver untouched.
+    if _ENGINE_PIN_PATH in touched and (
+            _engine_pin_dependency_digest((old_root / _ENGINE_PIN_PATH).read_bytes())
+            == _engine_pin_dependency_digest((new_root / _ENGINE_PIN_PATH).read_bytes())):
+        touched.remove(_ENGINE_PIN_PATH)
     load_scope, refreshed = (), {}
     if touched or changed_exact:
         from catalog.qualification.data_qualification import affected_source_qualification, qualification_dependency_owners
