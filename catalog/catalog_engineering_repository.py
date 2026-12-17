@@ -8,6 +8,7 @@ import csv
 import hashlib
 import json
 import re
+import subprocess
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
@@ -33,7 +34,6 @@ def accepted_result_shard(manifest: Path, manufacturer: str, family: str) -> Pat
 
 
 _ENGINE_PIN_PATH = "release/plasma-openocd-engine-artifacts.json"
-_ENGINE_PIN_HISTORY = ".catalog-engine-pin-history"
 
 
 def _engine_pin_dependency_digest(raw: bytes) -> str:
@@ -62,6 +62,41 @@ def _engine_pin_dependency_digest(raw: bytes) -> str:
         artifact.pop("artifact_sha256")
     return hashlib.sha256(json.dumps(pins, sort_keys=True, separators=(",", ":"),
                                      allow_nan=False).encode()).hexdigest()
+
+
+def _historical_engine_pin(root, expected):
+    if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{40}", expected):
+        raise DeviceCatalogIntegrityError("invalid historical Engine pin identity")
+    history = root / ".catalog-engine-pin-history" / expected
+    if history.is_file():
+        if history.is_symlink() or not history.resolve().is_relative_to(root.resolve()):
+            raise DeviceCatalogIntegrityError("unsafe historical Engine pin evidence")
+        return history.read_bytes()
+    if (root / ".git").exists():
+        def git(*args):
+            return subprocess.check_output(
+                ["git", "--no-replace-objects", "-C", str(root), *args],
+                stderr=subprocess.DEVNULL, timeout=30)
+        try:
+            if Path(git("rev-parse", "--show-toplevel").decode().strip()).resolve() != root.resolve():
+                raise DeviceCatalogIntegrityError("unproved historical Engine pin source root")
+            reachable = git("rev-list", "--objects", "--full-history", "HEAD", "--", _ENGINE_PIN_PATH)
+            if any(line.partition(b" ") == (expected.encode(), b" ", _ENGINE_PIN_PATH.encode())
+                   for line in reachable.splitlines()):
+                return git("cat-file", "blob", expected)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise DeviceCatalogIntegrityError("cannot authenticate historical Engine pin evidence") from exc
+    raise DeviceCatalogIntegrityError("missing historical Engine pin evidence")
+
+
+def _equivalent_historical_engine_pin(root: Path, current: bytes, expected: str) -> bytes:
+    from plasma_web.device_catalog import _git_blob_sha
+
+    original = _historical_engine_pin(root, expected)
+    if (_git_blob_sha(original) != expected
+            or _engine_pin_dependency_digest(original) != _engine_pin_dependency_digest(current)):
+        raise DeviceCatalogIntegrityError("accepted result source lock drift: " + _ENGINE_PIN_PATH)
+    return original
 
 
 def _read_accepted_results(path: Path, catalog: DeviceCatalog):
@@ -108,15 +143,7 @@ def _read_accepted_results(path: Path, catalog: DeviceCatalog):
                     if relative != _ENGINE_PIN_PATH or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
                         raise DeviceCatalogIntegrityError("accepted result source lock drift: " + relative)
                     if sha not in historical_pins:
-                        historical = root / _ENGINE_PIN_HISTORY / sha
-                        if (not historical.is_file() or historical.is_symlink()
-                                or not historical.resolve().is_relative_to(root.resolve())):
-                            raise DeviceCatalogIntegrityError("missing historical Engine pin evidence")
-                        original = historical.read_bytes()
-                        if (_git_blob_sha(original) != sha
-                                or _engine_pin_dependency_digest(original)
-                                != _engine_pin_dependency_digest((root / relative).read_bytes())):
-                            raise DeviceCatalogIntegrityError("accepted result source lock drift: " + relative)
+                        _equivalent_historical_engine_pin(root, (root / relative).read_bytes(), sha)
                         historical_pins.add(sha)
             for exact, identity_digest, display in exact_rows:
                 key = (vendor, exact.casefold())

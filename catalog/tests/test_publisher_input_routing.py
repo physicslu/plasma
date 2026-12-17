@@ -129,6 +129,46 @@ def test_catalog_delta_accepts_only_an_additive_binding() -> None:
     assert check(old, new.replace(b"yield from next_binding(catalog)", b"yield from next_binding(another)")) is None
 
 
+def test_catalog_delta_accepts_only_the_bounded_provenance_rewrite() -> None:
+    runtime = _load("provenance_ast_runtime", ROOT / "controller/packaging/tools/control-station-runtime.py")
+    reader = b'''def locked_bytes(root, name, expected):
+    raw = (root / name).read_bytes()
+    _require(git_blob(raw) == expected, "source lock drift: " + name)
+    return raw
+'''
+    providers = b'''from catalog.qualification.data_qualification import (
+    load_qualification_providers, lpc_iap_programming,
+)
+class Bindings:
+    def pin(packet, q, locks):
+        qualified = ("probe", "erase", "program", "read", "verify")
+        a = load(_L4_ARTIFACTS, packet["engine_input_locks"]["artifact_pins_blob_sha1"])
+        b = json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))
+        prior, engine, artifact = (load(p, q["repo_locks"][p]) for p in (_S32K144_PRIOR, _L4_ENGINE, _L4_ARTIFACTS))
+        prior, engine, artifact = (load(p, q["repo_locks"][p]) for p in (_S32K146_PRIOR, _L4_ENGINE, _L4_ARTIFACTS))
+'''
+    after_reader = reader.replace(b'    _require(', b'''    if git_blob(raw) != expected and name == ARTIFACTS:
+        from catalog.catalog_engineering_repository import _equivalent_historical_engine_pin
+        return _equivalent_historical_engine_pin(root, raw, expected)
+    _require(''')
+    after_providers = providers.replace(b"load_qualification_providers, ", b"load_qualification_providers, locked_json, ")
+    after_providers = after_providers.replace(b'load(_L4_ARTIFACTS, packet', b'locked_json(root, _L4_ARTIFACTS, packet')
+    after_providers = after_providers.replace(b'json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))',
+                                              b'locked_json(root, _L4_ARTIFACTS, locks[_L4_ARTIFACTS])')
+    for prior in (b"_S32K144_PRIOR", b"_S32K146_PRIOR"):
+        after_providers = after_providers.replace(
+            b'prior, engine, artifact = (load(p, q["repo_locks"][p]) for p in (' + prior + b', _L4_ENGINE, _L4_ARTIFACTS))',
+            b'prior, engine = (load(p, q["repo_locks"][p]) for p in (' + prior + b', _L4_ENGINE))\n'
+            b'        artifact = locked_json(root, _L4_ARTIFACTS, q["repo_locks"][_L4_ARTIFACTS])')
+    baseline = (reader, providers)
+    check = runtime._provenance_reader_rewrite
+    assert check(baseline, (after_reader, after_providers))
+    assert not check(baseline, (after_reader.replace(b'name == ARTIFACTS', b'True'), after_providers))
+    assert not check(baseline, (after_reader, after_providers.replace(b'"verify"', b'"unlock"')))
+    assert not check(baseline, (after_reader, after_providers.replace(b'q["repo_locks"]', b'packet')))
+    assert not check(baseline, (after_reader, after_providers + b'\ndef unexpected(): pass\n'))
+
+
 def test_archive_only_engine_repin_reuses_accepted_qualification(tmp_path, monkeypatch) -> None:
     """Catalog acceptance only: a new archive identity is not new IC evidence.
 
@@ -175,6 +215,14 @@ def test_archive_only_engine_repin_reuses_accepted_qualification(tmp_path, monke
     runtime._export_canonical_catalog(repo, after)
     assert (after / pin).read_bytes() == raw
 
+    from plasma_web.device_catalog import DeviceCatalog
+    git("checkout-index", "--all", "--force")
+    for source in (after, repo):
+        catalog = DeviceCatalog.from_manifest(source / runtime.CATALOG_MANIFEST_RELATIVE)
+        for provider in (programming_qualification._Stm32L4QualificationProvider,
+                         programming_qualification._NxpS32k144SourceOnlyProvider):
+            assert provider(catalog, source).reviewed_exact_keys
+
     def forbidden(*args, **kwargs):
         raise AssertionError("archive-only repin must not initialize qualifications")
 
@@ -183,7 +231,6 @@ def test_archive_only_engine_repin_reuses_accepted_qualification(tmp_path, monke
     result = validate_accepted_catalog_delta(
         before / runtime.CATALOG_MANIFEST_RELATIVE,
         after / runtime.CATALOG_MANIFEST_RELATIVE, {pin})
-    from plasma_web.device_catalog import DeviceCatalog
     expected = DeviceCatalog.from_manifest(before / runtime.CATALOG_MANIFEST_RELATIVE).size
     assert result == {"qualified": [], "unchanged": expected,
                       "software_provider_initializations": 0, "candidate_route_initializations": 0}

@@ -354,6 +354,44 @@ def _added_qualification_binding(before: bytes, after: bytes) -> str | None:
     return f"catalog/qualification/{module}.py"
 
 
+def _provenance_reader_rewrite(before: tuple[bytes, bytes], after: tuple[bytes, bytes]) -> bool:
+    """Prove the bounded byte-reader rewrite; all other executable AST must match."""
+    import ast
+    import re
+
+    reader, providers = (value.decode("utf-8") for value in before)
+    # Unchanged and non-pin inputs retain their old strict verification. Only
+    # a mismatched, precisely addressed pin reaches the canonical custodian.
+    strict = '    _require(git_blob(raw) == expected, "source lock drift: " + name)\n'
+    if reader.count(strict) != 1:
+        return False
+    reader = reader.replace(strict, """    if git_blob(raw) != expected and name == ARTIFACTS:
+        from catalog.catalog_engineering_repository import _equivalent_historical_engine_pin
+
+        return _equivalent_historical_engine_pin(root, raw, expected)
+""" + strict)
+    rewrites = {
+        "load_qualification_providers, lpc_iap_programming,":
+            "load_qualification_providers, locked_json, lpc_iap_programming,",
+        'load(_L4_ARTIFACTS, packet["engine_input_locks"]["artifact_pins_blob_sha1"])':
+            'locked_json(root, _L4_ARTIFACTS, packet["engine_input_locks"]["artifact_pins_blob_sha1"])',
+    }
+    for family in ("144", "146"):
+        paths = f"_S32K{family}_PRIOR, _L4_ENGINE"
+        rewrites[f'prior, engine, artifact = (load(p, q["repo_locks"][p]) for p in ({paths}, _L4_ARTIFACTS))'] = (
+            f'prior, engine = (load(p, q["repo_locks"][p]) for p in ({paths}))\n'
+            '        artifact = locked_json(root, _L4_ARTIFACTS, q["repo_locks"][_L4_ARTIFACTS])')
+    if any(providers.count(old) != 1 for old in rewrites):
+        return False
+    for old, new in rewrites.items():
+        providers = providers.replace(old, new)
+    providers, count = re.subn(
+        r'json\.loads\(locked\(_L4_ARTIFACTS, (locks\[_L4_ARTIFACTS\]|"[0-9a-f]{40}")\)\)',
+        r'locked_json(root, _L4_ARTIFACTS, \1)', providers)
+    return count > 0 and all(ast.dump(ast.parse(expected)) == ast.dump(ast.parse(actual))
+                             for expected, actual in zip((reader, providers), after, strict=True))
+
+
 def validate_catalog_delta(repo_root: Path, base_sha: str) -> dict[str, object]:
     """Validate the actual committed Catalog delta, independently of packaging."""
     import re
@@ -376,6 +414,17 @@ def validate_catalog_delta(repo_root: Path, base_sha: str) -> dict[str, object]:
         accepted_root = (Path(CATALOG_MANIFEST_RELATIVE).parent / "accepted").as_posix() + "/"
         changed = [p for p in paths.decode().split("\0") if p and not p.startswith(accepted_root)]
         factory = "catalog/qualification/programming_qualification.py"
+        reader = "catalog/qualification/data_qualification.py"
+        provenance = (reader, factory)
+        engineering = ("release", "software/native", "scripts", "ps", "pl")
+        if (set(changed) == set(provenance)
+                and not git("diff", "--name-only", base_sha, "HEAD", "--", *engineering)
+                and _provenance_reader_rewrite(
+                tuple(git("show", f"{base_sha}:{path}") for path in provenance),
+                tuple(git("show", f"HEAD:{path}") for path in provenance))):
+            # Git tree comparison above proves no selected evidence, binding,
+            # manifest, lock or Engine changed. Unknown code remains guarded.
+            changed.clear()
         if factory in changed:
             module = _added_qualification_binding(
                 git("show", f"{base_sha}:{factory}"), git("show", f"HEAD:{factory}"))
