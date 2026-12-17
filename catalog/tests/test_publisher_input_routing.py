@@ -137,7 +137,9 @@ def test_archive_only_engine_repin_reuses_accepted_qualification(tmp_path, monke
     qualification is asserted by this fixture. Export both real Git trees.
     """
     import hashlib
+    import pytest
     from catalog.catalog_engineering_repository import validate_accepted_catalog_delta
+    from plasma_web.device_catalog import DeviceCatalogIntegrityError
     from catalog.qualification import programming_qualification
 
     runtime = _load("repin_catalog_runtime", ROOT / "controller/packaging/tools/control-station-runtime.py")
@@ -184,3 +186,32 @@ def test_archive_only_engine_repin_reuses_accepted_qualification(tmp_path, monke
     expected = DeviceCatalog.from_manifest(before / runtime.CATALOG_MANIFEST_RELATIVE).size
     assert result == {"qualified": [], "unchanged": expected,
                       "software_provider_initializations": 0, "candidate_route_initializations": 0}
+
+    source_lock = next(proof["data"][pin]
+                       for shard in (before / runtime.CATALOG_MANIFEST_RELATIVE).parent.glob("accepted/*/*.json")
+                       for _, proof, _ in json.loads(shard.read_bytes()) if pin in proof["data"])
+    history = after / ".catalog-engine-pin-history" / source_lock
+    original = (before / pin if source_lock == git("rev-parse", f"{base}:{pin}")
+                else before / ".catalog-engine-pin-history" / source_lock)
+    assert history.read_bytes() == original.read_bytes()
+
+    # These are engineering dependencies, not the interchangeable archive.
+    for field in ("binary_sha256", "build_inputs_sha256", "payload_sha256", "admission_sha256"):
+        altered = json.loads(raw)
+        altered["artifacts"]["armv7l"][field] = "a" * 64
+        (after / pin).write_text(json.dumps(altered), encoding="utf-8")
+        with pytest.raises(DeviceCatalogIntegrityError, match="source lock drift"):
+            validate_accepted_catalog_delta(
+                before / runtime.CATALOG_MANIFEST_RELATIVE,
+                after / runtime.CATALOG_MANIFEST_RELATIVE, {pin})
+    (after / pin).write_bytes(raw)
+    history.write_bytes(b"forged provenance")
+    with pytest.raises(DeviceCatalogIntegrityError, match="source lock drift"):
+        validate_accepted_catalog_delta(
+            before / runtime.CATALOG_MANIFEST_RELATIVE,
+            after / runtime.CATALOG_MANIFEST_RELATIVE, {pin})
+    history.unlink()
+    with pytest.raises(DeviceCatalogIntegrityError, match="missing historical Engine pin"):
+        validate_accepted_catalog_delta(
+            before / runtime.CATALOG_MANIFEST_RELATIVE,
+            after / runtime.CATALOG_MANIFEST_RELATIVE, {pin})

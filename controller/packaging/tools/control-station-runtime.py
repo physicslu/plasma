@@ -229,7 +229,7 @@ def _export_committed_trees(repo_root: Path, destination: Path, trees: Sequence[
     try:
         archive = subprocess.run(
             # No EOL conversion: archive output must be the raw committed blobs.
-            ["git", "-C", str(repo_root), "-c", "core.autocrlf=false", "-c", "core.eol=lf",
+            ["git", "--no-replace-objects", "-C", str(repo_root), "-c", "core.autocrlf=false", "-c", "core.eol=lf",
              "archive", "--format=tar", ref, "--", *trees],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=300,
         ).stdout
@@ -242,6 +242,57 @@ def _export_committed_trees(repo_root: Path, destination: Path, trees: Sequence[
             bundle.extractall(destination, filter="data")
         else:  # git archive output from this repository; no links or absolute members
             bundle.extractall(destination)
+    if tuple(trees) == CATALOG_TREES:
+        _export_historical_engine_pins(repo_root, destination, ref)
+
+
+def _export_historical_engine_pins(repo_root: Path, destination: Path, ref: str) -> None:
+    """Materialize only accepted historical pin bytes from this Git path.
+
+    This is a transient engineering input to the existing export/cache, not a
+    second Catalog, a new source of admission, or part of the shipped payload.
+    """
+    import re
+
+    pin = "release/plasma-openocd-engine-artifacts.json"
+    accepted = (destination / CATALOG_MANIFEST_RELATIVE).parent / "accepted"
+    expected = set()
+    try:
+        for shard in accepted.glob("*/*.json"):
+            for _, proof, _ in json.loads(shard.read_bytes()):
+                sha = proof["data"].get(pin)
+                if sha is not None:
+                    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+                        raise RuntimePackagingError("invalid historical Engine pin identity")
+                    expected.add(sha)
+        if not expected:
+            return
+
+        def git(*args: str) -> bytes:
+            return subprocess.check_output(
+                ["git", "--no-replace-objects", "-C", str(repo_root), *args], timeout=120)
+
+        current = git("rev-parse", f"{ref}:{pin}").decode().strip()
+        missing = expected - {current}
+        if not missing:
+            return
+        # The original blob must occur at the exact committed path in the
+        # exported ref's ancestry, not merely somewhere in the object store.
+        history = git("rev-list", "--objects", "--full-history", ref, "--", pin)
+        reachable = {line.split(b" ", 1)[0].decode() for line in history.splitlines()
+                     if line.partition(b" ")[2] == pin.encode()}
+        if not missing <= reachable:
+            raise RuntimePackagingError("historical Engine pin missing from committed path ancestry")
+        custody = destination / ".catalog-engine-pin-history"
+        custody.mkdir()
+        for sha in sorted(missing):
+            raw = git("cat-file", "blob", sha)
+            actual = hashlib.sha1(f"blob {len(raw)}\0".encode() + raw, usedforsecurity=False).hexdigest()
+            if actual != sha:
+                raise RuntimePackagingError("historical Engine pin blob mismatch")
+            (custody / sha).write_bytes(raw)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
+        raise RuntimePackagingError("cannot verify historical Engine pin export") from exc
 
 
 def _python_source_roots(repo_root: Path, *, research: bool = False) -> str:
