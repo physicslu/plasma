@@ -1484,6 +1484,55 @@ def test_running_job_waits_for_shared_post_admission_sample_without_http(tmp_pat
     assert run.job["job_id"] == "accepted-job"
 
 
+def test_inflight_pre_admission_status_is_not_job_evidence(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from plasma_manager.config import ManagerConfig
+    from plasma_manager.fleet import FleetAggregator
+
+    _, workflow, _, _ = rig(tmp_path)
+    observer = FleetAggregator(ManagerConfig())
+    endpoint = "http://shared-ppu"
+    stale = {"sites": [{"site_id": 2, "latest_job": None}], "terminal_evidence": []}
+    observer.observe_status(endpoint, lambda: stale)
+    started, release = Event(), Event()
+    fresh_job = {"job_id": "accepted-job", "state": "success"}
+    fresh_reads, requests = [], []
+
+    def in_flight_read():
+        started.set()
+        assert release.wait(5), "lane did not reach the observation barrier"
+        return stale
+
+    def latest_status(endpoint, *, after):
+        # _poll_job has captured its admission cutoff before releasing the read.
+        release.set()
+        return observer.latest_status(endpoint, after=after)
+
+    def next_periodic_read(_delay):
+        fresh_reads.append(1)
+        observer.observe_status(endpoint, lambda: {"terminal_evidence": [fresh_job]})
+
+    def unavailable_receipt(*args, **kwargs):
+        requests.append((args, kwargs))
+        raise PPUTransportError("terminal Job receipt is unavailable")
+
+    workflow.status_observer = SimpleNamespace(latest_status=latest_status)
+    workflow.sleep = next_periodic_read
+    client = SimpleNamespace(endpoint=endpoint, relay=unavailable_receipt)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        read = pool.submit(observer.observe_status, endpoint, in_flight_read)
+        try:
+            assert started.wait(5)
+            assert workflow._poll_job(SimpleNamespace(site=2), client, "accepted-job") == fresh_job
+        finally:
+            release.set()
+            assert read.result(timeout=5) == stale
+    assert fresh_reads == [1]
+    assert requests == []
+
+
 def test_eight_job_lanes_consume_one_periodic_ppu_producer(tmp_path):
     import threading
     import time
