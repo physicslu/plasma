@@ -46,8 +46,7 @@ from typing import Any, Callable, Iterator, Mapping, Protocol
 
 if sys.platform == "win32":
     from plasma_core import windows_state as fcntl
-    from plasma_server.mock_ppu._windows_pipe import mock_instance, runtime_call
-    mock_instance()  # Refuse native physical Bootstrap/deployment entry points.
+    from plasma_server.mock_ppu._windows_pipe import pipe_address, runtime_call
     _open = fcntl.open_private
     _replace = fcntl.replace
 else:
@@ -406,11 +405,12 @@ class PPUSafetyProbe:
     bootstrap_recovery_required: Callable[[], bool]
     site_recovery_script: Path | None = None
     timeout_s: float = 5.0
+    mock_windows_instance: str | None = None
 
     def _runtime_lease(self) -> str:
         if sys.platform == "win32":
             try:
-                reply = runtime_call({"operation": "execution_lease"})
+                reply = runtime_call(self.mock_windows_instance, {"operation": "execution_lease"})
                 lease = reply.get("result") if reply.get("ok") else None
                 if isinstance(lease, dict) and type(lease.get("busy")) is bool:
                     return "busy" if lease["busy"] else "idle"
@@ -660,9 +660,10 @@ class SysfsGpioInput:
 
 # --- the enrollment engine --------------------------------------------------------
 
-def boot_id() -> str:
+def boot_id(mock_windows_instance: str | None = None) -> str:
     if sys.platform == "win32":
-        return mock_instance()  # A fresh supervisor epoch invalidates pending tickets.
+        pipe_address(mock_windows_instance, "runtime")
+        return mock_windows_instance  # A fresh supervisor epoch invalidates pending tickets.
     try:
         value = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     except OSError as exc:
@@ -1304,8 +1305,10 @@ class _AdmissionHandler(socketserver.StreamRequestHandler):
 class WindowsAdmissionServer:
     """The same G13 session on a local service-SID-only named pipe."""
 
-    def __init__(self, engine: EnrollmentEngine) -> None:
+    def __init__(self, engine: EnrollmentEngine, instance: str) -> None:
+        pipe_address(instance, "admission")
         self.engine = engine
+        self.instance = instance
         self.loop = self.stop_event = None
         self.started = threading.Event()
 
@@ -1340,7 +1343,7 @@ class WindowsAdmissionServer:
         async def run() -> None:
             self.loop = asyncio.get_running_loop()
             self.stop_event = asyncio.Event()
-            pipe = MockControlPipe(mock_instance(), "admission")
+            pipe = MockControlPipe(self.instance, "admission")
             await pipe.start(handle)
             self.started.set()
             tasks = (asyncio.create_task(self.stop_event.wait()),

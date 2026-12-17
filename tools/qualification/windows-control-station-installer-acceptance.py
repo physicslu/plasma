@@ -293,7 +293,10 @@ def _runtime_memory_sample(release: Path) -> dict:
         "if ($ids.Contains($item.ParentProcessId)) { [void]$ids.Add($item.ProcessId) } } "
         "} while ($ids.Count -ne $before); "
         "$p=@($all | Where-Object { $ids.Contains($_.ProcessId) }); "
-        "@{processes=$p.Count; working_set_bytes=($p | Measure-Object WorkingSetSize -Sum).Sum; "
+        "$roles=@($p | Where-Object {$_.CommandLine -match 'plasma_server[.]mock_fleet_role.*--role (runtime|bootstrap|gateway)\\b'}); "
+        "@{processes=$p.Count; role_processes=@($roles | ForEach-Object { "
+        "if ($_.CommandLine -match '--role (runtime|bootstrap|gateway)\\b') { $Matches[1] } }); "
+        "working_set_bytes=($p | Measure-Object WorkingSetSize -Sum).Sum; "
         "private_bytes=($p | Measure-Object PrivatePageCount -Sum).Sum} | ConvertTo-Json -Compress"
     )
     sample = json.loads(result.stdout)
@@ -344,6 +347,9 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
     if not cli.is_file():
         raise InstallerAcceptanceError(f"pinned Browser acceptance dependency not prepared: {cli}")
     samples = [_runtime_memory_sample(release)]
+    expected_roles = ["bootstrap", "gateway", "runtime"]
+    if sorted(samples[0].get("role_processes", [])) != expected_roles:
+        raise InstallerAcceptanceError("8x8 Mock requires exactly three shared role processes")
     stopped = threading.Event()
     sample_errors = []
 
@@ -387,6 +393,8 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
         raise InstallerAcceptanceError("installed Windows Browser Batch proof did not cover all 64 Mock Sites")
     if sampler.is_alive() or sample_errors or len(samples) < 2:
         raise InstallerAcceptanceError("installed runtime memory sampling did not complete")
+    if any(sorted(sample.get("role_processes", [])) != expected_roles for sample in samples):
+        raise InstallerAcceptanceError("8x8 Mock did not retain three shared roles during Batch")
     print("Windows installed Mock 8x8 memory (sampled cohort, not an OS peak): " + json.dumps({
         "samples": len(samples), "idle": samples[0],
         "max_working_set_bytes": max(s["working_set_bytes"] for s in samples),

@@ -47,8 +47,6 @@ from typing import Any, Callable, Mapping, Sequence
 
 if sys.platform == "win32":
     from plasma_core import windows_state as fcntl
-    from plasma_server.mock_ppu._windows_pipe import mock_instance, runtime_call
-    mock_instance()  # Refuse native physical Bootstrap/deployment entry points.
     _open = fcntl.open_private
     _replace = fcntl.replace
 else:
@@ -137,6 +135,7 @@ class ServicePaths:
     admission_socket: Path = Path("/run/plasma-bootstrap/controller-admission.sock")
     seal_dir: Path = Path("/var/lib/plasma-site-worker/seals")
     runtime_control_socket: Path = RUNTIME_CONTROL_SOCKET
+    mock_windows_instance: str | None = None
     reload_fence: Path = Path("/run/lock/plasma-mmio.lock")
     site_recovery_script: Path = Path("/opt/plasma/bootstrap/ppu_site_recovery.py")
     # The Runtime Gateway port observed by the P0 reconciliation (read-only).
@@ -1324,7 +1323,9 @@ def run_bundle_install_subprocess(
     # socket this service is configured with. Service configuration only; the
     # request body above is an exact key set and can never name a socket. The
     # production argv is unchanged because the Engine defaults to that socket.
-    if paths.runtime_control_socket != RUNTIME_CONTROL_SOCKET:
+    if paths.mock_windows_instance is not None:
+        argv += ["--mock-windows-instance", paths.mock_windows_instance]
+    elif paths.runtime_control_socket != RUNTIME_CONTROL_SOCKET:
         argv += ["--runtime-control-socket", str(paths.runtime_control_socket)]
     argv += [
         "install-bundle", "--release-artifact", str(upload.committed),
@@ -1474,7 +1475,9 @@ def run_fpga_resolve_subprocess(paths: ServicePaths, request: Mapping[str, Any])
         "--bootstrap-state-root", str(paths.state_root),
         "--product-root", str(paths.product_root),
     ]
-    if paths.runtime_control_socket != RUNTIME_CONTROL_SOCKET:
+    if paths.mock_windows_instance is not None:
+        argv += ["--mock-windows-instance", paths.mock_windows_instance]
+    elif paths.runtime_control_socket != RUNTIME_CONTROL_SOCKET:
         argv += ["--runtime-control-socket", str(paths.runtime_control_socket)]
     argv.append("resolve-fpga")
     for site in requirement["site_ids"]:
@@ -1573,7 +1576,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         store.migrate_legacy_token()      # P2A-1 control-token -> generation 1 (once)
         self.engine = self.controller_module.EnrollmentEngine(
             store, self._safety_probe(), device_id=self._local_device_id(),
-            boot_id=self.controller_module.boot_id() if boot_id is None else boot_id,
+            boot_id=(paths.mock_windows_instance or self.controller_module.boot_id()) if boot_id is None else boot_id,
             log=lambda line: sys.stderr.write(line + "\n"))
         self.nonces = self.engine.request_nonces
         self.button_watcher = None
@@ -1594,7 +1597,16 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
 
     @functools.cached_property
     def operation_gate(self) -> Any:
-        return self.operations.OperationGate(self.bootstrap_paths.operation_state)
+        paths = self.bootstrap_paths
+        return self.operations.OperationGate(
+            paths.operation_state, mock_windows_instance=paths.mock_windows_instance)
+
+    def _runtime_admission(self) -> dict[str, Any]:
+        paths = self.bootstrap_paths
+        if paths.mock_windows_instance is not None:
+            return self.operations.runtime_admission(paths.runtime_control_socket,
+                                                     mock_windows_instance=paths.mock_windows_instance)
+        return self.operations.runtime_admission(paths.runtime_control_socket)
 
     @functools.cached_property
     def post_lock(self) -> threading.Lock:
@@ -1617,6 +1629,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         return module.PPUSafetyProbe(
             seal_dir=paths.seal_dir, runtime_control_socket=paths.runtime_control_socket,
             reload_fence=paths.reload_fence, bootstrap_active=self._bootstrap_active,
+            mock_windows_instance=paths.mock_windows_instance,
             bootstrap_unknown=self._bootstrap_unknown,
             bootstrap_recovery_required=self._bootstrap_recovery_required,
             site_recovery_script=paths.site_recovery_script)
@@ -1847,7 +1860,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             if item.get("check") in {"site_worker_protocol", "site_adapter_driver_abi"}:
                 check(item["check"], item.get("result", "UNKNOWN"), item.get("detail"))
         # Previous Job / Reservation through the Runtime's own admission lock.
-        runtime = self.operations.runtime_admission(paths.runtime_control_socket)
+        runtime = self._runtime_admission()
         self.last_runtime = runtime
         check("runtime_admission", {"IDLE": "PASS", "BUSY": "PASS", "DOWN": "ABSENT"}.get(
             runtime["state"], "FAIL"), runtime)
@@ -1914,7 +1927,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         """One monitor step: bound every non-IDLE state; never assume SAFE_OFF."""
         gate, record = self.operation_gate, self.operation_gate.read()
         state = record["operation_state"] if record else "BOOTING"
-        runtime = self.operations.runtime_admission(self.bootstrap_paths.runtime_control_socket)
+        runtime = self._runtime_admission()
         self.last_runtime = runtime
         now = time.time()
         if state == "BOOTING":
@@ -1985,7 +1998,8 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         enables it, the PS-GPIO enrollment button watcher."""
         module = self.controller_module
         try:
-            self.admission_server = (module.WindowsAdmissionServer(self.engine)
+            self.admission_server = (module.WindowsAdmissionServer(
+                                         self.engine, self.bootstrap_paths.mock_windows_instance)
                                      if sys.platform == "win32" else
                                      module.AdmissionServer(self.bootstrap_paths.admission_socket,
                                                             self.engine))
@@ -3390,6 +3404,7 @@ def _parser() -> argparse.ArgumentParser:
     ):
         parser.add_argument(flag, dest=field, type=Path, default=getattr(defaults, field))
     parser.add_argument("--gateway-port", type=int, default=defaults.gateway_port)
+    parser.add_argument("--mock-windows-instance")
     sub = parser.add_subparsers(dest="command", required=True)
 
     serve = sub.add_parser("serve")
@@ -3447,15 +3462,19 @@ def create_server(args: argparse.Namespace) -> BootstrapHTTPServer:
         admission_socket=args.admission_socket,
         seal_dir=args.seal_dir,
         runtime_control_socket=args.runtime_control_socket,
+        mock_windows_instance=args.mock_windows_instance,
         reload_fence=args.reload_fence,
         site_recovery_script=args.site_recovery_script,
         gateway_port=args.gateway_port,
     )
     if sys.platform == "win32":
-        from plasma_server.mock_ppu._windows_pipe import native_mock_host
+        from plasma_server.mock_ppu._windows_pipe import native_mock_host, pipe_address
+        pipe_address(paths.mock_windows_instance, "runtime")
         if not native_mock_host(args.host):
             raise BootstrapServiceError("native Mock Bootstrap must bind its dedicated loopback")
         _trusted_package_target(paths)  # Native service may never serve a physical target.
+    elif paths.mock_windows_instance is not None:
+        raise BootstrapServiceError("Windows Mock pipe instances require Windows")
     base = _load_script(paths.bootstrap_script, "plasma_ppu_bootstrap_base")
     server = BootstrapHTTPServer((args.host, args.port), paths=paths, base_module=base)
     try:

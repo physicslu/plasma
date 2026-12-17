@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -520,12 +521,11 @@ def test_windows_mock_gateway_cannot_choose_the_unauthenticated_host_lab_mode(tm
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows state ACL and byte-range locks")
-def test_native_mock_state_rejects_foreign_acl_reparse_and_competing_writer(tmp_path, monkeypatch):
+def test_native_mock_state_rejects_foreign_acl_reparse_and_competing_writer(tmp_path):
     import os
     import subprocess
     from plasma_core import windows_state as state
 
-    monkeypatch.setenv("PLASMA_MOCK_WINDOWS_INSTANCE", "b" * 32)
     root = tmp_path / "private"
     state.protect_new_directory(root)
     lock = root / "writer.lock"
@@ -569,7 +569,6 @@ def test_native_b3_reconciles_private_coordinator_journal(tmp_path, monkeypatch)
     from plasma_core import windows_state
     from .ppu_control_plane_fixture import staged_control_plane
 
-    monkeypatch.setenv("PLASMA_MOCK_WINDOWS_INSTANCE", "c" * 32)
     plane = staged_control_plane()
     modules = []
     for role in ("deployment", "service"):
@@ -680,6 +679,7 @@ def test_native_mock_stack_starts_canonical_runtime_bootstrap_and_authenticated_
     from urllib.request import ProxyHandler, build_opener
 
     from plasma_server.mock_ppu import MockPPUSpec, fleet_specs
+    from plasma_server.mock_ppu._windows_pipe import MockPipeConnection, runtime_call
 
     spec = importlib.util.spec_from_file_location("native_mock_plane_builder", REPO_ROOT / "scripts/ppu-runtime.py")
     builder = importlib.util.module_from_spec(spec)
@@ -734,9 +734,40 @@ def test_native_mock_stack_starts_canonical_runtime_bootstrap_and_authenticated_
                 for log in logs.glob("*.log"):
                     evidence += log.read_text(encoding="utf-8", errors="replace")[-6000:]
                 pytest.fail(f"native canonical Mock fleet never became IDLE: {observed}\n{evidence}")
+            if fleet_size == 2:
+                roles = json.loads(subprocess.check_output([
+                    "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                    f"@(Get-CimInstance Win32_Process -Filter 'ParentProcessId={launcher.pid}' "
+                    "| Where-Object {$_.CommandLine -match 'plasma_server[.]mock_fleet_role'} "
+                    "| Select-Object ProcessId,CommandLine) | ConvertTo-Json -Compress",
+                ], text=True, timeout=30))
+                role_by_name = {re.search(r"--role (runtime|bootstrap|gateway)\b",
+                                          row["CommandLine"])[1]: row for row in roles}
+                assert len(roles) == 3 and role_by_name.keys() == {"runtime", "bootstrap", "gateway"}
+                ids = re.findall(r"--mock-windows-instance ([0-9a-f]{32})\b",
+                                 role_by_name["runtime"]["CommandLine"])
+                assert len(ids) == len(set(ids)) == 2
+                for role in roles:
+                    assert re.findall(r"--mock-windows-instance ([0-9a-f]{32})\b", role["CommandLine"]) == ids
+                pipe = MockPipeConnection(ids[0], "runtime", timeout_s=5)
+                try:
+                    hold = json.loads(pipe.exchange(b'{"operation":"hold_asset_activation"}\n', 8192))
+                    assert hold["ok"] and hold["result"]["ppu_id"] == devices[0].device_id
+                    assert runtime_call(ids[0], {"operation": "status"})["result"]["active"] is True
+                    assert runtime_call(ids[1], {"operation": "status"})["result"]["active"] is False
+                finally:
+                    pipe.close()
+                # Kill only the observed role of this disposable, test-owned fleet.
+                subprocess.run(["taskkill.exe", "/F", "/PID", str(role_by_name["gateway"]["ProcessId"])],
+                               check=True, capture_output=True, timeout=10)
+                assert launcher.wait(timeout=30) == 1
+                for device in devices:
+                    with pytest.raises(OSError):
+                        direct.open(f"{device.bootstrap_url}/v1/status", timeout=2)
         finally:
-            launcher.kill()
-            launcher.wait(timeout=10)
+            if launcher.poll() is None:
+                launcher.kill()
+                launcher.wait(timeout=10)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows credential ownership and ACLs")
