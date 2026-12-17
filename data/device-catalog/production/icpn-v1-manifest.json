@@ -294,6 +294,30 @@
       "sha256": "b40e11e46230b45f8f6d8a078b9c56666be79495908c200c4d22529ffe1043d8"
     },
     {
+      "manufacturer": "Microchip",
+      "family": "SAMC",
+      "path": "../research/microchip-samc-429-commercial-l1-v1.csv",
+      "row_count": 429,
+      "git_blob_sha": "28e7cbcb7a9746bd29a14184de2a1cf297a36c50",
+      "sha256": "cc1070546d993ad8e86230b0cff2565c803364f8a55b02c70115bb89b3a7a509"
+    },
+    {
+      "manufacturer": "Microchip",
+      "family": "SAMD",
+      "path": "../research/microchip-samd-208-commercial-l1-v1.csv",
+      "row_count": 208,
+      "git_blob_sha": "db14b5c676e3a43e5e3d4e3c0f48715cfeb2c567",
+      "sha256": "2c628007d329ef3ea13db06b676ba6407530c755738cd49ce04bdc3417ff385b"
+    },
+    {
+      "manufacturer": "Microchip",
+      "family": "SAMR",
+      "path": "../research/microchip-samr-29-commercial-l1-v1.csv",
+      "row_count": 29,
+      "git_blob_sha": "195e12ebbc834c3f2781f0c8428b972a45232312",
+      "sha256": "999d1b75d59d5afaa83624132e0baf3cd9ccd6651caf4472e533e46bc64ba1f9"
+    },
+    {
       "manufacturer": "NXP",
       "family": "S12XE",
       "path": "../research/nxp-s12xe-286-commercial-l1-v1.csv",

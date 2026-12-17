@@ -212,6 +212,17 @@ def _original_mcp_identity(root, family, exact, cache):
             return reviewed[exact]
     return original.get(exact, {})
 
+# Reviewed manufacturer identity hosts that may vouch for each other, as
+# exact hostnames only. A hostname's last two labels are NOT a generic
+# registrable domain and must never be derived as trust (public suffixes
+# such as co.uk make that rule both over- and under-inclusive). Additions
+# require the same review as a new manufacturer identity authority.
+_REVIEWED_MANUFACTURER_HOST_ALIASES = {
+    "ww1.microchip.com": frozenset({"www.microchip.com"}),
+    "microchip.com": frozenset({"www.microchip.com", "ww1.microchip.com"}),
+}
+
+
 def _validate_exact_identity_source(row, previous, authority_hosts, known_routes, engine,
                                     *, mcp_identity=None):
     """Reuse reviewed canonical identity provenance; it cannot grant L2."""
@@ -225,13 +236,28 @@ def _validate_exact_identity_source(row, previous, authority_hosts, known_routes
         return None
 
     authority = url(row.source_authority or "")
-    trusted_hosts = authority_hosts or ({authority.hostname} if authority else set())
+    # Trust is exact-hostname only, plus explicitly reviewed manufacturer
+    # host aliases. Never derive a registrable domain from the last two
+    # hostname labels.
+    trusted_hosts = set(authority_hosts or
+                        ({authority.hostname} if authority else set()))
+    for host in tuple(trusted_hosts):
+        trusted_hosts |= _REVIEWED_MANUFACTURER_HOST_ALIASES.get(host, frozenset())
     links = [item for value in re.findall(r"https://[^;|\s]+", row.source_reference or "")
              if (item := url(value)) is not None]
     if authority:
         links.append(authority)
     exact = re.compile(r"(?<![a-z0-9])" + re.escape(row.identifier.casefold()) + r"(?![a-z0-9])")
-    direct = any(any(link.hostname == host or link.hostname.endswith("." + host) for host in trusted_hosts)
+    def trusted(hostname):
+        # Exact reviewed host, its www form, or a subdomain of an already
+        # specific (3+ label) trusted host. A bare two-label host never
+        # vouches for arbitrary subdomains; never derive a registrable
+        # domain from the last two hostname labels.
+        return any(hostname == host or hostname == "www." + host
+                   or (host.count(".") >= 2 and hostname.endswith("." + host))
+                   for host in trusted_hosts)
+
+    direct = any(trusted(link.hostname)
                  and exact.search(unquote(link.path + "?" + link.query).casefold()) for link in links)
     if mcp_identity is not None:
         # A valid route binding is not proof of manufacturer identity. The

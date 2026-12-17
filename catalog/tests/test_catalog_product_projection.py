@@ -383,6 +383,24 @@ def test_git_delta_allows_real_order_without_peer_but_requires_source_and_route(
                                             target_config=""), None, {"nxp.com"}, set(), engine)
 
 
+def test_git_delta_accepts_mcp_bound_base_product_link_but_not_unbound() -> None:
+    from catalog.catalog_engineering_repository import _validate_exact_identity_source
+
+    row = get_default_device_catalog().resolve("Microchip", "ATSAMC20E15A-ANT")
+    engine = {"source_repository": "https://github.com/openocd-org/openocd.git", "source_commit": "a" * 40}
+    # Trusted host is the reviewed manufacturer document hostname; the
+    # product link host is its reviewed alias and names the MCP-bound base.
+    _validate_exact_identity_source(row, None, {"ww1.microchip.com"}, set(), engine)
+    unbound = replace(row, source_reference=row.source_reference.replace(
+        "original_response_sha256=", "response_sha256="))
+    with pytest.raises(DeviceCatalogIntegrityError, match="manufacturer identity"):
+        _validate_exact_identity_source(unbound, None, {"ww1.microchip.com"}, set(), engine)
+    foreign = replace(row, source_reference=row.source_reference.replace(
+        "www.microchip.com", "www.microchip.example"))
+    with pytest.raises(DeviceCatalogIntegrityError, match="manufacturer identity"):
+        _validate_exact_identity_source(foreign, None, {"ww1.microchip.com"}, set(), engine)
+
+
 def test_git_delta_accepts_a_manifest_only_family_add_from_an_existing_source(tmp_path) -> None:
     from plasma_web.device_catalog import DeviceCatalog
     from catalog.catalog_engineering_repository import _canonical_input_delta
