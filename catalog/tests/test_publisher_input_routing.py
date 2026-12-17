@@ -127,3 +127,60 @@ def test_catalog_delta_accepts_only_an_additive_binding() -> None:
     assert check(old, new.replace(b"as next_binding", b"as existing").replace(b"from next_binding", b"from existing")) is None
     assert check(old, new + b"\ndef changed_common_rule(): pass\n") is None
     assert check(old, new.replace(b"yield from next_binding(catalog)", b"yield from next_binding(another)")) is None
+
+
+def test_archive_only_engine_repin_reuses_accepted_qualification(tmp_path, monkeypatch) -> None:
+    """Catalog acceptance only: a new archive identity is not new IC evidence.
+
+    Create a local synthetic commit from the actual checkout. The changed pin
+    stands for a repacked archive; no binary, artifact trust, or device
+    qualification is asserted by this fixture. Export both real Git trees.
+    """
+    import hashlib
+    from catalog.catalog_engineering_repository import validate_accepted_catalog_delta
+    from catalog.qualification import programming_qualification
+
+    runtime = _load("repin_catalog_runtime", ROOT / "controller/packaging/tools/control-station-runtime.py")
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "clone", "--quiet", "--shared", "--no-checkout", str(ROOT), str(repo)],
+                   check=True, timeout=120)
+
+    def git(*args, data=None):
+        return subprocess.check_output(
+            ["git", "--no-replace-objects", "-C", str(repo),
+             "-c", "user.name=Catalog regression", "-c", "user.email=catalog-regression@example.invalid", *args],
+            input=data, timeout=120).decode().strip()
+
+    base = git("rev-parse", "HEAD")
+    assert base == subprocess.check_output(
+        ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+    before, after = tmp_path / "before", tmp_path / "after"
+    before.mkdir()
+    after.mkdir()
+    runtime._export_canonical_catalog(repo, before)
+    pin = "release/plasma-openocd-engine-artifacts.json"
+    document = json.loads((before / pin).read_bytes())
+    document["artifacts"]["armv7l"]["artifact_sha256"] = hashlib.sha256(
+        b"synthetic archive-only repin").hexdigest()
+    raw = (json.dumps(document, indent=2) + "\n").encode()
+    git("read-tree", base)
+    blob = git("hash-object", "-w", "--stdin", data=raw)
+    git("update-index", "--cacheinfo", f"100644,{blob},{pin}")
+    tree = git("write-tree")
+    candidate = git("commit-tree", tree, "-p", base, "-m", "Synthetic archive-only repin")
+    git("update-ref", "HEAD", candidate, base)
+    runtime._export_canonical_catalog(repo, after)
+    assert (after / pin).read_bytes() == raw
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("archive-only repin must not initialize qualifications")
+
+    monkeypatch.setattr(programming_qualification, "ProgrammingQualificationRegistry", forbidden)
+    monkeypatch.setattr(programming_qualification, "qualification_source_bindings", forbidden)
+    result = validate_accepted_catalog_delta(
+        before / runtime.CATALOG_MANIFEST_RELATIVE,
+        after / runtime.CATALOG_MANIFEST_RELATIVE, {pin})
+    from plasma_web.device_catalog import DeviceCatalog
+    expected = DeviceCatalog.from_manifest(before / runtime.CATALOG_MANIFEST_RELATIVE).size
+    assert result == {"qualified": [], "unchanged": expected,
+                      "software_provider_initializations": 0, "candidate_route_initializations": 0}
