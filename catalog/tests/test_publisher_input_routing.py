@@ -137,8 +137,9 @@ def test_archive_only_engine_repin_reuses_accepted_qualification(tmp_path, monke
     qualification is asserted by this fixture. Export both real Git trees.
     """
     import hashlib
+    import sqlite3
     import pytest
-    from catalog.catalog_engineering_repository import validate_accepted_catalog_delta
+    from catalog.catalog_engineering_repository import publish_product_catalog, validate_accepted_catalog_delta
     from plasma_web.device_catalog import DeviceCatalogIntegrityError
     from catalog.qualification import programming_qualification
 
@@ -187,6 +188,23 @@ def test_archive_only_engine_repin_reuses_accepted_qualification(tmp_path, monke
     assert result == {"qualified": [], "unchanged": expected,
                       "software_provider_initializations": 0, "candidate_route_initializations": 0}
 
+    # Exercise the actual Publisher with the same provider entry points forbidden.
+    snapshots = []
+    for source in (before, after):
+        file = tmp_path / (source.name + ".sqlite3")
+        revision = publish_product_catalog(source / runtime.CATALOG_MANIFEST_RELATIVE,
+                                           file, actor="engineering-publisher")
+        with sqlite3.connect(file.as_uri() + "?mode=ro", uri=True) as db:
+            assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            assert not db.execute("PRAGMA foreign_key_check").fetchall()
+            records = db.execute(
+                "SELECT vendor_key, icpn_key, record_json, qualification_json "
+                "FROM catalog_records ORDER BY vendor_key, icpn_key").fetchall()
+            assert len(records) == expected
+            assert all(json.loads(q)["execution_authorized"] is False for _, _, _, q in records)
+        snapshots.append((revision, records))
+    assert snapshots[0] == snapshots[1]
+
     source_lock = next(proof["data"][pin]
                        for shard in (before / runtime.CATALOG_MANIFEST_RELATIVE).parent.glob("accepted/*/*.json")
                        for _, proof, _ in json.loads(shard.read_bytes()) if pin in proof["data"])
@@ -215,3 +233,22 @@ def test_archive_only_engine_repin_reuses_accepted_qualification(tmp_path, monke
         validate_accepted_catalog_delta(
             before / runtime.CATALOG_MANIFEST_RELATIVE,
             after / runtime.CATALOG_MANIFEST_RELATIVE, {pin})
+
+    # An authentic Git object at the wrong path is not pin provenance. Bind
+    # the false proof to a reachable, well-formed pin blob under another path.
+    wrong_path = "release/catalog-evidence-lookalike.json"
+    forged = json.loads(raw)
+    forged["artifacts"]["armv7l"]["artifact_sha256"] = hashlib.sha256(b"wrong Git path").hexdigest()
+    forged_blob = git("hash-object", "-w", "--stdin", data=json.dumps(forged).encode())
+    shard = next(p for p in (before / runtime.CATALOG_MANIFEST_RELATIVE).parent.glob("accepted/*/*.json")
+                 if any(pin in proof["data"] for _, proof, _ in json.loads(p.read_bytes())))
+    groups = json.loads(shard.read_bytes())
+    next(proof for _, proof, _ in groups if pin in proof["data"])["data"][pin] = forged_blob
+    shard_blob = git("hash-object", "-w", "--stdin", data=json.dumps(groups).encode())
+    git("read-tree", candidate)
+    git("update-index", "--add", "--cacheinfo", f"100644,{forged_blob},{wrong_path}")
+    git("update-index", "--cacheinfo", f"100644,{shard_blob},{shard.relative_to(before)}")
+    invalid = git("commit-tree", git("write-tree"), "-p", candidate, "-m", "Wrong proof path")
+    with pytest.raises(runtime.RuntimePackagingError, match="cannot verify historical Engine pin export") as refused:
+        runtime._export_committed_trees(repo, tmp_path / "invalid", runtime.CATALOG_TREES, ref=invalid)
+    assert "missing from committed path ancestry" in str(refused.value.__cause__)
