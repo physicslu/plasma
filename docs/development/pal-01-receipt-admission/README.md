@@ -50,7 +50,7 @@ Before: main f7c658b5e5b24176ad1d65185daaf6eeaf7dfa66, Draft #1831 candidate
 
 From the checkout root:
 ```sh
-PYTHONPATH="$PWD/software/python" python docs/evidence/pal-01-receipt-admission/probe.py
+PYTHONPATH="$PWD/software/python" python docs/development/pal-01-receipt-admission/probe.py
 ```
 
 Linux, synthetic unacknowledged successful receipts, no Job dispatch, 128 reads
