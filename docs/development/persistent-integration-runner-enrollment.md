@@ -72,7 +72,7 @@ Use a dedicated non-root account for the Actions runner. Before enrollment, prep
 
 - Linux x64;
 - Python 3;
-- Git;
+- Git and GitHub CLI (`gh`);
 - Node.js and npm;
 - `ip` from iproute2;
 - GNU `stat`;
@@ -192,7 +192,7 @@ From GitHub Actions, manually dispatch:
 Persistent integration host acceptance
 ```
 
-Select `main`. Do not dispatch a feature branch.
+Select `main` and supply the successful Z2 PS Release run ID for that exact main commit as `release_run_id`. The producer's Kit artifact must still be available. If admission fails, keep the qualification blocked until a matching verified artifact is available.
 
 A successful run must produce an artifact named:
 
@@ -203,6 +203,7 @@ plasma-persistent-integration-<exact-main-sha>
 The expected evidence set is:
 
 ```text
+plasma-persistent-release-admission.json
 plasma-persistent-preflight.json
 plasma-persistent-environment-fingerprint.json
 plasma-static-ipv4-persistent-repeatability.json

@@ -2,6 +2,11 @@ name: Persistent integration host acceptance
 
 on:
   workflow_dispatch:
+    inputs:
+      release_run_id:
+        description: Successful Z2 PS Release run ID for this main commit
+        required: true
+        type: string
 
 concurrency:
   group: persistent-integration-host
@@ -18,8 +23,11 @@ jobs:
     steps:
       - name: Reject non-main persistent qualification dispatch
         shell: bash
+        env:
+          RELEASE_RUN_ID: ${{ inputs.release_run_id }}
         run: |
           set -euo pipefail
+          [[ "$RELEASE_RUN_ID" =~ ^[1-9][0-9]{0,18}$ ]]
           test "$GITHUB_EVENT_NAME" = "workflow_dispatch"
           test "$GITHUB_REPOSITORY" = "physicslu/plasma"
           test "$GITHUB_REF" = "refs/heads/main"
@@ -34,6 +42,9 @@ jobs:
       github.ref == 'refs/heads/main'
     runs-on: [self-hosted, linux, x64, plasma-integration]
     timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
 
     steps:
       - name: Assert trusted event identity before checkout
@@ -71,38 +82,52 @@ jobs:
         shell: bash
         run: bash tools/engineering/cloud/codex-cloud-test.sh
 
-      - name: Build and clean-extract packaged PPU runtime
+      - name: Verify and extract the exact-main packaged PPU release
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN_ID: ${{ inputs.release_run_id }}
         run: |
           set -euo pipefail
-          python="software/python/.venv/bin/python"
-          runtime="$RUNNER_TEMP/plasma-persistent-ppu-runtime"
-          output="$RUNNER_TEMP/plasma-persistent-ppu-release"
-          verify="$RUNNER_TEMP/plasma-persistent-ppu-verify"
           sha="$GITHUB_SHA"
           test "$(git rev-parse HEAD)" = "$sha"
-          version="$($python -c 'import json; print(json.load(open("release/product.json"))["product_version"])')"
-          sha_prefix="${sha:0:12}"
-          identity="$version-$sha_prefix"
+          [[ "$RELEASE_RUN_ID" =~ ^[1-9][0-9]{0,18}$ ]]
+          python="software/python/.venv/bin/python"
+          scratch="$(mktemp -d "$RUNNER_TEMP/plasma-persistent-release.XXXXXXXX")"
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$api/runs/$RELEASE_RUN_ID" > "$scratch/run.json"
+          gh api "$api/runs/$RELEASE_RUN_ID/artifacts?per_page=100" > "$scratch/artifacts.json"
+          "$python" scripts/plasma_trusted_z2_ci_artifact.py admit \
+            --run-json "$scratch/run.json" --artifacts-json "$scratch/artifacts.json" \
+            --source-sha "$sha" --run-id "$RELEASE_RUN_ID" \
+            --receipt "$RUNNER_TEMP/plasma-persistent-release-admission.json" \
+            --github-output "$scratch/admission-output"
+          artifact_id="$(cut -d= -f2 "$scratch/admission-output")"
+          gh api "$api/artifacts/$artifact_id/zip" > "$scratch/kit.zip"
+          unset GH_TOKEN
+          "$python" scripts/plasma_trusted_z2_ci_artifact.py verify \
+            --admission "$RUNNER_TEMP/plasma-persistent-release-admission.json" \
+            --zip "$scratch/kit.zip" --destination "$scratch/verified" \
+            --helper ps/bootstrap/ppu-bootstrap-kit.py \
+            --receipt "$scratch/kit-receipt.json" --github-env "$scratch/kit-env" >/dev/null
 
-          rm -rf "$runtime" "$output" "$verify"
-          "$python" scripts/ppu-runtime.py build --output-dir "$runtime"
+          version="$("$python" -c 'import json; print(json.load(open("release/product.json"))["product_version"])')"
+          identity="$version-${sha:0:12}"
+          kit="plasma-z2-ps-kit-$identity"
+          name="plasma-ppu-$identity-linux-armv7l.tar.gz"
+          archive="$scratch/$name"
+          # The trusted Kit verifier has already checked the exact source and all members.
+          tar -xOf "$scratch/verified/$kit.tar.gz" "$kit/artifacts/$name" > "$archive"
+          tar -xOf "$scratch/verified/$kit.tar.gz" "$kit/artifacts/$name.sha256" > "$archive.sha256"
+          "$python" scripts/product-release.py verify "$archive" --sidecar "$archive.sha256" \
+            --expect-role ppu --expect-platform linux --expect-architecture armv7l \
+            --expect-version "$version" --extract-to "$scratch/release"
+          runtime="$scratch/release/plasma-release/runtime"
           "$python" scripts/ppu-runtime.py validate "$runtime"
-          "$python" scripts/ppu-release.py \
-            --runtime-dir "$runtime" \
-            --output-dir "$output" \
-            --git-sha "$sha"
-
-          archive="$output/plasma-ppu-$identity-linux-armv7l.tar.gz"
-          "$python" scripts/product-release.py verify \
-            "$archive" \
-            --expect-role ppu \
-            --expect-platform linux \
-            --expect-architecture armv7l \
-            --expect-version "$version" \
-            --extract-to "$verify"
-          "$python" scripts/ppu-runtime.py validate "$verify/plasma-release/runtime"
-          echo "PLASMA_PERSISTENT_ARCHIVE=$archive" >> "$GITHUB_ENV"
+          {
+            echo "PLASMA_PERSISTENT_ARCHIVE=$archive"
+            echo "PLASMA_PERSISTENT_RUNTIME=$runtime"
+          } >> "$GITHUB_ENV"
 
       - name: Capture persistent integration environment fingerprint
         shell: bash
@@ -125,7 +150,7 @@ jobs:
           report="$RUNNER_TEMP/plasma-static-ipv4-persistent-repeatability.json"
 
           "$python" tools/qualification/static-ipv4-fault-injection-repeatability.py \
-            --runtime-dir "$RUNNER_TEMP/plasma-persistent-ppu-verify/plasma-release/runtime" \
+            --runtime-dir "$PLASMA_PERSISTENT_RUNTIME" \
             --work-dir "$work" \
             --report "$report"
 
@@ -146,6 +171,7 @@ jobs:
         with:
           name: plasma-persistent-integration-${{ github.sha }}
           path: |
+            ${{ runner.temp }}/plasma-persistent-release-admission.json
             ${{ runner.temp }}/plasma-persistent-preflight.json
             ${{ runner.temp }}/plasma-persistent-environment-fingerprint.json
             ${{ runner.temp }}/plasma-static-ipv4-persistent-repeatability.json

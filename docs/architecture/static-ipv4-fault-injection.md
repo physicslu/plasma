@@ -357,7 +357,7 @@ The workflow:
 - captures the exact Git SHA, uid/gid, kernel, Docker server/security options, Node/Python versions, OS release, and default-route signature;
 - runs canonical source/configuration validation;
 - verifies ARMv7 execution is already provisioned rather than mutating host binfmt configuration in the job;
-- builds and clean-extracts the packaged PPU runtime at the exact checked-out revision;
+- admits an exact-source trusted Z2 PS release run, verifies its Kit, and clean-extracts the packaged PPU runtime;
 - uses a persistent work root outside the Git checkout and `RUNNER_TEMP`;
 - executes the same-workdir repeatability and privilege/ownership parity gate;
 - uploads the preflight and repeatability evidence reports;

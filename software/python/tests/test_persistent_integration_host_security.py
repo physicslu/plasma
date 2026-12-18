@@ -134,6 +134,14 @@ def test_persistent_workflow_retains_exact_identity_and_preflight_evidence() -> 
     workflow = _text(".github/workflows/persistent-integration-host.yml")
     assert 'sha="$GITHUB_SHA"' in workflow
     assert 'test "$(git rev-parse HEAD)" = "$sha"' in workflow
+    assert "release_run_id:" in workflow
+    assert "scripts/plasma_trusted_z2_ci_artifact.py admit" in workflow
+    assert '--source-sha "$sha" --run-id "$RELEASE_RUN_ID"' in workflow
+    assert "scripts/plasma_trusted_z2_ci_artifact.py verify" in workflow
+    assert 'scripts/product-release.py verify "$archive" --sidecar "$archive.sha256"' in workflow
+    assert "scripts/ppu-runtime.py build" not in workflow
+    assert "scripts/ppu-release.py" not in workflow
+    assert "plasma-persistent-release-admission.json" in workflow
     assert "plasma-persistent-preflight.json" in workflow
     assert "plasma-persistent-environment-fingerprint.json" in workflow
     assert "plasma-static-ipv4-persistent-repeatability.json" in workflow
