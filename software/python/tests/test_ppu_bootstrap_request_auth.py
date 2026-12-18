@@ -272,7 +272,9 @@ def test_status_reports_explicit_interface_contract_versions(ppu):
                                 _signed(server.server_port, "GET", "/v1/status", None)):
         assert status == 200, raw
         capabilities = json.loads(raw)["capabilities"]
-        assert capabilities["contracts"] == {"bootstrap_api": 1, "job_fpga_resolution": 1}
+        assert capabilities["contracts"] == {
+            "bootstrap_api": 1, "job_fpga_resolution": 1, "runtime_deploy_authorization": 1,
+        }
         assert all(type(v) is int for v in capabilities["contracts"].values())
         assert {"runtime_deployment", "identity_update", "fpga_update",
                 "bundle_v3_b3_install"} <= set(capabilities)
@@ -450,6 +452,22 @@ def test_enrolled_manager_writes_with_mutual_proof(ppu, tmp_path: Path):
     code, payload = coordinator.create_upload("z2", {"size": 4, "sha256": "0" * 64})
     assert code == 201 and payload["upload"]["upload_id"]
     assert len(_uploads(paths)) == 1
+
+
+def test_legacy_bootstrap_contract_refused_without_upload_post(ppu, tmp_path, monkeypatch, capsys):
+    server, paths = ppu
+    monkeypatch.delitem(service.INTERFACE_CONTRACTS, "runtime_deploy_authorization")
+    store, coordinator = _manager(tmp_path, server.server_port)
+    store.set("z2", server.device_id(), TOKEN, generation=1)
+
+    status, response = coordinator.create_upload("z2", UPLOAD)
+    assert status == 409 and response["error"]["code"] == "PPU_INTERFACE_CONTRACT_INCOMPATIBLE"
+
+    requests = capsys.readouterr().err
+    assert "GET /v1/status" in requests
+    assert "POST /v1/uploads" not in requests
+    assert _uploads(paths) == []
+    assert server.operation_status()["operation_state"] == "IDLE"
 
 
 def test_status_timeout_is_unavailable_not_a_credential_rejection(ppu, tmp_path: Path, monkeypatch):
