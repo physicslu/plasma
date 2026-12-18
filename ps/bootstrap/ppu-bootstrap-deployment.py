@@ -1302,6 +1302,15 @@ class DeploymentCoordinator:
         # Quiesce only stops admission; process exit is a separate requirement.
         self.installer.stop_python_consumers(self._installer_paths())
 
+    def _write_python_selection(self, evidence):
+        directory = self.paths.product_root / PYTHON_EVIDENCE.parent
+        if directory.is_symlink() or directory.exists() and not directory.is_dir():
+            raise DeploymentError("PYTHON_EVIDENCE_DIRECTORY_INVALID")
+        directory.mkdir(mode=0o755, parents=True, exist_ok=True)
+        directory.chmod(0o755)
+        _write_private_atomic(self.paths.product_root / PYTHON_EVIDENCE,
+            (json.dumps(evidence, indent=2, sort_keys=True) + "\n").encode(), 0o644)
+
     def _restore_python(self, saved):
         if saved is None:
             return
@@ -1365,8 +1374,7 @@ class DeploymentCoordinator:
             evidence["tree"] = {"action": action, "preserved_damaged_tree": str(preserved)}
             evidence["integrity"] = "VERIFIED"
             evidence["tree_proof"] = None
-            _write_private_atomic(self.paths.product_root / PYTHON_EVIDENCE,
-                (json.dumps(evidence, indent=2, sort_keys=True) + "\n").encode(), 0o644)
+            self._write_python_selection(evidence)
             repaired = _python_tree_state(self.paths.product_root, self.installer._verify_internal_hashes)
             if repaired["integrity"] != "VERIFIED":
                 raise DeploymentError("PYTHON_ACTIVATION_UNVERIFIED")
@@ -2853,6 +2861,10 @@ class DeploymentCoordinator:
                     "config_directory": ({"mode": stat.S_IMODE(self.paths.config_root.stat().st_mode),
                         "uid": self.paths.config_root.stat().st_uid,
                         "gid": self.paths.config_root.stat().st_gid} if self.paths.config_root.is_dir() else None),
+                    "install_directory": ({"mode": stat.S_IMODE((self.paths.product_root / "install").stat().st_mode),
+                        "uid": (self.paths.product_root / "install").stat().st_uid,
+                        "gid": (self.paths.product_root / "install").stat().st_gid}
+                        if (self.paths.product_root / "install").is_dir() else None),
                     "current": os.readlink(self.paths.product_root / "current")
                                if (self.paths.product_root / "current").is_symlink() else None,
                 }
@@ -3077,6 +3089,14 @@ class DeploymentCoordinator:
                 self.paths.config_root.chmod(directory["mode"])
             elif self.paths.config_root.is_dir():
                 self.paths.config_root.rmdir()  # refuse unexpected remaining data
+            install_directory = activation["install_directory"]
+            install_root = self.paths.product_root / "install"
+            if install_directory is not None and install_root.is_dir():
+                if sys.platform != "win32":
+                    os.chown(install_root, install_directory["uid"], install_directory["gid"])
+                install_root.chmod(install_directory["mode"])
+            elif install_root.is_dir():
+                install_root.rmdir()  # refuse unexpected remaining data
             current = self.paths.product_root / "current"
             if activation["current"] is None:
                 current.unlink(missing_ok=True)
@@ -3210,7 +3230,7 @@ class DeploymentCoordinator:
                     tool = _load_installer(Path(__file__).with_name("z2-python-runtime.py"))
                     candidate = tool.install_artifact(
                         request.python_artifact, sidecar=request.python_sidecar,
-                        product_root=self.paths.product_root, prepare=True)
+                        product_root=self.paths.product_root)
                 pending = _python_tree_state(
                     self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root), candidate)
                 python_path = Path(candidate["python_path"]) if candidate else Path(request.plasma_python)
@@ -3324,8 +3344,7 @@ class DeploymentCoordinator:
                 if python_tree.get("repair") == "pending":
                     python_tree = self._complete_python_repair(python_tree, snapshot)
                 elif candidate is not None:
-                    _write_private_atomic(self.paths.product_root / PYTHON_EVIDENCE,
-                        (json.dumps(candidate, indent=2, sort_keys=True) + "\n").encode(), 0o644)
+                    self._write_python_selection(candidate)
                 try:
                     identity = self._install_control_plane(plane, verified, record.transaction_id)
                     unit_changes = self._install_bootstrap_units(units)

@@ -523,12 +523,11 @@ def _stage_tree(source_root: Path, tree_sums: bytes, target: Path) -> Path:
     return staging
 
 
-def _install_tree(source_root: Path, tree_sums: bytes, target: Path, *, prepare: bool = False) -> dict[str, object]:
+def _install_tree(source_root: Path, tree_sums: bytes, target: Path) -> dict[str, object]:
     """Verify/reuse or stage a candidate for the existing Coordinator.
 
     An existing tree is never replaced here, regardless of recorded service
-    state. Only the Coordinator can stop consumers and activate/restore it.
-    First offline provisioning can install into an absent target.
+    state. Only the Coordinator can activate/restore a staged tree.
     """
     if target.exists() or target.is_symlink():
         if target.is_symlink() or not target.is_dir():
@@ -549,10 +548,7 @@ def _install_tree(source_root: Path, tree_sums: bytes, target: Path, *, prepare:
         return {"action": action + "_deferred", "damage": (damage or "")[:300],
                 "staged": str(staging)}
     staging = _stage_tree(source_root, tree_sums, target)
-    if prepare:
-        return {"action": "install_deferred", "staged": str(staging)}
-    os.replace(staging, target)
-    return {"action": "installed"}
+    return {"action": "install_deferred", "staged": str(staging)}
 
 
 def _require_target() -> None:
@@ -570,12 +566,9 @@ def install_artifact(
     *,
     sidecar: Path | None = None,
     product_root: Path = Path("/opt/plasma"),
-    prepare: bool = False,
 ) -> dict[str, object]:
     _require_target()
     product_root = product_root.resolve()
-    if not prepare and (product_root / "install/last-install.json").exists():
-        raise PythonRuntimeArtifactError("active Runtime Python is owned by the Deployment Coordinator")
     artifact = artifact.resolve()
     if not artifact.is_file():
         raise PythonRuntimeArtifactError(f"Python runtime artifact is missing: {artifact}")
@@ -589,7 +582,7 @@ def install_artifact(
             version=str(record["python_version"]), source_ref=record.get("source_ref"),
             ownership_boundary=record.get("ownership_boundary"),
             tree_sha256sums=str(record["tree_sha256sums"]), tree={"action": "reused"},
-            fingerprint=fingerprint, extracted=False, publish=not prepare)
+            fingerprint=fingerprint, extracted=False)
     with tempfile.TemporaryDirectory(prefix="plasma-python-verify-") as temporary:
         verified = _verified_archive_contents(
             artifact, archive_sha256, Path(temporary) / "verified")
@@ -602,22 +595,20 @@ def install_artifact(
         python_root.mkdir(parents=True, exist_ok=True)
         python_root.chmod(0o755)
         tree_sums = _tree_sums(Path(str(verified["root"])))
-        tree = _install_tree(source_root, tree_sums, target, prepare=prepare)
+        tree = _install_tree(source_root, tree_sums, target)
         fingerprint = tree.pop("fingerprint", None)
         return _record_install(
             product_root, artifact.name, archive_sha256, target,
             version=version, source_ref=manifest.get("source_ref"),
             ownership_boundary=manifest.get("ownership_boundary"),
             tree_sha256sums=hashlib.sha256(tree_sums).hexdigest(), tree=tree,
-            fingerprint=fingerprint, extracted=True,
-            publish=not prepare and not str(tree["action"]).endswith("_deferred"))
+            fingerprint=fingerprint, extracted=True)
 
 
 def _record_install(
     product_root: Path, artifact_name: str, archive_sha256: str, target: Path, *,
     version: str, source_ref: object, ownership_boundary: object, tree_sha256sums: str,
     tree: dict[str, object], fingerprint: str | None, extracted: bool,
-    publish: bool = True,
 ) -> dict[str, object]:
     deferred = str(tree["action"]).endswith("_deferred")
     probed_root = _staging_path(target) if deferred else target
@@ -629,9 +620,6 @@ def _record_install(
             f"installed runtime version mismatch: expected {version}, got {installed_version}"
         )
     installed = target / installed.relative_to(probed_root)
-    install_root = product_root / "install"
-    install_root.mkdir(parents=True, exist_ok=True)
-    install_root.chmod(0o755)
     evidence = {
         "schema_version": 1,
         "result": "PASS",
@@ -658,17 +646,8 @@ def _record_install(
             "tree_sha256sums": tree_sha256sums,
         },
     }
-    if not publish:
-        return evidence  # Candidate handoff only; the Coordinator owns activation.
-    evidence_path = install_root / "python-runtime.json"
-    temporary_evidence = evidence_path.with_name(f".{evidence_path.name}.tmp-{os.getpid()}")
-    temporary_evidence.write_text(
-        json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
-    temporary_evidence.chmod(0o644)
-    with temporary_evidence.open("rb") as stream:
-        os.fsync(stream.fileno())
-    os.replace(temporary_evidence, evidence_path)
+    # Candidate evidence stays in memory until the Deployment Coordinator has
+    # taken its transaction snapshot and atomically publishes the selection.
     return evidence
 
 

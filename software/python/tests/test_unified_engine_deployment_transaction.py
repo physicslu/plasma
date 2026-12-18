@@ -38,6 +38,7 @@ def _coordinator(tmp_path: Path, installer, tx: str = "tx-u2"):
     counter = iter([100.0 + i for i in range(80)])
     installer.install_root = _paths(tmp_path).bootstrap_install_root
     installer.snapshot_root = _paths(tmp_path).control_plane_snapshots
+    installer.test_systemd_root = _paths(tmp_path).systemd_root
     return deployment.DeploymentCoordinator(
         paths=_paths(tmp_path), installer=installer, clock=lambda: next(counter),
         transaction_id_factory=lambda: tx,

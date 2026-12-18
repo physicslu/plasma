@@ -51,12 +51,6 @@ def test_probe_contract_requires_final_armv7_python_311_or_newer() -> None:
         payload["machine"] = "x86_64"
         MODULE._validated_probe(payload)
 
-
-def test_python_runtime_cli_has_no_independent_install_entrypoint() -> None:
-    with pytest.raises(SystemExit) as error:
-        MODULE.main(["install", "runtime.tar.gz"])
-    assert error.value.code == 2
-
     with pytest.raises(MODULE.PythonRuntimeArtifactError, match="older than required"):
         MODULE._validated_probe(_arm_probe((3, 10, 14)))
 
@@ -66,7 +60,13 @@ def test_python_runtime_cli_has_no_independent_install_entrypoint() -> None:
         MODULE._validated_probe(payload)
 
 
-def test_build_verify_and_install_round_trip_is_source_tree_independent(
+def test_python_runtime_cli_has_no_independent_install_entrypoint() -> None:
+    with pytest.raises(SystemExit) as error:
+        MODULE.main(["install", "runtime.tar.gz"])
+    assert error.value.code == 2
+
+
+def test_build_verify_and_prepare_candidate_is_source_tree_independent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     prefix = _fake_prefix(tmp_path)
@@ -99,17 +99,17 @@ def test_build_verify_and_install_round_trip_is_source_tree_independent(
 
     monkeypatch.setattr(MODULE, "_require_target", lambda: None)
     product_root = tmp_path / "product"
-    evidence = MODULE.install_artifact(
+    candidate = MODULE.install_artifact(
         artifact,
         sidecar=sidecar,
         product_root=product_root,
     )
-    assert evidence["result"] == "PASS"
-    assert evidence["architecture"] == "armv7l"
-    assert str(evidence["python_path"]).startswith(str(product_root / "python" / "3.12.13"))
-    retained = json.loads((product_root / "install" / "python-runtime.json").read_text(encoding="utf-8"))
-    assert retained["artifact_sha256"] == evidence["artifact_sha256"]
-    assert retained["ownership_boundary"]["replaces_system_python"] is False
+    assert candidate["result"] == "PASS"
+    assert candidate["architecture"] == "armv7l"
+    assert candidate["tree"]["action"] == "install_deferred"
+    assert Path(str(candidate["tree"]["staged"])).is_dir()
+    assert not (product_root / "python" / "3.12.13").exists()
+    assert not (product_root / "install" / "python-runtime.json").exists()
 
 
 def test_detached_hash_detects_artifact_tampering(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -170,7 +170,18 @@ def _built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str = "out",
 
 
 def _install(artifact: Path, sidecar: Path, product: Path, **kwargs) -> dict:
-    return MODULE.install_artifact(artifact, sidecar=sidecar, product_root=product, **kwargs)
+    evidence = MODULE.install_artifact(artifact, sidecar=sidecar, product_root=product)
+    staged = evidence.get("tree", {}).get("staged")
+    target = product / "python" / str(evidence["python_version"])
+    if staged and not target.exists() and not (product / "install/python-runtime.json").exists():
+        Path(staged).replace(target)  # represent a previously committed Coordinator transaction
+        evidence["tree"] = {"action": "installed"}
+        evidence["integrity"] = "VERIFIED"
+        evidence["tree_proof"] = None
+        path = product / "install/python-runtime.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n")
+    return evidence
 
 
 def test_installed_tree_is_bound_to_the_verified_input_and_reused_unchanged(tmp_path, monkeypatch):
@@ -257,13 +268,11 @@ def test_damaged_tree_in_use_is_only_staged_and_never_reported_verified(tmp_path
     product = tmp_path / "product"
     _install(artifact, sidecar, product)
     target = product / "python" / "3.12.13"
-    # The installed Runtime's services run this tree: in_use is derived.
+    # The active Runtime owns activation; the artifact tool only stages a candidate.
     (product / "install" / "last-install.json").write_text(json.dumps(
         {"plasma_python": {"path": str(target / "bin" / "python3")}}), encoding="utf-8")
     _damage(target, "corrupt")
-    with pytest.raises(MODULE.PythonRuntimeArtifactError, match="owned by the Deployment Coordinator"):
-        _install(artifact, sidecar, product)
-    result = _install(artifact, sidecar, product, prepare=True)
+    result = _install(artifact, sidecar, product)
     assert result["tree"]["action"] == "repair_deferred"
     assert result["integrity"] == "REPAIR_DEFERRED"
     assert (target / "lib/python3.12/os.py").read_text() == "# tampered\n"  # untouched in place
@@ -284,7 +293,7 @@ def test_valid_different_payload_is_prepared_without_changing_active_selection(t
     target = product / "python" / "3.12.13"
     before = (target / "SHA256SUMS").read_bytes()
     record = (product / "install/python-runtime.json").read_bytes()
-    candidate = _install(other, other_sidecar, product, prepare=True)
+    candidate = _install(other, other_sidecar, product)
     assert candidate["tree"]["action"] == "replace_deferred"
     assert (target / "SHA256SUMS").read_bytes() == before
     assert (product / "install/python-runtime.json").read_bytes() == record

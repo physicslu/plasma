@@ -809,16 +809,27 @@ def _python_device(tmp_path: Path, monkeypatch, *, in_use: bool = False):
                                        output_dir=tmp_path / "py" / "dist", source_ref="cpython-v3.12.13")
     artifact, sidecar = Path(built["artifact"]), Path(built["sidecar"])
 
+    initial = python_tool.install_artifact(artifact, sidecar=sidecar, product_root=paths.product_root)
+    target = paths.product_root / "python" / "3.12.13"
+    Path(initial["tree"]["staged"]).replace(target)  # seed a prior Coordinator commit
+    initial["tree"] = {"action": "installed"}
+    initial["integrity"] = "VERIFIED"
+    initial["tree_proof"] = None
+    evidence_path = paths.product_root / deployment.PYTHON_EVIDENCE
+    evidence_path.parent.mkdir(parents=True, exist_ok=True)
+    evidence_path.write_text(json.dumps(initial, indent=2, sort_keys=True) + "\n")
+
     def install():
-        return python_tool.install_artifact(artifact, sidecar=sidecar, product_root=paths.product_root,
-                                            )
-    install()
+        candidate = python_tool.install_artifact(artifact, sidecar=sidecar, product_root=paths.product_root)
+        if not str(candidate["tree"]["action"]).endswith("_deferred"):
+            evidence_path.write_text(json.dumps(candidate, indent=2, sort_keys=True) + "\n")
+        return candidate
     from dataclasses import replace
     original_load = deployment._load_installer
     monkeypatch.setattr(deployment, "_load_installer", lambda path:
         python_tool if Path(path).name == "z2-python-runtime.py" else original_load(path))
     request = replace(request, python_artifact=artifact, python_sidecar=sidecar)
-    return request, paths, paths.product_root / "python" / "3.12.13", install
+    return request, paths, target, install
 
 
 def _python_coordinator(tmp_path, quiesce=None):
@@ -943,7 +954,7 @@ def _inventory_python_device(tmp_path, monkeypatch):
     # Model the durable state after a Coordinator activation without invoking
     # a second installer from this read-only inventory fixture.
     candidate = python_tool.install_artifact(artifact[0], sidecar=artifact[1],
-        product_root=paths.product_root, prepare=True)
+        product_root=paths.product_root)
     evidence = dict(candidate)
     version = evidence["python_version"]
     target = paths.product_root / "python" / version
@@ -981,8 +992,7 @@ def test_platform_inventory_does_not_publish_an_unactivated_python_candidate(tmp
     active = paths.product_root / "python" / "3.12.13"
     record = (paths.product_root / deployment.PYTHON_EVIDENCE).read_bytes()
     (active / "lib/python3.12/os.py").write_text("# tampered\n")
-    candidate = tool.install_artifact(artifact, sidecar=sidecar, product_root=paths.product_root,
-                                     prepare=True)
+    candidate = tool.install_artifact(artifact, sidecar=sidecar, product_root=paths.product_root)
     assert candidate["tree"]["action"] == "repair_deferred"
     assert (paths.product_root / deployment.PYTHON_EVIDENCE).read_bytes() == record
     walks = _no_tree_walk(monkeypatch)
@@ -1355,6 +1365,7 @@ def test_p2_real_installer_first_activation_failure_uses_coordinator_rollback(tm
     assert coordinator.journal.read().state == "rolled_back"
     assert not paths.product_root.joinpath("current").exists()
     assert not (paths.product_root / deployment.PYTHON_EVIDENCE).exists()
+    assert not (paths.product_root / "install").exists()
     assert not (paths.config_root / "ppu.yaml").exists()
     assert not (paths.systemd_root / "plasma-server.service").exists()
     assert not (paths.systemd_root / "plasma-bootstrap.service").exists()

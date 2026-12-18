@@ -67,6 +67,13 @@ class QualificationInstaller:
         return None
 
     def _systemctl(self, *args):
+        if args[:2] == ("enable", "--no-reload"):
+            wants = self.systemd_root / "multi-user.target.wants"
+            wants.mkdir(exist_ok=True)
+            for name in args[2:]:
+                link = wants / name
+                link.unlink(missing_ok=True)
+                link.symlink_to("../" + name)
         return None
 
     def validate_plasma_python(self, path, *, product_root):
@@ -117,6 +124,7 @@ def _qualification_request(tmp_path: Path):
 
 
 def _qualification_coordinator(tmp_path: Path, installer: QualificationInstaller):
+    installer.systemd_root = tmp_path / "etc" / "systemd" / "system"
     return deployment.DeploymentCoordinator(
         paths=deployment.DeploymentPaths(
             bootstrap_state_root=tmp_path / "bootstrap",
