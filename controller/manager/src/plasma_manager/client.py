@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import time
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -191,6 +193,9 @@ class PPUHttpClient:
             headers=request_headers,
             method=method,
         )
+        observe_status = method == "GET" and path_and_query in {"/api/status", "/api/health/ready"}
+        started = time.monotonic() if observe_status else 0.0
+        phase = "response_headers"
         try:
             try:
                 response = _DIRECT_HTTP.open(request, timeout=timeout_s)
@@ -207,8 +212,17 @@ class PPUHttpClient:
                         "cache-control",
                     } or key.lower() in extra_response_headers
                 }
+                phase = "response_body"
                 response_data = response.read(max_response_bytes + 1)
         except (URLError, OSError, TimeoutError) as exc:
+            if observe_status:
+                cause = exc.reason if isinstance(exc, URLError) else exc
+                logging.getLogger(__name__).warning(
+                    "PPU status transport failed path=%s phase=%s cause=%s errno=%s winerror=%s elapsed_ms=%.1f",
+                    path_and_query, phase, type(cause).__name__,
+                    getattr(cause, "errno", None), getattr(cause, "winerror", None),
+                    (time.monotonic() - started) * 1000,
+                )
             raise PPUTransportError(f"{path_and_query} request failed: {exc}") from exc
 
         if len(response_data) > max_response_bytes:

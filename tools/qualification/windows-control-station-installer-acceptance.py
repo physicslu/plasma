@@ -412,11 +412,12 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
     initial_manager = _direct_installed_manager(release, samples[0])
     settled_private_bytes = [initial_manager["private_bytes"]]
     batch_ids = []
+    batch_count = 6
     sampler.start()
     try:
         # Keep one SCM generation alive across identical Browser workloads.
         # Include three more batches after the initial warm-up observations.
-        for _ in range(6):
+        for _ in range(batch_count):
             result = subprocess.run(
                 [str(node), str(cli), "test", "--config=playwright.mock-cd.config.ts",
                  "installed-mock-batch.spec.ts", "--reporter=line"],
@@ -455,6 +456,15 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
     finally:
         stopped.set()
         sampler.join(timeout=65)
+        if len(settled_private_bytes) != batch_count + 1 or sampler.is_alive() or sample_errors:
+            observed = samples.copy()
+            print("Windows installed Mock 8x8 partial memory (NOT acceptance): " + json.dumps({
+                "samples": len(observed), "idle_working_set_bytes": observed[0]["working_set_bytes"],
+                "max_working_set_bytes": max(s["working_set_bytes"] for s in observed),
+                "manager_pid": initial_manager["pid"], "completed_batch_ids": batch_ids,
+                "manager_private_bytes_idle_then_after_each_batch": settled_private_bytes,
+                "sampler_errors": sample_errors, "sampler_still_running": sampler.is_alive(),
+            }), flush=True)
     if sampler.is_alive() or sample_errors or len(samples) < 2:
         raise InstallerAcceptanceError("installed runtime memory sampling did not complete")
     for sample in samples[1:]:

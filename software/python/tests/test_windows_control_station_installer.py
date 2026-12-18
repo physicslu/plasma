@@ -36,6 +36,35 @@ def _load_acceptance():
     return module
 
 
+def test_failed_browser_batch_stays_failed_and_reports_partial_memory(tmp_path, monkeypatch, capsys):
+    module = _load_acceptance()
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(module, "_managed_mock_identity", lambda: [("mock-ppu-01",)])
+    sample = {"working_set_bytes": 42, "role_process_candidates": []}
+    monkeypatch.setattr(module, "_runtime_memory_sample", lambda _release: sample)
+    monkeypatch.setattr(module, "_shared_role_workers", lambda _release, _roles: [])
+    monkeypatch.setattr(module, "_direct_installed_manager",
+                        lambda _release, _sample: {"pid": 7, "private_bytes": 31})
+    cli = tmp_path / "node_modules" / "@playwright" / "test" / "cli.js"
+    cli.parent.mkdir(parents=True)
+    cli.touch()
+    calls = []
+    def fail_batch(*args, **kwargs):
+        calls.append(1)
+        return module.subprocess.CompletedProcess(args, 1, stdout="original batch failure")
+    monkeypatch.setattr(module.subprocess, "run", fail_batch)
+
+    with pytest.raises(module.InstallerAcceptanceError, match="did not return one passing proof"):
+        module._assert_managed_mock_batch(Path("node.exe"), tmp_path, tmp_path)
+    out = capsys.readouterr().out
+    assert calls == [1]
+    assert "original batch failure" in out
+    assert "restart recovery: PASS" not in out
+    payload = json.loads(out.split("partial memory (NOT acceptance): ", 1)[1])
+    assert payload["completed_batch_ids"] == []
+    assert payload["manager_private_bytes_idle_then_after_each_batch"] == [31]
+
+
 def test_installed_mock_fleet_defaults_and_bounds(tmp_path):
     from plasma_server.mock_ppu._windows_job import mock_fleet_size
     from plasma_server.mock_ppu._windows_pipe import native_mock_host
