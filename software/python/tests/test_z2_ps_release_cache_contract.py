@@ -58,7 +58,7 @@ def test_unpinned_candidate_is_uploaded_then_refused() -> None:
                                "::test_formal_artifact_is_pinned_by_bytes_and_build_identity")
     order = [job.index(f"      - name: {name}\n") for name in (
         "Verify Python artifact without executing ARM code on x86 host",
-        "Install Python artifact on fresh Ubuntu 22.04 ARMv7 userspace",
+        "Verify and smoke Python artifact in isolated Ubuntu 22.04 ARMv7 userspace",
         "Upload qualified Plasma Python runtime candidate",
         "Enforce the pinned build identity",
         "Refuse an unpinned compile as a release input")]
@@ -187,18 +187,18 @@ def test_restore_skips_only_build_not_verification() -> None:
         "Restore the pinned artifact by immutable producer or release",
         "Build CPython against Ubuntu 22.04 ARMv7 userspace",
         "Verify Python artifact without executing ARM code on x86 host",
-        "Install Python artifact on fresh Ubuntu 22.04 ARMv7 userspace",
+        "Verify and smoke Python artifact in isolated Ubuntu 22.04 ARMv7 userspace",
         "Save the pinned ARMv7 Python artifact",
         "Upload qualified Plasma Python runtime candidate",
     )]
     assert order == sorted(order)
     for name in ("Verify Python artifact without executing ARM code on x86 host",
-                 "Install Python artifact on fresh Ubuntu 22.04 ARMv7 userspace"):
+                 "Verify and smoke Python artifact in isolated Ubuntu 22.04 ARMv7 userspace"):
         assert "        if:" not in step(name).split("\n", 2)[1]
     assert 'test -f "$artifact"' in text
     assert 'test -f "$artifact.sha256"' in text
     assert 'python scripts/z2-python-runtime.py verify "$artifact" --sidecar "$artifact.sha256"' in text
-    assert '"/opt/plasma/python/${PYTHON_VERSION}/bin/python3" -c' in text
+    assert '[verified["python_path"], "-I", "-B", "-c"' in text
 
 
 def test_cache_is_not_the_release_distribution_boundary() -> None:
