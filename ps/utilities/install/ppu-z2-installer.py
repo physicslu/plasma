@@ -1129,6 +1129,41 @@ def _prepare_stage_c_runtime(paths: InstallPaths) -> None:
         p.chmod(mode)
 
 
+def stop_python_consumers(paths) -> None:
+    """Stop exact PLASMA units, then prove no process uses its interpreter tree.
+
+    Only the Coordinator calls this after admission/quiesce. A missing Runtime
+    or successful systemctl is not a process-exit proof. Unknown access refuses.
+    """
+    result = subprocess.run(
+        ["systemctl", "list-units", "--all", "--plain", "--no-legend",
+         "plasma-package@*.service"], capture_output=True, text=True, check=True)
+    instances = []
+    for line in result.stdout.splitlines():
+        name = line.split()[0]
+        if not re.fullmatch(r"plasma-package@[A-Za-z0-9_.\\:-]+\.service", name):
+            raise Z2InstallerError("PYTHON_PACKAGE_UNIT_UNKNOWN")
+        instances.append(name)
+    _systemctl("stop", *instances, "plasma-web.service", "plasma-server.service",
+               "plasma-runtime-activation.service", "plasma-package-control.service",
+               "plasma-site-worker.service")
+    root = str(paths.product_root / "python") + "/"
+    for process in Path("/proc").iterdir():
+        if not process.name.isdecimal():
+            continue
+        try:
+            for link in ("exe", "cwd"):
+                value = os.readlink(process / link)
+                if value.startswith(root):
+                    raise Z2InstallerError(f"PYTHON_TREE_IN_USE:{process.name}:{link}")
+            if root in (process / "maps").read_text():
+                raise Z2InstallerError(f"PYTHON_TREE_IN_USE:{process.name}:maps")
+        except (FileNotFoundError, ProcessLookupError):
+            continue  # exited, or a kernel thread without an executable
+        except PermissionError as exc:
+            raise Z2InstallerError(f"PYTHON_CONSUMER_STATE_UNKNOWN:{process.name}") from exc
+
+
 def _install_base_release(
     verified: VerifiedRelease,
     *,
@@ -1203,6 +1238,7 @@ def _install_base_release(
         gateway_host=gateway_host,
     )
 
+    inputs = activation_inputs or {}
     try:
         (config_writer or _write_text_atomic)(config_path, config, 0o640)
         os.chown(
@@ -1231,7 +1267,6 @@ def _install_base_release(
                     and invocations[unit] == (last.get("service_invocations") or {}).get(unit))
         changed_paths = {item.path for item in snapshots if _snapshot_file(item.path) != item}
         units_changed = bool(changed_paths)
-        inputs = activation_inputs or {}
         changed = (previous != release_target or release_tree["action"] != "reused"
                    or inputs.get("python_action") != "reused"
                    or inputs.get("control_plane_changed") is not False)
@@ -1295,16 +1330,17 @@ def _install_base_release(
                 on_rollback()
             except Exception as exc:
                 rollback_errors.append(f"control plane: {exc}")
-        try:
-            _rollback_activation(
-                paths=paths,
-                previous=previous,
-                snapshots=snapshots,
-                config_root_snapshot=config_root_snapshot,
-                systemctl=systemctl,
-            )
-        except Exception as rollback_exc:
-            rollback_errors.append(str(rollback_exc))
+        if not inputs.get("coordinator_snapshot"):
+            try:
+                _rollback_activation(
+                    paths=paths,
+                    previous=previous,
+                    snapshots=snapshots,
+                    config_root_snapshot=config_root_snapshot,
+                    systemctl=systemctl,
+                )
+            except Exception as rollback_exc:
+                rollback_errors.append(str(rollback_exc))
         if rollback_errors:
             raise Z2InstallerError(
                 f"activation failed ({activation_exc}); rollback also failed ({'; '.join(rollback_errors)})"
@@ -1788,6 +1824,8 @@ def install_release(
             helper_snapshot=helper_snapshot,
         )
     except Exception as activation_exc:
+        if (activation_inputs or {}).get("coordinator_snapshot"):
+            raise  # The existing Coordinator callback restored the complete set.
         helper_rollback_errors: list[str] = []
         try:
             _restore_file(helper_snapshot)
@@ -1838,7 +1876,7 @@ def install_release(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Install a verified Plasma PPU release on PYNQ-Z2 without replacing PYNQ System Python"
+        description="Verify a PPU release; activation belongs to the Bootstrap Deployment Coordinator"
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -1846,21 +1884,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     verify.add_argument("--release-artifact", required=True, type=Path)
     verify.add_argument("--sidecar", type=Path)
 
-    install = sub.add_parser("install", help="install and activate one PS-only PPU release")
-    install.add_argument("--release-artifact", required=True, type=Path)
-    install.add_argument("--sidecar", type=Path)
-    install.add_argument("--plasma-python", required=True, type=Path)
-    install.add_argument("--gateway-host", required=True)
-    install.add_argument("--ppu-id", default="z2-dev-01")
-    install.add_argument("--facility-id", default="lab")
-    install.add_argument("--display-name", default="Plasma Z2 PS")
-    install.add_argument("--site-count", type=int, default=MAX_SUPPORTED_SITES,
-                         help="Site topology for a fresh ppu.yaml (1..8); upgrades retain existing config")
-    install.add_argument("--product-root", type=Path, default=Path("/opt/plasma"))
-    install.add_argument("--config-root", type=Path, default=Path("/etc/plasma"))
-    install.add_argument("--state-root", type=Path, default=Path("/var/lib/plasma"))
-    install.add_argument("--log-root", type=Path, default=Path("/var/log/plasma"))
-    install.add_argument("--systemd-root", type=Path, default=Path("/etc/systemd/system"))
     args = parser.parse_args(argv)
 
     try:
@@ -1886,30 +1909,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 return 0
 
-            _require_target_baseline()
-            paths = InstallPaths(
-                product_root=args.product_root,
-                config_root=args.config_root,
-                state_root=args.state_root,
-                log_root=args.log_root,
-                systemd_root=args.systemd_root,
-            )
-            python_runtime = validate_plasma_python(
-                args.plasma_python,
-                product_root=paths.product_root,
-            )
-            evidence = install_release(
-                verified,
-                python_runtime=python_runtime,
-                gateway_host=args.gateway_host,
-                paths=paths,
-                ppu_id=args.ppu_id,
-                facility_id=args.facility_id,
-                display_name=args.display_name,
-                site_count=args.site_count,
-            )
-            print(json.dumps(evidence, indent=2, sort_keys=True))
-            return 0
     except (OSError, subprocess.SubprocessError, Z2InstallerError) as exc:
         print(f"ppu-z2-installer: {exc}", file=sys.stderr)
         return 2

@@ -652,7 +652,9 @@ def test_full_copy_activates_through_the_preserving_installer() -> None:
     assert 'with_name("ppu-z2-installer.py")' in source
     assert source.count("self.installer.install_release(") == 1
     assert "config_writer" not in source
-    assert "ppu.yaml" not in source
+    assert '"config": capture(self.paths.config_root' in source  # durable rollback only
+    assert '"ppu.yaml"' in source
+    assert "config_writer=" not in source
     assert "site_count=request.site_count" in source
     cli = (ROOT / "utilities" / "plasmactl" / "backends" / "plasmactl-z2-ps").read_text(encoding="utf-8")
     assert '--site-count "$site_count"' in cli
@@ -985,3 +987,44 @@ def test_dps02_activation_readiness_stays_bounded(monkeypatch: pytest.MonkeyPatc
 def test_dps02_kit_verify_readiness_uses_the_same_bound() -> None:
     backend = (ROOT / "utilities" / "plasmactl" / "backends" / "plasmactl-z2-ps").read_text(encoding="utf-8")
     assert f"deadline = time.monotonic() + {installer.GATEWAY_READINESS_DEADLINE_S}\n" in backend
+
+
+@pytest.mark.parametrize("use", ["exe", "cwd", "maps", "unknown", None])
+def test_p2_python_replacement_requires_all_consumers_to_exit(tmp_path, monkeypatch, use):
+    import os
+    from types import SimpleNamespace
+    root = tmp_path / "product/python/3.12.13"
+    root.mkdir(parents=True)
+    proc = tmp_path / "proc"
+    process = proc / "123"
+    process.mkdir(parents=True)
+    (process / "exe").symlink_to(root / "bin/python3" if use == "exe" else "/usr/bin/python3")
+    (process / "cwd").symlink_to(root if use == "cwd" else tmp_path)
+    (process / "maps").write_text(str(root / "lib/libpython.so") if use == "maps" else "")
+    old_path, old_readlink = Path, os.readlink
+    monkeypatch.setattr(installer, "Path", lambda value: proc if value == "/proc" else old_path(value))
+    def readlink(value, *args, **kwargs):
+        if use == "unknown" and old_path(value) == process / "exe":
+            raise PermissionError("unobservable")
+        return old_readlink(value, *args, **kwargs)
+    monkeypatch.setattr(installer.os, "readlink", readlink)
+    monkeypatch.setattr(installer.subprocess, "run", lambda *args, **kwargs:
+        SimpleNamespace(returncode=0, stdout="plasma-package@job123.service loaded active running\n"))
+    stopped = []
+    monkeypatch.setattr(installer, "_systemctl", lambda *args: stopped.append(args))
+    paths = SimpleNamespace(product_root=tmp_path / "product")
+    if use:
+        with pytest.raises(installer.Z2InstallerError, match="PYTHON_(TREE_IN_USE|CONSUMER_STATE_UNKNOWN)"):
+            installer.stop_python_consumers(paths)
+    else:
+        installer.stop_python_consumers(paths)
+    assert stopped[0][0:2] == ("stop", "plasma-package@job123.service")
+    assert "plasma-bootstrap.service" not in stopped[0]
+
+
+def test_p2_installer_has_no_standalone_activation_entry(monkeypatch):
+    called = []
+    monkeypatch.setattr(installer, "install_release", lambda *args, **kwargs: called.append(True))
+    with pytest.raises(SystemExit) as error:
+        installer.main(["install", "--release-artifact", "/untrusted"])
+    assert error.value.code == 2 and called == []

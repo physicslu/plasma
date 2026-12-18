@@ -57,8 +57,18 @@ class FakeInstaller:
     def verify_control_plane(self, verified):
         return verify_real_control_plane(verified)
 
+    def stop_python_consumers(self, paths):
+        self.calls.append("stop-python-consumers")
+
     def _systemctl(self, *args):
         self.calls.append(("systemctl", *args))
+        if args[:2] == ("enable", "--no-reload") and hasattr(self, "test_systemd_root"):
+            wants = self.test_systemd_root / "multi-user.target.wants"
+            wants.mkdir(exist_ok=True)
+            for name in args[2:]:
+                link = wants / name
+                link.unlink(missing_ok=True)
+                link.symlink_to("../" + name)
 
     def validate_plasma_python(self, path, *, product_root):
         self.calls.append("python")
@@ -124,6 +134,7 @@ def _request(tmp_path: Path):
 
 def _coordinator(tmp_path: Path, installer, runtime_restart_quiesce=None):
     counter = iter([100.0 + i for i in range(30)])
+    installer.test_systemd_root = _paths(tmp_path).systemd_root
     if runtime_restart_quiesce is None:
         def runtime_restart_quiesce():
             installer.calls.append("quiesce")
@@ -157,7 +168,10 @@ def test_successful_transaction_orders_verify_stage_activate_health(tmp_path: Pa
     assert result["transaction"]["state"] == "runtime_active"
     assert result["transaction"]["api_transaction_id"] is None  # Local CLI remains independent.
     assert result["capabilities"]["fpga_update"] is False
-    assert installer.calls == ["verify", "python", "baseline", "previous", "stage", "quiesce", "activate", "health"]
+    assert installer.calls == ["verify", "python", "baseline", "previous", "stage", "quiesce",
+        ("systemctl", "daemon-reload"),
+        ("systemctl", "enable", "--no-reload", "plasma-bootstrap.service", "plasma-enroll-boot.service"),
+        "activate", "health"]
     journal = json.loads(coordinator.paths.journal.read_text(encoding="utf-8"))
     assert journal["state"] == "runtime_active"
     assert coordinator.paths.journal.stat().st_mode & 0o077 == 0
@@ -329,7 +343,8 @@ def test_upgrade_quiesce_denial_is_terminal_before_activation(tmp_path: Path):
     assert journal["state"] == "verify_failed"
     assert journal["error_code"] == "runtime_quiesce_denied"
     # A refused upgrade leaves the PPU deployable again (no recovery_required).
-    assert deployment.DeploymentCoordinator(paths=_paths(tmp_path), installer=FakeInstaller(), runtime_restart_quiesce=lambda: {}).execute(_request(tmp_path))["result"] == "PASS"
+    assert _coordinator(tmp_path, FakeInstaller(), runtime_restart_quiesce=lambda: {}).execute(
+        _request(tmp_path))["result"] == "PASS"
 
 
 def test_fresh_install_needs_no_runtime_quiesce(tmp_path: Path):

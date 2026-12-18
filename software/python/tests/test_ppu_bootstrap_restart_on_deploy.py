@@ -59,6 +59,13 @@ class FakeSystemd:
             rc = self.systemd_run_rc if unit not in self.units else 1
             self.units.add(unit)
             return SimpleNamespace(returncode=rc, stdout="", stderr="unit exists" if rc else "")
+        if argv[1] == "show" and "--property=FragmentPath,NeedDaemonReload,ExecStart,Before,After" in argv:
+            name = argv[2]
+            path = self.paths.systemd_root / name
+            command = next(line[10:] for line in path.read_text().splitlines() if line.startswith("ExecStart="))
+            return SimpleNamespace(returncode=0, stderr="", stdout=(
+                f"FragmentPath={path}\nNeedDaemonReload=no\nExecStart={{ argv[]={command} ; }}\n"
+                "Before=plasma-bootstrap.service\nAfter=network-online.target\n"))
         if argv[1:3] == ["show", "-p"]:
             return SimpleNamespace(returncode=0, stdout=f"{self.pid}\n", stderr="")
         if argv[1] == "is-active":
@@ -68,7 +75,7 @@ class FakeSystemd:
                 self.pid += 1
                 if self.record_running_code:
                     deployment.write_running_code(self.paths.bootstrap_state_root,
-                                                  self.paths.bootstrap_install_root, pid=self.pid)
+                                                  self.paths.bootstrap_install_root, pid=self.pid, systemd_root=self.paths.systemd_root)
             return SimpleNamespace(returncode=self.restart_rc, stdout="", stderr="")
         raise AssertionError(argv)
 
@@ -433,7 +440,7 @@ def test_mock_runtime_without_physical_deployment_keeps_commissioning_available(
 # 1 -------------------------------------------------------------------------------
 def test_unchanged_running_code_is_not_restarted(tmp_path):
     paths = _device(tmp_path)
-    deployment.write_running_code(paths.bootstrap_state_root, paths.bootstrap_install_root, pid=100)
+    deployment.write_running_code(paths.bootstrap_state_root, paths.bootstrap_install_root, pid=100, systemd_root=paths.systemd_root)
     systemd = FakeSystemd(paths)
     restarter, _ = _restart(paths, systemd)
     # Even with a change set, the running process already runs the installed bytes.
@@ -940,3 +947,57 @@ def test_dps02_running_bootstrap_keeps_the_code_based_decision(tmp_path):
     receipt = restarter.after_deploy(_result(changed=()), api_transaction_id=None)
     assert receipt["state"] == "not_required" and receipt["basis"] == "changed_files"
     assert systemd.restarts() == 0
+
+
+def test_p2_unit_only_change_restarts_with_loaded_unit_evidence(tmp_path):
+    paths = _device(tmp_path)
+    deployment.write_running_code(paths.bootstrap_state_root, paths.bootstrap_install_root,
+                                  pid=100, systemd_root=paths.systemd_root)
+    unit = paths.systemd_root / UNIT
+    unit.write_text(unit.read_text() + "RestartSec=7\n")
+    systemd = FakeSystemd(paths)
+    restarter, _ = _restart(paths, systemd)
+    receipt = restarter.after_deploy(_result(changed=("systemd/" + UNIT,)), api_transaction_id=None)
+    assert receipt["state"] == "restarted"
+    assert receipt["unit_evidence"][UNIT]["sha256"] == hashlib.sha256(unit.read_bytes()).hexdigest()
+    assert receipt["unit_evidence"][UNIT]["loaded"]["NeedDaemonReload"] == "no"
+
+
+def test_p2_lost_timer_recovers_started_bootstrap_without_second_restart(tmp_path):
+    paths = _device(tmp_path)
+    _old_running_code(paths)
+    systemd = FakeSystemd(paths)
+    restarter, _ = _restart(paths, systemd)
+    receipt = restarter.after_deploy(_result(), api_transaction_id=API)
+    assert receipt["state"] == "scheduled"
+    # New process after reboot/service-manager recovery; transient timer was lost.
+    systemd.pid = 101
+    deployment.write_running_code(paths.bootstrap_state_root, paths.bootstrap_install_root,
+                                  pid=101, systemd_root=paths.systemd_root)
+    recovered = restarter.reconcile_started()
+    assert recovered["state"] == "restarted" and recovered["recovered"] is True
+    assert systemd.restarts() == 0
+    assert restarter.reconcile_started()["state"] == "restarted"
+
+
+@pytest.mark.parametrize("fault", ["reload", "fragment", "command", "dependency"])
+def test_p2_running_unit_mismatch_fails_existing_restart_receipt(tmp_path, fault):
+    paths = _device(tmp_path)
+    (paths.systemd_root / "plasma-enroll-boot.service").write_text(
+        "[Service]\nExecStart=/usr/bin/python3 /opt/plasma/bootstrap/ppu-enroll.py boot-consume\n")
+    _old_running_code(paths)
+    systemd = FakeSystemd(paths)
+    def bad(argv, **kwargs):
+        result = systemd(argv, **kwargs)
+        if argv[1] == "show" and argv[2] == "plasma-enroll-boot.service":
+            before, after = {
+                "reload": ("NeedDaemonReload=no", "NeedDaemonReload=yes"),
+                "fragment": (f"FragmentPath={paths.systemd_root}", "FragmentPath=/wrong"),
+                "command": ("argv[]=/usr/bin/python3", "argv[]=/wrong/python"),
+                "dependency": ("Before=plasma-bootstrap.service", "Before=unrelated.service"),
+            }[fault]
+            result.stdout = result.stdout.replace(before, after)
+        return result
+    restarter, _ = _restart(paths, bad)
+    receipt = restarter.after_deploy(_result(), api_transaction_id=None)
+    assert receipt["state"] == "failed" and receipt["reason"] == "RUNNING_UNIT_UNVERIFIED"

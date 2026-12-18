@@ -125,10 +125,14 @@ def test_plasmactl_reports_exit_3_only_for_an_unmutated_refusal(tmp_path, tool_r
     assert _openocd_step(tmp_path, tool_rc, mutated=mutated).returncode == expected
 
 
-def test_plasmactl_marks_python_install_as_a_mutation():
+def test_plasmactl_leaves_python_activation_to_the_deployment_coordinator():
     source = PLASMACTL.read_text(encoding="utf-8")
     python_step = re.search(r"\ninstall_or_reuse_python\(\) \{\n.*?\n\}\n", source, re.S).group(0)
-    assert python_step.index("preinstall_mutated=1") < python_step.index('python3 "$python_runtime_tool"')
+    activation = re.search(r"\nactivate_release\(\) \{\n.*?\n\}\n", source, re.S).group(0)
+    assert 'python3 "$python_runtime_tool"' not in python_step
+    assert 'args+=(--python-artifact "$python_artifact")' in activation
+    assert activation.index('args+=(--python-artifact "$python_artifact")') < activation.index(
+        'python3 "$deployment_tool" "${args[@]}"')
 
 
 # --- kit tool: only a structured, unmutated refusal becomes exit 3 ---------------------
