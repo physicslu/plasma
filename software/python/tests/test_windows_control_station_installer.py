@@ -86,32 +86,22 @@ def test_winsw_hash_fails_closed(tmp_path: Path) -> None:
 
 
 def test_windows_service_launchers_only_use_bundled_runtimes() -> None:
-    manager = (REPO_ROOT / "controller" / "packaging" / "windows" / "run-manager.ps1").read_text(encoding="utf-8")
-    console = (REPO_ROOT / "controller" / "packaging" / "windows" / "run-console.ps1").read_text(encoding="utf-8")
+    from xml.etree import ElementTree
 
-    assert "Resolve-BundledPython" in manager
-    assert "..\\host-runtime\\python\\python.exe" in manager
-    assert "Get-MachineRegisteredPythonCandidates" not in manager
-    assert "GetEnvironmentVariable('Path', 'Machine')" not in manager
-    assert "Get-Command python.exe" not in manager
-    assert "HKLM:" not in manager
-    assert "Plasma Manager bundled Python runtime:" in manager
-    assert "[switch]$PreflightOnly" in manager
-    assert "manager.pyz" not in manager
-    assert "manager-venv" in manager
-    assert manager.index("$env:PYTHONDONTWRITEBYTECODE = '1'") < manager.index(
-        "& $python -I -B $runtime --config $configPath"
-    )
-
-    assert "Resolve-BundledNode" in console
-    assert "..\\host-runtime\\node\\node.exe" in console
-    assert "GetEnvironmentVariable('Path', 'Machine')" not in console
-    assert "Get-Command node.exe" not in console
-    assert "Plasma Console bundled Node.js runtime:" in console
-    assert "[switch]$PreflightOnly" in console
-    assert "$null -ne $aliasContent" in console
-    assert "([string]$aliasContent).Trim()" in console
-    assert "$env:PLASMA_FLEET_UI_ENABLED = '1'" in console
+    windows = REPO_ROOT / "controller" / "packaging" / "windows"
+    manager = ElementTree.parse(windows / "plasma-manager-service.xml").getroot()
+    console = ElementTree.parse(windows / "plasma-console-service.xml").getroot()
+    assert manager.findtext("executable") == r"%BASE%\..\manager-venv\Scripts\python.exe"
+    assert console.findtext("executable") == r"%BASE%\..\host-runtime\node\node.exe"
+    assert '-I -B' in manager.findtext("arguments")
+    assert r'runtime\manager\run-manager.py' in manager.findtext("arguments")
+    assert r'--require "%BASE%\console-environment.cjs"' in console.findtext("arguments")
+    assert r'runtime\console\server.js' in console.findtext("arguments")
+    assert manager.find("env[@name='PYTHONDONTWRITEBYTECODE']").get("value") == "1"
+    assert manager.find("env[@name='PLASMA_WINDOWS_MOCK_ROOT']").get("value") == r"%ProgramData%\Plasma\mock-ppu"
+    assert console.find("env[@name='HOST']").get("value") == "127.0.0.1"
+    assert all(service.findtext("stoptimeout") == "15 sec" for service in (manager, console))
+    assert not list(windows.glob("run-*.ps1"))
 
 
 def test_product_build_applies_version_pinned_vinext_windows_asset_patch() -> None:
@@ -191,8 +181,7 @@ def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_bounda
     packaging = repo / "controller" / "packaging" / "windows"
     packaging.mkdir(parents=True)
     for name in (
-        "run-manager.ps1",
-        "run-console.ps1",
+        "console-environment.cjs",
         "plasma-manager-service.xml",
         "plasma-console-service.xml",
         "LICENSE-WINSW.txt",
