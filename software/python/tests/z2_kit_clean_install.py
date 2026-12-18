@@ -64,6 +64,11 @@ def main():
             "case \"$*\" in\n"
             "  'is-active --quiet chrony.service')\n"
             "    chronyc -h 127.0.0.1 -n tracking >/dev/null 2>&1; exit $? ;;\n"
+            "  'enable --no-reload plasma-bootstrap.service plasma-enroll-boot.service')\n"
+            "    install -d /etc/systemd/system/multi-user.target.wants || exit 1\n"
+            "    ln -sfn /etc/systemd/system/plasma-bootstrap.service /etc/systemd/system/multi-user.target.wants/plasma-bootstrap.service || exit 1\n"
+            "    ln -sfn /etc/systemd/system/plasma-enroll-boot.service /etc/systemd/system/multi-user.target.wants/plasma-enroll-boot.service || exit 1\n"
+            "    exit 0 ;;\n"
             "  'enable --now chrony.service')\n"
             "    install -d -m 0750 -o _chrony -g _chrony /run/chrony || exit 1\n"
             f"    chronyd -x -f '{chrony_config}' || exit 1\n"
@@ -202,6 +207,10 @@ def main():
         for service in ("plasma-server", "plasma-web", "plasma-site-worker",
                         "plasma-package-control", "plasma-runtime-activation"):
             assert Path(f"/etc/systemd/system/{service}.service").is_file(), service
+        wants = Path("/etc/systemd/system/multi-user.target.wants")
+        for unit in ("plasma-bootstrap.service", "plasma-enroll-boot.service"):
+            link = wants / unit
+            assert link.is_symlink() and link.resolve() == Path("/etc/systemd/system") / unit
         print(json.dumps({"result": "PASS", "scope": "ARMv7 offline kit installation/userspace",
                           "release_id": kit.release_id, "os_packages": evidence["os_dependencies"]["packages"],
                           "systemd_activation": "NOT_RUN", "gateway_health": "NOT_RUN",
