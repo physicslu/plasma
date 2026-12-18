@@ -91,7 +91,8 @@ class FakeBootstrapClient:
             "bootstrap": {"state": "bootstrap_ready"},
             "identity": {"device_id": DEVICE_ID},
             "runtime": {"state": "runtime_absent"},
-            "capabilities": {"runtime_deployment": True, "fpga_update": False, "contracts": {"bootstrap_api": 1, "job_fpga_resolution": 1}},
+            "capabilities": {"runtime_deployment": True, "fpga_update": False, "contracts": {
+                "bootstrap_api": 1, "job_fpga_resolution": 1, "runtime_deploy_authorization": 1}},
         }
 
     def create_upload(self, token, device_id, body):
@@ -165,7 +166,12 @@ def test_unpaired_mutation_fails_before_authenticated_ppu_request(tmp_path: Path
 
 
 @pytest.mark.parametrize("contracts", [None, {}, {"bootstrap_api": 2, "job_fpga_resolution": 1},
-                                      {"bootstrap_api": True, "job_fpga_resolution": 1}])
+                                      {"bootstrap_api": True, "job_fpga_resolution": 1},
+                                      {"bootstrap_api": 1, "job_fpga_resolution": 1},
+                                      {"bootstrap_api": 1, "job_fpga_resolution": 1,
+                                       "runtime_deploy_authorization": True},
+                                      {"bootstrap_api": 1, "job_fpga_resolution": 1,
+                                       "runtime_deploy_authorization": 2}])
 def test_incompatible_interface_contract_refused_before_b1(tmp_path, contracts):
     class Incompatible(FakeBootstrapClient):
         def status(self, credential=None, device_id=None):

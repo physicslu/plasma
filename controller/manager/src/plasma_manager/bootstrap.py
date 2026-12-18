@@ -31,7 +31,11 @@ from .owner_authorization import (
 # Profile-scoped contract: real z2-ps owns Bootstrap on :18081. SWPC z2-like
 # already uses :18081 for restricted diagnostics and is not a Bootstrap target.
 BOOTSTRAP_PORT = 18081
-REQUIRED_BOOTSTRAP_CONTRACTS = {"bootstrap_api": 1, "job_fpga_resolution": 1}
+REQUIRED_BOOTSTRAP_CONTRACTS = {
+    "bootstrap_api": 1,
+    "job_fpga_resolution": 1,
+    "runtime_deploy_authorization": 1,
+}
 # v2 (LOM-P2A-2): adds controller ``generation`` and ``controller_id``; v1 files
 # migrate in place to generation 1 (the PPU migrates its P2A-1 token likewise).
 BOOTSTRAP_CREDENTIAL_SCHEMA = 2
@@ -45,6 +49,10 @@ MANAGED_BOOTSTRAP_RUNTIME_GATEWAY_HOST_ENV = "PLASMA_MANAGER_BOOTSTRAP_RUNTIME_G
 
 class BootstrapManagerError(RuntimeError):
     """Raised when Manager cannot safely control a registered PPU Bootstrap."""
+
+
+class BootstrapContractError(BootstrapManagerError):
+    """The authenticated PPU contract was refused before upload creation."""
 
 
 class BootstrapEndpointError(BootstrapManagerError):
@@ -828,7 +836,7 @@ class ManagerBootstrapCoordinator:
         if not isinstance(contracts, dict) or any(
                 type(contracts.get(key)) is not int or contracts[key] != value
                 for key, value in REQUIRED_BOOTSTRAP_CONTRACTS.items()):
-            raise BootstrapManagerError("PPU_INTERFACE_CONTRACT_INCOMPATIBLE")
+            raise BootstrapContractError("PPU_INTERFACE_CONTRACT_INCOMPATIBLE")
         return client.create_upload(token, device_id, body)
 
     def append_chunk(self, alias: str, upload_id: str, body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:

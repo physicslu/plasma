@@ -331,6 +331,28 @@ def _posts(calls, action):
     return [body for method, name, body in calls if method == "POST" and name == action]
 
 
+def test_remote_update_reports_incompatible_bootstrap_as_refused(remote_update, monkeypatch):
+    from plasma_manager.bootstrap import BootstrapContractError
+
+    submit, calls, *_ = remote_update
+    bind = operations.PPUBootstrap.__init__
+
+    def bound(self, *args, **kwargs):
+        bind(self, *args, **kwargs)
+
+        def refuse(*_args):
+            raise BootstrapContractError("PPU_INTERFACE_CONTRACT_INCOMPATIBLE")
+
+        self.coordinator.create_upload = refuse
+
+    monkeypatch.setattr(operations.PPUBootstrap, "__init__", bound)
+    receipt, code = submit()
+    assert code == 4 and receipt["submission"] == "REFUSED"
+    assert "PPU_INTERFACE_CONTRACT_INCOMPATIBLE" in receipt["reason"]
+    assert receipt["upload_id"] is None and receipt["deployment_post_count"] == 0
+    assert calls == []
+
+
 def test_remote_update_goes_straight_to_bootstrap(remote_update):
     submit, calls, _, directory, kit, digest = remote_update
     receipt, code = submit()
