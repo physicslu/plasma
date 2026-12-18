@@ -186,8 +186,6 @@ class PPUBootstrap:
 
     def post(self, action: str, body: dict | None = None, *, upload_id: str | None = None) -> dict:
         from .api import ManagerRefused, ManagerUnknown
-        from plasma_manager.bootstrap import BootstrapContractError
-
         coordinator, alias = self.coordinator, self.alias
         try:
             if action == "uploads":
@@ -200,7 +198,7 @@ class PPUBootstrap:
                 status, payload = coordinator.start_deployment(alias, body)
             else:
                 raise ValueError(action)
-        except (BootstrapContractError, ValueError):
+        except ValueError:
             raise
         except Exception as exc:  # noqa: BLE001 - transport, MAC or credential: unknown
             raise ManagerUnknown(f"PPU Bootstrap {action} answer unknown: {type(exc).__name__}",
@@ -315,8 +313,6 @@ def ppu_submit(manager_config: Path, alias: str, artifact: Path | None, digest: 
     import re
     import stat
     import time
-    from plasma_manager.bootstrap import BootstrapContractError
-
     from .api import FleetError, ManagerRefused, ManagerUnknown, require_id
     from .programming import (Journal, EXIT_IN_PROGRESS, EXIT_NOT_ACCEPTED,
                               EXIT_NOT_PASS, EXIT_PASS, EXIT_UNKNOWN)
@@ -434,9 +430,6 @@ def ppu_submit(manager_config: Path, alias: str, artifact: Path | None, digest: 
             if record.get("state") not in ("queued", "running"):
                 raise ManagerUnknown("deployment was not accepted")
             journal.save(transaction_id=transaction_id, submission="ACCEPTED", deployment=record)
-        except BootstrapContractError as exc:
-            journal.save(submission="REFUSED", reason=str(exc))
-            return dict(journal.data), EXIT_NOT_ACCEPTED
         except ManagerRefused as exc:
             if journal.data.get("stage") != "upload_create":
                 journal.save(submission="OUTCOME_UNKNOWN", reason=str(exc))

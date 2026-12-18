@@ -460,8 +460,8 @@ def test_legacy_bootstrap_contract_refused_without_upload_post(ppu, tmp_path, mo
     store, coordinator = _manager(tmp_path, server.server_port)
     store.set("z2", server.device_id(), TOKEN, generation=1)
 
-    with pytest.raises(BootstrapManagerError, match="PPU_INTERFACE_CONTRACT_INCOMPATIBLE"):
-        coordinator.create_upload("z2", UPLOAD)
+    status, response = coordinator.create_upload("z2", UPLOAD)
+    assert status == 409 and response["error"]["code"] == "PPU_INTERFACE_CONTRACT_INCOMPATIBLE"
 
     requests = capsys.readouterr().err
     assert "GET /v1/status" in requests

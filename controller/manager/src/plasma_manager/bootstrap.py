@@ -51,10 +51,6 @@ class BootstrapManagerError(RuntimeError):
     """Raised when Manager cannot safely control a registered PPU Bootstrap."""
 
 
-class BootstrapContractError(BootstrapManagerError):
-    """The authenticated PPU contract was refused before upload creation."""
-
-
 class BootstrapEndpointError(BootstrapManagerError):
     """This registered PPU is incompatible with the configured transport."""
 
@@ -836,7 +832,8 @@ class ManagerBootstrapCoordinator:
         if not isinstance(contracts, dict) or any(
                 type(contracts.get(key)) is not int or contracts[key] != value
                 for key, value in REQUIRED_BOOTSTRAP_CONTRACTS.items()):
-            raise BootstrapContractError("PPU_INTERFACE_CONTRACT_INCOMPATIBLE")
+            return 409, {"ok": False, "error": {"code": "PPU_INTERFACE_CONTRACT_INCOMPATIBLE",
+                                               "message": "PPU Bootstrap deployment contract is incompatible"}}
         return client.create_upload(token, device_id, body)
 
     def append_chunk(self, alias: str, upload_id: str, body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:

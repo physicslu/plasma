@@ -181,8 +181,8 @@ def test_incompatible_interface_contract_refused_before_b1(tmp_path, contracts):
     store = BootstrapCredentialStore(tmp_path / "credentials.json")
     store.set("z2", DEVICE_ID, TOKEN)
     coordinator = ManagerBootstrapCoordinator(_registry(tmp_path), store, 2.0, client_factory=Incompatible)
-    with pytest.raises(BootstrapManagerError, match="PPU_INTERFACE_CONTRACT_INCOMPATIBLE"):
-        coordinator.create_upload("z2", {"size": 1, "sha256": "0" * 64})
+    status, response = coordinator.create_upload("z2", {"size": 1, "sha256": "0" * 64})
+    assert status == 409 and response["error"]["code"] == "PPU_INTERFACE_CONTRACT_INCOMPATIBLE"
     assert not any(call[0] == "create_upload" for call in Incompatible.instances[-1].calls)
 
 
