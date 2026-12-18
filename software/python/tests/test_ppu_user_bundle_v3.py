@@ -213,7 +213,8 @@ class UserBundleTests(unittest.TestCase):
             body = json.loads(raw) if raw else None
             calls.append((method, path, body))
             if path == "/v1/status":
-                result = {"identity": {"device_id": device_id(self.paths)}}
+                result = {"identity": {"device_id": device_id(self.paths)},
+                          "capabilities": {"contracts": bootstrap.INTERFACE_CONTRACTS}}
             elif path == "/v1/uploads":
                 result = {"upload": bootstrap.create_upload(self.paths, **body)}
             elif path.endswith("/chunks"):

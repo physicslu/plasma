@@ -87,7 +87,8 @@ class FakeBootstrapTransport:
             }}).encode()
         if method == "GET" and path == "/v1/status":
             return 200, json.dumps({"ok": True, "runtime": {"state": "runtime_active"},
-                                    "identity": {"device_id": DEVICE}}).encode()
+                                    "identity": {"device_id": DEVICE},
+                                    "capabilities": {"contracts": server.INTERFACE_CONTRACTS}}).encode()
         raise AssertionError(f"Unexpected fake request: {method} {path}")
 
 
@@ -103,7 +104,9 @@ def test_chunked_https_upload_integrates_with_existing_bootstrap_validators(tmp_
     artifact = b"full-size-runtime-archive" * 50_000  # > 1 MiB and crosses chunk boundary
     upload_id = api.upload(artifact)
     assert upload_id == fake.upload_id
-    assert fake.calls[0][1] == "/v1/uploads"
+    assert [(method, path) for method, path, _ in fake.calls[:2]] == [
+        ("GET", "/v1/status"), ("POST", "/v1/uploads"),
+    ]
     assert len([x for x in fake.calls if x[1].endswith("/chunks")]) == 2
     assert fake.calls[-1][1] == f"/v1/uploads/{upload_id}/commit"
     stored = fake.paths.uploads_root / f"{upload_id}.bin"
@@ -112,6 +115,18 @@ def test_chunked_https_upload_integrates_with_existing_bootstrap_validators(tmp_
     assert committed.committed.read_bytes() == artifact
     assert hashlib.sha256(committed.committed.read_bytes()).hexdigest() == hashlib.sha256(artifact).hexdigest()
     assert committed.meta.is_file()
+
+
+def test_direct_upload_refuses_legacy_contract_before_post(tmp_path: Path):
+    api, fake = make(tmp_path)
+    fake.override["/v1/status"] = (200, json.dumps({
+        "ok": True, "identity": {"device_id": DEVICE},
+        "capabilities": {"contracts": {"bootstrap_api": 1, "job_fpga_resolution": 1}},
+    }).encode())
+    with pytest.raises(client.DeploymentAPIError, match="PPU_INTERFACE_CONTRACT_INCOMPATIBLE"):
+        api.upload(b"runtime-kit")
+    assert fake.calls == [("GET", "/v1/status", None)]
+    assert not fake.paths.uploads_root.exists()
 
 
 def test_ps_runtime_submission_and_status_without_ssh(tmp_path: Path):
@@ -192,7 +207,7 @@ def test_malformed_progress_is_unknown_not_success(tmp_path: Path):
     )
     with pytest.raises(client.DeploymentOutcomeUnknown, match="PROGRESS_UNKNOWN"):
         api.upload(payload)
-    assert len(fake.calls) == 2
+    assert len([method for method, _, _ in fake.calls if method == "POST"]) == 2
 
 
 def test_missing_committed_digest_is_unknown(tmp_path: Path):
