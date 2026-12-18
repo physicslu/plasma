@@ -22,7 +22,37 @@ esac
 [[ "$(id -u)" == '0' ]] || { echo 'PPU_FPGA_ROOT_REQUIRED' >&2; exit 2; }
 
 root=/opt/plasma/privileged/fpga-root
-python=/opt/plasma/python/3.12.13/bin/python3
+python="$(/usr/bin/python3 -I -B - <<'PY'
+import hashlib, json, os, re, stat
+from pathlib import Path
+
+record = Path('/opt/plasma/install/python-runtime.json')
+def trusted(path, directory=False):
+    info = path.lstat()
+    if (info.st_uid != 0 or info.st_mode & 0o022 or
+            not (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))):
+        raise SystemExit('PPU_FPGA_TRUSTED_EXECUTOR_DENIED')
+for parent in reversed(record.parents):
+    trusted(parent, True)
+trusted(record)
+value = json.loads(record.read_bytes())
+version = value.get('python_version', '')
+if not isinstance(version, str) or re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version) is None:
+    raise SystemExit('PPU_FPGA_PYTHON_SELECTION_INVALID')
+tree = Path('/opt/plasma/python') / version
+executable = Path(value.get('python_path', ''))
+if (value.get('integrity') != 'VERIFIED' or executable.parent != tree / 'bin'
+        or re.fullmatch(r'python3(?:\.[0-9]+)?', executable.name) is None):
+    raise SystemExit('PPU_FPGA_PYTHON_SELECTION_INVALID')
+for parent in reversed(executable.parents):
+    trusted(parent, True)
+trusted(executable)
+trusted(tree / 'SHA256SUMS')
+if hashlib.sha256((tree / 'SHA256SUMS').read_bytes()).hexdigest() != value.get('tree_sha256sums'):
+    raise SystemExit('PPU_FPGA_PYTHON_SELECTION_UNVERIFIED')
+print(executable)
+PY
+)"
 module=pl.hil.fpga_image_root
 
 # Do not permit a non-root account to substitute the verifier/entrypoint

@@ -122,3 +122,61 @@ def test_manifest_bytes_pins_exactly_the_installed_closure(tmp_path, monkeypatch
 def test_verifier_default_root_is_the_one_protected_root_tree():
     # #1817 P1 option C: one active Root tree, installed by the Coordinator.
     assert source.CODE_ROOT == Path("/opt/plasma/privileged/fpga-root")
+
+
+@pytest.mark.parametrize("version", ["3.12.13", "3.13.7"])
+@pytest.mark.parametrize("attack", [None, "record_symlink", "tree_symlink", "digest", "pending", "escape"])
+def test_p2_root_entry_uses_only_trusted_selected_python(tmp_path, monkeypatch, capsys, version, attack):
+    """Execute only the selection expression, never the Root/hardware module."""
+    entry = (ROOT / "ps/root/z2/plasma-path2-root-entry").read_text()
+    assert "/opt/plasma/python/3.12.13" not in entry
+    expression = entry.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+    product = tmp_path / "opt/plasma"
+    expression = expression.replace("/opt/plasma", str(product))
+    tree = product / "python" / version
+    binary = tree / "bin/python3"
+    binary.parent.mkdir(parents=True)
+    binary.write_bytes(b"verified interpreter fixture")
+    tree.chmod(0o755)
+    binary.chmod(0o755)
+    sums = tree / "SHA256SUMS"
+    sums.write_bytes(b"verified payload sums")
+    sums.chmod(0o644)
+    record = product / "install/python-runtime.json"
+    record.parent.mkdir()
+    evidence = {"python_version": version, "python_path": str(binary), "integrity": "VERIFIED",
+                "tree_sha256sums": hashlib.sha256(sums.read_bytes()).hexdigest()}
+    if attack == "digest":
+        evidence["tree_sha256sums"] = "0" * 64
+    elif attack == "pending":
+        evidence["integrity"] = "REPLACE_DEFERRED"
+    elif attack == "escape":
+        evidence["python_version"] = "../outside"
+    record.write_text(json.dumps(evidence))
+    record.chmod(0o600)
+    if attack == "record_symlink":
+        real = record.with_suffix(".saved")
+        record.rename(real)
+        record.symlink_to(real)
+    elif attack == "tree_symlink":
+        real = tree.with_name("other-tree")
+        tree.rename(real)
+        tree.symlink_to(real, target_is_directory=True)
+    # Confinement: model root ownership and safe ancestor DAC; retain real types
+    # and symlink modes. No filesystem ownership/permission is changed.
+    import stat
+    old_lstat = Path.lstat
+    def root_view(path):
+        info = old_lstat(path)
+        values = list(info)
+        values[4] = 0
+        if path not in (tree, record, binary, sums):
+            values[0] &= ~0o022
+        return os.stat_result(values)
+    monkeypatch.setattr(Path, "lstat", root_view)
+    if attack:
+        with pytest.raises(SystemExit):
+            exec(compile(expression, "root-interpreter-selection", "exec"), {})
+    else:
+        exec(compile(expression, "root-interpreter-selection", "exec"), {})
+        assert capsys.readouterr().out.strip() == str(binary)

@@ -88,6 +88,7 @@ def _coordinator(tmp_path: Path, installer, quiesce=None):
     counter = iter([100.0 + i for i in range(60)])
     installer.install_root = _paths(tmp_path).bootstrap_install_root
     installer.snapshot_root = _paths(tmp_path).control_plane_snapshots
+    installer.test_systemd_root = _paths(tmp_path).systemd_root
     return deployment.DeploymentCoordinator(
         paths=_paths(tmp_path), installer=installer,
         clock=lambda: next(counter), transaction_id_factory=lambda: "tx-full-copy",
@@ -235,9 +236,14 @@ def test_full_copy_installs_runtime_and_same_commit_control_plane_in_one_transac
 
     assert result["result"] == "PASS"
     assert installer.calls == ["verify", "python", "baseline", "previous", "stage", "quiesce",
+                               ("systemctl", "daemon-reload"),
+                               ("systemctl", "enable", "--no-reload", "plasma-bootstrap.service", "plasma-enroll-boot.service"),
                                "activate", "health"]
     # Quiesce precedes any control-plane change; the Runtime restart sees the new set.
     assert seen_at_quiesce == old_tree
+    wants = paths.systemd_root / "multi-user.target.wants"
+    for name in ("plasma-bootstrap.service", "plasma-enroll-boot.service"):
+        assert (wants / name).resolve(strict=True) == (paths.systemd_root / name).resolve(strict=True)
     plane = verify_real_control_plane()
     installed = _tree(paths.bootstrap_install_root)
     assert {k: v for k, v in installed.items() if k != "control-plane.json"} == dict(plane.files)
@@ -271,6 +277,24 @@ def test_full_copy_installs_runtime_and_same_commit_control_plane_in_one_transac
     assert snapshot.stat().st_mode & 0o077 == 0
 
 
+def test_update_restores_missing_bootstrap_enablement_link_when_unit_bytes_match(tmp_path):
+    paths = _paths(tmp_path)
+    installer = FullCopyInstaller()
+    coordinator = _coordinator(tmp_path, installer)
+    request = _request(tmp_path)
+    coordinator.execute(request)
+    bootstrap = paths.systemd_root / "multi-user.target.wants" / "plasma-bootstrap.service"
+    bootstrap.unlink()
+    installer.calls.clear()
+    coordinator = deployment.DeploymentCoordinator(paths=paths, installer=installer,
+        transaction_id_factory=lambda: "tx-full-copy-enablement-repair",
+        runtime_restart_quiesce=lambda: installer.calls.append("quiesce"))
+    coordinator.execute(request)
+    assert bootstrap.resolve(strict=True) == (paths.systemd_root / "plasma-bootstrap.service").resolve()
+    assert ("systemctl", "enable", "--no-reload", "plasma-bootstrap.service",
+            "plasma-enroll-boot.service") in installer.calls
+
+
 def test_redeploying_the_same_release_changes_nothing_and_needs_no_bootstrap_restart(tmp_path: Path):
     _seed_device(tmp_path)
     _coordinator(tmp_path, FullCopyInstaller()).execute(_request(tmp_path))
@@ -288,8 +312,8 @@ def test_redeploying_the_same_release_changes_nothing_and_needs_no_bootstrap_res
     after = _tree(paths.bootstrap_install_root)
     before.pop("control-plane.json"), after.pop("control-plane.json")
     assert before == after
-    # Only the latest terminal transaction keeps a snapshot.
-    assert [p.name for p in paths.control_plane_snapshots.iterdir()] == ["tx-second"]
+    # Update does not silently delete recovery evidence from earlier transactions.
+    assert {p.name for p in paths.control_plane_snapshots.iterdir()} == {"tx-full-copy", "tx-second"}
 
 
 # ---------------------------------------------------------- coordinator: rollback
@@ -346,7 +370,9 @@ def test_control_plane_install_failure_restores_files_without_activation(tmp_pat
         coordinator.execute(_request(tmp_path))
     assert _tree(paths.bootstrap_install_root) == old_tree
     assert "activate" not in installer.calls
-    assert not any(isinstance(c, tuple) for c in installer.calls)  # Worker never restarted
+    assert "stop-python-consumers" in installer.calls
+    assert ("systemctl", "daemon-reload") in installer.calls
+    assert ("systemctl", "restart", "plasma-site-worker.service") in installer.calls
     journal = json.loads(paths.journal.read_text())
     assert (journal["state"], journal["error_code"]) == (
         "rolled_back", "control_plane_install_failed_rolled_back")
@@ -785,8 +811,13 @@ def _python_device(tmp_path: Path, monkeypatch, *, in_use: bool = False):
 
     def install():
         return python_tool.install_artifact(artifact, sidecar=sidecar, product_root=paths.product_root,
-                                            in_use=in_use)
+                                            )
     install()
+    from dataclasses import replace
+    original_load = deployment._load_installer
+    monkeypatch.setattr(deployment, "_load_installer", lambda path:
+        python_tool if Path(path).name == "z2-python-runtime.py" else original_load(path))
+    request = replace(request, python_artifact=artifact, python_sidecar=sidecar)
     return request, paths, paths.product_root / "python" / "3.12.13", install
 
 
@@ -801,7 +832,7 @@ def test_update_reports_and_reuses_a_python_tree_bound_to_its_verified_input(tmp
     request, paths, target, install = _python_device(tmp_path, monkeypatch)
     installer, coordinator = _python_coordinator(tmp_path)
     plan = {item["component"]: item for item in coordinator.execute(request)["component_plan"]}
-    assert plan["plasma-python"] == {"component": "plasma-python", "action": "install", "integrity": "VERIFIED"}
+    assert plan["plasma-python"] == {"component": "plasma-python", "action": "reuse", "integrity": "VERIFIED"}
     inode = (target / "lib/python3.12/os.py").stat().st_ino
     assert install()["tree"] == {"action": "reused"}
     again = deployment.DeploymentCoordinator(
@@ -813,7 +844,7 @@ def test_update_reports_and_reuses_a_python_tree_bound_to_its_verified_input(tmp
 
 
 def test_in_use_python_repair_is_swapped_only_after_the_runtime_quiesce(tmp_path, monkeypatch):
-    request, paths, target, install = _python_device(tmp_path, monkeypatch, in_use=True)
+    request, paths, target, install = _python_device(tmp_path, monkeypatch)
     (target / "lib/python3.12/os.py").write_text("# tampered\n")
     assert install()["tree"]["action"] == "repair_deferred"
     seen = {}
@@ -840,7 +871,7 @@ def test_in_use_python_repair_is_swapped_only_after_the_runtime_quiesce(tmp_path
 
 def test_a_damaged_in_use_interpreter_is_repaired_not_probed(tmp_path, monkeypatch):
     """Review P1: verification probes the proven staged interpreter, never the damaged one."""
-    request, paths, target, install = _python_device(tmp_path, monkeypatch, in_use=True)
+    request, paths, target, install = _python_device(tmp_path, monkeypatch)
     (target / "bin/python3").unlink()
     assert install()["tree"]["action"] == "repair_deferred"
     installer, coordinator = _python_coordinator(tmp_path, lambda: None)
@@ -860,7 +891,7 @@ def test_a_damaged_in_use_interpreter_is_repaired_not_probed(tmp_path, monkeypat
 
 @pytest.mark.parametrize("damage", ["tree", "staged"])
 def test_unbound_python_tree_is_refused_before_quiesce_as_verify_failed(tmp_path, monkeypatch, damage):
-    request, paths, target, install = _python_device(tmp_path, monkeypatch, in_use=True)
+    request, paths, target, install = _python_device(tmp_path, monkeypatch)
     if damage == "tree":  # damaged after the tool ran: no staged repair exists
         (target / "lib/python3.12/os.py").write_text("# tampered\n")
     else:  # the staged repair itself no longer matches the verified input
@@ -868,6 +899,8 @@ def test_unbound_python_tree_is_refused_before_quiesce_as_verify_failed(tmp_path
         staged = Path(install()["tree"]["staged"])
         (staged / "lib/python3.12/extra.py").write_text("x\n")
     installer, coordinator = _python_coordinator(tmp_path)
+    from dataclasses import replace
+    request = replace(request, python_artifact=None, python_sidecar=None)
     with pytest.raises(deployment.DeploymentError, match="Plasma Python runtime refused"):
         coordinator.execute(request)
     journal = json.loads(paths.journal.read_text())
@@ -876,8 +909,8 @@ def test_unbound_python_tree_is_refused_before_quiesce_as_verify_failed(tmp_path
     assert (target / "lib/python3.12/os.py").read_text() == "# tampered\n"
 
 
-def test_failed_python_swap_restores_the_previous_tree_and_is_classified(tmp_path, monkeypatch):
-    request, paths, target, install = _python_device(tmp_path, monkeypatch, in_use=True)
+def test_failed_python_swap_preserves_damage_and_requires_recovery(tmp_path, monkeypatch):
+    request, paths, target, install = _python_device(tmp_path, monkeypatch)
     (target / "lib/python3.12/os.py").write_text("# tampered\n")
     staged = Path(install()["tree"]["staged"])
     real_replace = deployment.os.replace
@@ -889,14 +922,14 @@ def test_failed_python_swap_restores_the_previous_tree_and_is_classified(tmp_pat
 
     monkeypatch.setattr(deployment.os, "replace", flaky)
     installer, coordinator = _python_coordinator(tmp_path)
-    with pytest.raises(deployment.DeploymentError, match="previous tree restored"):
+    with pytest.raises(deployment.DeploymentError, match="PREVIOUS_PYTHON_DAMAGED_RECOVERY_REQUIRED"):
         coordinator.execute(request)
     journal = json.loads(paths.journal.read_text())
-    assert (journal["state"], journal["error_code"]) == ("verify_failed", "python_runtime_repair_failed")
+    assert (journal["state"], journal["error_code"]) == ("recovery_required", "rollback_failed")
     assert "quiesce" in installer.calls and "activate" not in installer.calls
     assert (target / "lib/python3.12/os.py").read_text() == "# tampered\n" and staged.is_dir()
     evidence = json.loads((paths.product_root / "install" / "python-runtime.json").read_text())
-    assert evidence["integrity"] == "REPAIR_DEFERRED"  # never reported repaired
+    assert evidence["tree"]["action"] == "installed"  # prior proof, never candidate activation
 
 
 def _inventory_python_device(tmp_path, monkeypatch):
@@ -907,8 +940,19 @@ def _inventory_python_device(tmp_path, monkeypatch):
     built = python_tool.build_artifact(python_root=_fake_prefix(tmp_path / "py"),
                                        output_dir=tmp_path / "py" / "dist", source_ref="cpython-v3.12.13")
     artifact = (Path(built["artifact"]), Path(built["sidecar"]))
-    python_tool.install_artifact(artifact[0], sidecar=artifact[1],
-                                 product_root=paths.product_root, in_use=False)
+    # Model the durable state after a Coordinator activation without invoking
+    # a second installer from this read-only inventory fixture.
+    candidate = python_tool.install_artifact(artifact[0], sidecar=artifact[1],
+        product_root=paths.product_root, prepare=True)
+    evidence = dict(candidate)
+    version = evidence["python_version"]
+    target = paths.product_root / "python" / version
+    Path(str(candidate["tree"]["staged"])).replace(target)
+    evidence["tree"] = {"action": "installed"}
+    evidence["integrity"] = "VERIFIED"
+    evidence["python_path"] = str(target / "bin" / "python3")
+    evidence["tree_proof"] = None
+    (paths.product_root / deployment.PYTHON_EVIDENCE).write_text(json.dumps(evidence))
     return python_tool, artifact, paths, coordinator
 
 
@@ -932,23 +976,20 @@ def test_platform_inventory_reports_the_recorded_python_proof_without_rehashing(
     assert item["qualification"] == "NOT_VERIFIED"
 
 
-def test_platform_inventory_keeps_active_staging_and_pending_repair_apart(tmp_path, monkeypatch):
+def test_platform_inventory_does_not_publish_an_unactivated_python_candidate(tmp_path, monkeypatch):
     tool, (artifact, sidecar), paths, coordinator = _inventory_python_device(tmp_path, monkeypatch)
     active = paths.product_root / "python" / "3.12.13"
+    record = (paths.product_root / deployment.PYTHON_EVIDENCE).read_bytes()
     (active / "lib/python3.12/os.py").write_text("# tampered\n")
-    # Update while the Runtime runs on the tree: the full proof fails, the
-    # verified copy is staged and the swap waits for quiesce (B06-04).
-    tool.install_artifact(artifact, sidecar=sidecar, product_root=paths.product_root, in_use=True)
+    candidate = tool.install_artifact(artifact, sidecar=sidecar, product_root=paths.product_root,
+                                     prepare=True)
+    assert candidate["tree"]["action"] == "repair_deferred"
+    assert (paths.product_root / deployment.PYTHON_EVIDENCE).read_bytes() == record
     walks = _no_tree_walk(monkeypatch)
     item = _python_item(coordinator)
     assert walks == []
-    assert item["integrity"] == "FAILED" and "mismatch" in item["detail"]
-    assert item["verification"]["result"] == "REPAIR_DEFERRED"
-    assert item["verification"]["tree_action"] == "repair_deferred"
-    assert item["trees"] == {"active": str(active), "staging": str(active.with_name(".3.12.13.staging")),
-                             "repair": "pending"}
-    shutil.rmtree(active.with_name(".3.12.13.staging"))
-    assert _python_item(coordinator)["trees"]["repair"] == "staging_missing"
+    assert item["verification"]["tree_action"] == "installed"  # historical active proof
+    assert item["trees"] == {"active": str(active), "staging": None, "repair": None}
 
 
 def test_platform_inventory_reports_an_unbound_python_tree_as_not_verified(tmp_path, monkeypatch):
@@ -1058,3 +1099,263 @@ def test_python_tree_state_walks_the_tree_once_per_call_and_still_rechecks(tmp_p
     (target / "lib/python3.12/os.py").write_text("# corrupt after proof\n")
     state = deployment._python_tree_state(paths.product_root, verify)
     assert state["integrity"] == "FAILED" and len(verified) == 1
+
+
+# #1817 P2: real artifact preparation, snapshot and rename/recovery; fake services.
+def _replacement_device(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from .test_z2_python_runtime_artifact import MODULE as tool, _built
+    request, paths, target, _install = _python_device(tmp_path, monkeypatch)
+    artifact, sidecar = _built(tmp_path, monkeypatch, "replacement", marker="# valid replacement\n")
+    original_load = deployment._load_installer
+    monkeypatch.setattr(deployment, "_load_installer", lambda path:
+        tool if Path(path).name == "z2-python-runtime.py" else original_load(path))
+    installer, coordinator = _python_coordinator(tmp_path)
+    request = replace(request, python_artifact=artifact, python_sidecar=sidecar)
+    return request, paths, target, installer, coordinator
+
+
+def test_p2_replaces_valid_python_after_stopping_consumers_and_preserves_previous(tmp_path, monkeypatch):
+    request, paths, target, installer, coordinator = _replacement_device(tmp_path, monkeypatch)
+    previous = _tree(target)
+    old_evidence = (paths.product_root / deployment.PYTHON_EVIDENCE).read_bytes()
+    def stop(_paths):
+        assert _tree(target) == previous
+        assert (paths.product_root / deployment.PYTHON_EVIDENCE).read_bytes() == old_evidence
+        assert json.loads(paths.journal.read_text())["activation_snapshot"] is True
+        installer.calls.append("stop-python-consumers")
+    installer.stop_python_consumers = stop
+    result = coordinator.execute(request)
+    evidence = json.loads((paths.product_root / deployment.PYTHON_EVIDENCE).read_text())
+    assert evidence["tree"]["action"] == "replaced"
+    assert _tree(Path(evidence["tree"]["preserved_damaged_tree"])) == previous
+    assert (target / "lib/python3.12/os.py").read_text() == "# valid replacement\n"
+    assert installer.calls.index("quiesce") < installer.calls.index("stop-python-consumers") < installer.calls.index("activate")
+    assert next(row for row in result["component_plan"] if row["component"] == "plasma-python")["action"] == "replace"
+    # An unchanged artifact is proved/reused; no second stop or directory swap.
+    installer.calls.clear()
+    again = deployment.DeploymentCoordinator(paths=paths, installer=installer,
+        transaction_id_factory=lambda: "tx-reuse", runtime_restart_quiesce=lambda: None)
+    plan = again.execute(request)["component_plan"]
+    assert next(row for row in plan if row["component"] == "plasma-python")["action"] == "reuse"
+    assert "stop-python-consumers" not in installer.calls
+
+
+class _P2PowerLoss(BaseException):
+    """Bypasses ordinary exception compensation, as process loss would."""
+
+
+@pytest.mark.parametrize("point", ["old_tree", "new_tree", "selection", "units", "activation"])
+def test_p2_interrupted_activation_recovers_from_same_durable_snapshot(tmp_path, monkeypatch, point):
+    request, paths, target, installer, coordinator = _replacement_device(tmp_path, monkeypatch)
+    old_tree = _tree(target)
+    old_control = _tree(paths.bootstrap_install_root)
+    old_record = (paths.product_root / deployment.PYTHON_EVIDENCE).read_bytes()
+    old_units = _tree(paths.systemd_root)
+    real_replace = deployment._replace
+    def crash(src, dst):
+        real_replace(src, dst)
+        dst = Path(dst)
+        if ((point == "old_tree" and dst.name.endswith(".previous-tx-full-copy"))
+                or (point == "new_tree" and dst == target)
+                or (point == "selection" and dst == paths.product_root / deployment.PYTHON_EVIDENCE)):
+            raise _P2PowerLoss(point)
+    if point in {"old_tree", "new_tree", "selection"}:
+        monkeypatch.setattr(deployment, "_replace", crash)
+    elif point == "units":
+        real_install = coordinator._install_bootstrap_units
+        def unit_crash(units):
+            real_install(units)
+            raise _P2PowerLoss(point)
+        monkeypatch.setattr(coordinator, "_install_bootstrap_units", unit_crash)
+    else:
+        def activation_crash(verified, **kwargs):
+            (paths.product_root / "current").symlink_to(paths.product_root / "releases" / verified.release_id)
+            raise _P2PowerLoss(point)
+        monkeypatch.setattr(installer, "install_release", activation_crash)
+    with pytest.raises(_P2PowerLoss):
+        coordinator.execute(request)
+    record = json.loads(paths.journal.read_text())
+    assert record["activation_snapshot"] and record["state"] in {"control_plane_installing", "activating"}
+    monkeypatch.setattr(deployment, "_replace", real_replace)
+    fresh = deployment.DeploymentCoordinator(paths=paths, installer=installer,
+        runtime_restart_quiesce=lambda: None)
+    with fresh._deployment_lock():
+        pass  # Recover, never re-submit or execute the interrupted candidate.
+    assert fresh.journal.read().state == "rolled_back"
+    assert _tree(target) == old_tree
+    assert (paths.product_root / deployment.PYTHON_EVIDENCE).read_bytes() == old_record
+    assert _tree(paths.bootstrap_install_root) == old_control
+    assert _tree(paths.systemd_root) == old_units
+    assert not (paths.product_root / "current").exists()
+    with fresh._deployment_lock():
+        pass  # Idempotent: a terminal recovery is not replayed.
+
+
+def test_p2_replacement_activation_failure_restores_python_and_binding(tmp_path, monkeypatch):
+    request, paths, target, installer, coordinator = _replacement_device(tmp_path, monkeypatch)
+    old_tree = _tree(target)
+    old_record = (paths.product_root / deployment.PYTHON_EVIDENCE).read_bytes()
+    installer.fail_install = True
+    with pytest.raises(deployment.DeploymentError, match="restored"):
+        coordinator.execute(request)
+    assert coordinator.journal.read().state == "rolled_back"
+    assert _tree(target) == old_tree
+    assert (paths.product_root / deployment.PYTHON_EVIDENCE).read_bytes() == old_record
+
+
+@pytest.mark.parametrize("failure", ["consumer", "fence", "artifact", "space"])
+def test_p2_replacement_refusals_never_overwrite_running_python(tmp_path, monkeypatch, failure):
+    request, paths, target, installer, coordinator = _replacement_device(tmp_path, monkeypatch)
+    before = _tree(target)
+    old_record = (paths.product_root / deployment.PYTHON_EVIDENCE).read_bytes()
+    fd = None
+    if failure == "consumer":
+        def busy(_paths):
+            raise RuntimeError("PYTHON_TREE_IN_USE:123")
+        installer.stop_python_consumers = busy
+    elif failure == "fence":
+        import fcntl
+        paths.root_lock_dir.mkdir(parents=True, exist_ok=True)
+        fd = (paths.root_lock_dir / "supervisor.lock").open("w")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    elif failure == "artifact":
+        request.python_artifact.write_bytes(b"bad integrity")
+    else:
+        def full(*_args, **_kwargs):
+            raise OSError(28, "No space left on device")
+        monkeypatch.setattr(coordinator, "_snapshot_control_plane", full)
+    try:
+        with pytest.raises(deployment.DeploymentError):
+            coordinator.execute(request)
+        assert _tree(target) == before
+        assert (paths.product_root / deployment.PYTHON_EVIDENCE).read_bytes() == old_record
+        assert "activate" not in installer.calls
+    finally:
+        if fd:
+            fd.close()
+
+
+def test_p2_units_are_normal_update_targets_and_rollback_restores_absence_and_bytes(tmp_path, monkeypatch):
+    request, paths, target, installer, coordinator = _replacement_device(tmp_path, monkeypatch)
+    bootstrap = paths.systemd_root / "plasma-bootstrap.service"
+    bootstrap.write_text("[Service]\nExecStart=/usr/bin/python3 /opt/plasma/bootstrap/ppu-bootstrap-service.py serve --host 192.0.2.7 --port 19081\nRestartSec=99\n")
+    bootstrap.chmod(0o640)
+    original = bootstrap.read_bytes()
+    installer.fail_install = True
+    with pytest.raises(deployment.DeploymentError):
+        coordinator.execute(request)
+    assert bootstrap.read_bytes() == original and bootstrap.stat().st_mode & 0o777 == 0o640
+    assert not (paths.systemd_root / "plasma-enroll-boot.service").exists()
+    assert not any("boot-consume" in str(call) for call in installer.calls)
+
+
+def test_p2_interrupted_enablement_restores_original_links(tmp_path, monkeypatch):
+    request, paths, _target, installer, coordinator = _replacement_device(tmp_path, monkeypatch)
+    wants = paths.systemd_root / "multi-user.target.wants"
+    wants.mkdir()
+    prior = wants / "plasma-bootstrap.service"
+    prior.symlink_to("../plasma-bootstrap.service")
+    def units_and_crash(units):
+        for name in units:
+            path = wants / name
+            path.unlink(missing_ok=True)
+            path.symlink_to(paths.systemd_root / name)
+        raise _P2PowerLoss("enablement")
+    monkeypatch.setattr(coordinator, "_install_bootstrap_units", units_and_crash)
+    with pytest.raises(_P2PowerLoss):
+        coordinator.execute(request)
+    fresh = deployment.DeploymentCoordinator(paths=paths, installer=installer,
+        runtime_restart_quiesce=lambda: None)
+    with fresh._deployment_lock():
+        pass
+    import os
+    assert os.readlink(prior) == "../plasma-bootstrap.service"
+    assert not (wants / "plasma-enroll-boot.service").is_symlink()
+
+
+def test_p2_interruption_during_recovery_is_idempotent(tmp_path, monkeypatch):
+    request, paths, target, installer, coordinator = _replacement_device(tmp_path, monkeypatch)
+    old = _tree(target)
+    def activation_crash(*_args, **_kwargs):
+        raise _P2PowerLoss("activation")
+    monkeypatch.setattr(installer, "install_release", activation_crash)
+    with pytest.raises(_P2PowerLoss):
+        coordinator.execute(request)
+    real_replace = deployment._replace
+    def restore_crash(src, dst):
+        real_replace(src, dst)
+        if Path(dst) == target:
+            raise _P2PowerLoss("recovery")
+    monkeypatch.setattr(deployment, "_replace", restore_crash)
+    fresh = deployment.DeploymentCoordinator(paths=paths, installer=installer,
+        runtime_restart_quiesce=lambda: None)
+    with pytest.raises(_P2PowerLoss):
+        with fresh._deployment_lock():
+            pass
+    monkeypatch.setattr(deployment, "_replace", real_replace)
+    with fresh._deployment_lock():
+        pass
+    assert fresh.journal.read().state == "rolled_back"
+    assert _tree(target) == old
+
+
+def test_p2_real_installer_first_activation_failure_uses_coordinator_rollback(tmp_path, monkeypatch):
+    """Real release verification, C snapshot and installer activation/rollback.
+
+    Only platform/account/systemd/readiness/Python probes are simulated. Every
+    release, interpreter, unit, link and recovery write is confined to tmp_path.
+    """
+    from dataclasses import replace
+    from .test_z2_python_runtime_artifact import MODULE as tool, _arm_probe, _built
+    request = _request(tmp_path)
+    paths = _paths(tmp_path)
+    shutil.rmtree(paths.product_root / "python")  # no pre-existing interpreter on first install
+    artifact, sidecar = _built(tmp_path, monkeypatch, "runtime-python")
+    request = replace(request, release_artifact=_fake_release(tmp_path / "release"),
+                      sidecar=None, python_artifact=artifact, python_sidecar=sidecar)
+    # Use the actual release's complete control plane, not the minimal verifier fixture.
+    import tarfile
+    bundle = tmp_path / "release/bundle/plasma-release"
+    shutil.rmtree(bundle / "runtime/control-plane")
+    _core, runtime, _manifest = real_control_plane()
+    shutil.copytree(runtime / "control-plane", bundle / "runtime/control-plane")
+    shutil.copytree(runtime / "root-code", bundle / "runtime/root-code")
+    sums = "".join(f"{_sha(path)}  {path.relative_to(bundle).as_posix()}\n"
+                   for path in sorted(bundle.rglob("*")) if path.is_file() and path.name != "SHA256SUMS")
+    (bundle / "SHA256SUMS").write_text(sums)
+    with tarfile.open(request.release_artifact, "w:gz") as archive:
+        archive.add(bundle, arcname="plasma-release")
+    Path(str(request.release_artifact) + ".sha256").write_text(
+        f"{_sha(request.release_artifact)}  {request.release_artifact.name}\n")
+    calls = []
+    real_install = z2_installer.install_release
+    monkeypatch.setattr(z2_installer, "_require_target_baseline", lambda: None)
+    monkeypatch.setattr(z2_installer, "_systemctl", lambda *args: calls.append(args))
+    monkeypatch.setattr(z2_installer, "stop_python_consumers", lambda _paths: calls.append(("stop-python",)))
+    monkeypatch.setattr(z2_installer, "validate_plasma_python", lambda path, **kwargs:
+        z2_installer.PythonRuntime(path, "3.12.13", "armv7l"))
+    monkeypatch.setattr(z2_installer.os, "chown", lambda *args: None)
+    monkeypatch.setattr(z2_installer.pwd, "getpwnam", lambda n: types.SimpleNamespace(pw_uid=1, pw_gid=1))
+    monkeypatch.setattr(z2_installer.grp, "getgrnam", lambda n: types.SimpleNamespace(gr_gid=1))
+    def activate(verified, **kwargs):
+        return real_install(verified, **kwargs, systemctl=lambda *args: calls.append(args),
+                            ensure_service_account=lambda: None)
+    monkeypatch.setattr(z2_installer, "install_release", activate)
+    original_load = deployment._load_installer
+    monkeypatch.setattr(deployment, "_load_installer", lambda path:
+        tool if Path(path).name == "z2-python-runtime.py" else original_load(path))
+    def fail_ready(_host):
+        raise RuntimeError("synthetic readiness failure")
+    monkeypatch.setattr(z2_installer, "_health_ready", fail_ready)
+    coordinator = deployment.DeploymentCoordinator(paths=paths, installer=z2_installer,
+        transaction_id_factory=lambda: "tx-real-installer")
+    with pytest.raises(deployment.DeploymentError, match="restored"):
+        coordinator.execute(request)
+    assert coordinator.journal.read().state == "rolled_back"
+    assert not paths.product_root.joinpath("current").exists()
+    assert not (paths.product_root / deployment.PYTHON_EVIDENCE).exists()
+    assert not (paths.config_root / "ppu.yaml").exists()
+    assert not (paths.systemd_root / "plasma-server.service").exists()
+    assert not (paths.systemd_root / "plasma-bootstrap.service").exists()
+    assert calls.count(("stop-python",)) == 2  # activation then rollback

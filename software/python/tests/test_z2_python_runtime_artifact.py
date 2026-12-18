@@ -51,6 +51,12 @@ def test_probe_contract_requires_final_armv7_python_311_or_newer() -> None:
         payload["machine"] = "x86_64"
         MODULE._validated_probe(payload)
 
+
+def test_python_runtime_cli_has_no_independent_install_entrypoint() -> None:
+    with pytest.raises(SystemExit) as error:
+        MODULE.main(["install", "runtime.tar.gz"])
+    assert error.value.code == 2
+
     with pytest.raises(MODULE.PythonRuntimeArtifactError, match="older than required"):
         MODULE._validated_probe(_arm_probe((3, 10, 14)))
 
@@ -206,7 +212,9 @@ def test_installed_stdlib_bytecode_stays_valid_for_its_source(tmp_path, monkeypa
     target = product / "python" / "3.12.13"
     if path == "repaired":
         _damage(target, "extra")
-        assert _install(artifact, sidecar, product, in_use=False)["tree"]["action"] == "repaired"
+        candidate = _install(artifact, sidecar, product)
+        assert candidate["tree"]["action"] == "repair_deferred"
+        target = Path(candidate["tree"]["staged"])
     installed = target / "lib" / "python3.12" / "os.py"
     header = Path(importlib.util.cache_from_source(str(installed))).read_bytes()[:16]
     flags, mtime, size = struct.unpack("<III", header[4:16])
@@ -236,12 +244,12 @@ def test_damaged_same_version_tree_is_repaired_and_the_damage_preserved(tmp_path
     _install(artifact, sidecar, product)
     target = product / "python" / "3.12.13"
     _damage(target, kind)
-    result = _install(artifact, sidecar, product, in_use=False)
-    assert result["tree"]["action"] == "repaired" and result["integrity"] == "VERIFIED"
-    MODULE._verify_hashes(target)
-    preserved = Path(result["tree"]["preserved_damaged_tree"])
-    assert preserved.is_dir() and preserved.name.startswith("3.12.13.damaged-")
-    assert not (product / "python" / ".3.12.13.staging").exists()
+    result = _install(artifact, sidecar, product)
+    assert result["tree"]["action"] == "repair_deferred"
+    staged = Path(result["tree"]["staged"])
+    MODULE._verify_hashes(staged)
+    assert staged != target and target.is_dir()
+    assert not list(product.glob("python/*.damaged-*"))
 
 
 def test_damaged_tree_in_use_is_only_staged_and_never_reported_verified(tmp_path, monkeypatch):
@@ -253,7 +261,9 @@ def test_damaged_tree_in_use_is_only_staged_and_never_reported_verified(tmp_path
     (product / "install" / "last-install.json").write_text(json.dumps(
         {"plasma_python": {"path": str(target / "bin" / "python3")}}), encoding="utf-8")
     _damage(target, "corrupt")
-    result = _install(artifact, sidecar, product)
+    with pytest.raises(MODULE.PythonRuntimeArtifactError, match="owned by the Deployment Coordinator"):
+        _install(artifact, sidecar, product)
+    result = _install(artifact, sidecar, product, prepare=True)
     assert result["tree"]["action"] == "repair_deferred"
     assert result["integrity"] == "REPAIR_DEFERRED"
     assert (target / "lib/python3.12/os.py").read_text() == "# tampered\n"  # untouched in place
@@ -261,21 +271,26 @@ def test_damaged_tree_in_use_is_only_staged_and_never_reported_verified(tmp_path
     assert staged == product / "python" / ".3.12.13.staging"
     MODULE._verify_hashes(staged)
     retained = json.loads((product / "install" / "python-runtime.json").read_text())
-    assert retained["integrity"] == "REPAIR_DEFERRED"
+    assert retained["integrity"] == "VERIFIED"  # prior proof, not candidate activation
+    assert retained["tree"]["action"] == "installed"
     assert retained["python_path"] == str(target / "bin" / "python3")
 
 
-def test_self_consistent_different_payload_of_the_same_version_is_refused(tmp_path, monkeypatch):
+def test_valid_different_payload_is_prepared_without_changing_active_selection(tmp_path, monkeypatch):
     first, first_sidecar = _built(tmp_path, monkeypatch, "a")
     other, other_sidecar = _built(tmp_path, monkeypatch, "b", marker="# another build\n")
     product = tmp_path / "product"
     _install(first, first_sidecar, product)
     target = product / "python" / "3.12.13"
     before = (target / "SHA256SUMS").read_bytes()
-    with pytest.raises(MODULE.PythonRuntimeArtifactError, match="differs from verified input"):
-        _install(other, other_sidecar, product)
+    record = (product / "install/python-runtime.json").read_bytes()
+    candidate = _install(other, other_sidecar, product, prepare=True)
+    assert candidate["tree"]["action"] == "replace_deferred"
     assert (target / "SHA256SUMS").read_bytes() == before
-    assert not list(product.glob("python/*.damaged-*"))
+    assert (product / "install/python-runtime.json").read_bytes() == record
+    staged = Path(candidate["tree"]["staged"])
+    MODULE._verify_hashes(staged)
+    assert (staged / "SHA256SUMS").read_bytes() != before
 
 
 def test_symlinked_python_target_is_refused(tmp_path, monkeypatch):

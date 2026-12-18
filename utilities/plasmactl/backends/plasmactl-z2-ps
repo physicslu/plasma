@@ -188,12 +188,8 @@ parse_activation_args() {
 
 install_or_reuse_python() {
   if [[ -n "$python_artifact" ]]; then
-    local -a args=(install "$python_artifact" --product-root "$product_root")
-    [[ -n "$python_sidecar" ]] && args+=(--sidecar "$python_sidecar")
-    say "installing verified Plasma-owned ARMv7 Python runtime"
-    preinstall_mutated=1
-    python3 "$python_runtime_tool" "${args[@]}"
-    plasma_python="$(python_from_evidence)" || die "Python runtime installation did not create evidence"
+    # The Coordinator prepares and activates Python under its own transaction.
+    return 0
   elif [[ -z "$plasma_python" ]]; then
     plasma_python="$(python_from_evidence)" || \
       die "no qualified Plasma Python evidence; provide --python-artifact or --plasma-python"
@@ -276,7 +272,6 @@ activate_release() {
     --product-root "$product_root"
     deploy
     --release-artifact "$release_artifact"
-    --plasma-python "$plasma_python"
     --gateway-host "$gateway_host"
     --site-count "$site_count"
   )
@@ -285,6 +280,12 @@ activate_release() {
   fi
   [[ -n "$release_sidecar" ]] && args+=(--sidecar "$release_sidecar")
   [[ -n "$api_transaction_id" ]] && args+=(--api-transaction-id "$api_transaction_id")
+  if [[ -n "$python_artifact" ]]; then
+    args+=(--python-artifact "$python_artifact")
+    [[ -n "$python_sidecar" ]] && args+=(--python-sidecar "$python_sidecar")
+  else
+    args+=(--plasma-python "$plasma_python")
+  fi
   [[ -n "${openocd_engine_id:-}" ]] && args+=(--openocd-engine-id "$openocd_engine_id")
   say "activating verified Z2 PS-only PPU release through durable deployment coordinator"
   python3 "$deployment_tool" "${args[@]}"

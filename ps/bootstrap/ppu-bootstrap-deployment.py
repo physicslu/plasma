@@ -19,6 +19,7 @@ import json
 import os
 import platform
 import shutil
+import shlex
 import stat
 import socket
 import subprocess
@@ -87,8 +88,8 @@ ENGINE_SELECTION_NAME = "site-worker-engine.json"
 # engine in the SAME transaction. The previous selection record (full bytes +
 # SHA-256) is kept durably next to the journal, under the same lock and keyed by
 # the same transaction id, so rollback, failure and interruption restore it.
-# It is a separate file because pre-U2 coordinators reject unknown journal
-# fields, and a later rollback to such a Runtime must still read the journal.
+# This existing subordinate record belongs to the Coordinator transaction;
+# it is not a separately admitted updater or recovery engine.
 ENGINE_SELECTION_JOURNAL_NAME = "deployment-engine-selection.json"
 ENGINE_SELECTION_JOURNAL_SCHEMA = "plasma.ppu.deployment-engine-selection.v1"
 
@@ -182,6 +183,8 @@ class DeploymentRequest:
     # The kit CLI provisions OS dependencies before Python/OpenOCD installation.
     # Internal Host-only transaction fixtures do not provision an OS.
     require_os_dependencies: bool = False
+    python_artifact: Path | None = None
+    python_sidecar: Path | None = None
 
 
 
@@ -236,6 +239,7 @@ class DeploymentRecord:
     package_kind: str | None = None
     asset_activation_previous: dict[str, Any] | None = None
     asset_activation_fpga: bool = False
+    activation_snapshot: bool = False
 
 
 class Journal:
@@ -325,14 +329,11 @@ class _PythonRuntimeRefused(DeploymentError):
     """The installed Plasma Python tree is not bound to its verified input; nothing changed."""
 
 
-class _PythonRepairFailed(DeploymentError):
-    """The post-quiesce Python swap failed and the previous tree was put back."""
-
-
 PYTHON_EVIDENCE = Path("install") / "python-runtime.json"
 
 
-def _python_tree_state(product_root: Path, verify: Callable[[Path], None]) -> dict[str, Any]:
+def _python_tree_state(product_root: Path, verify: Callable[[Path], None],
+                       candidate: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """DEP-B B06-04: prove the installed Plasma Python tree from its binding.
 
     ``install/python-runtime.json`` records the SHA-256 of the SHA256SUMS the
@@ -342,14 +343,18 @@ def _python_tree_state(product_root: Path, verify: Callable[[Path], None]) -> di
     proven the same way. No binding at all stays NOT_VERIFIED.
     """
     try:
-        evidence = json.loads((product_root / PYTHON_EVIDENCE).read_text(encoding="utf-8"))
+        evidence = dict(candidate) if candidate is not None else json.loads(
+            (product_root / PYTHON_EVIDENCE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {"integrity": "NOT_VERIFIED", "detail": "no Python runtime evidence"}
     if not isinstance(evidence, dict) or not _HEX64.fullmatch(str(evidence.get("tree_sha256sums", ""))):
         return {"integrity": "NOT_VERIFIED", "detail": "no Python runtime integrity binding",
                 "evidence": evidence if isinstance(evidence, dict) else None}
     python_root = product_root / "python"
-    target = python_root / str(evidence.get("python_version"))
+    version = evidence.get("python_version")
+    if not isinstance(version, str) or re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) is None:
+        return {"integrity": "FAILED", "detail": "unsafe Python version"}
+    target = python_root / version
     tree = evidence.get("tree") if isinstance(evidence.get("tree"), dict) else {}
     state: dict[str, Any] = {"evidence": evidence, "target": target, "tree": tree}
 
@@ -375,7 +380,7 @@ def _python_tree_state(product_root: Path, verify: Callable[[Path], None]) -> di
             return str(exc)[:300]
         return None
 
-    if tree.get("action") == "repair_deferred":
+    if str(tree.get("action", "")).endswith("_deferred"):
         staging = python_root / f".{target.name}.staging"
         damage = proven(staging) if Path(str(tree.get("staged"))) == staging else "staged path is not canonical"
         state.update(integrity="FAILED", staging=staging, repair="pending" if damage is None else "invalid",
@@ -655,6 +660,7 @@ def _write_private_atomic(path: Path, payload: bytes, mode: int) -> None:
         os.close(fd)
     os.chmod(temporary, mode)
     _replace(temporary, path)
+    _fsync_directory(path.parent)
 
 
 def _root_code_verifier(plane: Any) -> ModuleType:
@@ -1222,38 +1228,149 @@ class DeploymentCoordinator:
             "bundle_schema": verified.schema,
         }
 
-    def _complete_python_repair(self, state: Mapping[str, Any]) -> dict[str, Any]:
-        """Swap in the staged, proven Python tree; keep the damaged one aside."""
-        target, staging = Path(state["target"]), Path(state["staging"])
-        preserved = target.with_name(f"{target.name}.damaged-{time.time_ns()}")
-        try:
+    @staticmethod
+    def _stage_c_paths():
+        return {"systemd": ("plasma-package@.service", "plasma-site-worker.service",
+                "plasma-package-control.service", "plasma-server.service.d/50-package-actions.conf")}
+
+    def _plan_bootstrap_units(self, plane, gateway_host):
+        # Renderer code comes from the verified release; deployment addresses
+        # come from the root-owned installed unit, never a factory IP default.
+        def load(name):
+            source = plane.root / name
+            module = ModuleType("plasma_update_" + name.replace("-", "_").replace(".", "_"))
+            module.__file__ = str(source)
+            sys.modules[module.__name__] = module
+            try:
+                exec(compile(source.read_bytes(), str(source), "exec"), module.__dict__)
+            finally:
+                sys.modules.pop(module.__name__, None)
+            return module
+        base, factory = load("ppu-bootstrap.py"), load("ppu-bootstrap-installer.py")
+        host, port = gateway_host, 18081
+        unit = self.paths.systemd_root / "plasma-bootstrap.service"
+        if unit.is_symlink():
+            raise DeploymentError("BOOTSTRAP_UNIT_SYMLINK")
+        if unit.exists():
+            commands = [line[len("ExecStart="):] for line in unit.read_text().splitlines()
+                        if line.startswith("ExecStart=")]
+            if len(commands) != 1:
+                raise DeploymentError("BOOTSTRAP_UNIT_EXECSTART_INVALID")
+            argv = shlex.split(commands[0])
+            if (len(argv) != 7 or argv[0] != "/usr/bin/python3"
+                    or argv[2] != "serve" or argv[3] != "--host" or argv[5] != "--port"):
+                raise DeploymentError("BOOTSTRAP_UNIT_EXECSTART_INVALID")
+            host, port = argv[4], int(argv[6])
+        return {
+            "plasma-bootstrap.service": base.render_systemd_unit(
+                python_executable="/usr/bin/python3",
+                script_path=str(self.paths.bootstrap_install_root / "ppu-bootstrap-service.py"),
+                host=host, port=port),
+            "plasma-enroll-boot.service": factory.render_enroll_boot_unit(
+                python_executable="/usr/bin/python3",
+                script_path=str(self.paths.bootstrap_install_root / "ppu-enroll.py"),
+                state_root=str(self.paths.bootstrap_state_root)),
+        }
+
+    def _install_bootstrap_units(self, units):
+        changed = []
+        self.paths.systemd_root.mkdir(parents=True, exist_ok=True)
+        for name, text in units.items():
+            path = self.paths.systemd_root / name
+            payload = text.encode()
+            if path.is_symlink():
+                raise DeploymentError("BOOTSTRAP_UNIT_SYMLINK")
+            if not path.is_file() or path.read_bytes() != payload or stat.S_IMODE(path.stat().st_mode) != 0o644:
+                _write_private_atomic(path, payload, 0o644)
+                changed.append("systemd/" + name)
+            if path.read_bytes() != payload:
+                raise DeploymentError("BOOTSTRAP_UNIT_UNVERIFIED")
+        if changed:
+            self.installer._systemctl("daemon-reload")
+        self.installer._systemctl("enable", "--no-reload", *units)
+        wants = self.paths.systemd_root / "multi-user.target.wants"
+        if wants.is_symlink():
+            raise DeploymentError("UNIT_ENABLEMENT_TARGET_INVALID")
+        for name in units:
+            link = wants / name
+            unit = self.paths.systemd_root / name
+            if (not link.is_symlink() or link.resolve(strict=True) != unit.resolve(strict=True)):
+                raise DeploymentError(f"UNIT_ENABLEMENT_UNVERIFIED:{name}")
+        return changed
+
+    def _stop_python_consumers(self):
+        # Quiesce only stops admission; process exit is a separate requirement.
+        self.installer.stop_python_consumers(self._installer_paths())
+
+    def _restore_python(self, saved):
+        if saved is None:
+            return
+        target, staging, preserved = (Path(saved[k]) for k in ("target", "staging", "preserved"))
+        root = self.paths.product_root / "python"
+        if (target.parent != root or staging != target.with_name("." + target.name + ".staging")
+                or preserved.parent != root or not preserved.name.startswith(target.name + ".previous-")
+                or any(p.is_symlink() for p in (root, target, staging, preserved))):
+            raise DeploymentError("PYTHON_RECOVERY_PATH_INVALID")
+        if preserved.exists():
+            # The old directory is never deleted. Keep a failed candidate too.
+            if target.exists():
+                rejected = preserved.with_name(preserved.name + ".rejected")
+                if rejected.exists():
+                    raise DeploymentError("PYTHON_RECOVERY_TARGET_BUSY")
+                _replace(target, rejected)
+                _fsync_directory(root)
+            _replace(preserved, target)
+            _fsync_directory(root)
+        elif not saved["existed"] and target.exists():
+            _replace(target, preserved.with_name(preserved.name + ".rejected"))
+            _fsync_directory(root)
+        if saved["existed"] and saved["action"] != "repair_deferred":
+            self.installer._verify_internal_hashes(target)
+        elif saved["action"] == "repair_deferred":
+            raise DeploymentError("PREVIOUS_PYTHON_DAMAGED_RECOVERY_REQUIRED")
+
+    def _recover_runtime_activation(self, record):
+        # Same operation gate, Runtime quiescence and hardware-down observations
+        # as a new activation. No journal/Boot-ID clearing or hardware replay.
+        if not self._runtime_down_under_force():
+            (self.runtime_restart_quiesce or quiesce_runtime_for_restart)()
+        snapshot = self.paths.control_plane_snapshots / record.transaction_id
+        self._restore_engine_selection(record.transaction_id, "interrupted_activation")
+        self._rollback_control_plane(snapshot, restart_runtime=True)
+
+    def _complete_python_repair(self, state: Mapping[str, Any], snapshot: Path) -> dict[str, Any]:
+        """Activate a verified install/repair/replacement under existing fences.
+
+        Both directory renames are recoverable from the durable snapshot. No
+        consumer can observe the gap: admission is held and users are reaped.
+        """
+        saved = json.loads((snapshot / "index.json").read_text())["activation"]["python"]
+        target, staging, preserved = (Path(saved[k]) for k in ("target", "staging", "preserved"))
+        with self._root_code_fence(blocking=False):
+            self._stop_python_consumers()
             _TREE_PROOFS.pop(str(staging), None)
             _verified_tree(staging, self.installer._verify_internal_hashes)
-            _replace(target, preserved)
-        except Exception as exc:
-            raise _PythonRepairFailed(f"staged Python tree not swapped: {exc}") from exc
-        try:
+            if _sha256_file(staging / "SHA256SUMS") != saved["candidate_sums"]:
+                raise DeploymentError("PYTHON_CANDIDATE_CHANGED")
+            if preserved.exists() or preserved.is_symlink():
+                raise DeploymentError("PYTHON_PREVIOUS_TARGET_EXISTS")
+            if target.exists():
+                _replace(target, preserved)
+                _fsync_directory(target.parent)
             _replace(staging, target)
-        except OSError as exc:
-            try:
-                _replace(preserved, target)
-            except OSError as restore_exc:
-                raise DeploymentError(
-                    f"Python repair swap failed and restore failed: {restore_exc}") from exc
-            raise _PythonRepairFailed(f"Python repair swap failed; previous tree restored: {exc}") from exc
-        evidence = dict(state["evidence"])
-        evidence["tree"] = {**dict(state["tree"]), "action": "repaired",
-                            "preserved_damaged_tree": str(preserved)}
-        evidence["tree"].pop("staged", None)
-        evidence["integrity"] = "VERIFIED"
-        path = self.paths.product_root / PYTHON_EVIDENCE
-        temporary = path.with_name(f".{path.name}.tmp-{os.getpid()}")
-        temporary.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        _replace(temporary, path)
-        repaired = _python_tree_state(self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root))
-        if repaired["integrity"] != "VERIFIED":
-            raise DeploymentError(f"repaired Python tree does not verify: {repaired.get('detail')}")
-        return repaired
+            _fsync_directory(target.parent)
+            evidence = dict(state["evidence"])
+            action = {"repair_deferred": "repaired", "replace_deferred": "replaced",
+                      "install_deferred": "installed"}[saved["action"]]
+            evidence["tree"] = {"action": action, "preserved_damaged_tree": str(preserved)}
+            evidence["integrity"] = "VERIFIED"
+            evidence["tree_proof"] = None
+            _write_private_atomic(self.paths.product_root / PYTHON_EVIDENCE,
+                (json.dumps(evidence, indent=2, sort_keys=True) + "\n").encode(), 0o644)
+            repaired = _python_tree_state(self.paths.product_root, self.installer._verify_internal_hashes)
+            if repaired["integrity"] != "VERIFIED":
+                raise DeploymentError("PYTHON_ACTIVATION_UNVERIFIED")
+            return repaired
 
     def _installer_paths(self):
         return self.installer.InstallPaths(
@@ -1511,6 +1628,16 @@ class DeploymentCoordinator:
                 and not self.paths.bootstrap_state_root.is_symlink()
                 and self.paths.bootstrap_state_root.resolve().is_relative_to(
                     Path(tempfile.gettempdir()).resolve())):
+            return
+        if (previous.kind == "ppu-runtime" and previous.activation_snapshot
+                and previous.state != "recovery_required"):
+            try:
+                self._recover_runtime_activation(previous)
+            except Exception as exc:
+                self.journal.write(previous, "recovery_required",
+                    error_code="activation_recovery_failed", error_message=str(exc))
+                raise DeploymentError("ACTIVATION_RECOVERY_FAILED:" + str(exc)) from exc
+            self.journal.write(previous, "rolled_back", error_code="interrupted_activation_restored")
             return
         # A Runtime deployment that did not reach runtime_active never keeps
         # the engine it selected: the journaled previous selection is put back
@@ -2661,7 +2788,8 @@ class DeploymentCoordinator:
             "adapter_khz": plan["record"]["adapter_khz"],
         }
 
-    def _snapshot_control_plane(self, transaction_id: str, plane: Any) -> Path:
+    def _snapshot_control_plane(self, transaction_id: str, plane: Any, *,
+                                python_state=None, units=None) -> Path:
         """Durable full copy of every file the release will replace."""
         install_root = self.paths.bootstrap_install_root
         snapshots = self.paths.control_plane_snapshots
@@ -2670,18 +2798,15 @@ class DeploymentCoordinator:
                 raise DeploymentError("CONTROL_PLANE_ROOT_SYMLINK")
             snapshots.mkdir(parents=True, exist_ok=True)
             os.chmod(snapshots, 0o700)
-            # Only the snapshot of the transaction about to run is kept: an
-            # earlier one belongs to a transaction that reached a terminal state.
-            for old in snapshots.iterdir():
-                if old.is_dir() and not old.is_symlink():
-                    shutil.rmtree(old)
+            # Retain snapshots referenced by failed/unknown or archived transactions.
+            # Historical retention is not part of normal Update activation.
             target = snapshots / transaction_id
             target.mkdir(mode=0o700)
             def capture(base: Path, store: Path, names) -> list[dict[str, Any]]:
                 entries: list[dict[str, Any]] = []
                 for relative in sorted(names):
                     path = base / relative
-                    if path.is_symlink():
+                    if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
                         raise DeploymentError(f"CONTROL_PLANE_DESTINATION_SYMLINK:{relative}")
                     if not path.exists():
                         entries.append({"path": relative, "existed": False})
@@ -2690,9 +2815,10 @@ class DeploymentCoordinator:
                         raise DeploymentError(f"CONTROL_PLANE_DESTINATION_NOT_FILE:{relative}")
                     stored = store / relative
                     stored.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(path, stored)
+                    _write_private_atomic(stored, path.read_bytes(), 0o600)
                     entries.append({"path": relative, "existed": True,
                                     "mode": stat.S_IMODE(path.stat().st_mode),
+                                    "uid": path.stat().st_uid, "gid": path.stat().st_gid,
                                     "sha256": _file_sha256(stored)})
                 return entries
 
@@ -2710,8 +2836,47 @@ class DeploymentCoordinator:
             index = {"schema": CONTROL_PLANE_SNAPSHOT_SCHEMA, "transaction_id": transaction_id,
                      "install_root": str(install_root), "entries": entries,
                      "root_code_root": str(root_code), "root_code": code_entries}
+            if units is not None:
+                # Existing activation targets only: no arbitrary snapshot paths.
+                stage_c = self._stage_c_paths()
+                index["activation"] = {
+                    "product": capture(self.paths.product_root, target / "product",
+                                        [str(PYTHON_EVIDENCE), "install/last-install.json"]),
+                    "systemd": capture(self.paths.systemd_root, target / "systemd",
+                        {*units, "plasma-server.service", "plasma-web.service",
+                         "plasma-runtime-activation.service", *stage_c["systemd"]}),
+                    "config": capture(self.paths.config_root, target / "config",
+                                      ["ppu.yaml", "ppu-package-actions.json"]),
+                    "tmpfiles": capture(self.paths.systemd_root.parent.parent / "tmpfiles.d",
+                                        target / "tmpfiles", ["plasma-package.conf"]),
+                    "unit_links": {},
+                    "config_directory": ({"mode": stat.S_IMODE(self.paths.config_root.stat().st_mode),
+                        "uid": self.paths.config_root.stat().st_uid,
+                        "gid": self.paths.config_root.stat().st_gid} if self.paths.config_root.is_dir() else None),
+                    "current": os.readlink(self.paths.product_root / "current")
+                               if (self.paths.product_root / "current").is_symlink() else None,
+                }
+                for name in (*units, "plasma-server.service", "plasma-web.service",
+                             "plasma-runtime-activation.service", "plasma-site-worker.service",
+                             "plasma-package-control.service"):
+                    link = self.paths.systemd_root / "multi-user.target.wants" / name
+                    if link.parent.is_symlink() or link.exists() and not link.is_symlink():
+                        raise DeploymentError("UNIT_ENABLEMENT_TARGET_INVALID")
+                    index["activation"]["unit_links"][name] = os.readlink(link) if link.is_symlink() else None
+                if python_state and python_state.get("repair") == "pending":
+                    py = Path(python_state["target"])
+                    index["activation"]["python"] = {
+                        "target": str(py), "staging": str(python_state["staging"]),
+                        "preserved": str(py.with_name(py.name + ".previous-" + transaction_id)),
+                        "existed": py.exists(),
+                        "action": python_state["tree"]["action"],
+                        "candidate_sums": python_state["evidence"]["tree_sha256sums"],
+                    }
             _write_private_atomic(target / "index.json",
                                   (json.dumps(index, indent=2, sort_keys=True) + "\n").encode(), 0o600)
+            for folder, dirs, _files in os.walk(target, topdown=False):
+                _fsync_directory(Path(folder))
+            _fsync_directory(snapshots)
         except Exception as exc:
             raise _ControlPlaneNotMutated(f"CONTROL_PLANE_SNAPSHOT_FAILED: {exc}") from exc
         return target
@@ -2887,11 +3052,65 @@ class DeploymentCoordinator:
                             raise DeploymentError("snapshot copy digest mismatch")
                         path.parent.mkdir(parents=True, exist_ok=True)
                         _write_private_atomic(path, payload, int(entry["mode"]) & 0o7777)
+                        if sys.platform != "win32":
+                            os.chown(path, entry["uid"], entry["gid"])
+                        if _file_sha256(path) != entry["sha256"]:
+                            raise DeploymentError("snapshot restore digest mismatch")
                     elif path.is_symlink() or path.exists():
                         path.unlink()
                 except Exception as exc:  # collect every failure; never stop half way
                     errors.append(f"{relative}: {exc}")
 
+        activation = index.get("activation")
+        if activation is not None:
+            self._stop_python_consumers()
+            self._restore_python(activation.get("python"))
+            for name, base in (("product", self.paths.product_root),
+                               ("systemd", self.paths.systemd_root),
+                               ("config", self.paths.config_root),
+                               ("tmpfiles", self.paths.systemd_root.parent.parent / "tmpfiles.d")):
+                put_back(base, snapshot / name, activation[name])
+            directory = activation["config_directory"]
+            if directory is not None:
+                if sys.platform != "win32":
+                    os.chown(self.paths.config_root, directory["uid"], directory["gid"])
+                self.paths.config_root.chmod(directory["mode"])
+            elif self.paths.config_root.is_dir():
+                self.paths.config_root.rmdir()  # refuse unexpected remaining data
+            current = self.paths.product_root / "current"
+            if activation["current"] is None:
+                current.unlink(missing_ok=True)
+            else:
+                self.installer._atomic_symlink(current, Path(activation["current"]))
+            for name, destination in activation["unit_links"].items():
+                if name not in {"plasma-bootstrap.service", "plasma-enroll-boot.service",
+                        "plasma-server.service", "plasma-web.service", "plasma-runtime-activation.service",
+                        "plasma-site-worker.service", "plasma-package-control.service"}:
+                    raise DeploymentError("UNIT_ENABLEMENT_SNAPSHOT_INVALID")
+                link = self.paths.systemd_root / "multi-user.target.wants" / name
+                if link.parent.is_symlink() or link.exists() and not link.is_symlink():
+                    raise DeploymentError("UNIT_ENABLEMENT_TARGET_INVALID")
+                if destination is None:
+                    link.unlink(missing_ok=True)
+                else:
+                    link.parent.mkdir(parents=True, exist_ok=True)
+                    temporary = link.with_name(name + ".new")
+                    if temporary.is_symlink():
+                        if os.readlink(temporary) != destination:
+                            raise DeploymentError("UNIT_ENABLEMENT_RECOVERY_UNKNOWN")
+                    elif temporary.exists():
+                        raise DeploymentError("UNIT_ENABLEMENT_RECOVERY_UNKNOWN")
+                    else:
+                        temporary.symlink_to(destination)
+                    _replace(temporary, link)
+                if link.parent.exists():
+                    _fsync_directory(link.parent)
+            self.installer._systemctl("daemon-reload")
+            if any(e["existed"] for e in activation["product"] if e["path"] == str(PYTHON_EVIDENCE)):
+                previous_python = _python_tree_state(self.paths.product_root,
+                    lambda root: self.installer._verify_internal_hashes(root))
+                if previous_python["integrity"] != "VERIFIED":
+                    errors.append("previous Python binding did not verify")
         put_back(self.paths.bootstrap_install_root, snapshot / "files", index["entries"])
         # Root code: the manifest goes first and comes back last, so a restore
         # that stops half way leaves a tree that never verifies.
@@ -2920,10 +3139,14 @@ class DeploymentCoordinator:
             if (self.paths.systemd_root / unit).is_file():
                 systemctl("restart", unit)
 
-    def _rollback_control_plane(self, snapshot: Path) -> None:
+    def _rollback_control_plane(self, snapshot: Path, *, restart_runtime: bool = False) -> None:
         """Runtime-activation rollback hook: old files back, Worker on them."""
         self._restore_control_plane(snapshot)
         self._restart_control_plane_services()
+        if restart_runtime:
+            for unit in ("plasma-server.service", "plasma-web.service"):
+                if (self.paths.systemd_root / unit).is_file():
+                    self.installer._systemctl("restart", unit)
 
     def _remove_legacy_root_tree(self, plane: Any) -> None:
         """After a committed release: delete the retired standalone Root
@@ -2982,9 +3205,16 @@ class DeploymentCoordinator:
                 )
                 self.journal.phase_durations_ms["kit_verification"] = round((time.monotonic() - stage_started) * 1000, 3)
                 stage_started = time.monotonic()
+                candidate = None
+                if request.python_artifact is not None:
+                    tool = _load_installer(Path(__file__).with_name("z2-python-runtime.py"))
+                    candidate = tool.install_artifact(
+                        request.python_artifact, sidecar=request.python_sidecar,
+                        product_root=self.paths.product_root, prepare=True)
                 pending = _python_tree_state(
-                    self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root))
-                probed = Path(request.plasma_python)
+                    self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root), candidate)
+                python_path = Path(candidate["python_path"]) if candidate else Path(request.plasma_python)
+                probed = python_path
                 if pending.get("repair") == "pending":
                     # The in-use tree is the damaged one: probe the proven staged
                     # copy that replaces it after the quiesce, bound to the target path.
@@ -2993,9 +3223,9 @@ class DeploymentCoordinator:
                     probed,
                     product_root=self.paths.product_root,
                 )
-                if probed != Path(request.plasma_python):
+                if probed != python_path:
                     python_runtime = type(python_runtime)(
-                        **{**vars(python_runtime), "path": Path(request.plasma_python)})
+                        **{**vars(python_runtime), "path": python_path})
                 self.journal.phase_durations_ms["python_verification"] = round((time.monotonic() - stage_started) * 1000, 3)
                 stage_started = time.monotonic()
                 plane, engine_plan = self._verify_control_plane(
@@ -3033,7 +3263,7 @@ class DeploymentCoordinator:
                 # The previous selection is back BEFORE the control plane
                 # rollback restarts the Worker on the previous files.
                 restore_engine("activation_rolled_back")
-                self._rollback_control_plane(restore)
+                self._rollback_control_plane(restore, restart_runtime=True)
 
             try:
                 self.installer._require_target_baseline()
@@ -3060,7 +3290,7 @@ class DeploymentCoordinator:
                         proofs=release_proofs)
                 except Exception as exc:
                     raise _ReleaseStagingRefused(str(exc)) from exc
-                python_tree = _python_tree_state(self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root))
+                python_tree = _python_tree_state(self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root), candidate)
                 if python_tree["integrity"] == "FAILED" and python_tree.get("repair") != "pending":
                     raise _PythonRuntimeRefused(
                         f"Plasma Python tree integrity failed: {python_tree.get('detail')}")
@@ -3084,21 +3314,26 @@ class DeploymentCoordinator:
                         quiesce = (self.runtime_restart_quiesce or quiesce_runtime_for_restart)()
                     except Exception as exc:
                         raise _RuntimeQuiesceDenied(str(exc)) from exc
+                units = self._plan_bootstrap_units(plane, request.gateway_host)
+                try:
+                    snapshot = self._snapshot_control_plane(record.transaction_id, plane,
+                        python_state=python_tree, units=units)
+                except Exception as exc:
+                    raise _ControlPlaneNotMutated(str(exc)) from exc
+                self.journal.write(record, "control_plane_installing", activation_snapshot=True)
                 if python_tree.get("repair") == "pending":
-                    # The Runtime is quiesced (or none runs yet); the swapped-in tree is first
-                    # used by the Runtime restart that install_release does.
-                    python_tree = self._complete_python_repair(python_tree)
-                # Full-Copy: under the quiesce no Job loads control-plane code
-                # while the same-commit Bootstrap / Worker / Adapter replace it.
-                self.journal.write(record, "control_plane_installing")
-                snapshot = self._snapshot_control_plane(record.transaction_id, plane)
+                    python_tree = self._complete_python_repair(python_tree, snapshot)
+                elif candidate is not None:
+                    _write_private_atomic(self.paths.product_root / PYTHON_EVIDENCE,
+                        (json.dumps(candidate, indent=2, sort_keys=True) + "\n").encode(), 0o644)
                 try:
                     identity = self._install_control_plane(plane, verified, record.transaction_id)
+                    unit_changes = self._install_bootstrap_units(units)
                 except _ControlPlaneNotMutated:
                     raise
                 except Exception as exc:
                     raise _ControlPlaneInstallFailed(str(exc)) from exc
-                changed = self._changed_files(snapshot, plane)
+                changed = self._changed_files(snapshot, plane) + unit_changes
                 restore = snapshot
                 if engine_plan is not None and engine_plan["changed"]:
                     # Same transaction, before the Runtime/Worker restart: the
@@ -3123,7 +3358,8 @@ class DeploymentCoordinator:
                     # on it BEFORE the previous Runtime is restarted.
                     on_rollback=lambda: rollback_hooks(restore),
                     release_proofs=release_proofs,
-                    activation_inputs={"control_plane_changed": bool(changed),
+                    activation_inputs={"coordinator_snapshot": True,
+                                       "control_plane_changed": bool(changed),
                                        "engine_changed": bool(engine_plan and engine_plan["changed"]),
                                        "python_action": python_tree.get("tree", {}).get("action"),
                                        "os_dependencies": os_dependencies},
@@ -3133,13 +3369,12 @@ class DeploymentCoordinator:
                     record, "verify_failed", error_code="runtime_quiesce_denied", error_message=str(exc),
                 )
                 raise DeploymentError(f"runtime upgrade quiesce denied: {exc}") from exc
-            except (_PythonRuntimeRefused, _PythonRepairFailed) as exc:
+            except _PythonRuntimeRefused as exc:
                 # Pre-quiesce refusal, or a swap undone under the quiesce: the
                 # Runtime still runs its previous tree and release.
                 self.journal.write(
                     record, "verify_failed",
-                    error_code=("python_runtime_integrity_refused" if isinstance(exc, _PythonRuntimeRefused)
-                                else "python_runtime_repair_failed"),
+                    error_code="python_runtime_integrity_refused",
                     error_message=str(exc),
                 )
                 raise DeploymentError(f"Plasma Python runtime refused: {exc}") from exc
@@ -3162,7 +3397,7 @@ class DeploymentCoordinator:
                 # previous consistent set.
                 try:
                     restore_engine("engine_selection_failed")
-                    self._restore_control_plane(snapshot)
+                    self._rollback_control_plane(snapshot, restart_runtime=True)
                 except Exception as restore_exc:
                     self.journal.write(
                         record, "recovery_required", error_code="control_plane_rollback_failed",
@@ -3188,6 +3423,11 @@ class DeploymentCoordinator:
                         error_message=f"{message}; {restore_exc}")
                     raise DeploymentError(
                         f"deployment failed and engine selection restore failed: {restore_exc}") from exc
+                if snapshot is not None and "restored" not in message and "rollback also failed" not in message:
+                    try:
+                        self._rollback_control_plane(snapshot)
+                    except Exception as restore_exc:
+                        message += f"; rollback also failed: {restore_exc}"
                 if "rollback also failed" in message:
                     state = "recovery_required"
                     code = "rollback_failed"
@@ -3259,7 +3499,7 @@ def _component_plan(evidence: Mapping[str, Any], changed: Sequence[str],
          "action": "not_managed" if engine_plan is None else ("update" if engine_plan["changed"] else "reuse")},
         {"component": "plasma-python",
          "action": {"installed": "install", "reused": "reuse",
-                    "repaired": "repair"}.get(python_action, "unknown"),
+                    "repaired": "repair", "replaced": "replace"}.get(python_action, "unknown"),
          "integrity": (python_tree or {}).get("integrity", "NOT_VERIFIED")},
         {"component": "services",
          "action": ("start" if evidence.get("activation", {}).get("started")
@@ -3334,7 +3574,8 @@ def classify_root_bundle_load(returncode: int, stdout: str, stderr: str) -> Mapp
 
 
 def _load_installer(path: Path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location("plasma_ppu_z2_installer_for_bootstrap", path)
+    spec = importlib.util.spec_from_file_location(
+        "plasma_ppu_deployment_" + path.stem.replace("-", "_"), path)
     if spec is None or spec.loader is None:
         raise DeploymentError(f"cannot load PPU installer: {path}")
     module = importlib.util.module_from_spec(spec)
@@ -3370,8 +3611,15 @@ def resident_code_identity(install_root: Path) -> dict[str, str | None]:
     return identity
 
 
+def bootstrap_unit_identity(systemd_root: Path) -> dict[str, str | None]:
+    return {name: (_file_sha256(systemd_root / name)
+                   if (systemd_root / name).is_file() and not (systemd_root / name).is_symlink() else None)
+            for name in ("plasma-bootstrap.service", "plasma-enroll-boot.service")}
+
+
 def write_running_code(state_root: Path, install_root: Path, *, pid: int,
-                       now: Callable[[], float] = time.time) -> dict[str, Any]:
+                       now: Callable[[], float] = time.time,
+                       systemd_root: Path = Path("/etc/systemd/system")) -> dict[str, Any]:
     """Record the code the starting Bootstrap process loaded (its own evidence)."""
     payload = {
         "schema": BOOTSTRAP_RUNNING_CODE_SCHEMA,
@@ -3379,6 +3627,7 @@ def write_running_code(state_root: Path, install_root: Path, *, pid: int,
         "started_at_epoch_s": now(),
         "install_root": str(install_root),
         "resident": resident_code_identity(install_root),
+        "unit_files": bootstrap_unit_identity(systemd_root),
     }
     state_root.mkdir(parents=True, exist_ok=True)
     _write_private_atomic(state_root / "bootstrap-running-code.json",
@@ -3515,9 +3764,11 @@ class BootstrapRestart:
         installed = resident_code_identity(self.paths.bootstrap_install_root)
         running = self.running_code()
         if running is not None and running["pid"] == self.main_pid():
-            return running["resident"] != installed, "running_code"
+            return (running["resident"] != installed or running.get("unit_files") !=
+                    bootstrap_unit_identity(self.paths.systemd_root)), "running_code"
         # The running process predates running-code evidence: use the change set.
-        return any(name in BOOTSTRAP_RESIDENT_FILES for name in changed_files), "changed_files"
+        return any(name in BOOTSTRAP_RESIDENT_FILES or name.startswith("systemd/")
+                   for name in changed_files), "changed_files"
 
     # -- trigger ---------------------------------------------------------------------
     def after_deploy(self, result: Mapping[str, Any], *, api_transaction_id: str | None,
@@ -3546,6 +3797,8 @@ class BootstrapRestart:
             "control_plane_manifest_sha256": identity.get("control_plane_manifest_sha256"),
             "mode": "http" if api_transaction_id else "local",
             "basis": basis,
+            "before_pid": self.main_pid(),
+            "unit_files": bootstrap_unit_identity(self.paths.systemd_root),
             "created_at_epoch_s": self.now(),
         }
         if not needed:
@@ -3593,6 +3846,8 @@ class BootstrapRestart:
                            "coordinator_transaction_id": coordinator_transaction_id,
                            "api_transaction_id": api_transaction_id, "release_id": release_id,
                            "mode": "http" if api_transaction_id else "local",
+                           "before_pid": self.main_pid(),
+                           "unit_files": bootstrap_unit_identity(self.paths.systemd_root),
                            "created_at_epoch_s": self.now()}
             else:
                 # A stale or foreign timer never overwrites the current receipt.
@@ -3679,11 +3934,54 @@ class BootstrapRestart:
                 return None
             self.sleep(0.5)
 
+    def loaded_units(self):
+        evidence = {}
+        for name, digest in bootstrap_unit_identity(self.paths.systemd_root).items():
+            if digest is None:
+                continue
+            done = self._systemctl("show", name,
+                "--property=FragmentPath,NeedDaemonReload,ExecStart,Before,After")
+            fields = dict(line.split("=", 1) for line in done.stdout.splitlines() if "=" in line)
+            command = re.search(r"argv\[\]=(.*?) ;", fields.get("ExecStart", ""))
+            expected = [line[10:] for line in (self.paths.systemd_root / name).read_text().splitlines()
+                        if line.startswith("ExecStart=")]
+            if (done.returncode != 0 or fields.get("NeedDaemonReload") != "no"
+                    or fields.get("FragmentPath") != str(self.paths.systemd_root / name)
+                    or len(expected) != 1 or command is None
+                    or shlex.split(command[1]) != shlex.split(expected[0])
+                    or name == "plasma-enroll-boot.service" and
+                       "plasma-bootstrap.service" not in fields.get("Before", "").split()):
+                raise DeploymentError("BOOTSTRAP_LOADED_UNIT_UNVERIFIED:" + name)
+            evidence[name] = {"sha256": digest, "loaded": fields}
+        return evidence
+
+    def reconcile_started(self):
+        # A reboot or interruption can lose a transient timer after publication.
+        # Observe the already-started process through the existing guard/receipt;
+        # never create a new deployment or restart an old process from this read.
+        receipt = self.read_receipt()
+        running = self.running_code()
+        if (receipt and receipt.get("state") == "scheduled" and running
+                and receipt.get("before_pid") != self.main_pid()
+                and running.get("pid") == self.main_pid()
+                and running.get("resident") == resident_code_identity(self.paths.bootstrap_install_root)
+                and running.get("unit_files") == receipt.get("unit_files")):
+            return self.guard(coordinator_transaction_id=receipt["coordinator_transaction_id"],
+                api_transaction_id=receipt.get("api_transaction_id"), release_id=receipt["release_id"],
+                deadline_s=0)
+        return receipt
+
     def _restart(self, receipt: dict[str, Any] | None, coordinator_tx: str) -> dict[str, Any]:
         before = self.main_pid()
+        code = self.running_code()
+        already_started = bool(receipt and before != receipt.get("before_pid") and code
+            and code.get("pid") == before
+            and code.get("resident") == resident_code_identity(self.paths.bootstrap_install_root)
+            and code.get("unit_files") == receipt.get("unit_files"))
         try:
-            done = self._systemctl("restart", BOOTSTRAP_SERVICE_UNIT, timeout=60.0)
-            restarted = done.returncode == 0
+            done = (None if already_started else
+                    self._systemctl("restart", BOOTSTRAP_SERVICE_UNIT, timeout=60.0))
+            restarted = already_started or done.returncode == 0
         except (OSError, subprocess.SubprocessError):
             restarted = False
         if not restarted:
@@ -3692,7 +3990,7 @@ class BootstrapRestart:
 
         def new_pid() -> int | None:
             pid = self.main_pid()
-            return pid if pid is not None and pid != before and self.is_active() else None
+            return pid if pid is not None and (already_started or pid != before) and self.is_active() else None
 
         after = self._poll(30.0, new_pid)
         if after is None:
@@ -3726,7 +4024,15 @@ class BootstrapRestart:
         if code is None:
             return self._finish(receipt, "failed", "RUNNING_CODE_UNVERIFIED", coordinator_tx,
                                 before_pid=before, after_pid=after, health=health)
+        try:
+            units = self.loaded_units()
+            if receipt and receipt.get("unit_files") != bootstrap_unit_identity(self.paths.systemd_root):
+                raise DeploymentError("BOOTSTRAP_UNIT_CHANGED_DURING_RESTART")
+        except Exception as exc:
+            return self._finish(receipt, "failed", "RUNNING_UNIT_UNVERIFIED", coordinator_tx,
+                                detail=str(exc), after_pid=after)
         return self._finish(receipt, "restarted", None, coordinator_tx,
+                            unit_evidence=units, recovered=already_started,
                             before_pid=before, after_pid=after, health=health,
                             running_code={"pid": code["pid"], "resident": code["resident"],
                                           "started_at_epoch_s": code.get("started_at_epoch_s")})
@@ -3759,7 +4065,9 @@ def _parser() -> argparse.ArgumentParser:
     deploy = sub.add_parser("deploy", help="verify, stage, activate and health-check one PPU release")
     deploy.add_argument("--release-artifact", type=Path, required=True)
     deploy.add_argument("--sidecar", type=Path)
-    deploy.add_argument("--plasma-python", type=Path, required=True)
+    deploy.add_argument("--plasma-python", type=Path)
+    deploy.add_argument("--python-artifact", type=Path)
+    deploy.add_argument("--python-sidecar", type=Path)
     deploy.add_argument("--gateway-host", required=True)
     deploy.add_argument("--ppu-id")
     deploy.add_argument("--facility-id")
@@ -3912,7 +4220,8 @@ def _main_locked(args: argparse.Namespace, paths: DeploymentPaths) -> int:
     request = DeploymentRequest(
         release_artifact=release_artifact,
         sidecar=sidecar,
-        plasma_python=args.plasma_python.resolve(),
+        plasma_python=(args.plasma_python.resolve() if args.plasma_python else paths.product_root / "python"),
+        python_artifact=args.python_artifact, python_sidecar=args.python_sidecar,
         gateway_host=args.gateway_host,
         ppu_id=args.ppu_id,
         facility_id=args.facility_id,

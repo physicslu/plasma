@@ -63,6 +63,9 @@ class QualificationInstaller:
     def verify_control_plane(self, verified):
         return verify_real_control_plane(verified)
 
+    def stop_python_consumers(self, paths):
+        return None
+
     def _systemctl(self, *args):
         return None
 

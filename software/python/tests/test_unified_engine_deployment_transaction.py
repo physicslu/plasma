@@ -212,9 +212,9 @@ def test_activation_rollback_restores_previous_selection_before_worker_restart(
     seen: list[bytes] = []
     real_rollback = deployment.DeploymentCoordinator._rollback_control_plane
 
-    def observe(self, snapshot):
+    def observe(self, snapshot, **kwargs):
         seen.append(_record(tmp_path).read_bytes())   # what the restarted Worker would load
-        return real_rollback(self, snapshot)
+        return real_rollback(self, snapshot, **kwargs)
 
     monkeypatch.setattr(deployment.DeploymentCoordinator, "_rollback_control_plane", observe)
     with pytest.raises(deployment.DeploymentError, match="restored"):
@@ -296,15 +296,14 @@ def test_interrupted_deployment_restores_selection_and_is_never_resent(tmp_path,
     assert _engine_journal(tmp_path)["state"] == "applied"
     assert _record(tmp_path).read_bytes() != previous     # the Kit engine was selected
 
-    retry = FullCopyInstaller()
-    with pytest.raises(deployment.DeploymentError, match="interrupted in state activating"):
-        _deploy(tmp_path, unified["engine_id"], retry, tx="tx-retry")
-    assert retry.calls == []                              # OUTCOME_UNKNOWN: no blind resend
+    recovery_installer = FullCopyInstaller()
+    recovery = _coordinator(tmp_path, recovery_installer, tx="tx-next")
+    with recovery._deployment_lock():
+        pass
     assert _record(tmp_path).read_bytes() == previous
-    journal = _journal(tmp_path)
-    assert journal["transaction_id"] == "tx-killed" and journal["state"] == "recovery_required"
-    assert "previous engine selection restored" in journal["error_message"]
-    assert _engine_journal(tmp_path)["restored_reason"] == "interrupted_transaction"
+    assert _engine_journal(tmp_path)["restored_reason"] == "interrupted_activation"
+    assert _journal(tmp_path)["state"] == "rolled_back"
+    assert "activate" not in recovery_installer.calls
 
 
 def test_interruption_before_the_selection_write_restores_idempotently(tmp_path):
@@ -329,18 +328,14 @@ def test_interruption_before_the_selection_write_restores_idempotently(tmp_path)
     assert _engine_journal(tmp_path)["state"] == "restored"
 
 
-def test_journal_schema_stays_readable_by_pre_u2_coordinators(tmp_path, fake_engine_host):
-    """Pre-U2 coordinators build ``DeploymentRecord(**journal)``; a Runtime rollback
-    to such a release must still read the journal, so no field is added to it."""
+def test_current_journal_binds_activation_recovery_to_same_transaction(tmp_path, fake_engine_host):
     _device(tmp_path)
     unified = install_unified(tmp_path, _paths(tmp_path).product_root, "kit")
     _deploy(tmp_path, unified["engine_id"])
-    assert set(_journal(tmp_path)) == {
-        "schema_version", "transaction_id", "state", "sequence", "started_at_epoch_s",
-        "updated_at_epoch_s", "release_artifact", "release_id", "artifact_sha256",
-        "previous_release", "error_code", "error_message", "kind", "module", "source_commit",
-        "api_transaction_id", "package_kind", "asset_activation_previous",
-        "asset_activation_fpga"}
+    record = deployment.Journal(_paths(tmp_path).journal, lambda: 0).read()
+    assert record.state == "runtime_active" and record.activation_snapshot is True
+    snapshot = _paths(tmp_path).control_plane_snapshots / record.transaction_id / "index.json"
+    assert json.loads(snapshot.read_text())["transaction_id"] == record.transaction_id
     assert _paths(tmp_path).engine_selection_journal.stat().st_mode & 0o077 == 0
 
 
