@@ -587,6 +587,35 @@ class OutcomeRetentionTests(unittest.TestCase):
             self.output.maintain_receipts(admission=True, now=self.now)
         self.assertEqual((path / "result.json").read_bytes(), before)
 
+    def test_receipt_admission_only_recounts_after_cleanup(self):
+        from unittest.mock import patch
+        from plasma_core.job_logging import OutputManager
+
+        self.receipt("confirmed", age=1)
+        self.receipt("pending", ack=False)
+        self.output.maintain_receipts(now=self.now)
+        counts = []
+        lookup = OutputManager.receipt_storage_bytes
+
+        def counted(output):
+            used = lookup(output)
+            counts.append(used)
+            return used
+
+        with patch.object(OutputManager, "receipt_storage_bytes", counted):
+            normal = self.output.maintain_receipts(admission=True, now=self.now)
+            self.assertEqual(counts, [normal["storage_bytes"]])
+            self.assertEqual(normal["retired"], 0)
+            self.output.max_receipts = 2
+            counts.clear()
+            under_pressure = self.output.maintain_receipts(admission=True, now=self.now)
+            self.assertEqual(len(counts), 2)
+            self.assertGreater(counts[0], counts[1])
+            self.assertEqual(counts[1], under_pressure["storage_bytes"])
+            self.assertEqual(under_pressure["retired"], 1)
+        self.assertTrue((self.output.job_directory("pending") / "result.json").is_file())
+        self.assertFalse((self.output.job_directory("confirmed") / "result.json").exists())
+
     def test_admission_cost_is_bounded_by_live_receipts_not_history(self):
         from unittest.mock import patch
         from plasma_core.job_logging import OutputManager

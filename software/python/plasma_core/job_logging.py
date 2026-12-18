@@ -536,7 +536,11 @@ class OutputManager:
             used -= before - retired.stat().st_size
             count -= 1
             removed += 1
-        used = self.receipt_storage_bytes()
+        # Admission without retirement does not mutate the receipt tree. It
+        # runs synchronously on its owning Runtime, so do not recount the same
+        # capacity before returning the decision. Recount after any cleanup.
+        if removed or not admission:
+            used = self.receipt_storage_bytes()
         if admission and (count + 1 > self.max_receipts or used + required_bytes > self.max_storage_bytes):
             raise PlasmaError(ErrorCode.PPU_BUSY, "PPU receipt capacity has no safe cleanup candidate",
                               recoverable=True, context={"receipt_backpressure": True,
