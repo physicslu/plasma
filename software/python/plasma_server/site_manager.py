@@ -105,6 +105,8 @@ class SiteManager:
     ) -> None:
         config.validate()
         self.config = config
+        self._observe_mock_status = (os.name == "nt" and bool(config.sites)
+                                     and all(site.interface == "mock" for site in config.sites))
         self.output = OutputManager(config.server.output_root,
             pass_ttl_days=config.server.receipt_pass_ttl_days,
             abnormal_ttl_days=config.server.receipt_abnormal_ttl_days,
@@ -1330,6 +1332,8 @@ class SiteManager:
                           else None)
         if job_id:
             return {"job": self.registry.get(job_id).snapshot(protocol_version)}
+        observe = self._observe_mock_status and site_id is None
+        mock_started = time.monotonic() if observe else 0.0
         site_ids = [site_id] if site_id is not None else sorted(self._site_configs)
         # Resolve the PPU-wide Active Set once for the whole observation. Each
         # Site retains its own installed execution capabilities.
@@ -1342,6 +1346,7 @@ class SiteManager:
         resources = self.active_resources_snapshot(_identity=identity) if identity is not None else (
             {"state": "UNAVAILABLE"} if self._active_resource_resolver is not None
             else {"state": "UNSUPPORTED"})
+        resources_ready = time.monotonic() if observe else 0.0
         terminal_evidence = []
         terminal_count_by_site: dict[int, int] = {}
         terminal_evidence_overflow = 0
@@ -1383,6 +1388,7 @@ class SiteManager:
             terminal_evidence.append(evidence)
             evidence_bytes += size
             terminal_count_by_site[current_id] = terminal_count_by_site.get(current_id, 0) + 1
+        evidence_ready = time.monotonic() if observe else 0.0
         sites: list[dict[str, Any]] = []
         for current_id in site_ids:
             config = self._site_configs.get(current_id)
@@ -1418,6 +1424,18 @@ class SiteManager:
         if site_id is not None and resources.get("state") == "VERIFIED":
             ppu["active_resources"] = {
                 **resources, "execution_capabilities": sites[0]["execution_capabilities"]}
+        if observe:
+            ended = time.monotonic()
+            if ended - mock_started >= 0.25:
+                try:
+                    print("windows_mock_runtime_slow_status " + json.dumps({
+                        "runtime_host": self.config.server.host, "started_monotonic": mock_started,
+                        "resources_ms": round((resources_ready - mock_started) * 1000, 1),
+                        "evidence_ms": round((evidence_ready - resources_ready) * 1000, 1),
+                        "summary_ms": round((ended - evidence_ready) * 1000, 1),
+                    }), flush=True)
+                except OSError:
+                    pass  # A diagnostic cannot alter the Status response.
         if site_id is not None and status_started is not None:
             _m0_timing("ppu_site_status", site_id=site_id,
                        duration_ms=round((time.monotonic() - status_started) * 1000, 3))

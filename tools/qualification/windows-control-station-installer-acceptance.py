@@ -1133,6 +1133,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                             if diagnostics:
                                 print("--- Bootstrap worker/journal diagnostics ---", file=sys.stderr)
                                 print("\n".join(diagnostics[-30:]), file=sys.stderr)
+                        if directory == "mock-logs" and path.name.endswith(("-gateway.log", "-runtime.log")):
+                            # Keep slow boundary timings even if shutdown noise fills the tail.
+                            timings = [line for line in log.splitlines()
+                                       if "windows_mock_slow_status" in line
+                                       or line.startswith("windows_mock_runtime_slow_status ")]
+                            if timings:
+                                print("\n".join(timings[-40:]), file=sys.stderr)
                         print(log[-12000:], file=sys.stderr)
         return 2
     print("Windows Control Station Installer Pilot: PASS")

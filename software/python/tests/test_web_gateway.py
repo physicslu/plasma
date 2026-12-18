@@ -6,6 +6,8 @@ import json
 import tempfile
 import threading
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -82,6 +84,20 @@ class WebGatewayTests(unittest.TestCase):
         self.assertTrue(payload["ok"])
         self.assertIn("ppu", payload)
         self.assertIn("sites", payload)
+
+    def test_windows_mock_status_timing_separates_runtime_and_http(self):
+        clock = iter((1.0, 2.8, 3.0))
+        with (patch("plasma_web.gateway_base.os", SimpleNamespace(name="nt")),
+              patch("plasma_web.gateway_base.time", SimpleNamespace(monotonic=lambda: next(clock))),
+              patch.object(PlasmaWebHandler, "managed_mock_settings", object()),
+              patch.object(FakeClient, "host", "127.0.0.1", create=True),
+              patch("plasma_web.gateway_base._gateway_diagnostic") as trace):
+            status, payload, _ = self.request("GET", "/api/status")
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        trace.assert_called_once_with("windows_mock_slow_status", runtime_host="127.0.0.1",
+                                      started_monotonic=1.0, total_ms=2000.0,
+                                      runtime_tcp_ms=1800.0, http_write_ms=200.0)
 
     def test_legacy_site_and_job_status_queries_are_retired(self):
         for query in ("site=1", "job=old-job"):

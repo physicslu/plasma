@@ -3,7 +3,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import io
+import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -44,6 +47,25 @@ class ClientServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["protocol_version"], PROTOCOL_VERSION)
         self.assertEqual(len(response["sites"]), 8)
         self.assertEqual([item["site_id"] for item in response["sites"] if item["enabled"]], [1, 2])
+
+    async def test_slow_windows_mock_status_reports_resource_stage_without_changing_verdict(self):
+        client = await self.start_server(enabled_sites=2)
+        self.server.manager._observe_mock_status = True
+
+        def unavailable_resource():
+            time.sleep(0.26)
+            raise RuntimeError("unavailable test fixture")
+
+        self.server.manager._active_resource_resolver = unavailable_resource
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            response = await client.status()
+        self.assertEqual(response["ppu"]["active_resources"], {"state": "UNAVAILABLE"})
+        line = next(line for line in output.getvalue().splitlines()
+                    if line.startswith("windows_mock_runtime_slow_status "))
+        sample = json.loads(line.split(" ", 1)[1])
+        self.assertGreaterEqual(sample["resources_ms"], 250)
+        self.assertGreaterEqual(sample["evidence_ms"], 0)
+        self.assertGreaterEqual(sample["summary_ms"], 0)
 
     async def test_program_end_to_end_uses_image_fields(self) -> None:
         client = await self.start_server(enabled_sites=2)
