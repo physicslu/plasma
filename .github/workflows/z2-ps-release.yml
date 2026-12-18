@@ -815,8 +815,10 @@ jobs:
           KIT: ${{ steps.kit.outputs.kit }}
         run: |
           set -euo pipefail
-          # NET_ADMIN is confined to this disposable network namespace.
-          docker run --rm --network none --platform linux/arm/v7 --cap-add=NET_ADMIN \
+          # NET_ADMIN and SYS_PTRACE are confined to this disposable network namespace.
+          # The installer must inspect /proc/maps to prove Python consumers have exited.
+          docker run --rm --network none --platform linux/arm/v7 \
+            --cap-add=NET_ADMIN --cap-add=SYS_PTRACE \
             --volume "$KIT:/input/$(basename "$KIT"):ro" \
             --volume "$KIT.sha256:/input/$(basename "$KIT").sha256:ro" \
             --volume "$PWD/ps/bootstrap/ppu-bootstrap-kit.py:/test/ppu-bootstrap-kit.py:ro" \
