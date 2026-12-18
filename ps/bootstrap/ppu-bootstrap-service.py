@@ -1829,6 +1829,9 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                                 "coordinator_safe": not self._bootstrap_recovery_required()})
         except BootstrapServiceError as exc:
             check("deployment_journal", "UNKNOWN", str(exc))
+        receipt = _restart_receipt(paths) or {}
+        check("bootstrap_activation", "FAIL" if receipt.get("state") in {"failed", "scheduled"}
+              else "PASS", receipt.get("state"))
         # Software Identity / Integrity, Programming Engine and FPGA status
         # from the one Coordinator inventory (no second registry).
         try:
@@ -1931,6 +1934,12 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         self.last_runtime = runtime
         now = time.time()
         if state == "BOOTING":
+            receipt = _restart_receipt(self.bootstrap_paths) or {}
+            if receipt.get("state") == "scheduled":
+                restart_paths = self.operations.DeploymentPaths(
+                    bootstrap_state_root=self.bootstrap_paths.state_root,
+                    product_root=self.bootstrap_paths.product_root)
+                self.operations.BootstrapRestart(restart_paths).reconcile_started()
             # A scheduled Bootstrap restart re-enters BOOTING itself; neither
             # it nor a slow start may hold BOOTING past the timeout.
             starting = now - ((record or {}).get("since_epoch_s") or now) < BOOTING_TIMEOUT_S

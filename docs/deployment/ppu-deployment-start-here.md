@@ -61,6 +61,12 @@ The Runtime release kit (`plasma-z2-ps-kit-*.tar.gz`) and Bundle v3 are currentl
 6. **FPGA image.** Not a deployment step. An explicitly authorized B3 FPGA Bundle can load its Image through the existing protected Root Entry with the [six necessary checks](z2-minimal-six-check-admission.md). Programming-flow resolution by the PS FPGA Hardware Manager ([ADR-0004](../adr/0004-fpga-image-lifecycle-and-job-driven-loading.md)) reuses a compatible qualified Image or switches to one from the default FPGA Library before a Batch Reservation; host-only, physical switch NOT_RUN.
 7. **Engineering modules.** Package an eligible resource as Bundle v3 and use the Manager Bootstrap route under its normal admission and authorization. The retired SSH engineering installer is not an alternate deployment route.
 
+## Complete software activation ownership (#1817 P2)
+
+The existing Coordinator also owns automatic Python REPLACE (including different payloads of the same version) and the Bootstrap/Enrollment systemd units. Python verification/staging does not change active selection. Before a swap, the same transaction snapshots the prior interpreter binding, activation files and unit enablement, then stops/reaps actual interpreter consumers under the existing admission and Root/MMIO fences. Interrupted activation and rollback reuse that snapshot and journal; an unprovable restore stays in RECOVERY. No manual interpreter-tree move, additional updater or journal is part of normal Update.
+
+Unit-only Bootstrap changes participate in the existing restart receipt/fence. Completion requires loaded-unit and running-code evidence as well as Runtime readiness/POST. Enrollment's definition is updated for its next boot without consuming a ticket during Update. First boot, device identity/enrollment, system/PYNQ Python and OS/SD recovery retain their owners. Physical FPGA initialization, stale-boot journal recovery and P1 device migration remain separate acceptance; software Update does not perform them.
+
 ## Ports
 
 Real `z2-ps`: `:18080` Plasma Product Runtime Gateway, `:18081` independent Bootstrap/recovery service. The former SWPC host `127.0.0.1:18081` diagnostics ingress is retired. Full matrix: [Port profile matrix](port-profile-matrix.md).

@@ -520,7 +520,7 @@ jobs:
             }
           fi
 
-      - name: Install Python artifact on fresh Ubuntu 22.04 ARMv7 userspace
+      - name: Verify and smoke Python artifact in isolated Ubuntu 22.04 ARMv7 userspace
         shell: bash
         run: |
           set -euo pipefail
@@ -537,10 +537,28 @@ jobs:
               apt-get install -y --no-install-recommends \
                 python3 libssl3 libsqlite3-0 libffi8 libbz2-1.0 liblzma5 libreadline8
               artifact="/artifacts/plasma-python-${PYTHON_VERSION}-linux-armv7l.tar.gz"
-              python3 /repo/scripts/z2-python-runtime.py install "$artifact" --sidecar "$artifact.sha256"
-              "/opt/plasma/python/${PYTHON_VERSION}/bin/python3" -c \
-                "import ssl,sqlite3,urllib.request; print(ssl.OPENSSL_VERSION, sqlite3.sqlite_version)"
-              test "$(python3 -c "import sys; print(sys.version_info[:2])")" != "$(/opt/plasma/python/${PYTHON_VERSION}/bin/python3 -c "import sys; print(sys.version_info[:2])")"
+              python3 - "$artifact" "$artifact.sha256" "$PYTHON_VERSION" <<"PY"
+          import importlib.util
+          import subprocess
+          import sys
+          import tempfile
+          from pathlib import Path
+
+          module_path = Path("/repo/scripts/z2-python-runtime.py")
+          spec = importlib.util.spec_from_file_location("python_runtime", module_path)
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          with tempfile.TemporaryDirectory(prefix="python-runtime-verify-") as temporary:
+              verified = module.verify_artifact(
+                  Path(sys.argv[1]), sidecar=Path(sys.argv[2]),
+                  extract_to=Path(temporary) / "verified")
+              completed = subprocess.run(
+                  [verified["python_path"], "-I", "-B", "-c",
+                   "import ssl,sqlite3,urllib.request; print(ssl.OPENSSL_VERSION, sqlite3.sqlite_version)"],
+                  check=True, text=True, capture_output=True)
+              print(completed.stdout, end="")
+              assert verified["manifest"]["python_version"] == sys.argv[3]
+          PY
             '
 
       - name: Save the pinned ARMv7 Python artifact
@@ -797,8 +815,10 @@ jobs:
           KIT: ${{ steps.kit.outputs.kit }}
         run: |
           set -euo pipefail
-          # NET_ADMIN is confined to this disposable network namespace.
-          docker run --rm --network none --platform linux/arm/v7 --cap-add=NET_ADMIN \
+          # NET_ADMIN and SYS_PTRACE are confined to this disposable network namespace.
+          # The installer must inspect /proc/maps to prove Python consumers have exited.
+          docker run --rm --network none --platform linux/arm/v7 \
+            --cap-add=NET_ADMIN --cap-add=SYS_PTRACE \
             --volume "$KIT:/input/$(basename "$KIT"):ro" \
             --volume "$KIT.sha256:/input/$(basename "$KIT").sha256:ro" \
             --volume "$PWD/ps/bootstrap/ppu-bootstrap-kit.py:/test/ppu-bootstrap-kit.py:ro" \

@@ -19,6 +19,7 @@ import json
 import os
 import shutil
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -27,11 +28,19 @@ from .ppu_control_plane_fixture import (
     pin_root_tree, real_control_plane, root_owned_view, staged_control_plane, verify_real_control_plane,
 )
 from .test_ppu_bootstrap_deployment import _paths, _request, deployment
-from .test_ppu_full_copy_deployment import FullCopyInstaller, _coordinator, _seed_device, _tree
+from .test_ppu_full_copy_deployment import FullCopyInstaller, _coordinator as _full_copy_coordinator, _seed_device, _tree
 
 ROOT = Path(__file__).resolve().parents[3]
 MANIFEST = ".plasma-privileged-code.json"
 DEVICE_ROOT_TREE = Path("/opt/plasma/privileged/fpga-root")
+
+
+def _coordinator(tmp_path, installer):
+    coordinator = _full_copy_coordinator(tmp_path, installer)
+    # Durable snapshots are retained for recovery; each simulated transaction
+    # therefore needs the unique identity production generates.
+    coordinator.transaction_id_factory = lambda: "p1-" + uuid.uuid4().hex
+    return coordinator
 
 _spec = importlib.util.spec_from_file_location(
     "dep1817_privileged_source", staged_control_plane() / "ppu_privileged_source.py")
@@ -314,7 +323,7 @@ def test_partial_root_tree_copy_is_restored_and_never_verifies_mixed(tmp_path, m
 
     def power_lost(path, payload, mode):
         real_write(path, payload, mode)
-        if path.name == "fpga_image_guard.py" and not seen:
+        if path == code_root / "pl/hil/fpga_image_guard.py" and not seen:
             # New module in place, manifest already removed: a crash here
             # leaves a tree neither the Root nor a Site admission accepts.
             assert not (code_root / MANIFEST).exists()
@@ -339,7 +348,7 @@ def test_failed_root_tree_restore_stays_unpinned_and_fenced(tmp_path, monkeypatc
     real_write = deployment._write_private_atomic
 
     def disk_error(path, payload, mode):
-        if path.name == "fpga_image_guard.py":
+        if path == code_root / "pl/hil/fpga_image_guard.py":
             raise OSError("disk error")
         real_write(path, payload, mode)
 
@@ -637,7 +646,7 @@ def test_root_and_admission_refuse_a_tree_left_unpinned_by_a_failed_restore(tmp_
     real_write = deployment._write_private_atomic
 
     def disk_error(path, payload, mode):
-        if path.name == "fpga_image_guard.py":
+        if path == code_root / "pl/hil/fpga_image_guard.py":
             raise OSError("disk error")
         real_write(path, payload, mode)
     monkeypatch.setattr(deployment, "_write_private_atomic", disk_error)
