@@ -271,6 +271,8 @@ def remote_update(tmp_path, monkeypatch):
             return result
 
         def create_upload(self, alias, body):
+            if control.get("upload_preflight_refused"):
+                return 409, {"ok": False, "error": {"code": "PPU_INTERFACE_CONTRACT_INCOMPATIBLE"}}
             calls.append(("POST", "uploads", body))
             if control["refuse"] is not None:
                 return 409, {"ok": False, "error": "operation_state_refused",
@@ -329,6 +331,16 @@ def remote_update(tmp_path, monkeypatch):
 
 def _posts(calls, action):
     return [body for method, name, body in calls if method == "POST" and name == action]
+
+
+def test_remote_update_reports_incompatible_bootstrap_as_refused(remote_update):
+    submit, calls, control, *_ = remote_update
+    control["upload_preflight_refused"] = True
+    receipt, code = submit()
+    assert code == 4 and receipt["submission"] == "REFUSED"
+    assert "PPU_INTERFACE_CONTRACT_INCOMPATIBLE" in receipt["reason"]
+    assert receipt["upload_id"] is None and receipt["deployment_post_count"] == 0
+    assert calls == []
 
 
 def test_remote_update_goes_straight_to_bootstrap(remote_update):

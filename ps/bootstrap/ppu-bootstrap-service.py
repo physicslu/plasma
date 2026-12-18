@@ -64,7 +64,11 @@ from urllib.parse import urlparse
 API_VERSION = "1"
 # D01-1: explicit interface contract versions a Manager checks on /v1/status
 # (release decoupling: compatibility is a contract version, never a git SHA).
-INTERFACE_CONTRACTS = {"bootstrap_api": int(API_VERSION), "job_fpga_resolution": 1}
+INTERFACE_CONTRACTS = {
+    "bootstrap_api": int(API_VERSION),
+    "job_fpga_resolution": 1,
+    "runtime_deploy_authorization": 1,
+}
 DEFAULT_PORT = 18081
 # Package target platform of the built-in Mock PPU (plasma_server.mock_ppu).
 MOCK_PLATFORM = "mock"

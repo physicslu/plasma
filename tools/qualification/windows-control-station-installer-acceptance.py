@@ -415,7 +415,8 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
     sampler.start()
     try:
         # Keep one SCM generation alive across identical Browser workloads.
-        for _ in range(3):
+        # Include three more batches after the initial warm-up observations.
+        for _ in range(6):
             result = subprocess.run(
                 [str(node), str(cli), "test", "--config=playwright.mock-cd.config.ts",
                  "installed-mock-batch.spec.ts", "--reporter=line"],

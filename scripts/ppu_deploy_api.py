@@ -358,6 +358,11 @@ class BootstrapAPIClient:
         """Reuses existing /v1/uploads chunk protocol with no new server API."""
         if not isinstance(archive, bytes) or not 0 < len(archive) <= _MAX_UPLOAD:
             raise DeploymentAPIError("API_ARCHIVE_SIZE_DENIED")
+        capabilities = self.status().get("capabilities")
+        contracts = capabilities.get("contracts") if isinstance(capabilities, dict) else None
+        authorization_version = contracts.get("runtime_deploy_authorization") if isinstance(contracts, dict) else None
+        if type(authorization_version) is not int or authorization_version != 1:
+            raise DeploymentAPIError("PPU_INTERFACE_CONTRACT_INCOMPATIBLE")
         uploaded = self._call("POST", "/v1/uploads", {
             "size": len(archive),
             "sha256": hashlib.sha256(archive).hexdigest(),
