@@ -120,16 +120,19 @@ The preflight does not use `sudo`, add Linux capabilities, install QEMU/binfmt, 
 After preflight passes, the workflow:
 
 1. runs canonical repository setup and source/configuration validation;
-2. builds the PPU runtime from the exact dispatched main SHA;
-3. clean-extracts and validates the immutable `linux-armv7l` PPU release;
+2. admits the supplied successful Z2 PS Release run for the exact dispatched main SHA using the existing trusted CI artifact verifier;
+3. verifies the Actions ZIP and Kit, then clean-extracts and validates the Kit's immutable `linux-armv7l` PPU release;
 4. captures the environment and packaged-artifact fingerprint;
 5. executes Static IPv4 same-workdir repeatability and privilege/ownership parity using the persistent state root;
 6. creates `plasma-persistent-l4-qualification.json` with `tools/qualification/persistent-integration-qualification-summary.py` only if preflight, exact-SHA environment fingerprint, and both repeatability runs agree and PASS;
 7. uploads exact-SHA acceptance evidence.
 
+The dispatch requires a `release_run_id` from the same commit. A missing, expired, ambiguous, or mismatched artifact blocks qualification. The workflow has no build fallback. The admission receipt records the producer run, artifact ID, exact source SHA and ZIP digest.
+
 The retained artifacts include:
 
 ```text
+plasma-persistent-release-admission.json
 plasma-persistent-preflight.json
 plasma-persistent-environment-fingerprint.json
 plasma-static-ipv4-persistent-repeatability.json

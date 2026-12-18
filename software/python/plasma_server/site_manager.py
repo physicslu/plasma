@@ -1332,7 +1332,7 @@ class SiteManager:
                           else None)
         if job_id:
             return {"job": self.registry.get(job_id).snapshot(protocol_version)}
-        observe = self._observe_mock_status and site_id is None
+        observe = site_id is None and self._observe_mock_status
         mock_started = time.monotonic() if observe else 0.0
         site_ids = [site_id] if site_id is not None else sorted(self._site_configs)
         # Resolve the PPU-wide Active Set once for the whole observation. Each
