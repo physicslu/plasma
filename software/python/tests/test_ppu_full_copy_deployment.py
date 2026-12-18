@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import types
@@ -295,25 +296,118 @@ def test_update_restores_missing_bootstrap_enablement_link_when_unit_bytes_match
             "plasma-enroll-boot.service") in installer.calls
 
 
-def test_redeploying_the_same_release_changes_nothing_and_needs_no_bootstrap_restart(tmp_path: Path):
-    _seed_device(tmp_path)
-    _coordinator(tmp_path, FullCopyInstaller()).execute(_request(tmp_path))
-    paths = _paths(tmp_path)
-    before = _tree(paths.bootstrap_install_root)
-    again = deployment.DeploymentCoordinator(
-        paths=paths, installer=FullCopyInstaller(),
-        clock=lambda: 500.0, transaction_id_factory=lambda: "tx-second",
-        runtime_restart_quiesce=lambda: None).execute(_request(tmp_path))
+@pytest.fixture
+def repeat_deployment(tmp_path):
+    # Model the root-owned device directory permissions regardless of the host umask.
+    umask = os.umask(0o022)
+    try:
+        paths = _paths(tmp_path)
+        _seed_device(tmp_path)
+        request = _request(tmp_path)
+        _coordinator(tmp_path, FullCopyInstaller()).execute(request)
+        installer = FullCopyInstaller()
+        coordinator = deployment.DeploymentCoordinator(
+            paths=paths, installer=installer, clock=lambda: 500.0,
+            transaction_id_factory=lambda: "tx-second", runtime_restart_quiesce=lambda: None)
+        yield paths, request, coordinator
+    finally:
+        os.umask(umask)
+
+
+def _file_versions(root):
+    return {name: ((info := (root / name).stat()).st_ino, info.st_mtime_ns)
+            for name in _tree(root) if name != deployment.CONTROL_PLANE_IDENTITY}
+
+
+def test_redeploying_the_same_release_changes_nothing_and_needs_no_bootstrap_restart(repeat_deployment):
+    paths, request, coordinator = repeat_deployment
+    boot_before = _file_versions(paths.bootstrap_install_root)
+    root_before = _file_versions(paths.root_code_root)
+    again = coordinator.execute(request)
     assert again["control_plane"]["changed_files"] == []
     assert again["control_plane"]["bootstrap_service_restart_required"] is False
     plan = {item["component"]: item for item in again["component_plan"]}
     assert plan["bootstrap-control-plane"] == {"component": "bootstrap-control-plane",
                                                "action": "reuse", "changed_files": 0}
-    after = _tree(paths.bootstrap_install_root)
-    before.pop("control-plane.json"), after.pop("control-plane.json")
-    assert before == after
-    # Update does not silently delete recovery evidence from earlier transactions.
+    assert _file_versions(paths.bootstrap_install_root) == boot_before
+    assert _file_versions(paths.root_code_root) == root_before
+    snapshot = Path(again["control_plane"]["snapshot"])
+    assert set(_tree(snapshot)) == {"index.json", "files/control-plane.json", *(
+        "systemd/" + name for name in ("plasma-bootstrap.service", "plasma-enroll-boot.service",
+                                     "plasma-package-control.service", "plasma-site-worker.service"))}
     assert {p.name for p in paths.control_plane_snapshots.iterdir()} == {"tx-full-copy", "tx-second"}
+
+
+@pytest.mark.parametrize("component", ["bootstrap", "root-code"])
+@pytest.mark.parametrize("drift", ["digest", "mode", "hardlink"])
+def test_drift_is_snapshotted_and_repaired_without_rewriting_other_component(
+        repeat_deployment, component, drift):
+    paths, request, coordinator = repeat_deployment
+    if component == "bootstrap":
+        target = paths.bootstrap_install_root / "ppu_site_worker.py"
+        untouched = paths.root_code_root
+        stored = "files/ppu_site_worker.py"
+        reported = "ppu_site_worker.py"
+    else:
+        target = paths.root_code_root / deployment.ROOT_CODE_MANIFEST
+        untouched = paths.bootstrap_install_root
+        stored = reported = f"root-code/{deployment.ROOT_CODE_MANIFEST}"
+    good, mode = target.read_bytes(), target.stat().st_mode & 0o777
+    if drift == "digest":
+        target.write_bytes(b"drifted")
+    elif drift == "mode":
+        target.chmod(mode | 0o020)
+    else:
+        os.link(target, paths.product_root / "extra-link")
+    before, previous = _file_versions(untouched), target.read_bytes()
+    result = coordinator.execute(request)
+    assert reported in result["control_plane"]["changed_files"]
+    assert (Path(result["control_plane"]["snapshot"]) / stored).read_bytes() == previous
+    assert target.read_bytes() == good
+    assert target.stat().st_mode & 0o777 == mode
+    assert target.stat().st_nlink == 1
+    assert _file_versions(untouched) == before
+
+
+@pytest.mark.parametrize("fail", ["rollback", "interrupt", "retained-drift", "evidence-corrupt"])
+def test_reuse_restoration_preserves_code_and_fails_closed_on_drift(repeat_deployment, monkeypatch, fail):
+    paths, request, coordinator = repeat_deployment
+    installer = coordinator.installer
+    identity = paths.bootstrap_install_root / deployment.CONTROL_PLANE_IDENTITY
+    old_identity = identity.read_bytes()
+    before = (_file_versions(paths.bootstrap_install_root), _file_versions(paths.root_code_root))
+    snapshot = paths.control_plane_snapshots / "tx-second"
+    failure = fail in {"retained-drift", "evidence-corrupt"}
+
+    def interrupted(verified, **kwargs):
+        assert identity.read_bytes() != old_identity
+        if fail == "retained-drift":
+            (paths.root_code_root / deployment.ROOT_CODE_MANIFEST).chmod(0o644)
+        elif fail == "evidence-corrupt":
+            (snapshot / "files" / identity.name).write_bytes(b"corrupt snapshot")
+        raise _P2PowerLoss()
+
+    if fail == "rollback":
+        installer.fail_install = True
+        with pytest.raises(deployment.DeploymentError, match="restored"):
+            coordinator.execute(request)
+    else:
+        monkeypatch.setattr(installer, "install_release", interrupted)
+        with pytest.raises(_P2PowerLoss):
+            coordinator.execute(request)
+        fresh = deployment.DeploymentCoordinator(paths=paths, installer=installer,
+            runtime_restart_quiesce=lambda: None)
+        if failure:
+            with pytest.raises(deployment.DeploymentError, match="ACTIVATION_RECOVERY_FAILED"):
+                with fresh._deployment_lock():
+                    pytest.fail("interrupted deployment was admitted")
+        else:
+            with fresh._deployment_lock():
+                pass
+    assert coordinator.journal.read().state == ("recovery_required" if failure else "rolled_back")
+    if fail != "evidence-corrupt":
+        assert identity.read_bytes() == old_identity
+    assert (_file_versions(paths.bootstrap_install_root), _file_versions(paths.root_code_root)) == before
 
 
 # ---------------------------------------------------------- coordinator: rollback
@@ -361,7 +455,7 @@ def test_control_plane_install_failure_restores_files_without_activation(tmp_pat
     installer = FullCopyInstaller()
     coordinator = _coordinator(tmp_path, installer)
 
-    def half_install(plane, verified, transaction_id):
+    def half_install(plane, verified, transaction_id, **changes):
         (paths.bootstrap_install_root / "ppu_site_worker.py").write_text("# half written\n")
         (paths.bootstrap_install_root / "ppu-bootstrap-installer.py").write_text("# new\n")
         raise OSError("disk full")

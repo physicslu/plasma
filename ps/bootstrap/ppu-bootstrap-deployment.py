@@ -1355,30 +1355,29 @@ class DeploymentCoordinator:
         """
         saved = json.loads((snapshot / "index.json").read_text())["activation"]["python"]
         target, staging, preserved = (Path(saved[k]) for k in ("target", "staging", "preserved"))
-        with self._root_code_fence(blocking=False):
-            self._stop_python_consumers()
-            _TREE_PROOFS.pop(str(staging), None)
-            _verified_tree(staging, self.installer._verify_internal_hashes)
-            if _sha256_file(staging / "SHA256SUMS") != saved["candidate_sums"]:
-                raise DeploymentError("PYTHON_CANDIDATE_CHANGED")
-            if preserved.exists() or preserved.is_symlink():
-                raise DeploymentError("PYTHON_PREVIOUS_TARGET_EXISTS")
-            if target.exists():
-                _replace(target, preserved)
-                _fsync_directory(target.parent)
-            _replace(staging, target)
+        self._stop_python_consumers()
+        _TREE_PROOFS.pop(str(staging), None)
+        _verified_tree(staging, self.installer._verify_internal_hashes)
+        if _sha256_file(staging / "SHA256SUMS") != saved["candidate_sums"]:
+            raise DeploymentError("PYTHON_CANDIDATE_CHANGED")
+        if preserved.exists() or preserved.is_symlink():
+            raise DeploymentError("PYTHON_PREVIOUS_TARGET_EXISTS")
+        if target.exists():
+            _replace(target, preserved)
             _fsync_directory(target.parent)
-            evidence = dict(state["evidence"])
-            action = {"repair_deferred": "repaired", "replace_deferred": "replaced",
-                      "install_deferred": "installed"}[saved["action"]]
-            evidence["tree"] = {"action": action, "preserved_damaged_tree": str(preserved)}
-            evidence["integrity"] = "VERIFIED"
-            evidence["tree_proof"] = None
-            self._write_python_selection(evidence)
-            repaired = _python_tree_state(self.paths.product_root, self.installer._verify_internal_hashes)
-            if repaired["integrity"] != "VERIFIED":
-                raise DeploymentError("PYTHON_ACTIVATION_UNVERIFIED")
-            return repaired
+        _replace(staging, target)
+        _fsync_directory(target.parent)
+        evidence = dict(state["evidence"])
+        action = {"repair_deferred": "repaired", "replace_deferred": "replaced",
+                  "install_deferred": "installed"}[saved["action"]]
+        evidence["tree"] = {"action": action, "preserved_damaged_tree": str(preserved)}
+        evidence["integrity"] = "VERIFIED"
+        evidence["tree_proof"] = None
+        self._write_python_selection(evidence)
+        repaired = _python_tree_state(self.paths.product_root, self.installer._verify_internal_hashes)
+        if repaired["integrity"] != "VERIFIED":
+            raise DeploymentError("PYTHON_ACTIVATION_UNVERIFIED")
+        return repaired
 
     def _installer_paths(self):
         return self.installer.InstallPaths(
@@ -2796,9 +2795,44 @@ class DeploymentCoordinator:
             "adapter_khz": plan["record"]["adapter_khz"],
         }
 
-    def _snapshot_control_plane(self, transaction_id: str, plane: Any, *,
-                                python_state=None, units=None) -> Path:
-        """Durable full copy of every file the release will replace."""
+    @staticmethod
+    def _control_plane_mode(relative: str) -> int:
+        # The installed modes used by the release's Bootstrap full copy.
+        if "/" in relative:
+            return 0o644 if relative.endswith((".py", ".c", ".h")) else 0o755
+        if relative.endswith("-policy.json"):
+            return 0o600
+        return 0o644 if relative.endswith(".json") else 0o755
+
+    def _control_plane_file_matches(self, base: Path, relative: str, digest: str, mode: int) -> bool:
+        if sys.platform == "win32":
+            return False
+        path = base / relative
+        try:
+            uid, gid = os.geteuid(), os.getegid()
+            for parent in path.parents:
+                info = parent.lstat()
+                if not stat.S_ISDIR(info.st_mode):
+                    return False
+                if parent == self.paths.product_root.parent:
+                    break
+                if info.st_uid != uid or info.st_mode & 0o022:
+                    return False
+            info = path.lstat()
+            return (stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                    and (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) == (uid, gid, mode)
+                    and _file_sha256(path) == digest)
+        except OSError:
+            return False
+
+    @staticmethod
+    def _root_code_files(root: Path) -> set[str]:
+        return {path.relative_to(root).as_posix() for path in root.rglob("*")
+                if path.is_symlink() or not path.is_dir()}
+
+    def _snapshot_control_plane(self, transaction_id: str, plane: Any, root_manifest: bytes, *,
+                                python_state=None, units=None) -> tuple[Path, list[str], list[str]]:
+        """Plan and durably capture activation under the Root and reload fences."""
         install_root = self.paths.bootstrap_install_root
         snapshots = self.paths.control_plane_snapshots
         try:
@@ -2810,7 +2844,7 @@ class DeploymentCoordinator:
             # Historical retention is not part of normal Update activation.
             target = snapshots / transaction_id
             target.mkdir(mode=0o700)
-            def capture(base: Path, store: Path, names) -> list[dict[str, Any]]:
+            def capture(base: Path, store: Path, names, retained=None) -> list[dict[str, Any]]:
                 entries: list[dict[str, Any]] = []
                 for relative in sorted(names):
                     path = base / relative
@@ -2821,26 +2855,41 @@ class DeploymentCoordinator:
                         continue
                     if not path.is_file():
                         raise DeploymentError(f"CONTROL_PLANE_DESTINATION_NOT_FILE:{relative}")
-                    stored = store / relative
-                    stored.parent.mkdir(parents=True, exist_ok=True)
-                    _write_private_atomic(stored, path.read_bytes(), 0o600)
-                    entries.append({"path": relative, "existed": True,
-                                    "mode": stat.S_IMODE(path.stat().st_mode),
-                                    "uid": path.stat().st_uid, "gid": path.stat().st_gid,
-                                    "sha256": _file_sha256(stored)})
+                    info = path.stat()
+                    entry = {"path": relative, "existed": True, "mode": stat.S_IMODE(info.st_mode),
+                             "uid": info.st_uid, "gid": info.st_gid}
+                    if retained is not None and relative in retained:
+                        entry.update(retained=True, sha256=retained[relative])
+                    else:
+                        stored = store / relative
+                        stored.parent.mkdir(parents=True, exist_ok=True)
+                        _write_private_atomic(stored, path.read_bytes(), 0o600)
+                        entry["sha256"] = _file_sha256(stored)
+                    entries.append(entry)
                 return entries
 
-            entries = capture(install_root, target / "files", {*plane.files, CONTROL_PLANE_IDENTITY})
+            changed = sorted(name for name, digest in plane.files.items()
+                             if not self._control_plane_file_matches(
+                                 install_root, name, digest, self._control_plane_mode(name)))
+            entries = capture(install_root, target / "files", {*plane.files, CONTROL_PLANE_IDENTITY},
+                              retained=plane.files if not changed else None)
             root_code = self.paths.root_code_root
             if root_code.is_symlink() or root_code.parent.is_symlink():
                 raise DeploymentError("ROOT_CODE_ROOT_SYMLINK")
-            # Every file now in the tree (a later release may drop one), not
-            # only the new closure: rollback restores the tree exactly.
-            present = {path.relative_to(root_code).as_posix() for path in root_code.rglob("*")
-                       if "__pycache__" not in path.parts and not path.is_dir()} \
-                if root_code.is_dir() else set()
+            expected = {**json.loads(root_manifest)["files"],
+                        ROOT_CODE_MANIFEST: hashlib.sha256(root_manifest).hexdigest()}
+            present = self._root_code_files(root_code)
+            root_changes = (present - set(expected)) | {
+                name for name, digest in expected.items()
+                if not self._control_plane_file_matches(root_code, name, digest,
+                                                       0o600 if name == ROOT_CODE_MANIFEST else 0o644)
+            }
+            # A replacement can drop previously installed files. Retain their
+            # prior bytes too, excluding unpinned bytecode.
             code_entries = capture(root_code, target / "root-code",
-                                   {*_root_code_verifier(plane).CODE_FILES, ROOT_CODE_MANIFEST, *present})
+                                   set(expected) | {name for name in present
+                                                    if "__pycache__" not in Path(name).parts},
+                                   retained=expected if not root_changes else None)
             index = {"schema": CONTROL_PLANE_SNAPSHOT_SCHEMA, "transaction_id": transaction_id,
                      "install_root": str(install_root), "entries": entries,
                      "root_code_root": str(root_code), "root_code": code_entries}
@@ -2891,16 +2940,7 @@ class DeploymentCoordinator:
             _fsync_directory(snapshots)
         except Exception as exc:
             raise _ControlPlaneNotMutated(f"CONTROL_PLANE_SNAPSHOT_FAILED: {exc}") from exc
-        return target
-
-    def _install_control_plane(self, plane: Any, verified: Any, transaction_id: str) -> dict[str, Any]:
-        """Replace the Bootstrap tree with the release's control plane.
-
-        The copy itself is the existing Bootstrap installer's ``_copy_scripts``
-        shipped in the same verified release (no second installer).
-        """
-        with self._root_code_fence(blocking=False):
-            return self._install_control_plane_fenced(plane, verified, transaction_id)
+        return target, changed, sorted(root_changes)
 
     @contextmanager
     def _root_code_fence(self, *, blocking: bool):
@@ -2922,37 +2962,40 @@ class DeploymentCoordinator:
             for fd in reversed(handles):
                 os.close(fd)
 
-    def _install_control_plane_fenced(self, plane: Any, verified: Any,
-                                      transaction_id: str) -> dict[str, Any]:
+    def _install_control_plane(self, plane: Any, verified: Any, transaction_id: str, *,
+                               bootstrap_changed: bool, root_changed: bool,
+                               root_manifest: bytes) -> dict[str, Any]:
         install_root = self.paths.bootstrap_install_root
-        source = plane.root / "ppu-bootstrap-installer.py"
-        # Compiled from the verified bytes without writing __pycache__ into
-        # the verified release tree.
-        name = "plasma_ppu_bootstrap_installer_full_copy"
-        bootstrap_installer = ModuleType(name)
-        bootstrap_installer.__file__ = str(source)
-        sys.modules[name] = bootstrap_installer
-        try:
-            exec(compile(source.read_bytes(), str(source), "exec"), bootstrap_installer.__dict__)
-            bootstrap_installer._copy_scripts(plane.root, install_root)
-        finally:
-            sys.modules.pop(name, None)
-        mismatches = [
-            observed for relative, digest in plane.files.items()
-            if (observed := _installed_file_mismatch(install_root, relative, digest)) is not None
-        ]
-        if mismatches:
-            # Every mismatch with its observed state, so the journal alone tells a
-            # missing / symlinked / short-written file apart (issue #1603).
-            details = "; ".join(mismatches[:_INSTALL_MISMATCH_DETAIL_LIMIT])
-            more = len(mismatches) - _INSTALL_MISMATCH_DETAIL_LIMIT
-            if more > 0:
-                details += f"; +{more} more"
-            first = mismatches[0].split(" ", 1)[0]
-            raise DeploymentError(
-                f"CONTROL_PLANE_INSTALL_UNVERIFIED:{first} "
-                f"(install_root={install_root} mismatched={len(mismatches)}/{len(plane.files)}: {details})")
-        self._install_root_code(plane, verified)
+        if bootstrap_changed:
+            source = plane.root / "ppu-bootstrap-installer.py"
+            # Compiled from the verified bytes without writing __pycache__ into
+            # the verified release tree.
+            name = "plasma_ppu_bootstrap_installer_full_copy"
+            bootstrap_installer = ModuleType(name)
+            bootstrap_installer.__file__ = str(source)
+            sys.modules[name] = bootstrap_installer
+            try:
+                exec(compile(source.read_bytes(), str(source), "exec"), bootstrap_installer.__dict__)
+                bootstrap_installer._copy_scripts(plane.root, install_root)
+            finally:
+                sys.modules.pop(name, None)
+            mismatches = [
+                observed for relative, digest in plane.files.items()
+                if (observed := _installed_file_mismatch(install_root, relative, digest)) is not None
+            ]
+            if mismatches:
+                # Every mismatch with its observed state, so the journal alone tells a
+                # missing / symlinked / short-written file apart (issue #1603).
+                details = "; ".join(mismatches[:_INSTALL_MISMATCH_DETAIL_LIMIT])
+                more = len(mismatches) - _INSTALL_MISMATCH_DETAIL_LIMIT
+                if more > 0:
+                    details += f"; +{more} more"
+                first = mismatches[0].split(" ", 1)[0]
+                raise DeploymentError(
+                    f"CONTROL_PLANE_INSTALL_UNVERIFIED:{first} "
+                    f"(install_root={install_root} mismatched={len(mismatches)}/{len(plane.files)}: {details})")
+        if root_changed:
+            self._install_root_code(plane, verified, root_manifest)
         identity = {
             "schema": CONTROL_PLANE_IDENTITY_SCHEMA,
             "release_id": verified.release_id,
@@ -2967,24 +3010,29 @@ class DeploymentCoordinator:
                               (json.dumps(identity, indent=2, sort_keys=True) + "\n").encode(), 0o644)
         return identity
 
-    def _install_root_code(self, plane: Any, verified: Any) -> None:
-        """Replace the protected Root code tree with the release's closure.
-
-        Runs inside this transaction (snapshot taken, Root lock and reload
-        fence held). The manifest is removed first and written last: until
-        then neither the Root nor a Site admission accepts the tree.
-        """
+    @staticmethod
+    def _release_root_manifest(plane: Any, verified: Any) -> bytes:
         verifier = _root_code_verifier(plane)
         files = sorted(verifier.CODE_FILES)
         source = verified.root / "runtime" / ROOT_CODE_RELEASE_DIR
         if source.is_symlink() or not source.is_dir():
             raise DeploymentError("ROOT_CODE_RELEASE_MISSING")
-        shipped = {path.relative_to(source).as_posix() for path in source.rglob("*")
-                   if not path.is_dir()}
+        shipped = DeploymentCoordinator._root_code_files(source)
         if shipped != set(files):
             raise DeploymentError(
                 f"ROOT_CODE_RELEASE_INVALID: extra={sorted(shipped - set(files))} "
                 f"missing={sorted(set(files) - shipped)}")
+        for relative in files:
+            path = source / relative
+            if path.is_symlink() or not path.is_file():
+                raise DeploymentError(f"ROOT_CODE_RELEASE_INVALID: {relative}")
+        return verifier.manifest_bytes(source)
+
+    def _install_root_code(self, plane: Any, verified: Any, root_manifest: bytes) -> None:
+        """Replace the protected closure under both fences, manifest last."""
+        verifier = _root_code_verifier(plane)
+        expected = json.loads(root_manifest)["files"]
+        source = verified.root / "runtime" / ROOT_CODE_RELEASE_DIR
         target = self.paths.root_code_root
         for directory in (target.parent, target):
             if directory.is_symlink():
@@ -2997,13 +3045,10 @@ class DeploymentCoordinator:
         if manifest.exists():
             manifest.unlink()
             _fsync_directory(target)
-        expected: dict[str, str] = {}
-        for relative in files:
-            src = source / relative
-            if src.is_symlink() or not src.is_file():
+        for relative, digest in sorted(expected.items()):
+            payload = (source / relative).read_bytes()
+            if hashlib.sha256(payload).hexdigest() != digest:
                 raise DeploymentError(f"ROOT_CODE_RELEASE_INVALID: {relative}")
-            payload = src.read_bytes()
-            expected[relative] = hashlib.sha256(payload).hexdigest()
             current = target
             for part in Path(relative).parts[:-1]:
                 current = current / part
@@ -3022,14 +3067,10 @@ class DeploymentCoordinator:
             elif relative not in expected and relative != ROOT_CODE_MANIFEST:
                 path.unlink()
         # Root-private: the Site admission refuses a group/other-readable manifest.
-        _write_private_atomic(manifest, verifier.manifest_bytes(target), 0o600)
-        _fsync_directory(target)
-        try:
-            pinned = json.loads(manifest.read_bytes())["files"]
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            raise DeploymentError(f"ROOT_CODE_MANIFEST_UNVERIFIED: {exc}") from exc
-        if pinned != expected:
+        if verifier.manifest_bytes(target) != root_manifest:
             raise DeploymentError("ROOT_CODE_MANIFEST_NOT_RELEASE")
+        _write_private_atomic(manifest, root_manifest, 0o600)
+        _fsync_directory(target)
 
     def _restore_control_plane(self, snapshot: Path) -> None:
         """Put back exactly the snapshot (files absent before are removed)."""
@@ -3039,13 +3080,21 @@ class DeploymentCoordinator:
 
     def _restore_control_plane_fenced(self, snapshot: Path) -> None:
         try:
-            index = json.loads((snapshot / "index.json").read_text(encoding="utf-8"))
+            index_path = snapshot / "index.json"
+            if snapshot.is_symlink() or index_path.is_symlink():
+                raise ValueError("snapshot index symlink")
+            index = json.loads(index_path.read_text(encoding="utf-8"))
             if (not isinstance(index, dict) or index.get("schema") != CONTROL_PLANE_SNAPSHOT_SCHEMA
+                    or index.get("transaction_id") != snapshot.name
                     or index.get("install_root") != str(self.paths.bootstrap_install_root)
                     or not isinstance(index.get("entries"), list)
                     or index.get("root_code_root") != str(self.paths.root_code_root)
-                    or not isinstance(index.get("root_code"), list)):
-                raise DeploymentError("snapshot index invalid")
+                    or not isinstance(index.get("root_code"), list)
+                    or not any(isinstance(e, dict) and e.get("path") == CONTROL_PLANE_IDENTITY
+                               for e in index["entries"])
+                    or not any(isinstance(e, dict) and e.get("path") == ROOT_CODE_MANIFEST
+                               for e in index["root_code"])):
+                raise ValueError("snapshot index invalid")
         except (OSError, ValueError) as exc:
             raise DeploymentError(f"CONTROL_PLANE_RESTORE_FAILED: {exc}") from exc
         errors: list[str] = []
@@ -3058,14 +3107,26 @@ class DeploymentCoordinator:
                     continue
                 path = base / relative
                 try:
-                    if entry.get("existed") is True:
+                    if any(p.is_symlink() for p in path.parents):
+                        raise DeploymentError("snapshot restore destination parent symlink")
+                    if entry.get("retained") is True:
+                        if not self._control_plane_file_matches(base, relative, entry["sha256"], entry["mode"]):
+                            raise DeploymentError("retained file changed")
+                    elif entry.get("existed") is True:
                         payload = (store / relative).read_bytes()
                         if hashlib.sha256(payload).hexdigest() != entry.get("sha256"):
                             raise DeploymentError("snapshot copy digest mismatch")
                         path.parent.mkdir(parents=True, exist_ok=True)
                         _write_private_atomic(path, payload, int(entry["mode"]) & 0o7777)
                         if sys.platform != "win32":
-                            os.chown(path, entry["uid"], entry["gid"])
+                            info = path.lstat()
+                            if (info.st_uid, info.st_gid) != (entry["uid"], entry["gid"]):
+                                os.chown(path, entry["uid"], entry["gid"])
+                                path.chmod(int(entry["mode"]) & 0o7777)
+                                info = path.lstat()
+                            if (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) != (
+                                    entry["uid"], entry["gid"], entry["mode"]):
+                                raise DeploymentError("snapshot restore metadata mismatch")
                         if _file_sha256(path) != entry["sha256"]:
                             raise DeploymentError("snapshot restore digest mismatch")
                     elif path.is_symlink() or path.exists():
@@ -3132,24 +3193,33 @@ class DeploymentCoordinator:
                 if previous_python["integrity"] != "VERIFIED":
                     errors.append("previous Python binding did not verify")
         put_back(self.paths.bootstrap_install_root, snapshot / "files", index["entries"])
-        # Root code: the manifest goes first and comes back last, so a restore
-        # that stops half way leaves a tree that never verifies.
         code_root = self.paths.root_code_root
-        manifest = code_root / ROOT_CODE_MANIFEST
-        try:
-            if manifest.is_symlink() or manifest.exists():
-                manifest.unlink()
-        except OSError as exc:
-            errors.append(f"{ROOT_CODE_MANIFEST}: {exc}")
-        code = [e for e in index["root_code"]
-                if not (isinstance(e, dict) and e.get("path") == ROOT_CODE_MANIFEST)]
-        pinned = [e for e in index["root_code"] if e not in code]
-        before = len(errors)
-        put_back(code_root, snapshot / "root-code", code)
-        if len(errors) == before:
-            # Only a fully restored closure gets its manifest back; otherwise
-            # the tree stays unpinned and refused until a new transaction.
-            put_back(code_root, snapshot / "root-code", pinned)
+        root_entries = index["root_code"]
+        if any(e.get("retained") is True for e in root_entries):
+            if (not all(e.get("retained") is True for e in root_entries)
+                    or self._root_code_files(code_root) != {e["path"] for e in root_entries}):
+                errors.append("retained Root inventory changed")
+            else:
+                put_back(code_root, snapshot / "root-code", root_entries)
+        else:
+            # Root code: the manifest goes first and comes back last, so a restore
+            # that stops half way leaves a tree that never verifies.
+            manifest = code_root / ROOT_CODE_MANIFEST
+            if any(parent.is_symlink() for parent in manifest.parents):
+                raise DeploymentError("CONTROL_PLANE_RESTORE_FAILED: Root manifest parent symlink")
+            try:
+                manifest.unlink(missing_ok=True)
+            except OSError as exc:
+                raise DeploymentError(f"CONTROL_PLANE_RESTORE_FAILED: {manifest.name}: {exc}") from exc
+            code = [e for e in root_entries
+                    if not (isinstance(e, dict) and e.get("path") == ROOT_CODE_MANIFEST)]
+            pinned = [e for e in root_entries if e not in code]
+            before = len(errors)
+            put_back(code_root, snapshot / "root-code", code)
+            if len(errors) == before:
+                # Only a fully restored closure gets its manifest back; otherwise
+                # the tree stays unpinned and refused until a new transaction.
+                put_back(code_root, snapshot / "root-code", pinned)
         if errors:
             raise DeploymentError("CONTROL_PLANE_RESTORE_FAILED: " + "; ".join(errors[:8]))
 
@@ -3193,12 +3263,6 @@ class DeploymentCoordinator:
             (install_root / "software/python").rmdir()
         except OSError:
             pass
-
-    @staticmethod
-    def _changed_files(snapshot: Path, plane: Any) -> list[str]:
-        index = json.loads((snapshot / "index.json").read_text(encoding="utf-8"))
-        before = {e["path"]: e.get("sha256") for e in index["entries"]}
-        return sorted(name for name, digest in plane.files.items() if before.get(name) != digest)
 
     def _execute_locked(self, request: DeploymentRequest) -> Mapping[str, Any]:
         now = self.clock()
@@ -3250,6 +3314,7 @@ class DeploymentCoordinator:
                 stage_started = time.monotonic()
                 plane, engine_plan = self._verify_control_plane(
                     verified, request.openocd_engine_id)
+                root_manifest = self._release_root_manifest(plane, verified)
                 self.journal.phase_durations_ms["engine_control_plane_verification"] = round((time.monotonic() - stage_started) * 1000, 3)
             except Exception as exc:
                 self.journal.write(
@@ -3335,24 +3400,25 @@ class DeploymentCoordinator:
                     except Exception as exc:
                         raise _RuntimeQuiesceDenied(str(exc)) from exc
                 units = self._plan_bootstrap_units(plane, request.gateway_host)
+                with self._root_code_fence(blocking=False):
+                    snapshot, changed, root_changes = self._snapshot_control_plane(
+                        record.transaction_id, plane, root_manifest, python_state=python_tree, units=units)
+                    self.journal.write(record, "control_plane_installing", activation_snapshot=True)
+                    if python_tree.get("repair") == "pending":
+                        python_tree = self._complete_python_repair(python_tree, snapshot)
+                    elif candidate is not None:
+                        self._write_python_selection(candidate)
+                    try:
+                        identity = self._install_control_plane(
+                            plane, verified, record.transaction_id, bootstrap_changed=bool(changed),
+                            root_changed=bool(root_changes), root_manifest=root_manifest)
+                    except Exception as exc:
+                        raise _ControlPlaneInstallFailed(str(exc)) from exc
+                changed.extend(f"root-code/{name}" for name in root_changes)
                 try:
-                    snapshot = self._snapshot_control_plane(record.transaction_id, plane,
-                        python_state=python_tree, units=units)
-                except Exception as exc:
-                    raise _ControlPlaneNotMutated(str(exc)) from exc
-                self.journal.write(record, "control_plane_installing", activation_snapshot=True)
-                if python_tree.get("repair") == "pending":
-                    python_tree = self._complete_python_repair(python_tree, snapshot)
-                elif candidate is not None:
-                    self._write_python_selection(candidate)
-                try:
-                    identity = self._install_control_plane(plane, verified, record.transaction_id)
-                    unit_changes = self._install_bootstrap_units(units)
-                except _ControlPlaneNotMutated:
-                    raise
+                    changed.extend(self._install_bootstrap_units(units))
                 except Exception as exc:
                     raise _ControlPlaneInstallFailed(str(exc)) from exc
-                changed = self._changed_files(snapshot, plane) + unit_changes
                 restore = snapshot
                 if engine_plan is not None and engine_plan["changed"]:
                     # Same transaction, before the Runtime/Worker restart: the
