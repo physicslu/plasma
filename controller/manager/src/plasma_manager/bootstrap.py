@@ -34,7 +34,6 @@ BOOTSTRAP_PORT = 18081
 REQUIRED_BOOTSTRAP_CONTRACTS = {
     "bootstrap_api": 1,
     "job_fpga_resolution": 1,
-    "runtime_deploy_authorization": 1,
 }
 # v2 (LOM-P2A-2): adds controller ``generation`` and ``controller_id``; v1 files
 # migrate in place to generation 1 (the PPU migrates its P2A-1 token likewise).
@@ -829,9 +828,14 @@ class ManagerBootstrapCoordinator:
         # required for create. Controller and PPU release SHAs are independent.
         capabilities = payload.get("capabilities")
         contracts = capabilities.get("contracts") if isinstance(capabilities, dict) else None
-        if not isinstance(contracts, dict) or any(
+        # The signed runtime.deploy request predates its advertisement.
+        # Missing is not authority; start_deployment still signs and the PPU verifies.
+        if (not isinstance(contracts, dict) or any(
                 type(contracts.get(key)) is not int or contracts[key] != value
-                for key, value in REQUIRED_BOOTSTRAP_CONTRACTS.items()):
+                for key, value in REQUIRED_BOOTSTRAP_CONTRACTS.items())
+                or ("runtime_deploy_authorization" in contracts
+                    and (type(contracts["runtime_deploy_authorization"]) is not int
+                         or contracts["runtime_deploy_authorization"] != 1))):
             return 409, {"ok": False, "error": {"code": "PPU_INTERFACE_CONTRACT_INCOMPATIBLE",
                                                "message": "PPU Bootstrap deployment contract is incompatible"}}
         return client.create_upload(token, device_id, body)
