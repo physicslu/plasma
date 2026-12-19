@@ -176,7 +176,7 @@ def stage_payload(
     )
     bin_dir.mkdir()
     packaging = repo_root / "controller" / "packaging" / "windows"
-    for name in ("run-manager.ps1", "run-console.ps1", "plasma-manager-service.xml", "plasma-console-service.xml"):
+    for name in ("console-environment.cjs", "plasma-manager-service.xml", "plasma-console-service.xml"):
         source = packaging / name
         if not source.is_file():
             raise WindowsInstallerError(f"missing Windows packaging file: {source}")

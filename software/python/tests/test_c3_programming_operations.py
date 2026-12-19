@@ -293,6 +293,11 @@ def test_verify_only_mismatch_is_a_safe_failure_and_never_writes():
                 status, job = await submit(stack, ops_body(resource, ["verify"], FW_A))
                 assert status == 202 and job["state"] != "success", job
                 assert "VERIFY_MISMATCH" in json.dumps(job)
+                output = stack.manager.output
+                state = json.loads((output.job_directory(job["job_id"]) / "job_state.json").read_bytes())
+                assert "error" not in state and "attempt_history" not in state
+                assert output.terminal_receipt(job["job_id"])["error"] == job["result"]["error"]
+                assert job["attempt_history"] == job["result"]["attempt_history"]
                 assert job["stage_states"]["verify"] == "failed"
                 assert [(item["stage"], item["state"]) for item in job["stage_events"]] == [
                     ("verify", "started"), ("verify", "failed")]
@@ -936,3 +941,36 @@ def test_xl_dual_bank_profile_is_one_region_over_both_banks():
         resource, caps, job_id="job-xl-1", job_binding=binding, asset_set_sha256="a" * 64,
         target_finalization=None)
     assert identity["target_finalization"] == "NO_RESET"
+
+
+def test_receipt_checkpoints_exclude_normal_stage_rewrites(monkeypatch):
+    from plasma_core import job_logging
+
+    async def scenario():
+        with short_tmp() as folder:
+            stack, resource = ops_stack(folder)
+            async with stack:
+                writes = []
+                write = job_logging.atomic_write_json
+
+                def record(path, value, **kwargs):
+                    if path.name == "job_state.json":
+                        writes.append((path.parent.name, value["state"], value.get("stage")))
+                    return write(path, value, **kwargs)
+
+                monkeypatch.setattr(job_logging, "atomic_write_json", record)
+                status, job = await submit(
+                    stack, ops_body(resource, ["erase", "program", "verify"], FW_A))
+                assert status == 202 and job["state"] == "success"
+                assert [state for name, state, _ in writes if name == job["job_id"]] == [
+                    "queued", "running", "success"]
+                directory = stack.manager.output.job_directory(job["job_id"])
+                state = json.loads((directory / "job_state.json").read_bytes())
+                assert "attempt_history" not in state and "image_sha256" not in state
+                assert len(job["stage_events"]) == 6
+                assert job["attempt_history"] == job["result"]["attempt_history"]
+                assert stack.manager.output.terminal_receipt(job["job_id"])["image_sha256"] == (
+                    job["result"]["image_sha256"])
+                assert job["original_job_binding"] and job["job_binding"]
+
+    run(scenario())

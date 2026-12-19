@@ -14,7 +14,7 @@ import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Sequence
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urljoin, urlsplit
@@ -278,6 +278,29 @@ def _managed_mock_identity(deadline_s: float = 180, *,
     raise InstallerAcceptanceError("clean MSI did not report 8 authenticated ready Mock PPUs x 8 Sites")
 
 
+def _shared_role_workers(release: Path, matches: list[dict]) -> list[str]:
+    """Count executing Runtime/Bootstrap/Gateway, not their native venv shims.
+
+    Every candidate must be a bundled Python worker or its verified same-role
+    venv parent. An extra worker, orphan shim, or unknown image still fails.
+    The cohort memory sample includes both workers and shims.
+    """
+    root = PureWindowsPath(release)
+    runtime = root / "host-runtime" / "python" / "python.exe"
+    redirector = root / "manager-venv" / "Scripts" / "python.exe"
+    workers = [item for item in matches if PureWindowsPath(item["image"] or "") == runtime]
+    shims = [item for item in matches if PureWindowsPath(item["image"] or "") == redirector]
+    roles = sorted(item["role"] for item in workers)
+    if (roles != ["bootstrap", "gateway", "runtime"]
+            or len(workers) + len(shims) != len(matches)
+            or any(sum((worker["parent"] == shim["pid"] and worker["role"] == shim["role"])
+                       for worker in workers) != 1 for shim in shims)):
+        raise InstallerAcceptanceError(
+            "8x8 Mock requires exactly three shared role workers; observed "
+            + json.dumps(matches, sort_keys=True))
+    return roles
+
+
 def _runtime_memory_sample(release: Path) -> dict:
     prefix = (str(release) + chr(92)).replace("'", "''")
     result = _powershell(
@@ -293,8 +316,16 @@ def _runtime_memory_sample(release: Path) -> dict:
         "if ($ids.Contains($item.ParentProcessId)) { [void]$ids.Add($item.ProcessId) } } "
         "} while ($ids.Count -ne $before); "
         "$p=@($all | Where-Object { $ids.Contains($_.ProcessId) }); "
-        "@{processes=$p.Count; working_set_bytes=($p | Measure-Object WorkingSetSize -Sum).Sum; "
-        "private_bytes=($p | Measure-Object PrivatePageCount -Sum).Sum} | ConvertTo-Json -Compress"
+        "$match='(?:^|\\s)-m\\s+\"?plasma_server[.]mock_fleet_role\"?\\s+--role\\s+\"?(runtime|bootstrap|gateway)\"?(?:\\s|$)'; "
+        "$roles=@(foreach ($process in $p) { if ($process.CommandLine -match $match) { "
+        "@{role=$Matches[1];pid=$process.ProcessId;parent=$process.ParentProcessId;"
+        "image=$process.ExecutablePath} } }); "
+        "$memory=@(foreach ($process in $p) { "
+        "@{pid=$process.ProcessId;parent=$process.ParentProcessId;image=$process.ExecutablePath;"
+        "name=$process.Name;working_set_bytes=$process.WorkingSetSize;private_bytes=$process.PrivatePageCount} }); "
+        "@{processes=$p.Count; role_process_candidates=$roles; process_memory=$memory; "
+        "working_set_bytes=($p | Measure-Object WorkingSetSize -Sum).Sum; "
+        "private_bytes=($p | Measure-Object PrivatePageCount -Sum).Sum} | ConvertTo-Json -Compress -Depth 4"
     )
     sample = json.loads(result.stdout)
     if sample.get("processes", 0) <= 0 or any(
@@ -332,6 +363,27 @@ def _seed_mixed_registry_fixture() -> dict[str, str]:
     return fixtures
 
 
+def _direct_installed_manager(release: Path, sample: dict) -> dict:
+    """Verify native SCM ownership before attributing Manager Private Bytes."""
+    rows = sample["process_memory"]
+    if any(item["name"].lower() in {"powershell.exe", "pwsh.exe"} for item in rows):
+        raise InstallerAcceptanceError("installed SCM service tree retained a PowerShell launcher")
+    root = PureWindowsPath(release)
+    def owned(image: PureWindowsPath, parent: int | None = None) -> dict:
+        found = [item for item in rows if PureWindowsPath(item["image"] or "") == image
+                 and (parent is None or item["parent"] == parent)]
+        if len(found) != 1:
+            raise InstallerAcceptanceError(f"expected one SCM-owned process for {image.name}")
+        return found[0]
+
+    service = owned(root / "bin" / "plasma-manager-service.exe")
+    console = owned(root / "bin" / "plasma-console-service.exe")
+    owned(root / "host-runtime" / "node" / "node.exe", console["pid"])
+    # Windows CPython venvs have a redirector; the real worker is its child.
+    shim = owned(root / "manager-venv" / "Scripts" / "python.exe", service["pid"])
+    return owned(root / "host-runtime" / "python" / "python.exe", shim["pid"])
+
+
 def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
     identities = _managed_mock_identity()
     extras = {}
@@ -344,6 +396,7 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
     if not cli.is_file():
         raise InstallerAcceptanceError(f"pinned Browser acceptance dependency not prepared: {cli}")
     samples = [_runtime_memory_sample(release)]
+    expected_roles = _shared_role_workers(release, samples[0]["role_process_candidates"])
     stopped = threading.Event()
     sample_errors = []
 
@@ -356,55 +409,111 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
                 return
 
     sampler = threading.Thread(target=observe_memory, daemon=True)
+    initial_manager = _direct_installed_manager(release, samples[0])
+    settled_private_bytes = [initial_manager["private_bytes"]]
+    batch_ids = []
+    batch_count = 6
     sampler.start()
     try:
-        result = subprocess.run(
-            [str(node), str(cli), "test", "--config=playwright.mock-cd.config.ts",
-             "installed-mock-batch.spec.ts", "--reporter=line"],
-            cwd=e2e, env={**os.environ, "CI": "1", "MOCK_CD_WEB_URL": f"http://127.0.0.1:{CONSOLE_PORT}",
-                          "PLASMA_INSTALLED_MOCK_FLEET": "8x8"},
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-            errors="replace", check=False, timeout=660,
-        )
+        # Keep one SCM generation alive across identical Browser workloads.
+        # Include three more batches after the initial warm-up observations.
+        for _ in range(batch_count):
+            result = subprocess.run(
+                [str(node), str(cli), "test", "--config=playwright.mock-cd.config.ts",
+                 "installed-mock-batch.spec.ts", "--reporter=line"],
+                cwd=e2e, env={**os.environ, "CI": "1", "MOCK_CD_WEB_URL": f"http://127.0.0.1:{CONSOLE_PORT}",
+                              "PLASMA_INSTALLED_MOCK_FLEET": "8x8"},
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                errors="replace", check=False, timeout=660,
+            )
+            # Playwright emits Unicode even when a redirected Windows console uses cp1252.
+            output_encoding = sys.stdout.encoding or "utf-8"
+            print(result.stdout.rstrip().encode(output_encoding, "backslashreplace").decode(output_encoding), flush=True)
+            proofs = re.findall(r"Installed Control Station Mock Batch: (\{[^\r\n]+\})", result.stdout)
+            if result.returncode or len(proofs) != 1:
+                raise InstallerAcceptanceError("installed Windows Browser Batch did not return one passing proof")
+            proof = json.loads(proofs[0])
+            expected = {(item[0], site) for item in identities for site in range(1, 9)}
+            jobs = proof.get("jobs", [])
+            if (proof["outcome"] != "PASS" or proof["operations"] != ["erase", "program", "verify"]
+                    or not re.fullmatch(r"[0-9a-f]{32}", proof["batch_id"])
+                    or len(jobs) != 64 or {(job["ppu_alias"], job["site_id"]) for job in jobs} != expected
+                    or len({job["job_id"] for job in jobs}) != 64
+                    or len({job["run_id"] for job in jobs}) != 64
+                    or not all(job["safe_off"] is True and re.fullmatch(r"[0-9a-f]{64}", job["evidence_sha256"]) for job in jobs)):
+                raise InstallerAcceptanceError("installed Windows Browser Batch proof did not cover all 64 Mock Sites")
+            if proof["batch_id"] in batch_ids:
+                raise InstallerAcceptanceError("repeated Browser Batch reused an earlier admission")
+            batch_ids.append(proof["batch_id"])
+            # Compare the same worker after the same cooldown, without a restart.
+            time.sleep(5)
+            settled = _runtime_memory_sample(release)
+            samples.append(settled)
+            worker = _direct_installed_manager(release, settled)
+            if worker["pid"] != initial_manager["pid"]:
+                raise InstallerAcceptanceError("Manager restarted between repeated Batch measurements")
+            settled_private_bytes.append(worker["private_bytes"])
     finally:
         stopped.set()
         sampler.join(timeout=65)
-    # Playwright emits Unicode even when a redirected Windows console uses cp1252.
-    output_encoding = sys.stdout.encoding or "utf-8"
-    print(result.stdout.rstrip().encode(output_encoding, "backslashreplace").decode(output_encoding), flush=True)
-    proofs = re.findall(r"Installed Control Station Mock Batch: (\{[^\r\n]+\})", result.stdout)
-    if result.returncode or len(proofs) != 1:
-        raise InstallerAcceptanceError("installed Windows Browser Batch did not return one passing proof")
-    proof = json.loads(proofs[0])
-    expected = {(item[0], site) for item in identities for site in range(1, 9)}
-    jobs = proof.get("jobs", [])
-    if (proof["outcome"] != "PASS" or proof["operations"] != ["erase", "program", "verify"]
-            or not re.fullmatch(r"[0-9a-f]{32}", proof["batch_id"])
-            or len(jobs) != 64 or {(job["ppu_alias"], job["site_id"]) for job in jobs} != expected
-            or len({job["job_id"] for job in jobs}) != 64
-            or len({job["run_id"] for job in jobs}) != 64
-            or not all(job["safe_off"] is True and re.fullmatch(r"[0-9a-f]{64}", job["evidence_sha256"]) for job in jobs)):
-        raise InstallerAcceptanceError("installed Windows Browser Batch proof did not cover all 64 Mock Sites")
+        if len(settled_private_bytes) != batch_count + 1 or sampler.is_alive() or sample_errors:
+            observed = samples.copy()
+            print("Windows installed Mock 8x8 partial memory (NOT acceptance): " + json.dumps({
+                "samples": len(observed), "idle_working_set_bytes": observed[0]["working_set_bytes"],
+                "max_working_set_bytes": max(s["working_set_bytes"] for s in observed),
+                "manager_pid": initial_manager["pid"], "completed_batch_ids": batch_ids,
+                "manager_private_bytes_idle_then_after_each_batch": settled_private_bytes,
+                "sampler_errors": sample_errors, "sampler_still_running": sampler.is_alive(),
+            }), flush=True)
     if sampler.is_alive() or sample_errors or len(samples) < 2:
         raise InstallerAcceptanceError("installed runtime memory sampling did not complete")
+    for sample in samples[1:]:
+        _shared_role_workers(release, sample["role_process_candidates"])
     print("Windows installed Mock 8x8 memory (sampled cohort, not an OS peak): " + json.dumps({
         "samples": len(samples), "idle": samples[0],
         "max_working_set_bytes": max(s["working_set_bytes"] for s in samples),
         "max_private_bytes": max(s["private_bytes"] for s in samples),
+        "working_set_peak_processes": max(samples, key=lambda s: s["working_set_bytes"])["process_memory"],
+        "private_bytes_peak_processes": max(samples, key=lambda s: s["private_bytes"])["process_memory"],
         "max_processes": max(s["processes"] for s in samples),
+        "batch_ids": batch_ids,
+        "manager_pid": initial_manager["pid"],
+        "manager_private_bytes_idle_then_after_each_batch": settled_private_bytes,
+        "role_workers": expected_roles,
     }), flush=True)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        # Fault only the identified worker in the disposable installed fixture.
+        # Keep Console/SCM out of the action so Job Object closure is exercised.
+        current = _runtime_memory_sample(release)
+        worker = _direct_installed_manager(release, current)
+        if worker["pid"] != initial_manager["pid"]:
+            raise InstallerAcceptanceError("Manager restarted before Job Object recovery check")
+        executable = str(worker["image"]).replace("'", "''")
+        identifiers = ",".join(str(int(item["pid"])) for item in current["role_process_candidates"])
+        _powershell(
+            f"$p=Get-Process -Id {int(worker['pid'])} -ErrorAction Stop; "
+            f"if ($p.Path -ne '{executable}') {{ throw 'Manager worker identity changed' }}; "
+            "Stop-Process -InputObject $p -Force -ErrorAction Stop; "
+            f"$roles=@({identifiers}); $until=(Get-Date).AddSeconds(15); "
+            "while ((Get-Process -Id $roles -ErrorAction SilentlyContinue) "
+            "-and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200 }; "
+            "if (Get-Process -Id $roles -ErrorAction SilentlyContinue) "
+            "{ throw 'Mock role survived Manager Job Object closure' }"
+        )
+        print("Windows abrupt Manager exit reaped the installed shared Mock roles: PASS", flush=True)
     _stop_services()
     if os.environ.get("GITHUB_ACTIONS") == "true":
         _reproduce_inherited_credential_acl(Path(os.environ["ProgramData"]) / "Plasma")
     _start_services()
     if _managed_mock_identity(extra_registry=extras) != identities:
         raise InstallerAcceptanceError("Windows SCM restart changed Mock fleet enrollment identity or generation")
-    status, batch = _request_json(
-        f"http://127.0.0.1:{CONSOLE_PORT}/api/manager/programming/batches/{proof['batch_id']}")
-    batch = batch.get("batch", batch)
-    if (status != 200 or batch.get("batch_id") != proof["batch_id"] or batch.get("outcome") != "PASS"
-            or len(batch.get("units", [])) != 64):
-        raise InstallerAcceptanceError("the 64-Site Browser Batch terminal result did not survive Windows SCM restart")
+    for batch_id in batch_ids:
+        status, batch = _request_json(
+            f"http://127.0.0.1:{CONSOLE_PORT}/api/manager/programming/batches/{batch_id}")
+        batch = batch.get("batch", batch)
+        if (status != 200 or batch.get("batch_id") != batch_id or batch.get("outcome") != "PASS"
+                or len(batch.get("units", [])) != 64):
+            raise InstallerAcceptanceError("a 64-Site Browser Batch result did not survive SCM restart")
     print("Windows installer 8x8 authenticated Mock registration, Browser Batch and restart recovery: PASS", flush=True)
     return 18080
 
@@ -574,18 +683,10 @@ def _assert_bundled_runtime_contract(release: Path) -> tuple[Path, Path]:
         if not path.is_file():
             raise InstallerAcceptanceError(f"bundled runtime executable is missing: {path}")
 
-    manager_probe = _powershell(f"& '{release / 'bin' / 'run-manager.ps1'}' -PreflightOnly")
-    expected_python = f"Plasma Manager bundled Python runtime: {python.resolve()}"
-    if expected_python not in manager_probe.stdout:
-        raise InstallerAcceptanceError(
-            f"Manager launcher did not bind to installed bundled Python: {manager_probe.stdout.strip()}"
-        )
-    console_probe = _powershell(f"& '{release / 'bin' / 'run-console.ps1'}' -PreflightOnly")
-    expected_node = f"Plasma Console bundled Node.js runtime: {node.resolve()}"
-    if expected_node not in console_probe.stdout:
-        raise InstallerAcceptanceError(
-            f"Console launcher did not bind to installed bundled Node.js: {console_probe.stdout.strip()}"
-        )
+    _run([str(python), "-I", "-B", "-c", "import sys; assert sys.version_info >= (3, 11)"])
+    _run([str(node), "-e",
+          "const [a,b] = process.versions.node.split('.').map(Number); "
+          "if (a < 22 || (a === 22 && b < 13)) process.exit(1)"])
     return python, node
 
 
@@ -1032,6 +1133,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                             if diagnostics:
                                 print("--- Bootstrap worker/journal diagnostics ---", file=sys.stderr)
                                 print("\n".join(diagnostics[-30:]), file=sys.stderr)
+                        if directory == "mock-logs" and path.name.endswith(("-gateway.log", "-runtime.log")):
+                            # Keep slow boundary timings even if shutdown noise fills the tail.
+                            timings = [line for line in log.splitlines()
+                                       if "windows_mock_slow_status" in line
+                                       or line.startswith("windows_mock_runtime_slow_status ")]
+                            if timings:
+                                print("\n".join(timings[-40:]), file=sys.stderr)
                         print(log[-12000:], file=sys.stderr)
         return 2
     print("Windows Control Station Installer Pilot: PASS")

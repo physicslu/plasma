@@ -411,6 +411,7 @@ def read_active_resource_identity(product_root: Path) -> dict[str, Any]:
 @contextmanager
 def held_runtime_asset_lease(
     socket_path: Path = Path("/run/plasma-server/control.sock"),
+    *, mock_windows_instance: str | None = None,
 ):
     """Borrow the existing Runtime's exclusive Job-admission gate.
 
@@ -420,8 +421,8 @@ def held_runtime_asset_lease(
     not prove separate FPGA/PL hardware quiescence or IC readiness.
     """
     if sys.platform == "win32":
-        from plasma_server.mock_ppu._windows_pipe import MockPipeConnection, mock_instance
-        control = MockPipeConnection(mock_instance(), "runtime", timeout_s=5)
+        from plasma_server.mock_ppu._windows_pipe import MockPipeConnection
+        control = MockPipeConnection(mock_windows_instance, "runtime", timeout_s=5)
         try:
             record = json.loads(control.exchange(b'{"operation":"hold_asset_activation"}\n', 8192))
             result = record.get("result") if isinstance(record, dict) and record.get("ok") is True else None

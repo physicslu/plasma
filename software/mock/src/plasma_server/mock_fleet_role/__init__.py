@@ -10,6 +10,7 @@ import argparse
 import asyncio
 import importlib.util
 import json
+import os
 import queue
 import sys
 import threading
@@ -44,16 +45,17 @@ def validate_provisioned(specs: tuple[MockPPUSpec, ...]) -> None:
             raise MockPPUError("shared role refuses non-Mock or mismatched device identity")
 
 
-async def run_runtimes(specs: tuple[MockPPUSpec, ...]) -> None:
+async def run_runtimes(instances: tuple[tuple[MockPPUSpec, str | None], ...]) -> None:
     from ..runtime_server import _run
     # One asyncio loop, independent PlasmaServer/SiteManager instances. Shared
     # content-addressed image blobs are immutable; per-Site Flash is not shared.
     async with asyncio.TaskGroup() as tasks:
-        for spec in specs:
+        for spec, instance in instances:
             paths = spec.paths()
-            tasks.create_task(_run(paths["config"], paths["runtime_socket"],
+            tasks.create_task(_run(paths["config"], None if instance else paths["runtime_socket"],
                                    mock_asset_set=(paths["product"], spec.control_plane),
-                                   operation_state=paths["operation_state"]))
+                                   operation_state=paths["operation_state"],
+                                   mock_windows_instance=instance))
 
 
 def run_threads(calls: list[tuple[str, Callable[[], None]]]) -> None:
@@ -74,10 +76,10 @@ def run_threads(calls: list[tuple[str, Callable[[], None]]]) -> None:
     raise MockPPUError(f"shared Mock role instance exited: {name}: {error}") from error
 
 
-def run_bootstraps(specs: tuple[MockPPUSpec, ...]) -> None:
+def run_bootstraps(instances: tuple[tuple[MockPPUSpec, str | None], ...]) -> None:
     # Import the installed control-plane module once, construct all canonical
     # Bootstrap instances sequentially, then serve each in its own thread.
-    plane = specs[0].control_plane
+    plane = instances[0][0].control_plane
     sys.path.insert(0, str(plane))
     module_spec = importlib.util.spec_from_file_location(
         "plasma_mock_fleet_bootstrap", plane / "ppu-bootstrap-service.py")
@@ -88,8 +90,8 @@ def run_bootstraps(specs: tuple[MockPPUSpec, ...]) -> None:
     module_spec.loader.exec_module(module)
     servers = []
     try:
-        for spec in specs:
-            args = module._parser().parse_args(bootstrap_command(spec)[2:])
+        for spec, instance in instances:
+            args = module._parser().parse_args(bootstrap_command(spec, windows_instance=instance)[2:])
             servers.append((spec.alias, module.create_server(args)))
     except BaseException:
         for _, server in servers:
@@ -98,17 +100,18 @@ def run_bootstraps(specs: tuple[MockPPUSpec, ...]) -> None:
     run_threads([(alias, server.serve_forever) for alias, server in servers])
 
 
-def run_gateways(specs: tuple[MockPPUSpec, ...]) -> None:
+def run_gateways(instances: tuple[tuple[MockPPUSpec, str | None], ...]) -> None:
     from plasma_web.gateway_phase3 import Phase3PlasmaWebHandler, main
 
-    def serve(spec: MockPPUSpec) -> None:
+    def serve(spec: MockPPUSpec, instance: str | None) -> None:
         # Class-owned settings, output roots, clients and admission sockets
         # must never be reconfigured on the same handler class for peers.
         handler = type("MockGateway_" + spec.alias.replace("-", "_"),
                        (Phase3PlasmaWebHandler,), {"_network_activation_lock": threading.RLock()})
-        main(handler_class=handler, argv=gateway_command(spec)[3:])
+        main(handler_class=handler, argv=gateway_command(spec, windows_instance=instance)[3:])
 
-    run_threads([(spec.alias, lambda spec=spec: serve(spec)) for spec in specs])
+    run_threads([(spec.alias, lambda spec=spec, instance=instance: serve(spec, instance))
+                 for spec, instance in instances])
 
 
 def main() -> None:
@@ -116,12 +119,23 @@ def main() -> None:
     parser.add_argument("--role", choices=("runtime", "bootstrap", "gateway"), required=True)
     parser.add_argument("--fleet-size", type=int, required=True)
     parser.add_argument("--spec", required=True)
+    parser.add_argument("--mock-windows-instance", action="append", default=[])
     args = parser.parse_args()
     specs = parse_specs(args.spec, args.fleet_size)
     validate_provisioned(specs)
+    ids = args.mock_windows_instance
+    if os.name == "nt":
+        from ..mock_ppu._windows_pipe import pipe_address
+        if len(ids) != len(specs) or len(set(ids)) != len(specs):
+            raise MockPPUError("shared role requires one distinct pipe instance per Windows Mock PPU")
+        for instance in ids:
+            pipe_address(instance, "runtime")
+    elif ids:
+        raise MockPPUError("Windows Mock pipe instances require Windows")
+    instances = tuple(zip(specs, ids or [None] * len(specs), strict=True))
     if args.role == "runtime":
-        asyncio.run(run_runtimes(specs))
+        asyncio.run(run_runtimes(instances))
     elif args.role == "bootstrap":
-        run_bootstraps(specs)
+        run_bootstraps(instances)
     else:
-        run_gateways(specs)
+        run_gateways(instances)

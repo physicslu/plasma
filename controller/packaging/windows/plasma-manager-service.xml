@@ -2,8 +2,11 @@
   <id>PlasmaManager</id>
   <name>Plasma Manager</name>
   <description>Plasma Control Station fleet Manager</description>
-  <executable>%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe</executable>
-  <arguments>-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%BASE%\run-manager.ps1"</arguments>
+  <executable>%BASE%\..\manager-venv\Scripts\python.exe</executable>
+  <arguments>-I -B "%BASE%\..\runtime\manager\run-manager.py" --config "%ProgramData%\Plasma\config\manager.yaml"</arguments>
+  <env name="PLASMA_MANAGER_REGISTRY_STATE_PATH_FALLBACK" value="%ProgramData%\Plasma\state\manager-registry.json" />
+  <env name="PLASMA_WINDOWS_MOCK_ROOT" value="%ProgramData%\Plasma\mock-ppu" />
+  <env name="PYTHONDONTWRITEBYTECODE" value="1" />
   <logpath>%ProgramData%\Plasma\logs</logpath>
   <log mode="roll" />
   <stoptimeout>15 sec</stoptimeout>

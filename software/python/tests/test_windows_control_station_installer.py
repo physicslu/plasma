@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,6 +34,35 @@ def _load_acceptance():
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def test_failed_browser_batch_stays_failed_and_reports_partial_memory(tmp_path, monkeypatch, capsys):
+    module = _load_acceptance()
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(module, "_managed_mock_identity", lambda: [("mock-ppu-01",)])
+    sample = {"working_set_bytes": 42, "role_process_candidates": []}
+    monkeypatch.setattr(module, "_runtime_memory_sample", lambda _release: sample)
+    monkeypatch.setattr(module, "_shared_role_workers", lambda _release, _roles: [])
+    monkeypatch.setattr(module, "_direct_installed_manager",
+                        lambda _release, _sample: {"pid": 7, "private_bytes": 31})
+    cli = tmp_path / "node_modules" / "@playwright" / "test" / "cli.js"
+    cli.parent.mkdir(parents=True)
+    cli.touch()
+    calls = []
+    def fail_batch(*args, **kwargs):
+        calls.append(1)
+        return module.subprocess.CompletedProcess(args, 1, stdout="original batch failure")
+    monkeypatch.setattr(module.subprocess, "run", fail_batch)
+
+    with pytest.raises(module.InstallerAcceptanceError, match="did not return one passing proof"):
+        module._assert_managed_mock_batch(Path("node.exe"), tmp_path, tmp_path)
+    out = capsys.readouterr().out
+    assert calls == [1]
+    assert "original batch failure" in out
+    assert "restart recovery: PASS" not in out
+    payload = json.loads(out.split("partial memory (NOT acceptance): ", 1)[1])
+    assert payload["completed_batch_ids"] == []
+    assert payload["manager_private_bytes_idle_then_after_each_batch"] == [31]
 
 
 def test_installed_mock_fleet_defaults_and_bounds(tmp_path):
@@ -85,32 +115,22 @@ def test_winsw_hash_fails_closed(tmp_path: Path) -> None:
 
 
 def test_windows_service_launchers_only_use_bundled_runtimes() -> None:
-    manager = (REPO_ROOT / "controller" / "packaging" / "windows" / "run-manager.ps1").read_text(encoding="utf-8")
-    console = (REPO_ROOT / "controller" / "packaging" / "windows" / "run-console.ps1").read_text(encoding="utf-8")
+    from xml.etree import ElementTree
 
-    assert "Resolve-BundledPython" in manager
-    assert "..\\host-runtime\\python\\python.exe" in manager
-    assert "Get-MachineRegisteredPythonCandidates" not in manager
-    assert "GetEnvironmentVariable('Path', 'Machine')" not in manager
-    assert "Get-Command python.exe" not in manager
-    assert "HKLM:" not in manager
-    assert "Plasma Manager bundled Python runtime:" in manager
-    assert "[switch]$PreflightOnly" in manager
-    assert "manager.pyz" not in manager
-    assert "manager-venv" in manager
-    assert manager.index("$env:PYTHONDONTWRITEBYTECODE = '1'") < manager.index(
-        "& $python -I -B $runtime --config $configPath"
-    )
-
-    assert "Resolve-BundledNode" in console
-    assert "..\\host-runtime\\node\\node.exe" in console
-    assert "GetEnvironmentVariable('Path', 'Machine')" not in console
-    assert "Get-Command node.exe" not in console
-    assert "Plasma Console bundled Node.js runtime:" in console
-    assert "[switch]$PreflightOnly" in console
-    assert "$null -ne $aliasContent" in console
-    assert "([string]$aliasContent).Trim()" in console
-    assert "$env:PLASMA_FLEET_UI_ENABLED = '1'" in console
+    windows = REPO_ROOT / "controller" / "packaging" / "windows"
+    manager = ElementTree.parse(windows / "plasma-manager-service.xml").getroot()
+    console = ElementTree.parse(windows / "plasma-console-service.xml").getroot()
+    assert manager.findtext("executable") == r"%BASE%\..\manager-venv\Scripts\python.exe"
+    assert console.findtext("executable") == r"%BASE%\..\host-runtime\node\node.exe"
+    assert '-I -B' in manager.findtext("arguments")
+    assert r'runtime\manager\run-manager.py' in manager.findtext("arguments")
+    assert r'--require "%BASE%\console-environment.cjs"' in console.findtext("arguments")
+    assert r'runtime\console\server.js' in console.findtext("arguments")
+    assert manager.find("env[@name='PYTHONDONTWRITEBYTECODE']").get("value") == "1"
+    assert manager.find("env[@name='PLASMA_WINDOWS_MOCK_ROOT']").get("value") == r"%ProgramData%\Plasma\mock-ppu"
+    assert console.find("env[@name='HOST']").get("value") == "127.0.0.1"
+    assert all(service.findtext("stoptimeout") == "15 sec" for service in (manager, console))
+    assert not list(windows.glob("run-*.ps1"))
 
 
 def test_product_build_applies_version_pinned_vinext_windows_asset_patch() -> None:
@@ -124,6 +144,25 @@ def test_product_build_applies_version_pinned_vinext_windows_asset_patch() -> No
     assert "matches.length !== 1" in patch_source
     assert "patchVinextWindowsStaticAssets" in build_source
     assert "Applied pinned vinext Windows static-asset compatibility patch" in build_source
+
+
+def test_installer_count_excludes_only_bound_venv_shims():
+    module = _load_acceptance()
+    release = Path("C:/Program Files/Plasma/releases/test")
+    roles = ["bootstrap", "gateway", "runtime"]
+    workers = [{"role": role, "pid": 200 + i, "parent": 100 + i,
+                "image": str(release / "host-runtime/python/python.exe")}
+               for i, role in enumerate(roles)]
+    shims = [{"role": role, "pid": 100 + i, "parent": 30,
+              "image": str(release / "manager-venv/Scripts/python.exe")}
+             for i, role in enumerate(roles)]
+    assert module._shared_role_workers(release, workers) == roles
+    assert module._shared_role_workers(release, workers + shims) == roles
+    for invalid in (workers[:-1] + shims, workers + shims + [{**workers[0], "pid": 999}],
+                    workers + [{**shims[0], "pid": 999}],
+                    workers + [{**shims[0], "image": "C:/unrelated/python.exe"}]):
+        with pytest.raises(module.InstallerAcceptanceError, match="observed"):
+            module._shared_role_workers(release, invalid)
 
 
 def test_windows_acceptance_requires_packaged_css_and_javascript_assets() -> None:
@@ -171,8 +210,7 @@ def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_bounda
     packaging = repo / "controller" / "packaging" / "windows"
     packaging.mkdir(parents=True)
     for name in (
-        "run-manager.ps1",
-        "run-console.ps1",
+        "console-environment.cjs",
         "plasma-manager-service.xml",
         "plasma-console-service.xml",
         "LICENSE-WINSW.txt",
@@ -520,12 +558,11 @@ def test_windows_mock_gateway_cannot_choose_the_unauthenticated_host_lab_mode(tm
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows state ACL and byte-range locks")
-def test_native_mock_state_rejects_foreign_acl_reparse_and_competing_writer(tmp_path, monkeypatch):
+def test_native_mock_state_rejects_foreign_acl_reparse_and_competing_writer(tmp_path):
     import os
     import subprocess
     from plasma_core import windows_state as state
 
-    monkeypatch.setenv("PLASMA_MOCK_WINDOWS_INSTANCE", "b" * 32)
     root = tmp_path / "private"
     state.protect_new_directory(root)
     lock = root / "writer.lock"
@@ -569,7 +606,6 @@ def test_native_b3_reconciles_private_coordinator_journal(tmp_path, monkeypatch)
     from plasma_core import windows_state
     from .ppu_control_plane_fixture import staged_control_plane
 
-    monkeypatch.setenv("PLASMA_MOCK_WINDOWS_INSTANCE", "c" * 32)
     plane = staged_control_plane()
     modules = []
     for role in ("deployment", "service"):
@@ -680,6 +716,7 @@ def test_native_mock_stack_starts_canonical_runtime_bootstrap_and_authenticated_
     from urllib.request import ProxyHandler, build_opener
 
     from plasma_server.mock_ppu import MockPPUSpec, fleet_specs
+    from plasma_server.mock_ppu._windows_pipe import MockPipeConnection, runtime_call
 
     spec = importlib.util.spec_from_file_location("native_mock_plane_builder", REPO_ROOT / "scripts/ppu-runtime.py")
     builder = importlib.util.module_from_spec(spec)
@@ -734,9 +771,40 @@ def test_native_mock_stack_starts_canonical_runtime_bootstrap_and_authenticated_
                 for log in logs.glob("*.log"):
                     evidence += log.read_text(encoding="utf-8", errors="replace")[-6000:]
                 pytest.fail(f"native canonical Mock fleet never became IDLE: {observed}\n{evidence}")
+            if fleet_size == 2:
+                roles = json.loads(subprocess.check_output([
+                    "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                    f"@(Get-CimInstance Win32_Process -Filter 'ParentProcessId={launcher.pid}' "
+                    "| Where-Object {$_.CommandLine -match 'plasma_server[.]mock_fleet_role'} "
+                    "| Select-Object ProcessId,CommandLine) | ConvertTo-Json -Compress",
+                ], text=True, timeout=30))
+                role_by_name = {re.search(r"--role (runtime|bootstrap|gateway)\b",
+                                          row["CommandLine"])[1]: row for row in roles}
+                assert len(roles) == 3 and role_by_name.keys() == {"runtime", "bootstrap", "gateway"}
+                ids = re.findall(r"--mock-windows-instance ([0-9a-f]{32})\b",
+                                 role_by_name["runtime"]["CommandLine"])
+                assert len(ids) == len(set(ids)) == 2
+                for role in roles:
+                    assert re.findall(r"--mock-windows-instance ([0-9a-f]{32})\b", role["CommandLine"]) == ids
+                pipe = MockPipeConnection(ids[0], "runtime", timeout_s=5)
+                try:
+                    hold = json.loads(pipe.exchange(b'{"operation":"hold_asset_activation"}\n', 8192))
+                    assert hold["ok"] and hold["result"]["ppu_id"] == devices[0].device_id
+                    assert runtime_call(ids[0], {"operation": "status"})["result"]["active"] is True
+                    assert runtime_call(ids[1], {"operation": "status"})["result"]["active"] is False
+                finally:
+                    pipe.close()
+                # Kill only the observed role of this disposable, test-owned fleet.
+                subprocess.run(["taskkill.exe", "/F", "/PID", str(role_by_name["gateway"]["ProcessId"])],
+                               check=True, capture_output=True, timeout=10)
+                assert launcher.wait(timeout=30) == 1
+                for device in devices:
+                    with pytest.raises(OSError):
+                        direct.open(f"{device.bootstrap_url}/v1/status", timeout=2)
         finally:
-            launcher.kill()
-            launcher.wait(timeout=10)
+            if launcher.poll() is None:
+                launcher.kill()
+                launcher.wait(timeout=10)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows credential ownership and ACLs")

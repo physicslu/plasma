@@ -5,6 +5,7 @@ import asyncio
 import base64
 import json
 import mimetypes
+import os
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -382,10 +383,30 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
             if parsed.path == "/api/status":
                 query = parse_qs(parsed.query, keep_blank_values=True)
                 _require_declared_keys(query, allowed=set(), label="status query")
-                self._json(
-                    HTTPStatus.OK,
-                    _run(self.client_factory().status()),
-                )
+                client = self.client_factory()
+                observed = os.name == "nt" and getattr(self, "managed_mock_settings", None) is not None
+                started = time.monotonic() if observed else None
+                fetched = None
+                try:
+                    status = _run(client.status())
+                    if started is not None:
+                        fetched = time.monotonic()
+                    self._json(HTTPStatus.OK, status)
+                finally:
+                    if started is not None:
+                        ended = time.monotonic()
+                        if ended - started >= 0.5:
+                            try:
+                                _gateway_diagnostic(
+                                    "windows_mock_slow_status", runtime_host=client.host,
+                                    started_monotonic=started, total_ms=round((ended - started) * 1000, 1),
+                                    runtime_tcp_ms=(round((fetched - started) * 1000, 1)
+                                                    if fetched is not None else None),
+                                    http_write_ms=(round((ended - fetched) * 1000, 1)
+                                                   if fetched is not None else None),
+                                )
+                            except OSError:
+                                pass  # A diagnostic cannot alter the Status response.
                 return
             parts = parsed.path.split("/")
             if len(parts) == 5 and parts[1:3] == ["api", "jobs"] and parts[4] == "receipt":
@@ -455,7 +476,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
             "stage": state.get("stage"), "stage_state": state.get("stage_state"),
             "stage_states": state.get("stage_states"),
             "stage_events": state.get("stage_events"),
-            "attempt_history": state.get("attempt_history"),
+            "attempt_history": state.get("attempt_history", result.get("attempt_history")),
             "progress_percent": state.get("progress_percent"),
             "bytes_done": state.get("bytes_done"), "bytes_total": state.get("bytes_total"),
             "result": result}})
