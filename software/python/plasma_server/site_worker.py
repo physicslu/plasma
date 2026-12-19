@@ -227,8 +227,7 @@ class SiteWorker:
         runtime.result = result
         runtime.updated_at = iso_now()
         with contextlib.suppress(Exception):
-            self.output.write_state(request.job_id, self._state_payload(runtime, detail))
-            self.output.write_result(result)
+            self.output.write_terminal(self._state_payload(runtime, detail), result)
         if not runtime.future.done():
             runtime.future.set_result(result)
 
@@ -366,7 +365,11 @@ class SiteWorker:
                 elif event == "started":
                     runtime.bytes_total = None
                 runtime.updated_at = iso_now()
-                self.output.write_state(request.job_id, self._state_payload(runtime))
+                # Live progress is served from the Runtime. The admitted/running
+                # checkpoint and native operation guard survive a crash; keep
+                # failure checkpoints and persist the observed trace at terminal.
+                if event == "failed":
+                    self.output.write_state(request.job_id, self._state_payload(runtime))
                 logger.event(f"stage_{event}", level=level, stage=name, **fields)
 
             # Job-scoped Provider selection; same SiteWorker and PPU lease.
@@ -624,8 +627,7 @@ class SiteWorker:
             runtime.state = result.state
             runtime.result = result
             runtime.updated_at = iso_now()
-            self.output.write_state(request.job_id, self._state_payload(runtime, result.error))
-            self.output.write_result(result)
+            self.output.write_terminal(self._state_payload(runtime, result.error), result)
             event, level = _terminal_log_event(result.state)
             logger.event(
                 event,
@@ -677,8 +679,7 @@ class SiteWorker:
         runtime.result = result
         runtime.stage_state = "cancelled"
         runtime.updated_at = iso_now()
-        self.output.write_state(request.job_id, self._state_payload(runtime, detail))
-        self.output.write_result(result)
+        self.output.write_terminal(self._state_payload(runtime, detail), result)
         logger.event("job_cancelled", level="WARNING", state=result.state.value)
         if not runtime.future.done():
             runtime.future.set_result(result)

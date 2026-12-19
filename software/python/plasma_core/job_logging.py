@@ -268,6 +268,21 @@ class OutputManager:
         atomic_write_json(path, result.to_dict())
         return path
 
+    # Identity and state remain in both files for the independently readable
+    # checkpoint and torn-write detection. Only equal terminal data is elided.
+    _TERMINAL_RESULT_FIELDS = (
+        "created_at", "started_at", "image_size", "image_sha256",
+        "attempt_history", "retry_exhausted", "error",
+    )
+
+    def write_terminal(self, state: dict[str, Any], result: JobResult) -> None:
+        payload = result.to_dict()
+        for key in self._TERMINAL_RESULT_FIELDS:
+            if key in state and key in payload and state[key] == payload[key]:
+                del state[key]
+        self.write_state(result.job_id, state)
+        self.write_result(result)
+
     def terminal_receipt(self, job_id: str) -> dict[str, Any]:
         directory = self.job_directory(job_id)
         if (directory / "retired-receipt.json").is_file() or replay_expired(self.root, job_id):
@@ -280,6 +295,9 @@ class OutputManager:
                 or state.get("state") != result.get("state")
                 or not JobState(state["state"]).terminal):
             raise ValueError("inconsistent terminal receipt")
+        for key in self._TERMINAL_RESULT_FIELDS:
+            if key in result:
+                state.setdefault(key, result[key])
         return {**state, "result": result}
 
     def evidence_acknowledged(self, job_id: str) -> bool:

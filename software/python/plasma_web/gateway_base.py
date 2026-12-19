@@ -476,7 +476,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
             "stage": state.get("stage"), "stage_state": state.get("stage_state"),
             "stage_states": state.get("stage_states"),
             "stage_events": state.get("stage_events"),
-            "attempt_history": state.get("attempt_history"),
+            "attempt_history": state.get("attempt_history", result.get("attempt_history")),
             "progress_percent": state.get("progress_percent"),
             "bytes_done": state.get("bytes_done"), "bytes_total": state.get("bytes_total"),
             "result": result}})
