@@ -117,11 +117,17 @@ def test_chunked_https_upload_integrates_with_existing_bootstrap_validators(tmp_
     assert committed.meta.is_file()
 
 
-def test_direct_upload_refuses_legacy_contract_before_post(tmp_path: Path):
+@pytest.mark.parametrize("contracts", [
+    None, {}, {"bootstrap_api": 2, "job_fpga_resolution": 1},
+    {"bootstrap_api": True, "job_fpga_resolution": 1},
+    *({"bootstrap_api": 1, "job_fpga_resolution": 1, "runtime_deploy_authorization": version}
+      for version in (None, True, 2, "1")),
+])
+def test_direct_upload_refuses_incompatible_contract_before_post(tmp_path: Path, contracts):
     api, fake = make(tmp_path)
     fake.override["/v1/status"] = (200, json.dumps({
         "ok": True, "identity": {"device_id": DEVICE},
-        "capabilities": {"contracts": {"bootstrap_api": 1, "job_fpga_resolution": 1}},
+        "capabilities": {"contracts": contracts},
     }).encode())
     with pytest.raises(client.DeploymentAPIError, match="PPU_INTERFACE_CONTRACT_INCOMPATIBLE"):
         api.upload(b"runtime-kit")
@@ -129,7 +135,10 @@ def test_direct_upload_refuses_legacy_contract_before_post(tmp_path: Path):
     assert not fake.paths.uploads_root.exists()
 
 
-def test_ps_runtime_submission_and_status_without_ssh(tmp_path: Path):
+@pytest.mark.parametrize("advertised", [True, False])
+def test_ps_runtime_submission_and_status_without_ssh(tmp_path: Path, monkeypatch, advertised):
+    if not advertised:
+        monkeypatch.delitem(server.INTERFACE_CONTRACTS, "runtime_deploy_authorization")
     api, fake = make(tmp_path)
     uploaded = api.upload(b"host-only-synthetic-runtime")
     digest = hashlib.sha256(b"host-only-synthetic-runtime").hexdigest()
@@ -147,6 +156,8 @@ def test_ps_runtime_submission_and_status_without_ssh(tmp_path: Path):
     assert posted["authorization"]["action"] == "runtime.deploy"
     assert posted["authorization"]["subject_sha256"] == digest
     assert posted["authorization"]["transaction_id"] == uploaded
+    owner.verify(posted["authorization"], credential=TOKEN, action="runtime.deploy",
+                 device_id=DEVICE, subject_sha256=digest, transaction_id=uploaded)
     assert start.transaction_id == fake.transaction_id
     assert start.state == "queued"
     assert api.deployment_state(start.transaction_id)["state"] == "queued"
