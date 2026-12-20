@@ -8,6 +8,8 @@ closed before any side effect.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import importlib.util
 import json
 import re
@@ -454,20 +456,46 @@ def test_enrolled_manager_writes_with_mutual_proof(ppu, tmp_path: Path):
     assert len(_uploads(paths)) == 1
 
 
-def test_legacy_bootstrap_contract_refused_without_upload_post(ppu, tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("advertised", [True, False])
+def test_bootstrap_upload_and_runtime_authorization(ppu, tmp_path, monkeypatch, advertised):
+    # Real authenticated HTTP handler and owner verifier, no installation.
     server, paths = ppu
-    monkeypatch.delitem(service.INTERFACE_CONTRACTS, "runtime_deploy_authorization")
+    if not advertised:
+        monkeypatch.delitem(service.INTERFACE_CONTRACTS, "runtime_deploy_authorization")
     store, coordinator = _manager(tmp_path, server.server_port)
     store.set("z2", server.device_id(), TOKEN, generation=1)
+    data = b"test"
+    digest = hashlib.sha256(data).hexdigest()
+    code, response = coordinator.create_upload("z2", {"size": len(data), "sha256": digest})
+    assert code == 201
+    upload_id = response["upload"]["upload_id"]
+    code, _ = coordinator.append_chunk("z2", upload_id, {
+        "offset": 0, "data_base64": base64.b64encode(data).decode(), "sha256": digest,
+    })
+    assert code == 200
+    assert coordinator.commit_upload("z2", upload_id)[0] == 200
 
-    status, response = coordinator.create_upload("z2", UPLOAD)
-    assert status == 409 and response["error"]["code"] == "PPU_INTERFACE_CONTRACT_INCOMPATIBLE"
+    launches = []
 
-    requests = capsys.readouterr().err
-    assert "GET /v1/status" in requests
-    assert "POST /v1/uploads" not in requests
-    assert _uploads(paths) == []
-    assert server.operation_status()["operation_state"] == "IDLE"
+    def capture(owner, request, selected_upload, force):
+        launches.append((request, selected_upload, force))
+        return {"transaction_id": "a" * 32, "state": "queued", "upload_id": selected_upload}
+    monkeypatch.setattr(server, "_start_runtime_deployment_locked", capture)
+    # A MACed request without the separate owner proof cannot launch deployment.
+    code, raw, *_ = _signed(server.server_port, "POST", "/v1/deployments", json.dumps({
+        "kind": "ppu-runtime", "upload_id": upload_id, "gateway_host": "127.0.0.1",
+    }).encode())
+    assert code == 409 and "OWNER_AUTHORIZATION_REQUIRED" in json.loads(raw)["message"]
+    assert not launches and not paths.deployment_record.exists()
+    code, response = coordinator.start_deployment("z2", {
+        "upload_id": upload_id, "archive_sha256": digest,
+    })
+    assert code == 202 and len(launches) == 1
+    receipt = response["deployment"]["owner_authorization"]
+    assert receipt["status"] == "OWNER_AUTHORIZED"
+    assert receipt["action"] == "runtime.deploy"
+    assert receipt["subject_sha256"] == digest
+    assert receipt["transaction_id"] == upload_id
 
 
 def test_status_timeout_is_unavailable_not_a_credential_rejection(ppu, tmp_path: Path, monkeypatch):

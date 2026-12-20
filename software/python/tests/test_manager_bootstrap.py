@@ -167,7 +167,8 @@ def test_unpaired_mutation_fails_before_authenticated_ppu_request(tmp_path: Path
 
 @pytest.mark.parametrize("contracts", [None, {}, {"bootstrap_api": 2, "job_fpga_resolution": 1},
                                       {"bootstrap_api": True, "job_fpga_resolution": 1},
-                                      {"bootstrap_api": 1, "job_fpga_resolution": 1},
+                                      {"bootstrap_api": 1, "job_fpga_resolution": 1,
+                                       "runtime_deploy_authorization": None},
                                       {"bootstrap_api": 1, "job_fpga_resolution": 1,
                                        "runtime_deploy_authorization": True},
                                       {"bootstrap_api": 1, "job_fpga_resolution": 1,
@@ -186,15 +187,20 @@ def test_incompatible_interface_contract_refused_before_b1(tmp_path, contracts):
     assert not any(call[0] == "create_upload" for call in Incompatible.instances[-1].calls)
 
 
-def test_update_refuses_reentered_identity_but_first_install_preserves_inputs(tmp_path):
+@pytest.mark.parametrize("advertised", [True, False])
+def test_update_refuses_reentered_identity_but_first_install_preserves_inputs(tmp_path, advertised):
     class Installed(FakeBootstrapClient):
         def status(self, credential=None, device_id=None):
             status, payload = super().status(credential, device_id)
             payload["runtime"]["state"] = "runtime_active"
+            if not advertised:
+                del payload["capabilities"]["contracts"]["runtime_deploy_authorization"]
             return status, payload
     store = BootstrapCredentialStore(tmp_path / "credentials.json")
     store.set("z2", DEVICE_ID, TOKEN)
     coordinator = ManagerBootstrapCoordinator(_registry(tmp_path), store, 2.0, client_factory=Installed)
+    status, _ = coordinator.create_upload("z2", {"size": 1, "sha256": "b" * 64})
+    assert status == 201
     with pytest.raises(BootstrapManagerError, match="unsupported Manager deployment fields"):
         coordinator.start_deployment("z2", {"upload_id": "a" * 32, "ppu_id": "untrusted"})
     with pytest.raises(BootstrapManagerError, match="archive_sha256 is invalid"):

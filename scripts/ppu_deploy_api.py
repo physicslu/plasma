@@ -360,8 +360,13 @@ class BootstrapAPIClient:
             raise DeploymentAPIError("API_ARCHIVE_SIZE_DENIED")
         capabilities = self.status().get("capabilities")
         contracts = capabilities.get("contracts") if isinstance(capabilities, dict) else None
-        authorization_version = contracts.get("runtime_deploy_authorization") if isinstance(contracts, dict) else None
-        if type(authorization_version) is not int or authorization_version != 1:
+        # API v1 predates the advertisement; it is not an authorization grant.
+        if (not isinstance(contracts, dict)
+                or type(contracts.get("bootstrap_api")) is not int
+                or contracts["bootstrap_api"] != 1
+                or ("runtime_deploy_authorization" in contracts
+                    and (type(contracts["runtime_deploy_authorization"]) is not int
+                         or contracts["runtime_deploy_authorization"] != 1))):
             raise DeploymentAPIError("PPU_INTERFACE_CONTRACT_INCOMPATIBLE")
         uploaded = self._call("POST", "/v1/uploads", {
             "size": len(archive),
