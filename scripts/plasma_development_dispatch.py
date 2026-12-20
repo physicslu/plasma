@@ -241,7 +241,7 @@ def parse_dynamic_work_order(event: object) -> dict:
                                "toolchain", "board_repo_sha",
                                 "monitor_summary", "codex_execution",
                                "codex_profile", "artifact_source", "monitor_phase",
-                               "workflow_dispatch", "execution_identity"},
+                               "workflow_dispatch", "execution_identity", "owner_ppu"},
             "WORK_ORDER_FIELDS_DENIED")
     require(order["schema"] == WORK_ORDER_SCHEMA,
             "WORK_ORDER_SCHEMA_DENIED")
@@ -264,6 +264,16 @@ def parse_dynamic_work_order(event: object) -> dict:
                 "WORK_ORDER_MONITOR_PHASE_DENIED")
     path, capability, scope = (order["execution_path"],
                                order["capability"], order.get("scope"))
+    if "owner_ppu" in order:
+        op = order["owner_ppu"]
+        require(path == "path3-codex" and type(op) is dict and
+                not {"codex_profile", "codex_execution", "artifact_source"}.intersection(order)
+                and (op == {"action": "status"} or
+                     (set(op) == {"action", "release", "sha256"} and
+                      op["action"] == "update" and type(op["release"]) is str and
+                      re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+-[a-f0-9]{12}", op["release"])
+                      and type(op["sha256"]) is str and SHA256.fullmatch(op["sha256"]))),
+                "PATH3_OWNER_PPU_DENIED")
     identity = order.get("execution_identity", "runner")
     require(identity in ("runner", "owner") and
             (identity != "owner" or
@@ -287,7 +297,7 @@ def parse_dynamic_work_order(event: object) -> dict:
     elif path == "path3-codex":
         quick = order.get("codex_profile") == QUICK_PROFILE
         allowed = (base - {"scope"}) | optional_ref | {
-            "monitor_summary", "codex_execution", "codex_profile",
+            "monitor_summary", "codex_execution", "codex_profile", "owner_ppu",
             "artifact_source", "monitor_phase", "execution_identity"}
         if quick:
             allowed |= {"scope"}
@@ -476,6 +486,8 @@ def task_for_request(registry: object, req: dict, event: object) -> dict:
         "acceptance": order["acceptance"],
         "work_order_sha256": req["work_order_sha256"],
     }
+    if "owner_ppu" in order:
+        task["owner_ppu"] = order["owner_ppu"]
     if "workflow_dispatch" in order:
         task["workflow_dispatch"] = order["workflow_dispatch"]
     if "monitor_summary" in order:
@@ -614,6 +626,8 @@ def authorize(event: object, context: dict, registry: object,
     else:
         require(pr_info is None, "UNEXPECTED_PR_METADATA")
     task = task_for_request(registry, req, event)
+    if "owner_ppu" in task:
+        require(context.get("GITHUB_RUN_ATTEMPT") == "1", "PATH3_OWNER_REPLAY_DENIED")
     a2_claim = {}
     if req["task_id"] == "hil-a2-cpu-only":
         # A hardware-capable task cannot use untrusted PR-candidate code.
@@ -872,6 +886,100 @@ def verify_trusted_source(approval: dict, paths: tuple[str, ...]) -> None:
             "OWNER_TRUSTED_SOURCE_DENIED")
 
 
+def owner_operator_command(approval, workspace_root, executor, script_name, argv):
+    verify_trusted_source(approval, ("scripts/plasma_development_dispatch.py",))
+    owner_tree = OWNER_OPERATOR_WORKTREE
+    sync_owner_source(LOCAL_CS_OWNER_REPO, owner_tree, approval["pinned_sha"],
+                      deploy=True, workspace_root=workspace_root,
+                      executor=executor, operator=True,
+                      pr_number=approval["pr_number"])
+    owner_script = owner_tree / script_name
+    require(owner_script.is_file() and not owner_script.is_symlink()
+            and owner_script.resolve().is_relative_to(owner_tree),
+            "OWNER_OPERATOR_SCRIPT_DENIED")
+    is_plasmactl = script_name == "scripts/plasmactl"
+    command = ["sudo", "-n", "-u", OWNER_USER, "/usr/bin/env",
+               "-i", "HOME=/home/gordon", "PATH=/usr/bin:/bin",
+               "PYTHONDONTWRITEBYTECODE=1",
+               "/bin/bash" if is_plasmactl else sys.executable,
+               str(owner_script), *argv]
+    return owner_tree, command
+
+
+def path3_owner_ppu(task, approval, workspace):
+    """One immutable Owner operation before the editable Runner session."""
+    op = task["owner_ppu"]
+    require(approval["execution_path"] == "path3-codex" and
+            approval["execution_identity"] == "runner" and
+            approval["work_order_sha256"] == task["work_order_sha256"] and
+            os.environ.get("GITHUB_RUN_ATTEMPT") == "1", "PATH3_OWNER_BINDING_DENIED")
+    cwd, command = owner_operator_command(
+        approval, workspace.resolve(), subprocess.run, "scripts/plasmactl", [])
+    if op["action"] == "status":
+        return observe_ppu(command, cwd, op, approval)
+    before = observe_ppu(command, cwd, {"action": "status"}, approval)
+    if not before["verified"]:
+        return {"verified": False, "before": before}
+    update = observe_ppu(command, cwd, op, approval)
+    report = {"verified": False, "before": before, "update": update}
+    if not update["verified"]:
+        return report
+    after = observe_ppu(command, cwd, {"action": "status"}, approval)
+    report["after"] = after
+    report["verified"] = (after["verified"] and
+        after["transaction_id"] == update["transaction_id"] != before["transaction_id"] and
+        after["release"] == after["bootstrap_release"] == op["release"] and
+        after["observed_at"] > before["observed_at"])
+    return report
+
+
+def observe_ppu(command, cwd, op, approval):
+    argv = ["ppu", op["action"], "--ppu", "z2", "--manager-config",
+            "/home/gordon/.config/plasma/local-control-station/manager.yaml"]
+    result = {"action": op["action"], "identity": OWNER_USER}
+    if op["action"] == "update":
+        release, digest = op["release"], op["sha256"]
+        kit = (f"/storage/projects/plasma/deploy/releases/{release}/pynq-z2/runtime/"
+               f"{digest}/plasma-z2-ps-kit-{release}.tar.gz")
+        journal = f"/home/gordon/dep1817-path3-{int(approval['comment_id'])}.json"
+        argv += ["--kit", kit, "--sha256", digest, "--journal", journal]
+        result.update(sha256=digest, journal=journal, release=release)
+    result["verified"] = False
+    try:
+        proc = subprocess.run(command + argv, cwd=cwd, capture_output=True, timeout=1200, check=False)
+        result.update(exit_code=proc.returncode, stdout_sha256=hashlib.sha256(proc.stdout).hexdigest(),
+                      stderr_sha256=hashlib.sha256(proc.stderr).hexdigest())
+        if proc.returncode:
+            return result
+        data = json.loads(proc.stdout)
+        if op["action"] == "status":
+            boot = data["bootstrap"]
+            state = boot["operation"]
+            result.update(authentication=data["pairing"]["authentication"],
+                          operation_state=state["operation_state"], post=state["post"]["result"],
+                          release=boot["runtime"]["release_id"],
+                          bootstrap_release=boot["bootstrap"]["running_software_release_id"],
+                          transaction_id=(boot.get("deployment") or {}).get("transaction_id"),
+                          observed_at=state["post"]["observed_at_epoch_s"])
+            result["verified"] = (type(result["observed_at"]) in (int, float) and
+                                  data["ppu_alias"] == "z2" and result["authentication"] == "PROVEN"
+                                  and result["operation_state"] == "IDLE" and result["post"] == "PASS")
+        else:
+            tx = data["transaction_id"]
+            record = data["deployment"]
+            result.update(transaction_id=tx, submission=data["submission"],
+                          operation_state=data["operation_state"], posts=data["deployment_post_count"])
+            result["verified"] = bool(tx and tx == record["transaction_id"] and
+                data["ppu_alias"] == "z2" and data["artifact"]["sha256"] == digest and
+                data["force"] is False and data["submission"] == "SUCCEEDED" and
+                data["operation_state"] == "IDLE" and data["deployment_post_count"] == 1 and
+                record["state"] == "succeeded" and
+                record["result"]["coordinator_receipt"]["coordinator_release_id"] == release)
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, AttributeError):
+        result["error"] = "UNVERIFIED_RECONCILE_ONLY"
+    return result
+
+
 def run_task(task: dict, *, workspace: Path = ROOT,
              executor=subprocess.run, evidence_dir: Path | None = None,
              approval: dict | None = None, sandbox: bool = False) -> dict:
@@ -1054,22 +1162,8 @@ def run_task(task: dict, *, workspace: Path = ROOT,
         elif execution_identity(task, approval) == "owner":
             # Never run the inaccessible Runner checkout as Owner. Prepare
             # the exact source in the existing owner-managed worktree domain.
-            verify_trusted_source(approval, ("scripts/plasma_development_dispatch.py",))
-            owner_tree = OWNER_OPERATOR_WORKTREE
-            sync_owner_source(LOCAL_CS_OWNER_REPO, owner_tree, approval["pinned_sha"],
-                              deploy=True, workspace_root=workspace_root,
-                              executor=executor, operator=True,
-                              pr_number=approval["pr_number"])
-            owner_script = owner_tree / task["script"]
-            require(owner_script.is_file() and not owner_script.is_symlink()
-                    and owner_script.resolve().is_relative_to(owner_tree),
-                    "OWNER_OPERATOR_SCRIPT_DENIED")
-            command_cwd = owner_tree
-            command = ["sudo", "-n", "-u", OWNER_USER, "/usr/bin/env",
-                       "-i", "HOME=/home/gordon", "PATH=/usr/bin:/bin",
-                       "PYTHONDONTWRITEBYTECODE=1",
-                       "/bin/bash" if is_plasmactl else sys.executable,
-                       str(owner_script), *argv]
+            command_cwd, command = owner_operator_command(
+                approval, workspace_root, executor, task["script"], argv)
         else:
             command = ["/bin/bash" if is_plasmactl else sys.executable, str(script), *argv]
     else:
@@ -1949,6 +2043,16 @@ def main() -> int:
                             "provenance": "NOT_INDEPENDENTLY_VERIFIED",
                             "sha256_pin_authorized": False,
                         }
+                elif "owner_ppu" in task:
+                    require(args.action == "execute-codex", "PATH3_OWNER_ACTION_DENIED")
+                    approved = authorize(event, os.environ, registry, pr_info=pr)
+                    observation = path3_owner_ppu(task, approved, args.workspace)
+                    receipt = {"status": "OWNER_OPERATION_UNVERIFIED"}
+                    if observation["verified"]:
+                        task["objective"] += ("\nOwner operation already executed. Review only, "
+                                              "never resubmit. Receipt: " + json.dumps(observation))
+                        receipt = run_codex_task(task, workspace=args.workspace, task_id=req["task_id"])
+                    receipt["owner_ppu"] = observation
                 else:
                     receipt = (
                         run_codex_task(task, workspace=args.workspace,
