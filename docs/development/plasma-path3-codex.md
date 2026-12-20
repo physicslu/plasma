@@ -37,9 +37,18 @@ ordinary Work Order. Deterministic Z2 Docker Kit acceptance uses the existing
 Path 2 operator CLI route and trusted Artifact helper; it does not require a
 Codex child. Path 3 cannot select Owner identity for the Codex child because
 its editable candidate workspace is outside the reviewed exact-source boundary.
-A separate authenticated Path 2 operator Work Order may use an exact PR HEAD
-from its Owner-managed source; no uncommitted candidate edits or GitHub token
-enter that command. The trusted Kit container remains main-only. No physical HIL is implied.
+An ordinary authenticated Path 3 Work Order may include `"owner_ppu":{"action":"status"}`
+or `"owner_ppu":{"action":"update","release":"0.2.1-b5bbf97c3bce","sha256":"<64 lowercase hex digits>"}`.
+The trusted Dispatcher uses the existing clean Owner operator checkout at event
+main or exact approved PR HEAD. It runs authenticated status, one normal
+`plasmactl ppu update` for the specified archived Z2 Kit, then status in the
+same job. Status alone never uploads. No Path 2 dispatch, editable workspace,
+custom argv, Force, token or credential handoff. Quick observation, unsandboxed
+Codex and artifact_source cannot request this operation. Codex reviews the
+sanitized receipt only after successful verification. Check owner_ppu separately
+from Codex exit. The Owner journal is `~/dep1817-path3-<comment_id>.json`.
+On timeout or uncertainty reconcile that journal only. Never resubmit.
+The trusted Kit container remains main-only. No physical HIL is implied.
 
 Codex owns implementation, real execution, self-tests, failure diagnosis and repair under Gate 1. Default `--sandbox workspace-write`; only an Owner-authenticated, SHA/digest-pinned dynamic hardware Work Order with `codex_execution: guarded-hardware-no-sandbox` selects the reviewed one-shot `--sandbox danger-full-access` mode. This changes sandboxing, **not** the worker's Linux DAC/ACL, root authority, electrical safety or device ownership.
 
