@@ -1,0 +1,64 @@
+name: PAL-01 Windows Source RCA once
+on:
+  push:
+    branches: [agent/pal-01-win-source-rca-20261220]
+    paths: ['.github/workflows/pal-01-source-rca-once.yml']
+permissions:
+  contents: read
+jobs:
+  windows-source:
+    runs-on: windows-latest
+    timeout-minutes: 65
+    env:
+      PAL_SOURCE_SHA: '5f340335c1af5e8dfac6c4ae842c56de79864ed8'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.0'
+      - name: Stage diagnostic tools and pin source
+        shell: pwsh
+        run: |
+          Copy-Item -LiteralPath tools/diagnostics/pal-01-once -Destination "$env:RUNNER_TEMP/pal-kit" -Recurse
+          git checkout --detach $env:PAL_SOURCE_SHA
+          if ($LASTEXITCODE -ne 0 -or (git rev-parse HEAD) -ne $env:PAL_SOURCE_SHA) { throw 'Incorrect source checkout' }
+          $ev = "$env:RUNNER_TEMP/pal-evidence"
+          New-Item -ItemType Directory -Path $ev | Out-Null
+          @{source_head=$env:PAL_SOURCE_SHA;workflow_head=$env:GITHUB_SHA;system=$env:RUNNER_OS;processor_count=$env:NUMBER_OF_PROCESSORS;source_only=$true;physical=$false} |
+            ConvertTo-Json | Set-Content -Encoding utf8 "$ev/run-identity.json"
+      - name: Prepare existing Python, browser and Catalog inputs
+        shell: pwsh
+        run: |
+          python -m venv "$env:RUNNER_TEMP/.pal-rca-venv"
+          if ($LASTEXITCODE) { throw 'venv creation failed' }
+          $py = "$env:RUNNER_TEMP/.pal-rca-venv/Scripts/python.exe"
+          & $py -m pip install './software/python[controller]'
+          if ($LASTEXITCODE) { throw 'source install failed' }
+          & $py "$env:RUNNER_TEMP/pal-kit/install_trace.py"
+          if ($LASTEXITCODE) { throw 'trace installation failed' }
+          & $py controller/packaging/tools/control-station-runtime.py publish-catalog --output "$env:RUNNER_TEMP/pal-product.sqlite3"
+          if ($LASTEXITCODE) { throw 'Catalog publication failed' }
+          npm --prefix controller/web ci
+          if ($LASTEXITCODE) { throw 'Console dependencies failed' }
+          npm --prefix controller/web/e2e ci
+          if ($LASTEXITCODE) { throw 'test dependencies failed' }
+          Push-Location controller/web/e2e
+          try { npx playwright install chromium; if ($LASTEXITCODE) { throw 'Chromium installation failed' } }
+          finally { Pop-Location }
+      - name: Run six consecutive 64-Site source-only batches
+        shell: pwsh
+        run: |
+          & "$env:RUNNER_TEMP/pal-kit/run-once.ps1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pal-01-windows-source-rca
+          path: ${{ runner.temp }}/pal-evidence
+          if-no-files-found: warn
+          retention-days: 7
