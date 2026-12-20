@@ -65,7 +65,14 @@ def admitted(order):
     ev = event(order)
     req = dispatch.request(ev, context())
     task = dispatch.task_for_request(REGISTRY, req, ev)
-    approval = dispatch.authorize(ev, context(), REGISTRY)
+    pr = None
+    if req["pr_number"]:
+        pr = {"number": req["pr_number"], "state": "open", "merged_at": None,
+              "head": {"repo": {"full_name": dispatch.REPO},
+                       "ref": "agent/candidate", "sha": req["source_sha"]},
+              "base": {"repo": {"full_name": dispatch.REPO}, "ref": "main"},
+              "user": {"login": dispatch.OWNER}}
+    approval = dispatch.authorize(ev, context(), REGISTRY, pr_info=pr)
     return task, approval
 
 
@@ -133,7 +140,7 @@ class Path2OperatorCLI(unittest.TestCase):
                 executor = Mock(return_value=subprocess.CompletedProcess(
                     args=[], returncode=0, stdout=b"mock\n", stderr=b""))
                 with patch.object(dispatch, "LOCAL_CS_DEPLOY_WORKTREE", deploy_tree), \
-                        patch.object(dispatch, "sync_local_cs_owner_source") as sync:
+                        patch.object(dispatch, "sync_owner_source") as sync:
                     if owner_command and argv[0] == "install":
                         with self.assertRaisesRegex(dispatch.Denied, "LOCAL_CS_OWNER_OPERATION_DENIED"):
                             dispatch.run_task(task, workspace=root, approval=approval,
@@ -165,7 +172,7 @@ class Path2OperatorCLI(unittest.TestCase):
         for mode, reason in (
             ("dirty", "LOCAL_CS_DEPLOY_SOURCE_DIRTY"),
             ("sudo_denied", "LOCAL_CS_OWNER_REPO_DENIED"),
-            ("pr", "OWNER_IDENTITY_APPROVAL_DENIED"),
+            ("pr", "LOCAL_CS_OWNER_MAIN_ONLY"),
             ("fresh_verify", "LOCAL_CS_OWNER_OPERATION_DENIED"),
             ("fresh_extra", "LOCAL_CS_OWNER_OPERATION_DENIED"),
         ):
@@ -185,7 +192,7 @@ class Path2OperatorCLI(unittest.TestCase):
                     approval = dict(approval, pr_number=1, pinned_sha="b" * 40,
                                     source_sha="b" * 40)
                 executor = Mock()
-                with patch.object(dispatch, "sync_local_cs_owner_source",
+                with patch.object(dispatch, "sync_owner_source",
                                   side_effect=dispatch.Denied(reason)) as sync:
                     with self.assertRaisesRegex(dispatch.Denied, reason):
                         dispatch.run_task(task, workspace=root, approval=approval,
@@ -283,11 +290,11 @@ class Path2OperatorCLI(unittest.TestCase):
                               executor=executor)
                 if reason:
                     with self.assertRaisesRegex(dispatch.Denied, reason):
-                        dispatch.sync_local_cs_owner_source(owner, worktree, pinned, **kwargs)
+                        dispatch.sync_owner_source(owner, worktree, pinned, **kwargs)
                     if before_worktree is not None:
                         self.assertEqual(git(worktree, "rev-parse", "HEAD"), before_worktree)
                 else:
-                    dispatch.sync_local_cs_owner_source(owner, worktree, pinned, **kwargs)
+                    dispatch.sync_owner_source(owner, worktree, pinned, **kwargs)
                     self.assertEqual(git(worktree, "rev-parse", "HEAD"), pinned.encode())
                     self.assertEqual(git(worktree, "status", "--porcelain"), b"")
                     self.assertEqual(git(worktree, "rev-parse", "--abbrev-ref", "HEAD"), b"HEAD")
@@ -486,39 +493,127 @@ class SharedExecutionIdentity(unittest.TestCase):
         self.assertEqual(dispatch.execution_identity(
             {"execution_path": "path3-codex", "capability": "codex-workspace"}, None),
             "runner")
-        task, approval = admitted(work_order(execution_identity="owner"))
-        self.assertEqual(dispatch.execution_identity(task, approval), "owner")
-        with tempfile.TemporaryDirectory() as td:
-            source = Path(td) / task["script"]
-            source.parent.mkdir(parents=True)
-            source.write_text("print('candidate')\n")
-            executor = Mock(return_value=subprocess.CompletedProcess(
-                [], 0, b"reviewed\n", b""))
-            with patch.object(dispatch, "verify_trusted_source") as verify:
-                dispatch.run_task(task, workspace=Path(td), approval=approval,
-                                  executor=executor)
-            verify.assert_called_once_with(approval, (task["script"],))
-            command = executor.call_args.args[0]
-            self.assertEqual(command[:4], ["sudo", "-n", "-u", "gordon"])
-            self.assertEqual(command[-3:], [sys.executable,
-                str(dispatch.ROOT / task["script"]), *task["argv"]][-3:])
-            self.assertNotIn(str(source), command)
-        for change in ({"pr_number": 1}, {"work_order_sha256": "0" * 64},
-                       {"trusted_sha": "b" * 40}):
-            with self.subTest(change=change), self.assertRaises(dispatch.Denied):
-                dispatch.execution_identity(task, approval | change)
+        for ref in ({}, {"pr_number": 123, "source_sha": "b" * 40}):
+            for spec in ({}, {"script": "scripts/plasmactl",
+                            "argv": ["ppu", "status", "--ppu", "z2"]}):
+                with self.subTest(ref=ref, spec=spec), tempfile.TemporaryDirectory() as td:
+                    task, approval = admitted(work_order(
+                        execution_identity="owner", **ref, **spec))
+                    self.assertEqual(dispatch.execution_identity(task, approval), "owner")
+                    root = Path(td)
+                    candidate = root / "candidate"
+                    owner = root / "worktrees/operator"
+                    for tree in (candidate, owner):
+                        source = tree / task["script"]
+                        source.parent.mkdir(parents=True)
+                        source.write_text("print('reviewed')\n")
+                    executor = Mock(return_value=subprocess.CompletedProcess(
+                        [], 0, b"reviewed\n", b""))
+                    with patch.object(dispatch, "verify_trusted_source") as verify, \
+                         patch.object(dispatch, "sync_owner_source") as sync, \
+                         patch.object(dispatch, "OWNER_OPERATOR_WORKTREE", owner):
+                        result = dispatch.run_task(task, workspace=candidate,
+                                                   approval=approval, executor=executor)
+                    verify.assert_called_once_with(approval, ("scripts/plasma_development_dispatch.py",))
+                    sync.assert_called_once_with(
+                        dispatch.LOCAL_CS_OWNER_REPO, owner, approval["pinned_sha"],
+                        deploy=True, workspace_root=candidate, executor=executor,
+                        operator=True, pr_number=approval["pr_number"])
+                    command, kwargs = executor.call_args
+                    self.assertEqual(command[0][:4], ["sudo", "-n", "-u", "gordon"])
+                    self.assertEqual(command[0][-1-len(task["argv"]):],
+                                     [str(owner / task["script"]), *task["argv"]])
+                    self.assertEqual(kwargs["cwd"], owner)
+                    self.assertNotIn(str(candidate / task["script"]), command[0])
+                    self.assertEqual(result["execution_identity"], "owner")
+                    for change in ({"pr_number": 1 if not ref else 0},
+                                   {"work_order_sha256": "0" * 64},
+                                   {"trusted_sha": approval["pinned_sha"] if ref else "b" * 40},
+                                   {"execution_identity": "runner"},
+                                   {"source_sha": "c" * 40}):
+                        with self.subTest(change=change), self.assertRaises(dispatch.Denied):
+                            dispatch.execution_identity(task, approval | change)
 
-    def test_owner_candidate_and_path3_codex_denied(self):
-        for change in ({"pr_number": 123, "source_sha": "b" * 40},
-                       {"execution_path": "path3-codex", "capability": "codex-workspace"}):
-            with self.subTest(change=change):
-                with self.assertRaises(dispatch.Denied):
-                    dispatch.parse_dynamic_work_order(event(work_order(
-                        execution_identity="owner", **change)))
+    def test_owner_path3_and_candidate_trusted_kit_denied(self):
+        for change in ({"execution_path": "path3-codex", "capability": "codex-workspace"},
+                       {"pr_number": 123, "source_sha": "b" * 40,
+                        "script": "scripts/plasma_trusted_z2_ci_artifact.py", "argv": ["accept"],
+                        "scope": "host-only",
+                        "artifact_source": {"run_id": 42451604271, "source_sha": SHA}},
+                       {"pr_number": 123}):
+            with self.subTest(change=change), self.assertRaises(dispatch.Denied):
+                dispatch.parse_dynamic_work_order(event(work_order(
+                    execution_identity="owner", **change)))
         task, approval = self.owner_task()
         self.assertEqual(approval["execution_capability"], "operator-cli")
         with self.assertRaises(dispatch.Denied):
             dispatch.execution_identity(task | {"execution_identity": "bogus"}, approval)
+
+    def test_owner_candidate_verifies_authenticated_pr_metadata(self):
+        order = work_order(execution_identity="owner", pr_number=123, source_sha="b" * 40)
+        ev = event(order)
+        pr = {"number": 123, "state": "open", "merged_at": None,
+              "head": {"repo": {"full_name": dispatch.REPO},
+                       "ref": "agent/candidate", "sha": "b" * 40},
+              "base": {"repo": {"full_name": dispatch.REPO}, "ref": "main"},
+              "user": {"login": dispatch.OWNER}}
+        self.assertEqual(dispatch.authorize(ev, context(), REGISTRY, pr)["execution_identity"],
+                         "owner")
+        for bad in (pr | {"state": "closed"}, pr | {"user": {"login": "other"}},
+                    pr | {"head": pr["head"] | {"sha": "c" * 40}},
+                    pr | {"head": pr["head"] | {"repo": {"full_name": "other/plasma"}}}):
+            with self.assertRaises(dispatch.Denied):
+                dispatch.authorize(ev, context(), REGISTRY, bad)
+        with self.assertRaises(dispatch.Denied):
+            dispatch.authorize(ev, context() | {"GITHUB_ACTOR": "other"}, REGISTRY, pr)
+
+    def test_real_git_operator_worktree_switches_exact_pr_and_main(self):
+        # Actual local Git fixture: simulate only sudo and the remote identity.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            upstream, owner = root / "upstream", root / "owner"
+            tree = root / "worktrees/operator"
+            tree.parent.mkdir()
+            upstream.mkdir()
+            def git(path, *argv):
+                return subprocess.check_output(["git", "-C", str(path), *argv],
+                                               stderr=subprocess.PIPE).strip()
+            def commit(message):
+                git(upstream, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                    "commit", "--allow-empty", "-m", message)
+                return git(upstream, "rev-parse", "HEAD").decode()
+            git(upstream, "init", "-b", "main")
+            main = commit("base")
+            subprocess.run(["git", "clone", str(upstream), str(owner)], check=True,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            git(upstream, "switch", "-c", "feature")
+            head = commit("candidate")
+            git(upstream, "update-ref", "refs/pull/123/head", head)
+            git(upstream, "switch", "main")
+            (owner / "untouched").write_text("preserve me")
+            def execute(args, **kwargs):
+                self.assertEqual(args[:6], ["sudo", "-n", "-u", "gordon", "git", "-C"])
+                self.assertIn(args[6], (str(owner), str(tree)))
+                if args[7:] == ["remote", "get-url", "origin"]:
+                    return subprocess.CompletedProcess(args, 0,
+                        b"https://github.com/physicslu/plasma.git", b"")
+                return subprocess.run(["git", "-C", args[6], *args[7:]], **kwargs)
+            kw = dict(deploy=True, workspace_root=root, executor=execute, operator=True)
+            dispatch.sync_owner_source(owner, tree, head, pr_number=123, **kw)
+            self.assertEqual(git(tree, "rev-parse", "HEAD"), head.encode())
+            with self.assertRaisesRegex(dispatch.Denied, "OWNER_OPERATOR_PR_SHA_DENIED"):
+                dispatch.sync_owner_source(owner, tree, main, pr_number=123, **kw)
+            self.assertEqual(git(tree, "rev-parse", "HEAD"), head.encode())
+            dispatch.sync_owner_source(owner, tree, main, **kw)
+            self.assertEqual(git(tree, "rev-parse", "HEAD"), main.encode())
+            dispatch.sync_owner_source(owner, tree, head, pr_number=123, **kw)
+            (tree / "dirty").write_text("preserve")
+            with self.assertRaisesRegex(dispatch.Denied, "LOCAL_CS_DEPLOY_SOURCE_DIRTY"):
+                dispatch.sync_owner_source(owner, tree, main, **kw)
+            self.assertEqual(git(tree, "rev-parse", "HEAD"), head.encode())
+            self.assertEqual((tree / "dirty").read_text(), "preserve")
+            self.assertEqual(git(owner, "rev-parse", "HEAD"), main.encode())
+            self.assertEqual((owner / "untouched").read_text(), "preserve me")
 
     def test_docker_helper_preserves_functional_result_and_sanitizes_failure(self):
         task, _ = self.owner_task()

@@ -63,6 +63,7 @@ NATIVE_PREFLIGHT = "codex-native-install-v1"
 EXPECTED_RUNNER = "SWPC-plasma-codex"
 LOCAL_CS_OWNER_REPO = Path("/storage/projects/plasma/repo")
 LOCAL_CS_DEPLOY_WORKTREE = Path("/storage/projects/plasma/worktrees/deploy")
+OWNER_OPERATOR_WORKTREE = LOCAL_CS_DEPLOY_WORKTREE.with_name("operator")
 OWNER_USER = "gordon"
 TASK_ID = re.compile(r"[a-z][a-z0-9-]{2,63}\Z")
 SHA40 = re.compile(r"[a-f0-9]{40}\Z")
@@ -266,8 +267,7 @@ def parse_dynamic_work_order(event: object) -> dict:
     identity = order.get("execution_identity", "runner")
     require(identity in ("runner", "owner") and
             (identity != "owner" or
-             (path == "path2-cli" and capability == "operator-cli" and
-              order.get("pr_number", 0) == 0)),
+             (path == "path2-cli" and capability == "operator-cli")),
             "WORK_ORDER_EXECUTION_IDENTITY_DENIED")
     require(type(path) is str and path in DYNAMIC_TASKS and
             type(capability) is str,
@@ -721,13 +721,18 @@ def reviewed_host_build_driver(*, workspace: Path, approval: dict):
     spec.loader.exec_module(build)
     return build
 
-def sync_local_cs_owner_source(owner_repo: Path, deploy_tree: Path, pinned_sha: str, *,
-                               deploy: bool, workspace_root: Path, executor) -> None:
-    """Prepare only the fixed owner deployment worktree at authenticated main.
+def sync_owner_source(owner_repo: Path, deploy_tree: Path, pinned_sha: str, *,
+                      deploy: bool, workspace_root: Path, executor,
+                      operator: bool = False, pr_number: int = 0) -> None:
+    """Prepare a fixed Owner worktree, never the owner's interactive checkout.
 
-    The canonical owner repository is the Git object/ref source, not a
-    deployment checkout. Its branch, index and working files are not changed.
+    Control Station maintenance retains main-only fast-forward semantics.
+    The separate operator worktree can select an authenticated exact PR HEAD.
+    The canonical repository is the Git object/ref source only.
     """
+    require(type(pr_number) is int and 0 <= pr_number <= 99999999
+            and (pr_number == 0 or operator),
+            "OWNER_OPERATOR_SOURCE_DENIED")
     require(SHA40.fullmatch(pinned_sha) is not None, "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
     pinned = pinned_sha.encode("ascii")
 
@@ -788,11 +793,17 @@ def sync_local_cs_owner_source(owner_repo: Path, deploy_tree: Path, pinned_sha: 
         b"ssh://git@github.com/physicslu/plasma",
         b"ssh://git@github.com/physicslu/plasma.git",
     }, "LOCAL_CS_OWNER_REMOTE_DENIED")
-    git(owner_repo, ["fetch", "--no-tags", "--no-recurse-submodules", "origin",
-                     "refs/heads/main:refs/remotes/origin/main"],
-        "LOCAL_CS_OWNER_FETCH_DENIED", timeout=120)
-    git(owner_repo, ["merge-base", "--is-ancestor", pinned_sha, "refs/remotes/origin/main"],
-        "LOCAL_CS_OWNER_PIN_NOT_MAIN")
+    if pr_number:
+        git(owner_repo, ["fetch", "--no-tags", "--no-recurse-submodules", "origin",
+                         f"refs/pull/{pr_number}/head"],
+            "OWNER_OPERATOR_PR_FETCH_DENIED", timeout=120)
+        git(owner_repo, ["rev-parse", "FETCH_HEAD"], "OWNER_OPERATOR_PR_SHA_DENIED", pinned)
+    else:
+        git(owner_repo, ["fetch", "--no-tags", "--no-recurse-submodules", "origin",
+                         "refs/heads/main:refs/remotes/origin/main"],
+            "LOCAL_CS_OWNER_FETCH_DENIED", timeout=120)
+        git(owner_repo, ["merge-base", "--is-ancestor", pinned_sha, "refs/remotes/origin/main"],
+            "LOCAL_CS_OWNER_PIN_NOT_MAIN")
 
     if not present:
         git(owner_repo, ["-c", "core.hooksPath=/dev/null", "worktree", "add",
@@ -803,8 +814,9 @@ def sync_local_cs_owner_source(owner_repo: Path, deploy_tree: Path, pinned_sha: 
         require(re.fullmatch(rb"[a-f0-9]{40}", previous) is not None,
                 "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
         if previous != pinned:
-            git(deploy_tree, ["merge-base", "--is-ancestor", previous.decode("ascii"), pinned_sha],
-                "LOCAL_CS_OWNER_NON_FAST_FORWARD")
+            if not operator:
+                git(deploy_tree, ["merge-base", "--is-ancestor", previous.decode("ascii"), pinned_sha],
+                    "LOCAL_CS_OWNER_NON_FAST_FORWARD")
             identity()
             clean()
             require(head() == previous, "LOCAL_CS_OWNER_SOURCE_CHANGED")
@@ -826,8 +838,16 @@ def execution_identity(task: dict, approval: dict | None) -> str:
             task.get("execution_path") == "path2-cli" and
             task.get("capability") == "operator-cli" and
             approval.get("work_order_sha256") == task.get("work_order_sha256") and
-            approval.get("pr_number") == 0 and
-            approval.get("pinned_sha") == approval.get("trusted_sha") and
+            approval.get("execution_identity") == identity and
+            type(approval.get("pr_number")) is int and
+            type(approval.get("pinned_sha")) is str and
+            SHA40.fullmatch(approval["pinned_sha"]) is not None and
+            type(approval.get("trusted_sha")) is str and
+            SHA40.fullmatch(approval["trusted_sha"]) is not None and
+            ((approval["pr_number"] == 0 and
+              approval["pinned_sha"] == approval["trusted_sha"]) or
+             (approval["pr_number"] > 0 and
+              approval["pinned_sha"] != approval["trusted_sha"])) and
             approval.get("source_sha") == approval.get("pinned_sha") and
             approval.get("execution_path") == task.get("execution_path"),
             "OWNER_IDENTITY_APPROVAL_DENIED")
@@ -972,7 +992,8 @@ def run_task(task: dict, *, workspace: Path = ROOT,
             "SCRIPT_NOT_FOUND")
     if (task.get("capability") == "operator-cli" and
             task["script"] == "scripts/plasma_trusted_z2_ci_artifact.py"):
-        require(not sandbox and execution_identity(task, approval) == "owner",
+        require(not sandbox and approval["pr_number"] == 0 and
+                execution_identity(task, approval) == "owner",
                 "OWNER_IDENTITY_OPERATION_DENIED")
         verify_trusted_source(approval, (
             "scripts/plasma_development_dispatch.py",
@@ -998,12 +1019,14 @@ def run_task(task: dict, *, workspace: Path = ROOT,
                 executor=executor)
         except artifact.ArtifactDenied as exc:
             raise Denied(str(exc)) from None
-    if task.get("capability") == "operator-cli" and task["script"] == "scripts/plasmactl":
-        # The authorized Work Order pins exact argv; command semantics and hardware
-        # admission belong to plasmactl/Manager, not a stale Dispatcher allowlist.
+    command_cwd = workspace_root
+    if task.get("capability") == "operator-cli":
+        # The authenticated Work Order selects identity; operation admission
+        # remains with the CLI and OS, not a second Dispatcher allowlist.
         require(not sandbox, "OPERATOR_CLI_SANDBOX_DENIED")
         argv = task["argv"]
-        if len(argv) >= 2 and argv[1] == "local-control-station":
+        is_plasmactl = task["script"] == "scripts/plasmactl"
+        if is_plasmactl and len(argv) >= 2 and argv[1] == "local-control-station":
             # The existing SWPC Control Station belongs to gordon, not the
             # plasma-codex Runner. Reuse only the installed non-root sudo
             # delegation, the owner's user bus and the fixed clean deployment
@@ -1017,33 +1040,40 @@ def run_task(task: dict, *, workspace: Path = ROOT,
                 # an ordinary deploy as a state-replacing operation.
                 require(argv == ["deploy", "local-control-station", "--dev-fresh-state"],
                         "LOCAL_CS_OWNER_OPERATION_DENIED")
-            require(execution_identity(task, approval) == "owner",
+            require(approval["pr_number"] == 0 and
+                    execution_identity(task, approval) == "owner",
                     "LOCAL_CS_OWNER_MAIN_ONLY")
             owner_repo = LOCAL_CS_DEPLOY_WORKTREE
-            sync_local_cs_owner_source(LOCAL_CS_OWNER_REPO, owner_repo, approval["pinned_sha"],
-                                       deploy=argv[0] == "deploy",
-                                       workspace_root=workspace_root, executor=executor)
+            sync_owner_source(LOCAL_CS_OWNER_REPO, owner_repo, approval["pinned_sha"],
+                              deploy=argv[0] == "deploy",
+                              workspace_root=workspace_root, executor=executor)
             command = ["sudo", "-n", "-u", OWNER_USER,
                        "HOME=/home/gordon", "XDG_RUNTIME_DIR=/run/user/1000",
                        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
                        "/bin/bash", str(owner_repo / "scripts/plasmactl"), *argv]
-        else:
-            if execution_identity(task, approval) == "owner":
-                verify_trusted_source(approval, ("scripts/plasmactl",))
-                command = ["sudo", "-n", "-u", OWNER_USER, "/usr/bin/env",
-                           "-i", "HOME=/home/gordon", "PATH=/usr/bin:/bin",
-                           "/bin/bash", str(ROOT / task["script"]), *argv]
-            else:
-                command = ["/bin/bash", str(script), *argv]
-    else:
-        if (task.get("capability") == "operator-cli" and
-                execution_identity(task, approval) == "owner"):
-            verify_trusted_source(approval, (task["script"],))
+        elif execution_identity(task, approval) == "owner":
+            # Never run the inaccessible Runner checkout as Owner. Prepare
+            # the exact source in the existing owner-managed worktree domain.
+            verify_trusted_source(approval, ("scripts/plasma_development_dispatch.py",))
+            owner_tree = OWNER_OPERATOR_WORKTREE
+            sync_owner_source(LOCAL_CS_OWNER_REPO, owner_tree, approval["pinned_sha"],
+                              deploy=True, workspace_root=workspace_root,
+                              executor=executor, operator=True,
+                              pr_number=approval["pr_number"])
+            owner_script = owner_tree / task["script"]
+            require(owner_script.is_file() and not owner_script.is_symlink()
+                    and owner_script.resolve().is_relative_to(owner_tree),
+                    "OWNER_OPERATOR_SCRIPT_DENIED")
+            command_cwd = owner_tree
             command = ["sudo", "-n", "-u", OWNER_USER, "/usr/bin/env",
                        "-i", "HOME=/home/gordon", "PATH=/usr/bin:/bin",
-                       sys.executable, str(ROOT / task["script"]), *task["argv"]]
+                       "PYTHONDONTWRITEBYTECODE=1",
+                       "/bin/bash" if is_plasmactl else sys.executable,
+                       str(owner_script), *argv]
         else:
-            command = [sys.executable, str(script), *task["argv"]]
+            command = ["/bin/bash" if is_plasmactl else sys.executable, str(script), *argv]
+    else:
+        command = [sys.executable, str(script), *task["argv"]]
     if sandbox:
         # Fail closed on SWPC if the OS-level CPU-only namespace sandbox
         # is missing/unavailable. Never execute untrusted candidate Python
@@ -1079,7 +1109,7 @@ def run_task(task: dict, *, workspace: Path = ROOT,
     require(mode in ("sha256-only", "stdout-sha256", "exit-code"),
             "TASK_VERIFICATION_DENIED")
     proc = executor(
-        command, cwd=workspace_root, stdout=subprocess.PIPE,
+        command, cwd=command_cwd, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, timeout=timeout_seconds, check=False,
     )
     require(len(proc.stdout) <= 65536 and len(proc.stderr) <= 65536,

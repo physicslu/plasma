@@ -36,9 +36,10 @@ Codex itself remains the Runner identity under `workspace-write` for an
 ordinary Work Order. Deterministic Z2 Docker Kit acceptance uses the existing
 Path 2 operator CLI route and trusted Artifact helper; it does not require a
 Codex child. Path 3 cannot select Owner identity for the Codex child because
-its editable candidate workspace is outside the reviewed main-source boundary.
-No candidate edits, unreviewed script or GitHub token enter the Path 2
-Owner Context or container. No physical HIL is implied.
+its editable candidate workspace is outside the reviewed exact-source boundary.
+A separate authenticated Path 2 operator Work Order may use an exact PR HEAD
+from its Owner-managed source; no uncommitted candidate edits or GitHub token
+enter that command. The trusted Kit container remains main-only. No physical HIL is implied.
 
 Codex owns implementation, real execution, self-tests, failure diagnosis and repair under Gate 1. Default `--sandbox workspace-write`; only an Owner-authenticated, SHA/digest-pinned dynamic hardware Work Order with `codex_execution: guarded-hardware-no-sandbox` selects the reviewed one-shot `--sandbox danger-full-access` mode. This changes sandboxing, **not** the worker's Linux DAC/ACL, root authority, electrical safety or device ownership.
 
