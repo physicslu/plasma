@@ -21,23 +21,25 @@ Execution Identity and OS Permission are separate decisions. An Owner-approved
 Work Order authorizes the bounded operation; Path 2 selects deterministic CLI
 and Path 3 selects Codex. Both default to the existing non-root Runner identity.
 An explicit `execution_identity: owner` in an authenticated, digest-bound
-main-source Path 2 operator Work Order lets the trusted Dispatcher select
-Owner Context for its exact reviewed script and argv; absence means Runner.
+Path 2 operator Work Order lets the trusted Dispatcher select Owner Context
+for its exact reviewed script and argv, from event main or an authenticated
+open same-repository Owner PR HEAD. Absence means Runner.
 The selected identity never follows from a tool name. The installed non-root
 sudo delegation changes the Linux account for that one command; it never
-changes Codex's identity or grants candidate code an owner process. Actual
-Linux DAC, Docker and service permissions still decide whether the command can
-run. A sudoers grant alone is neither Work Order authorization nor evidence of
+changes Codex's identity. Actual Linux DAC, Docker and service permissions
+still decide whether the command can run. A sudoers grant alone is neither Work Order authorization nor evidence of
 successful execution.
 
-The shared Owner Context currently covers the canonical Control Station
-maintenance CLI and the deterministic Path 2 Z2 release Kit Docker acceptance.
-The former
-uses the clean exact-main deployment Worktree; the latter uses the existing
-trusted Actions artifact admission and Kit verifier, then mounts only verified
-Kit bytes and trusted-main test fixtures read-only in a disposable, offline
-ARMv7 container. Candidate artifacts and scripts cannot enter either Owner
-Context. An unavailable sudo delegation fails before the intended operation.
+Ordinary Owner operator CLI uses the fixed clean detached
+`worktrees/operator/` source, prepared as Owner from the canonical Git object
+store at the authenticated main or PR HEAD. It never executes the Runner's
+private checkout. The canonical Control Station maintenance CLI and
+deterministic Z2 release Kit Docker acceptance retain their separate main-only
+source and artifact rules: the former uses `worktrees/deploy/`; the latter
+uses the existing trusted Actions artifact admission and Kit verifier, then
+mounts only verified Kit bytes and trusted-main test fixtures read-only in a
+disposable, offline ARMv7 container. The ordinary PR approval does not extend
+either specialized operation. An unavailable sudo delegation fails before the intended operation.
 The receipt records selected identity, source/artifact hashes, actual exit
 status and the validated functional result. A failed container preserves only
 a fixed sanitized reason and output hashes. Hosted simulation is software
@@ -66,7 +68,7 @@ hardware, transaction and recovery guards retain their own boundaries.
 1. Bind the approved operation, source, executor, target, resource role and expected evidence. Resolve actual account and path mappings from existing trusted local configuration; never infer authority from a role name, group membership, prior task, or sandbox selection.
 2. Before the first mutating operation, select a fresh per-run writable evidence destination compatible with the existing collector. Verify the required access as the effective execution identity (including parent traversal, destination ownership and any applicable sandbox). Check only resources needed for the current task; reuse valid source/artifact evidence.
 3. If a preferred evidence destination is not writable, use an existing permitted writable staging location that satisfies evidence and recovery needs, then archive through the existing authorized mechanism. An optional archive path is not an execution prerequisite when equivalent evidence can be preserved. Do not weaken a mandatory transaction journal, receipt, integrity check or recovery record.
-4. For a resource requiring another identity, use only a pre-existing, operation-specific owner delegation explicitly covered by the approved scope and selected Path. OS permission alone does not authorize switching accounts, running candidate code as the owner, bypassing a sandbox, or widening a fixed CLI route. Do not modify ACLs, ownership, sudoers, groups or sandbox configuration to recover from a denial without separate authorization.
+4. For a resource requiring another identity, use only a pre-existing, operation-specific owner delegation explicitly covered by the approved scope and selected Path. OS permission alone does not authorize switching accounts, running candidate code as the owner without an authenticated exact-source Owner Work Order, bypassing a sandbox, or widening a fixed CLI route. Do not modify ACLs, ownership, sudoers, groups or sandbox configuration to recover from a denial without separate authorization.
 5. Continue the approved task when the access issue is safely resolved before mutation. Stop and report a real blocker only if no authorized equivalent route satisfies the necessary access or evidence contract, or a mandatory guard denies execution. After a mutation may have started, reconcile the exact transaction first; never retry an unknown outcome to work around a permission error.
 6. Preserve actual commands, effective execution role, exit status, sanitized error detail, source/transaction correlation and functional result in the existing evidence mechanism. Keep sensitive raw evidence in authorized local storage. An executor exit zero is not functional acceptance. Distinguish pre-operation NOT_RUN, observed FAIL and OUTCOME_UNKNOWN.
 
@@ -174,7 +176,7 @@ The SWPC project root defined in [AGENTS.md](../../AGENTS.md) contains only:
 | Path | Owner and use |
 | --- | --- |
 | `repo/` | Canonical owner checkout, kept clean on main; no mutation without separate authorization. |
-| `worktrees/` | All new SWPC worktrees (not `/tmp`). `worktrees/deploy/` is the shared, SHA-pinned Control Station deployment source for operators and all authorized execution paths. Serialize maintenance through the existing `plasmactl` entrypoint. |
+| `worktrees/` | All new SWPC worktrees (not `/tmp`). `worktrees/deploy/` is the shared, SHA-pinned Control Station deployment source; `worktrees/operator/` is the fixed source for ordinary Owner Path 2 CLI. Serialize maintenance through the existing `plasmactl` entrypoint. |
 | `build/`, `cache/`, `tmp/` | Manual one-off operator builds, cache and temporary files respectively. |
 | `deploy/`, `evidence/`, `backup/` | Archive Root (write only through `scripts/product-release.py archive`), authorized evidence and read-only backup respectively. Never store a source worktree in the Archive Root. |
 
