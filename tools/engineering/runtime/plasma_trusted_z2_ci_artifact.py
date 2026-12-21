@@ -23,6 +23,7 @@ import zipfile
 
 REPOSITORY = "physicslu/plasma"
 WORKFLOW = ".github/workflows/z2-ps-release.yml"
+DISPATCH_WORKFLOW = ".github/workflows/plasma-engineering-runtime-dispatch.yml"
 SHA40 = re.compile(r"[0-9a-f]{40}\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 KIT_NAME = re.compile(
@@ -225,25 +226,31 @@ def candidate_inspection_input(value: dict) -> dict:
     return value
 
 
-def inspect_candidate_kit(
-    pin: dict, pr: dict, commit: dict, run: dict, artifact: dict,
-    zip_path: Path, *, helper: Path, functional_fixture: Path | None = None,
-) -> dict:
-    """Inspect the bytes and optionally run the trusted fixture; never grant delivery."""
-    pin = candidate_inspection_input(pin)
+def verify_candidate_artifact(pin: dict, pr: dict, commit: dict, run: dict, artifact: dict,
+                              jobs: dict | None = None) -> tuple[dict, bool]:
     verify_candidate_build_input(
         pr, commit, pr_number=pin["pr_number"], head_sha=pin["head_sha"],
         base_sha=pin["base_sha"], build_sha=pin["build_sha"])
     run_repo, head_repo = run.get("repository"), run.get("head_repository")
-    branch = pr["head"].get("ref")
     need(type(run_repo) is dict and type(head_repo) is dict and
          run_repo.get("full_name") == head_repo.get("full_name") == REPOSITORY and
          type(run_repo.get("id")) is int and head_repo.get("id") == run_repo["id"] and
-         type(branch) is str and bool(branch) and run.get("head_branch") == branch and
-         run.get("head_sha") == pin["head_sha"] and run.get("id") == pin["run_id"] and
-         run.get("path") == WORKFLOW and run.get("event") == "pull_request" and
-         run.get("status") == "completed" and run.get("conclusion") == "success",
-         "CANDIDATE_INSPECTION_RUN_DENIED")
+         run.get("id") == pin["run_id"] and run.get("status") == "completed" and
+         run.get("conclusion") == "success", "CANDIDATE_INSPECTION_RUN_DENIED")
+    protected = run.get("event") == "issue_comment"
+    if protected:
+        need(run.get("head_branch") == "main" and run.get("head_sha") == pin["base_sha"] and
+             run.get("path") == DISPATCH_WORKFLOW and run.get("run_attempt") == 1 and
+             all(type(run.get(field)) is dict and run[field].get("login") == "physicslu"
+                 for field in ("actor", "triggering_actor")),
+             "CANDIDATE_PRODUCER_RUN_DENIED")
+        verify_protected_job(jobs, "development-candidate-build / z2-ps-kit",
+                             pin["run_id"], pin["base_sha"], "CANDIDATE_PRODUCER_JOB_DENIED")
+    else:
+        branch = pr["head"].get("ref")
+        need(type(branch) is str and bool(branch) and run.get("head_branch") == branch and
+             run.get("head_sha") == pin["head_sha"] and run.get("path") == WORKFLOW and
+             run.get("event") == "pull_request", "CANDIDATE_INSPECTION_RUN_DENIED")
     producer = artifact.get("workflow_run")
     name = artifact.get("name")
     need(type(name) is str and KIT_NAME.fullmatch(name) is not None and
@@ -252,11 +259,22 @@ def inspect_candidate_kit(
          0 < artifact["size_in_bytes"] <= MAX_ZIP_BYTES and
          artifact.get("digest") == "sha256:" + pin["zip_sha256"] and
          type(producer) is dict and producer.get("id") == pin["run_id"] and
-         producer.get("head_sha") == pin["head_sha"] and producer.get("head_branch") == branch and
+         producer.get("head_sha") == run["head_sha"] and producer.get("head_branch") == run["head_branch"] and
          producer.get("repository_id") == producer.get("head_repository_id") == run_repo["id"],
          "CANDIDATE_INSPECTION_ARTIFACT_DENIED")
-    admission = dict(pin, status="TRUSTED_CI_ARTIFACT_ADMITTED",
-                     repository=REPOSITORY, source_sha=pin["build_sha"], artifact_name=name)
+    return dict(pin, status="TRUSTED_CI_ARTIFACT_ADMITTED",
+                repository=REPOSITORY, source_sha=pin["build_sha"], artifact_name=name), protected
+
+
+def inspect_candidate_kit(
+    pin: dict, pr: dict, commit: dict, run: dict, artifact: dict,
+    zip_path: Path, *, helper: Path, functional_fixture: Path | None = None,
+    jobs: dict | None = None,
+) -> dict:
+    """Inspect the bytes and optionally run the trusted fixture; never grant delivery."""
+    pin = candidate_inspection_input(pin)
+    admission, protected = verify_candidate_artifact(pin, pr, commit, run, artifact, jobs)
+    provenance = {"protected_producer": True} if protected else {}
     with tempfile.TemporaryDirectory(prefix="plasma-pr-kit-inspection-") as scratch:
         kit = verify_download(zip_path, admission, Path(scratch) / "kit", helper=helper)
         if functional_fixture is not None:
@@ -269,13 +287,23 @@ def inspect_candidate_kit(
             except (OSError, subprocess.SubprocessError):
                 raise ArtifactDenied("CANDIDATE_FUNCTIONAL_ACCEPTANCE_NOT_RUN") from None
             need(result["result"] == "PASS", "CANDIDATE_FUNCTIONAL_ACCEPTANCE_DENIED")
-            return {**pin, "status": "CANDIDATE_FUNCTIONAL_ACCEPTANCE_PASS",
+            return {**pin, **provenance, "status": "CANDIDATE_FUNCTIONAL_ACCEPTANCE_PASS",
                     "kit_sha256": kit["kit_sha256"], "delivery_authorized": False,
                     "functional_result": result}
     return {
-        **pin, "status": "CANDIDATE_STATIC_INSPECTION_PASS",
+        **pin, **provenance, "status": "CANDIDATE_STATIC_INSPECTION_PASS",
         "kit_sha256": kit["kit_sha256"], "delivery_authorized": False,
     }
+
+
+def verify_protected_job(jobs: dict | None, name: str, run_id: int,
+                         source_sha: str, reason: str) -> None:
+    entries = jobs.get("jobs") if type(jobs) is dict else None
+    need(type(entries) is list and jobs.get("total_count") == len(entries) <= 100, reason)
+    checks = [entry for entry in entries if type(entry) is dict and entry.get("name") == name]
+    need(len(checks) == 1 and checks[0].get("status") == "completed" and
+         checks[0].get("conclusion") == "success" and checks[0].get("run_id") == run_id and
+         checks[0].get("head_sha") == source_sha and checks[0].get("run_attempt") == 1, reason)
 
 
 def read_protected_candidate_evidence(
@@ -294,15 +322,8 @@ def read_protected_candidate_evidence(
          all(type(run.get(field)) is dict and run[field].get("login") == "physicslu"
              for field in ("actor", "triggering_actor")),
          "CANDIDATE_EVIDENCE_RUN_DENIED")
-    entries = jobs.get("jobs")
-    need(type(entries) is list and jobs.get("total_count") == len(entries) <= 100,
-         "CANDIDATE_EVIDENCE_JOB_DENIED")
-    checks = [entry for entry in entries if type(entry) is dict and
-              entry.get("name") == "inspect-candidate-kit"]
-    need(len(checks) == 1 and checks[0].get("status") == "completed" and
-         checks[0].get("conclusion") == "success" and checks[0].get("run_id") == run_id and
-         checks[0].get("head_sha") == trusted_sha and checks[0].get("run_attempt") == 1,
-         "CANDIDATE_EVIDENCE_JOB_DENIED")
+    verify_protected_job(jobs, "inspect-candidate-kit", run_id, trusted_sha,
+                         "CANDIDATE_EVIDENCE_JOB_DENIED")
     name = artifact.get("name")
     functional = name == f"plasma-candidate-functional-acceptance-{run_id}"
     leaf = "candidate-functional-acceptance.json" if functional else "candidate-inspection.json"
@@ -330,6 +351,9 @@ def read_protected_candidate_evidence(
          type(evidence.get("kit_sha256")) is str and SHA256.fullmatch(evidence["kit_sha256"]) is not None,
          "CANDIDATE_EVIDENCE_RESULT_DENIED")
     fields = {"status", "delivery_authorized", "kit_sha256"}
+    if "protected_producer" in evidence:
+        need(evidence["protected_producer"] is True, "CANDIDATE_PRODUCER_EVIDENCE_DENIED")
+        fields.add("protected_producer")
     if functional:
         result = evidence.get("functional_result")
         release = result.get("release_id") if type(result) is dict else None
@@ -342,6 +366,7 @@ def read_protected_candidate_evidence(
     return {**candidate_inspection_input(pin), "kit_sha256": evidence["kit_sha256"],
             "repository": REPOSITORY, "result": "PASS",
             "evidence_kind": "functional" if functional else "static",
+            "protected_producer": evidence.get("protected_producer", False),
             **({"release_id": release} if functional else {})}
 
 
@@ -387,7 +412,7 @@ def extract_verified_zip(path: Path, admission: dict, destination: Path) -> tupl
 
 def verify_kit_source(artifact: Path, sidecar: Path,
                       source_sha: str, artifact_name: str,
-                      *, helper: Path) -> None:
+                      *, helper: Path) -> str:
     # Reuse existing trusted full kit verifier (safe tar extraction, SHA256SUMS,
     # inner artifact file set). A sidecar alone is not sufficient provenance.
     spec = importlib.util.spec_from_file_location("plasma_ci_kit_verifier", helper)
@@ -419,6 +444,7 @@ def verify_kit_source(artifact: Path, sidecar: Path,
         need(name_match is not None and
              manifest.get("product_version") == name_match["version"],
              "PPU_RELEASE_VERSION_MISMATCH")
+        return sha256(verified.ppu_artifact)
 
 
 def verify_download(zip_path: Path, admission: dict, destination: Path,
@@ -436,12 +462,13 @@ def verify_download(zip_path: Path, admission: dict, destination: Path,
          SHA256.fullmatch(admission["zip_sha256"]) is not None,
          "ARTIFACT_ADMISSION_INVALID")
     artifact, sidecar, kit_sha = extract_verified_zip(zip_path, admission, destination)
-    verify_kit_source(artifact, sidecar, admission["source_sha"],
-                      admission["artifact_name"], helper=helper)
+    runtime_sha = verify_kit_source(artifact, sidecar, admission["source_sha"],
+                                    admission["artifact_name"], helper=helper)
     return {
         **admission,
         "status": "TRUSTED_CI_ARTIFACT_VERIFIED",
         "kit_sha256": kit_sha,
+        "runtime_archive_sha256": runtime_sha,
         "kit_path": str(artifact.resolve(strict=True)),
         "sidecar_path": str(sidecar.resolve(strict=True)),
     }
@@ -583,6 +610,7 @@ def main(argv=None) -> int:
     for option in ("pin", "pr", "commit", "run", "artifact", "zip", "helper"):
         inspect.add_argument("--" + option, type=Path, required=True)
     inspect.add_argument("--functional-fixture", type=Path)
+    inspect.add_argument("--jobs", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "inspect-pin":
@@ -591,7 +619,8 @@ def main(argv=None) -> int:
             record = inspect_candidate_kit(
                 read_json(args.pin), read_json(args.pr), read_json(args.commit),
                 read_json(args.run), read_json(args.artifact), args.zip, helper=args.helper,
-                functional_fixture=args.functional_fixture)
+                functional_fixture=args.functional_fixture,
+                jobs=read_json(args.jobs) if args.jobs else None)
         elif args.command == "admit":
             record = admit(read_json(args.run_json), read_json(args.artifacts_json),
                            source_sha=args.source_sha, run_id=args.run_id)

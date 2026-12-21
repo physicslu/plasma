@@ -303,7 +303,8 @@ def ppu_submit(manager_config: Path, alias: str, artifact: Path | None, digest: 
                wait_timeout: float = 900.0, no_wait: bool = False,
                source_sha: str | None = None, first_install: dict | None = None,
                admit_only: bool = False, fpga_load: bool = False, force: bool = False,
-               sleep=None, clock=None, bootstrap: PPUBootstrap | None = None) -> tuple[dict, int]:
+               sleep=None, clock=None, bootstrap: PPUBootstrap | None = None,
+               expected_device_id: str | None = None) -> tuple[dict, int]:
     """Upload once, submit once, observe read-only; no second deployment path.
 
     ``force``: an explicit Force Deployment of a Runtime Kit, admitted by the
@@ -353,6 +354,14 @@ def ppu_submit(manager_config: Path, alias: str, artifact: Path | None, digest: 
         stream.seek(0)
         manager_config = Path(manager_config).resolve()
         ppu = bootstrap or PPUBootstrap(manager_config, alias, timeout=timeout)
+        if expected_device_id is not None:
+            status = ppu.status()
+            pairing = status["pairing"]
+            if (pairing.get("authentication") != "PROVEN" or
+                    pairing.get("ppu_class") != "physical" or
+                    pairing.get("device_id") != expected_device_id or
+                    status["bootstrap"]["identity"].get("device_id") != expected_device_id):
+                raise FleetError("authenticated PPU device does not match the update pin")
         journal = Journal.create(journal_path, {
             "schema": UPDATE_JOURNAL_SCHEMA, "manager_config": str(manager_config),
             "ppu_alias": alias, "force": force,

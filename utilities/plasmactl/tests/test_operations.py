@@ -262,9 +262,11 @@ def remote_update(tmp_path, monkeypatch):
             observed = dict(record, state=control["state"])
             if control["wrong_transaction"]:
                 observed["transaction_id"] = "c" * 32
+            device_id = "ppu-device-" + "a" * 24
             result = {"ok": True, "ppu_alias": alias,
-                      "pairing": {"authentication": control["authentication"]},
-                      "bootstrap": {"deployment": observed,
+                      "pairing": {"authentication": control["authentication"],
+                                  "ppu_class": "physical", "device_id": device_id},
+                      "bootstrap": {"deployment": observed, "identity": {"device_id": device_id},
                                     "operation": {"operation_state": control["operation_state"]}}}
             if "runtime_deployment" in control:
                 result["bootstrap"]["runtime_deployment"] = control["runtime_deployment"]
@@ -331,6 +333,19 @@ def remote_update(tmp_path, monkeypatch):
 
 def _posts(calls, action):
     return [body for method, name, body in calls if method == "POST" and name == action]
+
+
+def test_remote_update_requires_authenticated_device_before_upload(remote_update):
+    from plasma_cli.api import FleetError
+
+    submit, calls, _, tmp_path, *_ = remote_update
+    with pytest.raises(FleetError, match="authenticated PPU device"):
+        submit(expected_device_id="ppu-device-" + "b" * 24)
+    assert calls == [("GET", "status", None)]
+    assert not (tmp_path / "update.json").exists()
+    receipt, code = submit(expected_device_id="ppu-device-" + "a" * 24)
+    assert code == 0 and receipt["submission"] == "SUCCEEDED"
+    assert len(_posts(calls, "deployments")) == 1
 
 
 def test_remote_update_reports_incompatible_bootstrap_as_refused(remote_update):

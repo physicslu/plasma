@@ -3,6 +3,13 @@ name: PPU release artifact
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      candidate_build_sha:
+        type: string
+        default: ''
+      candidate_head_sha:
+        type: string
+        default: ''
     outputs:
       identity:
         value: ${{ jobs.build-ppu-release.outputs.identity }}
@@ -36,18 +43,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.candidate_build_sha || github.sha }}
+          persist-credentials: ${{ inputs.candidate_build_sha == '' }}
           fetch-depth: 0
       - name: Route heavy PPU network qualification
         id: route
         env:
           EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_BASE_SHA: ${{ inputs.candidate_build_sha != '' && github.sha || github.event.pull_request.base.sha || github.event.before }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CANDIDATE_BUILD: ${{ inputs.candidate_build_sha }}
         shell: bash
         run: |
           set -euo pipefail
           comparison=""
-          if [[ "$EVENT_NAME" == "pull_request" && -n "$PR_HEAD_SHA" ]] &&
+          if [[ -n "$CANDIDATE_BUILD" ]]; then
+            comparison="$PR_BASE_SHA"
+          elif [[ "$EVENT_NAME" == "pull_request" && -n "$PR_HEAD_SHA" ]] &&
              [[ "$(git rev-parse HEAD^2 2>/dev/null || true)" == "$PR_HEAD_SHA" ]]; then
             comparison="$(git rev-parse HEAD^1)"
           elif [[ "$EVENT_NAME" == "push" && "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
@@ -69,6 +81,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate_build_sha || github.sha }}
+          persist-credentials: ${{ inputs.candidate_build_sha == '' }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"
@@ -99,6 +114,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.candidate_build_sha || github.sha }}
+          persist-credentials: ${{ inputs.candidate_build_sha == '' }}
           fetch-depth: 0
 
       - uses: actions/setup-python@v5
@@ -147,6 +164,7 @@ jobs:
           sudo apt-get install -y gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf
 
       - name: Restore trusted exact-input PPU runtime component
+        if: inputs.candidate_build_sha == ''
         id: runtime-cache
         env:
           GH_TOKEN: ${{ github.token }}
@@ -167,18 +185,21 @@ jobs:
           echo "PPU Runtime component cache: $mode ($key)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build PPU runtime on exact-input cache miss
-        if: steps.runtime-cache.outputs.mode == 'MISS'
+        if: steps.runtime-cache.outputs.mode == 'MISS' || inputs.candidate_build_sha != ''
         env:
           EXPECTED_COMPONENT_KEY: ${{ steps.runtime-cache.outputs.key }}
+          CANDIDATE_BUILD: ${{ inputs.candidate_build_sha }}
         shell: bash
         run: |
           set -euo pipefail
           runtime="$RUNNER_TEMP/plasma-ppu-runtime"
           python scripts/ppu-runtime.py build --output-dir "$runtime" --pin-router-compiler arm-linux-gnueabihf-gcc
-          python tools/ci/component-artifact-cache.py seal --component ppu-runtime \
-            --payload "$runtime" --receipt "$RUNNER_TEMP/ppu-component-receipt.json" \
-            --sealed "$RUNNER_TEMP/ppu-component-sealed"
-          python -c 'import json,os,sys; assert json.load(open(sys.argv[1]))["build_inputs_sha256"] == os.environ["EXPECTED_COMPONENT_KEY"]' "$RUNNER_TEMP/ppu-component-receipt.json"
+          if [[ -z "$CANDIDATE_BUILD" ]]; then
+            python tools/ci/component-artifact-cache.py seal --component ppu-runtime \
+              --payload "$runtime" --receipt "$RUNNER_TEMP/ppu-component-receipt.json" \
+              --sealed "$RUNNER_TEMP/ppu-component-sealed"
+            python -c 'import json,os,sys; assert json.load(open(sys.argv[1]))["build_inputs_sha256"] == os.environ["EXPECTED_COMPONENT_KEY"]' "$RUNNER_TEMP/ppu-component-receipt.json"
+          fi
 
       - name: Validate PPU runtime regardless of cache result
         shell: bash
@@ -194,13 +215,14 @@ jobs:
         id: release
         shell: bash
         env:
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_SHA: ${{ inputs.candidate_head_sha || github.event.pull_request.head.sha }}
+          EXPECTED_SOURCE_SHA: ${{ inputs.candidate_build_sha || github.sha }}
         run: |
           set -euo pipefail
           runtime="$RUNNER_TEMP/plasma-ppu-runtime"
           output="$RUNNER_TEMP/plasma-ppu-release"
           sha="$(git rev-parse HEAD)"
-          test "$sha" = "$GITHUB_SHA"
+          test "$sha" = "$EXPECTED_SOURCE_SHA"
           version="$(python -c 'import json; print(json.load(open("release/product.json"))["product_version"])')"
           sha_prefix="${sha:0:12}"
           identity="$version-$sha_prefix"

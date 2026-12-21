@@ -260,6 +260,7 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--wait-timeout", type=float, default=900.0)
         if name == "update":
             command.add_argument("--source-sha", help="exact trusted producer source when using delivered Kit")
+            command.add_argument("--expect-device-id", help="pin the authenticated enrolled PPU device")
             for field in ("ppu-id", "facility-id", "display-name"):
                 command.add_argument("--" + field, help="first install only; existing Update identity is authoritative")
             command.add_argument("--force", action="store_true",
@@ -382,6 +383,7 @@ def _ppu(args: argparse.Namespace) -> int:
             args.journal, kind="ppu-runtime" if update else "bundle", timeout=args.timeout,
             wait_timeout=args.wait_timeout, no_wait=args.no_wait,
             source_sha=args.source_sha if update else None, first_install=identity,
+            expected_device_id=args.expect_device_id if update else None,
             admit_only=False if update else args.admit_only,
             fpga_load=False if update else args.fpga_load,
             force=args.force if update else False)

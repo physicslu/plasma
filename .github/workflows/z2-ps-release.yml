@@ -1,6 +1,14 @@
 name: Z2 PS release candidate
 
 on:
+  workflow_call:
+    inputs:
+      candidate_build_sha:
+        type: string
+        required: true
+      candidate_head_sha:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       candidate_kit_inspection:
@@ -354,7 +362,7 @@ on:
       - "controller/manager/tests/test_manager_network_commissioning_rest.py"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ inputs.candidate_kit_inspection != '' && '-static-inspection' || '' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ inputs.candidate_kit_inspection != '' && '-static-inspection' || '' }}${{ inputs.candidate_build_sha != '' && format('-candidate-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -419,6 +427,7 @@ jobs:
           gh api "repos/physicslu/plasma/pulls/$pr" > "$dir/pr.json"
           gh api "repos/physicslu/plasma/commits/$build" > "$dir/commit.json"
           gh api "repos/physicslu/plasma/actions/runs/$run" > "$dir/run.json"
+          gh api "repos/physicslu/plasma/actions/runs/$run/attempts/1/jobs?per_page=100" > "$dir/jobs.json"
           gh api "repos/physicslu/plasma/actions/artifacts/$artifact" > "$dir/artifact.json"
           curl --fail --location --silent --show-error --connect-timeout 15 \
             --max-time 600 --max-filesize 536870912 \
@@ -434,7 +443,7 @@ jobs:
           dir="$ATC_INSPECTION_DIR"
           python3 scripts/plasma_trusted_z2_ci_artifact.py inspect-candidate \
             --pin "$dir/pin.json" --pr "$dir/pr.json" --commit "$dir/commit.json" \
-            --run "$dir/run.json" --artifact "$dir/artifact.json" --zip "$dir/kit.zip" \
+            --run "$dir/run.json" --jobs "$dir/jobs.json" --artifact "$dir/artifact.json" --zip "$dir/kit.zip" \
             --helper ps/bootstrap/ppu-bootstrap-kit.py | tee "$dir/candidate-inspection.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Publish static inspection evidence only
         if: ${{ !inputs.candidate_kit_functional_acceptance }}
@@ -468,7 +477,7 @@ jobs:
           dir="$ATC_INSPECTION_DIR"
           python3 scripts/plasma_trusted_z2_ci_artifact.py inspect-candidate \
             --pin "$dir/pin.json" --pr "$dir/pr.json" --commit "$dir/commit.json" \
-            --run "$dir/run.json" --artifact "$dir/artifact.json" --zip "$dir/kit.zip" \
+            --run "$dir/run.json" --jobs "$dir/jobs.json" --artifact "$dir/artifact.json" --zip "$dir/kit.zip" \
             --helper ps/bootstrap/ppu-bootstrap-kit.py \
             --functional-fixture software/python/tests/z2_kit_clean_install.py \
             > "$dir/candidate-functional-acceptance.json"
@@ -496,6 +505,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CANDIDATE_BUILD: ${{ inputs.candidate_build_sha }}
+          CANDIDATE_HEAD: ${{ inputs.candidate_head_sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -508,6 +519,18 @@ jobs:
             comparison="$BASE_SHA"
           fi
           kit=true
+          if [[ -n "$CANDIDATE_BUILD" ]]; then
+            [[ "$EVENT_NAME" == issue_comment && "$GITHUB_REF" == refs/heads/main && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+            [[ "$CANDIDATE_BUILD" =~ ^[0-9a-f]{40}$ && "$CANDIDATE_HEAD" =~ ^[0-9a-f]{40}$ ]]
+            git fetch --no-tags origin "$CANDIDATE_BUILD"
+            # Candidate Runtime Kits reuse protected-main Python and Engine.
+            # Refuse an attempted change to their source, pins or build recipe.
+            git diff --quiet "$GITHUB_SHA" "$CANDIDATE_BUILD" -- \
+              release/plasma-openocd-engine.json release/plasma-openocd-engine-artifacts.json \
+              software/native/swd scripts/ci/inject-plasma-openocd5088-native.py \
+              scripts/build-plasma-openocd.sh scripts/package-plasma-openocd.sh scripts/openocd-runtime.py \
+              scripts/build-z2-python-runtime.sh scripts/z2-python-runtime.py
+          fi
           changed="$RUNNER_TEMP/ps-kit-changed-files.txt"
           if [[ -n "$comparison" ]] &&
              git diff --no-renames --name-only "$comparison" HEAD > "$changed"; then
@@ -517,8 +540,12 @@ jobs:
           echo "Z2 kit required: $kit" >> "$GITHUB_STEP_SUMMARY"
 
   ppu-release:
+    needs: scope-ps-kit
     if: github.event_name != 'workflow_dispatch' || inputs.candidate_kit_inspection == ''
     uses: ./.github/workflows/ppu-release.yml
+    with:
+      candidate_build_sha: ${{ inputs.candidate_build_sha || '' }}
+      candidate_head_sha: ${{ inputs.candidate_head_sha || '' }}
 
   z2-python-runtime:
     needs: scope-ps-kit
@@ -727,7 +754,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.candidate_build_sha || github.sha }}
           fetch-depth: 0
+          persist-credentials: ${{ inputs.candidate_build_sha == '' }}
 
       - uses: actions/setup-python@v5
         with:
@@ -776,7 +805,8 @@ jobs:
         env:
           IDENTITY: ${{ needs.ppu-release.outputs.identity }}
           SOURCE_SHA: ${{ needs.ppu-release.outputs.source_sha }}
-          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_PR_HEAD: ${{ inputs.candidate_head_sha || github.event.pull_request.head.sha }}
+          EXPECTED_SOURCE_SHA: ${{ inputs.candidate_build_sha || github.sha }}
           PRODUCER_PR_HEAD: ${{ needs.ppu-release.outputs.pr_head_sha }}
           PRODUCER_RUN: ${{ needs.ppu-release.outputs.producer_run_id }}
           PRODUCER_REPOSITORY: ${{ needs.ppu-release.outputs.repository }}
@@ -786,7 +816,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$SOURCE_SHA" = "$(git rev-parse HEAD)"
-          test "$SOURCE_SHA" = "$GITHUB_SHA"
+          test "$SOURCE_SHA" = "$EXPECTED_SOURCE_SHA"
           test "$PRODUCER_PR_HEAD" = "$EXPECTED_PR_HEAD"
           test "$PRODUCER_RUN" = "$GITHUB_RUN_ID"
           test "$PRODUCER_REPOSITORY" = "$GITHUB_REPOSITORY"
@@ -926,6 +956,7 @@ jobs:
           echo "kit=$kit" >> "$GITHUB_OUTPUT"
 
       - name: Clean ARMv7 installation acceptance of the exact Z2 kit (offline)
+        if: inputs.candidate_build_sha == ''
         shell: bash
         env:
           KIT: ${{ steps.kit.outputs.kit }}
@@ -956,7 +987,7 @@ jobs:
   # Actions artifact retention. Trusted main only; never PR code on SWPC.
   swpc-release-archive:
     if: >-
-      github.ref == 'refs/heads/main' &&
+      inputs.candidate_build_sha == '' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: z2-ps-kit
     runs-on: [self-hosted, linux, x64, plasma-codex]

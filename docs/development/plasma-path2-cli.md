@@ -103,32 +103,48 @@ For `local-control-station` release builds, the existing backend uses `node` and
 
 Path 2 and Path 3 may share the existing SWPC Runner/account where approved scope and Linux rights permit; no automatic privilege escalation or separate SW/HW Runner. Preserve device ownership, electrical safety, verified Golden recovery, Root source/manifest checks and current state. Do not invent a per-device adapter or extra approval stage.
 
-### ATC-01 decision record — Engineering Candidate Kit remains denied
+### ATC-01 Candidate Runtime Kits
 
-**Owner review checkpoint, not an admission contract or deployment permission.** Production Release admission is unchanged. Engineering Candidate admission is not implemented.
+The canonical main Release path continues to admit only the successful
+owner-pinned main Release. Normal PR CI artifacts provide software evidence.
 
-The Issue #981 Work Order is authenticated by trusted main. For the existing Runtime Kit handoff, the dispatcher requires `pr_number=0`, then invokes the trusted verifier against GitHub's run and artifact metadata. That verifier requires a successful canonical main release. Only an admitted artifact is downloaded; the existing verifier then checks ZIP bytes, sidecar and Kit Manifest before the normal `plasmactl ppu update` transaction. Reference: [actual producer rejection](https://github.com/physicslu/plasma/actions/runs/50736094018/job/156560736424) for Artifact `17406666876` from Run `50725105848`: `RUN_PROVENANCE_DENIED`, exit 2; verified Kit delivery and CLI execution skipped.
+1. Use a Path 2 `cpu-only`, `host-only` Issue #981 Work Order with an exact
+   open owner PR number and HEAD, script `scripts/plasma_trusted_z2_ci_artifact.py`,
+   and argv `["candidate-kit-build", "<build SHA>"]`. The protected Dispatcher
+   verifies the live PR, then calls the existing Release workflow from the same
+   main commit. Runtime packaging runs on GitHub-hosted workers with read-only
+   repository permissions, reusing protected-main Python and Engine inputs.
+   Build a fresh artifact under this route after merge.
+2. On main, dispatch the existing Z2 Release inspection with the exact build
+   pins and `candidate_kit_functional_acceptance=true`. The protected fixture
+   uses offline ARMv7 Docker and read-only inputs. The
+   `plasma-candidate-functional-acceptance-<run_id>` artifact records offline
+   results and `delivery_authorized=false`. The host-only
+   `candidate-handoff-audit` still accepts static or functional evidence and
+   produces only a read-only receipt.
+3. Submit a fresh Issue #981 Path 2 `operator-cli`, `guarded-hardware` Work
+   Order in Owner Context, with `pr_number: 0` and the same fixed script.
+   The first ten argv entries are `candidate-handoff-deliver`, target alias
+   `z2`, main SHA, build SHA, build Run ID, Kit Artifact ID, outer Kit ZIP
+   SHA-256, inspection Run ID, proof Artifact ID, and proof ZIP SHA-256.
+   Append the candidate PR number, exact PR HEAD, authenticated Bootstrap
+   device ID, inner Kit tar SHA-256, and expiry as Unix seconds. The expiry
+   must be within one hour of the Owner comment. The read-only audit instead
+   uses `candidate-handoff-audit` and the first ten entries, with the PR
+   number and HEAD on the Work Order itself.
 
-A canonical same-repository PR, exact head, workflow filename, successful run, artifact ID and matching digest still do not prove who controlled the build checks. The PR release workflow uses the PR merge checkout for packaging and clean-install tests and invokes repository-local reusable workflows. Its Kit can accurately report the PR merge build SHA without supplying qualification evidence independent of that checkout. At the consumption boundary, general Owner operator execution can run a PR-sourced CLI; that route is not suitable for binding a candidate Kit to an exact test PPU. Keep both boundaries fail-closed. Do not use `--kit` as an alternate handoff around provenance.
+Only the protected functional result for a protected build can be consumed
+by delivery. The existing Dispatcher claims the exact Owner comment once,
+verifies the live PR and artifacts again on SWPC, and runs the main-sourced
+`plasmactl ppu update` against the authenticated physical PPU. The existing
+PPU Bootstrap and Coordinator enforce deployment and recovery. The receipt
+records the update transaction, installed Runtime archive SHA-256, Runtime
+state, POST and observed FPGA state. After an uncertain update, reconcile
+the original `atc01-runtime-<comment-id>.json` journal read-only.
 
-Least-scope design for review: reuse the existing release workflow, GitHub-hosted build isolation, trusted Dispatcher, Kit verifier and deployment transaction. Separate candidate build inputs from the release workflow and acceptance logic rooted in protected `main`. The trusted side must produce and verify the binding independently, without passing protected credentials or a proof-writing capability to the candidate build. Reauthenticate the same-repo Owner Work Order and re-read the open PR immediately before handoff, rejecting changed HEADs; prove the build commit is the approved HEAD or the CI merge commit with independently verified base and head parents. Bind the canonical repository, trusted workflow/ref, successful run, exact Artifact ID and ZIP digest, verified inner tar and Manifest, and authorized test PPU. Execute the fixed canonical main `plasmactl ppu update` against the bound target and existing journal, not a candidate-sourced client. Do not infer physical readiness, electrical isolation or hardware authorization from this process.
-
-The Draft now implements a non-deploying verification path. An Owner-only main Z2 Release inspection publishes the static JSON evidence as `plasma-candidate-inspection-<run_id>`; this does not issue a deployment or release receipt. For an authenticated Issue #981 Path 2 `cpu-only`, `host-only` Work Order, the fixed script selector is `scripts/plasma_trusted_z2_ci_artifact.py` with argv beginning `candidate-handoff-audit`, followed in order by the target PPU, base SHA, build SHA, candidate Run ID, candidate Artifact ID, candidate ZIP SHA-256, inspection Run ID, inspection Artifact ID and inspection ZIP SHA-256. The Work Order also pins the PR number and exact HEAD. The trusted hosted Dispatcher fetches both ZIPs and canonical GitHub metadata without a candidate checkout, re-reads the live PR close to verification, and matches the protected producer's exact main SHA to the Dispatcher main SHA. The software receipt is non-deliverable; no SWPC worker, `plasmactl ppu update`, or hardware starts. This audit is not a substitute for an activated delivery path or physical acceptance.
-
-For protected offline functional evidence, set
-`candidate_kit_functional_acceptance=true` on the same first-attempt, owner-only
-main dispatch with a valid `candidate_kit_inspection` pin. The main-owned
-ARMv7 fixture runs the verified Kit inside a disposable, offline GitHub-hosted
-container with read-only inputs; no deployment credential, candidate checkout,
-SWPC worker, or PPU is involved. The distinct
-`plasma-candidate-functional-acceptance-<run_id>` artifact proves offline
-installation only and still records `delivery_authorized=false`. The same
-host-only `candidate-handoff-audit` accepts either protected evidence artifact
-with its exact ID and digest; a successful functional audit labels
-`evidence_kind=functional`. Neither constitutes independent producer provenance,
-delivery, or Runtime update authorization.
-
-The remaining protected build and live consumption integration has not been accepted. No new deployment entrypoint or human gate is proposed. After that design is approved and its implementation is separately merged, obtain a new candidate artifact through the trusted path: existing PR CI artifacts are not retroactively trusted. Preserve Production Release behavior, A01 Electrical Safety, and the existing no-resubmit-on-unknown rule.
+A01 electrical isolation and Job-driven FPGA admission remain governed by
+the hardware contracts. Runtime update uses the software Deployment
+Coordinator and records FPGA status as an observation independently of POST.
 
 ## 4. Execution, evidence and failure
 

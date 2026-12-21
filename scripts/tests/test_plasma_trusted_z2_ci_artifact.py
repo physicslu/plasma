@@ -522,12 +522,16 @@ class PayloadTests(unittest.TestCase):
             "functional": None, "functional-forged-delivery": "CANDIDATE_EVIDENCE_RESULT_DENIED",
             "functional-wrong-release": "CANDIDATE_EVIDENCE_FUNCTIONAL_RELEASE_MISMATCH",
             "functional-failed": "CANDIDATE_EVIDENCE_FUNCTIONAL_DENIED",
+            "functional-protected": None,
+            "functional-protected-wrong-job": "CANDIDATE_PRODUCER_JOB_DENIED",
+            "functional-protected-false-producer": "CANDIDATE_PRODUCER_EVIDENCE_DENIED",
         }
         for case, denied in scenarios.items():
             with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 args = CandidateDeliveryBindingTests().records()
                 owner, pr, commit = args["owner"], args["pr"], args["commit"]
+                owner["target_ppu"] = "z2"
                 pr["head"]["ref"] = "candidate-branch"
                 pr.update(user={"login": "physicslu"}, merged_at=None)
                 if case == "A04":
@@ -537,7 +541,8 @@ class PayloadTests(unittest.TestCase):
                 if case == "A11":
                     commit["parents"].reverse()
                 repo = dict(full_name=mod.REPOSITORY, id=1007530655)
-                main_sha = "8" * 40
+                protected = case.startswith("functional-protected")
+                main_sha = owner["base_sha"] if protected else "8" * 40
                 proof_run_id, proof_item_id = RUN_ID + 1, 14433061529
                 name = f"plasma-z2-ps-kit-0.2.1-{owner['build_sha'][:12]}"
                 kit_zip = root / "kit.zip"
@@ -563,6 +568,8 @@ class PayloadTests(unittest.TestCase):
                         **dict.fromkeys(("systemd_activation", "gateway_health", "bootstrap_restart",
                                          "time_sync", "hardware"), "NOT_RUN"),
                     })
+                if protected and case != "functional-protected-false-producer":
+                    evidence["protected_producer"] = True
                 with zipfile.ZipFile(proof_zip, "w") as archive:
                     archive.writestr(f"candidate-{evidence_kind}.json", json.dumps(evidence))
                 digest = mod.sha256(proof_zip)
@@ -570,6 +577,16 @@ class PayloadTests(unittest.TestCase):
                                head_sha=owner["head_sha"], head_branch="candidate-branch",
                                path=mod.WORKFLOW, event="pull_request", status="completed",
                                conclusion="failure" if case == "A08" else "success")
+                kit_jobs = {"total_count": 1, "jobs": [dict(
+                    name="wrong-job" if case.endswith("wrong-job") else
+                    "development-candidate-build / z2-ps-kit", run_id=kit_run["id"],
+                    run_attempt=1, head_sha=main_sha, status="completed", conclusion="success")]}
+                if protected:
+                    kit_run.update(path=mod.DISPATCH_WORKFLOW, event="issue_comment",
+                                   head_branch="main", head_sha=main_sha, run_attempt=1,
+                                   actor={"login": "physicslu"}, triggering_actor={"login": "physicslu"})
+                    with self.assertRaisesRegex(mod.ArtifactDenied, "RUN_PROVENANCE_DENIED"):
+                        mod.admit(kit_run, {}, source_sha=main_sha, run_id=kit_run["id"])
                 proof_run = dict(repository=repo, head_repository=repo, id=proof_run_id,
                                  head_sha=owner["head_sha"] if case == "A12" else main_sha,
                                  head_branch="candidate-branch" if case == "A12" else "main",
@@ -603,7 +620,7 @@ class PayloadTests(unittest.TestCase):
                              comment={"id": 101, "user": {"login": principal},
                                       "body": "/plasma-dispatch work-order 981\n" + json.dumps(order)})
                 files = {"event": event, "pr": pr, "commit": commit, "kit-run": kit_run,
-                         "proof-run": proof_run, "proof-jobs": proof_jobs,
+                         "proof-run": proof_run, "proof-jobs": proof_jobs, "kit-jobs": kit_jobs,
                          "kit-artifact": artifact_record(owner["artifact_id"], name, kit_run, outer,
                                                          kit_zip.stat().st_size),
                          "proof-artifact": artifact_record(proof_item_id, f"plasma-candidate-{evidence_kind}-{proof_run_id}",
@@ -626,10 +643,84 @@ class PayloadTests(unittest.TestCase):
                     self.assertEqual(payload["kit_sha256"], inner)
                     self.assertNotIn("kit_path", payload)
                     self.assertEqual(payload.get("evidence_kind"),
-                                     "functional" if case == "functional" else None)
+                                     "functional" if case.startswith("functional") else None)
                 else:
                     self.assertEqual(run.returncode, 2, payload)
                     self.assertEqual(payload["reason"], denied)
+                if case in {"functional", "functional-protected", "A02"}:
+                    from datetime import datetime, timezone
+                    now = int(datetime.now(timezone.utc).timestamp())
+                    order.update(capability="operator-cli", scope="guarded-hardware",
+                                 execution_identity="owner", pr_number=0)
+                    order.pop("source_sha")
+                    order.pop("verification")
+                    order["argv"][0] = "candidate-handoff-deliver"
+                    order["argv"][1] = "z2"
+                    order["argv"][2] = main_sha
+                    order["argv"].extend(
+                        [str(pin["pr_number"]), pin["head_sha"], "ppu-device-" + "a" * 24,
+                         inner, str(now + 180)])
+                    event["comment"].update(
+                        body="/plasma-dispatch work-order 981\n" + json.dumps(order),
+                        created_at=datetime.fromtimestamp(now - 10, timezone.utc).isoformat())
+                    end = root / "event.json"
+                    end.write_text(json.dumps(event), encoding="utf-8")
+                    args = [sys.executable, str(ROOT / "scripts/plasma_development_dispatch.py")]
+                    parsed = subprocess.run(args + ["request", "--event", str(end)], env=env,
+                                            capture_output=True, text=True, timeout=20)
+                    request = json.loads(parsed.stdout)
+                    self.assertEqual(parsed.returncode, 0, request)
+                    self.assertTrue(request["claim_ref"].endswith(
+                        "-" + request["work_order_sha256"][:16] + "-r1"))
+                    no_claim = subprocess.run(
+                        args + ["candidate-handoff-deliver", "--event", str(end),
+                                "--evidence-dir", str(root)], env=env, capture_output=True,
+                        text=True, timeout=20)
+                    self.assertEqual(json.loads(no_claim.stdout)["reason"],
+                                     "CANDIDATE_DELIVERY_WORKER_DENIED")
+                    if case == "functional-protected":
+                        with mock.patch.object(sys, "path", [str(ROOT / "scripts"), *sys.path]):
+                            import plasma_development_dispatch as dispatch
+                        worker = {**env, "GITHUB_JOB": "development-execute",
+                                  "RUNNER_NAME": dispatch.EXPECTED_RUNNER,
+                                  "RUNNER_ENVIRONMENT": "self-hosted",
+                                  "PLASMA_CANDIDATE_CLAIM_REF": request["claim_ref"],
+                                  "PLASMA_CANDIDATE_CLAIM_DIGEST": request["work_order_sha256"]}
+                        live_comment = {**event["comment"],
+                                        "issue_url": "https://api.github.com/repos/physicslu/plasma/issues/981"}
+                        with mock.patch.object(dispatch.os, "geteuid", return_value=1000), \
+                                mock.patch.object(dispatch, "verify_trusted_source"), \
+                                mock.patch.object(dispatch, "live_pr_metadata", return_value=pr), \
+                                mock.patch.object(dispatch, "live_repo_json", return_value=live_comment), \
+                                mock.patch.object(dispatch, "owner_operator_command", return_value=(ROOT, [])), \
+                                mock.patch.object(dispatch, "observe_ppu") as observe:
+                            fpga = {"required": False, "result": "NOT_VERIFIED"}
+                            before = {"verified": True, "observed_at": 1, "transaction_id": "prior",
+                                      "fpga_status": fpga}
+                            after = {**before, "observed_at": 2, "transaction_id": "new",
+                                     "release": release, "bootstrap_release": release, "kit_sha256": inner}
+                            # Correlate the same Runtime archive as the trusted Kit extractor.
+                            receipt = mod.verify_download(
+                                kit_zip, {**pin, "repository": mod.REPOSITORY,
+                                          "status": "TRUSTED_CI_ARTIFACT_ADMITTED",
+                                          "source_sha": owner["build_sha"], "artifact_name": name},
+                                root / "expected", helper=ROOT / "ps/bootstrap/ppu-bootstrap-kit.py")
+                            after["runtime_archive_sha256"] = receipt["runtime_archive_sha256"]
+                            observe.side_effect = [before, {"verified": True, "transaction_id": "new"}, after]
+                            delivered = dispatch.candidate_handoff_deliver(event, worker, root)
+                            self.assertTrue(delivered["verified"], delivered)
+                            self.assertEqual([call.args[2]["action"] for call in observe.call_args_list],
+                                             ["status", "update", "status"])
+                            update = observe.call_args_list[1].args[2]
+                            self.assertEqual(update["device_id"], order["argv"][-3])
+                            self.assertEqual(update["sha256"], inner)
+                    order["argv"][-1] = str(now - 1)
+                    event["comment"]["body"] = "/plasma-dispatch work-order 981\n" + json.dumps(order)
+                    end.write_text(json.dumps(event), encoding="utf-8")
+                    expired = subprocess.run(args + ["request", "--event", str(end)], env=env,
+                                             capture_output=True, text=True, timeout=20)
+                    self.assertEqual(json.loads(expired.stdout)["reason"],
+                                     "CANDIDATE_AUTHORIZATION_EXPIRED")
 
     def test_release_inspector_separates_candidate_bytes_from_main_release_jobs(self):
         workflow = (ROOT / ".github/workflows/z2-ps-release.yml").read_text()

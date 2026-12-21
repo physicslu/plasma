@@ -195,7 +195,9 @@ jobs:
     if: >-
       github.event_name == 'issue_comment' &&
       needs.development-authorize.result == 'success' &&
-      needs.development-authorize.outputs.candidate_audit == 'false'
+      needs.development-authorize.outputs.candidate_audit == 'false' &&
+      needs.development-authorize.outputs.candidate_build == '' &&
+      needs.development-authorize.outputs.candidate_delivery == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     continue-on-error: true
@@ -234,7 +236,9 @@ jobs:
       always() &&
       github.event_name == 'issue_comment' &&
       needs.development-authorize.result == 'success' &&
-      needs.development-authorize.outputs.candidate_audit == 'false'
+      needs.development-authorize.outputs.candidate_audit == 'false' &&
+      needs.development-authorize.outputs.candidate_build == '' &&
+      needs.development-authorize.outputs.candidate_delivery == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     continue-on-error: true
@@ -288,7 +292,10 @@ jobs:
     outputs:
       # An authenticated audit is host-only, not an execution approval.
       candidate_audit: ${{ steps.request.outputs.candidate_audit }}
-      pinned_sha: ${{ steps.approve.outputs.pinned_sha }}
+      candidate_build: ${{ steps.candidate-build.outputs.build_sha }}
+      candidate_head: ${{ steps.candidate-build.outputs.head_sha }}
+      candidate_delivery: ${{ steps.request.outputs.candidate_delivery }}
+      pinned_sha: ${{ steps.approve.outputs.pinned_sha || steps.request.outputs.delivery_pinned_sha }}
       trusted_sha: ${{ steps.approve.outputs.trusted_sha }}
       pr_number: ${{ steps.approve.outputs.pr_number }}
       pr_info_base64: ${{ steps.approve.outputs.pr_info_base64 }}
@@ -301,9 +308,9 @@ jobs:
       artifact_run_id: ${{ steps.approve.outputs.artifact_run_id }}
       artifact_source_sha: ${{ steps.approve.outputs.artifact_source_sha }}
       monitor_stage: ${{ steps.approve.outputs.monitor_stage }}
-      comment_id: ${{ steps.approve.outputs.comment_id }}
-      claim_ref: ${{ steps.approve.outputs.claim_ref }}
-      work_order_sha256: ${{ steps.approve.outputs.work_order_sha256 }}
+      comment_id: ${{ steps.approve.outputs.comment_id || steps.request.outputs.delivery_comment_id }}
+      claim_ref: ${{ steps.approve.outputs.claim_ref || steps.request.outputs.delivery_claim_ref }}
+      work_order_sha256: ${{ steps.approve.outputs.work_order_sha256 || steps.request.outputs.delivery_work_order_sha256 }}
       workflow_dispatch_base64: ${{ steps.approve.outputs.workflow_dispatch_base64 }}
     steps:
       - name: Checkout trusted main dispatcher
@@ -340,25 +347,52 @@ jobs:
               f.write(f"pr_number={data['pr_number']}\n")
               f.write(f"source_sha={data['source_sha']}\n")
               f.write("candidate_audit=" + str("candidate_audit" in data).lower() + "\n")
+              f.write("candidate_build=" + data.get("candidate_build", "") + "\n")
+              f.write("candidate_delivery=" + str("candidate_delivery" in data).lower() + "\n")
+              if "candidate_delivery" in data:
+                  fields = {"pinned_sha": data["trusted_sha"], "comment_id": data["comment_id"],
+                            "work_order_sha256": data["work_order_sha256"], "claim_ref": data["claim_ref"]}
+                  for key, value in fields.items():
+                      f.write(f"delivery_{key}={value}\n")
           PY
-      - name: Fetch pinned candidate handoff evidence on hosted runner
-        if: ${{ steps.request.outputs.candidate_audit == 'true' }}
+      - name: Verify protected Candidate Kit build input
+        id: candidate-build
+        if: ${{ steps.request.outputs.candidate_build != '' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           umask 077
+          dir="$(mktemp -d "$RUNNER_TEMP/atc-build.XXXXXX")"
           request="$RUNNER_TEMP/plasma-dev-request.json"
           pr="$(jq -er .pr_number "$request")"
-          build="$(jq -er .candidate_audit.build "$request")"
-          run="$(jq -er .candidate_audit.run "$request")"
-          item="$(jq -er .candidate_audit.item "$request")"
-          proof_run="$(jq -er .candidate_audit.proof_run "$request")"
-          proof_item="$(jq -er .candidate_audit.proof_item "$request")"
+          build="$(jq -er .candidate_build "$request")"
+          gh api "repos/physicslu/plasma/commits/$build" > "$dir/commit.json"
+          gh api "repos/physicslu/plasma/pulls/$pr" > "$dir/pr.json"
+          python3 trusted/scripts/plasma_development_dispatch.py candidate-kit-build \
+            --event "$GITHUB_EVENT_PATH" --evidence-dir "$dir" > "$dir/admitted.json"
+          jq -er '"build_sha=" + .candidate_build, "head_sha=" + .source_sha' \
+            "$dir/admitted.json" >> "$GITHUB_OUTPUT"
+      - name: Fetch pinned candidate handoff evidence on hosted runner
+        if: ${{ steps.request.outputs.candidate_audit == 'true' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: &atc_fetch_handoff |
+          set -euo pipefail
+          umask 077
+          request="$RUNNER_TEMP/plasma-dev-request.json"
+          pr="$(jq -er '.candidate_delivery.pr_number // .pr_number' "$request")"
+          build="$(jq -er '(.candidate_delivery // .candidate_audit).build' "$request")"
+          run="$(jq -er '(.candidate_delivery // .candidate_audit).run' "$request")"
+          item="$(jq -er '(.candidate_delivery // .candidate_audit).item' "$request")"
+          proof_run="$(jq -er '(.candidate_delivery // .candidate_audit).proof_run' "$request")"
+          proof_item="$(jq -er '(.candidate_delivery // .candidate_audit).proof_item' "$request")"
           dir="$(mktemp -d "$RUNNER_TEMP/atc-handoff.XXXXXX")"
           gh api "repos/physicslu/plasma/commits/$build" > "$dir/commit.json"
           gh api "repos/physicslu/plasma/actions/runs/$run" > "$dir/kit-run.json"
+          gh api "repos/physicslu/plasma/actions/runs/$run/attempts/1/jobs?per_page=100" > "$dir/kit-jobs.json"
           gh api "repos/physicslu/plasma/actions/artifacts/$item" > "$dir/kit-artifact.json"
           gh api "repos/physicslu/plasma/actions/runs/$proof_run" > "$dir/proof-run.json"
           gh api "repos/physicslu/plasma/actions/runs/$proof_run/attempts/1/jobs?per_page=100" > "$dir/proof-jobs.json"
@@ -382,7 +416,7 @@ jobs:
             --event "$GITHUB_EVENT_PATH" --evidence-dir "$PLASMA_ATC_EVIDENCE_DIR" \
             | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Read live PR metadata for branch request only
-        if: ${{ steps.request.outputs.pr_number != '0' && steps.request.outputs.candidate_audit != 'true' }}
+        if: ${{ steps.request.outputs.pr_number != '0' && steps.request.outputs.candidate_audit != 'true' && steps.request.outputs.candidate_build == '' && steps.request.outputs.candidate_delivery != 'true' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -392,14 +426,14 @@ jobs:
           gh api "repos/physicslu/plasma/pulls/$PR_NUMBER" \
             > "$RUNNER_TEMP/plasma-dev-pr.json"
       - name: Checkout exact candidate SHA without running candidate logic
-        if: ${{ steps.request.outputs.candidate_audit != 'true' }}
+        if: ${{ steps.request.outputs.candidate_audit != 'true' && steps.request.outputs.candidate_build == '' && steps.request.outputs.candidate_delivery != 'true' }}
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ steps.request.outputs.source_sha }}
           path: candidate
           persist-credentials: false
       - name: Approve candidate contract with trusted main code
-        if: ${{ steps.request.outputs.candidate_audit != 'true' }}
+        if: ${{ steps.request.outputs.candidate_audit != 'true' && steps.request.outputs.candidate_build == '' && steps.request.outputs.candidate_delivery != 'true' }}
         id: approve
         shell: bash
         env:
@@ -453,6 +487,18 @@ jobs:
                   f.write(f"pr_info_base64={packed}\n")
           PY
 
+  development-candidate-build:
+    needs: development-authorize
+    if: needs.development-authorize.outputs.candidate_build != ''
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: ./.github/workflows/z2-ps-release.yml
+    with:
+      candidate_build_sha: ${{ needs.development-authorize.outputs.candidate_build }}
+      candidate_head_sha: ${{ needs.development-authorize.outputs.candidate_head }}
+
   development-claim:
     # Hosted atomic Git ref creation is the one-shot idempotency gate.
     # If ruleset or GitHub token cannot prove CREATE/readback, fail closed.
@@ -461,7 +507,8 @@ jobs:
       github.event_name == 'issue_comment' &&
       needs.development-authorize.result == 'success' &&
       (needs.development-authorize.outputs.task_id == 'hil-a2-cpu-only' ||
-       needs.development-authorize.outputs.execution_capability == 'workflow-dispatch') &&
+       needs.development-authorize.outputs.execution_capability == 'workflow-dispatch' ||
+       needs.development-authorize.outputs.candidate_delivery == 'true') &&
       github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -480,6 +527,7 @@ jobs:
           A2_WORK_ORDER_SHA256: ${{ needs.development-authorize.outputs.work_order_sha256 }}
           A2_COMMENT_ID: ${{ needs.development-authorize.outputs.comment_id }}
           CLAIM_CAPABILITY: ${{ needs.development-authorize.outputs.execution_capability }}
+          CANDIDATE_DELIVERY: ${{ needs.development-authorize.outputs.candidate_delivery }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -487,7 +535,8 @@ jobs:
             const sha = process.env.A2_PINNED_SHA;
             const digest = process.env.A2_WORK_ORDER_SHA256;
             const cid = process.env.A2_COMMENT_ID;
-            const kind = process.env.CLAIM_CAPABILITY === 'workflow-dispatch' ? 'workflow' : 'a2';
+            const kind = process.env.CANDIDATE_DELIVERY === 'true' ? 'candidate' :
+              process.env.CLAIM_CAPABILITY === 'workflow-dispatch' ? 'workflow' : 'a2';
             if (context.eventName !== 'issue_comment' ||
                 context.actor !== 'physicslu' ||
                 context.repo.owner !== 'physicslu' ||
@@ -515,7 +564,11 @@ jobs:
             }
             const evidence = {
               status: 'CLAIM_CREATED_AND_READBACK',
-              schema: kind === 'a2' ? 'plasma.hil.a2.claim.v1' : 'plasma.workflow-dispatch.claim.v1',
+              schema: {
+                a2: 'plasma.hil.a2.claim.v1',
+                workflow: 'plasma.workflow-dispatch.claim.v1',
+                candidate: 'plasma.candidate-delivery.claim.v1'
+              }[kind],
               claim_ref: ref,
               main_sha: sha,
               work_order_sha256: digest,
@@ -582,6 +635,10 @@ jobs:
       always() &&
       needs.development-authorize.result == 'success' &&
       (
+        (needs.development-authorize.outputs.candidate_delivery == 'true' &&
+         github.run_attempt == 1 && needs.development-claim.result == 'success' &&
+         needs.development-claim.outputs.claim_ref == needs.development-authorize.outputs.claim_ref &&
+         needs.development-claim.outputs.work_order_sha256 == needs.development-authorize.outputs.work_order_sha256) ||
         (needs.development-authorize.outputs.execution_path == 'path2-cli' &&
          (
           contains(fromJSON('["cpu-only","vivado-host-build","operator-cli"]'),
@@ -596,7 +653,7 @@ jobs:
       )
     # PR #1046: reuse existing SWPC Runner, not a new isolated Runner.
     runs-on: [self-hosted, linux, x64, plasma-codex]
-    timeout-minutes: ${{ needs.development-authorize.outputs.execution_capability == 'vivado-host-build' && 50 || needs.development-authorize.outputs.execution_capability == 'operator-cli' && 35 || 5 }}
+    timeout-minutes: ${{ needs.development-authorize.outputs.execution_capability == 'vivado-host-build' && 50 || needs.development-authorize.outputs.candidate_delivery == 'true' && 35 || needs.development-authorize.outputs.execution_capability == 'operator-cli' && 35 || 5 }}
     permissions:
       contents: read
       actions: read
@@ -612,11 +669,44 @@ jobs:
       - name: Checkout trusted main dispatcher
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.development-authorize.outputs.trusted_sha }}
+          ref: ${{ needs.development-authorize.outputs.trusted_sha || github.sha }}
           path: trusted
           persist-credentials: false
           clean: true
+      - name: Reauthenticate Candidate Kit delivery on SWPC
+        if: needs.development-authorize.outputs.candidate_delivery == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git -C trusted rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 trusted/scripts/plasma_development_dispatch.py request \
+            --event "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/plasma-dev-request.json"
+          jq -e .candidate_delivery "$RUNNER_TEMP/plasma-dev-request.json" >/dev/null
+      - name: Fetch pinned delivery inputs without passing a token to the CLI
+        if: needs.development-authorize.outputs.candidate_delivery == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: *atc_fetch_handoff
+      - name: Deploy and observe the authorized Candidate Runtime
+        if: needs.development-authorize.outputs.candidate_delivery == 'true'
+        shell: bash
+        env:
+          PLASMA_CANDIDATE_CLAIM_REF: ${{ needs.development-claim.outputs.claim_ref }}
+          PLASMA_CANDIDATE_CLAIM_DIGEST: ${{ needs.development-claim.outputs.work_order_sha256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          receipt="$RUNNER_TEMP/plasma-path2-receipt.json"
+          rc=0
+          python3 trusted/scripts/plasma_development_dispatch.py candidate-handoff-deliver \
+            --event "$GITHUB_EVENT_PATH" --evidence-dir "$PLASMA_ATC_EVIDENCE_DIR" > "$receipt" || rc=$?
+          sha256sum "$receipt" > "$receipt.sha256"
+          jq . "$receipt" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
       - name: Checkout authorized candidate commit
+        if: needs.development-authorize.outputs.candidate_delivery == 'false'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.development-authorize.outputs.pinned_sha }}
@@ -687,6 +777,7 @@ jobs:
           echo "PLASMA_Z2_KIT_VERIFIED_RECEIPT_SHA256=$(sha256sum "$RUNNER_TEMP/plasma-path2-z2-ci-verified-receipt.json" | cut -d' ' -f1)" >> "$GITHUB_ENV"
           echo "PLASMA_Z2_KIT_SOURCE_SHA=$ARTIFACT_SOURCE_SHA" >> "$GITHUB_ENV"
       - name: Execute candidate CLI using trusted dispatcher
+        if: needs.development-authorize.outputs.candidate_delivery == 'false'
         shell: bash
         env:
           PLASMA_MONITOR_TASK: ${{ needs.development-authorize.outputs.task_id }}

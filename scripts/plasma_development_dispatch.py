@@ -8,6 +8,7 @@ The product/qualification Runtime dispatcher remains independently disabled.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 import hashlib
 import importlib.util
 import json
@@ -19,6 +20,7 @@ import subprocess
 import select
 import signal
 import time
+import tempfile
 import sys
 import uuid
 from urllib.error import HTTPError, URLError
@@ -520,24 +522,47 @@ def task_for_request(registry: object, req: dict, event: object) -> dict:
     return task
 
 
-def candidate_audit_inputs(order: dict) -> dict | None:
+def candidate_handoff_inputs(order: dict) -> tuple[str, dict] | None:
     argv = order.get("argv")
-    if type(argv) is not list or not argv or argv[0] != "candidate-handoff-audit":
+    if type(argv) is not list or not argv or argv[0] not in (
+            "candidate-handoff-audit", "candidate-handoff-deliver"):
         return None
-    require(order.get("execution_path") == "path2-cli" and
-            order.get("capability") == "cpu-only" and order.get("scope") == "host-only" and
+    deliver = argv[0] == "candidate-handoff-deliver"
+    require(order["execution_path"] == "path2-cli" and
             order.get("script") == "scripts/plasma_trusted_z2_ci_artifact.py" and
-            order.get("pr_number", 0) > 0 and len(argv) == 10,
-            "CANDIDATE_AUDIT_SCOPE_DENIED")
-    _, target, base, build, run, item, digest, proof_run, proof_item, proof_digest = argv
-    require(all(re.fullmatch(r"[1-9][0-9]{0,14}", value) is not None
-                for value in (run, item, proof_run, proof_item)) and
+            (order["capability"], order.get("scope"), order.get("execution_identity", "runner"))
+            == (("operator-cli", "guarded-hardware", "owner") if deliver
+                else ("cpu-only", "host-only", "runner")) and
+            ((order["pr_number"] == 0 and len(argv) == 15) if deliver
+             else (order["pr_number"] > 0 and len(argv) == 10)),
+            "CANDIDATE_HANDOFF_SCOPE_DENIED")
+    _, target, base, build, run, item, digest, proof_run, proof_item, proof_digest = argv[:10]
+    ids = re.compile(r"[1-9][0-9]{0,14}")
+    require(all(ids.fullmatch(value) for value in (run, item, proof_run, proof_item)) and
             SHA40.fullmatch(base) is not None and SHA40.fullmatch(build) is not None and
             SHA256.fullmatch(digest) is not None and SHA256.fullmatch(proof_digest) is not None,
             "CANDIDATE_AUDIT_PIN_DENIED")
-    return dict(target=target, base=base, build=build, run=int(run), item=int(item),
+    pins = dict(target=target, base=base, build=build, run=int(run), item=int(item),
                 digest=digest, proof_run=int(proof_run), proof_item=int(proof_item),
                 proof_digest=proof_digest)
+    if not deliver:
+        return "candidate_audit", pins
+    pr, head, device, archive, expires = argv[10:]
+    require(target == "z2" and ids.fullmatch(pr) and SHA40.fullmatch(head) and
+            re.fullmatch(r"ppu-device-[0-9a-f]{24}", device) and
+            SHA256.fullmatch(archive) and re.fullmatch(r"[1-9][0-9]{9}", expires),
+            "CANDIDATE_DELIVERY_PIN_DENIED")
+    return "candidate_delivery", {**pins, "pr_number": int(pr), "head_sha": head,
+                                   "device_id": device, "archive": archive, "expires": int(expires)}
+
+
+def require_candidate_fresh(comment: dict, expires: int) -> None:
+    try:
+        created = datetime.fromisoformat(comment["created_at"].replace("Z", "+00:00")).timestamp()
+    except (KeyError, ValueError, TypeError, AttributeError):
+        raise Denied("CANDIDATE_AUTHORIZATION_TIME_DENIED") from None
+    require(created <= time.time() < expires <= created + 3600,
+            "CANDIDATE_AUTHORIZATION_EXPIRED")
 
 
 def request(event: object, context: dict) -> dict:
@@ -579,11 +604,31 @@ def request(event: object, context: dict) -> dict:
                 order["pr_number"] == 0):
             require(order["source_sha"] == sha,
                     "WORK_ORDER_NATIVE_MAIN_SHA_MISMATCH")
-        audit = candidate_audit_inputs(order)
-        if audit is not None:
+        if order.get("argv", [None])[:1] == ["candidate-kit-build"]:
+            argv = order["argv"]
+            require(context.get("GITHUB_RUN_ATTEMPT") == "1" and
+                    order["execution_path"] == "path2-cli" and
+                    order["capability"] == "cpu-only" and order.get("scope") == "host-only" and
+                    order.get("script") == "scripts/plasma_trusted_z2_ci_artifact.py" and
+                    order["pr_number"] > 0 and len(argv) == 2 and SHA40.fullmatch(argv[1]),
+                    "CANDIDATE_BUILD_SCOPE_DENIED")
+            candidate_build = argv[1]
+        else:
+            candidate_build = None
+        handoff = candidate_handoff_inputs(order)
+        scoped = dict([handoff]) if handoff else {}
+        if handoff is not None:
             require(context.get("GITHUB_RUN_ATTEMPT") == "1", "CANDIDATE_AUDIT_SCOPE_DENIED")
+        if "candidate_delivery" in scoped:
+            delivery = scoped["candidate_delivery"]
+            require(delivery["base"] == sha and
+                    "artifact_source" not in order, "CANDIDATE_DELIVERY_MAIN_REQUIRED")
+            require_candidate_fresh(comment, delivery["expires"])
+            scoped["claim_ref"] = (f"refs/heads/plasma-engineering-claims/{ISSUE}/"
+                                  f"candidate-{comment['id']}-{work_order_digest(order)[:16]}-r1")
         return {
-            **({"candidate_audit": audit} if audit is not None else {}),
+            **scoped,
+            **({"candidate_build": candidate_build} if candidate_build else {}),
             "task_id": DYNAMIC_TASKS[order["execution_path"]],
             "auto_download_after_build_success": False,
             "auto_test_after_download_success": False,
@@ -966,6 +1011,9 @@ def observe_ppu(command, cwd, op, approval):
         kit = (f"/storage/projects/plasma/deploy/releases/{release}/pynq-z2/runtime/"
                f"{digest}/plasma-z2-ps-kit-{release}.tar.gz")
         journal = f"/home/gordon/dep1817-path3-{int(approval['comment_id'])}.json"
+        if "device_id" in op:
+            kit, journal = op["kit"], op["journal"]
+            argv += ["--source-sha", op["source_sha"], "--expect-device-id", op["device_id"]]
         argv += ["--kit", kit, "--sha256", digest, "--journal", journal]
         result.update(sha256=digest, journal=journal, release=release)
     result["verified"] = False
@@ -974,6 +1022,10 @@ def observe_ppu(command, cwd, op, approval):
         result.update(exit_code=proc.returncode, stdout_sha256=hashlib.sha256(proc.stdout).hexdigest(),
                       stderr_sha256=hashlib.sha256(proc.stderr).hexdigest())
         if proc.returncode:
+            if op["action"] == "update" and "device_id" in op and proc.stdout:
+                failed = json.loads(proc.stdout)
+                result.update({key: failed.get(key) for key in
+                               ("submission", "transaction_id", "deployment_post_count")})
             return result
         data = json.loads(proc.stdout)
         if op["action"] == "status":
@@ -988,6 +1040,16 @@ def observe_ppu(command, cwd, op, approval):
             result["verified"] = (type(result["observed_at"]) in (int, float) and
                                   data["ppu_alias"] == "z2" and result["authentication"] == "PROVEN"
                                   and result["operation_state"] == "IDLE" and result["post"] == "PASS")
+            if "device_id" in op:
+                pairing = data["pairing"]
+                result.update(
+                    device_id=boot["identity"].get("device_id"),
+                    runtime_archive_sha256=(boot.get("runtime_deployment") or {}).get("artifact_sha256"),
+                    kit_sha256=((boot.get("deployment") or {}).get("result") or {}).get("kit_sha256"),
+                    fpga_status=next((item for item in state["post"].get("checks", [])
+                                      if item.get("check") == "fpga_status"), None))
+                result["verified"] &= (result["device_id"] == pairing.get("device_id") ==
+                                       op["device_id"] and pairing.get("ppu_class") == "physical")
         else:
             tx = data["transaction_id"]
             record = data["deployment"]
@@ -999,6 +1061,13 @@ def observe_ppu(command, cwd, op, approval):
                 data["operation_state"] == "IDLE" and data["deployment_post_count"] == 1 and
                 record["state"] == "succeeded" and
                 record["result"]["coordinator_receipt"]["coordinator_release_id"] == release)
+            if "device_id" in op:
+                kit_result = record["result"]
+                result.update(fpga_update=kit_result.get("fpga_update"),
+                              installed_kit_sha256=kit_result.get("kit_sha256"))
+                result["verified"] &= (kit_result.get("operation") == "deploy" and
+                                       result["fpga_update"] is False and
+                                       result["installed_kit_sha256"] == digest)
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, AttributeError):
         result["error"] = "UNVERIFIED_RECONCILE_ONLY"
     return result
@@ -1961,33 +2030,35 @@ def safe_error_reason(exc: Exception) -> str:
     return "EXECUTION_ERROR"
 
 
-def live_pr_metadata(req: dict) -> dict | None:
-    """Worker independently rechecks public GitHub PR over authenticated TLS.
-
-    Do NOT add GH_TOKEN/GITHUB_TOKEN to the SWPC candidate execution job:
-    candidate PR Python runs as the same non-root user and must not inherit or
-    recover GitHub credentials through parent-process environment or /proc.
-    This repository's PR metadata is public. A 403/404/network/rate-limit
-    denial fails closed; the earlier hosted authorization is NOT a fallback.
-    """
-    if not req["pr_number"]:
-        return None
+def live_repo_json(path: str, reason: str) -> dict:
     try:
-        url = f"https://api.github.com/repos/{REPO}/pulls/{req['pr_number']}"
-        request = Request(url, headers={
+        request = Request(f"https://api.github.com/repos/{REPO}/{path}", headers={
             "Accept": "application/vnd.github+json",
             "User-Agent": "PLASMA-SWPC-PR-Admission",
             "X-GitHub-Api-Version": "2022-11-28",
         })
         with urlopen(request, timeout=15) as response:
-            require(response.status == 200, "LIVE_PR_HTTP_STATUS_DENIED")
+            require(response.status == 200, reason)
             body = response.read(262145)
-        require(len(body) <= 262144, "LIVE_PR_RESPONSE_TOO_LARGE")
-        pr = json.loads(body)
-        verify_pr(pr, req)
-        return pr
+        require(len(body) <= 262144, reason)
+        value = json.loads(body)
+        require(type(value) is dict, reason)
+        return value
     except (OSError, HTTPError, URLError, TimeoutError, ValueError):
-        raise Denied("LIVE_PR_VERIFICATION_FAILED") from None
+        raise Denied(reason) from None
+
+
+def live_pr_metadata(req: dict) -> dict | None:
+    """Check public GitHub metadata without handing a token to SWPC candidates."""
+    if not req["pr_number"]:
+        return None
+    reason = "LIVE_PR_VERIFICATION_FAILED"
+    pr = live_repo_json(f"pulls/{req['pr_number']}", reason)
+    try:
+        verify_pr(pr, req)
+    except Denied:
+        raise Denied(reason) from None
+    return pr
 
 
 def candidate_handoff_audit(event: object, context: dict, *, evidence_dir: Path) -> dict:
@@ -1998,11 +2069,24 @@ def candidate_handoff_audit(event: object, context: dict, *, evidence_dir: Path)
     must both run at the same reviewed main commit. This software receipt
     is never accepted by the runtime handoff or used as a deployment grant.
     """
-    import plasma_trusted_z2_ci_artifact as artifact
-
     req = request(event, context)
     audit = req.get("candidate_audit")
     require(type(audit) is dict, "CANDIDATE_AUDIT_SCOPE_DENIED")
+    kit, proof = verify_candidate_handoff(req, audit, evidence_dir)
+    return {
+        "status": "CANDIDATE_HANDOFF_SOFTWARE_VERIFIED", "delivery_authorized": False,
+        **({"evidence_kind": "functional"} if proof["evidence_kind"] == "functional" else {}),
+        "pr_number": req["pr_number"], "head_sha": req["source_sha"],
+        "artifact_id": audit["item"], "kit_sha256": kit["kit_sha256"],
+        "proof_run_id": audit["proof_run"], "target_ppu": audit["target"],
+        "work_order_sha256": req["work_order_sha256"],
+    }
+
+
+def verify_candidate_handoff(req: dict, audit: dict, evidence_dir: Path,
+                             *, destination: Path | None = None) -> tuple[dict, dict]:
+    import plasma_trusted_z2_ci_artifact as artifact
+
     target, base, build, run, item, digest, proof_run, proof_item, proof_digest = (
         audit[key] for key in ("target", "base", "build", "run", "item", "digest",
                                "proof_run", "proof_item", "proof_digest"))
@@ -2021,34 +2105,110 @@ def candidate_handoff_audit(event: object, context: dict, *, evidence_dir: Path)
         run_id=proof_run, artifact_id=proof_item, zip_sha256=proof_digest)
     pr, commit = read("pr"), read("commit")
     verify_pr(pr, req)
-    # The protected producer cannot supply the only copy of the digest:
-    # read the actual candidate archive with the same canonical Kit verifier.
-    kit_artifact = read("kit-artifact")
-    kit = artifact.inspect_candidate_kit(
-        pin, pr, commit, read("kit-run"), kit_artifact,
-        evidence_dir / "kit.zip", helper=ROOT / "ps/bootstrap/ppu-bootstrap-kit.py")
+    artifact_run = read("kit-run")
+    jobs = read("kit-jobs") if artifact_run.get("event") == "issue_comment" else None
+    admission, protected = artifact.verify_candidate_artifact(
+        pin, pr, commit, artifact_run, read("kit-artifact"), jobs)
+    require(protected == proof["protected_producer"], "CANDIDATE_PRODUCER_EVIDENCE_DENIED")
     if proof["evidence_kind"] == "functional":
-        require(proof["release_id"] == kit_artifact["name"].removeprefix(
+        require(proof["release_id"] == admission["artifact_name"].removeprefix(
             "plasma-z2-ps-kit-"), "CANDIDATE_EVIDENCE_FUNCTIONAL_RELEASE_MISMATCH")
+    if destination is not None:
+        require(protected and proof["evidence_kind"] == "functional",
+                "CANDIDATE_PROTECTED_FUNCTIONAL_EVIDENCE_REQUIRED")
+    with tempfile.TemporaryDirectory(prefix="plasma-kit-audit-") as scratch:
+        kit = artifact.verify_download(
+            evidence_dir / "kit.zip", admission, destination or Path(scratch) / "kit",
+            helper=ROOT / "ps/bootstrap/ppu-bootstrap-kit.py")
+    if destination is not None:
+        pr = live_pr_metadata(req)
     artifact.verify_candidate_delivery_binding(
         owner={**pin, "repository": REPO}, acceptance=proof,
-        kit={**kit, "status": "TRUSTED_CI_ARTIFACT_VERIFIED",
-             "repository": REPO, "source_sha": kit["build_sha"]},
-        pr=pr, commit=commit, target_ppu=target)
-    return {
-        "status": "CANDIDATE_HANDOFF_SOFTWARE_VERIFIED", "delivery_authorized": False,
-        **({"evidence_kind": "functional"} if proof["evidence_kind"] == "functional" else {}),
-        "pr_number": req["pr_number"], "head_sha": req["source_sha"],
-        "artifact_id": item, "kit_sha256": kit["kit_sha256"],
-        "proof_run_id": proof_run, "target_ppu": target,
-        "work_order_sha256": req["work_order_sha256"],
-    }
+        kit=kit, pr=pr, commit=commit, target_ppu=target)
+    return kit, proof
+
+
+def candidate_handoff_deliver(event: dict, context: dict, evidence_dir: Path) -> dict:
+    req = request(event, context)
+    pins = req.get("candidate_delivery")
+    require(type(pins) is dict and context.get("GITHUB_JOB") == "development-execute" and
+            context.get("RUNNER_NAME") == EXPECTED_RUNNER and
+            context.get("RUNNER_ENVIRONMENT") == "self-hosted" and os.geteuid() != 0 and
+            req["claim_ref"] == context.get("PLASMA_CANDIDATE_CLAIM_REF") and
+            req["work_order_sha256"] == context.get("PLASMA_CANDIDATE_CLAIM_DIGEST"),
+            "CANDIDATE_DELIVERY_WORKER_DENIED")
+    approval = {**req, "pinned_sha": req["trusted_sha"]}
+    verify_trusted_source(approval, (
+        "scripts/plasma_development_dispatch.py", "scripts/plasmactl",
+        "scripts/plasma_trusted_z2_ci_artifact.py", "tools/engineering/runtime/plasma_trusted_z2_ci_artifact.py",
+        "ps/bootstrap/ppu-bootstrap-kit.py"))
+    candidate = {**req, "pr_number": pins["pr_number"], "source_sha": pins["head_sha"]}
+    journal = f"/home/gordon/atc01-runtime-{req['comment_id']}.json"
+    report = {"status": "CANDIDATE_RUNTIME_NOT_RUN", "verified": False,
+              "comment_id": req["comment_id"], "work_order_sha256": req["work_order_sha256"],
+              "trusted_sha": req["trusted_sha"], "pr_number": pins["pr_number"],
+              "head_sha": pins["head_sha"], "build_sha": pins["build"], "run_id": pins["run"],
+              "artifact_id": pins["item"], "outer_sha256": pins["digest"], "kit_sha256": pins["archive"],
+              "proof_run_id": pins["proof_run"], "proof_artifact_id": pins["proof_item"],
+              "target_ppu": pins["target"], "journal": journal}
+    # Share only the already-public, hash-pinned Kit across the two OS users.
+    # Metadata, credentials and receipts stay in their existing private stores.
+    with tempfile.TemporaryDirectory(prefix="plasma-atc-kit-", dir="/tmp") as delivered:
+        directory = Path(delivered)
+        kit, proof = verify_candidate_handoff(candidate, pins, evidence_dir,
+                                              destination=directory / "kit")
+        require(kit["kit_sha256"] == pins["archive"], "CANDIDATE_ARCHIVE_DIGEST_MISMATCH")
+        directory.chmod(0o711)
+        Path(kit["kit_path"]).parent.chmod(0o711)
+        Path(kit["kit_path"]).chmod(0o444)
+        cwd, command = owner_operator_command(
+            approval, ROOT, subprocess.run, "scripts/plasmactl", [])
+        status_op = {"action": "status", "device_id": pins["device_id"]}
+        before = observe_ppu(command, cwd, status_op, approval)
+        report["before"] = before
+        if not before["verified"]:
+            return report
+        import plasma_trusted_z2_ci_artifact as artifact
+
+        artifact.verify_candidate_build_input(
+            live_pr_metadata(candidate), artifact.read_json(evidence_dir / "commit.json"),
+            pr_number=pins["pr_number"], head_sha=pins["head_sha"],
+            base_sha=pins["base"], build_sha=pins["build"])
+        live = live_repo_json(f"issues/comments/{req['comment_id']}",
+                              "CANDIDATE_OWNER_COMMENT_UNAVAILABLE")
+        require(live.get("issue_url") == f"https://api.github.com/repos/{REPO}/issues/{ISSUE}" and
+                live.get("user", {}).get("login") == OWNER and
+                all(live.get(key) == event["comment"].get(key)
+                    for key in ("id", "body", "created_at", "updated_at")),
+                "CANDIDATE_OWNER_COMMENT_CHANGED")
+        require_candidate_fresh(live, pins["expires"])
+        update = observe_ppu(command, cwd, {
+            "action": "update", "release": proof["release_id"], "sha256": pins["archive"],
+            "kit": kit["kit_path"], "journal": journal, "source_sha": pins["build"],
+            "device_id": pins["device_id"],
+        }, approval)
+        report.update(status="CANDIDATE_RUNTIME_RECONCILE_ONLY", update=update)
+        if not update["verified"]:
+            return report
+        after = observe_ppu(command, cwd, status_op, approval)
+        report["after"] = after
+        verified = (after["verified"] and after["release"] == after["bootstrap_release"] ==
+                    proof["release_id"] and after["observed_at"] > before["observed_at"] and
+                    after["transaction_id"] == update["transaction_id"] != before["transaction_id"] and
+                    after["kit_sha256"] == pins["archive"] and
+                    after["runtime_archive_sha256"] == kit["runtime_archive_sha256"] and
+                    type(after["fpga_status"]) is dict and
+                    after["fpga_status"].get("required") is False and
+                    after["fpga_status"] == before["fpga_status"])
+        if verified:
+            report.update(status="CANDIDATE_RUNTIME_VERIFIED", verified=True)
+        return report
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=(
-        "request", "authorize", "execute", "execute-codex", "candidate-handoff-audit",
+        "request", "authorize", "execute", "execute-codex", "candidate-handoff-audit", "candidate-kit-build", "candidate-handoff-deliver",
     ))
     parser.add_argument("--event", type=Path, required=True)
     parser.add_argument("--registry", type=Path, default=MANIFEST)
@@ -2067,11 +2227,31 @@ def main() -> int:
         req = request(event, os.environ)
         require("candidate_audit" not in req or args.action in ("request", "candidate-handoff-audit"),
                 "CANDIDATE_AUDIT_HOSTED_ONLY")
+        require(("candidate_build" in req) == (args.action == "candidate-kit-build") or
+                args.action == "request", "CANDIDATE_BUILD_HOSTED_ONLY")
+        require(("candidate_delivery" in req) == (args.action == "candidate-handoff-deliver") or
+                args.action == "request", "CANDIDATE_DELIVERY_PROTECTED_ONLY")
         if args.action == "request":
             plan = {"status": "VALID_OWNER_REQUEST", **req}
+        elif args.action == "candidate-kit-build":
+            import plasma_trusted_z2_ci_artifact as artifact
+
+            require(args.evidence_dir is not None, "CANDIDATE_BUILD_EVIDENCE_MISSING")
+            pr = artifact.read_json(args.evidence_dir / "pr.json")
+            verify_pr(pr, req)
+            artifact.verify_candidate_build_input(
+                pr, artifact.read_json(args.evidence_dir / "commit.json"),
+                pr_number=req["pr_number"], head_sha=req["source_sha"],
+                base_sha=req["trusted_sha"], build_sha=req["candidate_build"])
+            plan = {"status": "CANDIDATE_BUILD_INPUT_VERIFIED", **req}
         elif args.action == "candidate-handoff-audit":
             require(args.evidence_dir is not None, "CANDIDATE_AUDIT_EVIDENCE_MISSING")
             plan = candidate_handoff_audit(event, os.environ, evidence_dir=args.evidence_dir)
+        elif args.action == "candidate-handoff-deliver":
+            require(args.evidence_dir is not None, "CANDIDATE_DELIVERY_EVIDENCE_MISSING")
+            plan = candidate_handoff_deliver(event, os.environ, args.evidence_dir)
+            print(json.dumps(plan, sort_keys=True))
+            return 0 if plan["verified"] else 2
         else:
             registry = parse_json(args.registry)
             pr = parse_json(args.pr_info) if args.pr_info else None

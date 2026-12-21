@@ -273,5 +273,8 @@ def test_exact_kit_clean_install_is_an_artifact_publication_gate() -> None:
     assert "--network none" in acceptance
     assert "steps.kit.outputs.kit" in acceptance
     assert "z2_kit_clean_install.py" in acceptance
-    assert "continue-on-error" not in acceptance and "if:" not in acceptance
+    assert "continue-on-error" not in acceptance
+    assert [line.strip() for line in acceptance.splitlines() if line.strip().startswith("if:")] == [
+        "if: inputs.candidate_build_sha == ''"]
+    assert "inputs.candidate_build_sha == '' && github.ref == 'refs/heads/main'" in text
     assert text.count('- "software/python/tests/z2_kit_clean_install.py"') == 2
