@@ -2,6 +2,11 @@ name: Z2 PS release candidate
 
 on:
   workflow_dispatch:
+    inputs:
+      candidate_kit_inspection:
+        description: 'Owner-pinned candidate JSON (inspection only; blank for main release)'
+        type: string
+        required: false
   push:
     branches:
       - main
@@ -345,7 +350,7 @@ on:
       - "controller/manager/tests/test_manager_network_commissioning_rest.py"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ inputs.candidate_kit_inspection != '' && '-static-inspection' || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -367,7 +372,75 @@ env:
   Z2_PYTHON_RELEASE_TAG: "z2-python-3.12.13-cc568c91572d"
 
 jobs:
+  inspect-candidate-kit:
+    # Static evidence never grants deployment authorization.
+    # No candidate checkout, execution or deployment credentials.
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.candidate_kit_inspection != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - name: Require first-attempt owner dispatch on canonical main
+        shell: bash
+        env:
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == physicslu/plasma && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$GITHUB_ACTOR" == physicslu && "$TRIGGERING_ACTOR" == physicslu && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Resolve exact candidate bytes and reject invalid pins
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUEST: ${{ inputs.candidate_kit_inspection }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          dir="$(mktemp -d "$RUNNER_TEMP/atc-inspect.XXXXXX")"
+          printf '%s' "$REQUEST" > "$dir/request.json"
+          python3 scripts/plasma_trusted_z2_ci_artifact.py inspect-pin --pin "$dir/request.json" > "$dir/pin.json"
+          pr="$(jq -er .pr_number "$dir/pin.json")"
+          build="$(jq -er .build_sha "$dir/pin.json")"
+          run="$(jq -er .run_id "$dir/pin.json")"
+          artifact="$(jq -er .artifact_id "$dir/pin.json")"
+          gh api "repos/physicslu/plasma/pulls/$pr" > "$dir/pr.json"
+          gh api "repos/physicslu/plasma/commits/$build" > "$dir/commit.json"
+          gh api "repos/physicslu/plasma/actions/runs/$run" > "$dir/run.json"
+          gh api "repos/physicslu/plasma/actions/artifacts/$artifact" > "$dir/artifact.json"
+          curl --fail --location --silent --show-error --connect-timeout 15 \
+            --max-time 600 --max-filesize 536870912 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/physicslu/plasma/actions/artifacts/$artifact/zip" -o "$dir/kit.zip"
+          echo "ATC_INSPECTION_DIR=$dir" >> "$GITHUB_ENV"
+      - name: Verify candidate bytes using only main-owned validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          dir="$ATC_INSPECTION_DIR"
+          python3 scripts/plasma_trusted_z2_ci_artifact.py inspect-candidate \
+            --pin "$dir/pin.json" --pr "$dir/pr.json" --commit "$dir/commit.json" \
+            --run "$dir/run.json" --artifact "$dir/artifact.json" --zip "$dir/kit.zip" \
+            --helper ps/bootstrap/ppu-bootstrap-kit.py | tee "$dir/candidate-inspection.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish static inspection evidence only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: plasma-candidate-inspection-${{ github.run_id }}
+          path: ${{ env.ATC_INSPECTION_DIR }}/candidate-inspection.json
+          if-no-files-found: error
+          retention-days: 7
+
   scope-ps-kit:
+    if: github.event_name != 'workflow_dispatch' || inputs.candidate_kit_inspection == ''
     runs-on: ubuntu-latest
     outputs:
       kit: ${{ steps.scope.outputs.kit }}
@@ -402,6 +475,7 @@ jobs:
           echo "Z2 kit required: $kit" >> "$GITHUB_STEP_SUMMARY"
 
   ppu-release:
+    if: github.event_name != 'workflow_dispatch' || inputs.candidate_kit_inspection == ''
     uses: ./.github/workflows/ppu-release.yml
 
   z2-python-runtime:

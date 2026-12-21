@@ -520,6 +520,26 @@ def task_for_request(registry: object, req: dict, event: object) -> dict:
     return task
 
 
+def candidate_audit_inputs(order: dict) -> dict | None:
+    argv = order.get("argv")
+    if type(argv) is not list or not argv or argv[0] != "candidate-handoff-audit":
+        return None
+    require(order.get("execution_path") == "path2-cli" and
+            order.get("capability") == "cpu-only" and order.get("scope") == "host-only" and
+            order.get("script") == "scripts/plasma_trusted_z2_ci_artifact.py" and
+            order.get("pr_number", 0) > 0 and len(argv) == 10,
+            "CANDIDATE_AUDIT_SCOPE_DENIED")
+    _, target, base, build, run, item, digest, proof_run, proof_item, proof_digest = argv
+    require(all(re.fullmatch(r"[1-9][0-9]{0,14}", value) is not None
+                for value in (run, item, proof_run, proof_item)) and
+            SHA40.fullmatch(base) is not None and SHA40.fullmatch(build) is not None and
+            SHA256.fullmatch(digest) is not None and SHA256.fullmatch(proof_digest) is not None,
+            "CANDIDATE_AUDIT_PIN_DENIED")
+    return dict(target=target, base=base, build=build, run=int(run), item=int(item),
+                digest=digest, proof_run=int(proof_run), proof_item=int(proof_item),
+                proof_digest=proof_digest)
+
+
 def request(event: object, context: dict) -> dict:
     """Verify owner, issue and exact command before any candidate checkout."""
     require(type(event) is dict and event.get("action") == "created",
@@ -559,7 +579,11 @@ def request(event: object, context: dict) -> dict:
                 order["pr_number"] == 0):
             require(order["source_sha"] == sha,
                     "WORK_ORDER_NATIVE_MAIN_SHA_MISMATCH")
+        audit = candidate_audit_inputs(order)
+        if audit is not None:
+            require(context.get("GITHUB_RUN_ATTEMPT") == "1", "CANDIDATE_AUDIT_SCOPE_DENIED")
         return {
+            **({"candidate_audit": audit} if audit is not None else {}),
             "task_id": DYNAMIC_TASKS[order["execution_path"]],
             "auto_download_after_build_success": False,
             "auto_test_after_download_success": False,
@@ -1921,6 +1945,9 @@ def safe_error_reason(exc: Exception) -> str:
     if isinstance(exc, Denied):
         return str(exc)
     detail = str(exc)
+    if type(exc).__name__ == "ArtifactDenied" and re.fullmatch(
+            r"(?:CANDIDATE|ARTIFACT|KIT|PPU)_[A-Z0-9_]{3,80}", detail):
+        return detail
     if (type(exc).__name__ == "CodexSandboxDenied" and
             re.fullmatch(r"CODEX_SANDBOX_[A-Z0-9_]{3,80}", detail) is not None):
         # Auditable fixed category, not the host path or exception traceback.
@@ -1963,10 +1990,60 @@ def live_pr_metadata(req: dict) -> dict | None:
         raise Denied("LIVE_PR_VERIFICATION_FAILED") from None
 
 
+def candidate_handoff_audit(event: object, context: dict, *, evidence_dir: Path) -> dict:
+    """Read-only end-to-end Path 2 acceptance; never starts the Runtime CLI.
+
+    Only a trusted checkout may call this with GitHub-fetched metadata and
+    a private evidence directory. The protected inspection and dispatcher
+    must both run at the same reviewed main commit. This software receipt
+    is never accepted by the runtime handoff or used as a deployment grant.
+    """
+    import plasma_trusted_z2_ci_artifact as artifact
+
+    req = request(event, context)
+    audit = req.get("candidate_audit")
+    require(type(audit) is dict, "CANDIDATE_AUDIT_SCOPE_DENIED")
+    target, base, build, run, item, digest, proof_run, proof_item, proof_digest = (
+        audit[key] for key in ("target", "base", "build", "run", "item", "digest",
+                               "proof_run", "proof_item", "proof_digest"))
+    pin = artifact.candidate_inspection_input({
+        "pr_number": req["pr_number"], "head_sha": req["source_sha"],
+        "base_sha": base, "build_sha": build, "run_id": run,
+        "artifact_id": item, "zip_sha256": digest, "target_ppu": target,
+    })
+
+    def read(name):
+        return artifact.read_json(evidence_dir / (name + ".json"))
+
+    proof = artifact.read_protected_candidate_evidence(
+        read("proof-run"), read("proof-jobs"), read("proof-artifact"),
+        evidence_dir / "proof.zip", trusted_sha=req["trusted_sha"],
+        run_id=proof_run, artifact_id=proof_item, zip_sha256=proof_digest)
+    pr, commit = read("pr"), read("commit")
+    verify_pr(pr, req)
+    # The protected producer cannot supply the only copy of the digest:
+    # read the actual candidate archive with the same canonical Kit verifier.
+    kit = artifact.inspect_candidate_kit(
+        pin, pr, commit, read("kit-run"), read("kit-artifact"),
+        evidence_dir / "kit.zip", helper=ROOT / "ps/bootstrap/ppu-bootstrap-kit.py")
+    artifact.verify_candidate_delivery_binding(
+        owner={**pin, "repository": REPO}, acceptance=proof,
+        kit={**kit, "status": "TRUSTED_CI_ARTIFACT_VERIFIED",
+             "repository": REPO, "source_sha": kit["build_sha"]},
+        pr=pr, commit=commit, target_ppu=target)
+    return {
+        "status": "CANDIDATE_HANDOFF_SOFTWARE_VERIFIED", "delivery_authorized": False,
+        "pr_number": req["pr_number"], "head_sha": req["source_sha"],
+        "artifact_id": item, "kit_sha256": kit["kit_sha256"],
+        "proof_run_id": proof_run, "target_ppu": target,
+        "work_order_sha256": req["work_order_sha256"],
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=(
-        "request", "authorize", "execute", "execute-codex",
+        "request", "authorize", "execute", "execute-codex", "candidate-handoff-audit",
     ))
     parser.add_argument("--event", type=Path, required=True)
     parser.add_argument("--registry", type=Path, default=MANIFEST)
@@ -1983,8 +2060,13 @@ def main() -> int:
     try:
         event = parse_json(args.event)
         req = request(event, os.environ)
+        require("candidate_audit" not in req or args.action in ("request", "candidate-handoff-audit"),
+                "CANDIDATE_AUDIT_HOSTED_ONLY")
         if args.action == "request":
             plan = {"status": "VALID_OWNER_REQUEST", **req}
+        elif args.action == "candidate-handoff-audit":
+            require(args.evidence_dir is not None, "CANDIDATE_AUDIT_EVIDENCE_MISSING")
+            plan = candidate_handoff_audit(event, os.environ, evidence_dir=args.evidence_dir)
         else:
             registry = parse_json(args.registry)
             pr = parse_json(args.pr_info) if args.pr_info else None

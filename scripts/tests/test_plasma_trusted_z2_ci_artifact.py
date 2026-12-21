@@ -6,8 +6,10 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -100,6 +102,127 @@ class MetadataTests(unittest.TestCase):
         for source, run_id in ((SOURCE[:12], RUN_ID), (SOURCE, True), (SOURCE, 0)):
             with self.subTest(source=source, run_id=run_id), self.assertRaises(mod.ArtifactDenied):
                 mod.admit(run, listing, source_sha=source, run_id=run_id)
+
+
+class CandidateBuildInputTests(unittest.TestCase):
+    head = "1" * 40
+    base = "2" * 40
+    build = "3" * 40
+
+    def records(self):
+        repo = {"full_name": mod.REPOSITORY}
+        return {
+            "number": 42, "state": "open", "merged": False,
+            "head": {"sha": self.head, "repo": dict(repo)},
+            "base": {"sha": self.base, "ref": "main", "repo": dict(repo)},
+            "merge_commit_sha": self.build,
+        }, {"sha": self.build, "parents": [{"sha": self.base}, {"sha": self.head}]}
+
+    def check(self, pr, commit, *, build=None):
+        return mod.verify_candidate_build_input(
+            pr, commit, pr_number=42, head_sha=self.head,
+            base_sha=self.base, build_sha=build or self.build)
+
+    def test_input_matches_ordered_merge_parents_or_exact_head(self):
+        pr, commit = self.records()
+        self.assertIsNone(self.check(pr, commit))
+        self.assertIsNone(self.check(pr, {"sha": self.head}, build=self.head))
+
+    def test_stale_fork_or_noncanonical_pr_is_rejected(self):
+        for ref, field, value, reason in (
+            ("head", "sha", "4" * 40, "CANDIDATE_LIVE_REF_MISMATCH"),
+            ("base", "sha", "4" * 40, "CANDIDATE_LIVE_REF_MISMATCH"),
+            ("base", "ref", "preview", "CANDIDATE_LIVE_REF_MISMATCH"),
+            ("head", "repo", {"full_name": "other/plasma"}, "CANDIDATE_REPOSITORY_DENIED"),
+            ("base", "repo", None, "CANDIDATE_REPOSITORY_DENIED"),
+        ):
+            pr, commit = self.records()
+            pr[ref][field] = value
+            with self.subTest(ref=ref, field=field), self.assertRaisesRegex(mod.ArtifactDenied, reason):
+                self.check(pr, commit)
+        for key, value in (("number", 43), ("state", "closed"), ("merged", True)):
+            pr, commit = self.records()
+            pr[key] = value
+            with self.subTest(key=key), self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_PR_DENIED"):
+                self.check(pr, commit)
+
+    def test_wrong_build_or_merge_parent_is_rejected(self):
+        pr, commit = self.records()
+        with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_BUILD_SHA_MISMATCH"):
+            self.check(pr, {**commit, "sha": "4" * 40})
+        for parents in ([], commit["parents"][::-1], [{"sha": self.base}, None],
+                        [{"sha": self.base}, {"sha": "4" * 40}]):
+            with self.subTest(parents=parents), self.assertRaisesRegex(
+                mod.ArtifactDenied, "CANDIDATE_MERGE_PARENTS_MISMATCH"
+            ):
+                self.check(pr, {**commit, "parents": parents})
+        with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_MERGE_PARENTS_MISMATCH"):
+            self.check({**pr, "merge_commit_sha": None}, commit)
+
+    def test_verified_build_input_does_not_admit_pr_artifact(self):
+        self.check(*self.records())
+        run, listing = fixtures()
+        run.update(event="pull_request", head_branch="agent/candidate", head_sha=self.head)
+        with self.assertRaisesRegex(mod.ArtifactDenied, "RUN_PROVENANCE_DENIED"):
+            mod.admit(run, listing, source_sha=self.head, run_id=RUN_ID)
+
+
+class CandidateDeliveryBindingTests(unittest.TestCase):
+    def records(self):
+        identities = CandidateBuildInputTests()
+        pr, commit = identities.records()
+        owner = {
+            "repository": mod.REPOSITORY, "target_ppu": "test-ppu", "pr_number": 42,
+            "head_sha": identities.head, "base_sha": identities.base, "build_sha": identities.build,
+            "run_id": RUN_ID, "artifact_id": 13433061529, "zip_sha256": "a" * 64,
+        }
+        acceptance = {**owner, "result": "PASS", "kit_sha256": "b" * 64}
+        kit = {
+            "repository": mod.REPOSITORY, "status": "TRUSTED_CI_ARTIFACT_VERIFIED",
+            "source_sha": identities.build, "run_id": owner["run_id"],
+            "artifact_id": owner["artifact_id"], "zip_sha256": "a" * 64,
+            "kit_sha256": "b" * 64,
+        }
+        return dict(owner=owner, acceptance=acceptance, kit=kit, pr=pr,
+                    commit=commit, target_ppu="test-ppu")
+
+    def test_matching_delivery_binding(self):
+        self.assertIsNone(mod.verify_candidate_delivery_binding(**self.records()))
+
+    def test_missing_independent_acceptance_or_wrong_target_is_denied(self):
+        for source, key, value, reason in (
+            ("acceptance", "result", "FAIL", "CANDIDATE_ACCEPTANCE_REQUIRED"),
+            ("acceptance", "target_ppu", "other-ppu", "CANDIDATE_TARGET_DENIED"),
+            ("owner", "target_ppu", None, "CANDIDATE_TARGET_DENIED"),
+            ("kit", "status", "TRUSTED_CI_ARTIFACT_ADMITTED", "CANDIDATE_ACCEPTANCE_REQUIRED"),
+        ):
+            args = self.records()
+            args[source][key] = value
+            with self.subTest(source=source, key=key), self.assertRaisesRegex(mod.ArtifactDenied, reason):
+                mod.verify_candidate_delivery_binding(**args)
+        with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_TARGET_DENIED"):
+            mod.verify_candidate_delivery_binding(**{**self.records(), "target_ppu": "other-ppu"})
+
+    def test_proof_and_kit_cannot_drift_from_owner_request(self):
+        for source, key, value, reason in (
+            ("acceptance", "artifact_id", 1, "CANDIDATE_ACCEPTANCE_BINDING_MISMATCH"),
+            ("acceptance", "run_id", True, "CANDIDATE_ACCEPTANCE_BINDING_MISMATCH"),
+            ("acceptance", "zip_sha256", "c" * 64, "CANDIDATE_ACCEPTANCE_BINDING_MISMATCH"),
+            ("kit", "run_id", 1, "CANDIDATE_KIT_BINDING_MISMATCH"),
+            ("kit", "kit_sha256", "c" * 64, "CANDIDATE_KIT_BINDING_MISMATCH"),
+            ("kit", "zip_sha256", "c" * 64, "CANDIDATE_KIT_BINDING_MISMATCH"),
+            ("kit", "source_sha", "4" * 40, "CANDIDATE_KIT_BINDING_MISMATCH"),
+        ):
+            args = self.records()
+            args[source][key] = value
+            with self.subTest(source=source, key=key), self.assertRaisesRegex(mod.ArtifactDenied, reason):
+                mod.verify_candidate_delivery_binding(**args)
+
+    def test_live_head_must_still_match_after_kit_verification(self):
+        args = self.records()
+        args["pr"]["head"]["sha"] = "4" * 40
+        with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_LIVE_REF_MISMATCH"):
+            mod.verify_candidate_delivery_binding(**args)
 
 
 class PayloadTests(unittest.TestCase):
@@ -228,6 +351,256 @@ class PayloadTests(unittest.TestCase):
                     with self.subTest(variant=variant), self.assertRaises(mod.ArtifactDenied):
                         mod.verify_kit_source(**kwargs)
 
+
+    @staticmethod
+    def make_offline_kit(path: Path, name: str, manifest_sha: str) -> str:
+        """Create inert bytes in the real Kit layout; nothing is executable."""
+        manifest = json.dumps(dict(git_sha=manifest_sha, role="ppu",
+                                   target="linux-armv7l", product_version="0.2.1")).encode()
+
+        def pack(files):
+            out = io.BytesIO()
+            with tarfile.open(fileobj=out, mode="w:gz") as tar:
+                for filename, data in sorted(files.items()):
+                    info = tarfile.TarInfo(filename)
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+            return out.getvalue()
+
+        files = {f"scripts/{p}": b"inert fixture" for p in (
+            "plasmactl", "plasmactl-z2-ps", "ppu-bootstrap-deployment.py",
+            "ppu-z2-installer.py", "z2-python-runtime.py", "openocd-runtime.py",
+            "ppu_runtime_local_readiness.py",
+        )}
+        files["utilities/plasmactl/src/plasma_cli/main.py"] = b"inert fixture"
+        for label, payload in (
+            ("ppu", pack({"plasma-release/release.json": manifest})),
+            ("python", b"not a runtime"), ("openocd", b"not an engine"),
+        ):
+            filename = f"plasma-{label}-fixture-linux-armv7l.tar.gz"
+            files[f"artifacts/{filename}"] = payload
+            files[f"artifacts/{filename}.sha256"] = (
+                f"{hashlib.sha256(payload).hexdigest()}  {filename}\n".encode())
+        files["SHA256SUMS"] = "".join(
+            f"{hashlib.sha256(data).hexdigest()}  {file}\n"
+            for file, data in sorted(files.items())).encode()
+        inner = pack({f"{name}/{file}": data for file, data in files.items()})
+        digest = hashlib.sha256(inner).hexdigest()
+        filename = name + ".tar.gz"
+        with zipfile.ZipFile(path, "w") as outer:
+            outer.writestr(filename, inner)
+            outer.writestr(filename + ".sha256", f"{digest}  {filename}\n")
+        return digest
+
+    def test_offline_real_kit_verifier_and_candidate_binding(self):
+        """Integrated bytes-to-binding test, not protected producer evidence."""
+        for scenario in ("valid", "manifest", "digest", "withdrawn-head", "target"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                args = CandidateDeliveryBindingTests().records()
+                owner, acceptance = args["owner"], args["acceptance"]
+                build = owner["build_sha"]
+                name = f"plasma-z2-ps-kit-0.2.1-{build[:12]}"
+                zipped = root / "source.zip"
+                inner = self.make_offline_kit(zipped, name, "5" * 40 if scenario == "manifest" else build)
+                digest = "f" * 64 if scenario == "digest" else mod.sha256(zipped)
+                owner["zip_sha256"] = acceptance["zip_sha256"] = digest
+                acceptance["kit_sha256"] = inner
+                metadata = {key: owner[key] for key in ("run_id", "artifact_id", "repository", "zip_sha256")}
+                metadata.update(status="TRUSTED_CI_ARTIFACT_ADMITTED", source_sha=build, artifact_name=name)
+                admission = root / "admission.json"
+                receipt = root / "verified.json"
+                output_env = root / "output-env"
+                admission.write_text(json.dumps(metadata), encoding="utf-8")
+                result = subprocess.run(
+                    [sys.executable, str(ROOT / "scripts/plasma_trusted_z2_ci_artifact.py"),
+                     "verify", "--admission", str(admission), "--zip", str(zipped),
+                     "--destination", str(root / "private"), "--helper",
+                     str(ROOT / "ps/bootstrap/ppu-bootstrap-kit.py"),
+                     "--receipt", str(receipt), "--github-env", str(output_env)],
+                    capture_output=True, text=True, timeout=30)
+                if scenario in ("manifest", "digest"):
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertFalse(receipt.exists())
+                    self.assertFalse(output_env.exists())
+                    self.assertIn("PPU_SOURCE_IDENTITY_MISMATCH" if scenario == "manifest"
+                                  else "ARTIFACT_ZIP_SHA256_MISMATCH", result.stderr)
+                    continue
+                self.assertEqual(result.returncode, 0, result.stderr)
+                args["kit"] = json.loads(receipt.read_text(encoding="utf-8"))
+                if scenario == "withdrawn-head":
+                    args["pr"]["head"]["sha"] = "4" * 40
+                    with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_LIVE_REF_MISMATCH"):
+                        mod.verify_candidate_delivery_binding(**args)
+                elif scenario == "target":
+                    with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_TARGET_DENIED"):
+                        mod.verify_candidate_delivery_binding(**{**args, "target_ppu": "different-ppu"})
+                else:
+                    self.assertIsNone(mod.verify_candidate_delivery_binding(**args))
+
+    def test_protected_static_inspection_returns_no_delivery_paths(self):
+        args = CandidateDeliveryBindingTests().records()
+        owner, pr, commit = args["owner"], args["pr"], args["commit"]
+        pr["head"]["ref"] = "candidate-branch"
+        repo = dict(full_name=mod.REPOSITORY, id=1007530655)
+        run = dict(repository=repo, head_repository=repo, event="pull_request",
+                   status="completed", conclusion="success", path=mod.WORKFLOW,
+                   id=owner["run_id"], head_sha=owner["head_sha"], head_branch=pr["head"]["ref"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "input.zip"
+            name = f"plasma-z2-ps-kit-0.2.1-{owner['build_sha'][:12]}"
+            inner = self.make_offline_kit(path, name, owner["build_sha"])
+            pin = {key: owner[key] for key in ("pr_number", "run_id", "artifact_id",
+                                              "head_sha", "base_sha", "build_sha", "target_ppu")}
+            pin["zip_sha256"] = mod.sha256(path)
+            artifact = dict(id=pin["artifact_id"], expired=False, size_in_bytes=path.stat().st_size,
+                            name=name, digest="sha256:" + pin["zip_sha256"],
+                            workflow_run=dict(id=run["id"], head_sha=run["head_sha"],
+                                              head_branch=run["head_branch"],
+                                              repository_id=repo["id"], head_repository_id=repo["id"]))
+            helper = ROOT / "ps/bootstrap/ppu-bootstrap-kit.py"
+            observed = mod.inspect_candidate_kit(pin, pr, commit, run, artifact, path, helper=helper)
+            self.assertEqual(observed["kit_sha256"], inner)
+            self.assertEqual(observed["status"], "CANDIDATE_STATIC_INSPECTION_PASS")
+            self.assertIs(observed["delivery_authorized"], False)
+            self.assertNotIn("kit_path", observed)
+            for key, value in (("path", ".github/workflows/untrusted.yml"),
+                               ("event", "push"), ("conclusion", "failure")):
+                with self.subTest(key=key), self.assertRaisesRegex(
+                    mod.ArtifactDenied, "CANDIDATE_INSPECTION_RUN_DENIED"
+                ):
+                    mod.inspect_candidate_kit(pin, pr, commit, {**run, key: value},
+                                              artifact, path, helper=helper)
+            with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_INSPECTION_ARTIFACT_DENIED"):
+                mod.inspect_candidate_kit(pin, pr, commit, run, {**artifact, "digest": "sha256:" + "0" * 64},
+                                          path, helper=helper)
+
+    def test_owner_event_to_protected_proof_and_software_handoff(self):
+        """Execute trusted dispatcher CLI; both ZIPs parsed by production verifiers."""
+        scenarios = {
+            "A02": None, "A03": "EVENT_OWNER_DENIED", "A04": "PR_HEAD_SHA_MISMATCH",
+            "A05": "PR_REPOSITORY_OR_BASE_DENIED", "A06": "CANDIDATE_INSPECTION_ARTIFACT_DENIED",
+            "A07": "PPU_SOURCE_IDENTITY_MISMATCH", "A08": "CANDIDATE_INSPECTION_RUN_DENIED",
+            "A09": "CANDIDATE_TARGET_DENIED", "A10": "CANDIDATE_EVIDENCE_RUN_DENIED",
+            "A11": "CANDIDATE_MERGE_PARENTS_MISMATCH", "A12": "CANDIDATE_EVIDENCE_RUN_DENIED",
+        }
+        for case, denied in scenarios.items():
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                args = CandidateDeliveryBindingTests().records()
+                owner, pr, commit = args["owner"], args["pr"], args["commit"]
+                pr["head"]["ref"] = "candidate-branch"
+                pr.update(user={"login": "physicslu"}, merged_at=None)
+                if case == "A04":
+                    pr["head"]["sha"] = "7" * 40
+                if case == "A05":
+                    pr["head"]["repo"]["full_name"] = "fork/plasma"
+                if case == "A11":
+                    commit["parents"].reverse()
+                repo = dict(full_name=mod.REPOSITORY, id=1007530655)
+                main_sha = "8" * 40
+                proof_run_id, proof_item_id = RUN_ID + 1, 14433061529
+                name = f"plasma-z2-ps-kit-0.2.1-{owner['build_sha'][:12]}"
+                kit_zip = root / "kit.zip"
+                inner = self.make_offline_kit(kit_zip, name, "5" * 40 if case == "A07" else owner["build_sha"])
+                outer = mod.sha256(kit_zip)
+                owner["zip_sha256"] = outer
+                pin = {key: value for key, value in owner.items() if key != "repository"}
+                proof_zip = root / "proof.zip"
+                with zipfile.ZipFile(proof_zip, "w") as archive:
+                    archive.writestr("candidate-inspection.json", json.dumps(dict(
+                        pin, status="CANDIDATE_STATIC_INSPECTION_PASS", delivery_authorized=False,
+                        kit_sha256=inner)))
+                digest = mod.sha256(proof_zip)
+                kit_run = dict(repository=repo, head_repository=repo, id=owner["run_id"],
+                               head_sha=owner["head_sha"], head_branch="candidate-branch",
+                               path=mod.WORKFLOW, event="pull_request", status="completed",
+                               conclusion="failure" if case == "A08" else "success")
+                proof_run = dict(repository=repo, head_repository=repo, id=proof_run_id,
+                                 head_sha=owner["head_sha"] if case == "A12" else main_sha,
+                                 head_branch="candidate-branch" if case == "A12" else "main",
+                                 path=".github/workflows/other.yml" if case == "A10" else mod.WORKFLOW,
+                                 event="workflow_dispatch", run_attempt=1,
+                                 actor={"login": "physicslu"}, triggering_actor={"login": "physicslu"},
+                                 status="completed", conclusion="success")
+                proof_jobs = {"total_count": 1, "jobs": [dict(name="inspect-candidate-kit",
+                              run_id=proof_run_id, run_attempt=1, head_sha=main_sha,
+                              status="completed", conclusion="success")]}
+                def artifact_record(item, name, run, digest, size):
+                    return dict(id=item, name=name, digest="sha256:" + digest, size_in_bytes=size,
+                                expired=False, workflow_run=dict(
+                                    id=run["id"], head_sha=run["head_sha"], head_branch=run["head_branch"],
+                                    repository_id=repo["id"], head_repository_id=repo["id"]))
+                principal = "someone-else" if case == "A03" else "physicslu"
+                order = dict(
+                    schema="plasma.development.work_order.v1", execution_path="path2-cli",
+                    capability="cpu-only", scope="host-only", pr_number=owner["pr_number"],
+                    source_sha=owner["head_sha"], verification="exit-code",
+                    objective="Offline protected candidate handoff evidence fixture.",
+                    acceptance="Validate the exact scope without contacting a device.",
+                    script="scripts/plasma_trusted_z2_ci_artifact.py",
+                    argv=["candidate-handoff-audit",
+                          "different-ppu" if case == "A09" else owner["target_ppu"],
+                          owner["base_sha"], owner["build_sha"], str(owner["run_id"]),
+                          str(owner["artifact_id"]), "0" * 64 if case == "A06" else outer,
+                          str(proof_run_id), str(proof_item_id), digest])
+                event = dict(action="created", issue={"number": 981}, sender={"login": principal},
+                             repository={"full_name": mod.REPOSITORY},
+                             comment={"id": 101, "user": {"login": principal},
+                                      "body": "/plasma-dispatch work-order 981\n" + json.dumps(order)})
+                files = {"event": event, "pr": pr, "commit": commit, "kit-run": kit_run,
+                         "proof-run": proof_run, "proof-jobs": proof_jobs,
+                         "kit-artifact": artifact_record(owner["artifact_id"], name, kit_run, outer,
+                                                         kit_zip.stat().st_size),
+                         "proof-artifact": artifact_record(proof_item_id, f"plasma-candidate-inspection-{proof_run_id}",
+                                                           proof_run, digest, proof_zip.stat().st_size)}
+                for leaf, data in files.items():
+                    (root / (leaf + ".json")).write_text(json.dumps(data), encoding="utf-8")
+                env = {**os.environ, "GITHUB_EVENT_NAME": "issue_comment", "GITHUB_ACTOR": "physicslu",
+                       "GITHUB_REPOSITORY": mod.REPOSITORY, "GITHUB_REF": "refs/heads/main",
+                       "GITHUB_SHA": main_sha, "GITHUB_RUN_ATTEMPT": "1"}
+                run = subprocess.run(
+                    [sys.executable, str(ROOT / "scripts/plasma_development_dispatch.py"),
+                     "candidate-handoff-audit", "--event", str(root / "event.json"),
+                     "--evidence-dir", str(root)], env=env, capture_output=True,
+                    text=True, timeout=20)
+                payload = json.loads(run.stdout)
+                if denied is None:
+                    self.assertEqual(run.returncode, 0, payload)
+                    self.assertEqual(payload["status"], "CANDIDATE_HANDOFF_SOFTWARE_VERIFIED")
+                    self.assertIs(payload["delivery_authorized"], False)
+                    self.assertEqual(payload["kit_sha256"], inner)
+                    self.assertNotIn("kit_path", payload)
+                else:
+                    self.assertEqual(run.returncode, 2, payload)
+                    self.assertEqual(payload["reason"], denied)
+
+    def test_release_inspector_separates_candidate_bytes_from_main_release_jobs(self):
+        workflow = (ROOT / ".github/workflows/z2-ps-release.yml").read_text()
+        inspection, release = workflow.split("  inspect-candidate-kit:", 1)[1].split("  scope-ps-kit:", 1)
+        self.assertIn("runs-on: ubuntu-latest", inspection)
+        self.assertIn("refs/heads/main", inspection)
+        self.assertIn("persist-credentials: false", inspection)
+        self.assertNotIn("self-hosted", inspection)
+        self.assertNotIn("${{ secrets.", inspection)
+        self.assertNotIn("ppu update", inspection)
+        self.assertNotIn("--github-env", inspection)
+        self.assertNotIn("artifact_source", inspection)
+        self.assertIn("inspect-candidate", inspection)
+        self.assertGreaterEqual(release.count("inputs.candidate_kit_inspection == ''"), 2)
+
+    def test_dispatcher_candidate_audit_cannot_select_a_worker(self):
+        workflow = (ROOT / ".github/workflows/plasma-engineering-runtime-dispatch.yml").read_text()
+        audit = workflow.split("- name: Audit protected candidate handoff without delivery", 1)[1]
+        step, remaining = audit.split("- name: Read live PR metadata", 1)
+        self.assertIn("candidate_audit == 'true'", step)
+        self.assertIn("candidate-handoff-audit", step)
+        self.assertNotIn("GH_TOKEN:", step)
+        self.assertNotIn("plasmactl", step)
+        ordinary = remaining.split("  development-claim:", 1)[0]
+        self.assertIn("candidate_audit != 'true'", ordinary.split("uses: actions/checkout", 1)[0])
+        normal_approve = ordinary.split("- name: Approve candidate contract with trusted main code", 1)[1]
+        self.assertIn("candidate_audit != 'true'", normal_approve.split("run: |", 1)[0])
 
     def test_path2_shares_main_only_ci_kit_verification_without_cli_secrets(self):
         workflow = (ROOT / ".github/workflows/plasma-engineering-runtime-dispatch.yml").read_text()

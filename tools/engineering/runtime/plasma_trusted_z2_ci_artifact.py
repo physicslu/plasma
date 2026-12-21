@@ -129,6 +129,194 @@ def admit(run: dict, listing: dict, *, source_sha: str, run_id: int) -> dict:
     }
 
 
+def verify_candidate_build_input(pr: dict, commit: dict, *, pr_number: int,
+                                 head_sha: str, base_sha: str,
+                                 build_sha: str) -> None:
+    """Check canonical live PR and commit metadata before an isolated build.
+
+    The protected caller must authenticate the owner request and fetch both
+    records directly from GitHub. This check issues no artifact admission,
+    proof of build, delivery path, or permission to deploy.
+    """
+    need(type(pr_number) is int and pr_number > 0 and all(
+        type(value) is str and SHA40.fullmatch(value) is not None
+        for value in (head_sha, base_sha, build_sha)
+    ) and head_sha != base_sha, "CANDIDATE_BUILD_PIN_INVALID")
+    need(type(pr) is dict and type(commit) is dict, "CANDIDATE_METADATA_INVALID")
+    head, base = pr.get("head"), pr.get("base")
+    need(type(pr.get("number")) is int and pr["number"] == pr_number
+         and pr.get("state") == "open" and pr.get("merged") is False
+         and type(head) is dict and type(base) is dict,
+         "CANDIDATE_PR_DENIED")
+    for ref in (head, base):
+        repo = ref.get("repo")
+        need(type(repo) is dict and repo.get("full_name") == REPOSITORY,
+             "CANDIDATE_REPOSITORY_DENIED")
+    need(base.get("ref") == "main" and base.get("sha") == base_sha and
+         head.get("sha") == head_sha, "CANDIDATE_LIVE_REF_MISMATCH")
+    need(commit.get("sha") == build_sha, "CANDIDATE_BUILD_SHA_MISMATCH")
+    if build_sha != head_sha:
+        parents = commit.get("parents")
+        need(pr.get("merge_commit_sha") == build_sha and type(parents) is list
+             and len(parents) == 2 and all(type(parent) is dict for parent in parents)
+             and [parent.get("sha") for parent in parents] == [base_sha, head_sha],
+             "CANDIDATE_MERGE_PARENTS_MISMATCH")
+
+
+def verify_candidate_delivery_binding(
+    *, owner: dict, acceptance: dict, kit: dict, pr: dict, commit: dict,
+    target_ppu: str,
+) -> None:
+    """Check binding immediately before handoff, without granting authority.
+
+    The trusted caller must authenticate the Work Order, obtain acceptance
+    from the protected producer (never from the candidate ZIP), verify Kit
+    bytes with the canonical verifier, and fetch live canonical GitHub
+    metadata. Nothing here authenticates a caller or executes deployment.
+    """
+    need(all(type(record) is dict for record in (owner, acceptance, kit)),
+         "CANDIDATE_DELIVERY_RECORD_INVALID")
+    need(type(target_ppu) is str and
+         re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", target_ppu) is not None and
+         target_ppu == owner.get("target_ppu") == acceptance.get("target_ppu"),
+         "CANDIDATE_TARGET_DENIED")
+    need(owner.get("repository") == acceptance.get("repository") ==
+         kit.get("repository") == REPOSITORY and
+         acceptance.get("result") == "PASS" and
+         kit.get("status") == "TRUSTED_CI_ARTIFACT_VERIFIED",
+         "CANDIDATE_ACCEPTANCE_REQUIRED")
+    for key in ("pr_number", "run_id", "artifact_id"):
+        value = owner.get(key)
+        need(type(value) is int and value > 0 and
+             type(acceptance.get(key)) is int and acceptance[key] == value,
+             "CANDIDATE_ACCEPTANCE_BINDING_MISMATCH")
+    for key in ("head_sha", "base_sha", "build_sha", "zip_sha256"):
+        value = owner.get(key)
+        pattern = SHA256 if key == "zip_sha256" else SHA40
+        need(type(value) is str and pattern.fullmatch(value) is not None and
+             acceptance.get(key) == value, "CANDIDATE_ACCEPTANCE_BINDING_MISMATCH")
+    for key in ("run_id", "artifact_id"):
+        need(type(kit.get(key)) is int and kit[key] == owner[key],
+             "CANDIDATE_KIT_BINDING_MISMATCH")
+    inner = kit.get("kit_sha256")
+    need(kit.get("source_sha") == owner["build_sha"] and
+         kit.get("zip_sha256") == owner["zip_sha256"] and
+         type(inner) is str and SHA256.fullmatch(inner) is not None and
+         acceptance.get("kit_sha256") == inner, "CANDIDATE_KIT_BINDING_MISMATCH")
+    verify_candidate_build_input(
+        pr, commit, pr_number=owner["pr_number"], head_sha=owner["head_sha"],
+        base_sha=owner["base_sha"], build_sha=owner["build_sha"])
+
+
+def candidate_inspection_input(value: dict) -> dict:
+    need(type(value) is dict and set(value) == {
+        "pr_number", "head_sha", "base_sha", "build_sha", "run_id",
+        "artifact_id", "zip_sha256", "target_ppu",
+    }, "CANDIDATE_INSPECTION_FIELDS_DENIED")
+    need(all(type(value[key]) is int and 0 < value[key] < 10**15
+             for key in ("pr_number", "run_id", "artifact_id")) and
+         all(type(value[key]) is str and SHA40.fullmatch(value[key]) is not None
+             for key in ("head_sha", "base_sha", "build_sha")) and
+         type(value["zip_sha256"]) is str and
+         SHA256.fullmatch(value["zip_sha256"]) is not None and
+         type(value["target_ppu"]) is str and
+         re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", value["target_ppu"]) is not None,
+         "CANDIDATE_INSPECTION_PIN_INVALID")
+    return value
+
+
+def inspect_candidate_kit(
+    pin: dict, pr: dict, commit: dict, run: dict, artifact: dict,
+    zip_path: Path, *, helper: Path,
+) -> dict:
+    """Protected static inspection; do not issue a delivery or execution receipt."""
+    pin = candidate_inspection_input(pin)
+    verify_candidate_build_input(
+        pr, commit, pr_number=pin["pr_number"], head_sha=pin["head_sha"],
+        base_sha=pin["base_sha"], build_sha=pin["build_sha"])
+    run_repo, head_repo = run.get("repository"), run.get("head_repository")
+    branch = pr["head"].get("ref")
+    need(type(run_repo) is dict and type(head_repo) is dict and
+         run_repo.get("full_name") == head_repo.get("full_name") == REPOSITORY and
+         type(run_repo.get("id")) is int and head_repo.get("id") == run_repo["id"] and
+         type(branch) is str and bool(branch) and run.get("head_branch") == branch and
+         run.get("head_sha") == pin["head_sha"] and run.get("id") == pin["run_id"] and
+         run.get("path") == WORKFLOW and run.get("event") == "pull_request" and
+         run.get("status") == "completed" and run.get("conclusion") == "success",
+         "CANDIDATE_INSPECTION_RUN_DENIED")
+    producer = artifact.get("workflow_run")
+    name = artifact.get("name")
+    need(type(name) is str and KIT_NAME.fullmatch(name) is not None and
+         name.endswith(pin["build_sha"][:12]) and artifact.get("id") == pin["artifact_id"] and
+         artifact.get("expired") is False and type(artifact.get("size_in_bytes")) is int and
+         0 < artifact["size_in_bytes"] <= MAX_ZIP_BYTES and
+         artifact.get("digest") == "sha256:" + pin["zip_sha256"] and
+         type(producer) is dict and producer.get("id") == pin["run_id"] and
+         producer.get("head_sha") == pin["head_sha"] and producer.get("head_branch") == branch and
+         producer.get("repository_id") == producer.get("head_repository_id") == run_repo["id"],
+         "CANDIDATE_INSPECTION_ARTIFACT_DENIED")
+    admission = dict(pin, status="TRUSTED_CI_ARTIFACT_ADMITTED",
+                     repository=REPOSITORY, source_sha=pin["build_sha"], artifact_name=name)
+    with tempfile.TemporaryDirectory(prefix="plasma-pr-kit-inspection-") as scratch:
+        kit = verify_download(zip_path, admission, Path(scratch) / "kit", helper=helper)
+    return {
+        **pin, "status": "CANDIDATE_STATIC_INSPECTION_PASS",
+        "kit_sha256": kit["kit_sha256"], "delivery_authorized": False,
+    }
+
+
+def read_protected_candidate_evidence(
+    run: dict, jobs: dict, artifact: dict, path: Path, *,
+    trusted_sha: str, run_id: int, artifact_id: int, zip_sha256: str,
+) -> dict:
+    """Verify the separate evidence artifact, rooted in pinned protected main."""
+    repo, head_repo = run.get("repository"), run.get("head_repository")
+    need(type(repo) is dict and type(head_repo) is dict and
+         repo.get("full_name") == head_repo.get("full_name") == REPOSITORY and
+         type(repo.get("id")) is int and repo["id"] == head_repo.get("id") and
+         run.get("id") == run_id and run.get("head_sha") == trusted_sha and
+         run.get("head_branch") == "main" and run.get("path") == WORKFLOW and
+         run.get("event") == "workflow_dispatch" and run.get("run_attempt") == 1 and
+         run.get("status") == "completed" and run.get("conclusion") == "success" and
+         all(type(run.get(field)) is dict and run[field].get("login") == "physicslu"
+             for field in ("actor", "triggering_actor")),
+         "CANDIDATE_EVIDENCE_RUN_DENIED")
+    entries = jobs.get("jobs")
+    need(type(entries) is list and jobs.get("total_count") == len(entries) <= 100,
+         "CANDIDATE_EVIDENCE_JOB_DENIED")
+    checks = [entry for entry in entries if type(entry) is dict and
+              entry.get("name") == "inspect-candidate-kit"]
+    need(len(checks) == 1 and checks[0].get("status") == "completed" and
+         checks[0].get("conclusion") == "success" and checks[0].get("run_id") == run_id and
+         checks[0].get("head_sha") == trusted_sha and checks[0].get("run_attempt") == 1,
+         "CANDIDATE_EVIDENCE_JOB_DENIED")
+    producer = artifact.get("workflow_run")
+    need(artifact.get("id") == artifact_id and artifact.get("expired") is False and
+         artifact.get("name") == f"plasma-candidate-inspection-{run_id}" and
+         artifact.get("digest") == "sha256:" + zip_sha256 and
+         type(producer) is dict and producer.get("id") == run_id and
+         producer.get("head_sha") == trusted_sha and producer.get("head_branch") == "main" and
+         producer.get("repository_id") == producer.get("head_repository_id") == repo["id"],
+         "CANDIDATE_EVIDENCE_ARTIFACT_DENIED")
+    need(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= 65536 and
+         sha256(path) == zip_sha256, "CANDIDATE_EVIDENCE_ZIP_DENIED")
+    with zipfile.ZipFile(path) as outer:
+        items = outer.infolist()
+        need(len(items) == 1 and items[0].filename == "candidate-inspection.json" and
+             0 < items[0].file_size <= 8192 and not items[0].is_dir() and
+             not stat.S_ISLNK(items[0].external_attr >> 16),
+             "CANDIDATE_EVIDENCE_FILE_DENIED")
+        evidence = json.loads(outer.read(items[0]))
+    need(type(evidence) is dict and evidence.get("status") == "CANDIDATE_STATIC_INSPECTION_PASS" and
+         evidence.get("delivery_authorized") is False and
+         type(evidence.get("kit_sha256")) is str and SHA256.fullmatch(evidence["kit_sha256"]) is not None,
+         "CANDIDATE_EVIDENCE_RESULT_DENIED")
+    pin = {key: value for key, value in evidence.items() if key not in
+           {"status", "delivery_authorized", "kit_sha256"}}
+    return {**candidate_inspection_input(pin), "kit_sha256": evidence["kit_sha256"],
+            "repository": REPOSITORY, "result": "PASS"}
+
+
 def extract_verified_zip(path: Path, admission: dict, destination: Path) -> tuple[Path, Path, str]:
     need(path.is_file() and not path.is_symlink() and
          0 < path.stat().st_size <= MAX_ZIP_BYTES, "ARTIFACT_ZIP_INVALID")
@@ -343,9 +531,20 @@ def main(argv=None) -> int:
     verify.add_argument("--helper", type=Path, required=True)
     verify.add_argument("--receipt", type=Path, required=True)
     verify.add_argument("--github-env", type=Path, required=True)
+    pin = sub.add_parser("inspect-pin")
+    pin.add_argument("--pin", type=Path, required=True)
+    inspect = sub.add_parser("inspect-candidate")
+    for option in ("pin", "pr", "commit", "run", "artifact", "zip", "helper"):
+        inspect.add_argument("--" + option, type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        if args.command == "admit":
+        if args.command == "inspect-pin":
+            record = candidate_inspection_input(read_json(args.pin))
+        elif args.command == "inspect-candidate":
+            record = inspect_candidate_kit(
+                read_json(args.pin), read_json(args.pr), read_json(args.commit),
+                read_json(args.run), read_json(args.artifact), args.zip, helper=args.helper)
+        elif args.command == "admit":
             record = admit(read_json(args.run_json), read_json(args.artifacts_json),
                            source_sha=args.source_sha, run_id=args.run_id)
             args.receipt.write_text(json.dumps(record, sort_keys=True) + "\n", encoding="utf-8")
