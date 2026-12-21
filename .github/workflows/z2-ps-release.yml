@@ -46,7 +46,6 @@ on:
       - ".github/cbo-impact-graph.json"
       - "scripts/ppu-release.py"
       - "ps/utilities/install/ppu-z2-installer.py"
-      - "ps/utilities/install/z2-kit-acceptance.Dockerfile"
       - "scripts/product-release.py"
       - "docs/deployment/z2-ps-installer.md"
       - "docs/deployment/plasmactl-deployment-profiles.md"
@@ -217,7 +216,6 @@ on:
       - ".github/cbo-impact-graph.json"
       - "scripts/ppu-release.py"
       - "ps/utilities/install/ppu-z2-installer.py"
-      - "ps/utilities/install/z2-kit-acceptance.Dockerfile"
       - "scripts/product-release.py"
       - "docs/deployment/z2-ps-installer.md"
       - "docs/deployment/plasmactl-deployment-profiles.md"
@@ -451,6 +449,15 @@ jobs:
         uses: docker/setup-qemu-action@v4
         with:
           platforms: arm
+      - name: Build the clean ARMv7 acceptance image (functional only)
+        if: inputs.candidate_kit_functional_acceptance
+        shell: bash
+        run: &z2_armv7_acceptance_image |
+          set -euo pipefail
+          docker build --platform linux/arm/v7 -t plasma-z2-os-baseline - <<'DOCKER'
+          FROM arm32v7/ubuntu:22.04
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 systemd ca-certificates curl libssl3 libsqlite3-0 libffi8 libbz2-1.0 liblzma5 libreadline8 libncursesw6 zlib1g libuuid1 libgpiod2 libusb-1.0-0 libudev1 && rm -rf /var/lib/apt/lists/*
+          DOCKER
       - name: Verify installability with the main-owned offline ARMv7 fixture
         if: inputs.candidate_kit_functional_acceptance
         shell: bash
@@ -458,7 +465,6 @@ jobs:
           set -euo pipefail
           umask 077
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          docker build --platform linux/arm/v7 -t plasma-z2-os-baseline - < ps/utilities/install/z2-kit-acceptance.Dockerfile
           dir="$ATC_INSPECTION_DIR"
           python3 scripts/plasma_trusted_z2_ci_artifact.py inspect-candidate \
             --pin "$dir/pin.json" --pr "$dir/pr.json" --commit "$dir/commit.json" \
@@ -827,13 +833,16 @@ jobs:
         with:
           platforms: arm
 
+      - name: Build the clean ARMv7 acceptance image
+        shell: bash
+        run: *z2_armv7_acceptance_image
+
       - name: Collect offline PPU OS dependencies on the clean ARMhf baseline
         shell: bash
         run: |
           set -euo pipefail
           # Test baseline supplies the pre-existing Python/OpenOCD userspace
           # prerequisites, not Chrony or any Plasma release artifacts.
-          docker build --platform linux/arm/v7 -t plasma-z2-os-baseline - < ps/utilities/install/z2-kit-acceptance.Dockerfile
           packages="$RUNNER_TEMP/z2-os-dependencies"
           mkdir -p "$packages"
           required="$(python -c 'import runpy; print(" ".join(runpy.run_path("ps/bootstrap/ppu-bootstrap-deployment.py")["OS_REQUIRED_PACKAGES"]))')"
