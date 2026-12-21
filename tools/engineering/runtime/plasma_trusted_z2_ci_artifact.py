@@ -129,6 +129,40 @@ def admit(run: dict, listing: dict, *, source_sha: str, run_id: int) -> dict:
     }
 
 
+def verify_candidate_build_input(pr: dict, commit: dict, *, pr_number: int,
+                                 head_sha: str, base_sha: str,
+                                 build_sha: str) -> None:
+    """Check canonical live PR and commit metadata before an isolated build.
+
+    The protected caller must authenticate the owner request and fetch both
+    records directly from GitHub. This check issues no artifact admission,
+    proof of build, delivery path, or permission to deploy.
+    """
+    need(type(pr_number) is int and pr_number > 0 and all(
+        type(value) is str and SHA40.fullmatch(value) is not None
+        for value in (head_sha, base_sha, build_sha)
+    ) and head_sha != base_sha, "CANDIDATE_BUILD_PIN_INVALID")
+    need(type(pr) is dict and type(commit) is dict, "CANDIDATE_METADATA_INVALID")
+    head, base = pr.get("head"), pr.get("base")
+    need(type(pr.get("number")) is int and pr["number"] == pr_number
+         and pr.get("state") == "open" and pr.get("merged") is False
+         and type(head) is dict and type(base) is dict,
+         "CANDIDATE_PR_DENIED")
+    for ref in (head, base):
+        repo = ref.get("repo")
+        need(type(repo) is dict and repo.get("full_name") == REPOSITORY,
+             "CANDIDATE_REPOSITORY_DENIED")
+    need(base.get("ref") == "main" and base.get("sha") == base_sha and
+         head.get("sha") == head_sha, "CANDIDATE_LIVE_REF_MISMATCH")
+    need(commit.get("sha") == build_sha, "CANDIDATE_BUILD_SHA_MISMATCH")
+    if build_sha != head_sha:
+        parents = commit.get("parents")
+        need(pr.get("merge_commit_sha") == build_sha and type(parents) is list
+             and len(parents) == 2 and all(type(parent) is dict for parent in parents)
+             and [parent.get("sha") for parent in parents] == [base_sha, head_sha],
+             "CANDIDATE_MERGE_PARENTS_MISMATCH")
+
+
 def extract_verified_zip(path: Path, admission: dict, destination: Path) -> tuple[Path, Path, str]:
     need(path.is_file() and not path.is_symlink() and
          0 < path.stat().st_size <= MAX_ZIP_BYTES, "ARTIFACT_ZIP_INVALID")

@@ -102,6 +102,69 @@ class MetadataTests(unittest.TestCase):
                 mod.admit(run, listing, source_sha=source, run_id=run_id)
 
 
+class CandidateBuildInputTests(unittest.TestCase):
+    head = "1" * 40
+    base = "2" * 40
+    build = "3" * 40
+
+    def records(self):
+        repo = {"full_name": mod.REPOSITORY}
+        return {
+            "number": 42, "state": "open", "merged": False,
+            "head": {"sha": self.head, "repo": dict(repo)},
+            "base": {"sha": self.base, "ref": "main", "repo": dict(repo)},
+            "merge_commit_sha": self.build,
+        }, {"sha": self.build, "parents": [{"sha": self.base}, {"sha": self.head}]}
+
+    def check(self, pr, commit, *, build=None):
+        return mod.verify_candidate_build_input(
+            pr, commit, pr_number=42, head_sha=self.head,
+            base_sha=self.base, build_sha=build or self.build)
+
+    def test_input_matches_ordered_merge_parents_or_exact_head(self):
+        pr, commit = self.records()
+        self.assertIsNone(self.check(pr, commit))
+        self.assertIsNone(self.check(pr, {"sha": self.head}, build=self.head))
+
+    def test_stale_fork_or_noncanonical_pr_is_rejected(self):
+        for ref, field, value, reason in (
+            ("head", "sha", "4" * 40, "CANDIDATE_LIVE_REF_MISMATCH"),
+            ("base", "sha", "4" * 40, "CANDIDATE_LIVE_REF_MISMATCH"),
+            ("base", "ref", "preview", "CANDIDATE_LIVE_REF_MISMATCH"),
+            ("head", "repo", {"full_name": "other/plasma"}, "CANDIDATE_REPOSITORY_DENIED"),
+            ("base", "repo", None, "CANDIDATE_REPOSITORY_DENIED"),
+        ):
+            pr, commit = self.records()
+            pr[ref][field] = value
+            with self.subTest(ref=ref, field=field), self.assertRaisesRegex(mod.ArtifactDenied, reason):
+                self.check(pr, commit)
+        for key, value in (("number", 43), ("state", "closed"), ("merged", True)):
+            pr, commit = self.records()
+            pr[key] = value
+            with self.subTest(key=key), self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_PR_DENIED"):
+                self.check(pr, commit)
+
+    def test_wrong_build_or_merge_parent_is_rejected(self):
+        pr, commit = self.records()
+        with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_BUILD_SHA_MISMATCH"):
+            self.check(pr, {**commit, "sha": "4" * 40})
+        for parents in ([], commit["parents"][::-1], [{"sha": self.base}, None],
+                        [{"sha": self.base}, {"sha": "4" * 40}]):
+            with self.subTest(parents=parents), self.assertRaisesRegex(
+                mod.ArtifactDenied, "CANDIDATE_MERGE_PARENTS_MISMATCH"
+            ):
+                self.check(pr, {**commit, "parents": parents})
+        with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_MERGE_PARENTS_MISMATCH"):
+            self.check({**pr, "merge_commit_sha": None}, commit)
+
+    def test_verified_build_input_does_not_admit_pr_artifact(self):
+        self.check(*self.records())
+        run, listing = fixtures()
+        run.update(event="pull_request", head_branch="agent/candidate", head_sha=self.head)
+        with self.assertRaisesRegex(mod.ArtifactDenied, "RUN_PROVENANCE_DENIED"):
+            mod.admit(run, listing, source_sha=self.head, run_id=RUN_ID)
+
+
 class PayloadTests(unittest.TestCase):
     @staticmethod
     def create_zip(path: Path, *, content: bytes = b"test kit payload",
