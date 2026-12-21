@@ -1,5 +1,6 @@
 """The Kit uses the same-run pin-verified artifact from the sole Engine producer."""
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parents[3]
 Z2 = (ROOT / ".github/workflows/z2-ps-release.yml").read_text(encoding="utf-8")
@@ -13,8 +14,13 @@ def test_kit_calls_the_only_automatic_engine_producer():
     assert "reproducibility: false" in job
     assert "workflow_call:" in ENGINE and "workflow_dispatch:" in ENGINE
     assert "\n  pull_request:" not in ENGINE and "\n  push:" not in ENGINE
-    assert "scripts/build-plasma-openocd.sh " not in Z2
-    assert "scripts/package-plasma-openocd.sh " not in Z2
+    # The protected build compares these files as Git pathspecs without
+    # invoking them. Check the remaining shell for another producer.
+    shell = re.sub(
+        r'^ +git diff --quiet "\$GITHUB_SHA" "\$CANDIDATE_BUILD" --(?: +[\w./-]+)+$',
+        "", Z2.replace("\\\n", ""), flags=re.MULTILINE)
+    assert "scripts/build-plasma-openocd.sh " not in shell
+    assert "scripts/package-plasma-openocd.sh " not in shell
     kit = Z2.split("\n  z2-ps-kit:\n", 1)[1].split("\n  swpc-release-archive:\n", 1)[0]
     needs = next(line.strip() for line in kit.splitlines() if line.startswith("    needs: "))
     assert needs.startswith("needs: [") and needs.endswith("]")
