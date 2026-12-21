@@ -194,7 +194,8 @@ jobs:
     needs: development-authorize
     if: >-
       github.event_name == 'issue_comment' &&
-      needs.development-authorize.result == 'success'
+      needs.development-authorize.result == 'success' &&
+      needs.development-authorize.outputs.candidate_audit == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     continue-on-error: true
@@ -232,7 +233,8 @@ jobs:
     if: >-
       always() &&
       github.event_name == 'issue_comment' &&
-      needs.development-authorize.result == 'success'
+      needs.development-authorize.result == 'success' &&
+      needs.development-authorize.outputs.candidate_audit == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     continue-on-error: true
@@ -284,6 +286,8 @@ jobs:
       pull-requests: read
       actions: read
     outputs:
+      # An authenticated audit is host-only, not an execution approval.
+      candidate_audit: ${{ steps.request.outputs.candidate_audit }}
       pinned_sha: ${{ steps.approve.outputs.pinned_sha }}
       trusted_sha: ${{ steps.approve.outputs.trusted_sha }}
       pr_number: ${{ steps.approve.outputs.pr_number }}
