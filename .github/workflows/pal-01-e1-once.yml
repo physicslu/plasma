@@ -1,0 +1,81 @@
+name: PAL-01 E1 Windows Source preflight once
+# Owner decision 2026-12-21 (D10): exactly one Windows Source preflight job.
+# Triggered only by the single push of this diagnostic branch; no PR, no MSI.
+on:
+  push:
+    branches: [agent/pal-01-win-e1-20261221]
+    paths: ['.github/workflows/pal-01-e1-once.yml']
+permissions:
+  contents: read
+jobs:
+  windows-source-e1:
+    runs-on: windows-latest
+    timeout-minutes: 65
+    env:
+      PAL_SOURCE_SHA: '5f340335c1af5e8dfac6c4ae842c56de79864ed8'
+      PAL_KIT_SHA256: '40279a7017b39a5058b77b74e249522784475c68e5af16d24163439aa1c7d6d9'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.0'
+      - name: Lock kit, pin source, record runner environment
+        shell: pwsh
+        run: |
+          Copy-Item -LiteralPath tools/diagnostics/pal-01-once -Destination "$env:RUNNER_TEMP/pal-kit" -Recurse
+          $kitSha = (Get-FileHash -Algorithm SHA256 "$env:RUNNER_TEMP/pal-kit/pal_trace.py").Hash.ToLower()
+          if ($kitSha -ne $env:PAL_KIT_SHA256) { throw "Trace kit SHA mismatch: $kitSha" }
+          $kitFiles = @(Get-ChildItem "$env:RUNNER_TEMP/pal-kit" -File | Sort-Object Name | ForEach-Object { "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)" })
+          git checkout --detach $env:PAL_SOURCE_SHA
+          if ($LASTEXITCODE -ne 0 -or (git rev-parse HEAD) -ne $env:PAL_SOURCE_SHA) { throw 'Incorrect source checkout' }
+          $ev = "$env:RUNNER_TEMP/pal-evidence"
+          New-Item -ItemType Directory -Path $ev | Out-Null
+          $kitFiles | Set-Content -Encoding utf8 "$ev/kit-sha256.txt"
+          $os = Get-CimInstance Win32_OperatingSystem; $cs = Get-CimInstance Win32_ComputerSystem; $cpu = @(Get-CimInstance Win32_Processor)
+          $tcp = @(Get-NetTCPSetting -ErrorAction SilentlyContinue | Select-Object SettingName,InitialRtoMs,MinRtoMs,MaxSynRetransmissions,CongestionProvider,AutoTuningLevelLocal)
+          [ordered]@{source_head=$env:PAL_SOURCE_SHA; workflow_head=$env:GITHUB_SHA; kit_sha256=$kitSha;
+            run_id=$env:GITHUB_RUN_ID; image_os=$env:ImageOS; image_version=$env:ImageVersion;
+            os_caption=$os.Caption; os_version=$os.Version; os_build=$os.BuildNumber;
+            logical_processors=$cs.NumberOfLogicalProcessors; total_physical_memory=$cs.TotalPhysicalMemory;
+            cpu=@($cpu | ForEach-Object { "$($_.Name) cores=$($_.NumberOfCores) logical=$($_.NumberOfLogicalProcessors)" });
+            python=(python --version); node=(node --version); pwsh=$PSVersionTable.PSVersion.ToString();
+            tcp_settings=$tcp; source_only=$true; physical=$false; msi=$false} |
+            ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 "$ev/run-identity.json"
+          (netsh int tcp show global) | Set-Content -Encoding utf8 "$ev/netsh-tcp-global.txt"
+      - name: Prepare existing Python, browser and Catalog inputs
+        shell: pwsh
+        run: |
+          python -m venv "$env:RUNNER_TEMP/.pal-rca-venv"
+          if ($LASTEXITCODE) { throw 'venv creation failed' }
+          $py = "$env:RUNNER_TEMP/.pal-rca-venv/Scripts/python.exe"
+          & $py -m pip install './software/python[controller]'
+          if ($LASTEXITCODE) { throw 'source install failed' }
+          & $py "$env:RUNNER_TEMP/pal-kit/install_trace.py"
+          if ($LASTEXITCODE) { throw 'trace installation failed' }
+          & $py -m pip freeze | Set-Content -Encoding utf8 "$env:RUNNER_TEMP/pal-evidence/pip-freeze.txt"
+          & $py controller/packaging/tools/control-station-runtime.py publish-catalog --output "$env:RUNNER_TEMP/pal-product.sqlite3"
+          if ($LASTEXITCODE) { throw 'Catalog publication failed' }
+          npm --prefix controller/web ci
+          if ($LASTEXITCODE) { throw 'Console dependencies failed' }
+          npm --prefix controller/web/e2e ci
+          if ($LASTEXITCODE) { throw 'test dependencies failed' }
+          Push-Location controller/web/e2e
+          try { npx playwright install chromium; if ($LASTEXITCODE) { throw 'Chromium installation failed' } }
+          finally { Pop-Location }
+      - name: Run OFF / TIMING / OFF / TIMING / ATTRIBUTION stacks
+        shell: pwsh
+        run: |
+          & "$env:RUNNER_TEMP/pal-kit/run-e1.ps1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pal-01-windows-e1
+          path: ${{ runner.temp }}/pal-evidence
+          if-no-files-found: warn
+          retention-days: 7
