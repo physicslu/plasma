@@ -211,14 +211,16 @@ def verify_candidate_delivery_binding(
 def candidate_inspection_input(value: dict) -> dict:
     need(type(value) is dict and set(value) == {
         "pr_number", "head_sha", "base_sha", "build_sha", "run_id",
-        "artifact_id", "zip_sha256",
+        "artifact_id", "zip_sha256", "target_ppu",
     }, "CANDIDATE_INSPECTION_FIELDS_DENIED")
     need(all(type(value[key]) is int and 0 < value[key] < 10**15
              for key in ("pr_number", "run_id", "artifact_id")) and
          all(type(value[key]) is str and SHA40.fullmatch(value[key]) is not None
              for key in ("head_sha", "base_sha", "build_sha")) and
          type(value["zip_sha256"]) is str and
-         SHA256.fullmatch(value["zip_sha256"]) is not None,
+         SHA256.fullmatch(value["zip_sha256"]) is not None and
+         type(value["target_ppu"]) is str and
+         re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", value["target_ppu"]) is not None,
          "CANDIDATE_INSPECTION_PIN_INVALID")
     return value
 
@@ -261,6 +263,58 @@ def inspect_candidate_kit(
         **pin, "status": "CANDIDATE_STATIC_INSPECTION_PASS",
         "kit_sha256": kit["kit_sha256"], "delivery_authorized": False,
     }
+
+
+def read_protected_candidate_evidence(
+    run: dict, jobs: dict, artifact: dict, path: Path, *,
+    trusted_sha: str, run_id: int, artifact_id: int, zip_sha256: str,
+) -> dict:
+    """Verify the separate evidence artifact, rooted in pinned protected main."""
+    repo, head_repo = run.get("repository"), run.get("head_repository")
+    need(type(repo) is dict and type(head_repo) is dict and
+         repo.get("full_name") == head_repo.get("full_name") == REPOSITORY and
+         type(repo.get("id")) is int and repo["id"] == head_repo.get("id") and
+         run.get("id") == run_id and run.get("head_sha") == trusted_sha and
+         run.get("head_branch") == "main" and run.get("path") == WORKFLOW and
+         run.get("event") == "workflow_dispatch" and run.get("run_attempt") == 1 and
+         run.get("status") == "completed" and run.get("conclusion") == "success" and
+         all(type(run.get(field)) is dict and run[field].get("login") == "physicslu"
+             for field in ("actor", "triggering_actor")),
+         "CANDIDATE_EVIDENCE_RUN_DENIED")
+    entries = jobs.get("jobs")
+    need(type(entries) is list and jobs.get("total_count") == len(entries) <= 100,
+         "CANDIDATE_EVIDENCE_JOB_DENIED")
+    checks = [entry for entry in entries if type(entry) is dict and
+              entry.get("name") == "inspect-candidate-kit"]
+    need(len(checks) == 1 and checks[0].get("status") == "completed" and
+         checks[0].get("conclusion") == "success" and checks[0].get("run_id") == run_id and
+         checks[0].get("head_sha") == trusted_sha and checks[0].get("run_attempt") == 1,
+         "CANDIDATE_EVIDENCE_JOB_DENIED")
+    producer = artifact.get("workflow_run")
+    need(artifact.get("id") == artifact_id and artifact.get("expired") is False and
+         artifact.get("name") == f"plasma-candidate-inspection-{run_id}" and
+         artifact.get("digest") == "sha256:" + zip_sha256 and
+         type(producer) is dict and producer.get("id") == run_id and
+         producer.get("head_sha") == trusted_sha and producer.get("head_branch") == "main" and
+         producer.get("repository_id") == producer.get("head_repository_id") == repo["id"],
+         "CANDIDATE_EVIDENCE_ARTIFACT_DENIED")
+    need(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= 65536 and
+         sha256(path) == zip_sha256, "CANDIDATE_EVIDENCE_ZIP_DENIED")
+    with zipfile.ZipFile(path) as outer:
+        items = outer.infolist()
+        need(len(items) == 1 and items[0].filename == "candidate-inspection.json" and
+             0 < items[0].file_size <= 8192 and not items[0].is_dir() and
+             not stat.S_ISLNK(items[0].external_attr >> 16),
+             "CANDIDATE_EVIDENCE_FILE_DENIED")
+        evidence = json.loads(outer.read(items[0]))
+    need(type(evidence) is dict and evidence.get("status") == "CANDIDATE_STATIC_INSPECTION_PASS" and
+         evidence.get("delivery_authorized") is False and
+         type(evidence.get("kit_sha256")) is str and SHA256.fullmatch(evidence["kit_sha256"]) is not None,
+         "CANDIDATE_EVIDENCE_RESULT_DENIED")
+    pin = {key: value for key, value in evidence.items() if key not in
+           {"status", "delivery_authorized", "kit_sha256"}}
+    return {**candidate_inspection_input(pin), "kit_sha256": evidence["kit_sha256"],
+            "repository": REPOSITORY, "result": "PASS"}
 
 
 def extract_verified_zip(path: Path, admission: dict, destination: Path) -> tuple[Path, Path, str]:

@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import stat
 import subprocess
@@ -450,7 +451,7 @@ class PayloadTests(unittest.TestCase):
             name = f"plasma-z2-ps-kit-0.2.1-{owner['build_sha'][:12]}"
             inner = self.make_offline_kit(path, name, owner["build_sha"])
             pin = {key: owner[key] for key in ("pr_number", "run_id", "artifact_id",
-                                              "head_sha", "base_sha", "build_sha")}
+                                              "head_sha", "base_sha", "build_sha", "target_ppu")}
             pin["zip_sha256"] = mod.sha256(path)
             artifact = dict(id=pin["artifact_id"], expired=False, size_in_bytes=path.stat().st_size,
                             name=name, digest="sha256:" + pin["zip_sha256"],
@@ -473,6 +474,106 @@ class PayloadTests(unittest.TestCase):
             with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_INSPECTION_ARTIFACT_DENIED"):
                 mod.inspect_candidate_kit(pin, pr, commit, run, {**artifact, "digest": "sha256:" + "0" * 64},
                                           path, helper=helper)
+
+    def test_owner_event_to_protected_proof_and_software_handoff(self):
+        """Execute trusted dispatcher CLI; both ZIPs parsed by production verifiers."""
+        scenarios = {
+            "A02": None, "A03": "EVENT_OWNER_DENIED", "A04": "PR_HEAD_SHA_MISMATCH",
+            "A05": "PR_REPOSITORY_OR_BASE_DENIED", "A06": "CANDIDATE_INSPECTION_ARTIFACT_DENIED",
+            "A07": "PPU_SOURCE_IDENTITY_MISMATCH", "A08": "CANDIDATE_INSPECTION_RUN_DENIED",
+            "A09": "CANDIDATE_TARGET_DENIED", "A10": "CANDIDATE_EVIDENCE_RUN_DENIED",
+            "A11": "CANDIDATE_MERGE_PARENTS_MISMATCH", "A12": "CANDIDATE_EVIDENCE_RUN_DENIED",
+        }
+        for case, denied in scenarios.items():
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                args = CandidateDeliveryBindingTests().records()
+                owner, pr, commit = args["owner"], args["pr"], args["commit"]
+                pr["head"]["ref"] = "candidate-branch"
+                pr.update(user={"login": "physicslu"}, merged_at=None)
+                if case == "A04":
+                    pr["head"]["sha"] = "7" * 40
+                if case == "A05":
+                    pr["head"]["repo"]["full_name"] = "fork/plasma"
+                if case == "A11":
+                    commit["parents"].reverse()
+                repo = dict(full_name=mod.REPOSITORY, id=1007530655)
+                main_sha = "8" * 40
+                proof_run_id, proof_item_id = RUN_ID + 1, 14433061529
+                name = f"plasma-z2-ps-kit-0.2.1-{owner['build_sha'][:12]}"
+                kit_zip = root / "kit.zip"
+                inner = self.make_offline_kit(kit_zip, name, "5" * 40 if case == "A07" else owner["build_sha"])
+                outer = mod.sha256(kit_zip)
+                owner["zip_sha256"] = outer
+                pin = {key: value for key, value in owner.items() if key != "repository"}
+                proof_zip = root / "proof.zip"
+                with zipfile.ZipFile(proof_zip, "w") as archive:
+                    archive.writestr("candidate-inspection.json", json.dumps(dict(
+                        pin, status="CANDIDATE_STATIC_INSPECTION_PASS", delivery_authorized=False,
+                        kit_sha256=inner)))
+                digest = mod.sha256(proof_zip)
+                kit_run = dict(repository=repo, head_repository=repo, id=owner["run_id"],
+                               head_sha=owner["head_sha"], head_branch="candidate-branch",
+                               path=mod.WORKFLOW, event="pull_request", status="completed",
+                               conclusion="failure" if case == "A08" else "success")
+                proof_run = dict(repository=repo, head_repository=repo, id=proof_run_id,
+                                 head_sha=owner["head_sha"] if case == "A12" else main_sha,
+                                 head_branch="candidate-branch" if case == "A12" else "main",
+                                 path=".github/workflows/other.yml" if case == "A10" else mod.WORKFLOW,
+                                 event="workflow_dispatch", run_attempt=1,
+                                 actor={"login": "physicslu"}, triggering_actor={"login": "physicslu"},
+                                 status="completed", conclusion="success")
+                proof_jobs = {"total_count": 1, "jobs": [dict(name="inspect-candidate-kit",
+                              run_id=proof_run_id, run_attempt=1, head_sha=main_sha,
+                              status="completed", conclusion="success")]}
+                def artifact_record(item, name, run, digest, size):
+                    return dict(id=item, name=name, digest="sha256:" + digest, size_in_bytes=size,
+                                expired=False, workflow_run=dict(
+                                    id=run["id"], head_sha=run["head_sha"], head_branch=run["head_branch"],
+                                    repository_id=repo["id"], head_repository_id=repo["id"]))
+                principal = "someone-else" if case == "A03" else "physicslu"
+                order = dict(
+                    schema="plasma.development.work_order.v1", execution_path="path2-cli",
+                    capability="cpu-only", scope="host-only", pr_number=owner["pr_number"],
+                    source_sha=owner["head_sha"], verification="exit-code",
+                    objective="Offline protected candidate handoff evidence fixture.",
+                    acceptance="Validate the exact scope without contacting a device.",
+                    script="scripts/plasma_trusted_z2_ci_artifact.py",
+                    argv=["candidate-handoff-audit",
+                          "different-ppu" if case == "A09" else owner["target_ppu"],
+                          owner["base_sha"], owner["build_sha"], str(owner["run_id"]),
+                          str(owner["artifact_id"]), "0" * 64 if case == "A06" else outer,
+                          str(proof_run_id), str(proof_item_id), digest])
+                event = dict(action="created", issue={"number": 981}, sender={"login": principal},
+                             repository={"full_name": mod.REPOSITORY},
+                             comment={"id": 101, "user": {"login": principal},
+                                      "body": "/plasma-dispatch work-order 981\n" + json.dumps(order)})
+                files = {"event": event, "pr": pr, "commit": commit, "kit-run": kit_run,
+                         "proof-run": proof_run, "proof-jobs": proof_jobs,
+                         "kit-artifact": artifact_record(owner["artifact_id"], name, kit_run, outer,
+                                                         kit_zip.stat().st_size),
+                         "proof-artifact": artifact_record(proof_item_id, f"plasma-candidate-inspection-{proof_run_id}",
+                                                           proof_run, digest, proof_zip.stat().st_size)}
+                for leaf, data in files.items():
+                    (root / (leaf + ".json")).write_text(json.dumps(data), encoding="utf-8")
+                env = {**os.environ, "GITHUB_EVENT_NAME": "issue_comment", "GITHUB_ACTOR": "physicslu",
+                       "GITHUB_REPOSITORY": mod.REPOSITORY, "GITHUB_REF": "refs/heads/main",
+                       "GITHUB_SHA": main_sha, "GITHUB_RUN_ATTEMPT": "1"}
+                run = subprocess.run(
+                    [sys.executable, str(ROOT / "scripts/plasma_development_dispatch.py"),
+                     "candidate-handoff-audit", "--event", str(root / "event.json"),
+                     "--evidence-dir", str(root)], env=env, capture_output=True,
+                    text=True, timeout=20)
+                payload = json.loads(run.stdout)
+                if denied is None:
+                    self.assertEqual(run.returncode, 0, payload)
+                    self.assertEqual(payload["status"], "CANDIDATE_HANDOFF_SOFTWARE_VERIFIED")
+                    self.assertIs(payload["delivery_authorized"], False)
+                    self.assertEqual(payload["kit_sha256"], inner)
+                    self.assertNotIn("kit_path", payload)
+                else:
+                    self.assertEqual(run.returncode, 2, payload)
+                    self.assertEqual(payload["reason"], denied)
 
     def test_release_inspector_separates_candidate_bytes_from_main_release_jobs(self):
         workflow = (ROOT / ".github/workflows/z2-ps-release.yml").read_text()

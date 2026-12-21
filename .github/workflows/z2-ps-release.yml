@@ -373,8 +373,8 @@ env:
 
 jobs:
   inspect-candidate-kit:
-    # Protected static acceptance only; the trusted Dispatcher cannot consume
-    # this result as delivery proof. No candidate checkout, execution or secrets.
+    # Static evidence never grants deployment authorization.
+    # No candidate checkout, execution or deployment credentials.
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.candidate_kit_inspection != ''
     runs-on: ubuntu-latest
@@ -430,7 +430,14 @@ jobs:
           python3 scripts/plasma_trusted_z2_ci_artifact.py inspect-candidate \
             --pin "$dir/pin.json" --pr "$dir/pr.json" --commit "$dir/commit.json" \
             --run "$dir/run.json" --artifact "$dir/artifact.json" --zip "$dir/kit.zip" \
-            --helper ps/bootstrap/ppu-bootstrap-kit.py | tee -a "$GITHUB_STEP_SUMMARY"
+            --helper ps/bootstrap/ppu-bootstrap-kit.py | tee "$dir/candidate-inspection.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish static inspection evidence only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: plasma-candidate-inspection-${{ github.run_id }}
+          path: ${{ env.ATC_INSPECTION_DIR }}/candidate-inspection.json
+          if-no-files-found: error
+          retention-days: 7
 
   scope-ps-kit:
     if: github.event_name != 'workflow_dispatch' || inputs.candidate_kit_inspection == ''
