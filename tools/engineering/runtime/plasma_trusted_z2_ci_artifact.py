@@ -303,9 +303,14 @@ def read_protected_candidate_evidence(
          checks[0].get("conclusion") == "success" and checks[0].get("run_id") == run_id and
          checks[0].get("head_sha") == trusted_sha and checks[0].get("run_attempt") == 1,
          "CANDIDATE_EVIDENCE_JOB_DENIED")
+    name = artifact.get("name")
+    functional = name == f"plasma-candidate-functional-acceptance-{run_id}"
+    leaf = "candidate-functional-acceptance.json" if functional else "candidate-inspection.json"
+    expected_status = ("CANDIDATE_FUNCTIONAL_ACCEPTANCE_PASS" if functional
+                       else "CANDIDATE_STATIC_INSPECTION_PASS")
     producer = artifact.get("workflow_run")
     need(artifact.get("id") == artifact_id and artifact.get("expired") is False and
-         artifact.get("name") == f"plasma-candidate-inspection-{run_id}" and
+         (functional or name == f"plasma-candidate-inspection-{run_id}") and
          artifact.get("digest") == "sha256:" + zip_sha256 and
          type(producer) is dict and producer.get("id") == run_id and
          producer.get("head_sha") == trusted_sha and producer.get("head_branch") == "main" and
@@ -315,19 +320,29 @@ def read_protected_candidate_evidence(
          sha256(path) == zip_sha256, "CANDIDATE_EVIDENCE_ZIP_DENIED")
     with zipfile.ZipFile(path) as outer:
         items = outer.infolist()
-        need(len(items) == 1 and items[0].filename == "candidate-inspection.json" and
+        need(len(items) == 1 and items[0].filename == leaf and
              0 < items[0].file_size <= 8192 and not items[0].is_dir() and
              not stat.S_ISLNK(items[0].external_attr >> 16),
              "CANDIDATE_EVIDENCE_FILE_DENIED")
         evidence = json.loads(outer.read(items[0]))
-    need(type(evidence) is dict and evidence.get("status") == "CANDIDATE_STATIC_INSPECTION_PASS" and
+    need(type(evidence) is dict and evidence.get("status") == expected_status and
          evidence.get("delivery_authorized") is False and
          type(evidence.get("kit_sha256")) is str and SHA256.fullmatch(evidence["kit_sha256"]) is not None,
          "CANDIDATE_EVIDENCE_RESULT_DENIED")
-    pin = {key: value for key, value in evidence.items() if key not in
-           {"status", "delivery_authorized", "kit_sha256"}}
+    fields = {"status", "delivery_authorized", "kit_sha256"}
+    if functional:
+        result = evidence.get("functional_result")
+        release = result.get("release_id") if type(result) is dict else None
+        need(type(release) is str and KIT_NAME.fullmatch("plasma-z2-ps-kit-" + release)
+             is not None and type(evidence.get("build_sha")) is str and
+             release.endswith("-" + evidence["build_sha"][:12]) and
+             _clean_install_passed(result, release), "CANDIDATE_EVIDENCE_FUNCTIONAL_DENIED")
+        fields.add("functional_result")
+    pin = {key: value for key, value in evidence.items() if key not in fields}
     return {**candidate_inspection_input(pin), "kit_sha256": evidence["kit_sha256"],
-            "repository": REPOSITORY, "result": "PASS"}
+            "repository": REPOSITORY, "result": "PASS",
+            "evidence_kind": "functional" if functional else "static",
+            **({"release_id": release} if functional else {})}
 
 
 def extract_verified_zip(path: Path, admission: dict, destination: Path) -> tuple[Path, Path, str]:
@@ -432,6 +447,28 @@ def verify_download(zip_path: Path, admission: dict, destination: Path,
     }
 
 
+def _clean_install_passed(result: object, expected_release: str) -> bool:
+    return (
+        type(result) is dict and
+        set(result) == {"result", "scope", "release_id", "os_packages",
+                        "systemd_activation", "gateway_health",
+                        "bootstrap_restart", "time_sync", "hardware"} and
+        result.get("result") == "PASS" and
+        result.get("scope") == "ARMv7 offline kit installation/userspace" and
+        result.get("release_id") == expected_release and
+        type(result.get("os_packages")) is dict and
+        1 <= len(result["os_packages"]) <= 32 and
+        type(result["os_packages"].get("chrony")) is str and
+        all(type(name) is str and type(version) is str and
+            re.fullmatch(r"[a-z0-9.+-]{1,64}", name) and
+            re.fullmatch(r"[A-Za-z0-9.+:~_-]{1,128}", version)
+            for name, version in result["os_packages"].items()) and
+        all(result.get(key) == "NOT_RUN" for key in
+            ("systemd_activation", "gateway_health",
+             "bootstrap_restart", "time_sync", "hardware"))
+    )
+
+
 def _clean_kit_install(kit: Path, sidecar: Path, helper: Path, fixture: Path, *,
                        image: str, owner_prefix: list[str], executor,
                        hosted_candidate: bool = False):
@@ -463,23 +500,7 @@ def _clean_kit_install(kit: Path, sidecar: Path, helper: Path, fixture: Path, *,
         except (UnicodeError, ValueError):
             pass
         expected_release = kit.name.removesuffix(".tar.gz").removeprefix("plasma-z2-ps-kit-")
-        if not (type(result) is dict and
-                set(result) == {"result", "scope", "release_id", "os_packages",
-                                "systemd_activation", "gateway_health",
-                                "bootstrap_restart", "time_sync", "hardware"} and
-                result.get("result") == "PASS" and
-                result.get("scope") == "ARMv7 offline kit installation/userspace" and
-                result.get("release_id") == expected_release and
-                type(result.get("os_packages")) is dict and
-                1 <= len(result["os_packages"]) <= 32 and
-                type(result["os_packages"].get("chrony")) is str and
-                all(type(name) is str and type(version) is str and
-                    re.fullmatch(r"[a-z0-9.+-]{1,64}", name) and
-                    re.fullmatch(r"[A-Za-z0-9.+:~_-]{1,128}", version)
-                    for name, version in result["os_packages"].items()) and
-                all(result.get(key) == "NOT_RUN" for key in
-                    ("systemd_activation", "gateway_health",
-                     "bootstrap_restart", "time_sync", "hardware"))):
+        if not _clean_install_passed(result, expected_release):
             reason = "Z2_DOCKER_RESULT_CONTRACT_DENIED"
     return proc, result if reason is None else {"result": "FAIL", "reason": reason}
 

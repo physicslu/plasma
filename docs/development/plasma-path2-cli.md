@@ -122,8 +122,11 @@ ARMv7 fixture runs the verified Kit inside a disposable, offline GitHub-hosted
 container with read-only inputs; no deployment credential, candidate checkout,
 SWPC worker, or PPU is involved. The distinct
 `plasma-candidate-functional-acceptance-<run_id>` artifact proves offline
-installation only and still records `delivery_authorized=false`. It is not a
-replacement for either the read-only audit or independent producer provenance.
+installation only and still records `delivery_authorized=false`. The same
+host-only `candidate-handoff-audit` accepts either protected evidence artifact
+with its exact ID and digest; a successful functional audit labels
+`evidence_kind=functional`. Neither constitutes independent producer provenance,
+delivery, or Runtime update authorization.
 
 The remaining protected build and live consumption integration has not been accepted. No new deployment entrypoint or human gate is proposed. After that design is approved and its implementation is separately merged, obtain a new candidate artifact through the trusted path: existing PR CI artifacts are not retroactively trusted. Preserve Production Release behavior, A01 Electrical Safety, and the existing no-resubmit-on-unknown rule.
 

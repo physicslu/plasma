@@ -519,6 +519,9 @@ class PayloadTests(unittest.TestCase):
             "A07": "PPU_SOURCE_IDENTITY_MISMATCH", "A08": "CANDIDATE_INSPECTION_RUN_DENIED",
             "A09": "CANDIDATE_TARGET_DENIED", "A10": "CANDIDATE_EVIDENCE_RUN_DENIED",
             "A11": "CANDIDATE_MERGE_PARENTS_MISMATCH", "A12": "CANDIDATE_EVIDENCE_RUN_DENIED",
+            "functional": None, "functional-forged-delivery": "CANDIDATE_EVIDENCE_RESULT_DENIED",
+            "functional-wrong-release": "CANDIDATE_EVIDENCE_FUNCTIONAL_RELEASE_MISMATCH",
+            "functional-failed": "CANDIDATE_EVIDENCE_FUNCTIONAL_DENIED",
         }
         for case, denied in scenarios.items():
             with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
@@ -543,10 +546,25 @@ class PayloadTests(unittest.TestCase):
                 owner["zip_sha256"] = outer
                 pin = {key: value for key, value in owner.items() if key != "repository"}
                 proof_zip = root / "proof.zip"
+                evidence_kind = "inspection"
+                evidence = dict(pin, status="CANDIDATE_STATIC_INSPECTION_PASS",
+                                delivery_authorized=False, kit_sha256=inner)
+                if case.startswith("functional"):
+                    evidence_kind = "functional-acceptance"
+                    release = name.removeprefix("plasma-z2-ps-kit-")
+                    if case == "functional-wrong-release":
+                        release = "9.9.9-" + release.rsplit("-", 1)[1]
+                    evidence.update(status="CANDIDATE_FUNCTIONAL_ACCEPTANCE_PASS",
+                                    delivery_authorized=case == "functional-forged-delivery",
+                                    functional_result={
+                        "result": "FAIL" if case == "functional-failed" else "PASS",
+                        "scope": "ARMv7 offline kit installation/userspace", "release_id": release,
+                        "os_packages": {"chrony": "4.2-2ubuntu2.1"},
+                        **dict.fromkeys(("systemd_activation", "gateway_health", "bootstrap_restart",
+                                         "time_sync", "hardware"), "NOT_RUN"),
+                    })
                 with zipfile.ZipFile(proof_zip, "w") as archive:
-                    archive.writestr("candidate-inspection.json", json.dumps(dict(
-                        pin, status="CANDIDATE_STATIC_INSPECTION_PASS", delivery_authorized=False,
-                        kit_sha256=inner)))
+                    archive.writestr(f"candidate-{evidence_kind}.json", json.dumps(evidence))
                 digest = mod.sha256(proof_zip)
                 kit_run = dict(repository=repo, head_repository=repo, id=owner["run_id"],
                                head_sha=owner["head_sha"], head_branch="candidate-branch",
@@ -588,7 +606,7 @@ class PayloadTests(unittest.TestCase):
                          "proof-run": proof_run, "proof-jobs": proof_jobs,
                          "kit-artifact": artifact_record(owner["artifact_id"], name, kit_run, outer,
                                                          kit_zip.stat().st_size),
-                         "proof-artifact": artifact_record(proof_item_id, f"plasma-candidate-inspection-{proof_run_id}",
+                         "proof-artifact": artifact_record(proof_item_id, f"plasma-candidate-{evidence_kind}-{proof_run_id}",
                                                            proof_run, digest, proof_zip.stat().st_size)}
                 for leaf, data in files.items():
                     (root / (leaf + ".json")).write_text(json.dumps(data), encoding="utf-8")
@@ -607,6 +625,8 @@ class PayloadTests(unittest.TestCase):
                     self.assertIs(payload["delivery_authorized"], False)
                     self.assertEqual(payload["kit_sha256"], inner)
                     self.assertNotIn("kit_path", payload)
+                    self.assertEqual(payload.get("evidence_kind"),
+                                     "functional" if case == "functional" else None)
                 else:
                     self.assertEqual(run.returncode, 2, payload)
                     self.assertEqual(payload["reason"], denied)

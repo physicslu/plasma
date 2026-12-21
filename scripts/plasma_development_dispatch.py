@@ -2023,9 +2023,13 @@ def candidate_handoff_audit(event: object, context: dict, *, evidence_dir: Path)
     verify_pr(pr, req)
     # The protected producer cannot supply the only copy of the digest:
     # read the actual candidate archive with the same canonical Kit verifier.
+    kit_artifact = read("kit-artifact")
     kit = artifact.inspect_candidate_kit(
-        pin, pr, commit, read("kit-run"), read("kit-artifact"),
+        pin, pr, commit, read("kit-run"), kit_artifact,
         evidence_dir / "kit.zip", helper=ROOT / "ps/bootstrap/ppu-bootstrap-kit.py")
+    if proof["evidence_kind"] == "functional":
+        require(proof["release_id"] == kit_artifact["name"].removeprefix(
+            "plasma-z2-ps-kit-"), "CANDIDATE_EVIDENCE_FUNCTIONAL_RELEASE_MISMATCH")
     artifact.verify_candidate_delivery_binding(
         owner={**pin, "repository": REPO}, acceptance=proof,
         kit={**kit, "status": "TRUSTED_CI_ARTIFACT_VERIFIED",
@@ -2033,6 +2037,7 @@ def candidate_handoff_audit(event: object, context: dict, *, evidence_dir: Path)
         pr=pr, commit=commit, target_ppu=target)
     return {
         "status": "CANDIDATE_HANDOFF_SOFTWARE_VERIFIED", "delivery_authorized": False,
+        **({"evidence_kind": "functional"} if proof["evidence_kind"] == "functional" else {}),
         "pr_number": req["pr_number"], "head_sha": req["source_sha"],
         "artifact_id": item, "kit_sha256": kit["kit_sha256"],
         "proof_run_id": proof_run, "target_ppu": target,
