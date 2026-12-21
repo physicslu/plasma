@@ -23,7 +23,10 @@ and Path 3 selects Codex. Both default to the existing non-root Runner identity.
 An explicit `execution_identity: owner` in an authenticated, digest-bound
 Path 2 operator Work Order lets the trusted Dispatcher select Owner Context
 for its exact reviewed script and argv, from event main or an authenticated
-open same-repository Owner PR HEAD. Absence means Runner.
+open same-repository Owner PR HEAD. Absence means Runner. A Path 3 Work Order may independently request the
+[bounded owner_ppu operation](plasma-path3-codex.md) in the same Dispatcher
+before Codex starts. Only its fixed plasmactl commands use Owner Context.
+Codex remains Runner and cannot supply or change those commands.
 The selected identity never follows from a tool name. The installed non-root
 sudo delegation changes the Linux account for that one command; it never
 changes Codex's identity. Actual Linux DAC, Docker and service permissions

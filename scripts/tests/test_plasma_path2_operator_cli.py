@@ -76,6 +76,72 @@ def admitted(order):
     return task, approval
 
 
+class Path3OwnerPPU(unittest.TestCase):
+    release = "0.2.1-b5bbf97c3bce"
+    op = dict(action="update", release=release, sha256="b"*64)
+
+    def order(self, **kwargs):
+        return dict({"schema": dispatch.WORK_ORDER_SCHEMA, "execution_path": "path3-codex",
+                     "capability": "codex-workspace", "owner_ppu": self.op,
+                     "objective": "Review a single Z2 update receipt.",
+                     "acceptance": "Verify the matching transaction and POST."}, **kwargs)
+
+    def test_bound_runner_and_replay(self):
+        for ref in ({}, dict(pr_number=42, source_sha="c"*40)):
+            task, approval = admitted(self.order(**ref))
+            self.assertEqual(dispatch.execution_identity(task, None), "runner")
+            self.assertEqual(approval["pinned_sha"], ref.get("source_sha", SHA))
+            self.assertNotEqual(task["work_order_sha256"], admitted(self.order(
+                owner_ppu={"action": "status"}, **ref))[0]["work_order_sha256"])
+        with self.assertRaises(dispatch.Denied):
+            dispatch.authorize(event(self.order()), dict(context(), GITHUB_RUN_ATTEMPT="2"), REGISTRY)
+
+    def test_reject_extra_authority(self):
+        for change in (dict(execution_identity="owner"), dict(codex_profile="quick-observe"),
+                       dict(codex_execution="guarded-hardware-no-sandbox"),
+                       dict(owner_ppu=dict(self.op, force=True)),
+                       dict(owner_ppu=dict(self.op, release="../escape")),
+                       dict(owner_ppu=dict(self.op, sha256="bad")),
+                       dict(owner_ppu={"action": "shell"})):
+            with self.subTest(change=change), self.assertRaises(dispatch.Denied):
+                admitted(self.order(**change))
+
+    def run_fixture(self, outcome="ok"):
+        task, approval = admitted(self.order())
+        def status(tx, ts):
+            return dict(ppu_alias="z2", pairing=dict(authentication="PROVEN"), bootstrap=dict(
+                runtime=dict(release_id=self.release), bootstrap=dict(running_software_release_id=self.release),
+                operation=dict(operation_state="IDLE", post=dict(result="PASS", observed_at_epoch_s=ts)),
+                deployment=dict(transaction_id=tx)))
+        update = dict(transaction_id="new", ppu_alias="z2", artifact=dict(sha256="b"*64),
+                      submission="SUCCEEDED", operation_state="IDLE", deployment_post_count=1,
+                      force=False, deployment=dict(transaction_id="new", state="succeeded",
+                      result=dict(coordinator_receipt=dict(coordinator_release_id=self.release))))
+        def result(data):
+            return subprocess.CompletedProcess([], 0, json.dumps(data).encode(), b"")
+        responses = [result(status("old", 1)), result(update),
+                     result(status("wrong" if outcome == "wrong" else "new", 1 if outcome == "stale" else 2))]
+        if outcome == "timeout":
+            responses[1] = subprocess.TimeoutExpired("update", 1200)
+        with patch.dict(dispatch.os.environ, GITHUB_RUN_ATTEMPT="1"), patch.object(
+                dispatch, "owner_operator_command", return_value=(ROOT, ["plasmactl"])), patch.object(
+                dispatch.subprocess, "run", side_effect=responses) as run:
+            report = dispatch.path3_owner_ppu(task, approval, ROOT)
+            calls = [c.args[0] for c in run.call_args_list]
+            self.assertEqual([c[2] for c in calls], ["status", "update"] +
+                             ([] if outcome == "timeout" else ["status"]))
+            self.assertIn("/home/gordon/dep1817-path3-321123.json", calls[1])
+            return report
+
+    def test_same_version_once(self):
+        self.assertTrue(self.run_fixture()["verified"])
+
+    def test_timeout_stale_post_and_wrong_transaction(self):
+        for case in ("timeout", "stale", "wrong"):
+            with self.subTest(case=case):
+                self.assertFalse(self.run_fixture(case)["verified"])
+
+
 class Path2OperatorCLI(unittest.TestCase):
     def test_generic_cli_has_no_operation_or_f1b_dependency(self):
         task, approval = admitted(work_order(
