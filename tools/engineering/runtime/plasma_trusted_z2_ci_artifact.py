@@ -227,9 +227,9 @@ def candidate_inspection_input(value: dict) -> dict:
 
 def inspect_candidate_kit(
     pin: dict, pr: dict, commit: dict, run: dict, artifact: dict,
-    zip_path: Path, *, helper: Path,
+    zip_path: Path, *, helper: Path, functional_fixture: Path | None = None,
 ) -> dict:
-    """Protected static inspection; do not issue a delivery or execution receipt."""
+    """Inspect the bytes and optionally run the trusted fixture; never grant delivery."""
     pin = candidate_inspection_input(pin)
     verify_candidate_build_input(
         pr, commit, pr_number=pin["pr_number"], head_sha=pin["head_sha"],
@@ -259,6 +259,19 @@ def inspect_candidate_kit(
                      repository=REPOSITORY, source_sha=pin["build_sha"], artifact_name=name)
     with tempfile.TemporaryDirectory(prefix="plasma-pr-kit-inspection-") as scratch:
         kit = verify_download(zip_path, admission, Path(scratch) / "kit", helper=helper)
+        if functional_fixture is not None:
+            try:
+                _, result = _clean_kit_install(
+                    Path(kit["kit_path"]), Path(kit["sidecar_path"]),
+                    helper.resolve(strict=True), functional_fixture.resolve(strict=True),
+                    image="plasma-z2-os-baseline", owner_prefix=[],
+                    executor=subprocess.run, hosted_candidate=True)
+            except (OSError, subprocess.SubprocessError):
+                raise ArtifactDenied("CANDIDATE_FUNCTIONAL_ACCEPTANCE_NOT_RUN") from None
+            need(result["result"] == "PASS", "CANDIDATE_FUNCTIONAL_ACCEPTANCE_DENIED")
+            return {**pin, "status": "CANDIDATE_FUNCTIONAL_ACCEPTANCE_PASS",
+                    "kit_sha256": kit["kit_sha256"], "delivery_authorized": False,
+                    "functional_result": result}
     return {
         **pin, "status": "CANDIDATE_STATIC_INSPECTION_PASS",
         "kit_sha256": kit["kit_sha256"], "delivery_authorized": False,
@@ -419,6 +432,58 @@ def verify_download(zip_path: Path, admission: dict, destination: Path,
     }
 
 
+def _clean_kit_install(kit: Path, sidecar: Path, helper: Path, fixture: Path, *,
+                       image: str, owner_prefix: list[str], executor,
+                       hosted_candidate: bool = False):
+    """Use read-only Kit and trusted fixture mounts in offline ARMv7 Docker."""
+    mounts = ((kit, f"/input/{kit.name}"), (sidecar, f"/input/{kit.name}.sha256"),
+              (helper, "/test/ppu-bootstrap-kit.py"),
+              (fixture, "/test/z2_kit_clean_install.py"))
+    need(all("," not in str(path) and ":" not in str(path)
+             for path, _ in mounts), "Z2_DOCKER_MOUNT_DENIED")
+    command = [*owner_prefix, "docker", "run", "--rm", "--network", "none",
+               "--platform", "linux/arm/v7", "--cap-add=NET_ADMIN"]
+    if hosted_candidate:
+        command += ["--cap-add=SYS_PTRACE", "--security-opt=no-new-privileges",
+                    "--memory=2g", "--pids-limit=256"]
+    for path, target in mounts:
+        command += ["--mount", f"type=bind,src={path},dst={target},readonly"]
+    command += [image, "python3", "/test/z2_kit_clean_install.py",
+                f"/input/{kit.name}"]
+    proc = executor(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    timeout=1800, check=False)
+    reason = None
+    result = None
+    if proc.returncode != 0:
+        reason = "Z2_DOCKER_PROCESS_FAILED"
+    else:
+        try:
+            lines = proc.stdout.decode("utf-8").splitlines()
+            result = json.loads(lines[-1]) if lines else None
+        except (UnicodeError, ValueError):
+            pass
+        expected_release = kit.name.removesuffix(".tar.gz").removeprefix("plasma-z2-ps-kit-")
+        if not (type(result) is dict and
+                set(result) == {"result", "scope", "release_id", "os_packages",
+                                "systemd_activation", "gateway_health",
+                                "bootstrap_restart", "time_sync", "hardware"} and
+                result.get("result") == "PASS" and
+                result.get("scope") == "ARMv7 offline kit installation/userspace" and
+                result.get("release_id") == expected_release and
+                type(result.get("os_packages")) is dict and
+                1 <= len(result["os_packages"]) <= 32 and
+                type(result["os_packages"].get("chrony")) is str and
+                all(type(name) is str and type(version) is str and
+                    re.fullmatch(r"[a-z0-9.+-]{1,64}", name) and
+                    re.fullmatch(r"[A-Za-z0-9.+:~_-]{1,128}", version)
+                    for name, version in result["os_packages"].items()) and
+                all(result.get(key) == "NOT_RUN" for key in
+                    ("systemd_activation", "gateway_health",
+                     "bootstrap_restart", "time_sync", "hardware"))):
+            reason = "Z2_DOCKER_RESULT_CONTRACT_DENIED"
+    return proc, result if reason is None else {"result": "FAIL", "reason": reason}
+
+
 def accept_verified_kit(*, receipt_path: Path, receipt_sha: str,
                         source_sha: str, run_id: int, fixture_root: Path,
                         evidence_path: Path | None, owner_prefix: list[str],
@@ -454,50 +519,10 @@ def accept_verified_kit(*, receipt_path: Path, receipt_sha: str,
     except (OSError, subprocess.SubprocessError):
         raise ArtifactDenied("Z2_DOCKER_PREFLIGHT_NOT_RUN") from None
     need(image == ACCEPT_IMAGE_ID, "Z2_DOCKER_IMAGE_DENIED")
-    mounts = ((kit, f"/input/{kit.name}"), (sidecar, f"/input/{kit.name}.sha256"),
-              (fixtures[0], "/test/ppu-bootstrap-kit.py"),
-              (fixtures[1], "/test/z2_kit_clean_install.py"))
-    need(all("," not in str(path) and ":" not in str(path)
-             for path, _ in mounts), "Z2_DOCKER_MOUNT_DENIED")
-    command = [*owner_prefix, "docker", "run", "--rm", "--network", "none",
-               "--platform", "linux/arm/v7", "--cap-add=NET_ADMIN"]
-    for path, target in mounts:
-        command += ["--mount", f"type=bind,src={path},dst={target},readonly"]
-    command += [ACCEPT_IMAGE_ID, "python3", "/test/z2_kit_clean_install.py",
-                f"/input/{kit.name}"]
-    proc = executor(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    timeout=1800, check=False)
-    reason = None
-    result = None
-    if proc.returncode != 0:
-        reason = "Z2_DOCKER_PROCESS_FAILED"
-    else:
-        try:
-            lines = proc.stdout.decode("utf-8").splitlines()
-            result = json.loads(lines[-1]) if lines else None
-        except (UnicodeError, ValueError):
-            pass
-        expected_release = record["artifact_name"].removeprefix("plasma-z2-ps-kit-")
-        if not (type(result) is dict and
-                set(result) == {"result", "scope", "release_id", "os_packages",
-                                "systemd_activation", "gateway_health",
-                                "bootstrap_restart", "time_sync", "hardware"} and
-                result.get("result") == "PASS" and
-                result.get("scope") == "ARMv7 offline kit installation/userspace" and
-                result.get("release_id") == expected_release and
-                type(result.get("os_packages")) is dict and
-                1 <= len(result["os_packages"]) <= 32 and
-                type(result["os_packages"].get("chrony")) is str and
-                all(type(name) is str and type(version) is str and
-                    re.fullmatch(r"[a-z0-9.+-]{1,64}", name) and
-                    re.fullmatch(r"[A-Za-z0-9.+:~_-]{1,128}", version)
-                    for name, version in result["os_packages"].items()) and
-                all(result.get(key) == "NOT_RUN" for key in
-                    ("systemd_activation", "gateway_health",
-                     "bootstrap_restart", "time_sync", "hardware"))):
-            reason = "Z2_DOCKER_RESULT_CONTRACT_DENIED"
-    if reason:
-        result = {"result": "FAIL", "reason": reason}
+    proc, result = _clean_kit_install(
+        kit, sidecar, *fixtures, image=ACCEPT_IMAGE_ID,
+        owner_prefix=owner_prefix, executor=executor)
+    reason = result.get("reason")
     if evidence_path is not None:
         evidence_path.write_text(json.dumps({
             "exit_code": proc.returncode,
@@ -536,6 +561,7 @@ def main(argv=None) -> int:
     inspect = sub.add_parser("inspect-candidate")
     for option in ("pin", "pr", "commit", "run", "artifact", "zip", "helper"):
         inspect.add_argument("--" + option, type=Path, required=True)
+    inspect.add_argument("--functional-fixture", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "inspect-pin":
@@ -543,7 +569,8 @@ def main(argv=None) -> int:
         elif args.command == "inspect-candidate":
             record = inspect_candidate_kit(
                 read_json(args.pin), read_json(args.pr), read_json(args.commit),
-                read_json(args.run), read_json(args.artifact), args.zip, helper=args.helper)
+                read_json(args.run), read_json(args.artifact), args.zip, helper=args.helper,
+                functional_fixture=args.functional_fixture)
         elif args.command == "admit":
             record = admit(read_json(args.run_json), read_json(args.artifacts_json),
                            source_sha=args.source_sha, run_id=args.run_id)

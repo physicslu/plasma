@@ -7,6 +7,10 @@ on:
         description: 'Owner-pinned candidate JSON (inspection only; blank for main release)'
         type: string
         required: false
+      candidate_kit_functional_acceptance:
+        description: 'Also run the protected offline ARMv7 fixture; never grants delivery'
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -42,6 +46,7 @@ on:
       - ".github/cbo-impact-graph.json"
       - "scripts/ppu-release.py"
       - "ps/utilities/install/ppu-z2-installer.py"
+      - "ps/utilities/install/z2-kit-acceptance.Dockerfile"
       - "scripts/product-release.py"
       - "docs/deployment/z2-ps-installer.md"
       - "docs/deployment/plasmactl-deployment-profiles.md"
@@ -212,6 +217,7 @@ on:
       - ".github/cbo-impact-graph.json"
       - "scripts/ppu-release.py"
       - "ps/utilities/install/ppu-z2-installer.py"
+      - "ps/utilities/install/z2-kit-acceptance.Dockerfile"
       - "scripts/product-release.py"
       - "docs/deployment/z2-ps-installer.md"
       - "docs/deployment/plasmactl-deployment-profiles.md"
@@ -373,12 +379,12 @@ env:
 
 jobs:
   inspect-candidate-kit:
-    # Static evidence never grants deployment authorization.
-    # No candidate checkout, execution or deployment credentials.
+    # No candidate checkout or deployment credentials. Optional functional
+    # acceptance executes only the verified Kit inside offline ARMv7 Docker.
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.candidate_kit_inspection != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: read
@@ -422,6 +428,7 @@ jobs:
             "https://api.github.com/repos/physicslu/plasma/actions/artifacts/$artifact/zip" -o "$dir/kit.zip"
           echo "ATC_INSPECTION_DIR=$dir" >> "$GITHUB_ENV"
       - name: Verify candidate bytes using only main-owned validation
+        if: ${{ !inputs.candidate_kit_functional_acceptance }}
         shell: bash
         run: |
           set -euo pipefail
@@ -432,10 +439,39 @@ jobs:
             --run "$dir/run.json" --artifact "$dir/artifact.json" --zip "$dir/kit.zip" \
             --helper ps/bootstrap/ppu-bootstrap-kit.py | tee "$dir/candidate-inspection.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Publish static inspection evidence only
+        if: ${{ !inputs.candidate_kit_functional_acceptance }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: plasma-candidate-inspection-${{ github.run_id }}
           path: ${{ env.ATC_INSPECTION_DIR }}/candidate-inspection.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Set up ARMv7 for optional protected functional acceptance
+        if: inputs.candidate_kit_functional_acceptance
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm
+      - name: Verify installability with the main-owned offline ARMv7 fixture
+        if: inputs.candidate_kit_functional_acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          docker build --platform linux/arm/v7 -t plasma-z2-os-baseline - < ps/utilities/install/z2-kit-acceptance.Dockerfile
+          dir="$ATC_INSPECTION_DIR"
+          python3 scripts/plasma_trusted_z2_ci_artifact.py inspect-candidate \
+            --pin "$dir/pin.json" --pr "$dir/pr.json" --commit "$dir/commit.json" \
+            --run "$dir/run.json" --artifact "$dir/artifact.json" --zip "$dir/kit.zip" \
+            --helper ps/bootstrap/ppu-bootstrap-kit.py \
+            --functional-fixture software/python/tests/z2_kit_clean_install.py \
+            > "$dir/candidate-functional-acceptance.json"
+      - name: Publish protected functional evidence without delivery
+        if: inputs.candidate_kit_functional_acceptance
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: plasma-candidate-functional-acceptance-${{ github.run_id }}
+          path: ${{ env.ATC_INSPECTION_DIR }}/candidate-functional-acceptance.json
           if-no-files-found: error
           retention-days: 7
 
@@ -797,10 +833,7 @@ jobs:
           set -euo pipefail
           # Test baseline supplies the pre-existing Python/OpenOCD userspace
           # prerequisites, not Chrony or any Plasma release artifacts.
-          docker build --platform linux/arm/v7 -t plasma-z2-os-baseline - <<'DOCKER'
-          FROM arm32v7/ubuntu:22.04
-          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 systemd ca-certificates curl libssl3 libsqlite3-0 libffi8 libbz2-1.0 liblzma5 libreadline8 libncursesw6 zlib1g libuuid1 libgpiod2 libusb-1.0-0 libudev1 && rm -rf /var/lib/apt/lists/*
-          DOCKER
+          docker build --platform linux/arm/v7 -t plasma-z2-os-baseline - < ps/utilities/install/z2-kit-acceptance.Dockerfile
           packages="$RUNNER_TEMP/z2-os-dependencies"
           mkdir -p "$packages"
           required="$(python -c 'import runpy; print(" ".join(runpy.run_path("ps/bootstrap/ppu-bootstrap-deployment.py")["OS_REQUIRED_PACKAGES"]))')"

@@ -115,6 +115,16 @@ Least-scope design for review: reuse the existing release workflow, GitHub-hoste
 
 The Draft now implements a non-deploying verification path. An Owner-only main Z2 Release inspection publishes the static JSON evidence as `plasma-candidate-inspection-<run_id>`; this does not issue a deployment or release receipt. For an authenticated Issue #981 Path 2 `cpu-only`, `host-only` Work Order, the fixed script selector is `scripts/plasma_trusted_z2_ci_artifact.py` with argv beginning `candidate-handoff-audit`, followed in order by the target PPU, base SHA, build SHA, candidate Run ID, candidate Artifact ID, candidate ZIP SHA-256, inspection Run ID, inspection Artifact ID and inspection ZIP SHA-256. The Work Order also pins the PR number and exact HEAD. The trusted hosted Dispatcher fetches both ZIPs and canonical GitHub metadata without a candidate checkout, re-reads the live PR close to verification, and matches the protected producer's exact main SHA to the Dispatcher main SHA. The software receipt is non-deliverable; no SWPC worker, `plasmactl ppu update`, or hardware starts. This audit is not a substitute for an activated delivery path or physical acceptance.
 
+For protected offline functional evidence, set
+`candidate_kit_functional_acceptance=true` on the same first-attempt, owner-only
+main dispatch with a valid `candidate_kit_inspection` pin. The main-owned
+ARMv7 fixture runs the verified Kit inside a disposable, offline GitHub-hosted
+container with read-only inputs; no deployment credential, candidate checkout,
+SWPC worker, or PPU is involved. The distinct
+`plasma-candidate-functional-acceptance-<run_id>` artifact proves offline
+installation only and still records `delivery_authorized=false`. It is not a
+replacement for either the read-only audit or independent producer provenance.
+
 The remaining protected build and live consumption integration has not been accepted. No new deployment entrypoint or human gate is proposed. After that design is approved and its implementation is separately merged, obtain a new candidate artifact through the trusted path: existing PR CI artifacts are not retroactively trusted. Preserve Production Release behavior, A01 Electrical Safety, and the existing no-resubmit-on-unknown rule.
 
 ## 4. Execution, evidence and failure

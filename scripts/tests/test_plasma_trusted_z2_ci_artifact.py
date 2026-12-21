@@ -464,6 +464,42 @@ class PayloadTests(unittest.TestCase):
             self.assertEqual(observed["status"], "CANDIDATE_STATIC_INSPECTION_PASS")
             self.assertIs(observed["delivery_authorized"], False)
             self.assertNotIn("kit_path", observed)
+            fixture = ROOT / "software/python/tests/z2_kit_clean_install.py"
+            expected = {
+                "result": "PASS", "scope": "ARMv7 offline kit installation/userspace",
+                "release_id": name.removeprefix("plasma-z2-ps-kit-"),
+                "os_packages": {"chrony": "4.2-2ubuntu2.1"},
+                **dict.fromkeys(("systemd_activation", "gateway_health", "bootstrap_restart",
+                                 "time_sync", "hardware"), "NOT_RUN"),
+            }
+            def run_clean_install(command, **kwargs):
+                self.assertEqual(command[:3], ["docker", "run", "--rm"])
+                self.assertIn("--network", command)
+                self.assertEqual(command[command.index("--network") + 1], "none")
+                self.assertNotIn("--privileged", command)
+                self.assertNotIn("--env", command)
+                self.assertNotIn("--device", command)
+                mounts = [command[i + 1] for i, token in enumerate(command) if token == "--mount"]
+                self.assertEqual(len(mounts), 4)
+                self.assertTrue(all(mount.endswith(",readonly") for mount in mounts))
+                self.assertTrue(any(str(fixture) in mount for mount in mounts))
+                return subprocess.CompletedProcess(command, 0, json.dumps(expected).encode(), b"")
+            with mock.patch.object(mod.subprocess, "run", side_effect=run_clean_install) as runner:
+                accepted = mod.inspect_candidate_kit(pin, pr, commit, run, artifact, path,
+                                                     helper=helper, functional_fixture=fixture)
+                self.assertEqual(accepted["status"], "CANDIDATE_FUNCTIONAL_ACCEPTANCE_PASS")
+                self.assertEqual(accepted["kit_sha256"], inner)
+                self.assertIs(accepted["delivery_authorized"], False)
+                self.assertEqual(accepted["functional_result"]["hardware"], "NOT_RUN")
+                with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_INSPECTION_RUN_DENIED"):
+                    mod.inspect_candidate_kit(pin, pr, commit, {**run, "conclusion": "failure"},
+                                              artifact, path, helper=helper,
+                                              functional_fixture=fixture)
+                self.assertEqual(runner.call_count, 1)
+                expected["release_id"] = "wrong-release"
+                with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_FUNCTIONAL_ACCEPTANCE_DENIED"):
+                    mod.inspect_candidate_kit(pin, pr, commit, run, artifact, path, helper=helper,
+                                              functional_fixture=fixture)
             for key, value in (("path", ".github/workflows/untrusted.yml"),
                                ("event", "push"), ("conclusion", "failure")):
                 with self.subTest(key=key), self.assertRaisesRegex(
