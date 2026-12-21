@@ -103,6 +103,18 @@ For `local-control-station` release builds, the existing backend uses `node` and
 
 Path 2 and Path 3 may share the existing SWPC Runner/account where approved scope and Linux rights permit; no automatic privilege escalation or separate SW/HW Runner. Preserve device ownership, electrical safety, verified Golden recovery, Root source/manifest checks and current state. Do not invent a per-device adapter or extra approval stage.
 
+### ATC-01 decision record — Engineering Candidate Kit remains denied
+
+**Owner review checkpoint, not an admission contract or deployment permission.** Production Release admission is unchanged. Engineering Candidate admission is not implemented.
+
+The Issue #981 Work Order is authenticated by trusted main. For the existing Runtime Kit handoff, the dispatcher requires `pr_number=0`, then invokes the trusted verifier against GitHub's run and artifact metadata. That verifier requires a successful canonical main release. Only an admitted artifact is downloaded; the existing verifier then checks ZIP bytes, sidecar and Kit Manifest before the normal `plasmactl ppu update` transaction. Reference: [actual producer rejection](https://github.com/physicslu/plasma/actions/runs/50736094018/job/156560736424) for Artifact `17406666876` from Run `50725105848`: `RUN_PROVENANCE_DENIED`, exit 2; verified Kit delivery and CLI execution skipped.
+
+A canonical same-repository PR, exact head, workflow filename, successful run, artifact ID and matching digest still do not prove who controlled the build checks. The PR release workflow uses the PR merge checkout for packaging and clean-install tests and invokes repository-local reusable workflows. Its Kit can accurately report the PR merge build SHA without supplying qualification evidence independent of that checkout. At the consumption boundary, general Owner operator execution can run a PR-sourced CLI; that route is not suitable for binding a candidate Kit to an exact test PPU. Keep both boundaries fail-closed. Do not use `--kit` as an alternate handoff around provenance.
+
+Least-scope design for review: reuse the existing release workflow, GitHub-hosted build isolation, trusted Dispatcher, Kit verifier and deployment transaction. Separate candidate build inputs from the release workflow and acceptance logic rooted in protected `main`. The trusted side must produce and verify the binding independently, without passing protected credentials or a proof-writing capability to the candidate build. Reauthenticate the same-repo Owner Work Order and re-read the open PR immediately before handoff, rejecting changed HEADs; prove the build commit is the approved HEAD or the CI merge commit with independently verified base and head parents. Bind the canonical repository, trusted workflow/ref, successful run, exact Artifact ID and ZIP digest, verified inner tar and Manifest, and authorized test PPU. Execute the fixed canonical main `plasmactl ppu update` against the bound target and existing journal, not a candidate-sourced client. Do not infer physical readiness, electrical isolation or hardware authorization from this process.
+
+The missing independent producer and protected consumption binding are the only proposed scope extension. No new deployment entrypoint or human gate is proposed. After that design is approved and its implementation is separately merged, obtain a new candidate artifact through the trusted path: existing PR CI artifacts are not retroactively trusted. Preserve Production Release behavior, A01 Electrical Safety, and the existing no-resubmit-on-unknown rule.
+
 ## 4. Execution, evidence and failure
 
 For an authorized PPU Runtime deployment acceptance or benchmark, normal Path 2
