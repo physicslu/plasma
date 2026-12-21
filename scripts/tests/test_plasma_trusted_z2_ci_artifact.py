@@ -8,6 +8,7 @@ import io
 import json
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -349,6 +350,92 @@ class PayloadTests(unittest.TestCase):
                     with self.subTest(variant=variant), self.assertRaises(mod.ArtifactDenied):
                         mod.verify_kit_source(**kwargs)
 
+
+    @staticmethod
+    def make_offline_kit(path: Path, name: str, manifest_sha: str) -> str:
+        """Create inert bytes in the real Kit layout; nothing is executable."""
+        manifest = json.dumps(dict(git_sha=manifest_sha, role="ppu",
+                                   target="linux-armv7l", product_version="0.2.1")).encode()
+
+        def pack(files):
+            out = io.BytesIO()
+            with tarfile.open(fileobj=out, mode="w:gz") as tar:
+                for filename, data in sorted(files.items()):
+                    info = tarfile.TarInfo(filename)
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+            return out.getvalue()
+
+        files = {f"scripts/{p}": b"inert fixture" for p in (
+            "plasmactl", "plasmactl-z2-ps", "ppu-bootstrap-deployment.py",
+            "ppu-z2-installer.py", "z2-python-runtime.py", "openocd-runtime.py",
+            "ppu_runtime_local_readiness.py",
+        )}
+        files["utilities/plasmactl/src/plasma_cli/main.py"] = b"inert fixture"
+        for label, payload in (
+            ("ppu", pack({"plasma-release/release.json": manifest})),
+            ("python", b"not a runtime"), ("openocd", b"not an engine"),
+        ):
+            filename = f"plasma-{label}-fixture-linux-armv7l.tar.gz"
+            files[f"artifacts/{filename}"] = payload
+            files[f"artifacts/{filename}.sha256"] = (
+                f"{hashlib.sha256(payload).hexdigest()}  {filename}\n".encode())
+        files["SHA256SUMS"] = "".join(
+            f"{hashlib.sha256(data).hexdigest()}  {file}\n"
+            for file, data in sorted(files.items())).encode()
+        inner = pack({f"{name}/{file}": data for file, data in files.items()})
+        digest = hashlib.sha256(inner).hexdigest()
+        filename = name + ".tar.gz"
+        with zipfile.ZipFile(path, "w") as outer:
+            outer.writestr(filename, inner)
+            outer.writestr(filename + ".sha256", f"{digest}  {filename}\n")
+        return digest
+
+    def test_offline_real_kit_verifier_and_candidate_binding(self):
+        """Integrated bytes-to-binding test, not protected producer evidence."""
+        for scenario in ("valid", "manifest", "digest", "withdrawn-head", "target"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                args = CandidateDeliveryBindingTests().records()
+                owner, acceptance = args["owner"], args["acceptance"]
+                build = owner["build_sha"]
+                name = f"plasma-z2-ps-kit-0.2.1-{build[:12]}"
+                zipped = root / "source.zip"
+                inner = self.make_offline_kit(zipped, name, "5" * 40 if scenario == "manifest" else build)
+                digest = "f" * 64 if scenario == "digest" else mod.sha256(zipped)
+                owner["zip_sha256"] = acceptance["zip_sha256"] = digest
+                acceptance["kit_sha256"] = inner
+                metadata = {key: owner[key] for key in ("run_id", "artifact_id", "repository", "zip_sha256")}
+                metadata.update(status="TRUSTED_CI_ARTIFACT_ADMITTED", source_sha=build, artifact_name=name)
+                admission = root / "admission.json"
+                receipt = root / "verified.json"
+                output_env = root / "output-env"
+                admission.write_text(json.dumps(metadata), encoding="utf-8")
+                result = subprocess.run(
+                    [sys.executable, str(ROOT / "scripts/plasma_trusted_z2_ci_artifact.py"),
+                     "verify", "--admission", str(admission), "--zip", str(zipped),
+                     "--destination", str(root / "private"), "--helper",
+                     str(ROOT / "ps/bootstrap/ppu-bootstrap-kit.py"),
+                     "--receipt", str(receipt), "--github-env", str(output_env)],
+                    capture_output=True, text=True, timeout=30)
+                if scenario in ("manifest", "digest"):
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertFalse(receipt.exists())
+                    self.assertFalse(output_env.exists())
+                    self.assertIn("PPU_SOURCE_IDENTITY_MISMATCH" if scenario == "manifest"
+                                  else "ARTIFACT_ZIP_SHA256_MISMATCH", result.stderr)
+                    continue
+                self.assertEqual(result.returncode, 0, result.stderr)
+                args["kit"] = json.loads(receipt.read_text(encoding="utf-8"))
+                if scenario == "withdrawn-head":
+                    args["pr"]["head"]["sha"] = "4" * 40
+                    with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_LIVE_REF_MISMATCH"):
+                        mod.verify_candidate_delivery_binding(**args)
+                elif scenario == "target":
+                    with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_TARGET_DENIED"):
+                        mod.verify_candidate_delivery_binding(**{**args, "target_ppu": "different-ppu"})
+                else:
+                    self.assertIsNone(mod.verify_candidate_delivery_binding(**args))
 
     def test_path2_shares_main_only_ci_kit_verification_without_cli_secrets(self):
         workflow = (ROOT / ".github/workflows/plasma-engineering-runtime-dispatch.yml").read_text()
