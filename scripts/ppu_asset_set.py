@@ -351,6 +351,7 @@ def read_active_resource_identity(product_root: Path) -> dict[str, Any]:
             "generation": before["generation"],
             "resource_set": json.loads(json.dumps(resource)),
             "resource_set_sha256": digest,
+            "active_set": dict(before),  # the read_active record this call verified
         }
     try:
         from plasma_opf import bundle_v3
@@ -405,6 +406,7 @@ def read_active_resource_identity(product_root: Path) -> dict[str, Any]:
         "generation": before["generation"],
         "resource_set": resource,
         "resource_set_sha256": digest,
+        "active_set": dict(before),  # the read_active record this call verified
     }
 
 
