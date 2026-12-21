@@ -608,7 +608,7 @@ def parse_resource_set(payload: object) -> dict[str, Any]:
         _need(c == expected, "RESOURCE_NEUTRAL_PROFILE_MISMATCH")
     fpga = payload["fpga_package"]
     _need(fpga is None and "fpga-image" not in kinds
-          or type(fpga) is str and seen.get(fpga) == "fpga-image" and fpga in profile["requires"],
+          or type(fpga) is str and seen.get(fpga) == "fpga-image",
           "RESOURCE_FPGA_PACKAGE_INVALID")
     return json.loads(canonical_json(payload))
 

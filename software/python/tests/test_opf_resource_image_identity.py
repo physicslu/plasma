@@ -578,13 +578,13 @@ def test_gateway_rejects_retired_bundle_reference(operation):
         handler._job_request(body, client_id="plasma-web")
 
 
-def test_bundle_with_extra_or_fpga_package_is_outside_contract():
+def test_bundle_with_incomplete_fpga_package_is_rejected():
     built = bundle_v3.build_user_image_bundle(route(), FW_A)
     members = zip_members(built.archive)
     manifest = json.loads(members["manifest.json"])
     manifest["packages"].append({"id": "fpga-x", "kind": "fpga-image", "version": "1",
                                  "requires": [], "files": []})
-    with pytest.raises(BundleBuildError, match="BUNDLE_PACKAGE_SET_UNSUPPORTED"):
+    with pytest.raises(BundleBuildError, match="RESOURCE_PACKAGE_FILES_INVALID"):
         bundle_v3.identity_from_manifest(manifest, lambda p: members[p])
 
 
