@@ -163,6 +163,51 @@ def verify_candidate_build_input(pr: dict, commit: dict, *, pr_number: int,
              "CANDIDATE_MERGE_PARENTS_MISMATCH")
 
 
+def verify_candidate_delivery_binding(
+    *, owner: dict, acceptance: dict, kit: dict, pr: dict, commit: dict,
+    target_ppu: str,
+) -> None:
+    """Check binding immediately before handoff, without granting authority.
+
+    The trusted caller must authenticate the Work Order, obtain acceptance
+    from the protected producer (never from the candidate ZIP), verify Kit
+    bytes with the canonical verifier, and fetch live canonical GitHub
+    metadata. Nothing here authenticates a caller or executes deployment.
+    """
+    need(all(type(record) is dict for record in (owner, acceptance, kit)),
+         "CANDIDATE_DELIVERY_RECORD_INVALID")
+    need(type(target_ppu) is str and
+         re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", target_ppu) is not None and
+         target_ppu == owner.get("target_ppu") == acceptance.get("target_ppu"),
+         "CANDIDATE_TARGET_DENIED")
+    need(owner.get("repository") == acceptance.get("repository") ==
+         kit.get("repository") == REPOSITORY and
+         acceptance.get("result") == "PASS" and
+         kit.get("status") == "TRUSTED_CI_ARTIFACT_VERIFIED",
+         "CANDIDATE_ACCEPTANCE_REQUIRED")
+    for key in ("pr_number", "run_id", "artifact_id"):
+        value = owner.get(key)
+        need(type(value) is int and value > 0 and
+             type(acceptance.get(key)) is int and acceptance[key] == value,
+             "CANDIDATE_ACCEPTANCE_BINDING_MISMATCH")
+    for key in ("head_sha", "base_sha", "build_sha", "zip_sha256"):
+        value = owner.get(key)
+        pattern = SHA256 if key == "zip_sha256" else SHA40
+        need(type(value) is str and pattern.fullmatch(value) is not None and
+             acceptance.get(key) == value, "CANDIDATE_ACCEPTANCE_BINDING_MISMATCH")
+    for key in ("run_id", "artifact_id"):
+        need(type(kit.get(key)) is int and kit[key] == owner[key],
+             "CANDIDATE_KIT_BINDING_MISMATCH")
+    inner = kit.get("kit_sha256")
+    need(kit.get("source_sha") == owner["build_sha"] and
+         kit.get("zip_sha256") == owner["zip_sha256"] and
+         type(inner) is str and SHA256.fullmatch(inner) is not None and
+         acceptance.get("kit_sha256") == inner, "CANDIDATE_KIT_BINDING_MISMATCH")
+    verify_candidate_build_input(
+        pr, commit, pr_number=owner["pr_number"], head_sha=owner["head_sha"],
+        base_sha=owner["base_sha"], build_sha=owner["build_sha"])
+
+
 def extract_verified_zip(path: Path, admission: dict, destination: Path) -> tuple[Path, Path, str]:
     need(path.is_file() and not path.is_symlink() and
          0 < path.stat().st_size <= MAX_ZIP_BYTES, "ARTIFACT_ZIP_INVALID")

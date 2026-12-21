@@ -165,6 +165,64 @@ class CandidateBuildInputTests(unittest.TestCase):
             mod.admit(run, listing, source_sha=self.head, run_id=RUN_ID)
 
 
+class CandidateDeliveryBindingTests(unittest.TestCase):
+    def records(self):
+        identities = CandidateBuildInputTests()
+        pr, commit = identities.records()
+        owner = {
+            "repository": mod.REPOSITORY, "target_ppu": "test-ppu", "pr_number": 42,
+            "head_sha": identities.head, "base_sha": identities.base, "build_sha": identities.build,
+            "run_id": RUN_ID, "artifact_id": 13433061529, "zip_sha256": "a" * 64,
+        }
+        acceptance = {**owner, "result": "PASS", "kit_sha256": "b" * 64}
+        kit = {
+            "repository": mod.REPOSITORY, "status": "TRUSTED_CI_ARTIFACT_VERIFIED",
+            "source_sha": identities.build, "run_id": owner["run_id"],
+            "artifact_id": owner["artifact_id"], "zip_sha256": "a" * 64,
+            "kit_sha256": "b" * 64,
+        }
+        return dict(owner=owner, acceptance=acceptance, kit=kit, pr=pr,
+                    commit=commit, target_ppu="test-ppu")
+
+    def test_matching_delivery_binding(self):
+        self.assertIsNone(mod.verify_candidate_delivery_binding(**self.records()))
+
+    def test_missing_independent_acceptance_or_wrong_target_is_denied(self):
+        for source, key, value, reason in (
+            ("acceptance", "result", "FAIL", "CANDIDATE_ACCEPTANCE_REQUIRED"),
+            ("acceptance", "target_ppu", "other-ppu", "CANDIDATE_TARGET_DENIED"),
+            ("owner", "target_ppu", None, "CANDIDATE_TARGET_DENIED"),
+            ("kit", "status", "TRUSTED_CI_ARTIFACT_ADMITTED", "CANDIDATE_ACCEPTANCE_REQUIRED"),
+        ):
+            args = self.records()
+            args[source][key] = value
+            with self.subTest(source=source, key=key), self.assertRaisesRegex(mod.ArtifactDenied, reason):
+                mod.verify_candidate_delivery_binding(**args)
+        with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_TARGET_DENIED"):
+            mod.verify_candidate_delivery_binding(**{**self.records(), "target_ppu": "other-ppu"})
+
+    def test_proof_and_kit_cannot_drift_from_owner_request(self):
+        for source, key, value, reason in (
+            ("acceptance", "artifact_id", 1, "CANDIDATE_ACCEPTANCE_BINDING_MISMATCH"),
+            ("acceptance", "run_id", True, "CANDIDATE_ACCEPTANCE_BINDING_MISMATCH"),
+            ("acceptance", "zip_sha256", "c" * 64, "CANDIDATE_ACCEPTANCE_BINDING_MISMATCH"),
+            ("kit", "run_id", 1, "CANDIDATE_KIT_BINDING_MISMATCH"),
+            ("kit", "kit_sha256", "c" * 64, "CANDIDATE_KIT_BINDING_MISMATCH"),
+            ("kit", "zip_sha256", "c" * 64, "CANDIDATE_KIT_BINDING_MISMATCH"),
+            ("kit", "source_sha", "4" * 40, "CANDIDATE_KIT_BINDING_MISMATCH"),
+        ):
+            args = self.records()
+            args[source][key] = value
+            with self.subTest(source=source, key=key), self.assertRaisesRegex(mod.ArtifactDenied, reason):
+                mod.verify_candidate_delivery_binding(**args)
+
+    def test_live_head_must_still_match_after_kit_verification(self):
+        args = self.records()
+        args["pr"]["head"]["sha"] = "4" * 40
+        with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_LIVE_REF_MISMATCH"):
+            mod.verify_candidate_delivery_binding(**args)
+
+
 class PayloadTests(unittest.TestCase):
     @staticmethod
     def create_zip(path: Path, *, content: bytes = b"test kit payload",
