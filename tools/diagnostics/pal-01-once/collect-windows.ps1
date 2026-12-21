@@ -16,7 +16,10 @@ while ([DateTime]::UtcNow -lt $end) {
     } catch {
         $disks = @(); Write-Warning "Windows disk perf counters not available"
     }
-    [ordered]@{utc=$now; processes=$rows; host_disk=$disks; requested=$ProcessId} |
+    try {
+        $hostCpu = (Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime
+    } catch { $hostCpu = $null }
+    [ordered]@{utc=$now; processes=$rows; host_disk=$disks; host_cpu_pct=$hostCpu; requested=$ProcessId} |
       ConvertTo-Json -Depth 5 -Compress | Add-Content -Encoding utf8 -LiteralPath $Output
     if ($rows.Count -eq 0) { break }
     Start-Sleep -Seconds 1

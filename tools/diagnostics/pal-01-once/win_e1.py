@@ -1,9 +1,12 @@
 """PAL-01 E1 helpers for the Windows Source preflight (diagnostic only).
 
   stamp            print perf_counter_ns / monotonic_ns / time_ns (round boundaries)
-  low  --out --rounds N   single-PPU 8-Site Manager API batches (low-volume segment);
+  low  --out --rounds N [--ppus P --sites S --kind K --first-round F]
+                   Manager API batches over P PPUs x S Sites (default 1 x 8 = S02; the
+                   S01/S03/S04/S05api scaling points use the same path);
                    reuses demo/tools/mock-cd.py; exit 1 = natural failure, 2 = tool error
   probe            post-run flush probe: GET every Gateway / Bootstrap listener twice
+  clock            clock API / implementation / reported and observed resolution
 """
 import argparse
 import base64
@@ -37,19 +40,24 @@ def low(args):
     rounds = []
     code = 0
     for n in range(1, args.rounds + 1):
-        alias = f"mock-ppu-{(n - 1) % 8 + 1:02d}"
-        body = {"icpn": cd.MOCK_ROUTE_ICPN, "targets": [{"ppu_alias": alias, "site_ids": list(range(1, 9))}],
+        if args.ppus == 1:  # rotate the single PPU so every listener is exercised
+            aliases = [f"mock-ppu-{(n - 1) % 8 + 1:02d}"]
+        else:
+            aliases = [f"mock-ppu-{i:02d}" for i in range(1, args.ppus + 1)]
+        body = {"icpn": cd.MOCK_ROUTE_ICPN,
+                "targets": [{"ppu_alias": a, "site_ids": list(range(1, args.sites + 1))} for a in aliases],
                 "operations": ["erase", "program", "verify"], "image_base64": image,
                 "image_filename": "pal01-e1-low.bin"}
         b = stamp()
         failure = batch = None
         try:
-            batch = cd.run_manager_batch(body, label=f"E1 low round {n} {alias}")
+            batch = cd.run_manager_batch(body, label=f"E1 {args.kind} round {n} {'+'.join(aliases)}")
         except Exception as exc:  # first natural failure: record and stop, never retry
             failure = f"{type(exc).__name__}: {exc}"[:4000]
         e = stamp()
         units = (batch or {}).get("units") or []
-        rounds.append({"round": n, "kind": "low", "targets": [alias], "mono_begin_ns": b["perf_ns"],
+        rounds.append({"round": args.first_round + n - 1, "kind": args.kind, "ppus": args.ppus,
+                       "sites": args.sites, "targets": aliases, "mono_begin_ns": b["perf_ns"],
                        "mono_end_ns": e["perf_ns"], "monotonic_begin_ns": b["monotonic_ns"],
                        "monotonic_end_ns": e["monotonic_ns"], "wall_begin_ns": b["wall_ns"], "wall_end_ns": e["wall_ns"],
                        "elapsed_s": (e["perf_ns"] - b["perf_ns"]) / 1e9, "failure": failure,
@@ -78,17 +86,47 @@ def probe(_args):
     return 0
 
 
+def clock(_args):
+    import platform
+    out = {"python": sys.version, "platform": platform.platform(),
+           "m0_clock_api": "time.monotonic (plasma_manager.programming default; durations) "
+                           "+ time.monotonic_ns (record timestamp)",
+           "timing_trace_clock_api": "time.perf_counter_ns (pal_trace._now)"}
+    for name, fn in (("monotonic", time.monotonic_ns), ("perf_counter", time.perf_counter_ns),
+                     ("time", time.time_ns), ("thread_time", time.thread_time_ns)):
+        info = time.get_clock_info(name)
+        steps, last, end = {}, fn(), time.perf_counter_ns() + 300_000_000
+        while time.perf_counter_ns() < end:  # observe the real step size for 0.3 s
+            now = fn()
+            if now != last:
+                d = now - last
+                steps[d] = steps.get(d, 0) + 1
+                last = now
+        top = sorted(steps.items(), key=lambda kv: -kv[1])[:5]
+        out[name] = {"implementation": info.implementation, "reported_resolution_s": info.resolution,
+                     "monotonic": info.monotonic, "adjustable": info.adjustable,
+                     "observed_min_step_ns": min(steps) if steps else None,
+                     "observed_top_steps_ns": top, "observed_changes_in_0_3s": sum(steps.values())}
+    print(json.dumps(out, indent=1))
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("stamp")
     lo = sub.add_parser("low"); lo.add_argument("--out", required=True); lo.add_argument("--rounds", type=int, default=4)
+    lo.add_argument("--ppus", type=int, choices=(1, 2, 4, 8), default=1)
+    lo.add_argument("--sites", type=int, choices=(1, 8), default=8)
+    lo.add_argument("--kind", default="low")
+    lo.add_argument("--first-round", type=int, default=1)
     sub.add_parser("probe")
+    sub.add_parser("clock")
     args = ap.parse_args()
     if args.cmd == "stamp":
         print(json.dumps(stamp()))
         return 0
-    return low(args) if args.cmd == "low" else probe(args)
+    return {"low": low, "probe": probe, "clock": clock}[args.cmd](args)
 
 
 if __name__ == "__main__":

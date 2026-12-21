@@ -15,6 +15,10 @@ jobs:
       PAL_SOURCE_SHA: '5f340335c1af5e8dfac6c4ae842c56de79864ed8'
       PAL_KIT_SHA256: '40279a7017b39a5058b77b74e249522784475c68e5af16d24163439aa1c7d6d9'
     steps:
+      # Windows images default to core.autocrlf=true; keep kit bytes identical to the lock.
+      - name: Keep LF line endings
+        shell: pwsh
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

@@ -1,7 +1,10 @@
-# PAL-01 E1 Windows Source preflight (Owner decision 2026-12-21, D7-D10).
-# One job, five fresh process generations: OFF, TIMING, OFF, TIMING, ATTRIBUTION.
-# Per stack: 4 low-volume single-PPU 8-Site API rounds, then 3 Browser 8x8 rounds
-# (same Playwright spec and 5 s post-round wait as Source run 50600232106).
+# PAL-01 E1 Windows Source preflight (Owner decisions 2026-12-21: D7-D12, E1 Recovery,
+# Mock Resource Contention Isolation). One job, five fresh process generations:
+# OFF, TIMING, OFF, TIMING, ATTRIBUTION. Per stack, in priority order:
+#   S02  4 x Manager API 1 PPU x 8 Sites (low-volume segment)
+#   S05  3 x Browser 8 PPU x 8 Sites (same Playwright spec and 5 s wait as run 50600232106)
+#   OFF/TIMING stacks only, while the script budget allows: API scaling sweep
+#   S01 1x1, S03 2x8, S04 4x8, S05api 8x8 (2 rounds each, same API path as S02).
 # First natural failure stops the whole job; no retry, no injected delay.
 $ErrorActionPreference = 'Stop'
 $kit = "$env:RUNNER_TEMP/pal-kit"
@@ -22,6 +25,10 @@ $env:PYTHONUNBUFFERED='1'
 $Stacks = @('off','timing','off','timing','attribution')
 $LowRounds = 4
 $BrowserRounds = 3
+$Sweep = @(@{kind='S01'; ppus=1; sites=1}, @{kind='S03'; ppus=2; sites=8}, @{kind='S04'; ppus=4; sites=8}, @{kind='S05api'; ppus=8; sites=8})
+$SweepRounds = 2
+$ScriptBudgetMinutes = 48   # job limit 65 min minus setup; unfinished items are recorded, never extended
+$jobClock = [Diagnostics.Stopwatch]::StartNew()
 
 function Set-Mode([string]$Mode, [string]$TraceDir) {
   Remove-Item Env:PAL_TRACE_DIR -ErrorAction SilentlyContinue
@@ -47,7 +54,14 @@ function Tcp-Snapshot([string]$Path, [string]$Label) {
   (netstat -s -p tcp) | Add-Content -Encoding utf8 -LiteralPath $Path
 }
 function Kill-Tree($Process) {
+  $ErrorActionPreference = 'Continue'
   if ($Process -and -not $Process.HasExited) { & taskkill /PID $Process.Id /T /F 2>&1 | Out-Null }
+}
+function Stop-StackProcesses([string]$Marker) {
+  # Only this job's own stack processes (their command line names this stack's state dir).
+  $ErrorActionPreference = 'Continue'
+  Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*$Marker*" -and $_.ProcessId -ne $PID } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 function Wait-PortsFree([int]$Seconds = 60) {
   $ports = @(18180, 15173, 18080, 18081, 18082)
@@ -67,6 +81,8 @@ $env:PAL_TRACE_DIR = "$env:RUNNER_TEMP/pal-trace-probe"
 & $py -I -c "import sys; assert 'pal_trace' in sys.modules"
 if ($LASTEXITCODE) { throw 'trace startup under -I failed' }
 Remove-Item Env:PAL_TRACE_DIR
+# T02 clock-resolution contract evidence (same interpreter as the Manager).
+(Invoke-Helper @('clock')).out | Set-Content -Encoding utf8 "$ev/clock-resolution.json"
 
 $firstFailure = $null
 $n = 0
@@ -74,7 +90,7 @@ foreach ($mode in $Stacks) {
   $n++
   $sd = "$ev/stack-$('{0:00}' -f $n)-$mode"
   New-Item -ItemType Directory -Path $sd, "$sd/trace" | Out-Null
-  $traceDir = "$env:RUNNER_TEMP/pal-trace-$n"
+  $traceDir = "$sd/trace"  # written in place: survives a cancelled job for the upload step
   Set-Mode $mode $traceDir
   $manager = $null; $web = $null; $sampler = $null
   $rounds = @()
@@ -153,6 +169,21 @@ foreach ($mode in $Stacks) {
         Start-Sleep -Seconds 5
       }
     } finally { Pop-Location }
+
+    # Scaling sweep (Mock Resource Contention Isolation), same Manager API path as S02.
+    if ($mode -ne 'attribution') {
+      $next = $LowRounds + $BrowserRounds + 1
+      foreach ($pt in $Sweep) {
+        if ($jobClock.Elapsed.TotalMinutes -ge $ScriptBudgetMinutes) { $meta["skipped_$($pt.kind)"] = 'time budget'; continue }
+        $out = "$sd/sweep-$($pt.kind).json"
+        $r = Invoke-Helper @('low','--out',$out,'--rounds',"$SweepRounds",'--ppus',"$($pt.ppus)",'--sites',"$($pt.sites)",'--kind',$pt.kind,'--first-round',"$next")
+        Tcp-Snapshot "$sd/netstat-tcp.txt" "after-$($pt.kind)"
+        if ($r.code -eq 2) { $meta["blocked_$($pt.kind)"] = 'helper tool error'; continue }
+        if (Test-Path $out) { $rounds += @(Get-Content -Raw $out | ConvertFrom-Json) }
+        if ($r.code -eq 1) { throw "Natural failure in scaling point $($pt.kind) (stack $n $mode); no rerun" }
+        $next += $SweepRounds
+      }
+    }
   } catch {
     $firstFailure = "stack $n ($mode): $($_.Exception.Message)"
     $meta.failure = $firstFailure
@@ -162,6 +193,7 @@ foreach ($mode in $Stacks) {
     if ($mode -ne 'off') { $null = Invoke-Helper @('probe') }
     $meta.probe_end = (Stamp)
     foreach ($p in @($sampler, $web, $manager)) { Kill-Tree $p }
+    Stop-StackProcesses "pal-state-$n"
     # Manager logs stay in RUNNER_TEMP: export only M0 timing lines, plus a tail on failure.
     foreach ($f in @("manager-$n.err","manager-$n.out")) {
       $lp = "$env:RUNNER_TEMP/$f"
@@ -170,11 +202,12 @@ foreach ($mode in $Stacks) {
         if ($meta.failure) { Get-Content -LiteralPath $lp -Tail 300 | Set-Content -Encoding utf8 "$sd/$f.tail" }
       }
     }
-    if (Test-Path -LiteralPath $traceDir) { Get-ChildItem -LiteralPath $traceDir -Filter 'trace-*.jsonl' | Copy-Item -Destination "$sd/trace" }
     ConvertTo-Json -InputObject @($rounds) -Depth 6 | Set-Content -Encoding utf8 "$sd/rounds.json"
     $meta | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 "$sd/meta.json"
   }
   if ($firstFailure) { break }
 }
 @{first_failure=$firstFailure; stacks_planned=$Stacks; stacks_run=$n} | ConvertTo-Json | Set-Content -Encoding utf8 "$ev/e1-summary.json"
-if ($firstFailure) { Write-Warning "E1 stopped at first natural failure: $firstFailure" }
+# Explicit exit: never let a teardown tool's exit code (taskkill) decide the step result.
+if ($firstFailure) { Write-Warning "E1 stopped at first natural failure: $firstFailure"; exit 3 }
+exit 0
