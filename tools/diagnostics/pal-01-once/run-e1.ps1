@@ -1,10 +1,11 @@
-# PAL-01 E1 Windows Source preflight (Owner decisions 2026-12-21: D7-D12, E1 Recovery,
-# Mock Resource Contention Isolation). One job, five fresh process generations:
-# OFF, TIMING, OFF, TIMING, ATTRIBUTION. Per stack, in priority order:
-#   S02  4 x Manager API 1 PPU x 8 Sites (low-volume segment)
-#   S05  3 x Browser 8 PPU x 8 Sites (same Playwright spec and 5 s wait as run 50600232106)
-#   OFF/TIMING stacks only, while the script budget allows: API scaling sweep
-#   S01 1x1, S03 2x8, S04 4x8, S05api 8x8 (2 rounds each, same API path as S02).
+# PAL-01 E1 Windows Source preflight, Recovery 2 (Owner decisions 2026-12-21, D13-D15).
+# One job, three fresh process generations in Owner priority order:
+#   stack 1 TIMING:      S02 API 1x8 (4) -> S05 API 8x8 (3) -> S05 Browser 8x8 (3) -> S03 API 2x8 (2) -> S04 API 4x8 (2)
+#   stack 2 ATTRIBUTION: S02 API (2) -> S05 API (2)
+#   stack 3 OFF:         S02 API (4) -> S05 API (3) -> S03 (2) -> S04 (2)   (additional OFF baseline)
+# The remaining script budget is checked before every round; a round that does not fit is
+# recorded as skipped, never squeezed in. Diagnostic commands (netstat, clock, flush probe)
+# each run under their own cap; a cap hit is recorded and does not block the run.
 # First natural failure stops the whole job; no retry, no injected delay.
 $ErrorActionPreference = 'Stop'
 $kit = "$env:RUNNER_TEMP/pal-kit"
@@ -22,12 +23,18 @@ $env:MOCK_CD_CONSOLE_PPU_ALIAS='mock-ppu-01'
 $env:PLASMA_INSTALLED_MOCK_FLEET='8x8'
 $env:PLASMA_M0_TIMING='1'
 $env:PYTHONUNBUFFERED='1'
-$Stacks = @('off','timing','off','timing','attribution')
-$LowRounds = 4
-$BrowserRounds = 3
-$Sweep = @(@{kind='S01'; ppus=1; sites=1}, @{kind='S03'; ppus=2; sites=8}, @{kind='S04'; ppus=4; sites=8}, @{kind='S05api'; ppus=8; sites=8})
-$SweepRounds = 2
-$ScriptBudgetMinutes = 48   # job limit 65 min minus setup; unfinished items are recorded, never extended
+function Pt([string]$Kind, [string]$Entry, [int]$Ppus, [int]$Rounds) { return @{kind=$Kind; entry=$Entry; ppus=$Ppus; sites=8; rounds=$Rounds} }
+$Plan = [ordered]@{
+  timing      = @((Pt 'S02' api 1 4), (Pt 'S05api' api 8 3), (Pt 'S05browser' browser 8 3), (Pt 'S03' api 2 2), (Pt 'S04' api 4 2))
+  attribution = @((Pt 'S02' api 1 2), (Pt 'S05api' api 8 2))
+  off         = @((Pt 'S02' api 1 4), (Pt 'S05api' api 8 3), (Pt 'S03' api 2 2), (Pt 'S04' api 4 2))
+}
+$Stacks = @($Plan.Keys)
+# The run step is capped at 56 min in the workflow (job 65 min) so collection and upload
+# always have time. No round starts unless its worst case still ends inside this budget.
+$ScriptBudgetMinutes = 50
+$RoundReserveMinutes = @{api=2; browser=4}
+$StackTeardownMinutes = 2
 $jobClock = [Diagnostics.Stopwatch]::StartNew()
 
 function Set-Mode([string]$Mode, [string]$TraceDir) {
@@ -48,10 +55,41 @@ function Invoke-Helper([string[]]$HelperArgs) {
   }
 }
 function Stamp { return ((Invoke-Helper @('stamp')).out | ConvertFrom-Json) }
+$CapErrors = [Collections.ArrayList]::new()
+function Invoke-Capped([string]$Exe, [string[]]$ArgList, [int]$Seconds, [string]$OutFile) {
+  # Non-essential diagnostic command under its own cap: a hang is recorded, then killed.
+  $tmp = "$env:RUNNER_TEMP/capped-$([guid]::NewGuid().ToString('N'))"
+  $p = Start-Process -PassThru -NoNewWindow -FilePath $Exe -ArgumentList $ArgList -RedirectStandardOutput "$tmp.out" -RedirectStandardError "$tmp.err"
+  $null = $p.Handle  # cache the handle so ExitCode is readable after exit
+  $done = $p.WaitForExit($Seconds * 1000)
+  if (-not $done) { & taskkill /PID $p.Id /T /F 2>&1 | Out-Null; Start-Sleep -Milliseconds 300 }
+  foreach ($f in @("$tmp.out", "$tmp.err")) { if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f | Add-Content -Encoding utf8 -LiteralPath $OutFile; Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue } }
+  if (-not $done) {
+    $msg = "CAP_EXCEEDED ${Seconds}s: $Exe $($ArgList -join ' ')"
+    Add-Content -Encoding utf8 -LiteralPath $OutFile -Value $msg
+    $null = $CapErrors.Add(@{utc=[DateTime]::UtcNow.ToString('o'); error=$msg})
+    return $null
+  }
+  return $p.ExitCode
+}
 function Tcp-Snapshot([string]$Path, [string]$Label) {
+  # -n: numeric only (run 50734261365 lost 59 min to reverse name resolution).
   $s = Stamp
   Add-Content -Encoding utf8 -LiteralPath $Path -Value "### $Label perf_ns=$($s.perf_ns) wall_ns=$($s.wall_ns)"
-  (netstat -s -p tcp) | Add-Content -Encoding utf8 -LiteralPath $Path
+  $null = Invoke-Capped 'netstat' @('-n','-s','-p','tcp') 90 $Path
+}
+function Invoke-HelperCapped([string[]]$HelperArgs, [int]$Seconds, [string]$OutFile) {
+  $saved = @($env:PAL_TRACE_DIR, $env:PAL_E0_ABLATE)
+  Remove-Item Env:PAL_TRACE_DIR -ErrorAction SilentlyContinue
+  Remove-Item Env:PAL_E0_ABLATE -ErrorAction SilentlyContinue
+  try { return Invoke-Capped $py (@('-I', (Arg "$kit/win_e1.py")) + $HelperArgs) $Seconds $OutFile }
+  finally {
+    if ($saved[0]) { $env:PAL_TRACE_DIR = $saved[0] }
+    if ($saved[1]) { $env:PAL_E0_ABLATE = $saved[1] }
+  }
+}
+function Budget-Allows([string]$Entry) {
+  return ($jobClock.Elapsed.TotalMinutes + $RoundReserveMinutes[$Entry] + $StackTeardownMinutes) -le $ScriptBudgetMinutes
 }
 function Kill-Tree($Process) {
   $ErrorActionPreference = 'Continue'
@@ -82,7 +120,7 @@ $env:PAL_TRACE_DIR = "$env:RUNNER_TEMP/pal-trace-probe"
 if ($LASTEXITCODE) { throw 'trace startup under -I failed' }
 Remove-Item Env:PAL_TRACE_DIR
 # T02 clock-resolution contract evidence (same interpreter as the Manager).
-(Invoke-Helper @('clock')).out | Set-Content -Encoding utf8 "$ev/clock-resolution.json"
+$null = Invoke-HelperCapped @('clock') 60 "$ev/clock-resolution.json"
 
 $firstFailure = $null
 $n = 0
@@ -94,7 +132,8 @@ foreach ($mode in $Stacks) {
   Set-Mode $mode $traceDir
   $manager = $null; $web = $null; $sampler = $null
   $rounds = @()
-  $meta = [ordered]@{mode=$mode; stack=$n; trace_mode_env=@{PAL_TRACE_DIR=[bool]$env:PAL_TRACE_DIR; PAL_E0_ABLATE=$env:PAL_E0_ABLATE}}
+  $meta = [ordered]@{mode=$mode; stack=$n; trace_mode_env=@{PAL_TRACE_DIR=[bool]$env:PAL_TRACE_DIR; PAL_E0_ABLATE=$env:PAL_E0_ABLATE}; skipped=@()}
+  if (-not (Budget-Allows 'api')) { $meta.skipped += @('whole stack: time budget'); $meta | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 "$sd/meta.json"; continue }
   try {
     Wait-PortsFree
     Write-Host "E1 stack $n mode=$mode begin UTC $([DateTime]::UtcNow.ToString('o'))"
@@ -130,31 +169,38 @@ foreach ($mode in $Stacks) {
     $sampleCmd = "& '$kit/collect-windows.ps1' -ProcessId @($((@($managerPid,$web.Id)+@($roleProcs.ProcessId)) -join ',')) -Output '$sd/windows-perf.jsonl' -Seconds 1800"
     $sampler = Start-Process -PassThru -FilePath $pwshExe -ArgumentList @('-NoProfile','-EncodedCommand',[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($sampleCmd)))
 
-    # Low-volume segment (observer-effect thresholds, T02 7.1).
-    Tcp-Snapshot "$sd/netstat-tcp.txt" 'before-low'
-    $low = Invoke-Helper @('low','--out',"$sd/low-rounds.json",'--rounds',"$LowRounds")
-    Tcp-Snapshot "$sd/netstat-tcp.txt" 'after-low'
-    if ($low.code -eq 2) { $meta.low_volume = 'BLOCKED: helper tool error (see low-rounds.json)' }
-    elseif (Test-Path "$sd/low-rounds.json") { $rounds += @(Get-Content -Raw "$sd/low-rounds.json" | ConvertFrom-Json) }
-    if ($low.code -eq 1) { throw "Natural failure in low-volume round (stack $n $mode); no rerun" }
-
-    # Browser 8x8 rounds (Source workload).
-    Push-Location "$src/controller/web/e2e"
-    try {
-      for ($i = 1; $i -le $BrowserRounds; $i++) {
-        if ($manager.HasExited -or $web.HasExited -or -not (Get-Process -Id $managerPid -ErrorAction SilentlyContinue)) { throw "Source process did not survive round $i" }
-        $b = Stamp
-        Write-Host "E1 stack $n $mode browser round $i begin UTC $([DateTime]::UtcNow.ToString('o')); Manager PID=$managerPid"
-        $ErrorActionPreference = 'Continue'
-        & $node node_modules/@playwright/test/cli.js test --config=playwright.mock-cd.config.ts installed-mock-batch.spec.ts --reporter=line 2>&1 |
-          Tee-Object -FilePath "$sd/round-$i.log"
-        $testExit = $LASTEXITCODE
-        $ErrorActionPreference = 'Stop'
-        $e = Stamp
-        $rec = [ordered]@{round=$LowRounds + $i; kind='full'; mono_begin_ns=[long]$b.perf_ns; mono_end_ns=[long]$e.perf_ns;
+    Tcp-Snapshot "$sd/netstat-tcp.txt" 'stack-begin'
+    $roundNo = 0
+    foreach ($pt in $Plan[$mode]) {
+      for ($k = 1; $k -le $pt.rounds; $k++) {
+        if (-not (Budget-Allows $pt.entry)) { $meta.skipped += @("$($pt.kind) round $k/$($pt.rounds): time budget"); continue }
+        if ($manager.HasExited -or $web.HasExited -or -not (Get-Process -Id $managerPid -ErrorAction SilentlyContinue)) { throw "Source process did not survive before $($pt.kind) round $k" }
+        $roundNo++
+        Write-Host "E1 stack $n $mode $($pt.kind) round $k begin UTC $([DateTime]::UtcNow.ToString('o')); Manager PID=$managerPid"
+        if ($pt.entry -eq 'api') {
+          $out = "$sd/api-$($pt.kind)-$k.json"
+          $r = Invoke-Helper @('low','--out',$out,'--rounds','1','--ppus',"$($pt.ppus)",'--sites',"$($pt.sites)",'--kind',$pt.kind,'--first-round',"$roundNo")
+          Tcp-Snapshot "$sd/netstat-tcp.txt" "after-$($pt.kind)-$k"
+          if ($r.code -eq 2) { $meta.skipped += @("$($pt.kind) round ${k}: BLOCKED helper tool error"); continue }
+          if (Test-Path $out) { $rounds += @(Get-Content -Raw $out | ConvertFrom-Json) }
+          if ($r.code -eq 1) { throw "Natural failure in $($pt.kind) round $k (stack $n $mode); no rerun" }
+          continue
+        }
+        # Browser 8x8 round (Source workload: same Playwright spec and 5 s wait as run 50600232106).
+        Push-Location "$src/controller/web/e2e"
+        try {
+          $b = Stamp
+          $ErrorActionPreference = 'Continue'
+          & $node node_modules/@playwright/test/cli.js test --config=playwright.mock-cd.config.ts installed-mock-batch.spec.ts --reporter=line 2>&1 |
+            Tee-Object -FilePath "$sd/round-$roundNo.log"
+          $testExit = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+          $e = Stamp
+        } finally { Pop-Location }
+        $rec = [ordered]@{round=$roundNo; kind=$pt.kind; ppus=8; sites=8; mono_begin_ns=[long]$b.perf_ns; mono_end_ns=[long]$e.perf_ns;
           monotonic_begin_ns=[long]$b.monotonic_ns; monotonic_end_ns=[long]$e.monotonic_ns; wall_begin_ns=[long]$b.wall_ns; wall_end_ns=[long]$e.wall_ns;
           elapsed_s=($e.perf_ns - $b.perf_ns) / 1e9; failure=$null}
-        $p = @(Select-String -LiteralPath "$sd/round-$i.log" -Pattern 'Installed Control Station Mock Batch:')
+        $p = @(Select-String -LiteralPath "$sd/round-$roundNo.log" -Pattern 'Installed Control Station Mock Batch:')
         if ($testExit -ne 0 -or $p.Count -ne 1) { $rec.failure = "Playwright exit $testExit, proofs $($p.Count)" }
         else {
           $proof = ($p[0].Line -replace '^.*Installed Control Station Mock Batch: ','') | ConvertFrom-Json
@@ -164,24 +210,9 @@ foreach ($mode in $Stacks) {
           if ($proof.outcome -ne 'PASS' -or $proof.jobs.Count -ne 64 -or $rec.safe_off_true -ne 64) { $rec.failure = 'Batch incomplete or not SAFE_OFF' }
         }
         $rounds += [pscustomobject]$rec
-        Tcp-Snapshot "$sd/netstat-tcp.txt" "after-browser-$i"
-        if ($rec.failure) { throw "Natural failure in browser round $i (stack $n $mode): $($rec.failure); no rerun" }
+        Tcp-Snapshot "$sd/netstat-tcp.txt" "after-$($pt.kind)-$k"
+        if ($rec.failure) { throw "Natural failure in $($pt.kind) round $k (stack $n $mode): $($rec.failure); no rerun" }
         Start-Sleep -Seconds 5
-      }
-    } finally { Pop-Location }
-
-    # Scaling sweep (Mock Resource Contention Isolation), same Manager API path as S02.
-    if ($mode -ne 'attribution') {
-      $next = $LowRounds + $BrowserRounds + 1
-      foreach ($pt in $Sweep) {
-        if ($jobClock.Elapsed.TotalMinutes -ge $ScriptBudgetMinutes) { $meta["skipped_$($pt.kind)"] = 'time budget'; continue }
-        $out = "$sd/sweep-$($pt.kind).json"
-        $r = Invoke-Helper @('low','--out',$out,'--rounds',"$SweepRounds",'--ppus',"$($pt.ppus)",'--sites',"$($pt.sites)",'--kind',$pt.kind,'--first-round',"$next")
-        Tcp-Snapshot "$sd/netstat-tcp.txt" "after-$($pt.kind)"
-        if ($r.code -eq 2) { $meta["blocked_$($pt.kind)"] = 'helper tool error'; continue }
-        if (Test-Path $out) { $rounds += @(Get-Content -Raw $out | ConvertFrom-Json) }
-        if ($r.code -eq 1) { throw "Natural failure in scaling point $($pt.kind) (stack $n $mode); no rerun" }
-        $next += $SweepRounds
       }
     }
   } catch {
@@ -190,7 +221,7 @@ foreach ($mode in $Stacks) {
     Write-Warning $firstFailure
   } finally {
     # Flush probe before stopping (kill skips atexit), then stop the whole tree, then copy.
-    if ($mode -ne 'off') { $null = Invoke-Helper @('probe') }
+    if ($mode -ne 'off') { $null = Invoke-HelperCapped @('probe') 60 "$sd/probe.log" }
     $meta.probe_end = (Stamp)
     foreach ($p in @($sampler, $web, $manager)) { Kill-Tree $p }
     Stop-StackProcesses "pal-state-$n"
@@ -207,7 +238,7 @@ foreach ($mode in $Stacks) {
   }
   if ($firstFailure) { break }
 }
-@{first_failure=$firstFailure; stacks_planned=$Stacks; stacks_run=$n} | ConvertTo-Json | Set-Content -Encoding utf8 "$ev/e1-summary.json"
+@{first_failure=$firstFailure; stacks_planned=$Stacks; stacks_run=$n; cap_errors=@($CapErrors); script_minutes=$jobClock.Elapsed.TotalMinutes} | ConvertTo-Json | Set-Content -Encoding utf8 "$ev/e1-summary.json"
 # Explicit exit: never let a teardown tool's exit code (taskkill) decide the step result.
 if ($firstFailure) { Write-Warning "E1 stopped at first natural failure: $firstFailure"; exit 3 }
 exit 0

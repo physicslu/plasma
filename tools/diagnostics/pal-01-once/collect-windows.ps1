@@ -19,7 +19,11 @@ while ([DateTime]::UtcNow -lt $end) {
     try {
         $hostCpu = (Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime
     } catch { $hostCpu = $null }
-    [ordered]@{utc=$now; processes=$rows; host_disk=$disks; host_cpu_pct=$hostCpu; requested=$ProcessId} |
+    try {
+        $sys = Get-CimInstance Win32_PerfFormattedData_PerfOS_System
+        $hostSched = [ordered]@{context_switches_per_s=$sys.ContextSwitchesPersec; processor_queue_length=$sys.ProcessorQueueLength}
+    } catch { $hostSched = $null }
+    [ordered]@{utc=$now; processes=$rows; host_disk=$disks; host_cpu_pct=$hostCpu; host_sched=$hostSched; requested=$ProcessId} |
       ConvertTo-Json -Depth 5 -Compress | Add-Content -Encoding utf8 -LiteralPath $Output
     if ($rows.Count -eq 0) { break }
     Start-Sleep -Seconds 1
