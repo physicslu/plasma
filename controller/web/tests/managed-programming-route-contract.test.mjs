@@ -97,7 +97,7 @@ test("BFF preserves only the required security/content/conditional headers and k
   assert.match(managerBff, /LOOPBACK_HOSTS/);
   assert.match(managerBff, /PLASMA_MANAGER_API_URL must remain loopback-only/);
   assert.match(managerBff, /\["Accept", "Authorization", "Content-Type", "Idempotency-Key", "If-Match"\]/);
-  assert.match(managerBff, /MAX_MANAGED_REQUEST_BYTES = 24 \* 1024 \* 1024/);
+  assert.match(managerBff, /MAX_MANAGED_REQUEST_BYTES = 29 \* 1024 \* 1024/);
   assert.doesNotMatch(managerBff, /Set-Cookie.*forwardedHeaders/s);
   assert.doesNotMatch(managerBff, /target_url/);
 });

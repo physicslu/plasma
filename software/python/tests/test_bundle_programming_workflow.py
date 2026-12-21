@@ -1554,9 +1554,9 @@ def _tamper_image(contents):
     # Several Images need an explicit choice this contract version cannot express.
     (lambda: _rezip(user_bundle().archive, _two_images),
      422, "bundle_incompatible", "BUNDLE_PACKAGE_SET_UNSUPPORTED"),
-    # FPGA reload has no qualified Bundle-source execution path: fail closed.
+    # An unreferenced FPGA package cannot change the selected image.
     (lambda: _rezip(user_bundle().archive, _fpga_package),
-     422, "bundle_incompatible", "BUNDLE_PACKAGE_SET_UNSUPPORTED"),
+     422, "bundle_incompatible", "RESOURCE_FPGA_PACKAGE_INVALID"),
     (lambda: b"\x00" * (bundle_v3.MAX_BUNDLE_ARCHIVE_BYTES + 1),
      413, "bundle_too_large", None),
 ])
@@ -1652,6 +1652,74 @@ def test_user_bundle_passes_the_host_only_ppu_bundle_verifier(tmp_path):
         path, expected_sha256=built.archive_sha256, target_profile=route.target)
     assert [p.kind for p in verified.packages] == [
         "platform-provider", "programming-profile", "firmware-asset"]
+
+
+def test_explicit_bundle_binds_custom_fpga_to_the_selected_route_and_ppu(tmp_path):
+    from contextlib import nullcontext
+    from dataclasses import replace
+    from pl.hil import fpga_image_root
+    from .ppu_fpga_qualification_fixture import SYNTHETIC_HWH, synthetic_image
+    from .test_ppu_b3_fpga_load_gate1 import root_sandbox
+    from .test_ppu_b3_z2_install_gate1 import b3_request, make_coordinator
+
+    route = _route()
+    explicit = replace(route, capabilities={**route.capabilities, "fpga_package": "custom-ip"})
+    files, _ = synthetic_image(bytes.fromhex("ffffffff665599aa") + b"host test",
+                               hwh_bytes=SYNTHETIC_HWH, manifest_overrides={
+        "uio_name": "uio1",
+        "mmio_resources": None,  # Legacy ABI-v5 shape with both Sites.
+        "expected_uio": {"backend": "devmem", "platform_node": "43c00000.amba",
+                         "driver": "uio_pdrv_genirq", "runtime": "suspended",
+                         "maps": [[0x43C00000, 0x10000]]},
+    })
+    # A devmem Manifest names its platform node, never a UIO ordinal.
+    manifest_path = "fpga/plasma-image-manifest.json"
+    metadata = json.loads(files[manifest_path])
+    del metadata["uio_name"]
+    files[manifest_path] = bundle_v3.canonical_json(metadata)
+    members = {f"payload/packages/custom-ip/{path}": raw for path, raw in files.items()}
+    package = bundle_v3._package_entry(members, "custom-ip", "fpga-image", "1.0.0", [])
+    built = bundle_v3.build_image_bundle(
+        explicit, image(), image_filename="customer.bin", asset_package_id="customer",
+        bundle_name="customer-release", fpga=package, fpga_members=members)
+
+    workflow, _, _ = make(tmp_path)
+    resource, resource_sha, accepted, _, _ = workflow._build_route_resources(
+        route, image=None, archive=built.archive, filename=None)
+    assert accepted.archive == built.archive
+    assert (resource["fpga_package"], resource_sha) == ("custom-ip", built.resource_set_sha256)
+    for member in (path for path in members if path.endswith((".bin", ".json"))):
+        tampered = _rezip(built.archive, lambda contents: contents.update({member: b"changed"}))
+        with pytest.raises(bundle_v3.BundleBuildError, match="BUNDLE_FILE_MISMATCH"):
+            bundle_v3.identity_from_archive(tampered)
+
+    archive = tmp_path / "customer.zip"
+    archive.write_bytes(built.archive)
+    co = make_coordinator(tmp_path)
+    co.execute_bundle_v3_install(b3_request(archive, built.archive_sha256))
+    co.activate_staged_asset_set(built.archive_sha256, quiescence_lease=nullcontext)
+    helper = co._asset_helper()
+    assert helper.read_active_resource_identity(co.paths.product_root)["resource_set_sha256"] == resource_sha
+    assert not any(entry["image_id"] == metadata["image_id"] for entry in helper.FPGA_LIBRARY)
+    co._site_engine = lambda: SimpleNamespace(
+        selected_identity=lambda **_: {"selection": "READY", "driver_abi": 5, "adapter_driver": "plasma_swd"})
+    state = tmp_path / "fpga-state.json"
+    requirement = {"site_ids": [1, 2], "operations": ["erase", "program", "verify"]}
+    decision = co.plan_job_fpga(requirement, target=route.target, root_state=state)
+    assert (decision["decision"], decision["asset_set_sha256"], decision["image_id"]) == (
+        "switch", built.archive_sha256, metadata["image_id"])
+    assert co.plan_job_fpga(
+        {"site_ids": [3], "operations": ["verify"]}, target=route.target, root_state=state,
+    )["code"] == "FPGA_IMAGE_INCOMPATIBLE"
+    co.quiescence_lease = nullcontext
+    co.root_bundle_loader = fpga_image_root.bundle_load
+    with root_sandbox(tmp_path, co.paths.product_root / "assets/staged") as (_, operations):
+        switched = co.switch_job_fpga(built.archive_sha256, requirement, target=route.target,
+                                      root_state=state, api_transaction_id="c" * 32)
+    assert switched["fpga_load"]["identity"] == "IDENTITY_PASS"
+    assert operations.count("run:download") == 1 and "run:restore" not in operations
+    assert co.asset_status()["asset_set_sha256"] == built.archive_sha256
+
 
 
 def test_u7_a_run_without_its_batch_reservation_is_blocked_before_any_job_post(tmp_path):

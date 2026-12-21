@@ -749,48 +749,93 @@ def fpga_library(product_root: Path, *, _proofs: dict | None = None) -> list[dic
             if not bundle_has_fpga_image(product_root, candidate.name, _proofs=_proofs):
                 continue
             image = resolve_staged_fpga_handoff(product_root, candidate.name, _proofs=_proofs)["fpga_image"]
-            paired = _json_file(candidate / image["manifest_relative_path"], max_bytes=8192)
+            entries.append(_job_image(candidate, image))
         except AssetSetError:
             continue  # damaged or foreign: never a resolution candidate
-        resources = paired.get("mmio_resources")
-        entries.append({
-            "asset_set_sha256": candidate.name, "image_id": image["image_id"],
-            "bin_sha256": image["bin_sha256"], "manifest_sha256": image["manifest_sha256"],
-            "board_id": image["board_id"], "fpga_part": image["fpga_part"],
-            "abi_version": image["abi_version_claim"],
-            "mmio_resources": sorted(resources) if isinstance(resources, list) else [],
-            "catalog": _catalog_entry(image, candidate.name),
-        })
     return entries
+
+
+def _job_image(staged: Path, image: Mapping[str, Any]) -> dict[str, Any]:
+    paired = _json_file(staged / image["manifest_relative_path"], max_bytes=8192)
+    resources = paired.get("mmio_resources")
+    # Root already supports the original two-Site ABI-v5 shape without a
+    # resource list. The same geometry is independently enforced on the load.
+    if resources is None and (paired.get("expected_uio") or {}).get("backend") == "devmem":
+        resources = [SWD_SITE_RESOURCE.format(1), SWD_SITE_RESOURCE.format(2)]
+    return {
+        "asset_set_sha256": staged.name,
+        **{key: image[key] for key in ("image_id", "bin_sha256", "manifest_sha256",
+                                       "board_id", "fpga_part")},
+        "abi_version": image["abi_version_claim"],
+        "mmio_resources": resources if isinstance(resources, list) else [],
+        "site_bitmap": paired.get("site_bitmap"),
+        "catalog": _catalog_entry(image, staged.name),
+    }
+
+
+def active_job_image(product_root: Path, verified_active: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Bind the exact Image and Profile from the Coordinator's verified Active Set."""
+    digest = verified_active["asset_set_sha256"]
+    staged = product_root / "assets/staged" / digest
+    packages = _json_file(staged / "manifest.json")["packages"]
+    if not any(p["kind"] == "fpga-image" for p in packages):
+        return None
+    image = resolve_staged_fpga_handoff(product_root, digest)["fpga_image"]
+    profiles = [p for p in packages if p["kind"] == "programming-profile"]
+    result = _job_image(staged, image)
+    # Repackaging a factory BIN cannot change its existing operation grant.
+    result["catalog"] = next((e for e in FPGA_LIBRARY if e["bin_sha256"] == image["bin_sha256"]),
+                             result["catalog"])
+    if result["catalog"] is not None and not profiles:
+        return result
+    if len(profiles) != 1:
+        raise AssetSetError("FPGA_PROGRAMMING_PROFILE_NOT_UNIQUE")
+    profile = profiles[0]
+    path = f'payload/packages/{profile["id"]}/data/plasma-provider.json'
+    if not any(f["path"] == path for f in profile["files"]):
+        raise AssetSetError("FPGA_PROVIDER_DESCRIPTOR_MISSING")
+    descriptor = _json_file(staged / path, max_bytes=8192)
+    provider = next((p for p in packages if p["id"] == descriptor.get("provider_package")
+                     and p["kind"] == "platform-provider"), None)
+    if (descriptor.get("schema") != "plasma.ppu.provider-capabilities.v2"
+            or descriptor.get("transport") != "fpga"
+            or descriptor.get("fpga_package") != image["package_id"]
+            or image["package_id"] not in profile["requires"]
+            or provider is None or provider["id"] not in profile["requires"]
+            or type(descriptor.get("operations")) is not list
+            or any(type(op) is not str or op not in JOB_OPERATIONS
+                   for op in descriptor["operations"])):
+        raise AssetSetError("FPGA_PROVIDER_BINDING_INVALID")
+    return {**result, "provider_abi": descriptor.get("driver_abi"),
+            "operations": descriptor["operations"]}
 
 
 def resolve_job_fpga(
     *, library: list[Mapping[str, Any]], loaded: Mapping[str, Any] | None, boot_id: str | None,
     requirement: Mapping[str, Any], target: Mapping[str, Any] | None,
     engine_abi: int | None, active_image: Mapping[str, Any] | None,
+    adapter_driver: str | None = None,
 ) -> dict[str, Any]:
     """ADR-0004 PPU-level decision before any Site work: reuse | switch | refuse.
 
-    Pure: no I/O and no hardware action. ``loaded`` is the Root journal,
-    ``active_image`` the exact Image a Bundle-bound Active Set requires (no
-    substitution then). Without one, the Job's capability is the SWD ABI-v5
-    resource of every requested Site. A switch target must be an exact,
-    compatible and QUALIFIED Library entry; one candidate only.
+    A current-boot Root checkpoint can justify reuse. Otherwise the only
+    positive result is a request for Root's guarded load.
     """
     def refuse(code: str) -> dict[str, Any]:
         return {"decision": "refuse", "code": code, "asset_set_sha256": None, "image_id": None}
 
     sites, operations = requirement.get("site_ids"), requirement.get("operations")
-    if (type(sites) is not list or not sites or len(set(sites)) != len(sites)
-            or any(type(s) is not int or isinstance(s, bool) or not 1 <= s <= 64 for s in sites)
+    if (type(sites) is not list or not sites
+            or any(type(s) is not int or not 1 <= s <= 64 for s in sites)
+            or len(set(sites)) != len(sites)
             or type(operations) is not list or not operations
-            or any(op not in JOB_OPERATIONS for op in operations)):
+            or any(type(op) is not str or op not in JOB_OPERATIONS for op in operations)):
         return refuse("FPGA_REQUIREMENT_INVALID")
-    if (not isinstance(loaded, Mapping) or loaded.get("status") != "IMAGE"
-            or not boot_id or loaded.get("boot_id") != boot_id
-            or type(loaded.get("image_id")) is not str
-            or type(loaded.get("firmware_sha256")) is not str):
-        return refuse("FPGA_STATE_UNKNOWN")  # never switch from an unproven PL
+    current_boot = bool(boot_id and loaded is not None and loaded.get("boot_id") == boot_id)
+    if loaded is not None and (
+            loaded.get("status") not in {"IMAGE", "RECOVERY", "UNKNOWN"}
+            or (current_boot and loaded.get("status") == "UNKNOWN")):
+        return refuse("FPGA_STATE_UNKNOWN")
     if not isinstance(target, Mapping) or type(engine_abi) is not int:
         return refuse("FPGA_PLATFORM_UNKNOWN")
     needed = {SWD_SITE_RESOURCE.format(site) for site in sites}
@@ -798,34 +843,38 @@ def resolve_job_fpga(
     def compatible(entry: Mapping[str, Any]) -> bool:
         return ((entry["board_id"], entry["fpga_part"]) == (target.get("board"), target.get("fpga_part"))
                 and type(entry["abi_version"]) is int and entry["abi_version"] >> 16 == engine_abi
-                and needed <= set(entry["mmio_resources"]))
+                and needed <= set(entry["mmio_resources"])
+                and type(entry["site_bitmap"]) is int
+                and all(entry["site_bitmap"] & (1 << (site - 1)) for site in sites))
 
     def qualified(entry: Mapping[str, Any]) -> bool:
-        grant = (entry.get("catalog") or {}).get("programming")
+        catalog = entry.get("catalog")
+        if active_image is not None and "provider_abi" in entry:
+            if (adapter_driver is None or entry["provider_abi"] != f"{adapter_driver}:{engine_abi}"
+                    or not set(operations) <= set(entry["operations"])):
+                return False
+            if catalog is None:
+                return True
+        grant = (catalog or {}).get("programming")
         return (isinstance(grant, Mapping) and set(sites) <= set(grant["sites"])
                 and set(operations) <= set(grant["operations"]))
 
-    def same(entry: Mapping[str, Any]) -> bool:
-        return (entry["image_id"] == loaded["image_id"]
-                and entry["bin_sha256"] == loaded["firmware_sha256"])
-
-    if active_image is not None:
-        pool = [e for e in library if e["image_id"] == active_image.get("image_id")
-                and e["bin_sha256"] == active_image.get("bin_sha256")]
-    else:
-        pool = list(library)
+    pool = library if active_image is None else [active_image]
     usable = [e for e in pool if compatible(e) and qualified(e)]
-    current = next((e for e in usable if same(e)), None)
-    if current is not None:
-        return {"decision": "reuse", "code": "FPGA_ACTIVE_IMAGE_COMPATIBLE",
-                "asset_set_sha256": current["asset_set_sha256"], "image_id": current["image_id"]}
+    if current_boot and loaded.get("status") == "IMAGE":
+        current = next((e for e in usable if (e["image_id"], e["bin_sha256"], e["manifest_sha256"])
+                        == (loaded.get("image_id"), loaded.get("firmware_sha256"),
+                            loaded.get("manifest_sha256"))), None)
+        if current is not None:
+            return {"decision": "reuse", "code": "FPGA_ACTIVE_IMAGE_COMPATIBLE",
+                    "asset_set_sha256": current["asset_set_sha256"], "image_id": current["image_id"]}
     if not pool:
         return refuse("FPGA_IMAGE_NOT_IN_LIBRARY")
     if not any(compatible(e) for e in pool):
         return refuse("FPGA_IMAGE_INCOMPATIBLE")
     if not usable:
         return refuse("FPGA_IMAGE_NOT_QUALIFIED")
-    images = {(e["image_id"], e["bin_sha256"]) for e in usable}
+    images = {(e["image_id"], e["bin_sha256"], e["manifest_sha256"]) for e in usable}
     if len(images) != 1:
         return refuse("FPGA_RESOLUTION_AMBIGUOUS")
     chosen = sorted(usable, key=lambda e: e["asset_set_sha256"])[0]

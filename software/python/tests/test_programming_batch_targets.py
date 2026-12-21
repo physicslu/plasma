@@ -21,7 +21,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from plasma_manager.programming import BundleProgrammingWorkflow, ProgrammingError
+from plasma_manager.programming import BundleProgrammingWorkflow, ProgrammingError, _StepFailure
 from plasma_manager.client import PPUTransportError
 from plasma_manager.programming_batch import (
     ProgrammingBatchCoordinator, aggregate_outcome,
@@ -1614,10 +1614,10 @@ def test_a_required_switch_runs_exactly_once_and_then_reserves(tmp_path):
     coord = coordinators["z2"]
     fpga_switch(coord)
     batch = batches.status_batch(batches.start_batch(
-        with_start(workflow, [one("z2", 2)]))["batch"]["batch_id"])["batch"]
+        with_start(workflow, [one("z2", 2, 3)]))["batch"]["batch_id"])["batch"]
     assert batch["outcome"] == "PASS", batch
     plan, execute = coord.fpga_calls
-    assert "requirement" in plan
+    assert plan["requirement"]["site_ids"] == [2, 3]
     assert execute == {"kind": "fpga-resolve", "plan_transaction_id": "d" * 32,
                        "asset_set_sha256": SWITCH_SHA}
     activation = batch["resource_activation"]["z2"]
@@ -1626,7 +1626,20 @@ def test_a_required_switch_runs_exactly_once_and_then_reserves(tmp_path):
         ("FPGA_RESOLVE", "PLANNED"), ("FPGA_SWITCH_SUBMIT", "QUEUED"),
         ("FPGA_RESOLVE", "PASS")]
     assert gateways["z2"].reservation_calls[0] == "acquire"
-    assert len(gateways["z2"].posts) == 1
+    assert len(gateways["z2"].posts) == 2
+
+
+def test_controller_refuses_an_fpga_plan_for_a_different_active_set(tmp_path):
+    _, workflow, gateways, coordinators = rig(tmp_path)
+    coord = coordinators["z2"]
+    fpga_switch(coord)
+    with pytest.raises(_StepFailure) as blocked:
+        workflow.resolve_batch_fpga("z2", [2], FULL, step=lambda *_args, **_details: None,
+                                    expected_asset_set_sha256="f" * 64)
+    assert blocked.value.reason == "FPGA_RESOLUTION_CHANGED"
+    assert len(coord.fpga_calls) == 1
+    assert not gateways["z2"].posts
+
 
 
 def test_a_refused_fpga_resolution_blocks_only_its_ppu(tmp_path):

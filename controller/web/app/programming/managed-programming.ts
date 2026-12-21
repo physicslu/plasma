@@ -58,7 +58,7 @@ export function sourceFileReadiness(source: ProgrammingSource, file: File | null
   if (!file) return source === "bundle"
     ? { label: "BUNDLE REQUIRED", reason: "Select your canonical Bundle v3 (.zip).", messageKey: "programming.fileMissingBundle" }
     : { label: "IMAGE REQUIRED", reason: "Select a Programming Image (.bin).", messageKey: "programming.fileMissingImage" };
-  const limit = source === "bundle" ? 1024 * 1024 + 256 * 1024 : 1024 * 1024;
+  const limit = source === "bundle" ? 21 * 1024 * 1024 : 1024 * 1024;
   if (file.size <= 0) return { label: "FILE INVALID", reason: "The selected file is empty.", messageKey: "programming.fileEmpty" };
   if (file.size > limit) {
     const values = { limit: String(limit / (1024 * 1024)), size: String(Number((file.size / (1024 * 1024)).toFixed(6))) };

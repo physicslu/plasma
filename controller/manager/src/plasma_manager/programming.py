@@ -1120,7 +1120,7 @@ class BundleProgrammingWorkflow:
         between fails closed, and B3 needs the asset quiesce lease that a held
         Reservation refuses, so no activation can happen inside a Batch run.
         """
-        _resource, resource_sha, built, _image, _asset = prepared.resources
+        resource, resource_sha, built, _image, _asset = prepared.resources
         observed = self._batch_resource_identity(alias, site)
         active, _ppu_id, report = observed
         if report.get("state") == "VERIFIED":
@@ -1128,7 +1128,9 @@ class BundleProgrammingWorkflow:
                     and report.get("asset_set_sha256") == active.get("asset_set_sha256")):
                 raise ProgrammingError(409, "active_set_report_inconsistent",
                                        "PPU Runtime and Bootstrap report different Active Sets")
-            if report.get("resource_set_sha256") == resource_sha:
+            if (report.get("resource_set_sha256") == resource_sha
+                    and (resource["fpga_package"] is None or
+                         (built is not None and active["asset_set_sha256"] == built.archive_sha256))):
                 return observed
         elif report.get("state") != "UNAVAILABLE":
             raise ProgrammingError(409, "ppu_runtime_resource_identity_unsupported",
@@ -1410,8 +1412,6 @@ class BundleProgrammingWorkflow:
             cached = self._bundle_cache.get(key)
         if cached is not None:
             return cached
-        resource = bundle_v3.resource_set_descriptor(route)
-        resource_sha = bundle_v3.resource_set_sha256(resource)
         built = image_asset = None
         derived = image
         if archive is not None:
@@ -1420,6 +1420,8 @@ class BundleProgrammingWorkflow:
             built, derived = bundle_v3.route_bundle_from_archive(route, archive)
         elif image is not None:
             built = bundle_v3.build_user_image_bundle(route, image, filename=filename)
+        resource = built.resource_set if built else bundle_v3.resource_set_descriptor(route)
+        resource_sha = built.resource_set_sha256 if built else bundle_v3.resource_set_sha256(resource)
         if derived is not None:
             image_asset = bundle_v3.image_asset_descriptor(resource, derived)
         value = (resource, resource_sha, built, derived, image_asset)
@@ -2372,6 +2374,7 @@ class BundleProgrammingWorkflow:
 
     def resolve_batch_fpga(self, alias: str, site_ids: list[int], operations: list[str], *,
                            step: Callable[..., None],
+                           expected_asset_set_sha256: str | None = None,
                            platform_block: Callable[[], tuple[str, str] | None]
                            = lambda: None) -> bool:
         """ADR-0004: make the loaded FPGA Image fit this Batch BEFORE its Reservation.
@@ -2395,6 +2398,9 @@ class BundleProgrammingWorkflow:
                 or plan.get("decision") not in {"reuse", "switch", "refuse"}
                 or type(plan.get("code")) is not str):
             raise _StepFailure("FPGA_RESOLVE_PLAN_INVALID", outcome="BLOCKED")
+        if (expected_asset_set_sha256 is not None and plan["decision"] != "refuse"
+                and plan.get("asset_set_sha256") != expected_asset_set_sha256):
+            raise _StepFailure("FPGA_RESOLUTION_CHANGED", outcome="BLOCKED")
         if plan["decision"] == "reuse":
             step("FPGA_RESOLVE", "PASS", decision="reuse", image_id=plan.get("image_id"))
             return False
