@@ -282,6 +282,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     outputs:
       pinned_sha: ${{ steps.approve.outputs.pinned_sha }}
       trusted_sha: ${{ steps.approve.outputs.trusted_sha }}
@@ -334,9 +335,50 @@ jobs:
           with open(sys.argv[2],"a",encoding="utf-8") as f:
               f.write(f"pr_number={data['pr_number']}\n")
               f.write(f"source_sha={data['source_sha']}\n")
+              f.write("candidate_audit=" + str("candidate_audit" in data).lower() + "\n")
           PY
+      - name: Fetch pinned candidate handoff evidence on hosted runner
+        if: ${{ steps.request.outputs.candidate_audit == 'true' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          request="$RUNNER_TEMP/plasma-dev-request.json"
+          pr="$(jq -er .pr_number "$request")"
+          build="$(jq -er .candidate_audit.build "$request")"
+          run="$(jq -er .candidate_audit.run "$request")"
+          item="$(jq -er .candidate_audit.item "$request")"
+          proof_run="$(jq -er .candidate_audit.proof_run "$request")"
+          proof_item="$(jq -er .candidate_audit.proof_item "$request")"
+          dir="$(mktemp -d "$RUNNER_TEMP/atc-handoff.XXXXXX")"
+          gh api "repos/physicslu/plasma/commits/$build" > "$dir/commit.json"
+          gh api "repos/physicslu/plasma/actions/runs/$run" > "$dir/kit-run.json"
+          gh api "repos/physicslu/plasma/actions/artifacts/$item" > "$dir/kit-artifact.json"
+          gh api "repos/physicslu/plasma/actions/runs/$proof_run" > "$dir/proof-run.json"
+          gh api "repos/physicslu/plasma/actions/runs/$proof_run/attempts/1/jobs?per_page=100" > "$dir/proof-jobs.json"
+          gh api "repos/physicslu/plasma/actions/artifacts/$proof_item" > "$dir/proof-artifact.json"
+          for pair in "proof:$proof_item:65536" "kit:$item:536870912"; do
+            IFS=: read -r label id limit <<< "$pair"
+            curl --fail --location --silent --show-error --connect-timeout 10 \
+              --max-time 100 --max-filesize "$limit" -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/physicslu/plasma/actions/artifacts/$id/zip" -o "$dir/$label.zip"
+          done
+          # Take the live PR snapshot after downloads, not the earlier dispatch snapshot.
+          gh api "repos/physicslu/plasma/pulls/$pr" > "$dir/pr.json"
+          echo "PLASMA_ATC_EVIDENCE_DIR=$dir" >> "$GITHUB_ENV"
+      - name: Audit protected candidate handoff without delivery
+        if: ${{ steps.request.outputs.candidate_audit == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C trusted rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 trusted/scripts/plasma_development_dispatch.py candidate-handoff-audit \
+            --event "$GITHUB_EVENT_PATH" --evidence-dir "$PLASMA_ATC_EVIDENCE_DIR" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Read live PR metadata for branch request only
-        if: ${{ steps.request.outputs.pr_number != '0' }}
+        if: ${{ steps.request.outputs.pr_number != '0' && steps.request.outputs.candidate_audit != 'true' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -346,12 +388,14 @@ jobs:
           gh api "repos/physicslu/plasma/pulls/$PR_NUMBER" \
             > "$RUNNER_TEMP/plasma-dev-pr.json"
       - name: Checkout exact candidate SHA without running candidate logic
+        if: ${{ steps.request.outputs.candidate_audit != 'true' }}
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ steps.request.outputs.source_sha }}
           path: candidate
           persist-credentials: false
       - name: Approve candidate contract with trusted main code
+        if: ${{ steps.request.outputs.candidate_audit != 'true' }}
         id: approve
         shell: bash
         env:

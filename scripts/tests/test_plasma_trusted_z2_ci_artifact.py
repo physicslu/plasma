@@ -589,6 +589,19 @@ class PayloadTests(unittest.TestCase):
         self.assertIn("inspect-candidate", inspection)
         self.assertGreaterEqual(release.count("inputs.candidate_kit_inspection == ''"), 2)
 
+    def test_dispatcher_candidate_audit_cannot_select_a_worker(self):
+        workflow = (ROOT / ".github/workflows/plasma-engineering-runtime-dispatch.yml").read_text()
+        audit = workflow.split("- name: Audit protected candidate handoff without delivery", 1)[1]
+        step, remaining = audit.split("- name: Read live PR metadata", 1)
+        self.assertIn("candidate_audit == 'true'", step)
+        self.assertIn("candidate-handoff-audit", step)
+        self.assertNotIn("GH_TOKEN:", step)
+        self.assertNotIn("plasmactl", step)
+        ordinary = remaining.split("  development-claim:", 1)[0]
+        self.assertIn("candidate_audit != 'true'", ordinary.split("uses: actions/checkout", 1)[0])
+        normal_approve = ordinary.split("- name: Approve candidate contract with trusted main code", 1)[1]
+        self.assertIn("candidate_audit != 'true'", normal_approve.split("run: |", 1)[0])
+
     def test_path2_shares_main_only_ci_kit_verification_without_cli_secrets(self):
         workflow = (ROOT / ".github/workflows/plasma-engineering-runtime-dispatch.yml").read_text()
         self.assertIn("Admit owner-pinned Z2 Runtime CI Kit (trusted Path 2)", workflow)
