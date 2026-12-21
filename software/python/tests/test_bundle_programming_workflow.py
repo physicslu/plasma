@@ -1654,15 +1654,10 @@ def test_user_bundle_passes_the_host_only_ppu_bundle_verifier(tmp_path):
         "platform-provider", "programming-profile", "firmware-asset"]
 
 
-def test_explicit_bundle_binds_custom_fpga_to_the_selected_route_and_ppu(tmp_path):
-    from contextlib import nullcontext
+def custom_fpga_bundle(route, raw):
     from dataclasses import replace
-    from pl.hil import fpga_image_root
     from .ppu_fpga_qualification_fixture import SYNTHETIC_HWH, synthetic_image
-    from .test_ppu_b3_fpga_load_gate1 import root_sandbox
-    from .test_ppu_b3_z2_install_gate1 import b3_request, make_coordinator
 
-    route = _route()
     explicit = replace(route, capabilities={**route.capabilities, "fpga_package": "custom-ip"})
     files, _ = synthetic_image(bytes.fromhex("ffffffff665599aa") + b"host test",
                                hwh_bytes=SYNTHETIC_HWH, manifest_overrides={
@@ -1680,9 +1675,19 @@ def test_explicit_bundle_binds_custom_fpga_to_the_selected_route_and_ppu(tmp_pat
     members = {f"payload/packages/custom-ip/{path}": raw for path, raw in files.items()}
     package = bundle_v3._package_entry(members, "custom-ip", "fpga-image", "1.0.0", [])
     built = bundle_v3.build_image_bundle(
-        explicit, image(), image_filename="customer.bin", asset_package_id="customer",
+        explicit, raw, image_filename="customer.bin", asset_package_id="customer",
         bundle_name="customer-release", fpga=package, fpga_members=members)
+    return built, members, metadata
 
+
+def test_explicit_bundle_binds_custom_fpga_to_the_selected_route_and_ppu(tmp_path):
+    from contextlib import nullcontext
+    from pl.hil import fpga_image_root
+    from .test_ppu_b3_fpga_load_gate1 import root_sandbox
+    from .test_ppu_b3_z2_install_gate1 import b3_request, make_coordinator
+
+    route = _route()
+    built, members, metadata = custom_fpga_bundle(route, image())
     workflow, _, _ = make(tmp_path)
     resource, resource_sha, accepted, _, _ = workflow._build_route_resources(
         route, image=None, archive=built.archive, filename=None)

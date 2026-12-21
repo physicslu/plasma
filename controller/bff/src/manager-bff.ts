@@ -194,6 +194,41 @@ function managedPpuResponse(response: Response, payload: ArrayBuffer, allowBinar
   });
 }
 
+async function readManagedBody(request: Request) {
+  const limit = MAX_MANAGED_REQUEST_BYTES;
+  const declared = request.headers.get("content-length");
+  if (!request.body) return undefined;
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > limit)) {
+    void request.body.cancel().catch(() => {});
+    return undefined;
+  }
+
+  const reader = request.body.getReader();
+  let buffer = new Uint8Array(0);
+  let used = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return used ? buffer.subarray(0, used) : undefined;
+      if (value.byteLength > limit - used) {
+        void reader.cancel().catch(() => {});
+        return undefined;
+      }
+      const next = used + value.byteLength;
+      // Geometric growth retains no list of incoming chunks; the buffer is capped.
+      if (next > buffer.byteLength) {
+        const grown = new Uint8Array(Math.min(limit, Math.max(next, 2 * buffer.byteLength)));
+        grown.set(buffer);
+        buffer = grown;
+      }
+      buffer.set(value, used);
+      used = next;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function relayManagerRequest(
   request: Request,
   target: string,
@@ -214,10 +249,17 @@ async function relayManagerRequest(
     });
   }
 
-  let body: ArrayBuffer | undefined;
+  let body: Awaited<ReturnType<typeof readManagedBody>>;
   if (bodyAllowed) {
-    body = await request.arrayBuffer();
-    if (body.byteLength <= 0 || body.byteLength > MAX_MANAGED_REQUEST_BYTES) {
+    try {
+      body = await readManagedBody(request);
+    } catch {
+      return json(400, {
+        ok: false,
+        error: { code: "managed_request_invalid", message: "Manager request body could not be read" },
+      });
+    }
+    if (!body) {
       return json(413, {
         ok: false,
         error: { code: "managed_request_too_large", message: "Manager request body exceeds relay limit" },

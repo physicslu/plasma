@@ -1170,7 +1170,8 @@ class BundleProgrammingWorkflow:
     def begin_batch_resource(self, alias: str, owner_id: str,
                              resource_sha: str, site: int, *,
                              observed: tuple | None = None,
-                             dispatch_sites: int = 1) -> None:
+                             dispatch_sites: int = 1,
+                             expected_asset_set_sha256: str | None = None) -> None:
         """One identity read (or the one ``activate_batch_resource`` just made),
         then atomic PPU reservation on that identity."""
         if not self.gate.try_begin_managed_write(alias):
@@ -1181,6 +1182,9 @@ class BundleProgrammingWorkflow:
                 expected = {"ppu_id": ppu_id, "asset_set_sha256": active.get("asset_set_sha256"),
                             "generation": report.get("generation"),
                             "resource_set_sha256": resource_sha}
+                if (expected_asset_set_sha256 is not None
+                        and expected["asset_set_sha256"] != expected_asset_set_sha256):
+                    raise _StepFailure("FPGA_RESOLUTION_CHANGED", outcome="BLOCKED")
                 if (active.get("state") != "ACTIVE" or report.get("state") != "VERIFIED"
                         or report.get("asset_set_sha256") != expected["asset_set_sha256"]
                         or report.get("resource_set_sha256") != resource_sha):

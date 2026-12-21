@@ -1953,7 +1953,8 @@ class ProgrammingBatchCoordinator:
                 self.workflow.begin_batch_resource(alias, owner_id, resource_sha,
                                                    target["site_ids"][0],
                                                    observed=observed.get(alias),
-                                                   dispatch_sites=len(target["site_ids"]))
+                                                   dispatch_sites=len(target["site_ids"]),
+                                                   expected_asset_set_sha256=fpga_asset_set)
                 reserved.append(alias)
             except Exception as exc:
                 refuse(alias, exc)

@@ -1629,6 +1629,52 @@ def test_a_required_switch_runs_exactly_once_and_then_reserves(tmp_path):
     assert len(gateways["z2"].posts) == 2
 
 
+@pytest.mark.parametrize("scenario", ["matched", "different_plan", "changed_after_switch"])
+def test_custom_archive_binding_survives_switch_and_reservation(tmp_path, scenario, monkeypatch):
+    from .test_bundle_programming_workflow import EXTRA_RESOURCES, custom_fpga_bundle
+
+    batches, workflow, gateways, coordinators = rig(tmp_path)
+    coord, gw = coordinators["z2"], gateways["z2"]
+    route = bundle_v3.load_route(ROUTES / "z2-site2-stm32f103c8t6-operations.json")
+    raw = image()
+    requested, _, _ = custom_fpga_bundle(route, raw)
+    other, _, _ = custom_fpga_bundle(route, bytes([raw[0] ^ 1]) + raw[1:])
+    assert requested.resource_set_sha256 == other.resource_set_sha256
+    assert requested.archive_sha256 != other.archive_sha256
+
+    coord.active_sha = requested.archive_sha256
+    monkeypatch.setitem(EXTRA_RESOURCES, requested.resource_set_sha256, requested.resource_set)
+    gw.resource_for = lambda _active: requested.resource_set_sha256
+    fpga_switch(coord)
+    coord.fpga_plan["asset_set_sha256"] = (other.archive_sha256 if scenario == "different_plan"
+                                          else requested.archive_sha256)
+    if scenario == "changed_after_switch":
+        original = coord.start_deployment
+
+        def switch_then_observe_other_active(alias, payload):
+            answer = original(alias, payload)
+            if "plan_transaction_id" in payload:
+                coord.active_sha = other.archive_sha256
+            return answer
+
+        coord.start_deployment = switch_then_observe_other_active
+    request = with_start(workflow, [one("z2", 2, 3)])
+    request.pop("image_base64")
+    request.pop("image_filename")
+    request["bundle_base64"] = base64.b64encode(requested.archive).decode()
+    started = batches.start_batch(request)
+    batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
+
+    if scenario == "matched":
+        assert batch["outcome"] == "PASS", [(u["status"], u.get("reason")) for u in batch["units"]]
+        assert gw.reservation_calls[0] == "acquire" and len(gw.posts) == 2
+    else:
+        assert all(u["outcome"] == "BLOCKED" for u in batch["units"]), batch
+        assert all("FPGA_RESOLUTION_CHANGED" in u["reason"] for u in batch["units"]), batch
+        assert not gw.reservation_calls and not gw.posts
+    assert len(coord.fpga_calls) == (1 if scenario == "different_plan" else 2)
+
+
 def test_controller_refuses_an_fpga_plan_for_a_different_active_set(tmp_path):
     _, workflow, gateways, coordinators = rig(tmp_path)
     coord = coordinators["z2"]

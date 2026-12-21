@@ -180,3 +180,57 @@ test("Mock fleet settings scope ignores a selected physical PPU", async () => {
     else process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS = before;
   }
 });
+
+test("managed relay forwards bounded request bytes and stops over-limit streams", async (t) => {
+  const { relayManagerPpuAliasRequest } = await loadManagerBff();
+  const restoreEnvironment = withManagedEnvironment();
+  const limit = 29 * 1024 * 1024;
+  const chunk = new Uint8Array(1024 * 1024).fill(0x61);
+  const forwarded = [];
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    forwarded.push(init.body);
+    return Response.json({ ok: true });
+  });
+  const send = (size, announced) => {
+    let remaining = size;
+    let cancelled = false;
+    const body = new ReadableStream({
+      pull(controller) {
+        if (remaining === 0) {
+          controller.close();
+          return;
+        }
+        const next = chunk.subarray(0, Math.min(remaining, chunk.byteLength));
+        remaining -= next.byteLength;
+        controller.enqueue(next);
+      },
+      cancel() { cancelled = true; },
+    });
+    const headers = { "Content-Type": "application/json" };
+    if (announced !== undefined) headers["Content-Length"] = String(announced);
+    const request = new Request("http://localhost/relay", { method: "POST", headers, body, duplex: "half" });
+    return {
+      result: relayManagerPpuAliasRequest(request, "swpc-ppu", "/api/jobs"),
+      cancelled: () => cancelled,
+    };
+  };
+  try {
+    const payload = '{"bundle_base64":"UEsDBA=="}';
+    const normal = new Request("http://localhost/relay", { method: "POST", body: payload });
+    assert.equal((await relayManagerPpuAliasRequest(normal, "swpc-ppu", "/api/jobs")).status, 200);
+    assert.equal(new TextDecoder().decode(forwarded.shift()), payload);
+
+    assert.equal((await send(limit).result).status, 200);
+    assert.equal(forwarded.shift().byteLength, limit);
+    for (const [size, announced] of [[limit + 2, undefined], [1, limit + 1]]) {
+      const { result, cancelled } = send(size, announced);
+      const response = await result;
+      assert.equal(response.status, 413);
+      assert.equal((await response.json()).error.code, "managed_request_too_large");
+      assert.equal(cancelled(), true);
+      assert.deepEqual(forwarded, []);
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
