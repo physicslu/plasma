@@ -437,6 +437,57 @@ class PayloadTests(unittest.TestCase):
                 else:
                     self.assertIsNone(mod.verify_candidate_delivery_binding(**args))
 
+    def test_protected_static_inspection_returns_no_delivery_paths(self):
+        args = CandidateDeliveryBindingTests().records()
+        owner, pr, commit = args["owner"], args["pr"], args["commit"]
+        pr["head"]["ref"] = "candidate-branch"
+        repo = dict(full_name=mod.REPOSITORY, id=1007530655)
+        run = dict(repository=repo, head_repository=repo, event="pull_request",
+                   status="completed", conclusion="success", path=mod.WORKFLOW,
+                   id=owner["run_id"], head_sha=owner["head_sha"], head_branch=pr["head"]["ref"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "input.zip"
+            name = f"plasma-z2-ps-kit-0.2.1-{owner['build_sha'][:12]}"
+            inner = self.make_offline_kit(path, name, owner["build_sha"])
+            pin = {key: owner[key] for key in ("pr_number", "run_id", "artifact_id",
+                                              "head_sha", "base_sha", "build_sha")}
+            pin["zip_sha256"] = mod.sha256(path)
+            artifact = dict(id=pin["artifact_id"], expired=False, size_in_bytes=path.stat().st_size,
+                            name=name, digest="sha256:" + pin["zip_sha256"],
+                            workflow_run=dict(id=run["id"], head_sha=run["head_sha"],
+                                              head_branch=run["head_branch"],
+                                              repository_id=repo["id"], head_repository_id=repo["id"]))
+            helper = ROOT / "ps/bootstrap/ppu-bootstrap-kit.py"
+            observed = mod.inspect_candidate_kit(pin, pr, commit, run, artifact, path, helper=helper)
+            self.assertEqual(observed["kit_sha256"], inner)
+            self.assertEqual(observed["status"], "CANDIDATE_STATIC_INSPECTION_PASS")
+            self.assertIs(observed["delivery_authorized"], False)
+            self.assertNotIn("kit_path", observed)
+            for key, value in (("path", ".github/workflows/untrusted.yml"),
+                               ("event", "push"), ("conclusion", "failure")):
+                with self.subTest(key=key), self.assertRaisesRegex(
+                    mod.ArtifactDenied, "CANDIDATE_INSPECTION_RUN_DENIED"
+                ):
+                    mod.inspect_candidate_kit(pin, pr, commit, {**run, key: value},
+                                              artifact, path, helper=helper)
+            with self.assertRaisesRegex(mod.ArtifactDenied, "CANDIDATE_INSPECTION_ARTIFACT_DENIED"):
+                mod.inspect_candidate_kit(pin, pr, commit, run, {**artifact, "digest": "sha256:" + "0" * 64},
+                                          path, helper=helper)
+
+    def test_release_inspector_separates_candidate_bytes_from_main_release_jobs(self):
+        workflow = (ROOT / ".github/workflows/z2-ps-release.yml").read_text()
+        inspection, release = workflow.split("  inspect-candidate-kit:", 1)[1].split("  scope-ps-kit:", 1)
+        self.assertIn("runs-on: ubuntu-latest", inspection)
+        self.assertIn("refs/heads/main", inspection)
+        self.assertIn("persist-credentials: false", inspection)
+        self.assertNotIn("self-hosted", inspection)
+        self.assertNotIn("${{ secrets.", inspection)
+        self.assertNotIn("ppu update", inspection)
+        self.assertNotIn("--github-env", inspection)
+        self.assertNotIn("artifact_source", inspection)
+        self.assertIn("inspect-candidate", inspection)
+        self.assertGreaterEqual(release.count("inputs.candidate_kit_inspection == ''"), 2)
+
     def test_path2_shares_main_only_ci_kit_verification_without_cli_secrets(self):
         workflow = (ROOT / ".github/workflows/plasma-engineering-runtime-dispatch.yml").read_text()
         self.assertIn("Admit owner-pinned Z2 Runtime CI Kit (trusted Path 2)", workflow)

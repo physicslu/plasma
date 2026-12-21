@@ -208,6 +208,61 @@ def verify_candidate_delivery_binding(
         base_sha=owner["base_sha"], build_sha=owner["build_sha"])
 
 
+def candidate_inspection_input(value: dict) -> dict:
+    need(type(value) is dict and set(value) == {
+        "pr_number", "head_sha", "base_sha", "build_sha", "run_id",
+        "artifact_id", "zip_sha256",
+    }, "CANDIDATE_INSPECTION_FIELDS_DENIED")
+    need(all(type(value[key]) is int and 0 < value[key] < 10**15
+             for key in ("pr_number", "run_id", "artifact_id")) and
+         all(type(value[key]) is str and SHA40.fullmatch(value[key]) is not None
+             for key in ("head_sha", "base_sha", "build_sha")) and
+         type(value["zip_sha256"]) is str and
+         SHA256.fullmatch(value["zip_sha256"]) is not None,
+         "CANDIDATE_INSPECTION_PIN_INVALID")
+    return value
+
+
+def inspect_candidate_kit(
+    pin: dict, pr: dict, commit: dict, run: dict, artifact: dict,
+    zip_path: Path, *, helper: Path,
+) -> dict:
+    """Protected static inspection; do not issue a delivery or execution receipt."""
+    pin = candidate_inspection_input(pin)
+    verify_candidate_build_input(
+        pr, commit, pr_number=pin["pr_number"], head_sha=pin["head_sha"],
+        base_sha=pin["base_sha"], build_sha=pin["build_sha"])
+    run_repo, head_repo = run.get("repository"), run.get("head_repository")
+    branch = pr["head"].get("ref")
+    need(type(run_repo) is dict and type(head_repo) is dict and
+         run_repo.get("full_name") == head_repo.get("full_name") == REPOSITORY and
+         type(run_repo.get("id")) is int and head_repo.get("id") == run_repo["id"] and
+         type(branch) is str and bool(branch) and run.get("head_branch") == branch and
+         run.get("head_sha") == pin["head_sha"] and run.get("id") == pin["run_id"] and
+         run.get("path") == WORKFLOW and run.get("event") == "pull_request" and
+         run.get("status") == "completed" and run.get("conclusion") == "success",
+         "CANDIDATE_INSPECTION_RUN_DENIED")
+    producer = artifact.get("workflow_run")
+    name = artifact.get("name")
+    need(type(name) is str and KIT_NAME.fullmatch(name) is not None and
+         name.endswith(pin["build_sha"][:12]) and artifact.get("id") == pin["artifact_id"] and
+         artifact.get("expired") is False and type(artifact.get("size_in_bytes")) is int and
+         0 < artifact["size_in_bytes"] <= MAX_ZIP_BYTES and
+         artifact.get("digest") == "sha256:" + pin["zip_sha256"] and
+         type(producer) is dict and producer.get("id") == pin["run_id"] and
+         producer.get("head_sha") == pin["head_sha"] and producer.get("head_branch") == branch and
+         producer.get("repository_id") == producer.get("head_repository_id") == run_repo["id"],
+         "CANDIDATE_INSPECTION_ARTIFACT_DENIED")
+    admission = dict(pin, status="TRUSTED_CI_ARTIFACT_ADMITTED",
+                     repository=REPOSITORY, source_sha=pin["build_sha"], artifact_name=name)
+    with tempfile.TemporaryDirectory(prefix="plasma-pr-kit-inspection-") as scratch:
+        kit = verify_download(zip_path, admission, Path(scratch) / "kit", helper=helper)
+    return {
+        **pin, "status": "CANDIDATE_STATIC_INSPECTION_PASS",
+        "kit_sha256": kit["kit_sha256"], "delivery_authorized": False,
+    }
+
+
 def extract_verified_zip(path: Path, admission: dict, destination: Path) -> tuple[Path, Path, str]:
     need(path.is_file() and not path.is_symlink() and
          0 < path.stat().st_size <= MAX_ZIP_BYTES, "ARTIFACT_ZIP_INVALID")
@@ -422,9 +477,20 @@ def main(argv=None) -> int:
     verify.add_argument("--helper", type=Path, required=True)
     verify.add_argument("--receipt", type=Path, required=True)
     verify.add_argument("--github-env", type=Path, required=True)
+    pin = sub.add_parser("inspect-pin")
+    pin.add_argument("--pin", type=Path, required=True)
+    inspect = sub.add_parser("inspect-candidate")
+    for option in ("pin", "pr", "commit", "run", "artifact", "zip", "helper"):
+        inspect.add_argument("--" + option, type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        if args.command == "admit":
+        if args.command == "inspect-pin":
+            record = candidate_inspection_input(read_json(args.pin))
+        elif args.command == "inspect-candidate":
+            record = inspect_candidate_kit(
+                read_json(args.pin), read_json(args.pr), read_json(args.commit),
+                read_json(args.run), read_json(args.artifact), args.zip, helper=args.helper)
+        elif args.command == "admit":
             record = admit(read_json(args.run_json), read_json(args.artifacts_json),
                            source_sha=args.source_sha, run_id=args.run_id)
             args.receipt.write_text(json.dumps(record, sort_keys=True) + "\n", encoding="utf-8")
