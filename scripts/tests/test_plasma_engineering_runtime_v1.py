@@ -259,6 +259,12 @@ class RuntimeContracts(unittest.TestCase):
         self.assertIn("plasma-engineering-runtime-refs/heads/main", routing)
         self.assertIn("plasma-engineering-runtime-non-order-{0}", routing)
         self.assertIn("github.run_id", routing)
+        # A manual event otherwise occupies the shared queue before the
+        # trusted authorize job can refuse a wrong actor/ref/disabled order.
+        # Keep coarse routing aligned without changing actual admission.
+        manual = workflow.split("\n  authorize:\n", 1)[1].split("if: >-", 1)[1].split("runs-on:", 1)[0]
+        manual = " ".join(manual.split())
+        self.assertIn("(" + manual + ") ||", " ".join(routing.split()))
         for token in ("github.actor == 'physicslu'", "github.event.issue.number == 981",
                       "!github.event.issue.pull_request", "'/plasma-dispatch run '",
                       "'/plasma-dispatch work-order 981'"):

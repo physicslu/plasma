@@ -154,8 +154,8 @@ the duplicate-submission guard.
 
 GitHub Actions is the queue of record. The same serialized execution lane uses
 `queue: max` (one running, at most 100 pending, then overflow is cancelled).
-Non-command events, review CI and other issue comments have their own run-specific
-groups. Queue order is the order in which runs reach the concurrency group, not
+Non-command events, review CI, other issue comments and manual dispatches
+outside the canonical owner/main/enabled envelope have their own run-specific groups. Queue order is the order in which runs reach the concurrency group, not
 a guarantee of command creation order. No queue position authorizes execution.
 Do not weaken the trusted main parser, exact source and expiry checks, one-shot
 claim, installed executor identity or resource locks.
@@ -167,7 +167,7 @@ attempt and execution job. Interpret the evidence in this order:
 | Work Order state | Evidence |
 | --- | --- |
 | SUBMITTED | Comment exists, but no matching run or authorization is verified. |
-| WAITING | Matching run queued/pending/requested/waiting with no active execution job. |
+| WAITING | Matching run queued/pending/requested/waiting before trusted authorization is verified. |
 | ACCEPTED | Independent trusted authorization passed; execution is not yet observed. |
 | RUNNING | The corresponding workload job is actually running, not just the workflow. |
 | CANCELLED | GitHub cancelled a run before execution with evidence no workload job started. Cancellation after possible execution describes GitHub only; reconcile the device outcome separately. |

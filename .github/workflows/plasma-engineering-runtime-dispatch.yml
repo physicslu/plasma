@@ -112,7 +112,7 @@ run-name: >-
 concurrency:
   # Queue routing is only a coarse envelope. The trusted parser still authorizes.
   group: >-
-    ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.repository == 'physicslu/plasma' && github.actor == 'physicslu' && github.event.issue.number == 981 && !github.event.issue.pull_request && (startsWith(github.event.comment.body, '/plasma-dispatch run ') || startsWith(github.event.comment.body, '/plasma-dispatch work-order 981'))))
+    ${{ ((github.event_name == 'workflow_dispatch' && github.repository == 'physicslu/plasma' && github.actor == 'physicslu' && github.ref == 'refs/heads/main' && vars.PLASMA_ENGINEERING_DISPATCH_ENABLED == 'true') || (github.event_name == 'issue_comment' && github.repository == 'physicslu/plasma' && github.actor == 'physicslu' && github.event.issue.number == 981 && !github.event.issue.pull_request && (startsWith(github.event.comment.body, '/plasma-dispatch run ') || startsWith(github.event.comment.body, '/plasma-dispatch work-order 981'))))
         && 'plasma-engineering-runtime-refs/heads/main'
         || format('plasma-engineering-runtime-non-order-{0}', github.run_id) }}
   queue: max
