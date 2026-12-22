@@ -623,6 +623,9 @@ workflow and named jobs, exact workflow blob and synthetic checkout tree and
 parents. A small per-job immutable JSON receipt is bound to GitHub's artifact
 digest and successful upload step; its original run/job/artifact identities
 remain visible in the main summary. No downloaded executable is run.
+The event's PR base SHA is only a snapshot: the receipt records the actual
+first Git parent, accepted when it equals the snapshot or provably descends
+from it on main. A job that cannot produce a receipt emits a warning.
 Missing, expired, unavailable or mismatched evidence is a MISS and runs
 the existing checks. This is historical exact-source validation, not a claim
 that external toolchains or dependencies have just been requalified. Manual
