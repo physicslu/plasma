@@ -75,7 +75,8 @@ def warm_device_selector() -> bool:
 REGISTRY_ROUTE = "/api/registry"
 REGISTRY_ROUTE_PREFIX = "/api/registry/"
 NETWORK_COMMISSIONING_SUFFIX = "/network-commissioning"
-MAX_MANAGER_REQUEST_BYTES = 24 * 1024 * 1024
+# 21 MiB canonical Bundle v3 carried as base64 plus the Batch request.
+MAX_MANAGER_REQUEST_BYTES = 29 * 1024 * 1024
 MAX_MANAGER_RESPONSE_BYTES = 32 * 1024 * 1024
 FORWARDED_REQUEST_HEADERS = frozenset({"authorization", "idempotency-key", "content-type", "accept", "if-match"})
 ACTIVE_SITE_STATES = frozenset({"queued", "submitting", "running", "stopping", "erase", "program", "verify", "read"})

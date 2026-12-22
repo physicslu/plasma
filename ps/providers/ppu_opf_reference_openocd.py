@@ -652,7 +652,8 @@ async def execute_runtime_flash(
             and identity.get("boot_id") == Path("/proc/sys/kernel/random/boot_id").read_text().strip()
             and type(identity.get("firmware_sha256")) is str
             and ppu_provider_contract.SHA64.fullmatch(identity["firmware_sha256"]) is not None
-            and (fpga is None or identity["image_id"] == fpga["image_id"]))
+            and (fpga is None or (identity["image_id"], identity["firmware_sha256"])
+                 == (fpga["image_id"], fpga["bin_sha256"])))
         _need(identity_verified,
               "OPF_FPGA_IDENTITY_UNVERIFIED")
         if fpga_identity_guard is not None:

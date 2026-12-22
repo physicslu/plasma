@@ -1870,7 +1870,8 @@ class ProgrammingBatchCoordinator:
         blocks: dict[str, tuple[str, str]] = {}
         self._reservation_blocks[owner_id] = blocks
         prepared = self.workflow._prepared_for(preparation, {**plan_body, "site_id": 1})
-        resource_sha = prepared.resources[1]
+        resource, resource_sha, bundle, _, _ = prepared.resources
+        fpga_asset_set = bundle.archive_sha256 if resource["fpga_package"] is not None else None
         reserved: list[str] = []
 
         def refuse(alias: str, exc: Exception) -> None:
@@ -1920,6 +1921,7 @@ class ProgrammingBatchCoordinator:
                     # Sites and operations before any Reservation.
                     fpga_load = self.workflow.resolve_batch_fpga(
                         alias, target["site_ids"], operations, step=record_step,
+                        expected_asset_set_sha256=fpga_asset_set,
                         platform_block=lambda alias=alias: self._platform_block(alias))
                 # A switch re-admits every Site: the Reservation re-reads identity.
                 observed[alias] = None if fpga_load else activated
@@ -1951,7 +1953,8 @@ class ProgrammingBatchCoordinator:
                 self.workflow.begin_batch_resource(alias, owner_id, resource_sha,
                                                    target["site_ids"][0],
                                                    observed=observed.get(alias),
-                                                   dispatch_sites=len(target["site_ids"]))
+                                                   dispatch_sites=len(target["site_ids"]),
+                                                   expected_asset_set_sha256=fpga_asset_set)
                 reserved.append(alias)
             except Exception as exc:
                 refuse(alias, exc)

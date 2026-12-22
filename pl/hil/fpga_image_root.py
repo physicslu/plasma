@@ -30,6 +30,7 @@ STATE = Path("/var/lib/plasma-privileged/fpga-deployment-state.json")
 #: root /var/lib/plasma, Runtime output_root). Read only to REFUSE an operator
 #: PL change while a Batch holds the PPU; it never authorizes anything.
 RUNTIME_RESERVATION = Path("/var/lib/plasma/output/ppu-resource-reservation.json")
+SITE_SEAL_DIR = Path("/var/lib/plasma-site-worker/seals")
 # Never write mutable journal/state into the immutable privileged code root.
 # The state directory is a dedicated root-owned 0700 directory whose every
 # ancestor up to / is root-owned and not group/other writable. It must NOT
@@ -948,10 +949,11 @@ def run(operation: str) -> dict:
 
 
 def _run_locked(operation: str, port: guard.RootZ2TargetPort,
-                release: ImageManifest) -> dict:
-    """download/test/restore; the caller holds the exclusive owner lock."""
-    record, current = _confirm_current(port, release,
-                                       read_state(release), operation)
+                release: ImageManifest, *, confirmed_download: tuple[dict, dict] | None = None) -> dict:
+    """The caller holds the same exclusive lock from admission through execution."""
+    need(confirmed_download is None or operation == "download", "DOWNLOAD_CONFIRMATION_ONLY")
+    record, current = (confirmed_download if confirmed_download is not None
+                       else _confirm_current(port, release, read_state(release), operation))
     if "superseded_record_sha256" in current:
         write_state(record)  # the proven current-boot Golden RECOVERY
     if operation == "download":
@@ -1298,20 +1300,27 @@ def bundle_load(asset_set_sha256: str) -> dict:
         raise BundleLoadOutcome("fpga_load_denied", _failure_code(exc)) from exc
     with port.exclusive():
         try:
+            refuse_while_runtime_reserved()
+            try:
+                seals = os.listdir(SITE_SEAL_DIR)
+            except FileNotFoundError:
+                seals = []
+            need(not any(re.fullmatch(r"site[1-9][0-9]*\.sealed", name)
+                         for name in seals), "SITE_SEALED")
             _stage_files_locked(release, manifest_bytes=manifest_bytes,
                                 bin_bytes=bin_bytes, hwh_bytes=hwh_bytes)
             previous = _promote_manifest(manifest_bytes)
             try:
                 # Full read-only admission (boot, Golden, FPGA Manager,
                 # /proc /dev/mem /dev/uio* census) before any PL write.
-                _confirm_current(port, release, read_state(release), "download")
+                current = _confirm_current(port, release, read_state(release), "download")
             except BaseException:
                 _undo_promotion(previous)
                 raise
         except BaseException as exc:
             raise BundleLoadOutcome("fpga_load_denied", _failure_code(exc)) from exc
         try:
-            download = _run_locked("download", port, release)
+            download = _run_locked("download", port, release, confirmed_download=current)
         except BaseException as exc:
             raise BundleLoadOutcome("recovery_required", _failure_code(exc)) from exc
         try:

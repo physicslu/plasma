@@ -25,7 +25,7 @@ import json
 import re
 import stat
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -241,7 +241,9 @@ def parse_route(payload: object) -> ProgrammingRoute:
     _need(caps["schema"] == CAPABILITIES_SCHEMA
           and caps["provider_package"] == provider["id"]
           and type(caps["target"]) is str and bool(caps["target"])
-          and caps["transport"] == "fpga" and caps["fpga_package"] is None
+          and caps["transport"] == "fpga"
+          and (caps["fpga_package"] is None or
+               (type(caps["fpga_package"]) is str and SAFE_NAME.fullmatch(caps["fpga_package"])))
           and type(caps["driver_abi"]) is str and bool(caps["driver_abi"])
           and type(caps["operations"]) is list and bool(caps["operations"])
           and all(type(op) is str and op in ROUTE_OPERATIONS for op in caps["operations"])
@@ -425,13 +427,15 @@ def _package_entry(members: Mapping[str, bytes], pid: str, kind: str, version: s
                       for p in paths]}
 
 
-def _resource_packages(route: ProgrammingRoute,
-                       members: Mapping[str, bytes]) -> list[dict[str, Any]]:
+def _resource_packages(route: ProgrammingRoute, members: Mapping[str, bytes],
+                       fpga: dict[str, Any] | None) -> list[dict[str, Any]]:
     return [
         _package_entry(members, route.provider_id, "platform-provider",
                        route.provider_version, []),
+        *([] if fpga is None else [fpga]),
         _package_entry(members, route.profile_id, "programming-profile",
-                       route.profile_version, [route.provider_id]),
+                       route.profile_version, [route.provider_id] +
+                       ([] if fpga is None else [fpga["id"]])),
     ]
 
 
@@ -467,7 +471,8 @@ def _neutral_constraints(document: object, provider: str, profile: str, icpn: st
             "program_unit": region["program_unit"]}
 
 
-def resource_set_descriptor(route: ProgrammingRoute) -> dict[str, Any]:
+def resource_set_descriptor(route: ProgrammingRoute, *,
+                            fpga: dict[str, Any] | None = None) -> dict[str, Any]:
     """Canonical Resource descriptor; Image bytes and filename never enter it."""
     _need(isinstance(route, ProgrammingRoute), "ROUTE_REQUIRED")
     caps, flash = route.capabilities, route.flash_profile
@@ -492,7 +497,7 @@ def resource_set_descriptor(route: ProgrammingRoute) -> dict[str, Any]:
         }),
         "fpga_package": caps["fpga_package"],
         "image_package_kind": route.image_package_kind,
-        "packages": _resource_packages(route, _resource_members(route)),
+        "packages": _resource_packages(route, _resource_members(route), fpga),
         **({} if route.programming_profile is None
            else {"programming_profile": route.programming_profile}),
     })
@@ -781,11 +786,11 @@ def identity_from_manifest(manifest: object, read_file) -> tuple[dict[str, Any],
     image_pkgs = [p for p in packages if p["kind"] not in RESOURCE_KINDS]
     providers = [p for p in packages if p["kind"] == "platform-provider"]
     profiles = [p for p in packages if p["kind"] == "programming-profile"]
-    # Route-built programming Bundles carry no FPGA Package today (fpga_package
-    # must be null); anything else is outside this contract version.
-    _need(len(packages) == 3 and len(image_pkgs) == 1 and len(providers) == 1
-          and len(profiles) == 1, "BUNDLE_PACKAGE_SET_UNSUPPORTED")
+    images = [p for p in packages if p["kind"] == "fpga-image"]
+    _need(len(image_pkgs) == len(providers) == len(profiles) == 1 and len(images) <= 1,
+          "BUNDLE_PACKAGE_SET_UNSUPPORTED")
     provider, profile, fw_pkg = providers[0], profiles[0], image_pkgs[0]
+    fpga = images[0] if images else None
 
     def read(entry: object) -> bytes:
         _need(type(entry) is dict and type(entry.get("path")) is str
@@ -825,9 +830,17 @@ def identity_from_manifest(manifest: object, read_file) -> tuple[dict[str, Any],
                     **({} if (document := member(profile, PROGRAMMING_PROFILE_FILE, optional=True))
                        is None else {"programming_profile": document})},
     })
-    resource = resource_set_descriptor(route)
-    _need(canonical_json(resource["packages"]) == canonical_json([provider, profile]),
-          "BUNDLE_RESOURCE_NOT_CANONICAL")
+    resource = resource_set_descriptor(route, fpga=fpga)
+    _need(canonical_json(resource["packages"]) ==
+          canonical_json([p for p in packages if p is not fw_pkg]), "BUNDLE_RESOURCE_NOT_CANONICAL")
+    if fpga is not None:
+        prefix = f'payload/packages/{fpga["id"]}/fpga/'
+        _need(len(fpga["files"]) == 3 and not fpga["requires"] and
+              all(f["path"].startswith(prefix) and not f["executable"] for f in fpga["files"])
+              and {Path(f["path"]).suffix for f in fpga["files"]} == {".bin", ".hwh", ".json"},
+              "BUNDLE_FPGA_IMAGE_TRIPLE_REQUIRED")
+        for entry in fpga["files"]:
+            read(entry)
     files = fw_pkg.get("files")
     _need(fw_pkg.get("requires") == [profile["id"]] and type(files) is list
           and len(files) == 1 and type(files[0]) is dict
@@ -883,6 +896,7 @@ class ProgrammingBundle:
     # ONLY Active Asset Set / B1-B3 / Job authority; see module docstring.
     resource_set_sha256: str
     image_asset_sha256: str
+    resource_set: dict[str, Any]
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -913,6 +927,8 @@ def build_image_bundle(
     asset_package_id: str,
     bundle_name: str,
     version: str = "1.0.0",
+    fpga: dict[str, Any] | None = None,
+    fpga_members: Mapping[str, bytes] | None = None,
 ) -> ProgrammingBundle:
     """Build Provider -> Profile -> Image Bundle v3 bytes; no I/O, no deployment."""
     _need(isinstance(route, ProgrammingRoute), "ROUTE_REQUIRED")
@@ -925,13 +941,16 @@ def build_image_bundle(
     for value in (asset_package_id, bundle_name):
         _need(type(value) is str and SAFE_NAME.fullmatch(value) is not None,
               "PACKAGE_OR_BUNDLE_ID_INVALID")
-    _need(asset_package_id not in {route.provider_id, route.profile_id},
+    _need(asset_package_id not in {route.provider_id, route.profile_id,
+                                  route.capabilities["fpga_package"]},
           "PACKAGE_OR_BUNDLE_ID_INVALID")
     _need(type(version) is str and SAFE_VERSION.fullmatch(version) is not None,
           "BUNDLE_VERSION_INVALID")
 
+    resource = resource_set_descriptor(route, fpga=fpga)
     members = {
         **_resource_members(route),
+        **(fpga_members or {}),
         f"payload/packages/{asset_package_id}/data/{image_filename}": image,
     }
     manifest = {
@@ -941,13 +960,12 @@ def build_image_bundle(
         # The existing B3 verified-set reader requires this exact action set.
         "actions": ["install", "verify"],
         "packages": [
-            *_resource_packages(route, members),
+            *resource["packages"],
             _package_entry(members, asset_package_id, route.image_package_kind, version,
                            [route.profile_id]),
         ],
     }
     archive = canonical_zip({"manifest.json": canonical_json(manifest), **members})
-    resource = resource_set_descriptor(route)
     asset = image_asset_descriptor(resource, image)
     return ProgrammingBundle(
         archive=archive, archive_sha256=sha256_hex(archive),
@@ -957,31 +975,20 @@ def build_image_bundle(
         image_sha256=sha256_hex(image), image_size=len(image),
         icpn=route.icpn,
         resource_set_sha256=resource_set_sha256(resource),
-        image_asset_sha256=image_asset_sha256(asset),
+        image_asset_sha256=image_asset_sha256(asset), resource_set=resource,
     )
 
 
-MAX_BUNDLE_ARCHIVE_BYTES = MAX_IMAGE_BYTES + 256 * 1024
+# The same envelope used by the Console's existing Bundle source.
+MAX_BUNDLE_ARCHIVE_BYTES = 21 * 1024 * 1024
 
 
 def route_bundle_from_archive(route: ProgrammingRoute,
                               archive: bytes) -> tuple[ProgrammingBundle, bytes]:
-    """Admit a user-supplied programming Bundle v3 against one Programming Route.
+    """Bind an explicit Bundle to its selected Profile and Provider.
 
-    Bundle source contract (Unified Programming Integration, 2026-11-11). The
-    archive is accepted only when BOTH hold:
-
-    * its Programming Resources (target platform, Provider, Profile, driver
-      ABI, transport, FPGA requirement, operations, Sites, flash geometry) are
-      byte-identical to the committed Route's Resource Set, so a Bundle
-      declaration can never replace hardware qualification, and
-    * the shared writer (:func:`build_image_bundle`) reproduces the exact
-      archive bytes from the Route and the Bundle's single Image, so nothing
-      outside the canonical Bundle -> Packages -> Files layout travels.
-
-    A Bundle with several Image Packages, an FPGA Package or any other Package
-    set is outside this contract version and fails closed. Returns the
-    canonical Bundle and its Image bytes; no I/O, no deployment.
+    A supplied FPGA Package may change the Profile's FPGA dependency only.
+    Reproduce the archive with the shared writer to bind every supplied byte.
     """
     _need(isinstance(route, ProgrammingRoute), "ROUTE_REQUIRED")
     _need(type(archive) is bytes and 0 < len(archive) <= MAX_BUNDLE_ARCHIVE_BYTES,
@@ -992,23 +999,34 @@ def route_bundle_from_archive(route: ProgrammingRoute,
             # Bounded before any member is read (a deflated member may expand).
             _need(len(infos) <= 64 and sum(i.file_size for i in infos)
                   <= MAX_BUNDLE_ARCHIVE_BYTES, "BUNDLE_ARCHIVE_INVALID")
-            resource, _asset = identity_from_archive(archive)
-            expected = resource_set_descriptor(route)
+            manifest = json.loads(bundle.read("manifest.json"), object_pairs_hook=_unique_pairs)
+            members: dict[str, bytes] = {}
+
+            def read_member(path: str) -> bytes:
+                members[path] = bundle.read(path)
+                return members[path]
+
+            resource, _asset = identity_from_manifest(manifest, read_member)
+            fpga = next((p for p in resource["packages"] if p["kind"] == "fpga-image"), None)
+            fpga_members = {}
+            if fpga is not None:
+                _need(route.site_interface == "openocd", "FPGA_PROVIDER_NOT_SUPPORTED")
+                fpga_members = {f["path"]: members[f["path"]] for f in fpga["files"]}
+                route = replace(route, capabilities={**route.capabilities, "fpga_package": fpga["id"]})
+            expected = resource_set_descriptor(route, fpga=fpga)
             _need(resource["constraints"]["icpn"] == expected["constraints"]["icpn"],
                   "BUNDLE_IC_MISMATCH")
             _need(resource["target"] == expected["target"], "BUNDLE_TARGET_MISMATCH")
             _need(canonical_json(resource) == canonical_json(expected),
                   "BUNDLE_RESOURCE_NOT_ROUTE")
-            manifest = json.loads(bundle.read("manifest.json"),
-                                  object_pairs_hook=_unique_pairs)
             image_pkg = next(p for p in manifest["packages"]
                              if p["kind"] not in RESOURCE_KINDS)
             path = image_pkg["files"][0]["path"]
-            image = bundle.read(path)
+            image = members[path]
             rebuilt = build_image_bundle(
                 route, image, image_filename=path.rsplit("/", 1)[1],
                 asset_package_id=image_pkg["id"], bundle_name=manifest["name"],
-                version=manifest["version"])
+                version=manifest["version"], fpga=fpga, fpga_members=fpga_members)
     except BundleBuildError:
         raise
     except (zipfile.BadZipFile, KeyError, IndexError, StopIteration, TypeError,

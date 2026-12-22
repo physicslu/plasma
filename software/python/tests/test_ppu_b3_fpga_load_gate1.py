@@ -416,7 +416,8 @@ def root_sandbox(tmp_path: Path, staged: Path, *, confirm=None, run=None):
     (firmware / "plasma-image-manifest.json").write_bytes(b"old-manifest")
     events: list[str] = []
 
-    def fake_run(operation, port, release):
+    def fake_run(operation, port, release, *, confirmed_download=None):
+        assert (confirmed_download == ({}, {})) == (operation == "download")
         events.append("run:" + operation)
         if run is not None:
             run(operation)
@@ -434,6 +435,8 @@ def root_sandbox(tmp_path: Path, staged: Path, *, confirm=None, run=None):
     with ExitStack() as stack:
         stack.enter_context(patch.object(protected_root, "trusted_local"))
         stack.enter_context(patch.object(protected_root, "STAGED_ASSET_SETS", staged))
+        stack.enter_context(patch.object(protected_root, "SITE_SEAL_DIR", tmp_path / "seals"))
+        stack.enter_context(patch.object(protected_root, "RUNTIME_RESERVATION", tmp_path / "reservation"))
         stack.enter_context(patch.object(protected_root, "STAGED_OWNER_UID", os.getuid()))
         stack.enter_context(patch.object(protected_guard, "FIRMWARE", firmware))
         stack.enter_context(patch.object(
@@ -469,6 +472,25 @@ def test_root_bundle_load_stages_promotes_then_downloads_and_tests(tmp_path):
     assert (firmware / "plasma-image-manifest.json.previous").read_bytes() == b"old-manifest"
     assert (firmware / "swd.bin").read_bytes() == BITSTREAM
     assert (firmware / "swd.bin.manifest.json").read_bytes() == manifest
+
+
+@pytest.mark.parametrize("blocker", ["SITE_SEALED", "RUNTIME_RESOURCE_RESERVATION_ACTIVE"])
+def test_root_bundle_load_preserves_site_seal_and_reservation(tmp_path, blocker):
+    staged, digest, _, _ = installed_set(tmp_path)
+    if blocker == "SITE_SEALED":
+        (tmp_path / "seals").mkdir()
+        marker = tmp_path / "seals/site2.sealed"
+    else:
+        marker = tmp_path / "reservation"
+    marker.write_text('{"state":"ACTIVE"}')
+    with root_sandbox(tmp_path, staged) as (firmware, events):
+        with pytest.raises(protected_root.BundleLoadOutcome) as denied:
+            protected_root.bundle_load(digest)
+    assert (denied.value.outcome, denied.value.code) == ("fpga_load_denied", blocker)
+    assert "confirm:download" not in events
+    assert marker.read_text() == '{"state":"ACTIVE"}'
+    assert (firmware / "plasma-image-manifest.json").read_bytes() == b"old-manifest"
+
 
 
 def test_root_bundle_load_census_denial_restores_manifest_and_never_downloads(tmp_path):

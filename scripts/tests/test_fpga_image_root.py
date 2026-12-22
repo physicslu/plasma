@@ -2417,7 +2417,8 @@ class UnknownRecoveryAdmissionTests(unittest.TestCase):
     def test_error_state_needs_recovery_mode_and_busy_state_is_never_ok(self):
         release = type("R", (), {"firmware_sha256": "c" * 64})()
         for state, recovery in (("write init error: 0xffffffea", False),
-                                ("write init", True), ("write", True)):
+                                ("write init", True), ("write", True),
+                                ("power off", False), ("reset", False)):
             with self.subTest(state=state, recovery=recovery), \
                     self.assertRaisesRegex(admission.AdmissionDenied,
                                            "INCOMPLETE_ROOT_OR_PROCESS_FACTS"):

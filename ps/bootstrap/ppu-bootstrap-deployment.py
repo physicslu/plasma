@@ -2004,13 +2004,8 @@ class DeploymentCoordinator:
         helper = self._asset_helper()
         product = self.paths.product_root
         try:
-            library = helper.fpga_library(product)
-        except Exception as exc:  # noqa: BLE001 - an unreadable Library resolves nothing
-            return {"decision": "refuse", "code": "FPGA_LIBRARY_UNREADABLE:" + type(exc).__name__,
-                    "asset_set_sha256": None, "image_id": None}
-        try:
             state = json.loads(root_state.read_text(encoding="utf-8"))
-            loaded = {key: state.get(key) for key in ("status", "image_id", "firmware_sha256", "boot_id")}
+            loaded = {key: state.get(key) for key in ("status", "image_id", "firmware_sha256", "manifest_sha256", "boot_id")}
         except (OSError, ValueError, AttributeError):
             loaded = None
         try:
@@ -2021,23 +2016,34 @@ class DeploymentCoordinator:
             engine = self._site_engine().selected_identity(
                 record=self.paths.config_root / ENGINE_SELECTION_NAME,
                 base=product / "programming-engines" / "openocd", require_root=self.engine_require_root)
-            engine_abi = engine.get("driver_abi") if engine.get("selection") == "READY" else None
         except Exception:  # noqa: BLE001
-            engine_abi = None
+            engine = {}
+        if engine.get("selection") != "READY":
+            engine = {}
         active_image = None
         try:
             assets = self.asset_status()
-            if assets.get("state") == "ACTIVE" and helper.bundle_has_fpga_image(
-                    product, assets["asset_set_sha256"]):
-                active_image = helper.resolve_staged_fpga_handoff(
-                    product, assets["asset_set_sha256"])["fpga_image"]
+            if assets["state"] not in {"ACTIVE", "EMPTY"}:
+                raise DeploymentError("FPGA_ASSET_RECOVERY_REQUIRED")
+            if assets["state"] == "ACTIVE":
+                active_image = helper.active_job_image(product, assets)
+            if active_image is not None and active_image["catalog"] is None:
+                from ppu_site_adapter_abi5 import Abi5OpenocdAdapter
+                if not set(requirement["site_ids"]) <= Abi5OpenocdAdapter.supported_sites:
+                    return {"decision": "refuse", "code": "FPGA_IMAGE_INCOMPATIBLE",
+                            "asset_set_sha256": None, "image_id": None}
         except Exception:  # noqa: BLE001
             return {"decision": "refuse", "code": "FPGA_ACTIVE_SET_UNTRUSTED",
                     "asset_set_sha256": None, "image_id": None}
+        try:
+            library = helper.fpga_library(product) if active_image is None else []
+        except Exception as exc:  # noqa: BLE001 - an unreadable Library resolves nothing
+            return {"decision": "refuse", "code": "FPGA_LIBRARY_UNREADABLE:" + type(exc).__name__,
+                    "asset_set_sha256": None, "image_id": None}
         decision = helper.resolve_job_fpga(
             library=library, loaded=loaded, boot_id=boot_id, requirement=requirement,
-            target=target, engine_abi=engine_abi if type(engine_abi) is int else None,
-            active_image=active_image)
+            target=target, engine_abi=engine.get("driver_abi"),
+            adapter_driver=engine.get("adapter_driver"), active_image=active_image)
         return {**decision, "schema": "plasma.ppu.job-fpga-resolution.v1",
                 "loaded_image_id": (loaded or {}).get("image_id"),
                 "library": [{"asset_set_sha256": e["asset_set_sha256"], "image_id": e["image_id"],
@@ -2054,7 +2060,7 @@ class DeploymentCoordinator:
             raise DeploymentError("FPGA_SWITCH_REQUEST_INVALID")
         with self._deployment_lock(recover_assets=False):
             plan = self.plan_job_fpga(requirement, target=target, **plan_inputs)
-            if plan["decision"] == "reuse":
+            if plan["decision"] == "reuse" and plan["asset_set_sha256"] == asset_set_sha256:
                 # Already compatible (e.g. a concurrent switch finished): no reload.
                 return {"result": "PASS", "decision": "reuse", "fpga_load": {"requested": False},
                         "image_id": plan["image_id"], "runtime_site_readmission": "NOT_REQUIRED"}
@@ -2154,6 +2160,8 @@ class DeploymentCoordinator:
                     outcome.get("asset_set_sha256") != asset_set_sha256
                     or outcome.get("fpga_image_id") != handoff["fpga_image"]["image_id"]
                     or outcome.get("fpga_bin_sha256") != handoff["fpga_image"]["bin_sha256"]
+                    or (not publish_active and outcome.get("fpga_manifest_sha256")
+                        != handoff["fpga_image"]["manifest_sha256"])
                     or outcome.get("identity") != "IDENTITY_PASS"):
                 # PL was written but the Root receipt does not match the Set.
                 result, code = "recovery_required", "ROOT_RECEIPT_MISMATCH"
