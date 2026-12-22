@@ -148,7 +148,10 @@ terminal and `operation_state` is back to IDLE (RECOVERY is NOT_PASS).
 `--force` is the explicit repair: it is admitted only while the PPU is in
 RECOVERY, uses the same Coordinator, and is refused for Bundles. The trusted CI
 artifact handoff may supply the Kit path with `--source-sha SHA40` instead of
-`--kit`. `plasmactl ppu bundle` uses the same upload contract with `--bundle`,
+`--kit`. For the explicit Owner-reviewed local development Kit (including an
+unmerged PR), use the [ATC-01 development policy](../../docs/development/plasma-path2-cli.md#atc-01-owner-development-deployment);
+the local Kit route is not Production Release provenance.
+`plasmactl ppu bundle` uses the same upload contract with `--bundle`,
 and performs the existing B2 admission followed by explicit B3 activation;
 `--admit-only` stops after B2. `--fpga-load` is an explicit B3 request and
 requires separate hardware authorization. Every submission needs a new journal.
