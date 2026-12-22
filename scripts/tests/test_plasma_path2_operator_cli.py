@@ -600,6 +600,40 @@ class SharedExecutionIdentity(unittest.TestCase):
                         with self.subTest(change=change), self.assertRaises(dispatch.Denied):
                             dispatch.execution_identity(task, approval | change)
 
+    def test_owner_local_development_kit_reuses_main_operator(self):
+        # The reviewed Kit's source need not be the CLI's source. No CI handoff
+        # is inferred from the local file and no candidate code runs as Owner.
+        argv = ["ppu", "update", "--ppu", "z2", "--kit",
+                "/owner/evidence/candidate-kit.tar.gz", "--sha256", "b" * 64,
+                "--journal", "/owner/evidence/new-journal.json"]
+        task, approval = admitted(work_order(
+            script="scripts/plasmactl", argv=argv, execution_identity="owner",
+            pr_number=0))
+        self.assertEqual(approval["pinned_sha"], SHA)
+        self.assertEqual(approval["trusted_sha"], SHA)
+        self.assertNotIn("artifact_source", task)
+        self.assertEqual(task["argv"], argv)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            owner = root / "operator"
+            workspace = root / "candidate"
+            for tree in (workspace, owner):
+                source = tree / "scripts/plasmactl"
+                source.parent.mkdir(parents=True)
+                source.write_text("#!/bin/bash\nexit 0\n")
+            executor = Mock(return_value=subprocess.CompletedProcess(
+                [], 0, b"offline fixture\n", b""))
+            with patch.object(dispatch, "verify_trusted_source"), \
+                 patch.object(dispatch, "sync_owner_source") as sync, \
+                 patch.object(dispatch, "OWNER_OPERATOR_WORKTREE", owner):
+                result = dispatch.run_task(task, workspace=workspace,
+                                           approval=approval, executor=executor)
+            self.assertEqual(sync.call_args.kwargs["pr_number"], 0)
+            self.assertEqual(executor.call_args.args[0][-1-len(argv):],
+                             [str(owner / "scripts/plasmactl"), *argv])
+            self.assertEqual(result["execution_identity"], "owner")
+            self.assertEqual(result["physical_hil"], "NOT_VERIFIED")
+
     def test_owner_path3_and_candidate_trusted_kit_denied(self):
         for change in ({"execution_path": "path3-codex", "capability": "codex-workspace"},
                        {"pr_number": 123, "source_sha": "b" * 40,
