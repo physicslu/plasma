@@ -149,3 +149,33 @@ The former two-Site loading benchmark runner and its Path 2-only cross-Run
 kept). A Path 2 Work Order never authorizes a product programming run by itself;
 the Manager start ID, local submission journal and read-only reconciliation are
 the duplicate-submission guard.
+
+### Dispatcher queue and observation (#1442)
+
+GitHub Actions is the queue of record. The same serialized execution lane uses
+`queue: max` (one running, at most 100 pending, then overflow is cancelled).
+Non-command events, review CI, other issue comments and manual dispatches
+outside the canonical owner/main/enabled envelope have their own run-specific groups. Queue order is the order in which runs reach the concurrency group, not
+a guarantee of command creation order. No queue position authorizes execution.
+Do not weaken the trusted main parser, exact source and expiry checks, one-shot
+claim, installed executor identity or resource locks.
+
+Correlate #981's immutable comment ID with the existing Dispatcher's GitHub run
+title, verify the workflow and Issue Comment event, then inspect the exact run
+attempt and execution job. Interpret the evidence in this order:
+
+| Work Order state | Evidence |
+| --- | --- |
+| SUBMITTED | Comment exists, but no matching run or authorization is verified. |
+| WAITING | Matching run queued/pending/requested/waiting before trusted authorization is verified. |
+| ACCEPTED | Independent trusted authorization passed; execution is not yet observed. |
+| RUNNING | The corresponding workload job is actually running, not just the workflow. |
+| CANCELLED | GitHub cancelled a run before execution with evidence no workload job started. Cancellation after possible execution describes GitHub only; reconcile the device outcome separately. |
+| COMPLETED | Observed terminal success from the actual execution job; where it delegates to a hosted workflow, use the downstream run and its actual receipt instead of successful dispatch alone. |
+| FAILED | Trusted rejection or authoritative terminal failure; distinguish rejection before execution from execution failure. |
+| UNKNOWN | Missing, ambiguous, or conflicting evidence after possible execution. Reconcile through the existing read-only receipt and device transaction path; never resend on uncertainty. |
+
+An audit-only Candidate Handoff emits its own read-only verification receipt,
+not execution tracking or delivery authorization. A cancellation or overflow
+can occur before the tracker runs, so absence of a tracker comment is never
+proof of successful admission or non-execution. No automated retry.
