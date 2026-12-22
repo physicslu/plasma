@@ -107,7 +107,8 @@ permissions:
   contents: read
 
 # Only correlate IDs here; neither the name nor queue position authorizes an order.
-run-name: ${{ github.event_name == 'issue_comment' && format('PLASMA issue #{0} submission {1}', github.event.issue.number, github.event.comment.id) || format('PLASMA Dispatcher {0}', github.event_name) }}
+run-name: >-
+  ${{ github.event_name == 'issue_comment' && format('PLASMA issue #{0} submission {1}', github.event.issue.number, github.event.comment.id) || format('PLASMA Dispatcher {0}', github.event_name) }}
 concurrency:
   # Queue routing is only a coarse envelope. The trusted parser still authorizes.
   group: >-
