@@ -50,7 +50,7 @@ from Codex exit. The Owner journal is `~/dep1817-path3-<comment_id>.json`.
 On timeout or uncertainty reconcile that journal only. Never resubmit.
 The trusted Kit container and automatic CI handoff remain main-only. For an
 unmerged Candidate, use Path 3 for isolated build/test, then the Owner-reviewed
-local Kit route in [Path 2 ATC-01](plasma-path2-cli.md#atc-01-owner-development-deployment).
+local Kit route in [Path 2 ATC-01](plasma-path2-cli.md).
 Do not put Candidate Kits in the protected Release archive or extend the fixed
 `owner_ppu` operation to unreviewed paths. No physical HIL is implied.
 
