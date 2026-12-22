@@ -15,6 +15,7 @@ import os
 import tempfile
 import sys
 import yaml
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -149,6 +150,7 @@ def legacy_archive_review(state_dir: Path, legacy_log, *, export=None) -> dict:
                     (isinstance(receipt, dict) and receipt.get("evidence_ack_pending") is True)):
                 raise Blocked("legacy log: unresolved outcome/evidence ACK")
         identities = set()
+        history_digest = hashlib.sha256()
         record_count = 0
         history_count = 0
         for name in log_files:
@@ -170,6 +172,7 @@ def legacy_archive_review(state_dir: Path, legacy_log, *, export=None) -> dict:
                                                      if k != "record_id"}) != ident):
                     raise Blocked("legacy log: missing, duplicate or invalid history identity")
                 identities.add(ident)
+                history_digest.update(bytes.fromhex(ident))
                 history_count += 1
                 if export is not None:
                     export(record)
@@ -177,7 +180,7 @@ def legacy_archive_review(state_dir: Path, legacy_log, *, export=None) -> dict:
             raise Blocked("legacy log: changed during custody review")
         return {"schema": legacy_log.SCHEMA, "files": files,
                 "committed_records": record_count, "history_records": history_count,
-                "journal": journal}
+                "history_sha256": history_digest.hexdigest(), "journal": journal}
     except Blocked:
         raise
     except Exception as exc:
@@ -414,10 +417,19 @@ def http_json(url: str) -> dict:
     return payload
 
 
-def check_runtime(manager_url: str, ppu_endpoint: str) -> dict:
+def check_manager_live(manager_url: str) -> None:
     manager = http_json(manager_url.rstrip("/") + "/api/health/live")
     if manager.get("ok") is not True or manager.get("manager") != "alive":
         raise Blocked("Manager health reported failure")
+
+
+def check_runtime(manager_url: str, ppu_endpoint: str) -> dict:
+    check_manager_live(manager_url)
+    check_ppu_idle(ppu_endpoint)
+    return {"manager_health": "PASS", "ppu_execution": "IDLE"}
+
+
+def check_ppu_idle(ppu_endpoint: str) -> None:
     status = http_json(ppu_endpoint.rstrip("/") + "/api/status")
     ppu = status.get("ppu")
     execution = ppu.get("execution") if isinstance(ppu, dict) else None
@@ -429,7 +441,6 @@ def check_runtime(manager_url: str, ppu_endpoint: str) -> dict:
             or "owner_kind" not in execution or execution["owner_kind"] is not None
             or "owner_id" not in execution or execution["owner_id"] is not None):
         raise Blocked("PPU has active/unknown execution owner")
-    return {"manager_health": "PASS", "ppu_execution": "IDLE"}
 
 
 def check_config(state_dir: Path, manager_config: Path) -> None:
@@ -459,9 +470,110 @@ def check(state_dir: Path, manager_url: str, ppu_endpoint: str, manager_config: 
             "meaning": "read-only snapshot; recheck before activation"}
 
 
+def legacy_transaction_digest(review: dict) -> str:
+    """Bind all reconciled Start, Run and Batch facts, not just their counts.
+
+    A clean stop may flush non-transaction notices. Any transaction or
+    formal-history change invalidates the earlier live reconciliation.
+    """
+    journal = review["journal"]
+    facts = {
+        "starts": sorted(journal["starts"], key=lambda row: row["start_id"]),
+        "runs": sorted(journal["run_records"], key=lambda row: row["run_id"]),
+        "batches": journal["batch_records"],
+        "history_sha256": review["history_sha256"],
+        "history_records": review["history_records"],
+    }
+    return hashlib.sha256(json.dumps(facts, sort_keys=True, separators=(",", ":"),
+                                     allow_nan=False).encode()).hexdigest()
+
+
+def legacy_fleet_scope(state_dir: Path, ppu_endpoint: str, *, manager_url=None) -> dict:
+    """Use the persisted Manager registry, then directly observe every PPU.
+
+    A single configured seed is not the actual enrolled fleet. Reconcile the
+    live registry when the old Manager is still running. No registry writes.
+    """
+    from plasma_manager.registry import PPURegistryStore
+
+    path = state_dir / "registry.json"
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise Blocked("legacy fleet registry not a regular file")
+        before = path.read_bytes()
+        json.loads(before, object_pairs_hook=unique_object)
+        records = [record.as_dict() for record in PPURegistryStore._load(path)]
+        if not records or ppu_endpoint.rstrip("/") not in {r["endpoint"].rstrip("/") for r in records}:
+            raise Blocked("configured PPU is not in the persisted fleet")
+        if manager_url is not None:
+            live = http_json(manager_url.rstrip("/") + "/api/registry")
+            if live.get("ok") is not True or live.get("ppus") != records:
+                raise Blocked("persisted and live PPU registry differ")
+        for record in records:
+            check_ppu_idle(record["endpoint"])
+        if path.read_bytes() != before:
+            raise Blocked("legacy fleet registry changed during observation")
+        return {"registry_sha256": hashlib.sha256(before).hexdigest(),
+                "observed_ppus": len(records)}
+    except Blocked:
+        raise
+    except Exception as exc:
+        raise Blocked(f"legacy fleet scope is unobservable ({exc})") from exc
+
+
+@contextmanager
+def locked_legacy_log(state_dir: Path, legacy_log):
+    """Take the existing Linux writer lock; never create or replace its file.
+
+    Owning this lock proves absence of the old writer, not absence of every
+    admission producer. The caller must already fence/stop managed services.
+    """
+    import fcntl
+
+    path = state_dir / "production-log" / legacy_log.LOCK_NAME
+    fd = None
+    try:
+        if not stat.S_ISDIR(path.parent.lstat().st_mode):
+            raise Blocked("legacy writer directory not regular")
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or not os.path.samestat(info, path.lstat())):
+            raise Blocked("legacy writer lock identity mismatch")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        if fd is not None:
+            os.close(fd)
+        raise Blocked("legacy writer lock is missing or held") from exc
+    except BaseException:
+        if fd is not None:
+            os.close(fd)
+        raise
+    try:
+        yield
+    finally:
+        os.close(fd)
+
+
+def recheck_legacy_stopped(state_dir: Path, legacy_log, ppu_endpoint: str,
+                           expected: dict) -> dict:
+    """Must be called under the existing writer lock after managed stop.
+
+    Only identical transaction evidence is eligible for subsequent archival.
+    Never infer stopped admission from idle PPU snapshots or this read alone.
+    """
+    review = legacy_archive_review(state_dir, legacy_log)
+    scope = legacy_fleet_scope(state_dir, ppu_endpoint)
+    if (legacy_transaction_digest(review) != expected.get("transaction_sha256")
+            or scope != {key: expected.get(key) for key in scope}):
+        raise Blocked("legacy transactions or fleet changed after live reconciliation")
+    return {**legacy_custody_report(review), **scope}
+
+
 def legacy_custody_report(review: dict) -> dict:
     journal = review["journal"]
     return {**{k: v for k, v in review.items() if k != "journal"},
+            "transaction_sha256": legacy_transaction_digest(review),
             "journal": {"batches": journal["batches"], "runs": journal["runs"],
                         "starts": len(journal["starts"])}}
 
@@ -483,6 +595,11 @@ def export_legacy_history(state_dir: Path, legacy_log, destination: Path) -> dic
             os.fsync(stream.fileno())
         # Atomic create, not replace: an existing export is never clobbered.
         os.link(name, destination)
+        directory_fd = os.open(destination.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
         return legacy_custody_report(result)
     except OSError as exc:
         raise Blocked(f"legacy export could not be created ({exc})") from exc
@@ -520,8 +637,11 @@ def main() -> int:
                         parser.error("legacy preflight requires all Manager/PPU arguments")
                     check_config(args.state_dir, args.manager_config)
                     check_start_reconciliation(review["journal"], args.manager_url)
-                    result.update(check_runtime(args.manager_url, args.ppu_endpoint))
-                    result["admission_quiesce"] = "NOT_IMPLEMENTED"
+                    check_manager_live(args.manager_url)
+                    result.update(legacy_fleet_scope(args.state_dir, args.ppu_endpoint,
+                                                     manager_url=args.manager_url))
+                    result.update(manager_health="PASS", ppu_execution="IDLE",
+                                  admission_quiesce="NOT_IMPLEMENTED")
             print(json.dumps(result, sort_keys=True))
             return 0
         if not all((args.manager_url, args.ppu_endpoint, args.manager_config)):

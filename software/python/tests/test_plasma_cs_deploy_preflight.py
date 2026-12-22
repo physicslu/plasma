@@ -668,3 +668,96 @@ def test_legacy_custody_review_preserves_bytes_and_refuses_duplicate_or_mixed_hi
     (directory / "new.log").write_text("v2")
     with pytest.raises(preflight.Blocked, match="unexpected file"):
         preflight.legacy_archive_review(tmp_path, reader)
+
+
+def test_legacy_transaction_fingerprint_does_not_confuse_notice_flush_with_admission():
+    journal = {"starts": [{"start_id": "s", "state": "VOIDED"}],
+               "run_records": [], "batch_records": {}}
+    review = {"journal": journal, "history_sha256": "a" * 64,
+              "history_records": 1, "committed_records": 19,
+              "files": {"old.jsonl": {"bytes": 100}}}
+    digest = preflight.legacy_transaction_digest(review)
+    assert preflight.legacy_transaction_digest(
+        {**review, "committed_records": 20, "files": {"old.jsonl": {"bytes": 115}}}) == digest
+    journal["starts"][0]["state"] = "ISSUED"
+    assert preflight.legacy_transaction_digest(review) != digest
+    journal["starts"][0]["state"] = "VOIDED"
+    assert preflight.legacy_transaction_digest({**review, "history_sha256": "b" * 64}) != digest
+
+
+def test_legacy_full_fleet_recheck_requires_every_endpoint_and_stable_registry(tmp_path, monkeypatch):
+    from plasma_manager.registry import PPURegistryStore
+    from plasma_manager.config import PPURegistryEntry
+    path = tmp_path / "registry.json"
+    ppus = (PPURegistryEntry(endpoint="http://one:80", alias="one"),
+            PPURegistryEntry(endpoint="http://two:80", alias="two"))
+    registry = PPURegistryStore(ppus, path)
+    seen = []
+    busy = set()
+    def http(url):
+        seen.append(url)
+        if url.endswith("/api/registry"):
+            return {"ok": True, **registry.snapshot()}
+        return {"ppu": {"execution": {"busy": url in busy, "active_job_count": 0,
+                                      "owner_kind": None, "owner_id": None}}}
+    monkeypatch.setattr(preflight, "http_json", http)
+    scope = preflight.legacy_fleet_scope(tmp_path, ppus[0].endpoint,
+                                         manager_url="http://manager")
+    assert scope["observed_ppus"] == 2
+    assert seen == ["http://manager/api/registry", "http://one:80/api/status", "http://two:80/api/status"]
+    busy.add("http://two:80/api/status")
+    with pytest.raises(preflight.Blocked, match="active/unknown"):
+        preflight.legacy_fleet_scope(tmp_path, ppus[0].endpoint)
+    with pytest.raises(preflight.Blocked, match="not in the persisted"):
+        preflight.legacy_fleet_scope(tmp_path, "http://different")
+    busy.clear()
+    path.write_text(path.read_text().replace("http://two:80", "http://three:80"))
+    with pytest.raises(preflight.Blocked, match="registry differ"):
+        preflight.legacy_fleet_scope(tmp_path, ppus[0].endpoint, manager_url="http://manager")
+
+
+def test_legacy_stopped_recheck_requires_exact_transaction_and_fleet_scope(tmp_path, monkeypatch):
+    review = {"journal": {"starts": [], "run_records": [], "batch_records": {}, "batches": 0, "runs": 0},
+              "history_sha256": "a" * 64, "history_records": 1, "committed_records": 1}
+    scope = {"observed_ppus": 2, "registry_sha256": "b" * 64}
+    monkeypatch.setattr(preflight, "legacy_archive_review", lambda *args: review)
+    monkeypatch.setattr(preflight, "legacy_fleet_scope", lambda *args: scope)
+    expected = {**preflight.legacy_custody_report(review), **scope}
+    assert preflight.recheck_legacy_stopped(tmp_path, None, "http://one", expected) == expected
+    review["history_sha256"] = "c" * 64
+    with pytest.raises(preflight.Blocked, match="changed"):
+        preflight.recheck_legacy_stopped(tmp_path, None, "http://one", expected)
+    review["history_sha256"] = "a" * 64
+    scope["registry_sha256"] = "d" * 64
+    with pytest.raises(preflight.Blocked, match="changed"):
+        preflight.recheck_legacy_stopped(tmp_path, None, "http://one", expected)
+
+
+def test_legacy_writer_lock_is_exclusive_and_never_created_or_replaced(tmp_path):
+    fcntl = pytest.importorskip("fcntl")
+    if not hasattr(__import__("os"), "O_NOFOLLOW"):
+        pytest.skip("Linux managed service lock")
+    directory = tmp_path / "production-log"
+    directory.mkdir()
+    path = directory / pl.LOCK_NAME
+    with pytest.raises(preflight.Blocked, match="missing or held"):
+        with preflight.locked_legacy_log(tmp_path, pl):
+            pytest.fail("missing lock must not be created")
+    assert not path.exists()
+    path.touch()
+    with path.open("rb") as writer:
+        fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(preflight.Blocked, match="missing or held"):
+            with preflight.locked_legacy_log(tmp_path, pl):
+                pytest.fail("old writer still holds its lock")
+    with preflight.locked_legacy_log(tmp_path, pl):
+        with path.open("rb") as writer:
+            with pytest.raises(OSError):
+                fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    path.unlink()
+    target = tmp_path / "unrelated"
+    target.touch()
+    path.symlink_to(target)
+    with pytest.raises(preflight.Blocked, match="missing or held"):
+        with preflight.locked_legacy_log(tmp_path, pl):
+            pytest.fail("symlink lock rejected")
