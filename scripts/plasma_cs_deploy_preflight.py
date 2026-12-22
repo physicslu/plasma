@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only SWPC Control Station deployment preflight.
+"""SWPC Control Station deployment preflight and fenced v1 archival.
 
 The check is deliberately conservative: unreadable transaction evidence or an
 unobservable PPU blocks a Manager restart. It does not acquire a Manager
@@ -8,9 +8,15 @@ admission lock; a PASS is a snapshot, not atomic quiescence.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import stat
+import subprocess
 import json
+import os
+import tempfile
 import sys
 import yaml
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -95,9 +101,112 @@ def production_log_view(state_dir: Path) -> tuple[dict, dict]:
         raise Blocked(f"production log: unreadable transaction evidence ({exc})") from exc
 
 
+def legacy_export_line(record: dict) -> str:
+    return json.dumps(record, sort_keys=True) + "\n"
+
+
+def raw_log_inventory(directory: Path, allowed, *, head_name="HEAD.json") -> dict:
+    if not stat.S_ISDIR(directory.lstat().st_mode):
+        raise Blocked("log directory is not regular")
+    files = {}
+    for path in sorted(directory.iterdir()):
+        st = path.lstat()
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or not allowed(path.name):
+            raise Blocked(f"log: unexpected file {path.name}")
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        files[path.name] = {"sha256": digest, "bytes": st.st_size}
+    if head_name is not None and head_name not in files:
+        raise Blocked("log: missing HEAD")
+    return files
+
+
+def legacy_archive_review(state_dir: Path, legacy_log, *, export=None) -> dict:
+    """Read only with the previously installed v1 reader, not today's v2 reader.
+
+    The immutable snapshot is a custody receipt, not authorization to move
+    state. Recheck it after quiescing the writer before any cutover.
+    """
+    directory = state_dir / "production-log"
+    try:
+        if legacy_log.SCHEMA != "plasma.manager.production-log.v1":
+            raise Blocked("legacy log reader is not the installed v1 schema")
+        if not stat.S_ISDIR(directory.lstat().st_mode):
+            raise Blocked("legacy production log directory is not regular")
+        legacy_log.refuse_legacy_state(state_dir)
+        def inventory():
+            return raw_log_inventory(directory, lambda name:
+                name in (legacy_log.HEAD_NAME, legacy_log.SETTINGS_NAME, legacy_log.LOCK_NAME)
+                or legacy_log.FILE_RE.fullmatch(name), head_name=legacy_log.HEAD_NAME)
+        files = inventory()
+        head = json.loads((directory / legacy_log.HEAD_NAME).read_text(),
+                          object_pairs_hook=unique_object)
+        if head.get("schema") != legacy_log.SCHEMA:
+            raise Blocked("legacy log: HEAD schema mismatch")
+        log_files = sorted((name for name in files if legacy_log.FILE_RE.fullmatch(name)),
+                           key=legacy_log.file_order)
+        if not log_files:
+            raise Blocked("legacy log: no history")
+        state = legacy_log.read_working_set(directory)
+        view = ({"runs": list(state.get("run", {}).values()),
+                 "starts": list(state.get("start", {}).values())},
+                {"batches": legacy_log.assemble_batches(state)})
+        journal = check_transaction_view(view)
+        # Terminal is insufficient if evidence handoff or an unknown outcome
+        # remains unresolved. Never archive a live obligation.
+        for run in journal["run_records"]:
+            receipt = run.get("receipt")
+            if (run.get("outcome") == "OUTCOME_UNKNOWN" or
+                    (isinstance(receipt, dict) and receipt.get("evidence_ack_pending") is True)):
+                raise Blocked("legacy log: unresolved outcome/evidence ACK")
+        identities = set()
+        history_digest = hashlib.sha256()
+        export_digest = hashlib.sha256()
+        record_count = 0
+        history_count = 0
+        for name in log_files:
+            path = directory / name
+            strict_records = legacy_log.iter_committed(path, strict=True)
+            resolved_records = legacy_log._resolving(path)
+            for (_, _, raw), (_, _, record) in zip(strict_records, resolved_records, strict=True):
+                record_count += 1
+                if raw["seq"] != record["seq"]:
+                    raise Blocked("legacy log: reader changed record sequence")
+                if record.get("kind") not in legacy_log.HISTORY_KINDS:
+                    continue
+                data = record.get("data")
+                ident = data.get("record_id") if isinstance(data, dict) else None
+                if (not isinstance(ident, str) or len(ident) != 64
+                        or not all(c in "0123456789abcdef" for c in ident)
+                        or ident in identities
+                        or legacy_log.record_digest({k: v for k, v in data.items()
+                                                     if k != "record_id"}) != ident):
+                    raise Blocked("legacy log: missing, duplicate or invalid history identity")
+                identities.add(ident)
+                history_digest.update(bytes.fromhex(ident))
+                export_digest.update(legacy_export_line(record).encode("utf-8"))
+                history_count += 1
+                if export is not None:
+                    export(record)
+        if inventory() != files:
+            raise Blocked("legacy log: changed during custody review")
+        return {"schema": legacy_log.SCHEMA, "files": files,
+                "committed_records": record_count, "history_records": history_count,
+                "history_sha256": history_digest.hexdigest(),
+                "history_export_sha256": export_digest.hexdigest(), "journal": journal}
+    except Blocked:
+        raise
+    except Exception as exc:
+        raise Blocked(f"legacy log: unreadable custody evidence ({exc})") from exc
+
+
+
 def check_transactions(state_dir: Path) -> dict:
+    return check_transaction_view(production_log_view(state_dir))
+
+
+def check_transaction_view(view: tuple[dict, dict]) -> dict:
     seen: dict[str, dict] = {}
-    view = production_log_view(state_dir)
     sources = [("production-log", view[1]["batches"])]
     claimed_starts: dict[str, str] = {}
     for name, records in sources:
@@ -321,10 +430,19 @@ def http_json(url: str) -> dict:
     return payload
 
 
-def check_runtime(manager_url: str, ppu_endpoint: str) -> dict:
+def check_manager_live(manager_url: str) -> None:
     manager = http_json(manager_url.rstrip("/") + "/api/health/live")
     if manager.get("ok") is not True or manager.get("manager") != "alive":
         raise Blocked("Manager health reported failure")
+
+
+def check_runtime(manager_url: str, ppu_endpoint: str) -> dict:
+    check_manager_live(manager_url)
+    check_ppu_idle(ppu_endpoint)
+    return {"manager_health": "PASS", "ppu_execution": "IDLE"}
+
+
+def check_ppu_idle(ppu_endpoint: str) -> None:
     status = http_json(ppu_endpoint.rstrip("/") + "/api/status")
     ppu = status.get("ppu")
     execution = ppu.get("execution") if isinstance(ppu, dict) else None
@@ -336,10 +454,9 @@ def check_runtime(manager_url: str, ppu_endpoint: str) -> dict:
             or "owner_kind" not in execution or execution["owner_kind"] is not None
             or "owner_id" not in execution or execution["owner_id"] is not None):
         raise Blocked("PPU has active/unknown execution owner")
-    return {"manager_health": "PASS", "ppu_execution": "IDLE"}
 
 
-def check(state_dir: Path, manager_url: str, ppu_endpoint: str, manager_config: Path) -> dict:
+def check_config(state_dir: Path, manager_config: Path) -> None:
     if not state_dir.is_dir():
         raise Blocked("Control Station state directory missing")
     # Use the same YAML loader as Manager. The profile invokes this script
@@ -352,6 +469,10 @@ def check(state_dir: Path, manager_url: str, ppu_endpoint: str, manager_config: 
             raise ValueError("registry location")
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
         raise Blocked("Manager config: journal location not proved by registry_state_path") from exc
+
+
+def check(state_dir: Path, manager_url: str, ppu_endpoint: str, manager_config: Path) -> dict:
+    check_config(state_dir, manager_config)
     journal = check_transactions(state_dir)
     checked_starts = check_start_reconciliation(journal, manager_url)
     runtime = check_runtime(manager_url, ppu_endpoint)
@@ -362,18 +483,439 @@ def check(state_dir: Path, manager_url: str, ppu_endpoint: str, manager_config: 
             "meaning": "read-only snapshot; recheck before activation"}
 
 
+def legacy_transaction_digest(review: dict) -> str:
+    """Bind all reconciled Start, Run and Batch facts, not just their counts.
+
+    A clean stop may flush non-transaction notices. Any transaction or
+    formal-history change invalidates the earlier live reconciliation.
+    """
+    journal = review["journal"]
+    facts = {
+        "starts": sorted(journal["starts"], key=lambda row: row["start_id"]),
+        "runs": sorted(journal["run_records"], key=lambda row: row["run_id"]),
+        "batches": journal["batch_records"],
+        "history_sha256": review["history_sha256"],
+        "history_records": review["history_records"],
+    }
+    return hashlib.sha256(json.dumps(facts, sort_keys=True, separators=(",", ":"),
+                                     allow_nan=False).encode()).hexdigest()
+
+
+def legacy_fleet_scope(state_dir: Path, ppu_endpoint: str, *, manager_url=None) -> dict:
+    """Use the persisted Manager registry, then directly observe every PPU.
+
+    A single configured seed is not the actual enrolled fleet. Reconcile the
+    live registry when the old Manager is still running. No registry writes.
+    """
+    from plasma_manager.registry import PPURegistryStore
+
+    path = state_dir / "registry.json"
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise Blocked("legacy fleet registry not a regular file")
+        before = path.read_bytes()
+        json.loads(before, object_pairs_hook=unique_object)
+        records = [record.as_dict() for record in PPURegistryStore._load(path)]
+        if not records or ppu_endpoint.rstrip("/") not in {r["endpoint"].rstrip("/") for r in records}:
+            raise Blocked("configured PPU is not in the persisted fleet")
+        if manager_url is not None:
+            live = http_json(manager_url.rstrip("/") + "/api/registry")
+            if live.get("ok") is not True or live.get("ppus") != records:
+                raise Blocked("persisted and live PPU registry differ")
+        for record in records:
+            check_ppu_idle(record["endpoint"])
+        if path.read_bytes() != before:
+            raise Blocked("legacy fleet registry changed during observation")
+        return {"registry_sha256": hashlib.sha256(before).hexdigest(),
+                "observed_ppus": len(records)}
+    except Blocked:
+        raise
+    except Exception as exc:
+        raise Blocked(f"legacy fleet scope is unobservable ({exc})") from exc
+
+
+@contextmanager
+def locked_legacy_log(state_dir: Path, legacy_log):
+    """Take the existing Linux writer lock; never create or replace its file.
+
+    Owning this lock proves absence of the old writer, not absence of every
+    admission producer. The caller must already fence/stop managed services.
+    """
+    import fcntl
+
+    path = state_dir / "production-log" / legacy_log.LOCK_NAME
+    fd = None
+    try:
+        if not stat.S_ISDIR(path.parent.lstat().st_mode):
+            raise Blocked("legacy writer directory not regular")
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or not os.path.samestat(info, path.lstat())):
+            raise Blocked("legacy writer lock identity mismatch")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        if fd is not None:
+            os.close(fd)
+        raise Blocked("legacy writer lock is missing or held") from exc
+    except BaseException:
+        if fd is not None:
+            os.close(fd)
+        raise
+    try:
+        yield
+    finally:
+        os.close(fd)
+
+
+def recheck_legacy_stopped(state_dir: Path, legacy_log, ppu_endpoint: str,
+                           expected: dict) -> dict:
+    """Must be called under the existing writer lock after managed stop.
+
+    Only identical transaction evidence is eligible for subsequent archival.
+    Never infer stopped admission from idle PPU snapshots or this read alone.
+    """
+    review = legacy_archive_review(state_dir, legacy_log)
+    scope = legacy_fleet_scope(state_dir, ppu_endpoint)
+    if (legacy_transaction_digest(review) != expected.get("transaction_sha256")
+            or scope != {key: expected.get(key) for key in scope}):
+        raise Blocked("legacy transactions or fleet changed after live reconciliation")
+    return {**legacy_custody_report(review), **scope}
+
+
+def legacy_custody_report(review: dict) -> dict:
+    journal = review["journal"]
+    return {**{k: v for k, v in review.items() if k != "journal"},
+            "transaction_sha256": legacy_transaction_digest(review),
+            "journal": {"batches": journal["batches"], "runs": journal["runs"],
+                        "starts": len(journal["starts"])}}
+
+
+def export_legacy_history(state_dir: Path, legacy_log, destination: Path) -> dict:
+    """Publish an export only when every original record has validated.
+    Existing destination bytes and original archive are never overwritten.
+    """
+    if destination.resolve().is_relative_to(state_dir.resolve()):
+        raise Blocked("legacy export must be outside the original state")
+    if not destination.parent.is_dir():
+        raise Blocked("legacy export parent missing")
+    fd, name = tempfile.mkstemp(prefix=".history-export-", dir=destination.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            result = legacy_archive_review(
+                state_dir, legacy_log, export=lambda row: stream.write(legacy_export_line(row)))
+            stream.flush()
+            os.fsync(stream.fileno())
+        # Atomic create, not replace: an existing export is never clobbered.
+        os.link(name, destination)
+        fsync_directory(destination.parent)
+        return legacy_custody_report(result)
+    except OSError as exc:
+        raise Blocked(f"legacy export could not be created ({exc})") from exc
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+
+def verify_legacy_archive(state_dir: Path, legacy_log, exported: Path,
+                          expected: dict) -> dict:
+    """Reopen the raw archive with the pinned old reader and verify the exact
+    resolved history export. The export is a derived query/download, not an
+    independent transaction authority. No repair, write, or fallback.
+    """
+    result = legacy_custody_report(legacy_archive_review(state_dir, legacy_log))
+    if any(expected.get(key) != value for key, value in result.items()):
+        raise Blocked("archived legacy production-log custody mismatch")
+    try:
+        if not stat.S_ISREG(exported.lstat().st_mode):
+            raise Blocked("legacy history export is not a regular file")
+        with exported.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if digest != result["history_export_sha256"]:
+            raise Blocked("legacy history export digest mismatch")
+    except OSError as exc:
+        raise Blocked("legacy history export is unavailable") from exc
+    return result
+
+
+def fsync_directory(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def create_custody_json(path: Path, value: dict) -> None:
+    """Durable exclusive publication; never overwrite recovery evidence."""
+    fd, name = tempfile.mkstemp(prefix=".custody-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(value, stream, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(name, path)
+        fsync_directory(path.parent)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def read_custody_json(path: Path) -> dict:
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise Blocked(f"custody file is not regular: {path.name}")
+    result = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+    if not isinstance(result, dict):
+        raise Blocked(f"invalid custody file: {path.name}")
+    return result
+
+
+def cutover_binding(state_dir: Path, intent: Path, old_sha: str, new_sha: str,
+                    ppu_endpoint: str, manager_url: str) -> dict:
+    if (state_dir.is_symlink() or not state_dir.is_dir()
+            or intent.parent.is_symlink() or not intent.parent.is_dir()
+            or intent != state_dir.with_name(state_dir.name + ".production-log-v1") / "pending.json"
+            or any(len(sha) != 40 or any(c not in "0123456789abcdef" for c in sha)
+                   for sha in (old_sha, new_sha)) or old_sha == new_sha):
+        raise Blocked("invalid legacy cutover binding")
+    return {"state_dir": str(state_dir.resolve()), "old_sha": old_sha,
+            "new_sha": new_sha, "ppu_endpoint": ppu_endpoint, "manager_url": manager_url}
+
+
+def read_bound_intent(intent: Path, binding: dict) -> dict:
+    saved = read_custody_json(intent)
+    if saved.get("binding") != binding or not isinstance(saved.get("live"), dict):
+        raise Blocked("legacy cutover intent does not match release/state binding")
+    return saved["live"]
+
+
+def verify_managed_fence(manager_unit: Path, intent: Path, expected_exec: str | None = None) -> None:
+    """Native systemd evidence, not a Manager IDLE/HTTP snapshot."""
+    dropin = manager_unit.with_name(manager_unit.name + ".d") / "90-production-log-cutover.conf"
+    expected = "[Unit]\nConditionPathExists=!" + str(intent) + "\n"
+    if (dropin.parent.is_symlink() or dropin.is_symlink() or dropin.read_text() != expected
+            or intent.is_symlink() or not intent.is_file()):
+        raise Blocked("legacy startup fence missing or changed")
+    def properties(name):
+        result = subprocess.run(["systemctl", "--user", "show", name, "--property=ActiveState",
+                                 "--property=MainPID", "--property=FragmentPath",
+                                 "--property=DropInPaths", "--property=KillMode", "--property=ExecStart"],
+                                capture_output=True, text=True, check=True)
+        return dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    manager = properties(manager_unit.name)
+    console = properties("plasma-control-station.service")
+    if (manager.get("FragmentPath") != str(manager_unit)
+            or manager.get("DropInPaths", "").split() != [str(dropin)]
+            or console.get("FragmentPath") != str(manager_unit.with_name("plasma-control-station.service"))
+            or any(row.get("KillMode") != "control-group" for row in (manager, console))
+            or any(row.get("ActiveState") != "inactive" or row.get("MainPID") != "0"
+                   for row in (manager, console))):
+        raise Blocked("owned Manager/Console are not stopped behind the startup fence")
+    if expected_exec is not None and f"argv[]={expected_exec} ;" not in manager.get("ExecStart", ""):
+        raise Blocked("loaded Manager command does not bind the exact new release/config")
+
+
+def verify_v2_seed(directory: Path, receipt: Path, binding: dict) -> dict:
+    sealed = read_custody_json(receipt)
+    if (sealed.get("binding") != binding or not isinstance(sealed.get("files"), dict)
+            or raw_log_inventory(directory, lambda name: name in sealed["files"]) != sealed["files"]):
+        raise Blocked("initial v2 log differs from its exact startup receipt")
+    return sealed
+
+
+def initialize_fenced_v2(state_dir: Path, target_log, intent: Path, binding: dict,
+                         manager_unit: Path, expected_exec: str) -> dict:
+    """Create a durable empty initial epoch using the actual target writer.
+
+    Stage outside the active path, seal bytes, then atomically move them into
+    place before allowing the first Manager start. A missing HEAD after
+    activation is therefore never interpreted as a previously empty log.
+    """
+    verify_managed_fence(manager_unit, intent, expected_exec)
+    read_bound_intent(intent, binding)
+    archive = intent.parent
+    if (target_log.SCHEMA != "plasma.manager.event-log.v2"
+            or read_custody_json(archive / "custody.json").get("binding") != binding
+            or not (archive / "production-log").is_dir()):
+        raise Blocked("v2 startup requires the sealed v1 archive and exact target")
+    active = state_dir / "production-log"
+    stage = archive / ".v2-initial"
+    receipt = archive / "v2-initial.json"
+    if receipt.exists() or receipt.is_symlink():
+        if active.exists() or active.is_symlink():
+            if stage.exists() or stage.is_symlink():
+                raise Blocked("both staged and active v2 startup logs exist")
+            return verify_v2_seed(active, receipt, binding)
+        verify_v2_seed(stage, receipt, binding)
+    else:
+        if active.exists() or active.is_symlink():
+            raise Blocked("active v2 log has no startup custody receipt")
+        permitted = lambda name: (name in (target_log.HEAD_NAME, target_log.SETTINGS_NAME,
+                                            target_log.LOCK_NAME) or target_log.FILE_RE.fullmatch(name))
+        if stage.exists() or stage.is_symlink():
+            # Interrupted initialization of the isolated staging directory.
+            for name in raw_log_inventory(stage, permitted, head_name=None):
+                if target_log.FILE_RE.fullmatch(name):
+                    records, tail = target_log._read_recovery(stage / name)
+                    if tail or any(record["event"] != "LOG.OPEN" or record["data"].get("open")
+                                   for record in records):
+                        raise Blocked("staged v2 initialization is not an empty epoch")
+        try:
+            log = target_log.ProductionLog(stage)
+            log.close()
+            if target_log.read_open_state(stage):
+                raise Blocked("initial v2 log unexpectedly has open transactions")
+        except target_log.ProductionLogError as exc:
+            raise Blocked(f"initial v2 log refused ({exc})") from exc
+        create_custody_json(receipt, {"binding": binding,
+                                      "files": raw_log_inventory(stage, permitted)})
+    verify_managed_fence(manager_unit, intent, expected_exec)
+    os.rename(stage, active)
+    fsync_directory(state_dir)
+    fsync_directory(archive)
+    return verify_v2_seed(active, receipt, binding)
+
+
+def seal_stopped_legacy(state_dir: Path, legacy_log, intent: Path, binding: dict,
+                        manager_unit: Path) -> dict:
+    """One-time atomic relocation, resumable before/after rename.
+
+    The durable pending intent fences the existing service until the deploy
+    coordinator has installed and durably bound the new release. Never move
+    an active/unknown state and never restore v1 over a possible v2 writer.
+    """
+    verify_managed_fence(manager_unit, intent)
+    expected = read_bound_intent(intent, binding)
+    archive = intent.parent
+    original = state_dir / "production-log"
+    archived = archive / "production-log"
+    exported = archive / "history.jsonl"
+    receipt = archive / "custody.json"
+    if archived.exists() or archived.is_symlink():
+        if original.exists() or original.is_symlink():
+            seed = archive / "v2-initial.json"
+            if not seed.is_file() or seed.is_symlink():
+                raise Blocked("both active and archived log exist; no v2 startup receipt")
+            verify_v2_seed(original, seed, binding)
+        record = read_custody_json(receipt)
+        if record.get("binding") != binding:
+            raise Blocked("legacy custody release binding mismatch")
+        scope = legacy_fleet_scope(state_dir, binding["ppu_endpoint"])
+        if (scope != {key: expected.get(key) for key in scope}
+                or record["custody"]["transaction_sha256"] != expected["transaction_sha256"]):
+            raise Blocked("legacy recovery scope or transaction evidence changed")
+        result = verify_legacy_archive(archive, legacy_log, exported, record["custody"])
+        fsync_directory(state_dir)
+        fsync_directory(archive)
+        return result
+    with locked_legacy_log(state_dir, legacy_log):
+        stopped = recheck_legacy_stopped(state_dir, legacy_log, binding["ppu_endpoint"], expected)
+        # Export may already exist if killed before receipt publication; verify
+        # exact bytes and inventory rather than replacing it on recovery.
+        if not exported.exists() and not exported.is_symlink():
+            export_legacy_history(state_dir, legacy_log, exported)
+        verify_legacy_archive(state_dir, legacy_log, exported, stopped)
+        record = {"binding": binding, "custody": stopped}
+        if receipt.exists() or receipt.is_symlink():
+            if read_custody_json(receipt) != record:
+                raise Blocked("existing legacy custody receipt differs")
+        else:
+            create_custody_json(receipt, record)
+        verify_managed_fence(manager_unit, intent)
+        # Same-filesystem rename only. No copy fallback or deletion.
+        fsync_directory(original)
+        os.rename(original, archived)
+        fsync_directory(state_dir)
+        fsync_directory(archive)
+        return verify_legacy_archive(archive, legacy_log, exported, stopped)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-dir", type=Path, required=True)
-    parser.add_argument("--manager-url", required=True)
-    parser.add_argument("--ppu-endpoint", required=True)
-    parser.add_argument("--manager-config", type=Path, required=True)
+    parser.add_argument("--manager-url")
+    parser.add_argument("--ppu-endpoint")
+    parser.add_argument("--manager-config", type=Path)
+    legacy = parser.add_mutually_exclusive_group()
+    legacy.add_argument("--legacy-review", action="store_true",
+                        help="read-only custody review using the installed v1 release interpreter (-I -B)")
+    legacy.add_argument("--legacy-preflight", action="store_true",
+                        help="read-only v1 custody plus existing live reconciliation")
+    legacy.add_argument("--legacy-export", type=Path,
+                        help="write a new lossless v1 history export outside the original state")
+    legacy.add_argument("--legacy-seal", action="store_true",
+                        help=argparse.SUPPRESS)
+    legacy.add_argument("--legacy-v2-seed", action="store_true", help=argparse.SUPPRESS)
+    legacy.add_argument("--legacy-intent-check", action="store_true",
+                        help=argparse.SUPPRESS)
+    parser.add_argument("--cutover-intent", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--prior-sha", help=argparse.SUPPRESS)
+    parser.add_argument("--target-sha", help=argparse.SUPPRESS)
+    parser.add_argument("--manager-unit", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--current-link", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
+        if (args.legacy_review or args.legacy_preflight or args.legacy_export is not None
+                or args.legacy_seal or args.legacy_intent_check or args.legacy_v2_seed):
+            # Only the installed prior release provides this reader. Do not
+            # prepend the candidate source path or fall back to v2.
+            from plasma_manager import production_log as legacy_log
+            if args.legacy_seal or args.legacy_intent_check or args.legacy_v2_seed:
+                if not all((args.cutover_intent, args.prior_sha, args.target_sha,
+                            args.ppu_endpoint, args.manager_url)):
+                    parser.error("legacy cutover requires exact intent and release binding")
+                binding = cutover_binding(args.state_dir, args.cutover_intent, args.prior_sha,
+                                          args.target_sha, args.ppu_endpoint, args.manager_url)
+                if args.legacy_intent_check:
+                    read_bound_intent(args.cutover_intent, binding)
+                    result = {"result": "PASS", "binding": binding}
+                else:
+                    if args.manager_unit is None:
+                        parser.error("legacy seal requires managed service binding")
+                    if args.legacy_v2_seed:
+                        if not all((args.current_link, args.manager_config)):
+                            parser.error("v2 startup requires the loaded target command binding")
+                        command = f"{args.current_link}/venv/bin/python -I -m plasma_manager.asgi --config {args.manager_config}"
+                        result = initialize_fenced_v2(args.state_dir, legacy_log, args.cutover_intent,
+                                                      binding, args.manager_unit, command)
+                    else:
+                        result = seal_stopped_legacy(args.state_dir, legacy_log, args.cutover_intent,
+                                                     binding, args.manager_unit)
+            elif args.legacy_export is not None:
+                result = export_legacy_history(args.state_dir, legacy_log, args.legacy_export)
+            else:
+                review = legacy_archive_review(args.state_dir, legacy_log)
+                result = legacy_custody_report(review)
+                if args.legacy_preflight:
+                    if not all((args.manager_url, args.ppu_endpoint, args.manager_config)):
+                        parser.error("legacy preflight requires all Manager/PPU arguments")
+                    check_config(args.state_dir, args.manager_config)
+                    check_start_reconciliation(review["journal"], args.manager_url)
+                    check_manager_live(args.manager_url)
+                    result.update(legacy_fleet_scope(args.state_dir, args.ppu_endpoint,
+                                                     manager_url=args.manager_url))
+                    result.update(manager_health="PASS", ppu_execution="IDLE",
+                                  admission_quiesce="NOT_IMPLEMENTED")
+                    if args.cutover_intent is not None:
+                        if not all((args.prior_sha, args.target_sha)):
+                            parser.error("legacy cutover intent requires exact release SHAs")
+                        binding = cutover_binding(args.state_dir, args.cutover_intent, args.prior_sha,
+                                                  args.target_sha, args.ppu_endpoint, args.manager_url)
+                        if args.cutover_intent.exists() or args.cutover_intent.is_symlink():
+                            saved = read_bound_intent(args.cutover_intent, binding)
+                            if any(saved.get(key) != result[key] for key in
+                                   ("transaction_sha256", "registry_sha256", "observed_ppus")):
+                                raise Blocked("legacy live transactions or Fleet changed since pending cutover")
+                        else:
+                            create_custody_json(args.cutover_intent, {"binding": binding, "live": result})
+            print(json.dumps(result, sort_keys=True))
+            return 0
+        if not all((args.manager_url, args.ppu_endpoint, args.manager_config)):
+            parser.error("normal preflight requires all Manager/PPU arguments")
         print(json.dumps(check(args.state_dir, args.manager_url, args.ppu_endpoint, args.manager_config),
                          sort_keys=True))
         return 0
-    except Blocked as exc:
+    except (Blocked, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
         print(json.dumps({"result": "BLOCKED", "reason": str(exc)},
                          sort_keys=True))
         return 2

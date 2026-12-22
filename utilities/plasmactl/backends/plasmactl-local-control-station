@@ -420,7 +420,7 @@ PY
 }
 
 write_units() {
-  local node_bin
+  local node_bin archive="$state_dir.production-log-v1" path
   require_command node
   node_bin="$(command -v node)"
   mkdir -p "$unit_dir"
@@ -430,6 +430,16 @@ $unit_marker
 Description=Plasma Local Control Station Manager
 After=network-online.target
 Wants=network-online.target
+$(if [[ -e "$archive/pending.json" || -e "$archive/activated.json" ]]; then
+    # The temporary cutover drop-in is removed after activation. Preserve
+    # a native startup fence for subsequent automatic starts, including
+    # boots that never invoke plasmactl; do not recreate a missing ledger.
+    for path in "$archive" "$archive/activated.json" "$archive/custody.json" \
+        "$archive/v2-initial.json" "$archive/history.jsonl" "$archive/production-log" \
+        "$state_dir/production-log" "$state_dir/production-log/HEAD.json"; do
+      printf 'ConditionPathExists=%s\nConditionPathIsSymbolicLink=!%s\n' "$path" "$path"
+    done
+  fi)
 
 [Service]
 Type=simple
@@ -625,7 +635,32 @@ require_owned_installation() {
   expected="$release_root/$(json_field "$evidence" release_id)"
   observed="$(readlink -f "$current_link")"
   [[ "$observed" == "$expected" ]] || die "install evidence/current release mismatch: evidence=$expected current=$observed"
-  validate_release "$observed" "$(json_field "$evidence" git_sha)" || die "active release failed integrity validation"
+  local installed_sha archive="$state_dir.production-log-v1" activated
+  activated="$archive/activated.json"
+  if [[ ! -e "$activated" && ! -L "$activated" &&
+        ! -e "$archive/pending.json" && ! -L "$archive/pending.json" ]] &&
+     { [[ -e "$archive/custody.json" || -L "$archive/custody.json" ]] ||
+       grep -Fxq "ConditionPathExists=$activated" "$manager_unit"; }; then
+    die "production-log activation receipt missing: reconcile custody; do not remove the startup fence"
+  fi
+  installed_sha="$(json_field "$evidence" git_sha)"
+  validate_release "$observed" "$installed_sha" || die "active release failed integrity validation"
+  if [[ -e "$activated" || -L "$activated" ]]; then
+    local fenced_old_sha
+    fenced_old_sha="$(legacy_release_sha "$activated" old_sha)" ||
+      die "production-log activation receipt is invalid"
+    [[ -f "$activated" && ! -L "$activated" &&
+       "$installed_sha" != "$fenced_old_sha" &&
+       -d "$state_dir.production-log-v1/production-log" &&
+       -f "$state_dir.production-log-v1/custody.json" &&
+       -f "$state_dir.production-log-v1/v2-initial.json" &&
+       -f "$state_dir.production-log-v1/history.jsonl" ]] ||
+      die "production-log rollback fence rejects the legacy release or missing archive"
+    [[ -f "$state_dir/production-log/HEAD.json" && ! -L "$state_dir/production-log/HEAD.json" ]] ||
+      die "activated production-log HEAD missing: reconcile custody; never recreate an unknown ledger"
+    "$observed/venv/bin/python" -I -B -c 'from plasma_manager.production_log import SCHEMA; assert SCHEMA == "plasma.manager.event-log.v2"' ||
+      die "production-log rollback fence requires the active UEL v2 reader"
+  fi
 }
 
 wait_for_http() {
@@ -729,20 +764,39 @@ logs_profile() {
 }
 
 restart_profile() {
-  # Restart the installed release only; no source activation or unit rewrite.
   require_linux_user_runtime
+  lock_profile_maintenance
+  [[ ! -e "$state_dir.production-log-v1/pending.json" &&
+     ! -L "$state_dir.production-log-v1/pending.json" ]] ||
+    die "resume the pending production-log cutover at its bound target"
+  # Restart the installed release only; no source activation or unit rewrite.
   resolve_base_python
   validate_settings
   require_owned_installation
+  if [[ -f "$state_dir.production-log-v1/activated.json" ]] &&
+     systemctl --user is-active --quiet plasma-local-manager.service; then
+    run_deployment_preflight
+  fi
   systemctl --user restart plasma-local-manager.service
   systemctl --user restart plasma-control-station.service
   (( ! mock_ppu )) || systemctl --user restart plasma-mock-ppu.service
   verify_profile
 }
 
+lock_profile_maintenance() {
+  require_command flock
+  mkdir -p "$state_home/plasma"
+  [[ ! -L "$state_home/plasma" ]] || die "profile maintenance directory is a symlink"
+  # Hold one native lock across install/deploy/restart without creating a
+  # second transaction database or service. All managed lifecycle mutations
+  # use the same stable directory inode.
+  exec {profile_maintenance_fd}<"$state_home/plasma"
+  flock -n "$profile_maintenance_fd" || die "another Control Station maintenance operation owns the profile"
+}
+
 require_clean_first_install_boundary() {
   local path
-  for path in "$current_link" "$evidence" "$manager_unit" "$console_unit" "$mock_ppu_unit"; do
+  for path in "$current_link" "$evidence" "$manager_unit" "$console_unit" "$mock_ppu_unit" "$state_dir.production-log-v1"; do
     [[ ! -e "$path" && ! -L "$path" ]] || die "first install found pre-existing local-control-station artifact: $path"
   done
 }
@@ -754,6 +808,7 @@ install_profile() {
   resolve_base_python
   validate_settings
   require_clean_source
+  lock_profile_maintenance
   require_clean_first_install_boundary
   local sha release
   sha="$(current_sha)"
@@ -826,6 +881,57 @@ print("PASS: PPU idle, zero active Jobs, no execution owner (snapshot)")
 PY_PPU_IDLE
 }
 
+# A one-time log-format cutover of the existing profile. The pending intent
+# is also the systemd startup fence. Keep the exact release binding after
+# activation; never move the archived log back over a possible v2 writer.
+fence_legacy_manager() {
+  local intent="$1" dropin="$manager_unit.d/90-production-log-cutover.conf" tmp
+  [[ "$intent" =~ ^/[a-zA-Z0-9_./-]+$ && "$dropin" =~ ^/[a-zA-Z0-9_./-]+$ ]] ||
+    die "unsupported path for legacy Manager startup fence"
+  [[ ! -L "$manager_unit.d" && ! -L "$dropin" ]] || die "legacy startup fence path is not owned"
+  mkdir -p "$manager_unit.d"
+  if [[ -e "$dropin" ]]; then
+    [[ -f "$dropin" && "$(cat "$dropin")" == "$(printf '[Unit]\nConditionPathExists=!%s' "$intent")" ]] ||
+      die "existing Manager startup fence differs"
+  else
+    tmp="$(mktemp "$manager_unit.d/.cutover.XXXXXX")"
+    printf '[Unit]\nConditionPathExists=!%s\n' "$intent" > "$tmp"
+    sync -f "$tmp"
+    mv -T "$tmp" "$dropin"
+    sync -f "$manager_unit.d"
+  fi
+  systemctl --user daemon-reload
+}
+
+legacy_release_sha() {
+  local intent="$1" key="$2"
+  "$base_python" - "$intent" "$key" "$state_dir" <<'PY_BINDING'
+import json
+import re
+import stat
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+if not stat.S_ISREG(path.lstat().st_mode):
+    raise SystemExit("invalid cutover receipt file")
+binding = json.loads(path.read_text())["binding"]
+if (binding["state_dir"] != str(Path(sys.argv[3]).resolve())
+        or not all(isinstance(binding[key], str) and re.fullmatch(r"[0-9a-f]{40}", binding[key])
+                   for key in ("old_sha", "new_sha"))
+        or binding["old_sha"] == binding["new_sha"]):
+    raise SystemExit("invalid cutover release binding")
+print(binding[sys.argv[2]])
+PY_BINDING
+}
+
+legacy_cutover_check() {
+  local mode="$1" prior_release="$2" intent="$3" old_sha="$4" sha="$5"
+  "$prior_release/venv/bin/python" -I -B "$repo_root/scripts/plasma_cs_deploy_preflight.py" \
+    --state-dir "$state_dir" --manager-url "http://$manager_host:$manager_port" --ppu-endpoint "$ppu_endpoint" \
+    "$mode" --cutover-intent "$intent" --prior-sha "$old_sha" --target-sha "$sha" \
+    --manager-unit "$manager_unit" --manager-config "$manager_config" --current-link "$current_link"
+}
+
 deploy_profile() {
   require_linux_user_runtime
   require_command git
@@ -833,7 +939,35 @@ deploy_profile() {
   resolve_base_python
   validate_settings
   require_clean_source
-  require_owned_installation
+  lock_profile_maintenance
+  local sha release previous_release backup_dir dev_archive_dir="" dev_failed_dir="" dev_archived=0
+  local legacy=0 resuming=0 old_sha="" archive="$state_dir.production-log-v1" intent
+  intent="$archive/pending.json"
+  sha="$(current_sha)"
+  if (( dev_fresh_state )) && [[ -e "$archive/activated.json" || -L "$archive/activated.json" ]]; then
+    die "dev-fresh is not allowed on a formally archived Production Log profile"
+  fi
+  if [[ -e "$intent" || -L "$intent" ]]; then
+    [[ -f "$intent" && ! -L "$intent" && ! -L "$archive" && ! -e "$archive/activated.json" ]] ||
+      die "legacy cutover intent is ambiguous"
+    (( ! dev_fresh_state )) || die "complete the pending production cutover before other state changes"
+    [[ "$(legacy_release_sha "$intent" new_sha)" == "$sha" ]] ||
+      die "resume the legacy cutover at its exact original target SHA"
+    old_sha="$(legacy_release_sha "$intent" old_sha)"
+    previous_release="$(release_dir_for_sha "$old_sha")"
+    validate_release "$previous_release" "$old_sha" || die "retained legacy release cannot be verified"
+    legacy_cutover_check --legacy-intent-check "$previous_release" "$intent" "$old_sha" "$sha"
+    legacy=1
+    resuming=1
+  else
+    require_owned_installation
+    if (( ! dev_fresh_state )) && [[ -f "$state_dir/production-log/HEAD.json" ]] &&
+      [[ "$(json_field "$state_dir/production-log/HEAD.json" schema 2>/dev/null || true)" == "plasma.manager.production-log.v1" ]]; then
+      previous_release="$(readlink -f "$current_link")"
+      old_sha="$(json_field "$evidence" git_sha)"
+      legacy=1
+    fi
+  fi
   if (( dev_fresh_state )); then
     [[ "$catalog_sqlite" == "$state_dir/catalog.sqlite3" ]] || die "dev-fresh cannot replace an external Catalog path"
     # Development uses the canonical new Manager schema in a fresh namespace.
@@ -843,20 +977,29 @@ deploy_profile() {
     systemctl --user is-active --quiet plasma-control-station.service ||
       die "dev-fresh requires the current Console service to be active"
     check_development_ppu_idle
-  else
+  elif (( ! legacy )); then
     run_deployment_preflight
   fi
 
-  local sha release previous_release backup_dir dev_archive_dir="" dev_failed_dir="" dev_archived=0
-  sha="$(current_sha)"
   prepare_release "$sha"
   release="$prepared_release"
   if (( dev_fresh_state )); then
     check_development_ppu_idle
-  else
+  elif (( ! legacy )); then
     run_deployment_preflight
+    if [[ -e "$archive/activated.json" ]]; then
+      "$release/venv/bin/python" -I -B -c 'from plasma_manager.production_log import SCHEMA; assert SCHEMA == "plasma.manager.event-log.v2"' ||
+        die "production-log rollback fence rejects an incompatible target"
+    fi
+  else
+    "$release/venv/bin/python" -I -B -c 'from plasma_manager.production_log import SCHEMA; assert SCHEMA == "plasma.manager.event-log.v2"' ||
+      die "pending cutover target is not UEL v2"
+    [[ "$release" == "$(release_dir_for_sha "$sha")" ]] ||
+      die "legacy cutover target release path mismatch"
   fi
-  previous_release="$(readlink -f "$current_link")"
+  if (( ! legacy )); then
+    previous_release="$(readlink -f "$current_link")"
+  fi
   # A dev-fresh cutover moves the old state tree. Keep rollback inputs OUTSIDE it.
   backup_dir="$(mktemp -d "$state_home/plasma/local-control-station-deploy-backup.XXXXXX")"
   backup_file_if_present "$config_file" "$backup_dir/profile.env"
@@ -869,6 +1012,12 @@ deploy_profile() {
   rollback() {
     local rc=$?
     trap - ERR
+    if (( legacy )); then
+      # Even an uncertain first start may already have written v2 history or
+      # admitted programming. Never start the v1 release in this transaction.
+      say "BLOCKED: production-log cutover incomplete; preserve both log epochs and $archive; resume the exact target or reconcile the active v2 Manager"
+      exit "$rc"
+    fi
     say "activation failed; restoring previous local Control Station release/configuration"
     set +e
     if (( dev_archived )); then
@@ -909,7 +1058,32 @@ deploy_profile() {
   }
   trap rollback ERR
 
-  if (( dev_fresh_state )); then
+  if (( legacy )); then
+    # Existing profile contract requires exclusive owner-managed maintenance
+    # (no external direct producers). Stop the managed Console before the
+    # final live Start reconciliation, then fence and stop the Manager.
+    if [[ ! -e "$intent" ]]; then
+      [[ ! -e "$archive/activated.json" && ! -L "$archive" ]] ||
+        die "legacy archive already completed or not a regular directory"
+      mkdir -m 700 -p "$archive"
+      [[ -z "$(find "$archive" -mindepth 1 -maxdepth 1 -print -quit)" ]] ||
+        die "legacy archive has data but no pending intent"
+      systemctl --user stop plasma-control-station.service
+      legacy_cutover_check --legacy-preflight "$previous_release" "$intent" "$old_sha" "$sha"
+    fi
+    sync -f "$archive"
+    fence_legacy_manager "$intent"
+    systemctl --user stop plasma-control-station.service
+    if (( resuming )) && systemctl --user is-active --quiet plasma-local-manager.service; then
+      [[ ! -e "$archive/production-log" && ! -L "$archive/production-log" &&
+         "$(readlink -f "$current_link")" == "$previous_release" ]] ||
+        die "Manager running after archival or release switch; reconcile, do not stop"
+      legacy_cutover_check --legacy-preflight "$previous_release" "$intent" "$old_sha" "$sha"
+    fi
+    systemctl --user stop plasma-local-manager.service
+    legacy_cutover_check --legacy-seal "$previous_release" "$intent" "$old_sha" "$sha"
+    say "legacy production history sealed at $archive; v1 remains read-only"
+  elif (( dev_fresh_state )); then
     # Stop the only managed admission entrypoint before swapping state.
     # Never stop/restart the Z2 PPU or turn DUT power off from this command.
     systemctl --user stop plasma-control-station.service
@@ -951,6 +1125,31 @@ deploy_profile() {
   write_evidence "$sha" "$release"
   systemctl --user daemon-reload
   systemctl --user enable plasma-local-manager.service plasma-control-station.service >/dev/null
+  if (( legacy )); then
+    # All new installation metadata must survive a crash BEFORE removing the
+    # startup fence. From this point any start is potentially a v2 admission.
+    require_owned_installation
+    [[ "$(readlink -f "$current_link")" == "$release" && -f "$archive/custody.json" &&
+       ! -e "$archive/activated.json" && ! -L "$archive/activated.json" ]] ||
+      die "legacy cutover activation binding not proved"
+    # Recheck sealed history and the entire still-fenced Fleet after unit
+    # registration, immediately before committing the first v2 start.
+    legacy_cutover_check --legacy-seal "$previous_release" "$intent" "$old_sha" "$sha"
+    legacy_cutover_check --legacy-v2-seed "$release" "$intent" "$old_sha" "$sha"
+    [[ -f "$state_dir/production-log/HEAD.json" && ! -L "$state_dir/production-log/HEAD.json" ]] ||
+      die "initial v2 HEAD was not sealed"
+    sync -f "$config_dir"
+    sync -f "$unit_dir"
+    sync -f "$state_dir"
+    sync -f "$(dirname "$current_link")"
+    mv -T "$intent" "$archive/activated.json"
+    sync -f "$archive"
+    # Removing the condition after durable activation only enables the new
+    # exact release. A crash before cleanup leaves a harmless false condition.
+    rm -- "$manager_unit.d/90-production-log-cutover.conf"
+    sync -f "$manager_unit.d"
+    systemctl --user daemon-reload
+  fi
   systemctl --user restart plasma-local-manager.service
   wait_for_http "http://$manager_host:$manager_port/api/health/live" "Manager"
   systemctl --user restart plasma-control-station.service
