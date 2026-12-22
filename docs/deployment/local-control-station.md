@@ -317,6 +317,65 @@ admission, two passing snapshots alone are insufficient. Verify that condition
 through the existing operational controls before deploying; otherwise report
 deployment `NOT_RUN`. This preflight does not supply a maintenance lock.
 
+## Production Log v1 → UEL v2 (lossless one-time cutover)
+
+Ordinary `plasmactl deploy local-control-station` remains the single
+deployment entrypoint. When the installed Manager has a v1 Production Log,
+the existing profile performs a one-time archive, not history deletion,
+a new history database, or a `--dev-fresh-state` upgrade.
+
+- Perform exclusive owner-managed maintenance: no other Console, CLI, or
+  direct PPU producer can submit work during the operation. Stop the managed
+  Console, reconcile persisted Starts, Runs, Batches and pending evidence
+  ACKs against the running old Manager, and verify every enrolled PPU's
+  actual execution state, not a seed endpoint or cached Fleet label.
+- Before moving any log, the exact-release `pending.json` and the existing
+  Manager's systemd condition fence must be durable. Stop the Manager,
+  prove the owned unit and Console are inactive with no MainPID, verify the
+  loaded fence and acquire the existing log writer lock. Recheck the
+  transaction/formal history identity and complete Fleet. Any unknown,
+  changed, unreachable or unresolved evidence blocks the cutover.
+- Preserve the original directory by same-filesystem rename into
+  `local-control-station.production-log-v1/production-log`, alongside
+  `custody.json` (raw file hashes, lengths and count, resolved-record
+  identity, export hash, exact release binding) and `history.jsonl`
+  (lossless derived history export). Retain the exact installed v1 release
+  used as reader. The existing Catalog and other Controller state stay in
+  their original namespace; no history is inserted into the new log.
+- Only after the new v2 release, configuration, units and install evidence
+  are durably bound and the sealed archive and Fleet rechecked, use the
+  actual v2 writer to stage and seal its empty initial epoch. Atomically
+  place that initial log (including its HEAD) at the active location,
+  then publish `activated.json` by renaming the intent. This is the boundary before
+  the first possible v2 admission. The old release is no longer an
+  activation or rollback target. Preserve both log epochs on failure.
+
+**Recovery:** a remaining `pending.json` means repeat the same ordinary
+deploy from its exact target SHA, without deleting the marker or starting
+an alternative Manager. This rechecks the retained source/target and
+archive, and resumes only if transaction and Fleet evidence still match.
+If both active and archived logs exist while pending, only an exact match
+to the sealed empty v2 startup receipt may resume. If the release binding
+or data differ, or a Manager runs after archival, stop recovery and
+reconcile the evidence. Do not infer safe rollback. Once
+`activated.json` exists, inspect the current v2 Manager and reconcile
+unknown outcomes; do not restore the old log. When no active Manager is
+running, the installed v2 release can be recovered with the existing
+restart path (preserving its open/UNKNOWN transaction state). When it is
+already running, use the existing status and reconciliation paths before
+any restart. A missing active v2 HEAD or a v1 release after activation
+is not a fresh installation; fail closed. Do not use dev-fresh on this
+formally archived profile.
+
+**History access:** the preserved JSONL is queryable offline and may be
+exported again using the retained v1 release interpreter and the existing
+`scripts/plasma_cs_deploy_preflight.py --state-dir ARCHIVE --legacy-review`
+or `--legacy-export NEW_FILE` (never overwrite the archive).
+Compare the archive and export to `custody.json`. v2's live history API
+shows its own epoch; this archive is not imported into the v2 live ledger
+or used to reissue historical Jobs. This is a bounded historical custody
+path, not a second runtime or a compatibility service.
+
 ## Development-mode clean State cutover (Replace, Not Migrate)
 
 For the single-owner development laboratory, use **one explicit opt-in** to

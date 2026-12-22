@@ -480,6 +480,8 @@ def test_actual_deploy_flow_stops_at_either_checkpoint(tmp_path, checkpoint):
 set -Eeuo pipefail
 # Extracted deploy_profile() needs the CLI mode flag initialized explicitly.
 dev_fresh_state=0
+state_dir="$(dirname "$trace")/state"
+lock_profile_maintenance() { :; }
 require_linux_user_runtime() { :; }
 require_command() { :; }
 resolve_base_python() { :; }
@@ -607,7 +609,7 @@ def test_missing_candidate_reader_does_not_fall_back_to_installed_package(tmp_pa
     assert not list(state.iterdir())
 
 
-def test_legacy_custody_review_preserves_bytes_and_refuses_duplicate_or_mixed_history(tmp_path):
+def legacy_reader_fixture(tmp_path):
     # The v1 reader is supplied by the installed historical release at use.
     # This fixture exercises the new custody boundary, not the old reader.
     import hashlib
@@ -637,6 +639,12 @@ def test_legacy_custody_review_preserves_bytes_and_refuses_duplicate_or_mixed_hi
         assemble_batches=lambda _: [], iter_committed=records,
         _resolving=records, record_digest=digest,
     )
+    return directory, source, rows, write, reader
+
+
+def test_legacy_custody_review_preserves_bytes_and_refuses_duplicate_or_mixed_history(tmp_path):
+    import hashlib
+    directory, source, rows, write, reader = legacy_reader_fixture(tmp_path)
     before = snapshot(tmp_path)
     exported = []
     result = preflight.legacy_archive_review(tmp_path, reader, export=exported.append)
@@ -776,3 +784,98 @@ def test_legacy_writer_lock_is_exclusive_and_never_created_or_replaced(tmp_path)
     with pytest.raises(preflight.Blocked, match="missing or held"):
         with preflight.locked_legacy_log(tmp_path, pl):
             pytest.fail("symlink lock rejected")
+
+
+def test_seal_interruption_reuses_exact_receipt_and_never_overwrites_new_epoch(tmp_path, monkeypatch):
+    pytest.importorskip("fcntl")
+    import os
+
+    state = tmp_path / "state"
+    state.mkdir()
+    directory, _, _, _, reader = legacy_reader_fixture(state)
+    (directory / ".lock").touch()
+    archive = state.with_name(state.name + ".production-log-v1")
+    archive.mkdir()
+    intent = archive / "pending.json"
+    scope = {"registry_sha256": "a" * 64, "observed_ppus": 2}
+    monkeypatch.setattr(preflight, "legacy_fleet_scope", lambda *args: scope)
+    fence_checks = []
+    monkeypatch.setattr(preflight, "verify_managed_fence",
+                        lambda *_: fence_checks.append(True))
+    binding = preflight.cutover_binding(state, intent, "1" * 40, "2" * 40,
+                                        "http://one", "http://manager")
+    expected = {**preflight.legacy_custody_report(preflight.legacy_archive_review(state, reader)), **scope}
+    preflight.create_custody_json(intent, {"binding": binding, "live": expected})
+    real_rename = os.rename
+    with monkeypatch.context() as patch:
+        def interrupted(*args):
+            raise OSError("interrupted before archive rename")
+        patch.setattr(os, "rename", interrupted)
+        with pytest.raises(OSError, match="interrupted"):
+            preflight.seal_stopped_legacy(state, reader, intent, binding, tmp_path / "manager")
+    assert directory.is_dir() and not (archive / "production-log").exists()
+    receipt_bytes = (archive / "custody.json").read_bytes()
+    export_bytes = (archive / "history.jsonl").read_bytes()
+    assert os.rename is real_rename
+    sealed = preflight.seal_stopped_legacy(state, reader, intent, binding, tmp_path / "manager")
+    assert sealed["history_records"] == 1 and not directory.exists()
+    assert (archive / "custody.json").read_bytes() == receipt_bytes
+    assert (archive / "history.jsonl").read_bytes() == export_bytes
+    assert preflight.seal_stopped_legacy(state, reader, intent, binding, tmp_path / "manager") == sealed
+    with pytest.raises(preflight.Blocked, match="binding"):
+        preflight.seal_stopped_legacy(state, reader, intent, {**binding, "new_sha": "3" * 40},
+                                      tmp_path / "manager")
+    scope["registry_sha256"] = "b" * 64
+    with pytest.raises(preflight.Blocked, match="scope"):
+        preflight.seal_stopped_legacy(state, reader, intent, binding, tmp_path / "manager")
+    scope["registry_sha256"] = "a" * 64
+    log = pl.ProductionLog(directory)
+    log.append([pl.event("RUN.ACCEPTED", "new fixture", entity="run", key="new-1",
+                        new={"run_id": "new-1", "state": "accepted", "outcome": None})], barrier=True)
+    log.append([pl.event("RUN.RESULT", "new fixture PASS", entity="run", key="new-1",
+                        set={"state": "finished", "outcome": "PASS"}, close=True)], barrier=True)
+    log.close()
+    before = snapshot(state)
+    with pytest.raises(preflight.Blocked, match="both active and archived"):
+        preflight.seal_stopped_legacy(state, reader, intent, binding, tmp_path / "manager")
+    assert snapshot(state) == before and len(fence_checks) >= 3
+    log = pl.ProductionLog(directory)
+    try:
+        assert len(list(log.scan(events=("RUN.RESULT",)))) == 1
+    finally:
+        log.close()
+    assert preflight.verify_legacy_archive(archive, reader, archive / "history.jsonl", sealed) == sealed
+
+
+def test_native_fence_requires_owned_loaded_condition_and_stopped_processes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    unit = tmp_path / "plasma-local-manager.service"
+    console = unit.with_name("plasma-control-station.service")
+    dropin = unit.with_name(unit.name + ".d") / "90-production-log-cutover.conf"
+    dropin.parent.mkdir()
+    intent = tmp_path / "pending.json"
+    intent.touch()
+    dropin.write_text(f"[Unit]\nConditionPathExists=!{intent}\n")
+    manager_props = {"ActiveState": "inactive", "MainPID": "0", "FragmentPath": str(unit),
+                     "DropInPaths": str(dropin), "KillMode": "control-group"}
+    console_props = {"ActiveState": "inactive", "MainPID": "0", "FragmentPath": str(console),
+                     "DropInPaths": "", "KillMode": "control-group"}
+    def show(args, **kwargs):
+        props = manager_props if args[3] == unit.name else console_props
+        return SimpleNamespace(stdout="\n".join(f"{key}={value}" for key, value in props.items()))
+    monkeypatch.setattr(preflight.subprocess, "run", show)
+    preflight.verify_managed_fence(unit, intent)
+    for target, key, bad in (
+        (manager_props, "ActiveState", "active"), (manager_props, "MainPID", "42"),
+        (manager_props, "FragmentPath", "/foreign"), (manager_props, "DropInPaths", ""),
+        (manager_props, "DropInPaths", str(dropin) + " /override"),
+        (console_props, "ActiveState", "active"), (console_props, "KillMode", "process"),
+    ):
+        old = target[key]
+        target[key] = bad
+        with pytest.raises(preflight.Blocked, match="not stopped"):
+            preflight.verify_managed_fence(unit, intent)
+        target[key] = old
+    dropin.write_text("[Unit]\nConditionPathExists=/wrong\n")
+    with pytest.raises(preflight.Blocked, match="missing or changed"):
+        preflight.verify_managed_fence(unit, intent)
