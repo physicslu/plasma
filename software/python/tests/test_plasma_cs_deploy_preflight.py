@@ -605,3 +605,66 @@ def test_missing_candidate_reader_does_not_fall_back_to_installed_package(tmp_pa
         "result": "BLOCKED", "reason": "candidate Manager production log source missing"
     }
     assert not list(state.iterdir())
+
+
+def test_legacy_custody_review_preserves_bytes_and_refuses_duplicate_or_mixed_history(tmp_path):
+    # The v1 reader is supplied by the installed historical release at use.
+    # This fixture exercises the new custody boundary, not the old reader.
+    import hashlib
+    import re
+    from types import SimpleNamespace
+
+    directory = tmp_path / "production-log"
+    directory.mkdir()
+    schema = "plasma.manager.production-log.v1"
+    (directory / "HEAD.json").write_text(json.dumps({"schema": schema}))
+    source = directory / "20261220_120000.jsonl"
+    def digest(record):
+        return hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+    data = {"batch_id": "historic", "outcome": "PASS"}
+    rows = [{"seq": 1, "kind": "history", "data": {**data, "record_id": digest(data)}}]
+    def records(path, **kwargs):
+        for i, line in enumerate(path.read_text().splitlines()):
+            yield i, len(line), json.loads(line)
+    def write():
+        source.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    write()
+    reader = SimpleNamespace(
+        SCHEMA=schema, HEAD_NAME="HEAD.json", SETTINGS_NAME="settings.json",
+        LOCK_NAME=".lock", FILE_RE=re.compile(r"\d{8}_\d{6}\.jsonl"),
+        HISTORY_KINDS=("history",), file_order=lambda name: name,
+        refuse_legacy_state=lambda _: None, read_working_set=lambda _: {},
+        assemble_batches=lambda _: [], iter_committed=records,
+        _resolving=records, record_digest=digest,
+    )
+    before = snapshot(tmp_path)
+    exported = []
+    result = preflight.legacy_archive_review(tmp_path, reader, export=exported.append)
+    assert result["history_records"] == result["committed_records"] == 1
+    assert result["files"][source.name]["sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
+    assert exported == rows and snapshot(tmp_path) == before
+    # Only pending legacy obligations may block archival; export never
+    # overwrites a prior export and never writes inside the original state.
+    for run in (
+        {"run_id": "R", "plan": {"plan_id": "P"}, "state": "running",
+         "outcome": None, "acknowledged": False},
+        {"run_id": "R", "plan": {"plan_id": "P"}, "state": "finished",
+         "outcome": "OUTCOME_UNKNOWN", "acknowledged": True},
+        {"run_id": "R", "plan": {"plan_id": "P"}, "state": "finished",
+         "outcome": "PASS", "acknowledged": True, "receipt": {"evidence_ack_pending": True}},
+    ):
+        reader.read_working_set = lambda _, run=run: {"run": {"R": run}}
+        with pytest.raises(preflight.Blocked):
+            preflight.legacy_archive_review(tmp_path, reader)
+    reader.read_working_set = lambda _: {}
+    with pytest.raises(preflight.Blocked, match="outside"):
+        preflight.export_legacy_history(tmp_path, reader, tmp_path / "bad.jsonl")
+    rows.append({**rows[0], "seq": 2})
+    write()
+    with pytest.raises(preflight.Blocked, match="duplicate"):
+        preflight.legacy_archive_review(tmp_path, reader)
+    rows.pop()
+    write()
+    (directory / "new.log").write_text("v2")
+    with pytest.raises(preflight.Blocked, match="unexpected file"):
+        preflight.legacy_archive_review(tmp_path, reader)
