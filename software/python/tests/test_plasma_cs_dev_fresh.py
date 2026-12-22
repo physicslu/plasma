@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import subprocess
 
+import pytest
+
 from plasma_manager.bootstrap import BootstrapCredentialStore
 from plasma_manager.registry import PPURegistryStore
 
@@ -238,16 +240,123 @@ def test_dev_fresh_rejects_external_catalog_before_service_changes(tmp_path: Pat
 
 
 # Integration through the real deploy_profile function and historical writer.
-# Deployment-build and native systemd are fixture-controlled; no host services
-# or physical PPU endpoints are touched.
-def test_production_log_cutover_coordinator(tmp_path):
+# Reuse the same Coordinator acceptance matrix with actual user-systemd on
+# an empty GitHub-hosted Linux runner. The PPU/Manager HTTP and release build
+# remain isolated software fixtures; never touch a real Control Station.
+@pytest.mark.parametrize("native", [False, True], ids=["controlled", "native-systemd"])
+def test_production_log_cutover_coordinator(tmp_path, native, request, monkeypatch):
     import hashlib
     import importlib.util
     import os
     import sys
+    import shutil
+    import socket
+    import tempfile
+    import threading
+    import time
+    import urllib.error
+    import urllib.request
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     from plasma_manager import production_log as current
     from plasma_manager.config import PPURegistryEntry
+
+    manager_name = "plasma-local-manager.service"
+    console_name = "plasma-control-station.service"
+    manager_port = 18280
+    endpoints = ["http://one", "http://two"]
+    unit_dir = None
+    real_systemctl = shutil.which("systemctl")
+
+    def native_evidence(message):
+        reporter = request.config.pluginmanager.getplugin("terminalreporter")
+        if reporter is not None:
+            reporter.write_line(f"PL02-PL04 NATIVE COORDINATOR: {message}")
+
+    def native_ctl(*args, check=True):
+        result = subprocess.run([real_systemctl, "--user", *args], capture_output=True,
+                                text=True, check=False, timeout=30)
+        if check and result.returncode:
+            pytest.fail(f"native systemctl {args}: {result.stdout} {result.stderr}")
+        return result
+
+    def wait_until(predicate):
+        for _ in range(100):
+            if predicate():
+                return
+            time.sleep(0.1)
+        status = native_ctl("show", "-p", "ActiveState", "-p", "MainPID", "-p", "Result",
+                            manager_name, check=False)
+        journal = subprocess.run(["journalctl", "--user", "-u", manager_name, "-n", "30", "--no-pager"],
+                                 capture_output=True, text=True, check=False, timeout=15)
+        pytest.fail(f"native test service did not reach its expected state:\n{status.stdout}\n{journal.stdout}")
+
+    if native:
+        if (os.environ.get("GITHUB_ACTIONS") != "true"
+                or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+                or not sys.platform.startswith("linux") or not real_systemctl):
+            native_evidence("NOT_RUN (not GitHub-hosted Linux)")
+            pytest.skip("native acceptance requires an isolated GitHub-hosted Linux runner")
+        runtime = Path(f"/run/user/{os.getuid()}")
+        if (runtime / "bus").is_socket():
+            monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
+            monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", f"unix:path={runtime}/bus")
+        probe = native_ctl("show-environment", check=False)
+        if probe.returncode:
+            native_evidence(f"NOT_RUN (user-systemd bus: {probe.stderr.strip()})")
+            pytest.skip(f"native user-systemd bus unavailable: {probe.stderr.strip()}")
+        unit_dir = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd/user"
+        if not unit_dir.resolve().is_relative_to(Path.home().resolve()):
+            pytest.skip("native user unit directory is outside the isolated runner home")
+        names = (manager_name, console_name)
+        for name in (*names, "plasma-mock-ppu.service"):
+            assert native_ctl("show", "-p", "LoadState", "--value", name, check=False).stdout.strip() == "not-found", (
+                f"refusing native test on a runner with existing unit {name}")
+            assert not any(os.path.lexists(path) for path in
+                           (unit_dir / name, unit_dir / (name + ".d"), unit_dir / "default.target.wants" / name))
+        # Real systemd PrivateTmp must not hide fixture files beneath /tmp.
+        owned = tempfile.TemporaryDirectory(prefix=".plasma-cutover-", dir=Path.home())
+        request.addfinalizer(owned.cleanup)
+        tmp_path = Path(owned.name)
+        unit_dir.mkdir(parents=True, exist_ok=True)
+
+        def cleanup_units():
+            native_ctl("stop", *names, check=False)
+            native_ctl("disable", *names, check=False)
+            for name in names:
+                (unit_dir / name).unlink(missing_ok=True)
+            dropdir = unit_dir / (manager_name + ".d")
+            (dropdir / "90-production-log-cutover.conf").unlink(missing_ok=True)
+            if dropdir.exists():
+                dropdir.rmdir()
+            native_ctl("daemon-reload", check=False)
+
+        request.addfinalizer(cleanup_units)
+        with socket.socket() as port:
+            port.bind(("127.0.0.1", 0))
+            manager_port = port.getsockname()[1]
+
+        def mock_ppu(index):
+            class Handler(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    busy = index == 1 and (tmp_path / "busy-second").exists()
+                    data = json.dumps({"ppu": {"execution": {
+                        "busy": busy, "active_job_count": int(busy),
+                        "owner_kind": None, "owner_id": None}}}).encode()
+                    self.send_response(200 if self.path == "/api/status" else 404)
+                    self.end_headers()
+                    self.wfile.write(data)
+
+                def log_message(self, *args):
+                    pass
+
+            server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            request.addfinalizer(lambda: (server.shutdown(), server.server_close(), thread.join()))
+            return f"http://127.0.0.1:{server.server_port}"
+
+        endpoints = [mock_ppu(0), mock_ppu(1)]
 
     old_sha = "0550f89faab2a363ea75c5a038e3a45e5ec36c46"
     new_sha = "b" * 40
@@ -265,26 +374,35 @@ def test_production_log_cutover_coordinator(tmp_path):
 
     state = tmp_path / "statehome/plasma/local-control-station"
     config = tmp_path / "config/plasma/local-control-station"
-    units = tmp_path / "config/systemd/user"
+    units = unit_dir if native else tmp_path / "config/systemd/user"
     releases = tmp_path / "releases"
     current_link = tmp_path / "current"
     archive = state.with_name(state.name + ".production-log-v1")
     for directory in (state, config, units, releases):
-        directory.mkdir(parents=True)
+        directory.mkdir(parents=True, exist_ok=True)
     log = old_log.ProductionLog(state / "production-log", free_bytes=lambda _: 10**10)
     for index in range(3):
         log.history_record({"batch_id": f"old-{index}", "outcome": "PASS" if index != 1 else "FAIL"})
     log.close()
     original = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
                 for path in (state / "production-log").iterdir()}
-    ppus = (PPURegistryEntry(endpoint="http://one", alias="one"),
-            PPURegistryEntry(endpoint="http://two", alias="two"))
+    ppus = (PPURegistryEntry(endpoint=endpoints[0], alias="one"),
+            PPURegistryEntry(endpoint=endpoints[1], alias="two"))
     registry = PPURegistryStore(ppus, state / "registry.json")
     (state / "catalog.sqlite3").write_text("catalog fixture unchanged")
     (config / "profile.env").write_text("# fixture")
     (config / "manager.yaml").write_text(f'manager:\n  registry_state_path: "{state}/registry.json"\n')
-    for name in ("plasma-local-manager.service", "plasma-control-station.service"):
-        (units / name).write_text("# Managed by Plasma local-control-station profile\n")
+    for name in (manager_name, console_name):
+        text = "# Managed by Plasma local-control-station profile\n"
+        if native:
+            command = (f"{current_link}/venv/bin/python -I -m plasma_manager.asgi --config {config}/manager.yaml"
+                       if name == manager_name else "/usr/bin/sleep infinity")
+            text += f"[Service]\nExecStart={command}\nKillMode=control-group\n[Install]\nWantedBy=default.target\n"
+        if native:
+            with (units / name).open("x") as fixture:
+                fixture.write(text)
+        else:
+            (units / name).write_text(text)
     (state / "install.json").write_text(json.dumps({"git_sha": old_sha, "release_id": old_sha[:12]}))
     current_link.symlink_to(releases / old_sha[:12])
     status_path = tmp_path / "systemctl.json"
@@ -298,10 +416,57 @@ def test_production_log_cutover_coordinator(tmp_path):
     common = f"""
 import sys, os, json
 from pathlib import Path
-sys.path[:0] = {sys.path!r}
-root = Path(os.environ["FIXTURE_ROOT"])
+sys.path[:0] = {[str(Path(item or os.getcwd()).resolve()) for item in sys.path]!r}
+root = Path({str(tmp_path)!r})
 state = root / "statehome/plasma/local-control-station"
 archive = state.with_name(state.name + ".production-log-v1")
+native = {native!r}
+
+def produce_result(pl, log):
+    if not list(log.scan(events=("RUN.RESULT",))):
+        log.append([pl.event("RUN.ACCEPTED", "new fixture", entity="run", key="one",
+                            new={{"run_id":"one", "state":"accepted", "outcome":None}})], barrier=True)
+        log.append([pl.event("RUN.RESULT", "new fixture PASS", entity="run", key="one",
+                            set={{"state":"finished", "outcome":"PASS"}}, close=True)], barrier=True)
+
+def native_manager(pl, new):
+    import signal
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            content = ({{"ok": True, "ppus": json.loads((state/"registry.json").read_text())["ppus"]}}
+                       if self.path == "/api/registry" else {{"ok": True, "manager": "alive"}})
+            self.send_response(200 if self.path in ("/api/registry", "/api/health/live") else 404)
+            self.end_headers()
+            self.wfile.write(json.dumps(content).encode())
+        def log_message(self, *args):
+            pass
+
+    if new:
+        assert not (archive/"pending.json").exists()
+        assert (root/"current").resolve().name == "{new_sha[:12]}"
+    log = pl.ProductionLog(state/"production-log")
+    try:
+        if new:
+            produce_result(pl, log)
+        with (root/"native-starts").open("a") as stream:
+            stream.write(("v2" if new else "v1") + "\\n")
+        server = HTTPServer(("127.0.0.1", {manager_port}), Handler)
+        server.timeout = 0.1
+        stopped = False
+        def stop(*args):
+            nonlocal stopped
+            stopped = True
+        signal.signal(signal.SIGTERM, stop)
+        try:
+            (root/("new-result.ready" if new else "old.ready")).touch()
+            while not stopped:
+                server.handle_request()
+        finally:
+            server.server_close()
+    finally:
+        log.close()
 """
     for sha in (old_sha, new_sha):
         release = releases / sha[:12]
@@ -320,6 +485,9 @@ sys.modules[spec.name] = old
 spec.loader.exec_module(old)
 plasma_manager.production_log = old
 args = [a for a in sys.argv[1:] if a not in ("-I", "-B")]
+if native and args[0] == "-m":
+    native_manager(old, False)
+    sys.exit(0)
 spec = importlib.util.spec_from_file_location("preflight", args[0])
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
@@ -330,9 +498,17 @@ def http(url):
         return {{"ok": True, "manager": "alive"}}
     busy = url.startswith("http://two") and os.environ.get("BUSY_AFTER_STOP") == "1" and "--legacy-seal" in args
     return {{"ppu": {{"execution": {{"busy": busy, "active_job_count": int(busy), "owner_kind": None, "owner_id": None}}}}}}
-module.http_json = http
+busy = native and os.environ.get("BUSY_AFTER_STOP") == "1" and "--legacy-seal" in args
+if not native:
+    module.http_json = http
+elif busy:
+    (root/"busy-second").touch()
 sys.argv = args
-rc = module.main()
+try:
+    rc = module.main()
+finally:
+    if busy:
+        (root/"busy-second").unlink(missing_ok=True)
 if rc == 0 and "--legacy-seal" in args and os.environ.get("INTERRUPT") == "1":
     os.kill(os.getppid(), signal.SIGKILL)
 sys.exit(rc)
@@ -342,6 +518,9 @@ sys.exit(rc)
 args = [a for a in sys.argv[1:] if a not in ("-I", "-B")]
 if args[0] == "-c":
     exec(args[1])
+elif native and args[0] == "-m":
+    from plasma_manager import production_log as pl
+    native_manager(pl, True)
 else:
     import runpy, signal
     sys.argv = args
@@ -355,7 +534,7 @@ else:
         exe.chmod(0o700)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "node").write_text("#!/bin/sh\nexit 0\n")
+    (bin_dir / "node").write_text("#!/bin/sh\nexec /usr/bin/sleep infinity\n" if native else "#!/bin/sh\nexit 0\n")
     (bin_dir / "node").chmod(0o700)
     systemctl = bin_dir / "systemctl"
     systemctl.write_text(prefix + common + f"""
@@ -364,6 +543,14 @@ status_path = root / "systemctl.json"
 states = json.loads(status_path.read_text())
 with (root / "events").open("a") as stream:
     stream.write("SYSTEMCTL " + " ".join(args) + "\\n")
+if native:
+    import subprocess, signal
+    result = subprocess.run([{real_systemctl!r}, *sys.argv[1:]])
+    if (result.returncode == 0 and args[0] == "daemon-reload"
+            and os.environ.get("INTERRUPT_AFTER_BIND") == "1"
+            and (archive/"pending.json").exists() and (root/"current").resolve().name == "{new_sha[:12]}"):
+        os.kill(os.getppid(), signal.SIGKILL)
+    sys.exit(result.returncode)
 if args[0] == "daemon-reload" and os.environ.get("INTERRUPT_AFTER_BIND") == "1":
     if (archive/"pending.json").exists() and (root/"current").resolve().name == "{new_sha[:12]}":
         import signal
@@ -390,11 +577,7 @@ elif args[0] == "restart":
         assert (root/"current").resolve().name == "{new_sha[:12]}"
         from plasma_manager import production_log as pl
         log = pl.ProductionLog(state/"production-log")
-        if not list(log.scan(events=("RUN.RESULT",))):
-            log.append([pl.event("RUN.ACCEPTED", "new fixture", entity="run", key="one",
-                                new={{"run_id":"one", "state":"accepted", "outcome":None}})], barrier=True)
-            log.append([pl.event("RUN.RESULT", "new fixture PASS", entity="run", key="one",
-                                set={{"state":"finished", "outcome":"PASS"}}, close=True)], barrier=True)
+        produce_result(pl, log)
         log.close()
         states[args[1]] = "active"
         status_path.write_text(json.dumps(states))
@@ -417,7 +600,7 @@ registry_state="$state_dir/registry.json"
 config_dir="$root/config/plasma/local-control-station"
 config_file="$config_dir/profile.env"
 manager_config="$config_dir/manager.yaml"
-unit_dir="$root/config/systemd/user"
+unit_dir="$FIXTURE_UNIT_DIR"
 manager_unit="$unit_dir/plasma-local-manager.service"
 console_unit="$unit_dir/plasma-control-station.service"
 mock_ppu_unit="$unit_dir/plasma-mock-ppu.service"
@@ -426,22 +609,60 @@ current_link="$root/current"
 evidence="$state_dir/install.json"
 base_python="$FIXTURE_PYTHON"
 ppu_alias=one
-ppu_endpoint=http://one
+ppu_endpoint="$FIXTURE_PPU"
 manager_host=127.0.0.1
-manager_port=18280
+manager_port="$FIXTURE_MANAGER_PORT"
 mock_ppu=0
 dev_fresh_state="${TEST_FRESH:-0}"
-require_linux_user_runtime() { :; }
+if [[ "$FIXTURE_NATIVE" != 1 ]]; then require_linux_user_runtime() { :; }; fi
 require_clean_source() { :; }
 resolve_base_python() { :; }
 current_sha() { printf '%s\n' "$TARGET_SHA"; }
 prepare_release() { prepared_release="$(release_dir_for_sha "$1")"; }
-wait_for_http() { :; }
+wait_for_http() {
+  if [[ "$FIXTURE_NATIVE" == 1 && "$2" == Manager ]]; then
+    for attempt in {1..100}; do
+      if [[ -f "$root/new-result.ready" ]] && curl -fsS --max-time 1 "$1" >/dev/null; then
+        [[ "${FAIL_AFTER_RESULT:-0}" != 1 ]] || return 7
+        return 0
+      fi
+      sleep 0.1
+    done
+    return 1
+  fi
+}
 verify_profile() { :; }
 "${TEST_COMMAND:-deploy_profile}"
 """
     env = {**os.environ, "PATH": str(bin_dir) + ":" + os.environ["PATH"],
-           "FIXTURE_ROOT": str(tmp_path), "FIXTURE_PYTHON": sys.executable, "TARGET_SHA": new_sha}
+           "FIXTURE_ROOT": str(tmp_path), "FIXTURE_PYTHON": sys.executable, "TARGET_SHA": new_sha,
+           "FIXTURE_NATIVE": str(int(native)), "FIXTURE_UNIT_DIR": str(units),
+           "FIXTURE_PPU": endpoints[0], "FIXTURE_MANAGER_PORT": str(manager_port)}
+    if native:
+        native_ctl("daemon-reload")
+        native_ctl("start", manager_name, console_name)
+        wait_until(lambda: (tmp_path / "old.ready").is_file())
+        with urllib.request.urlopen(f"http://127.0.0.1:{manager_port}/api/health/live", timeout=2) as response:
+            assert json.load(response)["ok"] is True
+        import fcntl
+        with (state / "production-log/.lock").open("rb") as old_lock:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(old_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        native_evidence("old v1 service active, HTTP listener and actual exclusive writer lock verified")
+        original = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                    for path in (state / "production-log").iterdir()}
+
+    def assert_native_fenced():
+        if native:
+            native_ctl("start", manager_name, check=False)
+            assert native_ctl("show", "-p", "ActiveState", "--value", manager_name).stdout.strip() == "inactive"
+            assert native_ctl("show", "-p", "MainPID", "--value", manager_name).stdout.strip() == "0"
+            assert native_ctl("show", "-p", "ConditionResult", "--value", manager_name).stdout.strip() == "no"
+            with pytest.raises(urllib.error.URLError):
+                urllib.request.urlopen(f"http://127.0.0.1:{manager_port}/api/health/live", timeout=1)
+            assert (tmp_path / "native-starts").read_text().splitlines() == ["v1"]
+            native_evidence("systemd ConditionResult=no, inactive/PID0, no managed HTTP listener or second old start")
+
     def run(**overrides):
         return subprocess.run(["bash", "-c", harness, "test-cutover", str(BACKEND)],
                               env={**env, **overrides}, capture_output=True, text=True, timeout=60)
@@ -452,7 +673,8 @@ verify_profile() { :; }
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         blocked = run()
         assert blocked.returncode != 0 and "another Control Station maintenance" in blocked.stderr
-        assert not (tmp_path / "events").exists()
+        events = tmp_path / "events"
+        assert not events.exists() or events.read_text().splitlines() == ["SYSTEMCTL show-environment"]
     finally:
         os.close(lock_fd)
     failed = run(BUSY_AFTER_STOP="1")
@@ -460,12 +682,15 @@ verify_profile() { :; }
     assert (archive / "pending.json").is_file()
     assert not (archive / "production-log").exists()
     assert current_link.resolve().name == old_sha[:12]
+    assert_native_fenced()
 
     interrupted = run(INTERRUPT="1")
     assert interrupted.returncode < 0, interrupted.stdout + interrupted.stderr
     assert (archive / "pending.json").is_file() and (archive / "production-log").is_dir()
     assert not (state / "production-log").exists()
     assert current_link.resolve().name == old_sha[:12]
+    assert_native_fenced()
+    assert not (state / "production-log").exists()
     mismatched = run(TARGET_SHA="c" * 40)
     assert mismatched.returncode != 0 and "exact original target SHA" in mismatched.stderr
     bound_interruption = run(INTERRUPT_AFTER_BIND="1")
@@ -476,6 +701,7 @@ verify_profile() { :; }
     assert seeded_interruption.returncode < 0, seeded_interruption.stdout + seeded_interruption.stderr
     assert (archive / "pending.json").is_file() and (archive / "v2-initial.json").is_file()
     assert (state / "production-log/HEAD.json").is_file()
+    assert_native_fenced()
     seed_log = next((state / "production-log").glob("*.log"))
     initial_bytes = seed_log.read_bytes()
     seed_log.write_bytes(initial_bytes + b"unexpected")
@@ -493,6 +719,11 @@ verify_profile() { :; }
     assert len((archive / "history.jsonl").read_text().splitlines()) == 3
     assert registry.record_by_alias("two") is not None
     assert (tmp_path / "events").read_text().count("restart plasma-local-manager.service") == 1
+    if native:
+        assert native_ctl("is-active", manager_name).stdout.strip() == "active"
+        assert (tmp_path / "native-starts").read_text().splitlines() == ["v1", "v2"]
+        native_evidence("first v2 start wrote durable RUN.RESULT; simulated verification failure left v2 active, no v1 restart")
+        native_ctl("stop", manager_name, console_name)
     fresh = run(TEST_FRESH="1")
     assert fresh.returncode != 0 and "dev-fresh is not allowed" in fresh.stderr
     head = state / "production-log/HEAD.json"
@@ -507,3 +738,5 @@ verify_profile() { :; }
         assert len(list(log.scan(events=("RUN.RESULT",)))) == 1
     finally:
         log.close()
+    if native:
+        native_evidence("PASS: 3/3 old records exact, 1/1 v2 RESULT retained, busy Fleet, SIGKILL recovery, tamper and rollback fences")
