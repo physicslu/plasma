@@ -728,11 +728,54 @@ verify_profile() { :; }
     assert fresh.returncode != 0 and "dev-fresh is not allowed" in fresh.stderr
     head = state / "production-log/HEAD.json"
     detached = head.with_suffix(".saved")
+    unit_text = (units / manager_name).read_text()
+    assert f"ConditionPathExists={head}" in unit_text
+    assert f"ConditionPathExists={archive / 'activated.json'}" in unit_text
     head.rename(detached)
     blocked = run(TEST_COMMAND="restart_profile")
     assert blocked.returncode != 0 and "HEAD missing" in blocked.stderr
     assert (tmp_path / "events").read_text().count("restart plasma-local-manager.service") == 1
+
+    def assert_postactivation_start_blocked():
+        native_ctl("start", manager_name, check=False)
+        assert native_ctl("show", "-p", "ConditionResult", "--value", manager_name).stdout.strip() == "no"
+        assert native_ctl("show", "-p", "ActiveState", "--value", manager_name).stdout.strip() == "inactive"
+        assert native_ctl("show", "-p", "MainPID", "--value", manager_name).stdout.strip() == "0"
+        assert (tmp_path / "native-starts").read_text().splitlines() == ["v1", "v2"]
+
+    if native:
+        # Direct systemd start models boot/automatic activation: the CLI is
+        # not called at all and the temporary pending drop-in is gone.
+        assert not (units / (manager_name + ".d") / "90-production-log-cutover.conf").exists()
+        assert_postactivation_start_blocked()
+        assert not head.exists()
+        head.symlink_to(detached)
+        assert_postactivation_start_blocked()
+        head.unlink()
     detached.rename(head)
+    receipt = archive / "activated.json"
+    lost_receipt = archive / "activated.saved"
+    receipt.rename(lost_receipt)
+    blocked = run(TEST_COMMAND="restart_profile")
+    assert blocked.returncode != 0 and "activation receipt missing" in blocked.stderr
+    if native:
+        assert_postactivation_start_blocked()
+    lost_receipt.rename(receipt)
+    if native:
+        native_evidence("persistent startup fence rejects direct systemd starts with absent/symlink HEAD or lost activation receipt")
+        native_ctl("start", manager_name)
+        wait_until(lambda: (tmp_path / "native-starts").read_text().splitlines() == ["v1", "v2", "v2"])
+
+        def restarted_health():
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{manager_port}/api/health/live", timeout=1) as response:
+                    return json.load(response)["ok"] is True
+            except urllib.error.URLError:
+                return False
+
+        wait_until(restarted_health)
+        native_ctl("stop", manager_name)
+        native_evidence("intact v2 automatic-start path restored, no return to old writer")
     log = current.ProductionLog(state / "production-log")
     try:
         assert len(list(log.scan(events=("RUN.RESULT",)))) == 1

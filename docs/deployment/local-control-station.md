@@ -363,8 +363,12 @@ unknown outcomes; do not restore the old log. When no active Manager is
 running, the installed v2 release can be recovered with the existing
 restart path (preserving its open/UNKNOWN transaction state). When it is
 already running, use the existing status and reconciliation paths before
-any restart. A missing active v2 HEAD or a v1 release after activation
-is not a fresh installation; fail closed. Do not use dev-fresh on this
+any restart. A missing active v2 HEAD, missing activation receipt, or a v1 release
+after activation is not a fresh installation; fail closed. The generated
+Manager unit also requires the retained archive and active HEAD through
+native systemd path conditions, so automatic startup after a reboot cannot
+silently initialize an empty ledger without passing the CLI checks.
+Restore verified custody before restarting; do not use dev-fresh on this
 formally archived profile.
 
 **History access:** the preserved JSONL is queryable offline and may be

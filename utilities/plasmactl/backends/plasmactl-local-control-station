@@ -420,7 +420,7 @@ PY
 }
 
 write_units() {
-  local node_bin
+  local node_bin archive="$state_dir.production-log-v1" path
   require_command node
   node_bin="$(command -v node)"
   mkdir -p "$unit_dir"
@@ -430,6 +430,16 @@ $unit_marker
 Description=Plasma Local Control Station Manager
 After=network-online.target
 Wants=network-online.target
+$(if [[ -e "$archive/pending.json" || -e "$archive/activated.json" ]]; then
+    # The temporary cutover drop-in is removed after activation. Preserve
+    # a native startup fence for subsequent automatic starts, including
+    # boots that never invoke plasmactl; do not recreate a missing ledger.
+    for path in "$archive" "$archive/activated.json" "$archive/custody.json" \
+        "$archive/v2-initial.json" "$archive/history.jsonl" "$archive/production-log" \
+        "$state_dir/production-log" "$state_dir/production-log/HEAD.json"; do
+      printf 'ConditionPathExists=%s\nConditionPathIsSymbolicLink=!%s\n' "$path" "$path"
+    done
+  fi)
 
 [Service]
 Type=simple
@@ -625,7 +635,14 @@ require_owned_installation() {
   expected="$release_root/$(json_field "$evidence" release_id)"
   observed="$(readlink -f "$current_link")"
   [[ "$observed" == "$expected" ]] || die "install evidence/current release mismatch: evidence=$expected current=$observed"
-  local installed_sha activated="$state_dir.production-log-v1/activated.json"
+  local installed_sha archive="$state_dir.production-log-v1" activated
+  activated="$archive/activated.json"
+  if [[ ! -e "$activated" && ! -L "$activated" &&
+        ! -e "$archive/pending.json" && ! -L "$archive/pending.json" ]] &&
+     { [[ -e "$archive/custody.json" || -L "$archive/custody.json" ]] ||
+       grep -Fxq "ConditionPathExists=$activated" "$manager_unit"; }; then
+    die "production-log activation receipt missing: reconcile custody; do not remove the startup fence"
+  fi
   installed_sha="$(json_field "$evidence" git_sha)"
   validate_release "$observed" "$installed_sha" || die "active release failed integrity validation"
   if [[ -e "$activated" || -L "$activated" ]]; then
