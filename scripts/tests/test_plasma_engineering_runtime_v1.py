@@ -251,6 +251,23 @@ class RuntimeContracts(unittest.TestCase):
         self.assertIn(b"Only modify these reviewed repository paths", observed[0][1]["input"])
         self.assertIn(b"Never access devices", observed[0][1]["input"])
 
+    def test_work_order_queue_is_bounded_and_audit_does_not_track_execution(self):
+        workflow = WORKFLOW.read_text()
+        routing = workflow.split("\nconcurrency:\n", 1)[1].split("\njobs:\n", 1)[0]
+        self.assertIn("queue: max", routing)
+        self.assertIn("cancel-in-progress: false", routing)
+        self.assertIn("plasma-engineering-runtime-refs/heads/main", routing)
+        self.assertIn("plasma-engineering-runtime-non-order-{0}", routing)
+        self.assertIn("github.run_id", routing)
+        for token in ("github.actor == 'physicslu'", "github.event.issue.number == 981",
+                      "!github.event.issue.pull_request", "'/plasma-dispatch run '",
+                      "'/plasma-dispatch work-order 981'"):
+            self.assertIn(token, routing)
+        for job in ("development-track-register", "development-track-finalize"):
+            block = workflow.split("\n  " + job + ":\n", 1)[1].split("\n  development-", 1)[0]
+            self.assertIn("needs.development-authorize.outputs.candidate_audit != 'true'", block)
+        self.assertIn("candidate_audit: ${{ steps.request.outputs.candidate_audit }}", workflow)
+
     def test_workflow_is_single_generic_runtime_and_requires_gate(self):
         yml = WORKFLOW.read_text()
         self.assertIn("workflow_dispatch:", yml)

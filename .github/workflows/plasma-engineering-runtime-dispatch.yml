@@ -106,8 +106,15 @@ on:
 permissions:
   contents: read
 
+# Only correlate IDs here; neither the name nor queue position authorizes an order.
+run-name: ${{ github.event_name == 'issue_comment' && format('PLASMA issue #{0} submission {1}', github.event.issue.number, github.event.comment.id) || format('PLASMA Dispatcher {0}', github.event_name) }}
 concurrency:
-  group: plasma-engineering-runtime-${{ inputs.work_order_id || github.ref }}
+  # Queue routing is only a coarse envelope. The trusted parser still authorizes.
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.repository == 'physicslu/plasma' && github.actor == 'physicslu' && github.event.issue.number == 981 && !github.event.issue.pull_request && (startsWith(github.event.comment.body, '/plasma-dispatch run ') || startsWith(github.event.comment.body, '/plasma-dispatch work-order 981'))))
+        && 'plasma-engineering-runtime-refs/heads/main'
+        || format('plasma-engineering-runtime-non-order-{0}', github.run_id) }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -194,7 +201,8 @@ jobs:
     needs: development-authorize
     if: >-
       github.event_name == 'issue_comment' &&
-      needs.development-authorize.result == 'success'
+      needs.development-authorize.result == 'success' &&
+      needs.development-authorize.outputs.candidate_audit != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     continue-on-error: true
@@ -232,7 +240,8 @@ jobs:
     if: >-
       always() &&
       github.event_name == 'issue_comment' &&
-      needs.development-authorize.result == 'success'
+      needs.development-authorize.result == 'success' &&
+      needs.development-authorize.outputs.candidate_audit != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     continue-on-error: true
@@ -284,6 +293,7 @@ jobs:
       pull-requests: read
       actions: read
     outputs:
+      candidate_audit: ${{ steps.request.outputs.candidate_audit }}
       pinned_sha: ${{ steps.approve.outputs.pinned_sha }}
       trusted_sha: ${{ steps.approve.outputs.trusted_sha }}
       pr_number: ${{ steps.approve.outputs.pr_number }}
