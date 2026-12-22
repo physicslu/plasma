@@ -1,6 +1,7 @@
-name: PAL-01 E1 Windows Source preflight once
-# Owner decision 2026-12-21 (D10): exactly one Windows Source preflight job.
-# Triggered only by the single push of this diagnostic branch; no PR, no MSI.
+name: PAL-01 E6 Windows A5 backlog A/B once
+# Owner E6 authorization 2026-12-22 (D36/D38): exactly one Windows Source diagnostic job for
+# the A5 Gateway backlog controlled A/B. Triggered only by the single push of this diagnostic
+# branch; no PR, no MSI, no rerun. Source = accepted local HEAD e9fa84989 (P1+P2a).
 on:
   push:
     branches: [agent/pal-01-win-e1-20261221]
@@ -8,12 +9,13 @@ on:
 permissions:
   contents: read
 jobs:
-  windows-source-e1:
+  windows-source-a5:
     runs-on: windows-latest
     timeout-minutes: 65
     env:
-      PAL_SOURCE_SHA: '5f340335c1af5e8dfac6c4ae842c56de79864ed8'
+      PAL_SOURCE_SHA: 'e9fa84989c961a63958161c4e19a2eef7addb777'
       PAL_KIT_SHA256: '40279a7017b39a5058b77b74e249522784475c68e5af16d24163439aa1c7d6d9'
+      PAL_KIT_MANIFEST_SHA256: '8a026e03c5353d5be95a47009fc96027578aed9272cef275dce40835e856916f'
     steps:
       # Windows images default to core.autocrlf=true; keep kit bytes identical to the lock.
       - name: Keep LF line endings
@@ -26,16 +28,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12.10'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.23.0'
       - name: Lock kit, pin source, record runner environment
         shell: pwsh
         run: |
           Copy-Item -LiteralPath tools/diagnostics/pal-01-once -Destination "$env:RUNNER_TEMP/pal-kit" -Recurse
           $kitSha = (Get-FileHash -Algorithm SHA256 "$env:RUNNER_TEMP/pal-kit/pal_trace.py").Hash.ToLower()
           if ($kitSha -ne $env:PAL_KIT_SHA256) { throw "Trace kit SHA mismatch: $kitSha" }
-          $kitFiles = @(Get-ChildItem "$env:RUNNER_TEMP/pal-kit" -File | Sort-Object Name | ForEach-Object { "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)" })
+          # Whole-kit lock: KIT.sha256 is pinned above and must list exactly the copied files.
+          $manSha = (Get-FileHash -Algorithm SHA256 "$env:RUNNER_TEMP/pal-kit/KIT.sha256").Hash.ToLower()
+          if ($manSha -ne $env:PAL_KIT_MANIFEST_SHA256) { throw "Kit manifest SHA mismatch: $manSha" }
+          $kitFiles = @(Get-ChildItem "$env:RUNNER_TEMP/pal-kit" -File | Where-Object Name -ne 'KIT.sha256' | Sort-Object Name | ForEach-Object { "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)" })
+          $expected = @(Get-Content "$env:RUNNER_TEMP/pal-kit/KIT.sha256" | Where-Object { $_ })
+          if ($expected.Count -ne $kitFiles.Count -or (Compare-Object $expected $kitFiles -CaseSensitive)) { throw 'Kit files differ from KIT.sha256' }
           git checkout --detach $env:PAL_SOURCE_SHA
           if ($LASTEXITCODE -ne 0 -or (git rev-parse HEAD) -ne $env:PAL_SOURCE_SHA) { throw 'Incorrect source checkout' }
           $ev = "$env:RUNNER_TEMP/pal-evidence"
@@ -48,11 +52,11 @@ jobs:
             os_caption=$os.Caption; os_version=$os.Version; os_build=$os.BuildNumber;
             logical_processors=$cs.NumberOfLogicalProcessors; total_physical_memory=$cs.TotalPhysicalMemory;
             cpu=@($cpu | ForEach-Object { "$($_.Name) cores=$($_.NumberOfCores) logical=$($_.NumberOfLogicalProcessors)" });
-            python=(python --version); node=(node --version); pwsh=$PSVersionTable.PSVersion.ToString();
-            tcp_settings=$tcp; source_only=$true; physical=$false; msi=$false} |
+            python=(python --version); pwsh=$PSVersionTable.PSVersion.ToString();
+            tcp_settings=$tcp; source_only=$true; physical=$false; msi=$false; experiment='E6-A5 gateway backlog 5 vs 64'} |
             ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 "$ev/run-identity.json"
           (netsh int tcp show global) | Set-Content -Encoding utf8 "$ev/netsh-tcp-global.txt"
-      - name: Prepare existing Python, browser and Catalog inputs
+      - name: Prepare Python and Catalog inputs (no browser in A5)
         shell: pwsh
         run: |
           python -m venv "$env:RUNNER_TEMP/.pal-rca-venv"
@@ -62,25 +66,20 @@ jobs:
           if ($LASTEXITCODE) { throw 'source install failed' }
           & $py "$env:RUNNER_TEMP/pal-kit/install_trace.py"
           if ($LASTEXITCODE) { throw 'trace installation failed' }
+          & $py "$env:RUNNER_TEMP/pal-kit/install_a5.py"
+          if ($LASTEXITCODE) { throw 'A5 switch installation failed' }
           & $py -m pip freeze | Set-Content -Encoding utf8 "$env:RUNNER_TEMP/pal-evidence/pip-freeze.txt"
           & $py controller/packaging/tools/control-station-runtime.py publish-catalog --output "$env:RUNNER_TEMP/pal-product.sqlite3"
           if ($LASTEXITCODE) { throw 'Catalog publication failed' }
-          npm --prefix controller/web ci
-          if ($LASTEXITCODE) { throw 'Console dependencies failed' }
-          npm --prefix controller/web/e2e ci
-          if ($LASTEXITCODE) { throw 'test dependencies failed' }
-          Push-Location controller/web/e2e
-          try { npx playwright install chromium; if ($LASTEXITCODE) { throw 'Chromium installation failed' } }
-          finally { Pop-Location }
-      - name: Run TIMING / ATTRIBUTION / OFF stacks (Recovery 2)
+      - name: Run A5 backlog A/B stacks (OFF and TIMING, ABBA)
         timeout-minutes: 56
         shell: pwsh
         run: |
-          & "$env:RUNNER_TEMP/pal-kit/run-e1.ps1"
+          & "$env:RUNNER_TEMP/pal-kit/run-a5.ps1"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pal-01-windows-e1
+          name: pal-01-windows-e6-a5
           path: ${{ runner.temp }}/pal-evidence
           if-no-files-found: warn
           retention-days: 7

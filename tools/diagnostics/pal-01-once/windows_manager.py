@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-SHA="5f340335c1af5e8dfac6c4ae842c56de79864ed8"
+SHA="e9fa84989c961a63958161c4e19a2eef7addb777"  # E6 A5: accepted local HEAD (P1+P2a)
 parser=argparse.ArgumentParser()
 parser.add_argument("--repo",type=Path,required=True)
 parser.add_argument("--work",type=Path,required=True,help="fresh non-production directory")
