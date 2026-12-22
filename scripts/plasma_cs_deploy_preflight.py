@@ -100,6 +100,10 @@ def production_log_view(state_dir: Path) -> tuple[dict, dict]:
         raise Blocked(f"production log: unreadable transaction evidence ({exc})") from exc
 
 
+def legacy_export_line(record: dict) -> str:
+    return json.dumps(record, sort_keys=True) + "\n"
+
+
 def legacy_archive_review(state_dir: Path, legacy_log, *, export=None) -> dict:
     """Read only with the previously installed v1 reader, not today's v2 reader.
 
@@ -151,6 +155,7 @@ def legacy_archive_review(state_dir: Path, legacy_log, *, export=None) -> dict:
                 raise Blocked("legacy log: unresolved outcome/evidence ACK")
         identities = set()
         history_digest = hashlib.sha256()
+        export_digest = hashlib.sha256()
         record_count = 0
         history_count = 0
         for name in log_files:
@@ -173,6 +178,7 @@ def legacy_archive_review(state_dir: Path, legacy_log, *, export=None) -> dict:
                     raise Blocked("legacy log: missing, duplicate or invalid history identity")
                 identities.add(ident)
                 history_digest.update(bytes.fromhex(ident))
+                export_digest.update(legacy_export_line(record).encode("utf-8"))
                 history_count += 1
                 if export is not None:
                     export(record)
@@ -180,7 +186,8 @@ def legacy_archive_review(state_dir: Path, legacy_log, *, export=None) -> dict:
             raise Blocked("legacy log: changed during custody review")
         return {"schema": legacy_log.SCHEMA, "files": files,
                 "committed_records": record_count, "history_records": history_count,
-                "history_sha256": history_digest.hexdigest(), "journal": journal}
+                "history_sha256": history_digest.hexdigest(),
+                "history_export_sha256": export_digest.hexdigest(), "journal": journal}
     except Blocked:
         raise
     except Exception as exc:
@@ -590,7 +597,7 @@ def export_legacy_history(state_dir: Path, legacy_log, destination: Path) -> dic
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             result = legacy_archive_review(
-                state_dir, legacy_log, export=lambda row: stream.write(json.dumps(row, sort_keys=True) + "\n"))
+                state_dir, legacy_log, export=lambda row: stream.write(legacy_export_line(row)))
             stream.flush()
             os.fsync(stream.fileno())
         # Atomic create, not replace: an existing export is never clobbered.
@@ -606,6 +613,27 @@ def export_legacy_history(state_dir: Path, legacy_log, destination: Path) -> dic
     finally:
         Path(name).unlink(missing_ok=True)
 
+
+
+def verify_legacy_archive(state_dir: Path, legacy_log, exported: Path,
+                          expected: dict) -> dict:
+    """Reopen the raw archive with the pinned old reader and verify the exact
+    resolved history export. The export is a derived query/download, not an
+    independent transaction authority. No repair, write, or fallback.
+    """
+    result = legacy_custody_report(legacy_archive_review(state_dir, legacy_log))
+    if any(expected.get(key) != value for key, value in result.items()):
+        raise Blocked("archived legacy production-log custody mismatch")
+    try:
+        if not stat.S_ISREG(exported.lstat().st_mode):
+            raise Blocked("legacy history export is not a regular file")
+        with exported.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if digest != result["history_export_sha256"]:
+            raise Blocked("legacy history export digest mismatch")
+    except OSError as exc:
+        raise Blocked("legacy history export is unavailable") from exc
+    return result
 
 
 def main() -> int:

@@ -643,6 +643,21 @@ def test_legacy_custody_review_preserves_bytes_and_refuses_duplicate_or_mixed_hi
     assert result["history_records"] == result["committed_records"] == 1
     assert result["files"][source.name]["sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
     assert exported == rows and snapshot(tmp_path) == before
+    # Reopening the original archive and its derived export must prove the
+    # same count, full raw inventory and exact export bytes.
+    export_path = tmp_path.parent / f"{tmp_path.name}-export.jsonl"
+    sealed = preflight.export_legacy_history(tmp_path, reader, export_path)
+    assert preflight.verify_legacy_archive(tmp_path, reader, export_path, sealed) == sealed
+    assert sealed["history_export_sha256"] == hashlib.sha256(export_path.read_bytes()).hexdigest()
+    data_bytes = export_path.read_bytes()
+    export_path.write_bytes(data_bytes + b"\n")
+    with pytest.raises(preflight.Blocked, match="export digest mismatch"):
+        preflight.verify_legacy_archive(tmp_path, reader, export_path, sealed)
+    export_path.write_bytes(data_bytes)
+    with pytest.raises(preflight.Blocked, match="custody mismatch"):
+        preflight.verify_legacy_archive(tmp_path, reader, export_path,
+                                        {**sealed, "history_records": 99})
+    assert snapshot(tmp_path) == before
     # Only pending legacy obligations may block archival; export never
     # overwrites a prior export and never writes inside the original state.
     for run in (
