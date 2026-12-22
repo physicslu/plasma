@@ -69,5 +69,23 @@ def test_phase3_provider_modes_are_parser_mutually_exclusive() -> None:
 
 def test_explicit_gateway_runner_owns_handler_selection() -> None:
     source = (ROOT / "software/python/plasma_web/gateway_runner.py").read_text(encoding="utf-8")
-    assert "ThreadingHTTPServer((host, port), handler_class)" in source
+    assert "GatewayHTTPServer((host, port), handler_class)" in source
     assert "canonical_gateway.PlasmaWebHandler =" not in source
+
+
+def test_gateway_listener_admits_a_manager_connection_burst() -> None:
+    # PAL-01: the stdlib backlog of 5 dropped (Linux) or reset (Windows) bursts.
+    import socket
+    from http.server import BaseHTTPRequestHandler
+    from plasma_web.gateway_runner import GatewayHTTPServer
+
+    server = GatewayHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    clients = []
+    try:
+        for _ in range(16):  # never accepted: every connection waits in the listen queue
+            clients.append(socket.create_connection(server.server_address, timeout=0.5))
+    finally:
+        for client in clients:
+            client.close()
+        server.server_close()
+    assert len(clients) == 16

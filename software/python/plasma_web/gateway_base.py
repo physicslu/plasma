@@ -221,8 +221,10 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                                                 **({"submission_state": "not_dispatched"}
                                                    if not_dispatched else {})})
 
-    def _local_snapshot(self) -> dict[str, Any]:
-        snapshot = _run(self.client_factory().status())
+    def _local_snapshot(self, *, resolve_resources: bool = True) -> dict[str, Any]:
+        client = self.client_factory()
+        snapshot = _run(client.status() if resolve_resources
+                        else client.status(resolve_resources=False))
         if not isinstance(snapshot, dict) or snapshot.get("ok") is not True:
             raise RuntimeError("local Plasma Server is not ready")
         ppu = snapshot.get("ppu")
@@ -275,7 +277,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                 return
             if parsed.path == "/api/health/ready":
                 try:
-                    snapshot = self._local_snapshot()
+                    snapshot = self._local_snapshot(resolve_resources=False)
                 except Exception:
                     self._execution_unavailable()
                     return
