@@ -105,6 +105,8 @@ class SiteManager:
     ) -> None:
         config.validate()
         self.config = config
+        self._observe_mock_status = (os.name == "nt" and bool(config.sites)
+                                     and all(site.interface == "mock" for site in config.sites))
         self.output = OutputManager(config.server.output_root,
             pass_ttl_days=config.server.receipt_pass_ttl_days,
             abnormal_ttl_days=config.server.receipt_abnormal_ttl_days,
@@ -937,6 +939,21 @@ class SiteManager:
             return {**lease.snapshot(),
                     "delegated_package_job_ids": sorted(self._delegated_package_jobs)}
 
+    def _reader_is_resolver_active_set(self) -> bool:
+        """PAL-01 P1: true only when the pinning reader provably IS the
+        resolver's own ``read_active`` (same loaded helper, same product
+        root), so the resolver's ``active_set`` is the reader's exact output.
+        Any other wiring keeps the unchanged reader + resolver path."""
+        reader, resolver = self._active_asset_set_reader, self._active_resource_resolver
+        return (isinstance(reader, partial) and isinstance(resolver, partial)
+                and not reader.keywords and not resolver.keywords
+                and len(reader.args) == 1 and reader.args == resolver.args
+                and getattr(reader.func, "__name__", None) == "read_active"
+                and getattr(resolver.func, "__name__", None) == "read_active_resource_identity"
+                and getattr(reader.func, "__globals__", None) is not None
+                and getattr(reader.func, "__globals__", None)
+                is getattr(resolver.func, "__globals__", ()))
+
     def _resolve_active_resources(self) -> dict[str, Any]:
         """PPU-derived Resource identity; any resolver failure fails closed."""
         if self._active_resource_resolver is None:
@@ -960,7 +977,8 @@ class SiteManager:
                               "JOB_RESOURCE_IDENTITY_INVALID")
         return identity
 
-    def _admit_job_binding(self, request: JobRequest, pinned: Any) -> dict[str, Any]:
+    def _admit_job_binding(self, request: JobRequest, pinned: Any, *,
+                           _identity: dict[str, Any] | None = None) -> dict[str, Any]:
         """OFE-1B Job Image admission inside the existing PPU execution lease.
 
         The PPU re-derives the Resource Set from its own pinned Active Set and
@@ -992,7 +1010,7 @@ class SiteManager:
             raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED, "JOB_BINDING_NOT_QUALIFIED")
         if type(pinned) is not dict or pinned.get("state") != "ACTIVE":
             raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED, "JOB_RESOURCE_NOT_ACTIVE")
-        identity = self._resolve_active_resources()
+        identity = _identity if _identity is not None else self._resolve_active_resources()
         if (identity["asset_set_sha256"] != pinned.get("asset_set_sha256")
                 or identity["generation"] != pinned.get("generation")):
             raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED,
@@ -1178,8 +1196,21 @@ class SiteManager:
             owner_kind, owner_id = self._reserve_execution_job(
                 request, root_package_action=trusted_provider is not None)
             lap("reserve")
+            binding_selected = bool(JOB_BINDING_KEYS.intersection(request.metadata))
+            # PAL-01 P1: a Binding Job's one Resource derivation already fully
+            # verified the Active Set under this lease; pin that same record.
+            # Any failure falls back to the unchanged two reads and errors.
+            identity = None
+            if binding_selected and self._reader_is_resolver_active_set():
+                try:
+                    identity = self._resolve_active_resources()
+                except Exception:
+                    identity = None
+                if type(identity.get("active_set") if identity else None) is not dict:
+                    identity = None
             # Pin the trusted Active Set when the Runtime composition provides it.
-            pinned = deepcopy(self._active_asset_set_reader()) if self._active_asset_set_reader else {
+            pinned = deepcopy(identity["active_set"]) if identity else deepcopy(
+                self._active_asset_set_reader()) if self._active_asset_set_reader else {
                 "state": "EMPTY", "asset_set_sha256": None, "ready": False,
             }
             lap("active_set")
@@ -1188,12 +1219,11 @@ class SiteManager:
                 "bundle_asset_sha256",
             }
             selected = bundle_keys.intersection(request.metadata)
-            binding_selected = bool(JOB_BINDING_KEYS.intersection(request.metadata))
             if selected:
                 raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED,
                                   "JOB_IMAGE_SOURCE_NOT_EXCLUSIVE")
             if binding_selected:
-                runtime.job_binding = self._admit_job_binding(request, pinned)
+                runtime.job_binding = self._admit_job_binding(request, pinned, _identity=identity)
                 runtime.fpga_identity_guard = partial(
                     self._guard_reserved_fpga_identity, request.job_id)
                 lap("job_binding")
@@ -1318,6 +1348,7 @@ class SiteManager:
         site_id: int | None = None,
         job_id: str | None = None,
         protocol_version: str = PROTOCOL_VERSION,
+        resolve_resources: bool = True,
     ) -> dict[str, Any]:
         if protocol_version != PROTOCOL_VERSION:
             raise PlasmaError(
@@ -1330,18 +1361,22 @@ class SiteManager:
                           else None)
         if job_id:
             return {"job": self.registry.get(job_id).snapshot(protocol_version)}
+        observe = site_id is None and self._observe_mock_status
+        mock_started = time.monotonic() if observe else 0.0
         site_ids = [site_id] if site_id is not None else sorted(self._site_configs)
         # Resolve the PPU-wide Active Set once for the whole observation. Each
         # Site retains its own installed execution capabilities.
         identity = None
-        if self._active_resource_resolver is not None:
+        if self._active_resource_resolver is not None and resolve_resources:
             try:
                 identity = self._resolve_active_resources()
             except PlasmaError:
                 pass
+        # PAL-01 P2a: Gateway readiness reads only ok/ppu_id; it never claims a Resource state.
         resources = self.active_resources_snapshot(_identity=identity) if identity is not None else (
-            {"state": "UNAVAILABLE"} if self._active_resource_resolver is not None
-            else {"state": "UNSUPPORTED"})
+            {"state": "UNSUPPORTED"} if self._active_resource_resolver is None
+            else {"state": "UNAVAILABLE"} if resolve_resources else {"state": "NOT_OBSERVED"})
+        resources_ready = time.monotonic() if observe else 0.0
         terminal_evidence = []
         terminal_count_by_site: dict[int, int] = {}
         terminal_evidence_overflow = 0
@@ -1383,6 +1418,7 @@ class SiteManager:
             terminal_evidence.append(evidence)
             evidence_bytes += size
             terminal_count_by_site[current_id] = terminal_count_by_site.get(current_id, 0) + 1
+        evidence_ready = time.monotonic() if observe else 0.0
         sites: list[dict[str, Any]] = []
         for current_id in site_ids:
             config = self._site_configs.get(current_id)
@@ -1418,6 +1454,18 @@ class SiteManager:
         if site_id is not None and resources.get("state") == "VERIFIED":
             ppu["active_resources"] = {
                 **resources, "execution_capabilities": sites[0]["execution_capabilities"]}
+        if observe:
+            ended = time.monotonic()
+            if ended - mock_started >= 0.25:
+                try:
+                    print("windows_mock_runtime_slow_status " + json.dumps({
+                        "runtime_host": self.config.server.host, "started_monotonic": mock_started,
+                        "resources_ms": round((resources_ready - mock_started) * 1000, 1),
+                        "evidence_ms": round((evidence_ready - resources_ready) * 1000, 1),
+                        "summary_ms": round((ended - evidence_ready) * 1000, 1),
+                    }), flush=True)
+                except OSError:
+                    pass  # A diagnostic cannot alter the Status response.
         if site_id is not None and status_started is not None:
             _m0_timing("ppu_site_status", site_id=site_id,
                        duration_ms=round((time.monotonic() - status_started) * 1000, 3))

@@ -388,6 +388,7 @@ class PlasmaServer:
                 site_id=site_id,
                 job_id=metadata.get("target_job_id"),
                 protocol_version=protocol_version,
+                resolve_resources=metadata.get("resolve_resources") is not False,
             )
             terminal = result.pop("terminal_evidence", None)
             if terminal is None:

@@ -3,7 +3,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import io
+import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -44,6 +47,25 @@ class ClientServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["protocol_version"], PROTOCOL_VERSION)
         self.assertEqual(len(response["sites"]), 8)
         self.assertEqual([item["site_id"] for item in response["sites"] if item["enabled"]], [1, 2])
+
+    async def test_slow_windows_mock_status_reports_resource_stage_without_changing_verdict(self):
+        client = await self.start_server(enabled_sites=2)
+        self.server.manager._observe_mock_status = True
+
+        def unavailable_resource():
+            time.sleep(0.26)
+            raise RuntimeError("unavailable test fixture")
+
+        self.server.manager._active_resource_resolver = unavailable_resource
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            response = await client.status()
+        self.assertEqual(response["ppu"]["active_resources"], {"state": "UNAVAILABLE"})
+        line = next(line for line in output.getvalue().splitlines()
+                    if line.startswith("windows_mock_runtime_slow_status "))
+        sample = json.loads(line.split(" ", 1)[1])
+        self.assertGreaterEqual(sample["resources_ms"], 250)
+        self.assertGreaterEqual(sample["evidence_ms"], 0)
+        self.assertGreaterEqual(sample["summary_ms"], 0)
 
     async def test_program_end_to_end_uses_image_fields(self) -> None:
         client = await self.start_server(enabled_sites=2)
@@ -564,6 +586,35 @@ class OutcomeRetentionTests(unittest.TestCase):
         with self.assertRaises(PlasmaError):
             self.output.maintain_receipts(admission=True, now=self.now)
         self.assertEqual((path / "result.json").read_bytes(), before)
+
+    def test_receipt_admission_only_recounts_after_cleanup(self):
+        from unittest.mock import patch
+        from plasma_core.job_logging import OutputManager
+
+        self.receipt("confirmed", age=1)
+        self.receipt("pending", ack=False)
+        self.output.maintain_receipts(now=self.now)
+        counts = []
+        lookup = OutputManager.receipt_storage_bytes
+
+        def counted(output):
+            used = lookup(output)
+            counts.append(used)
+            return used
+
+        with patch.object(OutputManager, "receipt_storage_bytes", counted):
+            normal = self.output.maintain_receipts(admission=True, now=self.now)
+            self.assertEqual(counts, [normal["storage_bytes"]])
+            self.assertEqual(normal["retired"], 0)
+            self.output.max_receipts = 2
+            counts.clear()
+            under_pressure = self.output.maintain_receipts(admission=True, now=self.now)
+            self.assertEqual(len(counts), 2)
+            self.assertGreater(counts[0], counts[1])
+            self.assertEqual(counts[1], under_pressure["storage_bytes"])
+            self.assertEqual(under_pressure["retired"], 1)
+        self.assertTrue((self.output.job_directory("pending") / "result.json").is_file())
+        self.assertFalse((self.output.job_directory("confirmed") / "result.json").exists())
 
     def test_admission_cost_is_bounded_by_live_receipts_not_history(self):
         from unittest.mock import patch

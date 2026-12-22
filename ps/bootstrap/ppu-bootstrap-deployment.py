@@ -35,8 +35,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 if sys.platform == "win32":
     from plasma_core import windows_state as fcntl
-    from plasma_server.mock_ppu._windows_pipe import mock_instance, runtime_call
-    mock_instance()  # Refuse native physical Bootstrap/deployment entry points.
+    from plasma_server.mock_ppu._windows_pipe import pipe_address, runtime_call
     _open = fcntl.open_private
     _replace = fcntl.replace
 else:
@@ -682,7 +681,8 @@ RUNTIME_CONTROL_SOCKET = Path("/run/plasma-server/control.sock")
 RUNTIME_RESTART_QUIESCE_TTL_S = 60
 
 
-def _runtime_control_call(path: Path | None, request: Mapping[str, Any]) -> Any:
+def _runtime_control_call(path: Path | None, request: Mapping[str, Any],
+                          *, mock_windows_instance: str | None = None) -> Any:
     """One request on the Runtime's private control socket (trusted node only).
 
     Self-contained on purpose: the Runtime upgrade runs this module from the
@@ -692,7 +692,7 @@ def _runtime_control_call(path: Path | None, request: Mapping[str, Any]) -> Any:
     ``ConnectionRefusedError`` mean no Runtime listens.
     """
     if sys.platform == "win32":
-        return runtime_call(dict(request))
+        return runtime_call(mock_windows_instance, dict(request))
     path = RUNTIME_CONTROL_SOCKET if path is None else path
     if (not isinstance(path, Path) or not path.is_absolute()
             or path.is_symlink() or path.parent.is_symlink()):
@@ -783,7 +783,8 @@ class OperationRefused(DeploymentError):
         self.code, self.detail = code, detail
 
 
-def runtime_admission(socket_path: Path | None) -> dict[str, Any]:
+def runtime_admission(socket_path: Path | None, *,
+                      mock_windows_instance: str | None = None) -> dict[str, Any]:
     """One coherent Runtime observation: Reservation, execution lease and
     quiesce under the Runtime's _execution_lock (``status`` operation).
 
@@ -791,7 +792,9 @@ def runtime_admission(socket_path: Path | None) -> dict[str, Any]:
     unusably or timed out - never proof of idleness or SAFE_OFF.
     """
     try:
-        reply = _runtime_control_call(socket_path, {"operation": "status"})
+        request = {"operation": "status"}
+        reply = (_runtime_control_call(socket_path, request, mock_windows_instance=mock_windows_instance)
+                 if mock_windows_instance is not None else _runtime_control_call(socket_path, request))
     except (FileNotFoundError, ConnectionRefusedError):
         return {"state": "DOWN"}
     except (_RuntimeQuiesceDenied, OSError, ValueError, UnicodeDecodeError) as exc:
@@ -837,8 +840,10 @@ def owner_alive(owner: Mapping[str, Any] | None) -> bool:
 class OperationGate:
     """Read-modify-write of the published gate under one short flock."""
 
-    def __init__(self, path: Path, *, clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, path: Path, *, clock: Callable[[], float] = time.time,
+                 mock_windows_instance: str | None = None) -> None:
         self.path, self.clock = path, clock
+        self.mock_windows_instance = mock_windows_instance
 
     @contextmanager
     def locked(self):
@@ -946,7 +951,8 @@ class OperationGate:
                 owner, force = {**owner, "force": True}, True
             claimed = self._write("DEPLOYMENT", reason="force" if force else "deployment",
                                   owner=owner, previous_state=state)
-            runtime = runtime_admission(runtime_control_socket)
+            runtime = (runtime_admission(runtime_control_socket, mock_windows_instance=self.mock_windows_instance)
+                       if self.mock_windows_instance is not None else runtime_admission(runtime_control_socket))
             # Dekker check after publishing DEPLOYMENT: never over an active
             # or unanswerable Runtime. DOWN (no Runtime listening) holds no
             # lease and cannot admit a Reservation while the gate says
@@ -1139,6 +1145,7 @@ class DeploymentCoordinator:
         runtime_restart_quiesce: Callable[[], Any] | None = None,
         runtime_control_socket: Path | None = None,
         engine_require_root: bool = True,
+        mock_windows_instance: str | None = None,
     ) -> None:
         self.paths = paths
         # Root ownership of engine files is part of the Worker's own check;
@@ -1157,6 +1164,7 @@ class DeploymentCoordinator:
         # ``None`` keeps the helper's fixed production socket. Only the
         # Bootstrap service configuration supplies another one (U10 D2).
         self.runtime_control_socket = runtime_control_socket
+        self.mock_windows_instance = mock_windows_instance
 
     @staticmethod
     def qualify_bundle_v3_admission(
@@ -2094,6 +2102,8 @@ class DeploymentCoordinator:
         """
         if self.quiescence_lease is not None:
             return self.quiescence_lease
+        if self.mock_windows_instance is not None:
+            return partial(helper.held_runtime_asset_lease, mock_windows_instance=self.mock_windows_instance)
         if self.runtime_control_socket is None:
             return helper.held_runtime_asset_lease
         return partial(helper.held_runtime_asset_lease, self.runtime_control_socket)
@@ -2243,7 +2253,7 @@ class DeploymentCoordinator:
         sys.modules[spec.name] = helper
         spec.loader.exec_module(helper)
         if quiescence_lease is None:
-            quiescence_lease = helper.held_runtime_asset_lease
+            quiescence_lease = self._runtime_asset_lease(helper)
         with self._deployment_lock(recover_assets=True):
             now = self.clock()
             record = DeploymentRecord(
@@ -4149,6 +4159,7 @@ def _parser() -> argparse.ArgumentParser:
         help=("Runtime control socket that grants the Active Set Job-admission lease "
               "(default: the Runtime's fixed /run/plasma-server/control.sock)"),
     )
+    parser.add_argument("--mock-windows-instance")
     sub = parser.add_subparsers(dest="command", required=True)
 
     os_provision = sub.add_parser("provision-os", help="install the Kit's offline OS dependencies")
@@ -4213,7 +4224,17 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if sys.platform == "win32":
+        if args.command != "install-bundle" or args.platform != "mock" or args.fpga_load:
+            parser.error("native Windows Coordinator accepts Mock Bundle installation only")
+        try:
+            pipe_address(args.mock_windows_instance, "runtime")
+        except ValueError as exc:
+            parser.error(str(exc))
+    elif args.mock_windows_instance is not None:
+        parser.error("Windows Mock pipe instances require Windows")
     paths = DeploymentPaths(
         bootstrap_state_root=args.bootstrap_state_root,
         product_root=args.product_root,
@@ -4302,6 +4323,7 @@ def _main_locked(args: argparse.Namespace, paths: DeploymentPaths) -> int:
             result = DeploymentCoordinator(
                 paths=paths, installer=installer,
                 runtime_control_socket=args.runtime_control_socket,
+                mock_windows_instance=args.mock_windows_instance,
             ).execute_bundle_v3_install(request)
         except DeploymentError as exc:
             print("ppu-bootstrap-deployment: B3 install denied: " + str(exc), file=sys.stderr)

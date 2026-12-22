@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from plasma_client.client import PlasmaClient
 from plasma_core.enums import JobState, Operation
@@ -15,6 +19,7 @@ from plasma_core.models import (
     JobRequest,
 )
 from plasma_interfaces.mock import MockInterface
+from plasma_server.execution_router import RoutedProgrammingHandler
 from plasma_server.server import PlasmaServer
 from plasma_server.site_manager import SiteManager
 
@@ -235,13 +240,73 @@ class ExecutionContractServerTests(unittest.IsolatedAsyncioTestCase):
         request = JobRequest(site_id=1, operation=Operation.PROGRAM,
                              image=b"deadline-image", timeout_s=0.06,
                              max_retries=3, retry_backoff_s=0.2)
-        result = (await client.submit(request))["result"]
+        # Drive only SiteWorker's clock and waits. A loaded runner cannot
+        # consume this test's budget before the intended backoff scenario.
+        now = time.monotonic()
+        budgets = []
+
+        async def wait_for(awaitable, *, timeout):
+            nonlocal now
+            budgets.append(timeout)
+            if len(budgets) == 1:
+                self.assertIsInstance(awaitable, asyncio.Task)
+                try:
+                    return await awaitable
+                finally:
+                    now += 0.020  # First attempt failed inside the deadline.
+            if len(budgets) == 2:
+                self.assertTrue(asyncio.iscoroutine(awaitable))
+                awaitable.close()
+                now += timeout
+                raise TimeoutError
+            return await asyncio.wait_for(awaitable, timeout=timeout)
+
+        worker_clock = SimpleNamespace(monotonic=lambda: now)
+        worker_asyncio = SimpleNamespace(**(vars(asyncio) | {"wait_for": wait_for}))
+        with (
+            patch("plasma_server.site_worker.time", worker_clock),
+            patch("plasma_server.site_worker.asyncio", worker_asyncio),
+        ):
+            result = (await client.submit(request))["result"]
         self.assertEqual(result["state"], "timeout")
-        self.assertGreaterEqual(result["attempts"], 2)
-        self.assertLess(result["elapsed_ms"], 160)
-        assert self.server is not None
-        runtime = self.server.manager.registry.get(request.job_id)
-        self.assertIsNotNone(runtime.deadline_monotonic)
+        self.assertEqual(result["error"]["error_code"], ErrorCode.OPERATION_TIMEOUT.value)
+        self.assertEqual(result["attempts"], 2)
+        first, second = result["attempt_history"]
+        self.assertEqual(first["error"]["error_code"], ErrorCode.PROGRAM_FAILED.value)
+        self.assertTrue(first["retry_scheduled"])
+        self.assertFalse(second["retry_scheduled"])
+        self.assertEqual(len(budgets), 3)
+        for measured, expected in zip(budgets, (0.060, 0.040, 0.0), strict=True):
+            self.assertAlmostEqual(measured, expected, places=6)
+
+    async def test_recoverable_failure_after_job_deadline_is_timeout(self) -> None:
+        client = await self.start_server(site_options={1: {"mock": {
+            "failures": {"program": 1},
+            "failure_recoverable": True,
+        }}})
+        execute = RoutedProgrammingHandler.execute
+
+        async def late_failure(handler, request, callback):
+            try:
+                return await execute(handler, request, callback)
+            except PlasmaError as exc:
+                self.assertEqual(exc.code, ErrorCode.PROGRAM_FAILED)
+                # Delay the event loop in this Mock-only reproducer until the
+                # handler exception and the timeout are both ready.
+                time.sleep(0.152)
+                raise
+
+        request = JobRequest(site_id=1, operation=Operation.PROGRAM,
+                             image=b"late-deadline-image", timeout_s=0.06,
+                             max_retries=3, retry_backoff_s=0.2)
+        with patch.object(RoutedProgrammingHandler, "execute", late_failure):
+            result = (await client.submit(request))["result"]
+        self.assertEqual(result["state"], "timeout")
+        self.assertEqual(result["attempts"], 1)
+        first = result["attempt_history"][0]
+        self.assertFalse(first["retry_scheduled"])
+        self.assertEqual(first["error"]["error_code"], ErrorCode.PROGRAM_FAILED.value)
+        self.assertEqual(result["error"]["error_code"], ErrorCode.OPERATION_TIMEOUT.value)
 
     async def test_interface_shutdown_failure_is_job_error(self) -> None:
         client = await self.start_server(

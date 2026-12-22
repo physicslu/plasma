@@ -10,6 +10,10 @@ from .gateway_settings import GatewaySettingsController
 from .ppu_network_settings import PPUNetworkSettingsController
 
 
+class GatewayHTTPServer(ThreadingHTTPServer):
+    request_queue_size = 64  # stdlib 5 overflows under Manager connection bursts (PAL-01)
+
+
 def serve_handler(
     handler_class: type[canonical_gateway.PlasmaWebHandler],
     *,
@@ -41,7 +45,7 @@ def serve_handler(
     handler_class.output_root = output_root.resolve()
     handler_class.static_root = static_root.resolve() if static_root is not None else None
 
-    server = ThreadingHTTPServer((host, port), handler_class)
+    server = GatewayHTTPServer((host, port), handler_class)
     print(f"Plasma Web REST Gateway listening on http://{host}:{port}")
     try:
         server.serve_forever()

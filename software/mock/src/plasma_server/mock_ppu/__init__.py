@@ -245,8 +245,10 @@ def runtime_command(spec: MockPPUSpec, *, windows_instance: str | None = None) -
     ]
 
 
-def bootstrap_command(spec: MockPPUSpec) -> list[str]:
+def bootstrap_command(spec: MockPPUSpec, *, windows_instance: str | None = None) -> list[str]:
     paths, plane = spec.paths(), spec.control_plane
+    if os.name == "nt" and not windows_instance:
+        raise MockPPUError("Windows Bootstrap requires its own pipe instance")
     return [
         sys.executable, str(plane / "ppu-bootstrap-service.py"),
         "--product-root", str(paths["product"]),
@@ -264,6 +266,7 @@ def bootstrap_command(spec: MockPPUSpec) -> list[str]:
         "--reload-fence", str(paths["root"] / "mmio.lock"),
         "--site-recovery-script", str(paths["root"] / "absent-site-recovery.py"),
         "--gateway-port", str(spec.gateway_port),
+        *(["--mock-windows-instance", windows_instance] if windows_instance else []),
         "serve", "--host", spec.host, "--port", str(BOOTSTRAP_PORT),
         "--mock-enrollment-ticket-file", str(paths["ticket"]),
     ]
@@ -407,7 +410,7 @@ class Stack:
         self.log_dir = log_dir
         self.processes: list[tuple[str, subprocess.Popen[bytes]]] = []
         self._lock_fd: int | None = None
-        self._windows_instance: str | None = None
+        self.windows_instance: str | None = None
 
     def _acquire_root(self) -> None:
         root = self.spec.root
@@ -418,7 +421,7 @@ class Stack:
             if not native_mock_host(self.spec.host):
                 raise MockPPUError("Windows Mock supervisor requires its private loopback endpoint")
             own_launcher_process_tree()
-            self._windows_instance = uuid.uuid4().hex
+            self.windows_instance = uuid.uuid4().hex
             if not root.exists():
                 locking.protect_new_directory(root)
             locking.validate_path(root)
@@ -440,8 +443,6 @@ class Stack:
             self.log_dir.mkdir(parents=True, exist_ok=True)
             output = (self.log_dir / f"{self.spec.alias}-{name}.log").open("ab")
         env = dict(os.environ, PYTHONUNBUFFERED="1")
-        if self._windows_instance is not None:
-            env["PLASMA_MOCK_WINDOWS_INSTANCE"] = self._windows_instance
         process = subprocess.Popen(command, env=env, stdout=output,
                                    stderr=subprocess.STDOUT if output else None,
                                    start_new_session=True)
@@ -458,25 +459,25 @@ class Stack:
     def start(self, *, timeout_s: float = 60.0) -> None:
         self._acquire_root()
         paths = provision(self.spec)
-        self._spawn("runtime", runtime_command(self.spec, windows_instance=self._windows_instance))
+        self._spawn("runtime", runtime_command(self.spec, windows_instance=self.windows_instance))
         # The Runtime control socket exists before the Bootstrap starts, so
         # the controller enrolls in NORMAL (not RECOVERY_ONLY) mode.
         _wait((lambda: self._windows_ready("runtime")) if os.name == "nt"
               else paths["runtime_socket"].exists, label="Runtime control endpoint",
               timeout_s=timeout_s, alive=self.assert_alive)
-        self._spawn("bootstrap", bootstrap_command(self.spec))
+        self._spawn("bootstrap", bootstrap_command(self.spec, windows_instance=self.windows_instance))
         _wait((lambda: self._windows_ready("admission")) if os.name == "nt"
               else paths["admission_socket"].exists, label="Bootstrap admission endpoint",
               timeout_s=timeout_s, alive=self.assert_alive)
-        self._spawn("gateway", gateway_command(self.spec, windows_instance=self._windows_instance))
+        self._spawn("gateway", gateway_command(self.spec, windows_instance=self.windows_instance))
         _wait(lambda: gateway_ready(self.spec), label="Gateway ready",
               timeout_s=timeout_s, alive=self.assert_alive)
 
     def _windows_ready(self, role: str) -> bool:
         from ._windows_pipe import MockPipeConnection
-        if self._windows_instance is None:
+        if self.windows_instance is None:
             raise MockPPUError("Windows Mock pipe instance was not allocated")
-        connection = MockPipeConnection(self._windows_instance, role, timeout_s=1)
+        connection = MockPipeConnection(self.windows_instance, role, timeout_s=1)
         try:
             message = {"operation": "status"} if role == "runtime" else {"op": "challenge"}
             reply = json.loads(connection.exchange(json.dumps(message).encode() + b"\n", 65536))
@@ -543,12 +544,15 @@ def fleet_specs(spec: MockPPUSpec, count: int) -> tuple[MockPPUSpec, ...]:
     return tuple(result)
 
 
-def shared_role_command(spec: MockPPUSpec, fleet_size: int, role: str) -> list[str]:
+def shared_role_command(spec: MockPPUSpec, fleet_size: int, role: str,
+                        *, windows_instances: tuple[str, ...] = ()) -> list[str]:
     if role not in ("runtime", "bootstrap", "gateway") or not 2 <= fleet_size <= 8:
         raise MockPPUError("invalid shared Mock fleet role")
     return [sys.executable, "-m", "plasma_server.mock_fleet_role",
             "--role", role, "--fleet-size", str(fleet_size),
-            "--spec", json.dumps(asdict(spec), default=str)]
+            "--spec", json.dumps(asdict(spec), default=str),
+            *[arg for instance in windows_instances
+              for arg in ("--mock-windows-instance", instance)]]
 
 
 def start_shared_fleet(stacks: list[Stack], *, timeout_s: float = 60.0) -> None:
@@ -561,14 +565,20 @@ def start_shared_fleet(stacks: list[Stack], *, timeout_s: float = 60.0) -> None:
     for stack in stacks:
         stack._acquire_root()
         provision(stack.spec)
-    for role, ready, label in (
-        ("runtime", lambda item: item.paths()["runtime_socket"].exists(), "Runtime control sockets"),
-        ("bootstrap", lambda item: item.paths()["admission_socket"].exists(), "Bootstrap admission sockets"),
-        ("gateway", gateway_ready, "Gateway readiness"),
-    ):
-        first._spawn("fleet-" + role, shared_role_command(first.spec, len(stacks), role))
-        _wait(lambda: all(ready(stack.spec) for stack in stacks),
-              label=label, timeout_s=timeout_s, alive=first.assert_alive)
+    windows_instances = tuple(stack.windows_instance for stack in stacks
+                              if stack.windows_instance is not None)
+    for role, transport in (("runtime", "runtime"), ("bootstrap", "admission"), ("gateway", None)):
+        def ready(stack: Stack) -> bool:
+            if transport is None:
+                return gateway_ready(stack.spec)
+            if windows_instances:
+                return stack._windows_ready(transport)
+            return stack.spec.paths()[transport + "_socket"].exists()
+
+        first._spawn("fleet-" + role, shared_role_command(
+            first.spec, len(stacks), role, windows_instances=windows_instances))
+        _wait(lambda: all(ready(stack) for stack in stacks),
+              label=f"{role} readiness", timeout_s=timeout_s, alive=first.assert_alive)
 
 
 def serve(spec: MockPPUSpec, manager_url: str | None, *, log_dir: Path | None = None,
@@ -584,14 +594,7 @@ def serve(spec: MockPPUSpec, manager_url: str | None, *, log_dir: Path | None = 
     stacks: list[Stack] = []
     try:
         stacks = [Stack(item, log_dir=log_dir) for item in fleet_specs(spec, fleet_size)]
-        if os.name == "nt":
-            # Each Bootstrap and its deployment subprocess inherit a distinct
-            # named-pipe instance. Do not share a process-global instance ID
-            # among multiple PPUs. Reuse the same canonical Stack, not a new
-            # Mock engine. The supervisor owns every child through its Job.
-            for stack in stacks:
-                stack.start()
-        elif len(stacks) == 1:
+        if len(stacks) == 1:
             stacks[0].start()
         else:
             start_shared_fleet(stacks)

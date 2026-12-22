@@ -227,8 +227,7 @@ class SiteWorker:
         runtime.result = result
         runtime.updated_at = iso_now()
         with contextlib.suppress(Exception):
-            self.output.write_state(request.job_id, self._state_payload(runtime, detail))
-            self.output.write_result(result)
+            self.output.write_terminal(self._state_payload(runtime, detail), result)
         if not runtime.future.done():
             runtime.future.set_result(result)
 
@@ -366,7 +365,11 @@ class SiteWorker:
                 elif event == "started":
                     runtime.bytes_total = None
                 runtime.updated_at = iso_now()
-                self.output.write_state(request.job_id, self._state_payload(runtime))
+                # Live progress is served from the Runtime. The admitted/running
+                # checkpoint and native operation guard survive a crash; keep
+                # failure checkpoints and persist the observed trace at terminal.
+                if event == "failed":
+                    self.output.write_state(request.job_id, self._state_payload(runtime))
                 logger.event(f"stage_{event}", level=level, stage=name, **fields)
 
             # Job-scoped Provider selection; same SiteWorker and PPU lease.
@@ -444,12 +447,8 @@ class SiteWorker:
                     )
                     break
 
-                retry_scheduled = bool(
-                    not cancelled
-                    and final_error.recoverable
-                    and attempts <= request.max_retries
-                    and time.monotonic() < job_deadline
-                )
+                retry_eligible = not cancelled and final_error.recoverable and attempts <= request.max_retries
+                retry_scheduled = retry_eligible and time.monotonic() < job_deadline
                 attempt_error = ErrorDetail.from_exception(
                     final_error,
                     site_id=request.site_id,
@@ -515,6 +514,15 @@ class SiteWorker:
                         )
                         break
                     continue
+                # A late handler exception can win over wait_for's timeout.
+                # Preserve the attempt error, but report why no retry can run.
+                if retry_eligible and final_error.code is not ErrorCode.OPERATION_TIMEOUT:
+                    final_error = PlasmaError(
+                        ErrorCode.OPERATION_TIMEOUT,
+                        f"operation exceeded {request.timeout_s:.3f} seconds",
+                        recoverable=True,
+                        original_exception=final_error,
+                    )
                 runtime.retry_exhausted = bool(
                     final_error.recoverable and attempts > request.max_retries
                 )
@@ -619,8 +627,7 @@ class SiteWorker:
             runtime.state = result.state
             runtime.result = result
             runtime.updated_at = iso_now()
-            self.output.write_state(request.job_id, self._state_payload(runtime, result.error))
-            self.output.write_result(result)
+            self.output.write_terminal(self._state_payload(runtime, result.error), result)
             event, level = _terminal_log_event(result.state)
             logger.event(
                 event,
@@ -672,8 +679,7 @@ class SiteWorker:
         runtime.result = result
         runtime.stage_state = "cancelled"
         runtime.updated_at = iso_now()
-        self.output.write_state(request.job_id, self._state_payload(runtime, detail))
-        self.output.write_result(result)
+        self.output.write_terminal(self._state_payload(runtime, detail), result)
         logger.event("job_cancelled", level="WARNING", state=result.state.value)
         if not runtime.future.done():
             runtime.future.set_result(result)

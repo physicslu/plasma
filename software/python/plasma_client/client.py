@@ -274,12 +274,15 @@ class PlasmaClient:
         *,
         site_id: int | None = None,
         job_id: str | None = None,
+        resolve_resources: bool = True,
     ) -> dict[str, Any]:
         metadata: dict[str, Any] = {
             "protocol_version": self.protocol_version,
             "message_type": "request",
             "operation": Operation.STATUS.value,
         }
+        if resolve_resources is False:
+            metadata["resolve_resources"] = False
         if site_id is not None:
             metadata["site_id"] = site_id
         if job_id is not None:

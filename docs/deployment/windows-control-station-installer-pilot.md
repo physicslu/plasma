@@ -46,7 +46,7 @@ Immutable application payload:
 ```text
 %ProgramFiles%\Plasma\releases\<release-id>\
 |- runtime\
-|  |- manager\manager.pyz
+|  |- manager\run-manager.py
 |  `- console\server.js
 |- host-runtime\
 |  |- python\python.exe
@@ -82,7 +82,11 @@ The pilot uses WinSW `2.12.0` as the thin SCM adapter. The workflow downloads th
 05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da
 ```
 
-SCM services are installed by Windows Installer; Task Scheduler is not used. Console declares an SCM dependency on Manager.
+SCM services are installed by Windows Installer; Task Scheduler is not used.
+Console declares an SCM dependency on Manager. WinSW starts the bundled
+Manager Python and Console Node directly, with no resident PowerShell
+launchers. Node reads the selected alias at start; Manager seeds only a
+missing Product Catalog and retains its native Mock Job Object.
 
 ## Vinext Windows static-asset compatibility boundary
 
@@ -201,9 +205,10 @@ registry, enrollment, authenticated requests and programming Batch flow.
 fixture fleet. A physical PPU cannot use the Windows Mock control transport.
 
 The Manager owns its Mock launcher through a native kill-on-close Job Object;
-the launcher owns the canonical three-process Stack for each PPU and holds
-every device-root lock. This Windows isolation keeps Bootstrap subprocess
-environment and named-pipe identity separate; Linux shared roles are unchanged.
+the launcher holds every device-root lock and owns three shared role workers
+for the whole Mock fleet. Each PPU retains its identity, credentials,
+named-pipe endpoints, transaction state and shutdown handling. Shared-role
+failure stops the fleet; Linux shared roles are unchanged.
 The Windows resource cost must be measured on the actual installed fleet.
 Native state has a service-SID-only inherited DACL, trusted owner validation,
 reparse-point rejection and byte-range locks. Local Administrators retain their

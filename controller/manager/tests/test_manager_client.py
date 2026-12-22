@@ -5,10 +5,11 @@ import threading
 import unittest
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+from urllib.error import URLError
 
 import plasma_manager.client as client_module
-from plasma_manager.client import PPUHTTPError, PPUHttpClient
+from plasma_manager.client import PPUHTTPError, PPUHttpClient, PPUTransportError
 
 
 class FakePPUGatewayHandler(BaseHTTPRequestHandler):
@@ -75,6 +76,23 @@ class ManagerPPUHttpClientTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(payload["gateway"], "alive")
         direct_open.assert_called_once()
+
+    def test_failed_status_relay_logs_wire_phase_without_sensitive_details_or_retry(self):
+        for phase in ("response_headers", "response_body"):
+            cause = TimeoutError("sensitive simulated transport detail")
+            response = MagicMock(status=200, headers={})
+            response.__enter__.return_value = response
+            response.read.side_effect = cause
+            error = URLError(cause) if phase == "response_headers" else None
+            with self.subTest(phase=phase), patch.object(
+                client_module._DIRECT_HTTP, "open", return_value=response, side_effect=error,
+            ) as direct_open, self.assertLogs(client_module.__name__, level="WARNING") as logs:
+                with self.assertRaises(PPUTransportError):
+                    self.client.relay("GET", "/api/status", headers={}, body=None,
+                                      timeout_s=1.0, max_response_bytes=1024)
+                direct_open.assert_called_once()
+            self.assertIn(f"path=/api/status phase={phase} cause=TimeoutError", logs.output[0])
+            self.assertNotIn("sensitive simulated transport detail", logs.output[0])
 
     def test_liveness_uses_real_http_transport(self):
         status, payload = self.client.liveness()

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from collections.abc import Awaitable, Callable
 import contextlib
 import re
@@ -23,7 +22,8 @@ def native_mock_host(host: str) -> bool:
 
 
 def pipe_address(instance: str, role: str) -> str:
-    if re.fullmatch(r"[0-9a-f]{32}", instance) is None or role not in {"runtime", "admission"}:
+    if (not isinstance(instance, str) or re.fullmatch(r"[0-9a-f]{32}", instance) is None
+            or role not in {"runtime", "admission"}):
         raise ValueError("invalid Windows Mock pipe identity")
     return f"\\\\.\\pipe\\plasma-mock-{instance}-{role}"
 
@@ -249,14 +249,8 @@ class MockPipeConnection:
             self._runner.close()
 
 
-def mock_instance() -> str:
-    value = os.environ.get("PLASMA_MOCK_WINDOWS_INSTANCE", "")
-    pipe_address(value, "runtime")  # One validated, process-owned Mock epoch.
-    return value
-
-
-def runtime_call(request: dict) -> dict:
-    connection = MockPipeConnection(mock_instance(), "runtime", timeout_s=5)
+def runtime_call(instance: str, request: dict) -> dict:
+    connection = MockPipeConnection(instance, "runtime", timeout_s=5)
     try:
         return json.loads(connection.exchange(json.dumps(request).encode() + b"\n", 65536))
     finally:
