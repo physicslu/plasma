@@ -296,7 +296,47 @@ def restrict_inherited_credential_acl(path: Path) -> bool:
         os.close(fd)
 
 
+class _RenameInfo(c.Structure):  # FILE_RENAME_INFO; the name follows it
+    _fields_ = [("Flags", w.DWORD), ("RootDirectory", w.HANDLE), ("FileNameLength", w.DWORD)]
+
+
+def _replace_open_file(source: Path, destination: Path) -> None:
+    """Rename over a file that share-delete readers (``open_private``) still hold.
+
+    MoveFileExW refuses with ERROR_ACCESS_DENIED while ANY handle to the
+    destination is open, whatever its sharing mode.
+    """
+    create = kernel.CreateFileW
+    create.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, c.c_void_p, w.DWORD, w.DWORD, w.HANDLE]
+    create.restype = w.HANDLE
+    # DELETE | SYNCHRONIZE; WRITE_THROUGH | BACKUP_SEMANTICS (directories) | OPEN_REPARSE_POINT.
+    handle = create(str(source), 0x00110000, 7, None, 3, 0x82200000, None)
+    if handle == c.c_void_p(-1).value:
+        raise c.WinError(c.get_last_error())
+    try:
+        name = os.path.abspath(destination).encode("utf-16-le")
+        offset = _RenameInfo.FileNameLength.offset + c.sizeof(w.DWORD)
+        buffer = c.create_string_buffer(offset + len(name) + 2)
+        # FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS
+        header = _RenameInfo(3, None, len(name))
+        c.memmove(buffer, c.byref(header), offset)
+        c.memmove(c.addressof(buffer) + offset, name, len(name))
+        rename = kernel.SetFileInformationByHandle
+        rename.argtypes, rename.restype = [w.HANDLE, c.c_int, c.c_void_p, w.DWORD], w.BOOL
+        if not rename(handle, 22, buffer, len(buffer)):  # FileRenameInfoEx
+            raise c.WinError(c.get_last_error())
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def replace(source: Path, destination: Path, *, replace_existing: bool = True) -> None:
+    if replace_existing:
+        try:
+            return _replace_open_file(source, destination)
+        except OSError as exc:
+            # INVALID_FUNCTION, NOT_SUPPORTED, INVALID_PARAMETER: not an NTFS volume.
+            if exc.winerror not in (1, 50, 87):
+                raise
     move = kernel.MoveFileExW
     move.argtypes, move.restype = [w.LPCWSTR, w.LPCWSTR, w.DWORD], w.BOOL
     flags = 8 | int(replace_existing)  # MOVEFILE_WRITE_THROUGH | optional REPLACE_EXISTING

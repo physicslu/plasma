@@ -279,23 +279,9 @@ def _atomic_json(path: Path, payload: Mapping[str, Any], mode: int = 0o600) -> N
         stream.flush()
         os.fsync(stream.fileno())
     temporary.chmod(mode)
-    if sys.platform == "win32":
-        # MoveFileExW can refuse a replacement during a brief overlapping
-        # reader/Windows scanner open. Retry only this SAME flushed journal
-        # publication, never the deployment or a device mutation. Permanent
-        # ACL/permission failures still fail closed after a bounded interval.
-        for attempt in range(6):
-            try:
-                _replace(temporary, path)
-                return
-            except OSError as exc:
-                code = getattr(exc, "winerror", None)
-                if code not in (5, 32, 33) or attempt == 5:
-                    raise
-                if attempt == 0:
-                    sys.stderr.write(f"plasma-bootstrap journal replace contention: winerror={code}\n")
-                time.sleep(0.05 * (attempt + 1))
     _replace(temporary, path)
+    if sys.platform == "win32":
+        return  # the native replacement is write-through
     try:
         directory_fd = _open(path.parent, os.O_RDONLY)
     except OSError:

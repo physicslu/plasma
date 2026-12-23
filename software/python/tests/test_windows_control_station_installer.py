@@ -640,32 +640,31 @@ def test_native_b3_reconciles_private_coordinator_journal(tmp_path, monkeypatch)
         service._atomic_json(api_path, api_record)
         assert service._deployment_api_record(paths) == api_record
 
-    # A failed native journal rename must never launch the B3 runner again.
-    # Inject only the filesystem error; the real native publication and
-    # private-handle read still execute on retry.
-    original_replace = service._replace
-    replacements = []
-
-    def transient_replace(source, destination):
-        replacements.append((source, destination))
-        if len(replacements) == 1:
-            raise __import__("ctypes").WinError(32)
-        return original_replace(source, destination)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(service, "_replace", transient_replace)
+    # A reader holding the record never refuses its publication (#1861), and
+    # keeps reading the version it opened.
+    with os.fdopen(service._open(api_path, os.O_RDONLY), encoding="utf-8") as reader:
         api_record["state"] = "recovery_required"
         service._atomic_json(api_path, api_record)
-        assert service._deployment_api_record(paths) == api_record
-        assert len(replacements) == 2 and replacements[0] == replacements[1]
+        assert json.load(reader)["state"] == "running"
+    assert service._deployment_api_record(paths) == api_record
+    gate = engine.OperationGate(paths.operation_state)
+    gate._write("BOOTING", reason="host test")
+    with os.fdopen(engine._open(gate.path, os.O_RDONLY), encoding="utf-8"):
+        assert gate.transition("IDLE", reason="host test")["operation_state"] == "IDLE"
+    assert gate.state() == "IDLE"
 
-    def permanent_replace(source, destination):
+    # A refused publication is reported at once and leaves the old record.
+    replacements = []
+
+    def refused_replace(source, destination):
+        replacements.append((source, destination))
         raise __import__("ctypes").WinError(5)
 
     with monkeypatch.context() as patch:
-        patch.setattr(service, "_replace", permanent_replace)
+        patch.setattr(service, "_replace", refused_replace)
         with pytest.raises(OSError):
             service._atomic_json(api_path, {**api_record, "state": "succeeded"})
+        assert len(replacements) == 1
         assert service._deployment_api_record(paths) == api_record
     subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32/icacls.exe"),
                     str(api_path), "/grant", "*S-1-1-0:F"], check=True, capture_output=True, timeout=10)

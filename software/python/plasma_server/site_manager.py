@@ -739,7 +739,13 @@ class SiteManager:
         if path is None:
             return "IDLE"
         try:
-            record = json.loads(path.read_text(encoding="utf-8"))
+            if os.name == "nt":  # share delete: never block the Bootstrap's publication
+                from plasma_core.windows_state import open_private
+                fd = open_private(path, os.O_RDONLY)
+            else:
+                fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+            with os.fdopen(fd, encoding="utf-8") as stream:
+                record = json.load(stream)
         except (OSError, ValueError):
             return "BOOTING"
         state = record.get("operation_state") if isinstance(record, dict) else None

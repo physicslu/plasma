@@ -858,7 +858,9 @@ class OperationGate:
 
     def read(self) -> dict[str, Any] | None:
         try:
-            record = json.loads(self.path.read_text(encoding="utf-8"))
+            # On Windows _open shares delete, so a reader never blocks _write.
+            with os.fdopen(_open(self.path, os.O_RDONLY | _CLOEXEC), encoding="utf-8") as stream:
+                record = json.load(stream)
         except (OSError, ValueError):
             return None
         if (not isinstance(record, dict) or record.get("schema") != OPERATION_STATE_SCHEMA
