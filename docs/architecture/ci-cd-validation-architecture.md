@@ -668,6 +668,9 @@ verified exact-tree job result; this does not suppress their current-main
 publisher or archive-specific verification. Hosted image identity is part of
 the validation receipt. Mixed Python jobs also bind interpreter and installed
 distribution RECORD fingerprints; environment changes are a MISS for test reuse.
+The Python PS source job therefore installs the exact versions in
+`software/python/ci-constraints.txt`, including the build backend. Refresh
+those pins in a dedicated PR; do not exclude a package from the fingerprint.
 For Controller/PPU component-only promotion, the hosted image must match and
 the canonical component key verifies actual target, recipe, dependency lock
 and toolchain inputs independently of later test-only package installation.
