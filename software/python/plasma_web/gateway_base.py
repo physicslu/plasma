@@ -294,7 +294,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                 return
             if parsed.path == "/api/node":
                 try:
-                    snapshot = self._local_snapshot()
+                    snapshot = self._local_snapshot(resolve_resources=False)
                 except Exception:
                     self._execution_unavailable()
                     return

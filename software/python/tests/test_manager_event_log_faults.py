@@ -224,3 +224,27 @@ def test_a_complete_result_group_recovers_and_acks_from_its_evidence(tmp_path):
     assert run.outcome == "PASS" and run.evidence_ref is not None
     assert len(gateway.posts) == posts and len(sent) == 1
     assert sent[0]["debug_evidence_sha256"] == run.evidence_ref["sha256"]
+
+
+# ------------------------------------------------------- MON-01 A1
+
+def test_a_removed_ppu_keeps_its_pending_ack_and_never_fails_another_ppu(tmp_path):
+    gateway = FakeGateway(image=image())
+    workflow, _, _ = make(tmp_path, gateway=gateway)
+    sent = _acks(gateway, [True])
+    _, run = run_once(workflow)
+    receipt = workflow._runs[run["run_id"]].receipt
+    assert receipt["evidence_ack_pending"] is True and len(sent) == 1
+    endpoint, lookup = workflow._record(ALIAS).endpoint, workflow.registry.record_by_alias
+    workflow.registry.record_by_alias = lambda alias: None  # the PPU was removed
+
+    gateway.endpoint = "http://192.0.2.99:18080"  # another PPU: both observation paths
+    workflow.retry_terminal_evidence_acks(gateway.endpoint)
+    assert workflow._gateway_get(gateway, "/api/status")
+    assert receipt["evidence_ack_pending"] is True and len(sent) == 1
+    with pytest.raises(Exception, match="not found"):
+        workflow._record(ALIAS)  # a new Run for a removed PPU is still refused
+
+    workflow.registry.record_by_alias = lookup  # registered again: the ACK is delivered
+    workflow.retry_terminal_evidence_acks(endpoint)
+    assert receipt["evidence_ack_pending"] is False and len(sent) == 2
