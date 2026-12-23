@@ -82,7 +82,7 @@ plasma read --site 1 --map config/map.example.json
 - Program/Verify Image SHA 與實際 normalized Image 一致。
 - `output/<job-id>/result.json` 存在。
 - Read 產生 `read_SITE1_*.bin`。
-- `logs/<date>/SITE1/` 使用 canonical Site identity。
+- `output/<job-id>/events.jsonl` 使用 canonical `site_id`；Manager 確認 PASS 後移除。
 
 ## 4. REST v3 Programming Asset 測試
 

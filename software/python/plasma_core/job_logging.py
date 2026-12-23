@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import threading
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -112,31 +113,23 @@ class ServerEventLogger:
             ) from exc
 
 
+JOB_EVENTS_FILE = "events.jsonl"
+
+
 class JobEventLogger:
-    def __init__(self, root: Path, site_id: int, job_id: str) -> None:
+    """One Job's diagnostic trail, kept inside its Receipt directory.
+
+    Living there gives it the Receipt's own retention, capacity limit,
+    unacknowledged-evidence protection and replay-floor pruning.
+    """
+
+    def __init__(self, directory: Path, site_id: int, job_id: str) -> None:
         validate_job_id(job_id)
         validate_site_id(site_id)
-        date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        directory = root / date / f"SITE{site_id}"
-        directory.mkdir(parents=True, exist_ok=True)
-        self.text_path = directory / f"{job_id}.log"
-        self.jsonl_path = directory / f"{job_id}.jsonl"
+        self.path = directory / JOB_EVENTS_FILE
         self.site_id = site_id
         self.job_id = job_id
         self._lock = threading.Lock()
-
-    @staticmethod
-    def _text_line(record: dict[str, Any]) -> str:
-        human_fields = " ".join(
-            f"{key}={value!r}"
-            for key, value in record.items()
-            if key not in {"timestamp", "level", "event"}
-        )
-        return (
-            f"{record['timestamp']} {record['level']:<5} {record['event']} {human_fields}"
-            .rstrip()
-            + "\n"
-        )
 
     def event(self, event: str, *, level: str = "INFO", **fields: Any) -> None:
         record = {
@@ -147,13 +140,10 @@ class JobEventLogger:
             "site_id": self.site_id,
             **{key: value for key, value in fields.items() if value is not None},
         }
-        text = self._text_line(record)
         json_line = json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
         try:
             with self._lock:
-                with self.text_path.open("a", encoding="utf-8") as stream:
-                    stream.write(text)
-                with self.jsonl_path.open("a", encoding="utf-8") as stream:
+                with self.path.open("a", encoding="utf-8") as stream:
                     stream.write(json_line)
         except OSError as exc:
             raise PlasmaError(
@@ -371,6 +361,11 @@ class OutputManager:
                 raise ValueError("terminal evidence ACK conflict")
             return "ACKNOWLEDGED"
         atomic_write_json(marker, expected)
+        if verified_outcome == "PASS" and os.environ.get("PLASMA_M0_TIMING") != "1":
+            # state/result hold everything a confirmed PASS needs. Whatever
+            # survives here is removed when the Receipt itself is retired.
+            with suppress(OSError):
+                (directory / JOB_EVENTS_FILE).unlink(missing_ok=True)
         return "ACKNOWLEDGED"
 
     def pending_evidence_ids(self) -> list[str]:

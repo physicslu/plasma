@@ -75,8 +75,8 @@ def test_in_thread_records_duration_propagates_errors_and_frees_the_loop():
     assert "denied" in phases
 
 
-def _timing_events(log_root: Path, job_id: str) -> list[dict]:
-    path = next(log_root.glob(f"*/SITE{SITE}/{job_id}.jsonl"))
+def _timing_events(output_root: Path, job_id: str) -> list[dict]:
+    path = output_root / job_id / "events.jsonl"
     return [record for record in map(json.loads, path.read_text().splitlines())
             if record["event"] == "stage_timing"]
 
@@ -93,15 +93,15 @@ def test_job_log_records_admission_steps_and_queue_wait(tmp_path: Path):
             await manager.shutdown()
 
     job_id = asyncio.run(scenario())
-    events = {record["phase"]: record for record in _timing_events(tmp_path / "log", job_id)}
+    events = {record["phase"]: record for record in _timing_events(tmp_path / "out", job_id)}
     admission = events["job_admission"]
     for step in ("reserve_ms", "active_set_ms", "job_binding_ms", "route_admit_ms",
                  "write_state_ms"):
         assert type(admission[step]) is float and admission[step] >= 0
     assert events["queued"]["duration_ms"] >= 0
     assert all(type(record["t_ms"]) is float for record in events.values())
-    server_log = next((tmp_path / "log").glob("*/server.log")).read_text()
-    assert "admission_timing_ms=" in server_log
+    [server_log] = [path for path in (tmp_path / "log").rglob("*") if path.is_file()]
+    assert "admission_timing_ms=" in server_log.read_text()  # and no per-Job file here
 
 
 def test_timing_sink_is_scoped_to_its_job(tmp_path: Path):
@@ -118,5 +118,5 @@ def test_timing_sink_is_scoped_to_its_job(tmp_path: Path):
 
     first, second = asyncio.run(scenario())
     assert job_timing._SINK.get() is None
-    assert all(r["job_id"] == first for r in _timing_events(tmp_path / "log", first))
-    assert all(r["job_id"] == second for r in _timing_events(tmp_path / "log", second))
+    assert all(r["job_id"] == first for r in _timing_events(tmp_path / "out", first))
+    assert all(r["job_id"] == second for r in _timing_events(tmp_path / "out", second))

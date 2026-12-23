@@ -44,14 +44,12 @@ class SiteWorker:
         config: SiteConfig,
         handler: BaseHandler,
         output: OutputManager,
-        log_root: Path,
         concurrency: asyncio.Semaphore,
         queue_depth: int,
     ) -> None:
         self.config = config
         self.handler = handler
         self.output = output
-        self.log_root = log_root
         self.concurrency = concurrency
         self.queue: asyncio.Queue[JobRuntime | None] = asyncio.Queue(maxsize=queue_depth)
         self.state = SiteState.IDLE
@@ -275,7 +273,8 @@ class SiteWorker:
 
     async def _process_job(self, runtime: JobRuntime) -> None:
         request = runtime.request
-        logger = JobEventLogger(self.log_root, request.site_id, request.job_id)
+        logger = JobEventLogger(
+            self.output.job_directory(request.job_id), request.site_id, request.job_id)
         if runtime.cancel_requested:
             await self._finish_cancelled(runtime, logger, started=False)
             return

@@ -29,7 +29,7 @@ There is no canonical `SITE 0`.
 - **Plasma Gateway Endpoint** is the network location of that service, for example `http://192.168.2.99:18080`.
 - **Default Gateway** is the Linux Layer-3 next-hop router for a PPU network interface; it is not the Plasma Gateway service.
 - CLI uses one-based `--site` and renders `SITE<n>`.
-- Canonical Job audit logs are written under `SITE<n>` and contain `site_id` only.
+- The Job event trail (`output/<job_id>/events.jsonl`) contains `site_id` only.
 - Read-back outputs use `read_SITE<n>_<section>.bin`.
 - Site errors are `SITE_INVALID`, `SITE_DISABLED`, `SITE_BUSY`.
 
