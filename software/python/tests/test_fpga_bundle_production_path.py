@@ -228,6 +228,58 @@ def test_an_uncertain_fpga_load_stays_unknown_and_fences_the_next_batch(ppu):
     assert ppu.jobs == [] and ppu.loads == []
 
 
+def _await(condition):
+    for _ in range(500):
+        if condition():
+            return
+        threading.Event().wait(0.01)
+    pytest.fail("timeout")
+
+
+@pytest.mark.parametrize("lost_write", ["BOOTING", "IDLE"])
+def test_an_activation_whose_publication_failed_recovers_without_running_again(
+        ppu, monkeypatch, lost_write):
+    """#1861: the Coordinator committed, then one PPU state write was refused."""
+    operations, installs = ppu.server.operations, []
+    install, write = ppu.server.bundle_install_runner, operations._write_private_atomic
+
+    def refuse_once(path, payload, mode):
+        if json.loads(payload).get("operation_state") == lost_write:
+            monkeypatch.setattr(operations, "_write_private_atomic", write)
+            raise PermissionError(13, "Access is denied")
+        return write(path, payload, mode)
+
+    def counted(*args):
+        evidence = install(*args)
+        installs.append(evidence["archive_sha256"])
+        monkeypatch.setattr(operations, "_write_private_atomic", refuse_once)
+        return evidence
+
+    ppu.server.bundle_install_runner = counted
+    # The Batch that saw the interruption never claims a result it did not see.
+    assert_blocked(ppu, ppu.run("A"), "B3_STATE_RECOVERY_REQUIRED", "TARGET_TRANSACTION_UNKNOWN")
+    _await(lambda: not ppu.server.deployment_thread.is_alive())
+    lost = service._deployment_api_record(ppu.paths)
+    assert (lost["state"], lost["error"]) == ("recovery_required", "PermissionError")
+    ppu.server.post_runner = None
+    ppu.server.power_on_self_test = lambda finished=None: {
+        "result": "PASS" if service._deployment_api_record(ppu.paths)["state"] == "succeeded" else "FAIL",
+        "failed": ["deployment_journal"]}
+    # A lost IDLE leaves BOOTING, whose own POST fails into RECOVERY first.
+    for _ in range(1 if lost_write == "BOOTING" else 2):
+        assert ppu_operation_state.state(ppu.paths) != "IDLE"
+        ppu.server.reconcile_operation_state()
+    assert ppu_operation_state.state(ppu.paths) == "IDLE"
+    settled = service._deployment_api_record(ppu.paths)
+    assert settled["transaction_id"] == lost["transaction_id"]
+    assert settled["result"]["settled_from"] == {
+        "source": "coordinator_journal", "state": "recovery_required",
+        "error_code": "deployment_worker_unreconciled", "error": "PermissionError"}
+    batch = ppu.run("A")
+    assert batch["outcome"] == "PASS", batch
+    assert installs == [ppu.bundles["A"].archive_sha256] and len(ppu.jobs) == 1
+
+
 def test_an_unknown_fpga_state_is_refused(ppu):
     ppu.root_state.write_text(json.dumps({"status": "UNKNOWN", "boot_id": BOOT}))
     batch = ppu.run("A")
