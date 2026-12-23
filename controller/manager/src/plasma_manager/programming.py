@@ -68,7 +68,9 @@ from plasma_core.errors import ErrorCode
 from plasma_core.models import new_job_id
 from . import production_log
 from .shared_control import SharedControlError, shared_boundary, shared_control_reason
-from .bootstrap import PPU_CLASS_MOCK, PPU_CLASS_UNKNOWN, BootstrapManagerError, BootstrapRequestRefused
+from .bootstrap import (
+    PPU_CLASS_MOCK, PPU_CLASS_UNKNOWN, BootstrapCredentialError, BootstrapManagerError, BootstrapRequestRefused,
+)
 from .client import PPUHTTPError, PPUTransportError
 
 ROUTES_ENV = "PLASMA_PROGRAMMING_ROUTES_ROOT"
@@ -2360,15 +2362,27 @@ class BundleProgrammingWorkflow:
 
         Only ``succeeded`` with PASS evidence returns; ``failed`` is definitive;
         anything else (unreadable, another transaction, unknown state, deadline)
-        is ``_OutcomeUnknown`` and is never resubmitted.
+        is ``_OutcomeUnknown`` and is never resubmitted. Only the PPU's
+        authenticated record counts. A failed read is no evidence, not a
+        verdict (#1850): it is read again within the age limit of the last
+        successful read, which failures never extend. A refused credential or
+        device identity is a verdict at once.
         """
-        deadline = self.monotonic() + self.deployment_deadline_s
+        read_at = self.monotonic()
+        deadline = read_at + self.deployment_deadline_s
+        max_age = self.poll_interval_s + 4 * self.request_timeout_s
         while True:
+            started = self.monotonic()
             try:
-                deployment = ((self._timed_bootstrap_read(alias, self.coordinator.status, "status").get("bootstrap") or {})
-                              .get("deployment") or {})
+                deployment = self._timed_bootstrap_read(
+                    alias, self.coordinator.deployment_record, "deployment") or {}
             except Exception as exc:
-                raise _OutcomeUnknown(f"{prefix}_STATE_UNKNOWN_DO_NOT_RESUBMIT") from exc
+                if (not isinstance(exc, BootstrapManagerError) or isinstance(exc, BootstrapCredentialError)
+                        or self.monotonic() >= min(deadline, read_at + max_age)):
+                    raise _OutcomeUnknown(f"{prefix}_STATE_UNKNOWN_DO_NOT_RESUBMIT") from exc
+                self.sleep(self.poll_interval_s)
+                continue
+            read_at = started
             if deployment.get("transaction_id") != transaction_id:
                 raise _OutcomeUnknown(f"{prefix}_TRANSACTION_IDENTITY_UNKNOWN")
             state = deployment.get("state")
