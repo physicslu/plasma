@@ -332,45 +332,6 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                     self._engineering_unavailable()
                     return
                 facility_id, ppu_id, tail = engineering
-                query = parse_qs(parsed.query, keep_blank_values=True)
-                if tail == ["api", "status"]:
-                    _require_declared_keys(query, allowed=set(), label="status query")
-                    ppu_level_observation = True
-                    started_at = time.monotonic()
-                    if ppu_level_observation:
-                        _gateway_diagnostic(
-                            "engineering_ppu_status_start",
-                            facility_id=facility_id,
-                            ppu_id=ppu_id,
-                        )
-                    try:
-                        payload = _run(
-                            self.engineering_provider.status(
-                                facility_id,
-                                ppu_id,
-                            )
-                        )
-                    except Exception as exc:
-                        if ppu_level_observation:
-                            _gateway_diagnostic(
-                                "engineering_ppu_status_error",
-                                facility_id=facility_id,
-                                ppu_id=ppu_id,
-                                elapsed_ms=round((time.monotonic() - started_at) * 1000, 3),
-                                error_type=type(exc).__name__,
-                            )
-                        raise
-                    if ppu_level_observation:
-                        sites = payload.get("sites") if isinstance(payload, dict) else None
-                        _gateway_diagnostic(
-                            "engineering_ppu_status_ok",
-                            facility_id=facility_id,
-                            ppu_id=ppu_id,
-                            elapsed_ms=round((time.monotonic() - started_at) * 1000, 3),
-                            site_count=len(sites) if isinstance(sites, list) else None,
-                        )
-                    self._json(HTTPStatus.OK, payload)
-                    return
                 if len(tail) == 5 and tail[:2] == ["api", "jobs"] and tail[3] == "files":
                     job_id = tail[2]
                     filename = tail[4]
