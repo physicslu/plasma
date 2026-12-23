@@ -1055,4 +1055,4 @@ their tested conditions. Python PS positive reuse is NOT_VERIFIED: the prior
 component-only receipt produced a MISS and actual pytest fallback. These
 historical runs are not current exact-HEAD CI evidence.
 
-<!-- Temporary line: checks that Cloudflare preview builds are off. Not for merge. -->
+<!-- Temporary line (second check): checks that Cloudflare preview builds are off. Not for merge. -->
