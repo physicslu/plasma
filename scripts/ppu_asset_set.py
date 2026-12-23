@@ -509,7 +509,10 @@ def resolve_staged_fpga_handoff(
         raise AssetSetError("ASSET_HANDOFF_REQUIRES_PREBUILT_BIN_AND_HWH")
     image = binaries[0]
     hwh = hwhs[0]
-    if _digest(target / image["path"]) != image["sha256"]:
+    # Without a request's proofs every file is hashed again at its use. With
+    # them, verify_staged hashed these exact entries in this request and the
+    # unchanged tree is proven once, after the last read below.
+    if _proofs is None and _digest(target / image["path"]) != image["sha256"]:
         raise AssetSetError("ASSET_HANDOFF_IMAGE_CHANGED")
 
     candidates = []
@@ -535,10 +538,13 @@ def resolve_staged_fpga_handoff(
     # The root loader independently owns the full FPGA Manifest schema,
     # ABI/Identity/UIO validation and actual /lib/firmware authorization.
     # This handoff never replaces or bypasses those protections.
-    if _digest(target / entry["path"]) != entry["sha256"]:
+    if _proofs is None and _digest(target / entry["path"]) != entry["sha256"]:
         raise AssetSetError("ASSET_HANDOFF_MANIFEST_CHANGED")
-    if _digest(target / hwh["path"]) != hwh["sha256"]:
+    if _proofs is None and _digest(target / hwh["path"]) != hwh["sha256"]:
         raise AssetSetError("ASSET_HANDOFF_HWH_CHANGED")
+    if (_proofs is not None and _inventory_fingerprint(target)
+            != _proofs[(str(product_root), asset_set_sha256)][0]):
+        raise AssetSetError("ASSET_HANDOFF_SET_CHANGED")
     return {
         "schema": "plasma.ppu.fpga-asset-handoff.v1",
         "status": "VERIFIED_NOT_LOADED",
