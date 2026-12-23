@@ -15,6 +15,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import zipfile
 from urllib.parse import urlencode
 from pathlib import Path
@@ -48,6 +49,32 @@ def identity():
     return checkout, tree, parents
 
 
+def is_ancestor(older, newer):
+    # Unknown objects (shallow checkout) are unproven, never assumed related.
+    try:
+        git("merge-base", "--is-ancestor", older, newer)
+    except subprocess.CalledProcessError:
+        return False
+    return True
+
+
+def verify_pr_checkout(pr, checkout, parents):
+    """Bind the checkout to GitHub's test merge of this exact PR head.
+
+    The event's base SHA is a snapshot that may be older than the main commit
+    GitHub actually merged. The tested base is the first Git parent; accept a
+    newer one only when Git proves it descends from the snapshot and is on main.
+    """
+    require(checkout == os.environ["GITHUB_SHA"], "checkout is not GITHUB_SHA")
+    head, snapshot = pr["head"]["sha"], pr["base"]["sha"]
+    require(len(parents) == 2 and parents[1] == head,
+            f"checkout parents {parents} do not merge PR head {head}")
+    base = parents[0]
+    require(base == snapshot or (is_ancestor(snapshot, base)
+                                 and is_ancestor(base, "refs/remotes/origin/main")),
+            f"tested base {base} is not proven main history after event base {snapshot}")
+
+
 def workflow_path():
     ref = os.environ["GITHUB_WORKFLOW_REF"]
     prefix = os.environ["GITHUB_REPOSITORY"] + "/"
@@ -77,7 +104,6 @@ def runner_identity(path, *, component_only=False):
     if not component_only and path in (".github/workflows/python-tests.yml",
                 ".github/workflows/python-icpn-sqlite.yml",
                 ".github/workflows/z2-ps-release.yml"):
-        import sys
         rows = []
         for dist in importlib.metadata.distributions():
             name = dist.metadata.get("Name")
@@ -162,8 +188,8 @@ def record(output):
     require(os.environ["GITHUB_EVENT_NAME"] == "pull_request" and
             pr["base"]["ref"] == "main" and pr["base"]["repo"]["full_name"] == repo and
             pr["head"]["repo"]["full_name"] == repo and
-            job in WORKFLOWS[path] and checkout == os.environ["GITHUB_SHA"] and
-            parents == [pr["base"]["sha"], pr["head"]["sha"]], "not an exact same-repository PR merge checkout")
+            job in WORKFLOWS[path], "not an eligible same-repository main PR job")
+    verify_pr_checkout(pr, checkout, parents)
     receipt = {"schema": SCHEMA, "repository": repo, "pr": pr["number"],
                "head": parents[1], "base": parents[0], "checkout": checkout, "tree": tree,
                "workflow": path, "workflow_blob": git("rev-parse", "HEAD:" + path),
@@ -315,7 +341,9 @@ def lookup(api, *, repo, path, jobs, checkout, tree, parents, before,
             return verify_run(api, repo=repo, path=path, jobs=jobs, pr=actual, base=base,
                               head=head, tree=tree, blob=git("rev-parse", "HEAD:" + path), run=run,
                               component_only=component_only, require_catalog_full=require_catalog_full)
-        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile):
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+            # stderr: component promotion callers capture stdout as the cache mode.
+            print(f"PR validation run {run.get('id')} rejected: {exc}", file=sys.stderr)
             continue
     raise ValueError("no complete matching PR validation evidence")
 
@@ -384,9 +412,7 @@ def check_previous_pr(jobs):
             and event["action"] == "synchronize", "not a PR synchronize event")
     pr = event["pull_request"]
     checkout, _, parents = identity()
-    require(checkout == os.environ["GITHUB_SHA"]
-            and parents == [pr["base"]["sha"], pr["head"]["sha"]],
-            "not the current PR test checkout")
+    verify_pr_checkout(pr, checkout, parents)
     repo, path = os.environ["GITHUB_REPOSITORY"], workflow_path()
     def api(endpoint, binary=False):
         raw = gh(endpoint)
@@ -562,6 +588,70 @@ def self_test():
                 with self.assertRaises(ValueError):
                     lookup(api, **args, require_catalog_full=True)
 
+        def test_stale_event_base_records_actual_tested_parent(self):
+            import contextlib
+            import tempfile
+            repo, path = "example/plasma", ".github/workflows/mock-cd.yml"
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                fixture = root / "repo"
+                def run(*args):
+                    return subprocess.check_output(
+                        ["git", "-C", str(fixture), "-c", "user.name=fixture",
+                         "-c", "user.email=fixture@example.invalid", *args],
+                        text=True, stderr=subprocess.DEVNULL).strip()
+                subprocess.run(["git", "init", "-q", str(fixture)], check=True)
+                (fixture / path).parent.mkdir(parents=True)
+                (fixture / path).write_text("fixture\n", encoding="utf-8")
+                run("add", ".")
+                run("commit", "-qm", "snapshot")
+                snapshot, tree = run("rev-parse", "HEAD"), run("rev-parse", "HEAD^{tree}")
+                def commit(message, *parents):
+                    return run("commit-tree", tree, "-m", message, *(x for p in parents for x in ("-p", p)))
+                base, head = commit("newer main", snapshot), commit("PR head", snapshot)
+                rogue = commit("not on main", snapshot)
+                run("update-ref", "refs/remotes/origin/main", base)
+                event_file, output = root / "event.json", root / "validation.json"
+
+                def attempt(parents, snapshot=snapshot, head_repo=repo, sha=None):
+                    checkout = commit("merge", *parents)
+                    run("checkout", "-q", "--detach", checkout)
+                    output.unlink(missing_ok=True)
+                    event_file.write_text(json.dumps({"action": "synchronize", "pull_request": {
+                        "number": 9,
+                        "base": {"ref": "main", "sha": snapshot, "repo": {"full_name": repo}},
+                        "head": {"ref": "agent/test", "sha": head, "repo": {"full_name": head_repo}}}}),
+                        encoding="utf-8")
+                    env = {"GITHUB_EVENT_PATH": str(event_file), "GITHUB_REPOSITORY": repo,
+                           "GITHUB_WORKFLOW_REF": f"{repo}/{path}@refs/pull/9/merge",
+                           "GITHUB_JOB": "full-stack-smoke", "GITHUB_EVENT_NAME": "pull_request",
+                           "GITHUB_SHA": sha or checkout, "GITHUB_RUN_ID": "10", "GITHUB_RUN_ATTEMPT": "1",
+                           "ImageOS": "ubuntu24", "ImageVersion": "fixture",
+                           "RUNNER_OS": "Linux", "RUNNER_ARCH": "X64"}
+                    log = io.StringIO()
+                    with (patch.dict(os.environ, env), patch(__name__ + ".ROOT", fixture),
+                          patch.object(sys, "argv", ["evidence", "record", str(output)]),
+                          contextlib.redirect_stdout(log)):
+                        self.assertEqual(main(), 0)
+                    return json.loads(output.read_bytes()) if output.exists() else None, log.getvalue()
+
+                for event_base in (base, snapshot):  # current and stale snapshots
+                    receipt, log = attempt([base, head], snapshot=event_base)
+                    self.assertEqual((receipt["base"], receipt["head"]), (base, head))
+                    self.assertNotIn("::warning", log)
+                for case in (dict(parents=[head, base]), dict(parents=[base, rogue]),
+                             dict(parents=[rogue, head]), dict(parents=[base]),
+                             dict(parents=[base, head], snapshot=rogue),
+                             dict(parents=[base, head], snapshot="0" * 40),
+                             dict(parents=[base, head], head_repo="fork/plasma"),
+                             dict(parents=[base, head], sha="0" * 40)):
+                    with self.subTest(case=case):
+                        receipt, log = attempt(**case)
+                        self.assertIsNone(receipt)
+                        self.assertIn("::warning title=Validation receipt not produced::", log)
+                run("update-ref", "-d", "refs/remotes/origin/main")
+                self.assertIsNone(attempt([base, head])[0])  # main history unavailable
+
         def test_active_reuse_tree_delta(self):
             spec = importlib.util.spec_from_file_location(
                 "cbo_active_test", ROOT / ".github/cbo-impact-shadow.py")
@@ -699,7 +789,9 @@ def main():
         try:
             record(args.output)
         except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
-            print(f"Validation evidence unavailable: {exc}")
+            # Still fail-closed: no receipt means main runs the full validation.
+            reason = " ".join(str(exc).split()).replace("%", "%25")
+            print(f"::warning title=Validation receipt not produced::Validation evidence unavailable: {reason}")
         return 0
     try:
         evidence = check_previous_pr(args.jobs) if args.previous_pr else check(args.jobs)
