@@ -743,7 +743,8 @@ def _coordinator_safe_failure(
     }
 
 
-def _settle_activated_bundle(paths: ServicePaths, record: dict[str, Any] | None) -> dict[str, Any] | None:
+def _settle_activated_bundle(paths: ServicePaths, record: dict[str, Any] | None,
+                             refused: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """Publish the API record a pointer-only Bundle activation never got to write.
 
     The Coordinator commits ``asset_set_active`` before this record becomes
@@ -751,8 +752,11 @@ def _settle_activated_bundle(paths: ServicePaths, record: dict[str, Any] | None)
     unresolved for good. Nothing is executed again: under the Coordinator lock
     its journal must name this very API transaction and the Active Set must
     verify as the owner-authorized archive. An FPGA load is never settled here.
-    The caller has no live deployment worker.
+    The caller has no live deployment worker. ``refused`` is the monitor's
+    memory between retries: one line per reason, and a Set whose content was
+    refused is not hashed again until one of its files changes.
     """
+    refused = {} if refused is None else refused
     if (record is None or record["state"] not in DEPLOYMENT_API_IN_FLIGHT_STATES | {"recovery_required"}
             or _record_kind(record) != "bundle" or record.get("mode") != "activate"
             or record.get("fpga_load") is not False):
@@ -767,14 +771,28 @@ def _settle_activated_bundle(paths: ServicePaths, record: dict[str, Any] | None)
             journal = _read_coordinator_journal(paths)
             if journal is None or journal.get("asset_activation_fpga") is not False:
                 return None
-            active = _load_script(Path(__file__).with_name("ppu_asset_set.py"),
-                                  "plasma_ppu_settle_asset_set").read_active(paths.product_root)
             evidence = {"result": "PASS", "mode": "activate", "stage": "bundle_install_and_activate",
-                        "ready": False, "archive_sha256": digest, "active_asset_set": active,
+                        "ready": False, "archive_sha256": digest,
+                        "active_asset_set": {"asset_set_sha256": digest},
                         "transaction": {"transaction_id": journal["transaction_id"]}}
+            # The journal is a small read; the Set is hashed only if it matches.
             receipt = _reconcile_b3_install_result(
                 paths, api_transaction_id=record["transaction_id"], previous_coordinator_id=None,
                 runner_result=evidence, fpga_load=False, mode="activate")
+            assets = _load_script(Path(__file__).with_name("ppu_asset_set.py"),
+                                  "plasma_ppu_settle_asset_set")
+            content = (digest, assets._inventory_fingerprint(paths.product_root / "assets"))
+            if refused.get("content") == content:
+                return None
+            try:
+                active = assets.read_active(paths.product_root)
+                if active["asset_set_sha256"] != digest:
+                    raise assets.AssetSetError("ASSET_SET_NOT_THE_AUTHORIZED_ARCHIVE")
+            except assets.AssetSetError as exc:
+                if not isinstance(exc.__cause__, OSError):   # a read error may pass next time
+                    refused["content"] = content
+                raise
+            evidence["active_asset_set"] = active
             settled = {**record, "state": "succeeded", "updated_at_epoch_s": time.time(),
                        "error_code": None, "error": None,
                        "result": {**evidence, "coordinator_receipt": receipt, "settled_from": {
@@ -783,7 +801,10 @@ def _settle_activated_bundle(paths: ServicePaths, record: dict[str, Any] | None)
             _atomic_json(paths.deployment_record, settled)
             return settled
     except Exception as exc:  # noqa: BLE001 - unproven: the recovery fence stays
-        sys.stderr.write(f"plasma-bootstrap activated Bundle not settled: {type(exc).__name__}\n")
+        reason = f"{type(exc).__name__}: {str(exc)[:200]}"
+        if refused.get("reason") != reason:
+            refused["reason"] = reason
+            sys.stderr.write(f"plasma-bootstrap activated Bundle not settled: {reason}\n")
         return None
 
 
@@ -900,6 +921,16 @@ RECOVERY_POST_RETRY_S = 30.0
 BOOTING_TIMEOUT_S = 180.0
 POST_STARTING_CHECKS = frozenset({"service_readiness", "runtime_admission"})
 POST_SCHEMA = "plasma.ppu.post.v1"
+
+
+def _post_checker(checks: list[dict[str, Any]]) -> Callable[..., None]:
+    def check(name: str, result: str, detail: Any = None, *, required: bool = True) -> None:
+        checks.append({"check": name, "result": result, "required": required, "detail": detail})
+    return check
+
+
+def _post_blockers(checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [item for item in checks if item["required"] and item["result"] != "PASS"]
 
 
 class OperationStateRefused(BootstrapServiceError):
@@ -1636,6 +1667,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
     last_post: dict[str, Any] | None = None
     last_runtime: dict[str, Any] | None = None
     _last_recovery_post = 0.0
+    _recovery_basis: tuple[Any, list[dict[str, Any]]] | None = None
 
     @functools.cached_property
     def operations(self) -> ModuleType:
@@ -1657,6 +1689,10 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
     @functools.cached_property
     def post_lock(self) -> threading.Lock:
         return threading.Lock()
+
+    @functools.cached_property
+    def _settle_refused(self) -> dict[str, Any]:
+        return {}
 
     @functools.cached_property
     def monitor_stop(self) -> threading.Event:
@@ -1850,21 +1886,8 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             "post": self.last_post,
         }
 
-    def power_on_self_test(self, finished: dict[str, Any] | None = None) -> dict[str, Any]:
-        """M2 POST: aggregate the EXISTING checks into one result.
-
-        Host observation only: PASS never claims FPGA, Site electrical or
-        SAFE_OFF qualification. Every check distinguishes PASS, FAIL, ABSENT
-        and UNKNOWN; a required check passes only on positive evidence.
-        ``finished``: the terminal API record being published by
-        ``_finish_deployment`` (the journal still holds its in-flight copy).
-        """
-        paths = self.bootstrap_paths
-        checks: list[dict[str, Any]] = []
-
-        def check(name: str, result: str, detail: Any = None, *, required: bool = True) -> None:
-            checks.append({"check": name, "result": result, "required": required, "detail": detail})
-
+    def _post_transactions(self, checks: list[dict[str, Any]], finished: dict[str, Any] | None) -> None:
+        paths, check = self.bootstrap_paths, _post_checker(checks)
         # Deployment Journal: no in-flight or unresolved transaction.
         try:
             record = finished or _deployment_api_record(paths)
@@ -1878,6 +1901,63 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         receipt = _restart_receipt(paths) or {}
         check("bootstrap_activation", "FAIL" if receipt.get("state") in {"failed", "scheduled"}
               else "PASS", receipt.get("state"))
+
+    def _post_live_state(self, checks: list[dict[str, Any]]) -> None:
+        paths, check = self.bootstrap_paths, _post_checker(checks)
+        # Previous Job / Reservation through the Runtime's own admission lock.
+        runtime = self._runtime_admission()
+        self.last_runtime = runtime
+        check("runtime_admission", {"IDLE": "PASS", "BUSY": "PASS", "DOWN": "ABSENT"}.get(
+            runtime["state"], "FAIL"), runtime)
+        # Service readiness + Controller Authentication readiness (G13 bound
+        # to this Bootstrap identity) - the existing read-only GET checker.
+        host, port = self.server_address[:2]
+        local = "127.0.0.1" if host in ("0.0.0.0", "") else host   # same device, same address
+        try:
+            readiness = _readiness_module().check(
+                f"http://{local}:{paths.gateway_port}", f"http://{local}:{port}", timeout_s=5.0)
+            check("service_readiness", "PASS", readiness.get("g13"))
+        except Exception as exc:  # noqa: BLE001 - any failure is not readiness
+            check("service_readiness", "FAIL", f"{type(exc).__name__}: {str(exc)[:200]}")
+        controller_state = self.engine.public_status(
+            self.controller_module.boot_clock()).get("controller_state")
+        check("controller_authentication",
+              "PASS" if controller_state in {"NORMAL", "RECOVERY_ONLY"}
+              else "ABSENT" if controller_state == "UNENROLLED" else "FAIL",
+              controller_state, required=controller_state not in {"UNENROLLED"})
+        # Site Hardware Safety: existing seals and unknown observations.
+        probe = self._safety_probe()
+        seals, blockers = probe.seals(), probe.extra_blockers()
+        check("site_safety", "FAIL" if seals or blockers else "PASS",
+              {"sealed_sites": seals, "blockers": blockers,
+               "electrical_safe_off": "NOT_CLAIMED_HOST_OBSERVATION"})
+
+    def power_on_self_test(self, finished: dict[str, Any] | None = None) -> dict[str, Any]:
+        """M2 POST: aggregate the EXISTING checks into one result.
+
+        Host observation only: PASS never claims FPGA, Site electrical or
+        SAFE_OFF qualification. Every check distinguishes PASS, FAIL, ABSENT
+        and UNKNOWN; a required check passes only on positive evidence.
+        ``finished``: the terminal API record being published by
+        ``_finish_deployment`` (the journal still holds its in-flight copy).
+        """
+        gate = self.operation_gate.read() or {}
+        since = gate.get("since_epoch_s") if gate.get("operation_state") == "RECOVERY" else None
+        if since is not None and self._recovery_basis is not None:
+            # In one RECOVERY, the same failed observations already prove the
+            # same FAIL: keep it without repeating the inventory (hashes,
+            # systemctl). Leaving RECOVERY always needs the full POST below.
+            now: list[dict[str, Any]] = []
+            self._post_transactions(now, finished)
+            self._post_live_state(now)
+            if (since, _post_blockers(now)) == self._recovery_basis:
+                return self.last_post or {}
+        self._recovery_basis = None
+        paths = self.bootstrap_paths
+        checks: list[dict[str, Any]] = []
+        check = _post_checker(checks)
+        self._post_transactions(checks, finished)
+        light = list(checks)
         # Software Identity / Integrity, Programming Engine and FPGA status
         # from the one Coordinator inventory (no second registry).
         try:
@@ -1908,35 +1988,13 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         for item in inventory.get("compatibility") or []:
             if item.get("check") in {"site_worker_protocol", "site_adapter_driver_abi"}:
                 check(item["check"], item.get("result", "UNKNOWN"), item.get("detail"))
-        # Previous Job / Reservation through the Runtime's own admission lock.
-        runtime = self._runtime_admission()
-        self.last_runtime = runtime
-        check("runtime_admission", {"IDLE": "PASS", "BUSY": "PASS", "DOWN": "ABSENT"}.get(
-            runtime["state"], "FAIL"), runtime)
-        # Service readiness + Controller Authentication readiness (G13 bound
-        # to this Bootstrap identity) - the existing read-only GET checker.
-        host, port = self.server_address[:2]
-        local = "127.0.0.1" if host in ("0.0.0.0", "") else host   # same device, same address
-        try:
-            readiness = _readiness_module().check(
-                f"http://{local}:{paths.gateway_port}", f"http://{local}:{port}", timeout_s=5.0)
-            check("service_readiness", "PASS", readiness.get("g13"))
-        except Exception as exc:  # noqa: BLE001 - any failure is not readiness
-            check("service_readiness", "FAIL", f"{type(exc).__name__}: {str(exc)[:200]}")
-        controller_state = self.engine.public_status(
-            self.controller_module.boot_clock()).get("controller_state")
-        check("controller_authentication",
-              "PASS" if controller_state in {"NORMAL", "RECOVERY_ONLY"}
-              else "ABSENT" if controller_state == "UNENROLLED" else "FAIL",
-              controller_state, required=controller_state not in {"UNENROLLED"})
-        # Site Hardware Safety: existing seals and unknown observations.
-        probe = self._safety_probe()
-        seals, blockers = probe.seals(), probe.extra_blockers()
-        check("site_safety", "FAIL" if seals or blockers else "PASS",
-              {"sealed_sites": seals, "blockers": blockers,
-               "electrical_safe_off": "NOT_CLAIMED_HOST_OBSERVATION"})
-        failed = [item["check"] for item in checks
-                  if item["required"] and item["result"] != "PASS"]
+        live: list[dict[str, Any]] = []
+        self._post_live_state(live)
+        checks.extend(live)
+        blockers = _post_blockers(light + live)
+        if since is not None and blockers:
+            self._recovery_basis = (since, blockers)
+        failed = [item["check"] for item in _post_blockers(checks)]
         return {"schema": POST_SCHEMA, "result": "FAIL" if failed else "PASS",
                 "failed": failed, "checks": checks, "observed_at_epoch_s": time.time()}
 
@@ -1956,6 +2014,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                 post = dict(self.post_runner() if self.post_runner
                             else self.power_on_self_test(finished))
             except Exception as exc:  # noqa: BLE001 - POST timeout/crash is FAIL
+                self._recovery_basis = None
                 post = {"schema": POST_SCHEMA, "result": "FAIL",
                         "failed": ["post_execution"], "detail": f"{type(exc).__name__}: {exc}"}
             self.last_post = post
@@ -2038,7 +2097,8 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             with self.mutation_lock:
                 if not (self.deployment_thread is not None and self.deployment_thread.is_alive()):
                     _settle_activated_bundle(self.bootstrap_paths,
-                                             _deployment_api_record(self.bootstrap_paths))
+                                             _deployment_api_record(self.bootstrap_paths),
+                                             self._settle_refused)
             self.run_post_transition(expect="RECOVERY")
 
     def start_operation_monitor(self) -> None:

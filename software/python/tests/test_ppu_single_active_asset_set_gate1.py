@@ -136,6 +136,68 @@ def test_p4_a_coordinator_still_at_work_is_never_settled(tmp_path):
     assert bootstrap._deployment_api_record(paths)["state"] == "recovery_required"
 
 
+def _settle_repeatedly(paths, monkeypatch):
+    """The monitor's retries, counting full Active Set verifications."""
+    reads, refused, load_script = [], {}, bootstrap._load_script
+
+    def counting(path, name):
+        module = load_script(path, name)
+        if name == "plasma_ppu_settle_asset_set":
+            read = module.read_active
+            module.read_active = lambda root: reads.append(1) or read(root)
+        return module
+
+    monkeypatch.setattr(bootstrap, "_load_script", counting)
+
+    def settle(times=1):
+        for _ in range(times):
+            result = bootstrap._settle_activated_bundle(
+                paths, bootstrap._deployment_api_record(paths), refused)
+        return result and result["state"], len(reads)
+    return settle
+
+
+def test_p4_a_journal_that_cannot_match_costs_no_hash_and_one_line(tmp_path, monkeypatch, capsys):
+    co, paths, _sha = _activated_but_unpublished(tmp_path, "recovery_required")
+    _journal(co, api_transaction_id="c" * 32)
+    settle = _settle_repeatedly(paths, monkeypatch)
+    assert settle(5) == (None, 0)
+    assert capsys.readouterr().err.count("not settled") == 1
+    with co._deployment_lock():
+        assert settle(2) == (None, 0)
+    assert capsys.readouterr().err.count("not settled") == 1      # another reason
+    _journal(co, api_transaction_id="b" * 32)
+    assert settle() == ("succeeded", 1)
+
+
+def test_p4_a_refused_set_is_hashed_again_only_after_a_change(tmp_path, monkeypatch, capsys):
+    co, paths, sha = _activated_but_unpublished(tmp_path, "recovery_required")
+    manifest = co.paths.product_root / "assets/staged" / sha / "manifest.json"
+    original = manifest.read_bytes()
+    manifest.chmod(0o600)
+    manifest.write_bytes(original + b" ")
+    settle = _settle_repeatedly(paths, monkeypatch)
+    assert settle(4) == (None, 1)
+    assert capsys.readouterr().err.count("not settled") == 1
+    manifest.write_bytes(original)
+    assert settle() == ("succeeded", 2)
+
+
+def test_p4_a_read_error_is_not_remembered_as_a_verdict(tmp_path, monkeypatch):
+    _co, paths, _sha = _activated_but_unpublished(tmp_path, "recovery_required")
+    settle, read_text, failures = _settle_repeatedly(paths, monkeypatch), Path.read_text, [1, 1]
+
+    def flaky(path, *args, **kwargs):
+        if path.name == "active.json" and failures:
+            failures.pop()
+            raise OSError(5, "Input/output error")
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", flaky)
+    assert settle(2) == (None, 2)
+    assert settle() == ("succeeded", 3)
+
+
 def test_p4_assets_get_exposes_recovery_without_socket_or_ready_claim(tmp_path):
     from .bootstrap_request_auth_fixture import auth as request_auth
     co, candidate, _ = stage(tmp_path)

@@ -424,6 +424,72 @@ def test_t17_sealed_site_is_recovery_and_never_cleared(tmp_path):
     assert seal.exists()                                  # never cleared by a state change
 
 
+@pytest.fixture
+def fenced(tmp_path, monkeypatch):
+    """RECOVERY behind the real POST: one sealed Site, everything else healthy."""
+    server, paths = _bootstrap(tmp_path)
+    server.post_runner, server.server_address = None, ("127.0.0.1", 9)
+    server.controller_module = controller
+    server.engine = SimpleNamespace(public_status=lambda _clock: {"controller_state": "NORMAL"})
+    monkeypatch.setattr(server.operations, "runtime_admission", lambda _socket: {"state": "IDLE"})
+    monkeypatch.setattr(service, "_readiness_module", lambda: SimpleNamespace(
+        check=lambda *_a, **_k: {"g13": "PASS"}))
+    monkeypatch.setattr(controller.PPUSafetyProbe, "extra_blockers", lambda _self: [])
+    release = {"id": "runtime-release", "installed": True, "integrity": "VERIFIED"}
+    inventories = []
+    monkeypatch.setattr(service, "_platform_inventory", lambda *_a: inventories.append(1) or {
+        "components": [dict(release)]})
+    seal = paths.seal_dir / "site1.sealed"
+    seal.parent.mkdir(parents=True)
+    seal.write_text("SAFE_OFF_UNCONFIRMED\n")
+    ppu_operation_state.publish(paths, "RECOVERY")
+
+    def retry(times=1):
+        for _ in range(times):
+            server._last_recovery_post = 0.0
+            server.reconcile_operation_state()
+        return ppu_operation_state.state(paths), len(inventories)
+
+    return SimpleNamespace(server=server, paths=paths, seal=seal, retry=retry, release=release)
+
+
+def test_unchanged_recovery_repeats_no_inventory_and_still_recovers_by_itself(fenced):
+    assert fenced.retry(5) == ("RECOVERY", 1)
+    assert fenced.server.last_post["failed"] == ["site_safety"]
+    fenced.seal.unlink()
+    assert fenced.retry() == ("IDLE", 2)                   # PASS only from a full POST
+
+
+def test_a_changed_recovery_observation_is_judged_again(fenced, monkeypatch):
+    fenced.retry(2)
+    (fenced.paths.seal_dir / "site2.sealed").write_text("SAFE_OFF_UNCONFIRMED\n")
+    assert fenced.retry(2) == ("RECOVERY", 2)
+    assert fenced.server.last_post["checks"][-1]["detail"]["sealed_sites"] == [1, 2]
+    monkeypatch.setattr(fenced.server.operations, "runtime_admission",
+                        lambda _socket: {"state": "RECOVERY_REQUIRED"})
+    assert fenced.retry(2) == ("RECOVERY", 3)
+    ppu_operation_state.publish(fenced.paths, "RECOVERY")  # a new RECOVERY, same reason
+    assert fenced.retry(2) == ("RECOVERY", 4)
+
+
+def test_a_failure_only_the_inventory_can_see_is_always_rechecked(fenced):
+    fenced.seal.unlink()
+    fenced.release["integrity"] = "FAILED"
+    assert fenced.retry(3) == ("RECOVERY", 3)
+    fenced.release["integrity"] = "VERIFIED"
+    assert fenced.retry() == ("IDLE", 4)
+
+
+def test_a_crashed_recheck_is_never_kept_as_the_result(fenced, monkeypatch):
+    fenced.retry(2)
+    with monkeypatch.context() as broken:
+        broken.setattr(controller.PPUSafetyProbe, "seals", lambda _self: 1 / 0)
+        assert fenced.retry() == ("RECOVERY", 1)
+    assert fenced.server.last_post["failed"] == ["post_execution"]
+    assert fenced.retry() == ("RECOVERY", 2)
+    assert fenced.server.last_post["failed"] == ["site_safety"]
+
+
 def _worker_guard(seal_dir: Path, site: int = 1) -> Path:
     """The marker exactly as the real Site Worker writes it before Adapter I/O."""
     core = object.__new__(site_worker.SiteWorkerCore)
