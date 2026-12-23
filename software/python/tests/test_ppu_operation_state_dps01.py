@@ -23,9 +23,11 @@ from types import SimpleNamespace
 import pytest
 
 from plasma_core.errors import ErrorCode, PlasmaError
+from plasma_server.site_manager import PPUExecutionLease
 
 from . import ppu_operation_state
 from .ppu_control_plane_fixture import control_plane_or_script
+from .test_c3_rest_flash_cycle import worker as site_worker
 from .test_runtime_activation import _m3_job, _m3_manager
 
 
@@ -420,6 +422,90 @@ def test_t17_sealed_site_is_recovery_and_never_cleared(tmp_path):
         assert ppu_operation_state.state(paths) == "RECOVERY"
         assert "site_safety" in server.last_post["failed"], server.last_post.get("detail")
     assert seal.exists()                                  # never cleared by a state change
+
+
+def _worker_guard(seal_dir: Path, site: int = 1) -> Path:
+    """The marker exactly as the real Site Worker writes it before Adapter I/O."""
+    core = object.__new__(site_worker.SiteWorkerCore)
+    core.seal_dir, core.epoch = seal_dir, "epoch-1"
+    seal_dir.mkdir(parents=True, exist_ok=True)
+    core._begin_operation_guard(site)
+    return seal_dir / f"site{site}.sealed"
+
+
+def test_running_job_marker_is_programming_but_its_leftover_is_recovery(tmp_path):
+    """BSW-01 HIL: the in-flight guard of a normal Job must not cost the next Batch."""
+    server, paths = _bootstrap(tmp_path, runtime_socket=tmp_path / "rt.sock")
+    ppu_operation_state.publish(paths)
+    with _runtime(tmp_path, paths.operation_state) as rt:
+        reservation = _acquire(rt)
+        rt.manager._execution_lease = PPUExecutionLease("rest_client", "batch-1", {"job-1"})
+        marker = _worker_guard(paths.seal_dir)
+        for _ in range(3):
+            server.reconcile_operation_state()
+        assert server.operation_status()["operation_state"] == "PROGRAMMING"
+        # The Job ended without proving SAFE_OFF: same marker, still reserved.
+        rt.manager._execution_lease = None
+        server.reconcile_operation_state()
+        assert ppu_operation_state.state(paths) == "RECOVERY"
+        _release(rt, reservation)
+    assert marker.exists()
+
+
+def _scripted(tmp_path, *observations):
+    """One monitor step whose Runtime observations also change the marker files."""
+    server, paths = _bootstrap(tmp_path)
+    ppu_operation_state.publish(paths)
+    steps = iter(observations)
+
+    def observe():
+        state, busy, action = next(steps)
+        if action is not None:
+            action(paths.seal_dir)
+        return {"state": state, "execution_busy": busy}
+    server._runtime_admission = observe
+    server.reconcile_operation_state()
+    return ppu_operation_state.state(paths)
+
+
+def test_job_starting_or_ending_during_the_step_is_not_a_seal(tmp_path):
+    starts = ("IDLE", False, _worker_guard)
+    assert _scripted(tmp_path / "start", starts, ("BUSY", True, None)) == "IDLE"
+    ends = ("IDLE", False, lambda seals: (seals / "site1.sealed").unlink())
+    assert _scripted(tmp_path / "end", ("BUSY", True, _worker_guard), ends) == "IDLE"
+
+    def next_job(seals):
+        (seals / "site1.sealed").unlink()
+        _worker_guard(seals)
+    assert _scripted(tmp_path / "next", ("BUSY", True, _worker_guard),
+                     ("BUSY", False, next_job)) == "IDLE"
+
+
+@pytest.mark.parametrize("content", [
+    b"", b"{", b"[]", b"SAFE_OFF_UNCONFIRMED", b'{"site": 1, "code": "SAFE_OFF_NOT_VERIFIED"}'])
+def test_any_other_marker_is_recovery_even_while_a_job_runs(tmp_path, content):
+    def seal(seals):
+        seals.mkdir(parents=True)
+        (seals / "site1.sealed").write_bytes(content)
+    assert _scripted(tmp_path, ("BUSY", True, seal), ("BUSY", True, None)) == "RECOVERY"
+
+
+def test_unreadable_marker_is_recovery_even_while_a_job_runs(tmp_path):
+    def seal(seals):
+        (seals / "site1.sealed").mkdir(parents=True)
+    assert _scripted(tmp_path, ("BUSY", True, seal), ("BUSY", True, None)) == "RECOVERY"
+
+
+def test_one_sealed_site_is_recovery_while_another_site_programs(tmp_path):
+    def seal(seals):
+        _worker_guard(seals, 1)
+        (seals / "site2.sealed").write_text('{"site": 2, "code": "SAFE_OFF_NOT_VERIFIED"}')
+    assert _scripted(tmp_path, ("BUSY", True, seal), ("BUSY", True, None)) == "RECOVERY"
+
+
+@pytest.mark.parametrize("state", ["DOWN", "UNKNOWN", "RECOVERY_REQUIRED", "BUSY", "IDLE"])
+def test_in_flight_marker_without_an_observed_running_job_is_recovery(tmp_path, state):
+    assert _scripted(tmp_path, ("BUSY", True, _worker_guard), (state, None, None)) == "RECOVERY"
 
 
 def test_t19_each_ppu_has_its_own_state_and_failure(tmp_path):
