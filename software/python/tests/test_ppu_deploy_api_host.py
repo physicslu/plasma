@@ -555,26 +555,26 @@ def test_console_b2_requires_operator_chosen_sha_before_any_request(tmp_path):
     assert fake.calls == []
 
 
-def test_console_fpga_b3_denies_implicit_load_but_allows_explicit_stage_only(tmp_path):
+@pytest.mark.parametrize("mode, action", [
+    ("stage_only", "bundle.install"), ("activate", "bundle.activate"),
+])
+def test_console_fpga_b3_without_load_never_carries_the_load_authorization(tmp_path, mode, action):
     api, fake = make(tmp_path)
     upload_id, tx = "a" * 32, "e" * 32
     admitted = client.DeploymentSubmission(upload_id, tx, "admitted", "a" * 64)
     fake.override["/v1/deployment"] = (
         200, json.dumps({"ok": True, "deployment":
                          _admitted_bundle_record(upload_id, tx)}).encode())
-    with pytest.raises(client.DeploymentAPIError, match="B3_FPGA_ACTIVATION_REQUIRES_EXPLICIT_LOAD"):
-        api.install_bundle(admitted, mode="activate", fpga_load=False)
-    assert [path for _method, path, _body in fake.calls] == ["/v1/deployment"]
     fake.override["/v1/deployments"] = (
         202, json.dumps({"ok": True, "deployment": _queued_b3_record(
-            upload_id, tx, "a" * 64, mode="stage_only", fpga_load=False,
+            upload_id, tx, "a" * 64, mode=mode, fpga_load=False,
         )}).encode())
-    result = api.install_bundle(admitted, mode="stage_only", fpga_load=False)
+    result = api.install_bundle(admitted, mode=mode, fpga_load=False)
     assert result.state == "queued"
     body = fake.calls[-1][2]
-    assert body["mode"] == "stage_only"
+    assert body["mode"] == mode
     assert body["fpga_load"] is False
-    owner.verify(body["authorization"], credential=TOKEN, action="bundle.install",
+    owner.verify(body["authorization"], credential=TOKEN, action=action,
                  device_id=DEVICE, subject_sha256="a" * 64, transaction_id=tx)
 
 

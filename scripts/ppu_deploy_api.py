@@ -470,9 +470,10 @@ class BootstrapAPIClient:
 
         Standard ``activate`` publishes the verified Set under the trusted
         Runtime quiesce lease. Explicit ``stage_only`` does not publish Active.
-        A Bundle containing FPGA Image requires caller-supplied ``fpga_load=True``
-        and the separate FPGA-load owner authorization; never infer privilege
-        from a missing wire field. No Package/DUT execution is performed.
+        ``fpga_load=True`` also loads the Bundle's FPGA Image and needs the
+        separate FPGA-load owner authorization; with ``False`` the Image stays
+        unloaded until a Job's FPGA resolution. Never infer privilege from a
+        missing wire field. No Package/DUT execution is performed.
         The admission receipt must be read back from the current device and
         match the operator's archive SHA256; a fresh mode-specific
         ``bundle.install`` / ``bundle.activate`` /
@@ -506,8 +507,6 @@ class BootstrapAPIClient:
             type(package) is dict and package.get("kind") == "fpga-image"
             for package in plan.get("packages", [])
         )
-        if mode == "activate" and has_fpga_image and not fpga_load:
-            raise DeploymentAPIError("B3_FPGA_ACTIVATION_REQUIRES_EXPLICIT_LOAD")
         if fpga_load and not has_fpga_image:
             raise DeploymentAPIError("B3_FPGA_LOAD_REQUIRES_FPGA_IMAGE")
         body = self._install_body(admitted, mode, fpga_load)

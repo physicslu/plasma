@@ -121,7 +121,9 @@ class FakeCoordinator:
             assert body["plan_transaction_id"] == "d" * 32
             assert body["asset_set_sha256"] == self.fpga_plan["asset_set_sha256"]
             if self.fpga_switch_raises:
-                raise TimeoutError("FPGA switch response lost")
+                raise self.fpga_switch_raises if isinstance(
+                    self.fpga_switch_raises, Exception) else TimeoutError(
+                    "FPGA switch response lost")
             tx = "f" * 32
             self.deployment = {"transaction_id": tx, "kind": "fpga-resolve",
                                "state": self.fpga_switch_final,
@@ -137,7 +139,8 @@ class FakeCoordinator:
         assert body["admission_transaction_id"] == "b" * 32
         self.b3_body = body
         if self.b3_raises:
-            raise TimeoutError("B3 response lost")
+            raise self.b3_raises if isinstance(self.b3_raises, Exception) else TimeoutError(
+                "B3 response lost")
         tx = "c" * 32
         self.deployment = {"transaction_id": tx, "state": self.b3_final,
                            "result": {"result": "PASS"} if self.b3_final == "succeeded" else None}
@@ -1654,12 +1657,12 @@ def test_user_bundle_passes_the_host_only_ppu_bundle_verifier(tmp_path):
         "platform-provider", "programming-profile", "firmware-asset"]
 
 
-def custom_fpga_bundle(route, raw):
+def custom_fpga_bundle(route, raw, bitstream=b"host test"):
     from dataclasses import replace
     from .ppu_fpga_qualification_fixture import SYNTHETIC_HWH, synthetic_image
 
     explicit = replace(route, capabilities={**route.capabilities, "fpga_package": "custom-ip"})
-    files, _ = synthetic_image(bytes.fromhex("ffffffff665599aa") + b"host test",
+    files, _ = synthetic_image(bytes.fromhex("ffffffff665599aa") + bitstream,
                                hwh_bytes=SYNTHETIC_HWH, manifest_overrides={
         "uio_name": "uio1",
         "mmio_resources": None,  # Legacy ABI-v5 shape with both Sites.

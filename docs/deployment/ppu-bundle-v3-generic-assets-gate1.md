@@ -39,9 +39,9 @@ See the [canonical manifest contract](../architecture/ppu-canonical-bundle-packa
 | Explicit B3 contract | Required B3 authority | Result |
 | --- | --- | --- |
 | `mode: "stage_only", fpga_load: false` | `bundle.install` | Verified staging only; `active_asset_set: null` |
-| `mode: "activate", fpga_load: false` with **no** FPGA Package | `bundle.activate` | Verified staging then atomic Active selection under the trusted Runtime lease; no FPGA reload |
+| `mode: "activate", fpga_load: false` | `bundle.activate` | Verified staging then atomic Active selection under the trusted Runtime lease; no FPGA reload. An FPGA Package stays unloaded until Job FPGA resolution |
 | `mode: "activate", fpga_load: true` with FPGA Package | `bundle.activate-fpga-load` | Existing protected Root load, Identity PASS, then Active publication while lease remains held |
-| `activate` FPGA Bundle with `fpga_load: false`; `stage_only` with `fpga_load: true`; absent/invalid flags | Denied | No implicit load privilege, no false activation success |
+| `fpga_load: true` without an FPGA Package; `stage_only` with `fpga_load: true`; absent/invalid flags | Denied | No implicit load privilege, no false activation success |
 
 Each successful receipt records `mode`, `ready: false`, the exact
 archive SHA, Coordinator journal transaction and one of

@@ -29,15 +29,15 @@ signature, Master approval or device authorization.
 - Console \`reconcile_bundle_assets(full_bundle_bytes, fpga_load=explicit_choice)\` fetches the
   PPU Active identity: if the digest matches it returns \`ALREADY_ACTIVE\`
   without upload; otherwise uploads the **whole Bundle** through B1,
-  obtains B2, and explicitly requests B3 `mode="activate"`, including
-  `fpga_load=true` plus matching authorization for FPGA Bundles. It returns
+  obtains B2, and explicitly requests B3 `mode="activate"` with the caller's
+  `fpga_load` choice and the matching authorization. It returns
   \`B3_INSTALL_QUEUED\`, **not** \`ACTIVE\` or \`READY\`.
 - B3 `mode="stage_only", fpga_load=false` intentionally leaves the Active
-  pointer untouched. Standard `mode="activate"` without FPGA Package
+  pointer untouched. Standard `mode="activate", fpga_load=false`
   atomically selects the verified Set under the existing Runtime lease.
-  An FPGA Bundle requires explicit `fpga_load=true` and separate
-  `bundle.activate-fpga-load` authorization; it publishes `active.json`
-  only after protected Root Identity PASS
+  It loads no FPGA Image: Job FPGA resolution does that later. Explicit
+  `fpga_load=true` needs separate `bundle.activate-fpga-load` authorization
+  and publishes `active.json` only after protected Root Identity PASS
   ([B3 FPGA load Gate 1](ppu-bundle-v3-b3-fpga-load-gate1.md)).
 
 ## Activation and authoritative cross-process Job Quiescence

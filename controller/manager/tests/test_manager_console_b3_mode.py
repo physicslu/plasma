@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import pytest
 
-from plasma_manager.bootstrap import BootstrapManagerError, ManagerBootstrapCoordinator
+from plasma_manager.bootstrap import (
+    BootstrapManagerError, BootstrapRequestRefused, ManagerBootstrapCoordinator,
+)
 
 UPLOAD = "a" * 32
 DIGEST = "b" * 64
@@ -152,3 +154,39 @@ def test_fpga_resolve_execute_requires_a_queued_owner_authorized_answer(deployme
             "kind": "fpga-resolve", "plan_transaction_id": PLAN_TX,
             "asset_set_sha256": FPGA_SHA})
     assert len(client.sent) == 1
+
+
+EXECUTE = {"kind": "fpga-resolve", "plan_transaction_id": PLAN_TX, "asset_set_sha256": FPGA_SHA}
+
+
+def answering(status, response):
+    client = FakeBootstrapClient()
+    client.start_deployment = lambda *_args: (status, response)
+    return coordinator(client)
+
+
+@pytest.mark.parametrize("body", [console_b3_body(False), EXECUTE])
+@pytest.mark.parametrize("answer, code", [
+    ({"error": "bootstrap_request_rejected", "message": "B3_B2_ADMISSION_EXPIRED"},
+     "B3_B2_ADMISSION_EXPIRED"),
+    ({"error": "operation_state_refused", "code": "DEPLOYMENT_RUNNING"}, "DEPLOYMENT_RUNNING"),
+])
+def test_the_ppus_own_refusal_is_a_known_result(body, answer, code):
+    with pytest.raises(BootstrapRequestRefused, match="not a queued transaction") as refused:
+        answering(409, {"ok": False, **answer}).start_deployment("z2", body)
+    assert refused.value.code == code
+
+
+@pytest.mark.parametrize("body", [console_b3_body(False), EXECUTE])
+@pytest.mark.parametrize("status, response", [
+    (401, {"ok": False, "error": "bootstrap_request_rejected", "message": "X"}),
+    (500, {"ok": False, "error": "bootstrap_request_rejected", "message": "X"}),
+    (409, {"ok": True, "error": "bootstrap_request_rejected", "message": "X"}),
+    (409, {"ok": False, "error": "something_else", "message": "X"}),
+    (409, {"ok": False, "error": "bootstrap_request_rejected"}),
+    (202, {"ok": True, "deployment": {"state": "recovery_required"}}),
+])
+def test_any_other_answer_is_not_a_refusal(body, status, response):
+    with pytest.raises(BootstrapManagerError) as unproven:
+        answering(status, response).start_deployment("z2", body)
+    assert not isinstance(unproven.value, BootstrapRequestRefused)

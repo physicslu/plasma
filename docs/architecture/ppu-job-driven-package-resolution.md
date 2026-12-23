@@ -9,8 +9,9 @@
 > **Implementation status (P4-02, 2026-11-05):** Standard Bundle v3 B3
 > Install/Verify now selects the Active Set under the existing Coordinator
 > deployment lock and Runtime connection-held Job quiescence lease.
-> `mode: "stage_only"` is the explicit exception. FPGA Bundles require
-> `fpga_load: true` with separate owner authorization and Root Identity PASS.
+> `mode: "stage_only"` is the explicit exception. An FPGA Bundle may activate
+> without loading; loading in B3 (`fpga_load: true`) needs separate owner
+> authorization and Root Identity PASS.
 > The older B4/explicit activation design steps below document the prior
 > architectural intent; consult the
 > [current B3 contract](../deployment/ppu-bundle-v3-generic-assets-gate1.md)

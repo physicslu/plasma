@@ -318,17 +318,19 @@ class UserBundleTests(unittest.TestCase):
             self.server.start_deployment(body)
         self.assertFalse(self.paths.product_root.exists())
 
-    def test_fpga_requires_explicit_load_and_separate_owner_privilege(self):
+    def test_fpga_activates_without_load_and_load_needs_its_own_owner_privilege(self):
         self.fpga()
         b2 = self.admit()
         self.assertEqual(b2["result"]["fpga_static_qualification"], "STATIC_QUALIFIED")
-        with self.assertRaisesRegex(bootstrap.BootstrapServiceError, "REQUIRES_EXPLICIT_LOAD"):
-            self.server.start_deployment(install_body(self.paths, b2, mode="activate", fpga_load=False))
         body = install_body(self.paths, b2, mode="activate", fpga_load=True)
         body["authorization"] = install_body(self.paths, b2, mode="activate", fpga_load=False)["authorization"]
         with self.assertRaisesRegex(bootstrap.BootstrapServiceError, "ACTION_MISMATCH"):
             self.server.start_deployment(body)
         self.assertFalse(self.paths.product_root.exists())
+        self.server.start_deployment(install_body(self.paths, b2, mode="activate", fpga_load=False))
+        result = self.finish()
+        self.assertEqual((result["state"], result["result"]["fpga"]), ("succeeded", "NOT_RUN"))
+        self.assertEqual(self.co.asset_status()["asset_set_sha256"], self.digest)
         self.co.root_bundle_loader.assert_not_called()
 
     def test_fpga_abi_mismatch_is_denied_at_b2(self):

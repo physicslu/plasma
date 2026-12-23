@@ -68,7 +68,7 @@ from plasma_core.errors import ErrorCode
 from plasma_core.models import new_job_id
 from . import production_log
 from .shared_control import SharedControlError, shared_boundary, shared_control_reason
-from .bootstrap import PPU_CLASS_MOCK, PPU_CLASS_UNKNOWN, BootstrapManagerError
+from .bootstrap import PPU_CLASS_MOCK, PPU_CLASS_UNKNOWN, BootstrapManagerError, BootstrapRequestRefused
 from .client import PPUHTTPError, PPUTransportError
 
 ROUTES_ENV = "PLASMA_PROGRAMMING_ROUTES_ROOT"
@@ -2285,8 +2285,9 @@ class BundleProgrammingWorkflow:
         """B1 upload -> B2 admit -> B3 activate one Bundle (never an FPGA load).
 
         The one implementation of Manager-driven activation. A failure up to
-        B2 is definitive (``_StepFailure``); once B3 may have been submitted
-        a failure is ``_OutcomeUnknown`` and is never resubmitted.
+        B2, or the PPU's own refusal of B3, is definitive (``_StepFailure``);
+        any other failure once B3 may have been submitted is
+        ``_OutcomeUnknown`` and is never resubmitted.
         """
         archive, digest = bundle.archive, bundle.archive_sha256
         if not self.gate.try_begin_platform_launch(alias):
@@ -2326,12 +2327,15 @@ class BundleProgrammingWorkflow:
                 raise
             except Exception as exc:  # B1/B2 never activate anything: definitive failure.
                 raise _StepFailure(f"B1_B2_FAILED_{type(exc).__name__}") from exc
-            # After this point a failure is never definitive: B3 may have started.
+            # From here only the PPU's own refusal is definitive: B3 may have started.
             try:
                 status, queued = self.coordinator.start_deployment(alias, {
                     "kind": "bundle", "upload_id": upload_id, "archive_sha256": digest,
                     "admission_transaction_id": admission_tx, "mode": "activate",
                     "fpga_load": False})
+            except BootstrapRequestRefused as exc:
+                step("B3_SUBMIT", "BLOCKED", code=exc.code)
+                raise _StepFailure("B3_SUBMISSION_REFUSED", outcome="BLOCKED") from exc
             except Exception as exc:
                 raise _OutcomeUnknown("B3_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT") from exc
             b3 = queued.get("deployment") if isinstance(queued, dict) else None
@@ -2386,8 +2390,9 @@ class BundleProgrammingWorkflow:
         Plan (read-only on the PPU): ``reuse`` returns False untouched;
         ``refuse`` blocks this PPU with the Coordinator's code; ``switch``
         submits the one owner-authorized execute and polls it like B3, then
-        returns True. After submission a failure is ``_OutcomeUnknown`` and is
-        never resubmitted. Nothing here touches a DUT.
+        returns True. Unless the PPU itself refused it, a failure after
+        submission is ``_OutcomeUnknown``. Neither is resubmitted. Nothing here
+        touches a DUT.
         """
         status, planned = self.coordinator.start_deployment(alias, {
             "kind": "fpga-resolve",
@@ -2427,11 +2432,14 @@ class BundleProgrammingWorkflow:
             raise _StepFailure("PPU_CONTROL_PLANE_BUSY", outcome="BLOCKED")
         try:
             try:
-                # After this point a failure is never definitive: the switch may run.
+                # From here only the PPU's own refusal is definitive: the switch may run.
                 try:
                     status, queued = self.coordinator.start_deployment(alias, {
                         "kind": "fpga-resolve", "plan_transaction_id": plan_tx,
                         "asset_set_sha256": digest})
+                except BootstrapRequestRefused as exc:
+                    step("FPGA_SWITCH_SUBMIT", "BLOCKED", code=exc.code)
+                    raise _StepFailure("FPGA_SWITCH_SUBMISSION_REFUSED", outcome="BLOCKED") from exc
                 except Exception as exc:
                     raise _OutcomeUnknown(
                         "FPGA_SWITCH_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT") from exc
