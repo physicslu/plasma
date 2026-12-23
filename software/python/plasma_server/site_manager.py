@@ -163,7 +163,6 @@ class SiteManager:
                 site,
                 handler,
                 self.output,
-                config.server.log_root,
                 self._semaphore,
                 config.server.max_queue_depth_per_site,
             )

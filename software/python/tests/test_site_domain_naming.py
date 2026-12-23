@@ -43,14 +43,13 @@ class SiteDomainNamingTests(unittest.TestCase):
         self.assertEqual(metadata["image_size"], 3)
         self.assertEqual(metadata["image_sha256"], request.image_sha256)
 
-    def test_site_audit_paths_and_readback_names_are_canonical(self) -> None:
+    def test_site_audit_identity_and_readback_names_are_canonical(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            logger = JobEventLogger(root / "logs", 2, "site-audit")
+            logger = JobEventLogger(root, 2, "site-audit")
             logger.event("test_event")
 
-            self.assertEqual(logger.text_path.parent.name, "SITE2")
-            record = json.loads(logger.jsonl_path.read_text(encoding="utf-8").strip())
+            record = json.loads(logger.path.read_text(encoding="utf-8").strip())
             self.assertEqual(record["site_id"], 2)
 
             output = OutputManager(root / "output")

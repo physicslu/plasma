@@ -186,7 +186,7 @@ The Manager read-only aggregation path can expose safe latest-Job summaries, so 
 
 The Production Mock prototype additionally shows a bounded browser log for the Mock Jobs it actually submits and observes. This is execution diagnostics for the prototype, not the complete factory programming ledger.
 
-The authoritative detailed event source already exists locally on each PPU: `JobEventLogger` writes structured JSONL under the Plasma Server `log_root`, including job, Site, stage/progress, completion, failure, cancellation, timeout and related events.
+The authoritative detailed event source already exists locally on each PPU: `JobEventLogger` writes structured JSONL (`events.jsonl`) in the Job's Receipt directory under the Plasma Server `output_root`, including job, Site, stage/progress, completion, failure, cancellation, timeout and related events.
 
 The intended production logging transport remains:
 

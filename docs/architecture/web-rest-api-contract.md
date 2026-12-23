@@ -382,6 +382,12 @@ production history. Expiry and capacity pressure clean confirmed PASS first,
 then confirmed/backed-up abnormal outcomes, oldest first. Active, unacknowledged,
 UNKNOWN/recovery-pending and unresolved SAFE_OFF evidence remains protected.
 
+Each Job's diagnostic trail is one `events.jsonl` inside its Receipt directory,
+so the same limits and protections apply and it counts against the same byte
+cap. A confirmed PASS ACK removes it (the Receipt already holds the result);
+`PLASMA_M0_TIMING=1` on the Runtime keeps it until the Receipt is retired.
+Recovery, ACK and replay never read it.
+
 Evidence ACK now carries `verified_outcome` (PASS or FAIL),
 `safe_off_verified:true`, and `debug_evidence_sha256` in addition to PPU/Site/Job
 identity. Before ACK the Manager retrieves the complete exact-ID receipt,

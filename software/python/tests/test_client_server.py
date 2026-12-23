@@ -555,6 +555,44 @@ class OutcomeRetentionTests(unittest.TestCase):
         for job in ("pass-young", "fail-young", "unacknowledged", "active", "unknown", "unsafe", "not-backed-up"):
             self.assertTrue((self.output.job_directory(job) / "result.json").exists())
 
+    def test_job_events_follow_the_receipt_and_leave_with_a_confirmed_pass(self):
+        import os
+        from unittest.mock import patch
+        from plasma_core.job_logging import JobEventLogger
+        ack = {"safe_off_verified": True, "debug_evidence_sha256": "d" * 64}
+
+        def job(job_id, state, verified=None, age=0, **env):
+            directory = self.receipt(job_id, state, age=age, ack=False)
+            JobEventLogger(directory, 1, job_id).event("job_started")
+            if verified:
+                with patch.dict(os.environ, {"PLASMA_M0_TIMING": "0", **env}):
+                    self.output.acknowledge_evidence("ppu", 1, job_id,
+                                                     verified_outcome=verified, **ack)
+            return directory / "events.jsonl"
+
+        self.assertFalse(job("pass", "success", "PASS").exists())
+        self.assertTrue((self.output.root / "pass" / "result.json").exists())
+        kept = [job("pass-unacknowledged", "success", age=60),
+                job("running", "running", age=60),
+                job("unknown", "failed", age=60),
+                job("pass-not-confirmed", "success", "FAIL", age=29),
+                job("fail-young", "failed", "FAIL", age=29),
+                job("pass-diagnosed", "success", "PASS", age=6, PLASMA_M0_TIMING="1")]
+        retired = [job("fail-old", "failed", "FAIL", age=31),
+                   job("pass-diagnosed-old", "success", "PASS", age=8, PLASMA_M0_TIMING="1")]
+        self.assertTrue(all(path.exists() for path in kept + retired))
+        self.assertEqual(self.output.maintain_receipts(now=self.now)["retired"], len(retired))
+        self.assertTrue(all(path.exists() for path in kept))
+        self.assertFalse(any(path.exists() for path in retired))
+        # An unremovable trail never fails a durable ACK.
+        with patch.object(Path, "unlink", side_effect=OSError("read-only")):
+            self.assertTrue(job("pass-stuck", "success", "PASS").exists())
+        self.assertTrue(self.output.evidence_acknowledged("pass-stuck"))
+        # The trail counts against the Receipt capacity.
+        before = self.output.receipt_storage_bytes()
+        JobEventLogger(self.output.root / "running", 1, "running").event("x", note="y" * 4096)
+        self.assertGreater(self.output.receipt_storage_bytes(), before + 4096)
+
     def test_pressure_prefers_confirmed_pass_and_then_oldest(self):
         self.output.max_receipts = 2
         self.receipt("older-fail", "failed", age=20)

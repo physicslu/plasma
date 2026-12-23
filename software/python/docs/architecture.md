@@ -136,7 +136,7 @@ SITE N == site_id N
 
 ## 資料持久化
 
-PPU 目前使用檔案持久化 Job state、result、audit log 與 read-back output。Canonical Job log 使用 `SITE<n>` 路徑與 `site_id`，read-back binary 使用 `read_SITE<n>_...`。
+PPU 目前使用檔案持久化 Job state、result、audit log 與 read-back output。每個 Job 的診斷事件是其 Receipt 目錄中的 `events.jsonl`（含 `site_id`），read-back binary 使用 `read_SITE<n>_...`。
 
 Plasma Manager 的 last-known observation 可選擇 memory-only 或 SQLite；這是 fleet availability aid，不得成為 PPU execution dependency。
 

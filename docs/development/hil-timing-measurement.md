@@ -12,7 +12,7 @@
 | PPU `/proc` 取樣（選用） | admission／OpenOCD 程序起訖、kernel 等待點（lock／flock）、Runtime 主執行緒 CPU | `proc-trace`、`proc-analyze` |
 | PPU 上單獨計時（選用） | `read_active`、`preflight_runtime_flash`、`load_engine` 耗時 | `preadmission-profile` |
 
-`stage_timing` 事件由 Runtime 寫入 `/var/log/plasma/<UTC 日期>/SITE<n>/<job_id>.jsonl`，每筆含 `phase`、`t_ms`（從 `job_started` 起算）與 `duration_ms`。`site_worker` 這一筆帶有 `admission_ms`、`openocd_ms`、`revoke_ms`、`admission_start_unix_ms`、`openocd_start_unix_ms`，以及 `admission_root_*`（Root admission 自己回報的分段）。`load_engine_cache`／`qualify_reference_cache` 的 `hit` 表示該 Job 是否沿用已驗證結果。
+`stage_timing` 事件由 Runtime 寫入 `/var/lib/plasma/output/<job_id>/events.jsonl`，每筆含 `phase`、`t_ms`（從 `job_started` 起算）與 `duration_ms`。`site_worker` 這一筆帶有 `admission_ms`、`openocd_ms`、`revoke_ms`、`admission_start_unix_ms`、`openocd_start_unix_ms`，以及 `admission_root_*`（Root admission 自己回報的分段）。`load_engine_cache`／`qualify_reference_cache` 的 `hit` 表示該 Job 是否沿用已驗證結果。
 
 ## 2. 接線與預設通道
 
@@ -43,7 +43,7 @@
 
    每次量測使用新的 `--journal`；既有 journal 會拒絕第二次送出。回應遺失時用 `plasmactl program reconcile --journal run/journal.json`（唯讀），不要重送。CPU／RAM 用下方選用的 `proc-trace` 取得。
 
-3. **取回 Job log**（Z2，需 root 讀取）：從 `report.json` 的 `batch.sites[].attempts[].job_id` 找 `/var/log/plasma/<日期>/SITE<n>/<job_id>.jsonl`。
+3. **取回 Job log**（Z2，需 root 讀取）：從 `report.json` 的 `batch.sites[].attempts[].job_id` 找 `/var/lib/plasma/output/<job_id>/events.jsonl`。PASS Job 的這個檔案在 Manager ACK 後會移除；要量測 PASS Job，Runtime 必須在送出 Batch 前以 `PLASMA_M0_TIMING=1` 執行。
 
 4. **分析與彙整**：
 
