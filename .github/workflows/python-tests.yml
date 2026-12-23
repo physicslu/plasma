@@ -186,7 +186,9 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: software/python/pyproject.toml
+          cache-dependency-path: |
+            software/python/pyproject.toml
+            software/python/ci-constraints.txt
       - name: Test repository secret-file safety
         run: bash scripts/tests/test-repository-secret-safety.sh
       - name: Enforce installed-package Runtime Data Root contract
@@ -200,7 +202,13 @@ jobs:
       - name: Test Engineering Mock deployment wiring
         run: bash scripts/tests/test-plasmactl-engineering-mock.sh
       - name: Install package
-        run: python -m pip install -e "./software/python[dev]"
+        # Pinned so a dependency release between PR and merge cannot change the
+        # environment that the validation receipt is bound to.
+        run: >-
+          python -m pip install
+          -c software/python/ci-constraints.txt
+          --build-constraint software/python/ci-constraints.txt
+          -e "./software/python[dev]"
       - name: Scope Controller wheelhouse acceptance
         id: wheelhouse-scope
         env:
@@ -292,7 +300,10 @@ jobs:
       - name: Install portable PLASMA Unified CLI (host only)
         # Not editable: its source egg-info has no RECORD, which would restrict
         # this job's validation receipt to component-only evidence.
-        run: python -m pip install "./utilities/plasmactl"
+        run: >-
+          python -m pip install
+          --build-constraint software/python/ci-constraints.txt
+          "./utilities/plasmactl"
       - name: Test portable PLASMA Unified CLI (host only)
         run: python -m pytest -q utilities/plasmactl/tests
       - name: Deny Site admission and revocation without Root ownership (host-only)
