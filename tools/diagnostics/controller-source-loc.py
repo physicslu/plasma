@@ -142,7 +142,7 @@ def web_layer(path):
         return "Presentation"
     if name.endswith("-api.ts") or name in {"gateway-transport.ts", "plasma-api.ts", "managed-factory-backend.ts"}:
         return "Data Access"
-    if name.endswith("-contract.ts") or name in {"chatgpt-auth.ts", "build-identity.ts", "product-version.ts"}:
+    if name.endswith("-contract.ts") or name in {"build-identity.ts", "product-version.ts"}:
         return "Cross-cutting/shared/unclassified"
     return "Application/Domain"
 
