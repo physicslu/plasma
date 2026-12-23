@@ -70,6 +70,13 @@ def _raise_if_refused(message: str, status: int, response: Any) -> None:
         raise BootstrapRequestRefused(message, code[:160])
 
 
+def _require_enrolled(answer: tuple[int, dict[str, Any]]) -> tuple[int, dict[str, Any]]:
+    if answer[0] == 401:
+        raise BootstrapCredentialError(
+            "PPU Bootstrap rejected the enrolled credential; re-enrollment is required")
+    return answer
+
+
 class BootstrapEndpointError(BootstrapManagerError):
     """This registered PPU is incompatible with the configured transport."""
 
@@ -619,19 +626,20 @@ class BootstrapHttpClient:
                           device_id=device_id, body=body, timeout_s=30.0)
 
     def commit_upload(self, credential: str, device_id: str, upload_id: str) -> tuple[int, dict[str, Any]]:
-        return self._json(
+        return _require_enrolled(self._json(
             "POST",
             f"/v1/uploads/{upload_id}/commit",
             credential=credential,
             device_id=device_id,
             body={"action": "commit"},
             timeout_s=30.0,
-        )
+        ))
 
     def start_deployment(self, credential: str, device_id: str,
                          body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
-        return self._json("POST", "/v1/deployments", credential=credential, device_id=device_id,
-                          body=body, timeout_s=10.0)
+        return _require_enrolled(self._json(
+            "POST", "/v1/deployments", credential=credential, device_id=device_id,
+            body=body, timeout_s=10.0))
 
     def assets(self, credential: str, device_id: str) -> tuple[int, dict[str, Any]]:
         """PPU-verified Active Asset Set identity (read-only, response MACed)."""
@@ -752,10 +760,7 @@ class ManagerBootstrapCoordinator:
     def _authenticated(self, alias: str):
         """Paired device proven by a MACed status, never by an anonymous read."""
         normalized, record, client, device_id, token = self._enrolled(alias)
-        status, payload = client.status(token, device_id)
-        if status == 401:
-            raise BootstrapCredentialError(
-                "PPU Bootstrap rejected the enrolled credential; re-enrollment is required")
+        status, payload = _require_enrolled(client.status(token, device_id))
         bootstrap = payload.get("bootstrap")
         if status != 200 or not isinstance(bootstrap, dict) or bootstrap.get("state") != "bootstrap_ready":
             raise BootstrapManagerError("PPU Bootstrap is not ready")
@@ -869,11 +874,17 @@ class ManagerBootstrapCoordinator:
         return client.append_chunk(token, device_id, upload_id, body)
 
     def commit_upload(self, alias: str, upload_id: str) -> tuple[int, dict[str, Any]]:
-        _normalized, _record, client, _payload, device_id, token = self._authenticated(alias)
+        _normalized, _record, client, device_id, token = self._enrolled(alias)   # as append_chunk
         return client.commit_upload(token, device_id, upload_id)
 
     def start_deployment(self, alias: str, body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
-        _normalized, record, client, _payload, device_id, token = self._authenticated(alias)
+        if body.get("kind") in {"bundle", "fpga-resolve"}:
+            # The request itself is bound to the device and controller generation
+            # and mutually authenticated; the PPU decides admission. Only a
+            # Runtime deployment reads the status content (below).
+            _normalized, record, client, device_id, token = self._enrolled(alias)
+        else:
+            _normalized, record, client, _payload, device_id, token = self._authenticated(alias)
         # Generic Bundle B2/B3: the Console's explicit request names the exact
         # archive SHA256 (and, for B3, the B2 transaction) the user confirmed.
         # The Manager turns that ONE choice into a device-bound Owner Operation
