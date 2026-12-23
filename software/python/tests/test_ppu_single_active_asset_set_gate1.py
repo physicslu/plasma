@@ -59,6 +59,83 @@ def test_p4_api_restart_reuses_coordinator_rollback_and_reports_failure(tmp_path
     assert assets.read_active(co.paths.product_root)["state"] == "EMPTY"
 
 
+def _activated_but_unpublished(tmp_path, state="running", **changes):
+    """The Coordinator committed the Active Set; the API record never got terminal."""
+    archive, sha = build_generic_assets(tmp_path / "a", bitstream=b"image-1")
+    co = make_coordinator(tmp_path)
+    co.quiescence_lease = nullcontext
+    co.execute_bundle_v3_install(b3_request(archive, sha, mode="activate"))
+    paths = bootstrap.ServicePaths(product_root=co.paths.product_root,
+                                   state_root=co.paths.bootstrap_state_root)
+    bootstrap._atomic_json(paths.deployment_record, {
+        "schema_version": 1, "upload_id": "a" * 32, "transaction_id": "b" * 32,
+        "state": state, "error_code": None, "error": None, "result": None,
+        "mode": "activate", "fpga_load": False,
+        "owner_authorization": {"subject_sha256": sha}, **changes})
+    return co, paths, sha
+
+
+@pytest.mark.parametrize("state", ["queued", "running", "recovery_required"])
+def test_p4_restart_after_a_committed_activation_settles_it(tmp_path, state):
+    co, paths, sha = _activated_but_unpublished(tmp_path, state)
+    files = (paths.coordinator_journal, co.paths.product_root / "assets/active.json")
+    before = [path.read_bytes() for path in files]
+    settled = bootstrap._recover_interrupted_api_deployment(paths)
+    assert settled["state"] == "succeeded" and settled["result"]["result"] == "PASS"
+    assert settled["result"]["active_asset_set"]["asset_set_sha256"] == sha
+    assert settled["result"]["settled_from"]["state"] == state
+    assert settled["result"]["coordinator_receipt"]["api_transaction_id"] == "b" * 32
+    assert bootstrap._deployment_api_record(paths) == settled
+    assert [path.read_bytes() for path in files] == before     # nothing ran again
+    assert bootstrap._recover_interrupted_api_deployment(paths) == settled
+
+
+def _journal(co, **changes):
+    record = co.journal.read()
+    co.journal.write(record, changes.pop("state", record.state), **changes)
+
+
+@pytest.mark.parametrize("break_proof", [
+    lambda co: _journal(co, api_transaction_id="c" * 32),
+    lambda co: _journal(co, artifact_sha256="d" * 64),
+    lambda co: _journal(co, asset_activation_fpga=True),
+    lambda co: _journal(co, state="fpga_loaded"),
+    lambda co: _journal(co, state="bundle_installed"),
+    lambda co: _journal(co, kind="asset-set"),
+    lambda co: (co.paths.product_root / "assets/active.json").unlink(),
+    lambda co: co.journal.path.unlink(),
+], ids=["other-transaction", "other-archive", "fpga", "fpga-loaded", "not-activated",
+        "other-kind", "no-active-set", "no-journal"])
+def test_p4_an_unproven_activation_stays_fenced(tmp_path, break_proof):
+    co, paths, _sha = _activated_but_unpublished(tmp_path)
+    break_proof(co)
+    assert bootstrap._recover_interrupted_api_deployment(paths)["state"] == "recovery_required"
+
+
+@pytest.mark.parametrize("changes", [
+    {"fpga_load": True}, {"mode": "stage_only"}, {"owner_authorization": None},
+    {"owner_authorization": {"subject_sha256": "d" * 64}}])
+def test_p4_a_request_for_anything_else_stays_fenced(tmp_path, changes):
+    _co, paths, _sha = _activated_but_unpublished(tmp_path, **changes)
+    assert bootstrap._recover_interrupted_api_deployment(paths)["state"] == "recovery_required"
+
+
+def test_p4_a_modified_active_set_stays_fenced(tmp_path):
+    co, paths, sha = _activated_but_unpublished(tmp_path)
+    manifest = co.paths.product_root / "assets/staged" / sha / "manifest.json"
+    manifest.chmod(0o600)
+    manifest.write_bytes(manifest.read_bytes() + b" ")
+    assert bootstrap._recover_interrupted_api_deployment(paths)["state"] == "recovery_required"
+
+
+def test_p4_a_coordinator_still_at_work_is_never_settled(tmp_path):
+    co, paths, _sha = _activated_but_unpublished(tmp_path, "recovery_required")
+    with co._deployment_lock():
+        assert bootstrap._settle_activated_bundle(
+            paths, bootstrap._deployment_api_record(paths)) is None
+    assert bootstrap._deployment_api_record(paths)["state"] == "recovery_required"
+
+
 def test_p4_assets_get_exposes_recovery_without_socket_or_ready_claim(tmp_path):
     from .bootstrap_request_auth_fixture import auth as request_auth
     co, candidate, _ = stage(tmp_path)

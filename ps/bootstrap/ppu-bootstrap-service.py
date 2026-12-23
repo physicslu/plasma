@@ -757,8 +757,55 @@ def _coordinator_safe_failure(
     }
 
 
+def _settle_activated_bundle(paths: ServicePaths, record: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Publish the API record a pointer-only Bundle activation never got to write.
+
+    The Coordinator commits ``asset_set_active`` before this record becomes
+    terminal; losing the Bootstrap in between left a successful activation
+    unresolved for good. Nothing is executed again: under the Coordinator lock
+    its journal must name this very API transaction and the Active Set must
+    verify as the owner-authorized archive. An FPGA load is never settled here.
+    The caller has no live deployment worker.
+    """
+    if (record is None or record["state"] not in DEPLOYMENT_API_IN_FLIGHT_STATES | {"recovery_required"}
+            or _record_kind(record) != "bundle" or record.get("mode") != "activate"
+            or record.get("fpga_load") is not False):
+        return None
+    try:
+        digest = record["owner_authorization"]["subject_sha256"]
+        fd = _open(paths.coordinator_lock, os.O_RDWR | os.O_CREAT | _NOFOLLOW | _CLOEXEC, 0o600)
+        with os.fdopen(fd, "rb") as lock_stream:
+            if not _private_regular_file(lock_stream.fileno()):
+                return None
+            fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            journal = _read_coordinator_journal(paths)
+            if journal is None or journal.get("asset_activation_fpga") is not False:
+                return None
+            active = _load_script(Path(__file__).with_name("ppu_asset_set.py"),
+                                  "plasma_ppu_settle_asset_set").read_active(paths.product_root)
+            evidence = {"result": "PASS", "mode": "activate", "stage": "bundle_install_and_activate",
+                        "ready": False, "archive_sha256": digest, "active_asset_set": active,
+                        "transaction": {"transaction_id": journal["transaction_id"]}}
+            receipt = _reconcile_b3_install_result(
+                paths, api_transaction_id=record["transaction_id"], previous_coordinator_id=None,
+                runner_result=evidence, fpga_load=False, mode="activate")
+            settled = {**record, "state": "succeeded", "updated_at_epoch_s": time.time(),
+                       "error_code": None, "error": None,
+                       "result": {**evidence, "coordinator_receipt": receipt, "settled_from": {
+                           "source": "coordinator_journal", "state": record["state"],
+                           "error_code": record.get("error_code"), "error": record.get("error")}}}
+            _atomic_json(paths.deployment_record, settled)
+            return settled
+    except Exception as exc:  # noqa: BLE001 - unproven: the recovery fence stays
+        sys.stderr.write(f"plasma-bootstrap activated Bundle not settled: {type(exc).__name__}\n")
+        return None
+
+
 def _recover_interrupted_api_deployment(paths: ServicePaths) -> dict[str, Any] | None:
     record = _deployment_api_record(paths)
+    settled = _settle_activated_bundle(paths, record)
+    if settled is not None:
+        return settled
     if record is not None and record.get("state") in DEPLOYMENT_API_IN_FLIGHT_STATES | {"recovery_required"}:
         journal = _read_coordinator_journal(paths)
         # Recover only an exact, durable Coordinator failure, never a stale
@@ -2002,6 +2049,10 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                                             reason="deployment ownership expired without execution")
         elif state == "RECOVERY" and now - self._last_recovery_post >= RECOVERY_POST_RETRY_S:
             self._last_recovery_post = now
+            with self.mutation_lock:
+                if not (self.deployment_thread is not None and self.deployment_thread.is_alive()):
+                    _settle_activated_bundle(self.bootstrap_paths,
+                                             _deployment_api_record(self.bootstrap_paths))
             self.run_post_transition(expect="RECOVERY")
 
     def start_operation_monitor(self) -> None:

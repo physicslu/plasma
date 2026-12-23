@@ -40,7 +40,13 @@ backup, Runtime service restart, FPGA load or DUT operations.
    Active Pointer. A previous B3-owned directory may be directly replaced,
    with no retained old-version backup/B4. Unknown/unowned or symlinked
    destinations are rejected. Failure after a possible write is
-   `recovery_required`, never silently retried.
+   `recovery_required`, never silently retried. One case is settled without
+   running anything again: a pointer-only activation the Coordinator already
+   committed (`asset_set_active`) whose Bootstrap record was never published.
+   At restart or in the periodic RECOVERY check, Bootstrap publishes it as
+   `succeeded` (`settled_from: coordinator_journal`) only if, under the
+   Coordinator lock, the journal names the same API transaction and the Active
+   Set verifies as the owner-authorized archive. FPGA loads stay fenced.
 6. **Only after real B3 PASS** can the reviewed Path 2 script explicitly
    run the Python Smoke payload as the unprivileged Z2 `nobody` user:
    `SMOKE_VERSION=0.1.0`, `ICPN=STM32F103C8T6`,
