@@ -121,6 +121,15 @@ class BootstrapServiceError(RuntimeError):
 RUNTIME_CONTROL_SOCKET = Path("/run/plasma-server/control.sock")
 
 
+def _operation_in_progress(marker: bytes | None) -> bool:
+    """The Site Worker's pre-I/O guard (``_begin_operation_guard``)."""
+    try:
+        value = json.loads(marker or b"")
+    except ValueError:
+        return False
+    return isinstance(value, dict) and value.get("code") == "OPERATION_IN_PROGRESS"
+
+
 @dataclass(frozen=True)
 class ServicePaths:
     product_root: Path = Path("/opt/plasma")
@@ -1930,6 +1939,27 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                 "IDLE" if passed else "RECOVERY", expect=expect,
                 reason="POST PASS" if passed else "POST FAIL: " + ",".join(post.get("failed") or []))
 
+    def _sealed_sites(self, runtime: dict[str, Any]) -> tuple[list[int], dict[str, Any]]:
+        """Sites whose marker is a seal, not a running Job's in-flight guard.
+
+        The Site Worker keeps the same marker file for the whole of every
+        hardware operation and leaves it in place, content unchanged, when the
+        outcome is UNKNOWN. So the content alone never clears a Site: it must
+        name an operation in progress while the Runtime reports a Job executing.
+        A marker counts only if unchanged across that Runtime observation, so a
+        Job that starts or ends in between is judged by the next step.
+        """
+        probe = self._safety_probe()
+        before = probe.seal_markers()
+        if not before:
+            return [], runtime
+        self.last_runtime = runtime = self._runtime_admission()
+        after = probe.seal_markers()
+        executing = runtime.get("execution_busy") is True
+        return sorted(site for site, marker in before.items()
+                      if site in after and after[site] == marker
+                      and not (executing and _operation_in_progress(marker))), runtime
+
     def reconcile_operation_state(self) -> None:
         """One monitor step: bound every non-IDLE state; never assume SAFE_OFF."""
         gate, record = self.operation_gate, self.operation_gate.read()
@@ -1950,7 +1980,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             if not starting or (_restart_receipt(self.bootstrap_paths) or {}).get("state") != "scheduled":
                 self.run_post_transition(expect="BOOTING", starting=starting)
         elif state == "IDLE":
-            seals = self._safety_probe().seals()
+            seals, runtime = self._sealed_sites(runtime)
             if runtime["state"] != "IDLE" and runtime["state"] != "BUSY" or seals:
                 gate.transition("RECOVERY", expect="IDLE", reason=(
                     "sealed Sites" if seals else "Runtime admission " + runtime["state"]))
