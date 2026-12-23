@@ -38,6 +38,7 @@ class FleetAggregator:
         self._status_versions: dict[str, int] = {}
         self._status_recent: dict[str, dict[str, Any]] = {}
         self._status_observed_at: dict[str, float] = {}
+        self._status_lost: set[str] = set()
 
     def _status_lock(self, endpoint: str) -> Condition:
         with self._status_guard:
@@ -48,6 +49,8 @@ class FleetAggregator:
         """Consume a bounded-age observation without issuing a PPU request.
 
         Its version, read under the same lock, is what ``wait_status`` needs.
+        After a failed read there is no evidence (None) until the next
+        successful one; failures never extend the last success's age limit.
         """
         with self._status_lock(endpoint):
             observed = self._status_observed_at.get(endpoint)
@@ -55,7 +58,7 @@ class FleetAggregator:
             if observed is None or monotonic() - observed > max_age:
                 raise PPUTransportError("PPU status observation is unavailable or stale")
             version = self._status_versions[endpoint]
-            if observed <= after:
+            if observed <= after or endpoint in self._status_lost:
                 return version, None
             return version, deepcopy(self._status_recent[endpoint])
 
@@ -83,10 +86,11 @@ class FleetAggregator:
             try:
                 status = read()
             except Exception:
-                self._status_observed_at.pop(endpoint, None)
+                self._status_lost.add(endpoint)
                 raise
             self._status_recent[endpoint] = deepcopy(status)
             self._status_observed_at[endpoint] = started_at
+            self._status_lost.discard(endpoint)
             self._status_versions[endpoint] = seen_version + 1
             lock.notify_all()
             return status

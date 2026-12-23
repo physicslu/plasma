@@ -1534,8 +1534,7 @@ def test_inflight_pre_admission_status_is_not_job_evidence(tmp_path):
     assert requests == []
 
 
-@pytest.mark.parametrize("lost", [False, True])
-def test_a_new_observation_ends_the_job_wait_and_a_lost_one_stays_unknown(tmp_path, lost):
+def test_a_new_observation_ends_the_job_wait_early(tmp_path):
     import time
     from threading import Timer
 
@@ -1550,7 +1549,7 @@ def test_a_new_observation_ends_the_job_wait_and_a_lost_one_stays_unknown(tmp_pa
     done = {"terminal_evidence": [{"job_id": job_id, "state": "success"}]}
     observer.observe_status(endpoint, lambda: running)
     workflow.status_observer = observer
-    workflow.job_poll_interval_s = 0.5 if lost else 30.0
+    workflow.job_poll_interval_s = 30.0
     checks = []
     latest = observer.latest_status
     observer.latest_status = lambda *a, **kw: checks.append(1) or latest(*a, **kw)
@@ -1558,32 +1557,74 @@ def test_a_new_observation_ends_the_job_wait_and_a_lost_one_stays_unknown(tmp_pa
     def forbidden(*args, **kwargs):
         raise AssertionError("Job lane issued HTTP")
 
-    def final():
-        if lost:
-            with pytest.raises(PPUTransportError):
-                observer.observe_status(endpoint, lambda: (_ for _ in ()).throw(
-                    PPUTransportError("lost observation")))
-        else:
-            observer.observe_status(endpoint, lambda: done)
-
-    timers = [Timer(0.05, observer.observe_status, (endpoint, lambda: running)), Timer(0.15, final)]
+    timers = [Timer(0.05, observer.observe_status, (endpoint, lambda: running)),
+              Timer(0.15, observer.observe_status, (endpoint, lambda: done))]
     for timer in timers:
         timer.start()
     started = time.monotonic()
     try:
-        poll = lambda: workflow._poll_job(  # noqa: E731
-            SimpleNamespace(site=2), SimpleNamespace(endpoint=endpoint, relay=forbidden), job_id)
-        if lost:
-            with pytest.raises(Exception, match="JOB_STATUS_UNKNOWN_DO_NOT_RESUBMIT"):
-                poll()
-            assert time.monotonic() - started >= 0.5  # the unchanged interval found it
-        else:
-            assert poll()["state"] == "success"
-            assert time.monotonic() - started < 10
+        assert workflow._poll_job(SimpleNamespace(site=2), SimpleNamespace(
+            endpoint=endpoint, relay=forbidden), job_id)["state"] == "success"
+        assert time.monotonic() - started < 10
     finally:
         for timer in timers:
             timer.join()
-    assert len(checks) == 3  # pre-admission, running, terminal or lost: no spurious check
+    assert len(checks) == 3  # pre-admission, running, terminal: no spurious check
+
+
+@pytest.mark.parametrize("fault", ["one_failure", "lost"])
+def test_a_job_waits_out_one_failed_status_read_but_a_lost_ppu_ends_unknown(tmp_path, fault):
+    import time
+    from threading import Event, Thread
+
+    from plasma_manager.config import ManagerConfig
+    from plasma_manager.fleet import FleetAggregator
+
+    _, workflow, _, _ = rig(tmp_path)
+    observer = FleetAggregator(ManagerConfig(poll_interval_s=0.2, request_timeout_s=0.2))
+    max_age = 0.2 + 0.2 * 4
+    endpoint, job_id = "http://shared-ppu", "accepted-job"
+    running = {"terminal_evidence": [], "sites": [
+        {"site_id": 2, "latest_job": {"job_id": job_id, "state": "running"}}]}
+    done = {"terminal_evidence": [{"job_id": job_id, "state": "success"}]}
+    observer.observe_status(endpoint, lambda: running)
+    workflow.status_observer = observer
+    workflow.job_poll_interval_s = 0.05
+    last_success, stop = [], Event()
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Job lane issued HTTP")
+
+    def failed_read():
+        raise PPUTransportError("lost observation")
+
+    def producer():
+        stop.wait(0.05)
+        last_success.append(time.monotonic())
+        observer.observe_status(endpoint, lambda: running)
+        for _ in range(30 if fault == "lost" else 1):
+            if stop.wait(0.1):
+                return
+            with pytest.raises(PPUTransportError):
+                observer.observe_status(endpoint, failed_read)
+        stop.wait(0.1)
+        observer.observe_status(endpoint, lambda: done)
+
+    thread = Thread(target=producer)
+    thread.start()
+    try:
+        poll = lambda: workflow._poll_job(  # noqa: E731
+            SimpleNamespace(site=2), SimpleNamespace(endpoint=endpoint, relay=forbidden), job_id)
+        if fault == "lost":
+            with pytest.raises(Exception, match="JOB_STATUS_UNKNOWN_DO_NOT_RESUBMIT"):
+                poll()
+            # Repeated failures neither shorten nor extend the existing age limit.
+            assert max_age <= time.monotonic() - last_success[0] < max_age + 2
+        else:
+            assert poll()["state"] == "success"
+    finally:
+        stop.set()
+        thread.join()
 
 
 def test_eight_job_lanes_consume_one_periodic_ppu_producer(tmp_path):
