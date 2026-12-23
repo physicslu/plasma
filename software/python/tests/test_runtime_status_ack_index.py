@@ -5,6 +5,7 @@ Manager ACK is verified on disk at every status and stays reported.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from plasma_core.enums import Operation
+from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_core.job_logging import OutputManager, atomic_write_json
 from plasma_core.models import JobRequest
 from plasma_server.server import PlasmaServer
@@ -143,6 +145,46 @@ class RuntimeStatusAckIndexTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(shown(), [second])
         await self.ack(client, second)
         self.assertEqual(shown(), [])
+
+    async def test_an_identity_read_scans_no_evidence_and_never_reports_it_as_empty(self) -> None:
+        client = await self.start_server()
+        resident, evicted = await self.finished_jobs(client, 2)
+        manager = self.server.manager
+        manager.registry.discard(evicted)
+        refuse = mock.Mock(side_effect=AssertionError("evidence scanned"))
+        with mock.patch.multiple(OutputManager, receipt_acknowledged=refuse,
+                                 pending_evidence_ids=refuse, terminal_receipt=refuse):
+            local = manager.status(resolve_resources=False)
+            wire = await client.status(resolve_resources=False)
+        self.assertIsNone(local["terminal_evidence"])
+        self.assertIsNone(local["terminal_evidence_overflow"])
+        self.assertNotIn("terminal_evidence", wire)
+        self.assertEqual(wire["ppu"]["ppu_id"], self.server.config.ppu.id)
+        self.assertEqual(sorted(j["job_id"] for j in manager.status()["terminal_evidence"]),
+                         sorted([resident, evicted]))
+
+    async def test_receipt_maintenance_survives_a_disk_that_also_refuses_the_log(self) -> None:
+        await self.start_server()
+        manager, passes, recovered = self.server.manager, [], asyncio.Event()
+
+        def maintain():
+            passes.append(1)
+            if len(passes) < 3:
+                raise OSError(28, "No space left on device")
+            recovered.set()
+        settings = mock.Mock(**{"server.receipt_maintenance_interval_s": 0})
+        log = mock.Mock(side_effect=PlasmaError(ErrorCode.OUTPUT_WRITE_FAILED, "log refused"))
+        with mock.patch.object(manager, "config", settings), \
+                mock.patch.object(OutputManager, "maintain_receipts", lambda _self: maintain()), \
+                mock.patch.object(type(manager.server_log), "event", log):
+            task = asyncio.create_task(manager._maintain_receipts())
+            try:
+                await asyncio.wait_for(recovered.wait(), 5)
+                self.assertFalse(task.done())
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        self.assertEqual(log.call_count, 2)  # each failure is still offered to the log
 
     async def test_acked_jobs_do_not_consume_the_bounded_evidence_page(self) -> None:
         client = await self.start_server()

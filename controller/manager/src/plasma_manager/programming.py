@@ -897,6 +897,11 @@ class BundleProgrammingWorkflow:
             raise ProgrammingError(404, "ppu_not_found", "configured PPU alias was not found")
         return record
 
+    def _observed_at(self, alias: str, endpoint: str) -> bool:
+        """A removed PPU keeps its ACK pending; it never fails another PPU's observation."""
+        record = self.registry.record_by_alias(alias)
+        return record is not None and record.endpoint == endpoint
+
     def _require_commissioned(self, alias: str):
         record = self._record(alias)
         if getattr(record, "lifecycle", None) != "commissioned":
@@ -952,7 +957,7 @@ class BundleProgrammingWorkflow:
                                if isinstance(r.receipt, dict)
                                and r.receipt.get("evidence_ack_pending") is True]
                 for previous in pending:
-                    if self._record(previous.alias).endpoint == endpoint:
+                    if self._observed_at(previous.alias, endpoint):
                         self._ack_terminal_evidence(previous, client)
         if (path == "/api/status" and self.status_observer is not None
                 and isinstance(getattr(client, "endpoint", None), str)):
@@ -3118,7 +3123,7 @@ class BundleProgrammingWorkflow:
             pending = [r for r in self._runs.values() if isinstance(r.receipt, dict)
                        and r.receipt.get("evidence_ack_pending") is True]
         for run in pending:
-            if self._record(run.alias).endpoint != endpoint:
+            if not self._observed_at(run.alias, endpoint):
                 continue
             client = self.gateway_client_factory(endpoint, self.request_timeout_s)
             signer = getattr(self.coordinator, "gateway_signer", None)

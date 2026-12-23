@@ -3,9 +3,10 @@
 P1: a Binding Job's admission fully verifies the Active Set ONCE, and only when
 the pinning reader provably is the resolver's own ``read_active``; every
 refusal keeps the exact code of the unchanged two-read path.
-P2a: only Gateway ``/api/health/ready`` skips the Resource resolution; every
-other STATUS (default, old frames, ``/api/status``, ``/api/node``) still
-verifies fully and reports exactly as before.
+P2a: only Gateway ``/api/health/ready`` and (MON-01 A3) ``/api/node`` skip the
+Resource resolution, and ``/api/node`` then says ``NOT_OBSERVED``; every other
+STATUS (default, old frames, ``/api/status``) still verifies fully and reports
+exactly as before.
 """
 from __future__ import annotations
 
@@ -159,7 +160,7 @@ def test_p1_refusals_keep_the_unchanged_code_and_never_execute(fault):
 
 
 # ----------------------------------------------------------------------- P2a
-def test_p2a_only_readiness_skips_resolution_and_status_and_node_are_unchanged():
+def test_p2a_only_readiness_and_node_skip_resolution_and_status_is_unchanged():
     async def scenario():
         with short_tmp() as folder:
             stack, built = route_stack(folder)
@@ -172,13 +173,16 @@ def test_p2a_only_readiness_skips_resolution_and_status_and_node_are_unchanged()
                 assert status == 200 and calls == []
                 assert set(ready) == {"ok", "service", "gateway", "execution", "ppu_id"}
                 assert ready["execution"] == "ready"
-                for endpoint in ("/api/status", "/api/node"):
-                    calls.clear()
-                    status, body = await stack.api("GET", endpoint)
-                    assert status == 200 and len(calls) == 1, endpoint
-                    report = body["ppu"]["active_resources"]
-                    assert report["state"] == "VERIFIED"
-                    assert report["asset_set_sha256"] == built.archive_sha256
+                status, node = await stack.api("GET", "/api/node")
+                assert status == 200 and calls == []
+                assert node["ppu"].pop("active_resources") == {"state": "NOT_OBSERVED"}
+                status, body = await stack.api("GET", "/api/status")
+                assert status == 200 and len(calls) == 1
+                report = body["ppu"].pop("active_resources")
+                assert report["state"] == "VERIFIED"
+                assert report["asset_set_sha256"] == built.archive_sha256
+                assert node["ppu"].keys() == body["ppu"].keys()
+                assert node["ppu"]["ppu_id"] == body["ppu"]["ppu_id"]
     run(scenario())
 
 

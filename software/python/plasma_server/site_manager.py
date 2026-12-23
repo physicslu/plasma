@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -205,7 +205,9 @@ class SiteManager:
             try:
                 self.output.maintain_receipts()
             except (OSError, PlasmaError) as exc:
-                self.server_log.event("ERROR", "receipt_retention_failed", error=str(exc))
+                # A full disk can refuse this line too; maintenance must outlive it.
+                with suppress(OSError, PlasmaError):
+                    self.server_log.event("ERROR", "receipt_retention_failed", error=str(exc))
 
     async def shutdown(self) -> None:
         if not self._started:
@@ -1377,16 +1379,17 @@ class SiteManager:
                 identity = self._resolve_active_resources()
             except PlasmaError:
                 pass
-        # PAL-01 P2a: Gateway readiness reads only ok/ppu_id; it never claims a Resource state.
+        # PAL-01 P2a: Gateway readiness and node read only PPU identity; they never
+        # claim a Resource state or terminal evidence (None = not observed).
         resources = self.active_resources_snapshot(_identity=identity) if identity is not None else (
             {"state": "UNSUPPORTED"} if self._active_resource_resolver is None
             else {"state": "UNAVAILABLE"} if resolve_resources else {"state": "NOT_OBSERVED"})
         resources_ready = time.monotonic() if observe else 0.0
-        terminal_evidence = []
+        terminal_evidence = [] if resolve_resources else None
         terminal_count_by_site: dict[int, int] = {}
-        terminal_evidence_overflow = 0
+        terminal_evidence_overflow = 0 if resolve_resources else None
         evidence_bytes = 0
-        for runtime in reversed(self.registry.all()):
+        for runtime in reversed(self.registry.all() if resolve_resources else []):
             current_id = runtime.request.site_id
             if (current_id in site_ids and runtime.state.terminal and runtime.result is not None
                     and not self.output.receipt_acknowledged(runtime.request.job_id)):
@@ -1405,7 +1408,7 @@ class SiteManager:
         # Persisted exact-ID receipts survive eviction/restart and remain pending
         # until the Manager durably verifies them and writes an identity ACK.
         resident = {runtime.request.job_id for runtime in self.registry.all()}
-        for job_id in self.output.pending_evidence_ids():
+        for job_id in self.output.pending_evidence_ids() if resolve_resources else ():
             if job_id in resident:
                 continue
             try:
