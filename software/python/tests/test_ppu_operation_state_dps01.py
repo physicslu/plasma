@@ -547,6 +547,39 @@ def test_job_starting_or_ending_during_the_step_is_not_a_seal(tmp_path):
                      ("BUSY", False, next_job)) == "IDLE"
 
 
+def test_monitor_step_at_every_point_of_the_marker_write_sees_no_seal(tmp_path, monkeypatch):
+    """BSW-01 HIL Batch 306: the name must never appear before its content."""
+    server, paths = _bootstrap(tmp_path)
+    ppu_operation_state.publish(paths)
+    server._runtime_admission = lambda: {"state": "BUSY", "execution_busy": True}
+    points, inside = [], []
+
+    def interleaved(owner, name):
+        original = getattr(owner, name)
+
+        def call(*args, **kwargs):
+            if inside:
+                return original(*args, **kwargs)
+            for when in ("before", "after"):
+                if when == "after":
+                    result = original(*args, **kwargs)
+                inside.append(True)
+                try:
+                    server.reconcile_operation_state()
+                    points.append((when, name, ppu_operation_state.state(paths)))
+                finally:
+                    inside.clear()
+            return result
+        monkeypatch.setattr(owner, name, call)
+    interleaved(site_worker.json, "dump")
+    interleaved(site_worker.os, "fsync")
+    marker = _worker_guard(paths.seal_dir)
+    assert {name for _, name, _ in points} == {"dump", "fsync"}
+    assert {state for _, _, state in points} == {"IDLE"}, points
+    assert json.loads(marker.read_text())["code"] == "OPERATION_IN_PROGRESS"
+    assert [entry.name for entry in paths.seal_dir.iterdir()] == ["site1.sealed"]
+
+
 @pytest.mark.parametrize("content", [
     b"", b"{", b"[]", b"SAFE_OFF_UNCONFIRMED", b'{"site": 1, "code": "SAFE_OFF_NOT_VERIFIED"}'])
 def test_any_other_marker_is_recovery_even_while_a_job_runs(tmp_path, content):
