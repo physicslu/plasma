@@ -75,6 +75,9 @@ class Coordinators:
     def status(self, alias):
         return self.per_alias[alias].status(alias)
 
+    def deployment_record(self, alias):
+        return self.per_alias[alias].deployment_record(alias)
+
     def assets(self, alias):
         return self.per_alias[alias].assets(alias)
 

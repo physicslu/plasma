@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from pl.hil import fpga_image_root
+from plasma_manager import bootstrap as manager_bootstrap
 from plasma_manager.programming import BundleProgrammingWorkflow
 from plasma_manager.programming_batch import ProgrammingBatchCoordinator
 from plasma_manager.server import PPUOperationGate
@@ -318,3 +320,87 @@ def test_a_lost_b3_answer_stays_unknown(ppu, monkeypatch):
     monkeypatch.setattr(ppu.manager, "start_deployment", lost)
     assert_blocked(ppu, ppu.run("A"), "B3_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT",
                    "TARGET_TRANSACTION_UNKNOWN")
+
+
+@pytest.fixture
+def waiting(ppu, monkeypatch):
+    """Fail chosen Manager reads while it waits for one submitted transaction."""
+    seen = SimpleNamespace(reads=0, installs=0, submits=0, phase=None, wait_s={})
+    ppu.workflow.request_timeout_s = 0.1                   # age limit 0.4 s, poll 0.01 s
+    wait, request = BundleProgrammingWorkflow._await_deployment, manager_bootstrap.BootstrapHttpClient._json
+    install = ppu.server.bundle_install_runner
+
+    def awaiting(self, alias, transaction_id, prefix):
+        seen.phase, started = prefix, time.monotonic()
+        try:
+            return wait(self, alias, transaction_id, prefix)
+        finally:
+            seen.phase, seen.wait_s[prefix] = None, time.monotonic() - started
+
+    def faulty(self, method, path, **kwargs):
+        if method == "POST" and path == "/v1/deployments" and "mode" in (kwargs.get("body") or {}):
+            seen.submits += 1
+        if method == "GET" and seen.phase == seen.target:
+            seen.reads += 1
+            failure = seen.fault(seen.reads, kwargs.get("credential") is not None)
+            if failure is not None:
+                raise failure
+        return request(self, method, path, **kwargs)
+
+    def slow(*args):
+        seen.installs += 1
+        time.sleep(seen.hold)
+        return install(*args)
+
+    monkeypatch.setattr(BundleProgrammingWorkflow, "_await_deployment", awaiting)
+    monkeypatch.setattr(manager_bootstrap.BootstrapHttpClient, "_json", faulty)
+    ppu.server.bundle_install_runner = slow
+
+    def run(fault, target="B3", hold=0.2):
+        seen.fault, seen.target, seen.hold = fault, target, hold
+        batch = ppu.run("A")
+        _await(lambda: not ppu.server.deployment_thread.is_alive())
+        return batch
+
+    return seen, run
+
+
+def _lost(*_):
+    return manager_bootstrap.BootstrapManagerError("timed out")
+
+
+@pytest.mark.parametrize("target", ["B3", "FPGA_SWITCH"])
+def test_one_failed_read_does_not_end_the_wait(ppu, waiting, target):
+    seen, run = waiting
+    batch = run(lambda read, _auth: _lost() if read == 1 else None, target)
+    assert batch["outcome"] == "PASS", batch
+    assert (seen.submits, seen.installs, len(ppu.loads), len(ppu.jobs)) == (1, 1, 1, 1)
+
+
+def test_repeated_failures_between_good_reads_never_add_up(ppu, waiting):
+    seen, run = waiting
+    batch = run(lambda read, _auth: _lost() if read % 3 else None, hold=1.0)
+    assert batch["outcome"] == "PASS", batch
+    assert seen.wait_s["B3"] > 0.4 and (seen.submits, seen.installs) == (1, 1)
+
+
+def test_a_lost_ppu_is_unknown_after_the_age_limit_and_nothing_runs_twice(ppu, waiting):
+    seen, run = waiting
+    assert_blocked(ppu, run(_lost), "B3_STATE_UNKNOWN_DO_NOT_RESUBMIT", "TARGET_TRANSACTION_UNKNOWN")
+    assert 0.4 <= seen.wait_s["B3"] < 2.0
+    batch = run(lambda *_: None)                           # the PPU had finished by itself
+    assert batch["outcome"] == "PASS", batch
+    assert (seen.submits, seen.installs, len(ppu.jobs)) == (1, 1, 1)
+
+
+def test_an_anonymous_answer_never_proves_an_activation(ppu, waiting):
+    _seen, run = waiting
+    assert_blocked(ppu, run(lambda _read, authenticated: _lost() if authenticated else None),
+                   "B3_STATE_UNKNOWN_DO_NOT_RESUBMIT", "TARGET_TRANSACTION_UNKNOWN")
+
+
+def test_a_refused_identity_ends_the_wait_at_once(ppu, waiting):
+    seen, run = waiting
+    assert_blocked(ppu, run(lambda *_: manager_bootstrap.ControllerReplacedError("taken over")),
+                   "B3_STATE_UNKNOWN_DO_NOT_RESUBMIT", "TARGET_TRANSACTION_UNKNOWN")
+    assert seen.reads == 1

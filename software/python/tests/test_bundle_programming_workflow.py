@@ -73,6 +73,9 @@ class FakeCoordinator:
                               "deployment": self.deployment,
                               "operation": {"operation_state": "IDLE"}}}
 
+    def deployment_record(self, alias):
+        return self.status(alias)["bootstrap"]["deployment"]
+
     def assets(self, alias):
         self.calls.append("assets")
         if self.active_sha is None:
