@@ -23,6 +23,8 @@ rest_contract_version = "3"
 
 `GET /api/node` publishes `rest_contract_version` independently from the fleet `contract_version`.
 
+`GET /api/node` is an identity read. Its `ppu.active_resources` is `{"state": "NOT_OBSERVED"}` (`UNSUPPORTED` when no resolver is wired), and the PPU entries of the Manager's `GET /api/fleet` carry the same value. It never means verified. Clients that need the verified resource state must read `GET /api/status`, which fully verifies the Active Set.
+
 ## Remote-write security contract
 
 PPU Gateway writes are bound to the PPU's **current enrolled controller** (LOM-P2A-2 G13, [enrollment spec](../development/opf-local-owner-mode-p2a0-enrollment-spec.md) §6.1): every `POST` is classified into an operation class (unclassified routes fail closed with `403 CONTROLLER_OPERATION_UNCLASSIFIED`), carries the `PLASMA-PPU-HMAC-V1` request proof over a nonce from `GET /api/auth/challenge`, and is verified by the root Bootstrap controller admission socket; responses carry `X-Plasma-PPU-Response-Auth`. The proof is produced by the Manager from its enrolled credential — browsers never hold a PPU credential. Refusals: `401 CONTROLLER_UNAUTHENTICATED` (with the non-secret `controller_generation`), `403 CONTROLLER_RECOVERY_ONLY`, `503 CONTROLLER_NOT_ENROLLED`.

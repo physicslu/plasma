@@ -1,5 +1,14 @@
 # Plasma 版本紀錄
 
+## 未發佈 — 2026-12-23
+
+### API 契約變更（#1869）
+
+- `GET /api/node` 不再驗證 Active Set，`ppu.active_resources` 改為 `{"state": "NOT_OBSERVED"}`；Manager `GET /api/fleet` 內的 PPU 資料也會顯示相同的值。
+- `NOT_OBSERVED` 表示未查詢，不代表已驗證，也不代表資源異常。
+- 需要已驗證資源狀態的外部工具（MES、客戶腳本、監控）請改用 `GET /api/status`；它仍會做完整 SHA-256 驗證。Repo 以外的使用情況尚未盤點。
+- `rest_contract_version` 維持 `3`。
+
 ## 未發佈 — 2026-08-13
 
 ### Web Mock 整合
