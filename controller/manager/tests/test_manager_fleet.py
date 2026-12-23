@@ -237,6 +237,33 @@ class FleetAggregatorTests(unittest.TestCase):
         with self.assertRaises(PPUTransportError):
             aggregator.latest_status(endpoint)
 
+    def test_failed_reads_are_no_evidence_and_never_extend_the_age_limit(self):
+        from unittest.mock import patch
+        aggregator = FleetAggregator(self.config(["http://ppu-2"]), FakePPUClient)
+        endpoint = "http://ppu-2"
+        max_age = aggregator.config.poll_interval_s + aggregator.config.request_timeout_s * 4
+
+        def failed_read():
+            raise PPUTransportError("lost observation")
+
+        with patch("plasma_manager.fleet.monotonic") as clock:
+            clock.return_value = 100.0
+            with self.assertRaises(PPUTransportError):
+                aggregator.observe_status(endpoint, failed_read)
+            with self.assertRaises(PPUTransportError):  # never observed: nothing to wait on
+                aggregator.latest_status(endpoint)
+            aggregator.observe_status(endpoint, lambda: {"sample": 1})
+            for clock.return_value in (101.0, 100.0 + max_age / 2, 100.0 + max_age):
+                with self.assertRaises(PPUTransportError):
+                    aggregator.observe_status(endpoint, failed_read)
+                self.assertEqual(aggregator.latest_status(endpoint), (1, None))
+            clock.return_value = 100.0 + max_age + 0.001
+            with self.assertRaises(PPUTransportError):
+                aggregator.latest_status(endpoint)
+            aggregator.observe_status(endpoint, lambda: {"sample": 2})
+            self.assertEqual(aggregator.latest_status(endpoint), (2, {"sample": 2}))
+            self.assertEqual(aggregator.latest_status(endpoint, after=clock.return_value), (2, None))
+
     def test_status_wait_ends_only_on_a_newer_successful_read(self):
         import time
         aggregator = FleetAggregator(self.config(["http://ppu-2"]), FakePPUClient)
@@ -263,13 +290,12 @@ class FleetAggregatorTests(unittest.TestCase):
             aggregator.observe_status("http://ppu-4", dict)
 
         # A failed read and another PPU's observation wake nobody, and the
-        # failure is still what the next check sees.
+        # next check gets no evidence, never the sample before the failure.
         timer = threading.Timer(0.05, disturb)
         timer.start()
         self.assertGreaterEqual(waited(version, 0.3), 0.29)
         timer.join()
-        with self.assertRaises(PPUTransportError):
-            aggregator.latest_status(endpoint)
+        self.assertEqual(aggregator.latest_status(endpoint), (version, None))
         timer = threading.Timer(0.05, aggregator.observe_status, (endpoint, dict))
         timer.start()
         self.assertLess(waited(version, 30), 5)
