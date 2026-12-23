@@ -404,3 +404,60 @@ def test_a_refused_identity_ends_the_wait_at_once(ppu, waiting):
     assert_blocked(ppu, run(lambda *_: manager_bootstrap.ControllerReplacedError("taken over")),
                    "B3_STATE_UNKNOWN_DO_NOT_RESUBMIT", "TARGET_TRANSACTION_UNKNOWN")
     assert seen.reads == 1
+
+
+def _damage(ppu, name):
+    staged = ppu.paths.product_root / "assets/staged" / ppu.bundles[name].archive_sha256
+    target = max(staged.rglob("*.bin"), key=lambda path: path.stat().st_size)
+    target.chmod(0o644)
+    raw = target.read_bytes()
+    target.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+    return target, target.read_bytes()
+
+
+def _recovery_step(ppu):
+    """One monitor step in RECOVERY, with the real journal checks of the POST."""
+    def post():
+        checks = []
+        ppu.server._post_transactions(checks, None)
+        failed = [item["check"] for item in service._post_blockers(checks)]
+        return {"result": "FAIL" if failed else "PASS", "failed": failed}
+
+    _await(lambda: not ppu.server.deployment_thread.is_alive())
+    assert ppu_operation_state.state(ppu.paths) == "RECOVERY"      # as after every failed deployment
+    ppu.server.post_runner, ppu.server._last_recovery_post = post, 0.0
+    ppu.server.reconcile_operation_state()
+    ppu.server.post_runner = ppu_operation_state.passing_post
+    return ppu_operation_state.state(ppu.paths)
+
+
+def test_a_damaged_unused_bundle_is_refused_without_costing_the_others(ppu):
+    """BSW-01 R0: one damaged staged Set kept the whole PPU in RECOVERY."""
+    assert [ppu.run(name)["outcome"] for name in "AB"] == ["PASS", "PASS"]
+    target, damaged = _damage(ppu, "A")
+    active, loads, jobs = ppu.active(), list(ppu.loads), list(ppu.jobs)
+    for _ in range(2):                                     # refused again, never repaired or resent
+        [unit] = ppu.run("A")["units"]
+        assert (unit["outcome"], unit["reason"], unit["failure_domain"]) == (
+            "BLOCKED", "ADMISSION_B3_FAILED", "TARGET_NOT_READY")
+        assert _recovery_step(ppu) == "IDLE"
+        record = service._deployment_api_record(ppu.paths)
+        assert (record["state"], record["error_code"]) == ("failed", "b3_existing_asset_set_refused")
+        assert (ppu.active(), ppu.loads, ppu.jobs) == (active, loads, jobs)
+        assert target.read_bytes() == damaged
+    assert [ppu.run(name)["outcome"] for name in "BCD"] == ["PASS"] * 3
+
+
+def test_a_damaged_bundle_with_an_unproven_active_set_keeps_the_ppu_in_recovery(ppu):
+    assert [ppu.run(name)["outcome"] for name in "AB"] == ["PASS", "PASS"]
+    _damage(ppu, "A")
+    install = ppu.server.bundle_install_runner
+
+    def active_set_breaks_meanwhile(*args):
+        _damage(ppu, "B")
+        return install(*args)
+
+    ppu.server.bundle_install_runner = active_set_breaks_meanwhile
+    assert ppu.run("A")["units"][0]["outcome"] == "BLOCKED"
+    assert _recovery_step(ppu) == "RECOVERY"
+    assert service._deployment_api_record(ppu.paths)["state"] == "recovery_required"

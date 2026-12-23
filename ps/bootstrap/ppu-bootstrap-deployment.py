@@ -1916,6 +1916,13 @@ class DeploymentCoordinator:
                         or evidence.get("bundle_name") != bundle.name):
                     raise DeploymentError("B3_DEVICE_INSTALL_RECEIPT_INVALID")
             except Exception as exc:
+                if (isinstance(exc, getattr(self.installer, "ExistingAssetSetRefused", ()))
+                        and self._other_active_set_verified(request.artifact_sha256)):
+                    # Known and mutation-free: only this unused Set is unusable.
+                    self.journal.write(record, "verify_failed",
+                                       error_code="b3_existing_asset_set_refused",
+                                       error_message=str(exc))
+                    raise DeploymentError("B3_EXISTING_ASSET_SET_REFUSED") from exc
                 self.journal.write(
                     record, "recovery_required",
                     error_code="b3_install_outcome_uncertain",
@@ -1959,6 +1966,13 @@ class DeploymentCoordinator:
                     "REQUIRED" if request.fpga_load else "NOT_REQUIRED"),
                 "dut": "NOT_RUN",
             }
+
+    def _other_active_set_verified(self, asset_set_sha256: str) -> bool:
+        try:
+            active = self._asset_helper().read_active(self.paths.product_root)
+        except Exception:  # noqa: BLE001 - an unproven Active Set stays in Recovery
+            return False
+        return active["asset_set_sha256"] != asset_set_sha256
 
     def _b3_activate_without_fpga_locked(
         self, record: DeploymentRecord, asset_set_sha256: str,

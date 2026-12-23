@@ -7,7 +7,7 @@ local runner, not network, systemd or privileged Z2 I/O.
 from __future__ import annotations
 
 import base64
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import hashlib
 import json
 import stat
@@ -110,10 +110,10 @@ def test_b3_existing_unowned_directory_is_never_deleted(tmp_path):
     dest = co.paths.product_root / "assets" / "staged" / digest
     dest.mkdir(parents=True)
     (dest / "important.txt").write_text("unrelated")
-    with pytest.raises(engine.DeploymentError, match="B3_INSTALL_REQUIRES_RECOVERY"):
+    with pytest.raises(engine.DeploymentError, match="B3_EXISTING_ASSET_SET_REFUSED"):
         co.execute_bundle_v3_install(b3_request(archive, digest))
     assert (dest / "important.txt").read_text() == "unrelated"
-    assert co.journal.read().state == "recovery_required"
+    assert co.journal.read().state == "verify_failed"
 
 
 def test_b3_existing_symlink_fail_closed(tmp_path):
@@ -314,9 +314,46 @@ def test_generic_b3_rejects_corrupted_existing_digest_stage(tmp_path):
     damaged = path / "payload/packages/custom-swd/fpga/swd.bin"
     damaged.chmod(0o600)
     damaged.write_bytes(b"bad")
-    with pytest.raises(engine.DeploymentError, match="B3_INSTALL_REQUIRES_RECOVERY"):
+    before = _tree(co.paths.product_root)
+    with pytest.raises(engine.DeploymentError, match="B3_EXISTING_ASSET_SET_REFUSED"):
         co.execute_bundle_v3_install(b3_request(archive, sha))
-    assert damaged.read_bytes() == b"bad"
+    assert _tree(co.paths.product_root) == before          # nothing written, replaced or activated
+    record = co.journal.read()
+    assert (record.state, record.error_code, record.error_message) == (
+        "verify_failed", "b3_existing_asset_set_refused", "B3_EXISTING_FILE_MISMATCH")
+
+
+def _tree(root):
+    return {str(path.relative_to(root)): (info.st_ino, info.st_mtime_ns,
+                                          path.read_bytes() if path.is_file() else None)
+            for path in root.rglob("*") for info in [path.lstat()]}
+
+
+def _damage(path):
+    target = path / "payload/packages/custom-swd/fpga/swd.bin"
+    target.chmod(0o600)
+    target.write_bytes(bytes([target.read_bytes()[0] ^ 1]) + target.read_bytes()[1:])
+
+
+@pytest.mark.parametrize("case", ["damaged_set_is_active", "active_set_damaged", "active_record_invalid",
+                                  "interrupted_staging"])
+def test_a_refusal_without_a_proven_other_active_set_stays_in_recovery(tmp_path, case):
+    first, sa = build_generic_assets(tmp_path / "a", bitstream=b"fpga-image-v1")
+    other, sb = build_generic_assets(tmp_path / "b", bitstream=b"fpga-image-v2")
+    co = make_coordinator(tmp_path)
+    pa = Path(co.execute_bundle_v3_install(b3_request(first, sa))["install_path"])
+    pb = Path(co.execute_bundle_v3_install(b3_request(other, sb))["install_path"])
+    co.activate_staged_asset_set(sa if case == "damaged_set_is_active" else sb, quiescence_lease=nullcontext)
+    _damage(pa)
+    if case == "active_set_damaged":
+        _damage(pb)
+    elif case == "active_record_invalid":
+        (co.paths.product_root / "assets/active.json").unlink()
+        (co.paths.product_root / "assets/active.json").write_text("{")
+    elif case == "interrupted_staging":
+        (pa.parent / f".{sa}.staging").mkdir()
+    with pytest.raises(engine.DeploymentError, match="B3_INSTALL_REQUIRES_RECOVERY"):
+        co.execute_bundle_v3_install(b3_request(first, sa))
     assert co.journal.read().state == "recovery_required"
 
 

@@ -61,6 +61,11 @@ class Z2InstallerError(RuntimeError):
     """Raised when installer verification, activation, or rollback fails."""
 
 
+class ExistingAssetSetRefused(Z2InstallerError):
+    """A staged Set under this SHA-256 is not the admitted one. Raised before
+    the first write: nothing was staged, replaced, activated or loaded."""
+
+
 @dataclass(frozen=True)
 class PythonRuntime:
     path: Path
@@ -1457,19 +1462,19 @@ def install_verified_bundle_v3(
     if target.exists():
         # Only a verified identical set can be reused; no B3 overwrite.
         if marker.is_symlink() or not marker.is_file():
-            raise Z2InstallerError("B3_PREVIOUS_INSTALL_NOT_OWNED")
+            raise ExistingAssetSetRefused("B3_PREVIOUS_INSTALL_NOT_OWNED")
         try:
             previous = json.loads(marker.read_text(encoding="utf-8"))
         except (OSError, ValueError, UnicodeError) as exc:
-            raise Z2InstallerError("B3_PREVIOUS_INSTALL_RECEIPT_INVALID") from exc
+            raise ExistingAssetSetRefused("B3_PREVIOUS_INSTALL_RECEIPT_INVALID") from exc
         if (type(previous) is not dict
                 or previous.get("schema") != "plasma.ppu.b3-install.v1"
                 or previous.get("bundle_name") != verified.name
                 or previous.get("archive_sha256") != verified.archive_sha256):
-            raise Z2InstallerError("B3_PREVIOUS_INSTALL_RECEIPT_INVALID")
+            raise ExistingAssetSetRefused("B3_PREVIOUS_INSTALL_RECEIPT_INVALID")
         for item in target.rglob("*"):
             if item.is_symlink():
-                raise Z2InstallerError("B3_PREVIOUS_INSTALL_SYMLINK_DENIED")
+                raise ExistingAssetSetRefused("B3_PREVIOUS_INSTALL_SYMLINK_DENIED")
 
     expected_files = {entry.path: entry for entry in verified.files}
     manifest_digest: str | None = None
@@ -1514,17 +1519,17 @@ def install_verified_bundle_v3(
         observed = {item.relative_to(target).as_posix() for item in target.rglob("*")
                     if not item.is_dir()}
         if observed != required or previous.get("files_verified") != len(expected_files):
-            raise Z2InstallerError("B3_EXISTING_ASSET_SET_UNTRUSTED")
+            raise ExistingAssetSetRefused("B3_EXISTING_ASSET_SET_UNTRUSTED")
         if (not (target / "manifest.json").is_file()
                 or (target / "manifest.json").is_symlink()
                 or previous.get("manifest_sha256") != _sha256(target / "manifest.json")):
-            raise Z2InstallerError("B3_EXISTING_MANIFEST_MISMATCH")
+            raise ExistingAssetSetRefused("B3_EXISTING_MANIFEST_MISMATCH")
         for name, item in expected_files.items():
             file = target / name
             if (file.is_symlink() or not file.is_file()
                     or file.stat().st_size != item.size
                     or _sha256(file) != item.sha256):
-                raise Z2InstallerError("B3_EXISTING_FILE_MISMATCH")
+                raise ExistingAssetSetRefused("B3_EXISTING_FILE_MISMATCH")
         return {"result": "PASS", **previous, "path": str(target)}
     base.mkdir(parents=True, exist_ok=True)
     candidate.mkdir(mode=0o700)
