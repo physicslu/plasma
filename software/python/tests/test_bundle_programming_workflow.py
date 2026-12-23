@@ -1657,12 +1657,12 @@ def test_user_bundle_passes_the_host_only_ppu_bundle_verifier(tmp_path):
         "platform-provider", "programming-profile", "firmware-asset"]
 
 
-def custom_fpga_bundle(route, raw):
+def custom_fpga_bundle(route, raw, bitstream=b"host test"):
     from dataclasses import replace
     from .ppu_fpga_qualification_fixture import SYNTHETIC_HWH, synthetic_image
 
     explicit = replace(route, capabilities={**route.capabilities, "fpga_package": "custom-ip"})
-    files, _ = synthetic_image(bytes.fromhex("ffffffff665599aa") + b"host test",
+    files, _ = synthetic_image(bytes.fromhex("ffffffff665599aa") + bitstream,
                                hwh_bytes=SYNTHETIC_HWH, manifest_overrides={
         "uio_name": "uio1",
         "mmio_resources": None,  # Legacy ABI-v5 shape with both Sites.

@@ -1,0 +1,268 @@
+"""One Batch per FPGA-bearing Bundle, through both real sides of the wire.
+
+Real Manager Batch + ManagerBootstrapCoordinator -> HTTP -> real Bootstrap
+service -> real Deployment Coordinator -> real Root bundle-load (in the
+hardware-free ``root_sandbox``). Only the Runtime Gateway, the quiesce lease
+and the FPGA Manager write are test doubles. The Manager and the PPU were once
+tested only against fakes of each other, and disagreed about this very path.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import threading
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from pl.hil import fpga_image_root
+from plasma_manager.programming import BundleProgrammingWorkflow
+from plasma_manager.programming_batch import ProgrammingBatchCoordinator
+from plasma_manager.server import PPUOperationGate
+from plasma_opf import bundle_v3
+
+from . import ppu_operation_state
+from .ppu_controller_fixture import seed_controller
+from .test_bundle_programming_workflow import (
+    EXTRA_RESOURCES, ICPN, ROUTES, custom_fpga_bundle, image,
+)
+from .test_ppu_b3_fpga_load_gate1 import engine, root_sandbox
+from .test_ppu_b3_z2_install_gate1 import make_coordinator
+from .test_ppu_bootstrap_request_auth import TOKEN, _manager, bootstrap, service
+from .test_programming_batch_targets import MultiplexGateway, Registry
+
+BOOT = "11111111-2222-3333-4444-555555555555"
+FULL = ["erase", "program", "verify"]
+
+
+class Ppu:
+    """One host-only PPU and the Manager driving it over HTTP."""
+
+    def __init__(self, tmp_path: Path, bundles, raw_images):
+        self.tmp, self.bundles = tmp_path, bundles
+        self.root_state = tmp_path / "root-state.json"
+        self.loads: list[str] = []
+        self.jobs: list[tuple[str, str]] = []
+        self.busy = False
+        self.root_result = None        # overrides the Root's answer
+        co = self.co = make_coordinator(tmp_path)
+        co._site_engine = lambda: SimpleNamespace(selected_identity=lambda **_: {
+            "selection": "READY", "driver_abi": 5, "adapter_driver": "plasma_swd"})
+        co.quiescence_lease = self.lease
+        co.root_bundle_loader = self.root_load
+        (tmp_path / "boot").write_text(BOOT + "\n")
+        target, policy = tmp_path / "target.json", tmp_path / "policy.json"
+        self.target = dict(bundle_v3.load_route(
+            ROUTES / "z2-site2-stm32f103c8t6-operations.json").target)
+        target.write_text(json.dumps(self.target))
+        policy.write_text(json.dumps({
+            "schema": "plasma.ppu.b3-install-policy.v2", "mode": "development",
+            "modes": ["activate", "stage_only"], "actions": ["install", "verify"]}))
+        machine_id = tmp_path / "machine-id"
+        machine_id.write_text("0123456789abcdef0123456789abcdef\n")
+        for path in (target, policy):
+            path.chmod(0o600)
+        self.policy = policy
+        self.paths = service.ServicePaths(
+            product_root=co.paths.product_root, state_root=co.paths.bootstrap_state_root,
+            machine_id_path=machine_id, package_target_file=target,
+            bundle_install_policy=policy)
+        seed_controller(self.paths.state_root, TOKEN)
+        ppu_operation_state.publish(self.paths)
+        self.server = service.BootstrapHTTPServer(
+            ("127.0.0.1", 0), paths=self.paths, base_module=bootstrap)
+        ppu_operation_state.idle(self.server)
+        self.server.bundle_install_runner = self.install
+        self.server.fpga_resolve_runner = self.resolve
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        store, self.manager = _manager(tmp_path, self.server.server_port, timeout_s=20.0)
+        store.set("z2", self.server.device_id(), TOKEN, generation=1)
+        status = self.manager.status
+
+        def with_runtime(alias):          # no Runtime release is installed here
+            answer = status(alias)
+            answer["bootstrap"]["runtime"] = {"state": "runtime_active"}
+            return answer
+
+        self.manager.status = with_runtime
+        by_archive = {b.archive_sha256: b.resource_set_sha256 for b in bundles.values()}
+
+        class Gateway(MultiplexGateway):
+            def relay(gateway, method, path, **kwargs):
+                if method == "POST" and path == "/api/jobs":
+                    self.jobs.extend([(self.active(), self.loaded())]
+                                     * len(json.loads(kwargs["body"])["jobs"]))
+                return super().relay(method, path, **kwargs)
+
+        view = type("ActiveSet", (), {"active_sha": property(lambda _self: self.active())})()
+        self.gateway = Gateway(image=raw_images, coordinator=view,
+                               resource_for=lambda active: by_archive[active])
+        workflow = self.workflow = BundleProgrammingWorkflow(
+            coordinator=self.manager, registry=Registry({"z2": "http://127.0.0.1:18080"}),
+            gateway_client_factory=lambda _endpoint, _timeout: self.gateway,
+            gate=PPUOperationGate(), request_timeout_s=5.0, routes_root=ROUTES,
+            journal_path=tmp_path / "runs.json", sleep=lambda _s: threading.Event().wait(0.01),
+            spawn=lambda target: target(), poll_interval_s=0.0)
+        self.batches = ProgrammingBatchCoordinator(
+            workflow, journal_path=tmp_path / "batches.json", sleep=lambda _s: None,
+            spawn=lambda target: target(), poll_interval_s=0.0)
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+
+    # -- the PPU's in-process runners -----------------------------------------
+    @contextmanager
+    def lease(self):
+        if self.busy:
+            raise RuntimeError("ACTIVE_JOB")
+        yield {"lease_kind": "connection_held", "active_job_count": 0}
+
+    def install(self, paths, upload_id, request):
+        return self.co.execute_bundle_v3_install(engine.BundleV3InstallRequest(
+            archive=service._upload_paths(paths, upload_id).committed,
+            artifact_sha256=request["archive_sha256"], target_profile=request["target"],
+            api_transaction_id=request["api_transaction_id"],
+            mode=request["mode"], fpga_load=request["fpga_load"]))
+
+    def resolve(self, _paths, request):
+        inputs = {"target": request["target"], "root_state": self.root_state,
+                  "boot_id_path": self.tmp / "boot"}
+        if "switch_to" not in request:
+            return self.co.plan_job_fpga(request["requirement"], **inputs)
+        return self.co.switch_job_fpga(request["switch_to"], request["requirement"],
+                                       api_transaction_id=request["api_transaction_id"], **inputs)
+
+    def root_load(self, digest):
+        if self.root_result is not None:
+            return self.root_result
+        sandbox = self.tmp / f"root-{len(self.loads)}"
+        sandbox.mkdir()
+        with root_sandbox(sandbox, self.co.paths.product_root / "assets/staged") as (_, events):
+            outcome = fpga_image_root.bundle_load(digest)
+        assert events.count("run:download") == 1
+        self.loads.append(outcome["fpga_bin_sha256"])
+        self.root_state.write_text(json.dumps({
+            "status": "IMAGE", "boot_id": BOOT, "image_id": outcome["fpga_image_id"],
+            "firmware_sha256": outcome["fpga_bin_sha256"],
+            "manifest_sha256": outcome["fpga_manifest_sha256"]}))
+        return outcome
+
+    # -- observations -----------------------------------------------------------
+    def active(self):
+        return self.co.asset_status()["asset_set_sha256"]
+
+    def loaded(self):
+        return (json.loads(self.root_state.read_text())["firmware_sha256"]
+                if self.root_state.exists() else None)
+
+    def image_of(self, name):
+        return self.co._asset_helper().resolve_staged_fpga_handoff(
+            self.co.paths.product_root, self.bundles[name].archive_sha256)["fpga_image"]["bin_sha256"]
+
+    def run(self, name, *sites):
+        start = self.workflow.issue_batch_start({"kind": "batch"})["start"]["start_id"]
+        started = self.batches.start_batch({
+            "icpn": ICPN, "targets": [{"ppu_alias": "z2", "site_ids": list(sites or (2,))}],
+            "operations": FULL, "start_id": start,
+            "bundle_base64": base64.b64encode(self.bundles[name].archive).decode()})
+        return self.batches.status_batch(started["batch"]["batch_id"])["batch"]
+
+
+@pytest.fixture
+def ppu(tmp_path, monkeypatch):
+    route = bundle_v3.load_route(ROUTES / "z2-site2-stm32f103c8t6-operations.json")
+    raw = image()
+    other = bytes([raw[0] ^ 1]) + raw[1:]
+    bundles = {name: custom_fpga_bundle(route, firmware, bitstream)[0]
+               for name, firmware, bitstream in (
+                   ("A", raw, b"image one"), ("B", other, b"image two"),
+                   ("C", other, b"image one"), ("D", raw, b"image two"))}
+    for bundle in bundles.values():
+        monkeypatch.setitem(EXTRA_RESOURCES, bundle.resource_set_sha256, bundle.resource_set)
+    host = Ppu(tmp_path, bundles, raw)
+    try:
+        yield host
+    finally:
+        host.close()
+
+
+def assert_blocked(ppu, batch, reason, domain):
+    [unit] = batch["units"]
+    assert (unit["outcome"], unit["reason"], unit["failure_domain"]) == (
+        "BLOCKED", "ADMISSION_" + reason, domain), batch
+    assert ppu.jobs == [] and ppu.gateway.reservation_calls == []
+
+
+def test_every_job_runs_on_its_own_bundles_image_and_only_a_change_loads(ppu):
+    expected = []
+    for name in "ACABBDA":
+        before = ppu.loaded()
+        batch = ppu.run(name, 1, 2)
+        assert batch["outcome"] == "PASS", batch
+        wanted = ppu.image_of(name)
+        assert ppu.jobs[-2:] == [(ppu.bundles[name].archive_sha256, wanted)] * 2
+        if before != wanted:
+            expected.append(wanted)
+        assert ppu.loads == expected
+    assert len(ppu.loads) == 3
+
+
+def test_a_refused_fpga_load_leaves_the_set_active_and_starts_no_job(ppu):
+    ppu.root_result = {"result": "fpga_load_denied", "code": "HARDWARE_CONSUMER"}
+    assert_blocked(ppu, ppu.run("A"), "FPGA_SWITCH_FAILED", "TARGET_NOT_READY")
+    assert ppu.active() == ppu.bundles["A"].archive_sha256 and ppu.loads == []
+
+
+def test_an_uncertain_fpga_load_stays_unknown_and_fences_the_next_batch(ppu):
+    ppu.root_result = {"result": "recovery_required", "code": "DOWNLOAD_UNCERTAIN"}
+    assert_blocked(ppu, ppu.run("A"), "FPGA_SWITCH_STATE_RECOVERY_REQUIRED",
+                   "TARGET_TRANSACTION_UNKNOWN")
+    ppu.root_result = None
+    again = ppu.run("A")
+    assert again["units"][0]["outcome"] == "BLOCKED"
+    assert ppu.jobs == [] and ppu.loads == []
+
+
+def test_an_unknown_fpga_state_is_refused(ppu):
+    ppu.root_state.write_text(json.dumps({"status": "UNKNOWN", "boot_id": BOOT}))
+    batch = ppu.run("A")
+    assert batch["units"][0]["outcome"] == "BLOCKED"
+    assert ppu.jobs == [] and ppu.loads == []
+
+
+def test_a_site_the_image_does_not_serve_is_refused_before_any_load(ppu):
+    assert_blocked(ppu, ppu.run("A", 3), "FPGA_IMAGE_INCOMPATIBLE", "TARGET_NOT_READY")
+    assert ppu.active() == ppu.bundles["A"].archive_sha256 and ppu.loads == []
+
+
+def test_a_busy_runtime_refuses_the_activation(ppu):
+    ppu.busy = True
+    assert_blocked(ppu, ppu.run("A"), "B3_FAILED", "TARGET_NOT_READY")
+    assert ppu.co.asset_status()["state"] == "EMPTY" and ppu.loads == []
+
+
+def test_the_ppus_refusal_of_b3_is_a_known_result(ppu):
+    policy = json.loads(ppu.policy.read_text())
+    ppu.policy.write_text(json.dumps({**policy, "modes": ["stage_only"]}))
+    batch = ppu.run("A")
+    assert_blocked(ppu, batch, "B3_SUBMISSION_REFUSED", "TARGET_NOT_READY")
+    assert batch["resource_activation"]["z2"]["steps"][-1]["code"] == "B3_INSTALL_POLICY_INVALID"
+
+
+def test_a_lost_b3_answer_stays_unknown(ppu, monkeypatch):
+    submit = ppu.manager.start_deployment
+
+    def lost(alias, body):
+        answer = submit(alias, body)
+        if "mode" in body:
+            raise TimeoutError("B3 answer lost")
+        return answer
+
+    monkeypatch.setattr(ppu.manager, "start_deployment", lost)
+    assert_blocked(ppu, ppu.run("A"), "B3_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT",
+                   "TARGET_TRANSACTION_UNKNOWN")
