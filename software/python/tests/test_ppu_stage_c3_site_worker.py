@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 import os
+import stat
 import subprocess
 import sys
 import threading
@@ -436,6 +437,71 @@ def test_guard_not_durable_prevents_all_hardware_operations(rig, monkeypatch):
     monkeypatch.setattr(worker.os, "fsync", original)
     rig.restart()
     assert 2 in rig.client.call("status")["sealed_sites"]
+
+
+@pytest.mark.parametrize("fails_at", ["content", "directory"])
+def test_guard_write_failure_at_either_step_stays_sealed_after_restart(rig, monkeypatch, fails_at):
+    original, calls = worker.os.fsync, []
+
+    def fsync(fd):
+        calls.append("directory" if stat.S_ISDIR(os.fstat(fd).st_mode) else "content")
+        if calls[-1] == fails_at:
+            raise OSError(28, "No space left on device")
+        return original(fd)
+    monkeypatch.setattr(worker.os, "fsync", fsync)
+    child = rig.package(PROBE2)
+    rig.open(child)
+    assert rig.go(child) == [{"ok": False, "error": "OPERATION_GUARD_NOT_DURABLE"}]
+    assert calls[-1] == fails_at and rig.adapter.calls == []
+    monkeypatch.setattr(worker.os, "fsync", original)
+    rig.restart()
+    assert 2 in rig.client.call("status")["sealed_sites"]
+    assert [entry.name for entry in rig.seals.iterdir()] == ["site2.sealed"]
+
+
+@pytest.mark.parametrize("content", [b"", b"{", b'{"site": 2, "code": "SAFE_OFF_NOT_VERIFIED"}'])
+def test_guard_never_replaces_an_existing_seal(rig, content):
+    marker = rig.seals / "site2.sealed"
+    marker.write_bytes(content)
+    with pytest.raises(worker.SiteWorkerDenied, match="OPERATION_GUARD_NOT_DURABLE"):
+        rig.core._begin_operation_guard(2)
+    assert marker.read_bytes() == content
+    assert [entry.name for entry in rig.seals.iterdir()] == ["site2.sealed"]
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_worker_death_while_publishing_the_guard(rig, published):
+    """Before the name appears no hardware was reached; afterwards the Site stays sealed."""
+    pid = os.fork()
+    if pid == 0:  # the Worker process dies at this exact step
+        link = os.link
+
+        def die(*args, **kwargs):
+            if published:
+                link(*args, **kwargs)
+            os._exit(0)
+        worker.os.link = die
+        try:
+            rig.core._begin_operation_guard(2)
+        finally:
+            os._exit(1)
+    assert os.waitpid(pid, 0)[1] == 0
+    marker = rig.seals / "site2.sealed"
+    assert marker.exists() is published
+    rig.restart()
+    assert rig.client.call("status")["sealed_sites"] == ([2] if published else [])
+    if published:
+        # Recovery archives the marker by rename; a later guard must not touch that file.
+        archived = rig.seals.parent / "archived.sealed"
+        content = marker.read_bytes()
+        assert json.loads(content)["code"] == "OPERATION_IN_PROGRESS"
+        os.rename(marker, archived)
+        rig.core._begin_operation_guard(2)
+        assert archived.read_bytes() == content
+    else:
+        rig.core._begin_operation_guard(2)
+    assert json.loads(marker.read_text())["code"] == "OPERATION_IN_PROGRESS"
+    assert [entry.name for entry in rig.seals.iterdir()] == ["site2.sealed"]
 
 
 def test_crash_leftover_operation_guard_blocks_after_worker_restart(tmp_path):

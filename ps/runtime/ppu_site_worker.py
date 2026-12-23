@@ -35,6 +35,7 @@ Hardware specifics live behind a replaceable adapter (see
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import os
 import re
@@ -517,13 +518,19 @@ class SiteWorkerCore:
         this is a durable software hazard marker, not a second Site lock.
         """
         path = self.seal_dir / f"site{site}.sealed"
+        staged = self.seal_dir / f".site{site}.sealed.tmp"
         try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            # The monitor reads markers at any time: publish the name only with
+            # its complete, fsynced content. link() never replaces a seal.
+            staged.unlink(missing_ok=True)
+            fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, "w") as stream:
                 json.dump({"site": site, "code": "OPERATION_IN_PROGRESS",
                            "epoch": self.epoch, "time": time.time()}, stream)
                 stream.flush()
                 os.fsync(stream.fileno())
+            os.link(staged, path)
+            staged.unlink()
             dir_fd = os.open(self.seal_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
                 os.fsync(dir_fd)
@@ -531,9 +538,11 @@ class SiteWorkerCore:
                 os.close(dir_fd)
         except (OSError, ValueError):
             # Never execute hardware when durable hazard recording cannot be
-            # proven. A partial marker is conservatively left for Recovery.
-            with self._lock:
-                self._sealed.add(site)
+            # proven. The Site stays sealed for Recovery, also after a restart.
+            with contextlib.suppress(OSError):
+                staged.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):
+                self._seal(site, "OPERATION_GUARD_NOT_DURABLE")
             raise SiteWorkerDenied("OPERATION_GUARD_NOT_DURABLE") from None
 
     def _clear_operation_guard(self, site: int, session: _Session) -> None:
