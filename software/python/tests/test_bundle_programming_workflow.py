@@ -121,7 +121,9 @@ class FakeCoordinator:
             assert body["plan_transaction_id"] == "d" * 32
             assert body["asset_set_sha256"] == self.fpga_plan["asset_set_sha256"]
             if self.fpga_switch_raises:
-                raise TimeoutError("FPGA switch response lost")
+                raise self.fpga_switch_raises if isinstance(
+                    self.fpga_switch_raises, Exception) else TimeoutError(
+                    "FPGA switch response lost")
             tx = "f" * 32
             self.deployment = {"transaction_id": tx, "kind": "fpga-resolve",
                                "state": self.fpga_switch_final,
@@ -137,7 +139,8 @@ class FakeCoordinator:
         assert body["admission_transaction_id"] == "b" * 32
         self.b3_body = body
         if self.b3_raises:
-            raise TimeoutError("B3 response lost")
+            raise self.b3_raises if isinstance(self.b3_raises, Exception) else TimeoutError(
+                "B3 response lost")
         tx = "c" * 32
         self.deployment = {"transaction_id": tx, "state": self.b3_final,
                            "result": {"result": "PASS"} if self.b3_final == "succeeded" else None}

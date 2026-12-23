@@ -131,11 +131,14 @@ Under the 2026-11-03 owner decision, **standard B3 success also selects the
 verified Active Set**. The B3 HTTP body has exact `mode: "activate"` or
 `mode: "stage_only"` plus mandatory boolean `fpga_load`. An exceptional
 `stage_only` installs/verifies files but never publishes `active.json`.
-For a Bundle with **no FPGA Image**, `mode: "activate", fpga_load: false`
+`mode: "activate", fpga_load: false`
 atomically publishes the verified Set under the Coordinator's existing
 `deployment.lock` and a connection-held Runtime Job quiescence lease;
-it does not reload PL. A Bundle containing an FPGA Image cannot activate
-with `fpga_load: false`: its caller must **explicitly** choose
+it does not reload PL. **Activation is not FPGA readiness**: an FPGA Image in
+that Set stays unloaded until a Job's FPGA resolution
+([ADR-0004](../adr/0004-fpga-image-lifecycle-and-job-driven-loading.md)) loads
+or reuses it, and the PPU refuses a Job while the loaded Image is not the
+Active Set's own. To load during B3 the caller must **explicitly** choose
 `mode: "activate", fpga_load: true` and carry the separate
 `bundle.activate-fpga-load` owner authorization. No server-side default or
 `bundle.install` or `bundle.activate` authorization can infer this privilege.

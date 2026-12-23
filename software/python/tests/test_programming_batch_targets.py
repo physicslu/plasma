@@ -21,6 +21,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from plasma_manager.bootstrap import BootstrapRequestRefused
 from plasma_manager.programming import BundleProgrammingWorkflow, ProgrammingError, _StepFailure
 from plasma_manager.client import PPUTransportError
 from plasma_manager.programming_batch import (
@@ -1347,6 +1348,8 @@ def test_already_active_resources_are_reused_without_activation(tmp_path):
     ({"status_raises_after_b3": True}, "B3_STATE_UNKNOWN_DO_NOT_RESUBMIT",
      "TARGET_TRANSACTION_UNKNOWN"),
     ({"b3_final": "failed"}, "B3_FAILED", "TARGET_NOT_READY"),
+    ({"b3_raises": BootstrapRequestRefused("B3", "B3_B2_ADMISSION_EXPIRED")},
+     "B3_SUBMISSION_REFUSED", "TARGET_NOT_READY"),
 ])
 def test_a_failed_or_unknown_activation_blocks_its_ppu_and_touches_no_dut(
         tmp_path, b3, reason, domain):
@@ -1804,6 +1807,8 @@ def test_a_refused_fpga_resolution_blocks_only_its_ppu(tmp_path):
     ({"fpga_switch_final": "recovery_required"}, "FPGA_SWITCH_STATE_RECOVERY_REQUIRED",
      "TARGET_TRANSACTION_UNKNOWN"),
     ({"fpga_switch_final": "failed"}, "FPGA_SWITCH_FAILED", "TARGET_NOT_READY"),
+    ({"fpga_switch_raises": BootstrapRequestRefused("FPGA", "FPGA_RESOLVE_PLAN_EXPIRED")},
+     "FPGA_SWITCH_SUBMISSION_REFUSED", "TARGET_NOT_READY"),
 ])
 def test_a_failed_or_unknown_fpga_switch_is_never_resubmitted(tmp_path, fault, reason, domain):
     batches, workflow, gateways, coordinators = rig(tmp_path, aliases=("z2", "z2b"))

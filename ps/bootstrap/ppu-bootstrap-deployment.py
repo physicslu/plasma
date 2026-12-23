@@ -1888,16 +1888,12 @@ class DeploymentCoordinator:
                     package.kind == "fpga-image" for package in bundle.packages)
                 if request.fpga_load and not has_fpga_image:
                     raise DeploymentError("B3_FPGA_LOAD_REQUIRES_FPGA_IMAGE")
-                if request.mode == "activate" and has_fpga_image and not request.fpga_load:
-                    raise DeploymentError("B3_FPGA_ACTIVATION_REQUIRES_EXPLICIT_LOAD")
                 self.journal.write(record, "verified")
             except Exception as exc:
-                if str(exc) in {"B3_FPGA_LOAD_REQUIRES_FPGA_IMAGE",
-                                "B3_FPGA_ACTIVATION_REQUIRES_EXPLICIT_LOAD"}:
+                if str(exc) == "B3_FPGA_LOAD_REQUIRES_FPGA_IMAGE":
                     self.journal.write(
                         record, "verify_failed",
-                        error_code=("b3_fpga_load_requires_fpga_image"
-                                    if request.fpga_load else "b3_fpga_activation_requires_explicit_load"),
+                        error_code="b3_fpga_load_requires_fpga_image",
                         error_message=type(exc).__name__,
                     )
                     raise
@@ -1965,7 +1961,12 @@ class DeploymentCoordinator:
     def _b3_activate_without_fpga_locked(
         self, record: DeploymentRecord, asset_set_sha256: str,
     ) -> Mapping[str, Any]:
-        """Reuse the same Runtime lease and atomic Active Set publisher under deployment.lock."""
+        """Reuse the same Runtime lease and atomic Active Set publisher under deployment.lock.
+
+        Activation is not FPGA readiness: an ``fpga-image`` in this Set stays
+        unloaded until ``switch_job_fpga``, and a Job is refused while the
+        loaded Image is not the Active Set's own.
+        """
         helper = self._asset_helper()
         lease = self._runtime_asset_lease(helper)
         try:

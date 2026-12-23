@@ -742,26 +742,40 @@ def test_service_reconciles_known_b3_failures_from_coordinator_journal(
         assert record["error_code"] == "b3_install_outcome_unreconciled"
 
 
-def test_b3_fpga_standard_activation_requires_explicit_load(tmp_path):
+def test_b3_fpga_bundle_activates_under_the_lease_without_an_fpga_load(tmp_path):
     archive, digest, _bin_sha, _ = fpga_bundle(tmp_path)
     h = Harness(tmp_path, outcome=AssertionError("must not load"))
-    with pytest.raises(engine.DeploymentError, match="B3_FPGA_ACTIVATION_REQUIRES_EXPLICIT_LOAD"):
+    receipt = h.co.execute_bundle_v3_install(
+        load_request(archive, digest, fpga_load=False, mode="activate"))
+    assert (receipt["stage"], receipt["fpga"], receipt["ready"]) == (
+        "bundle_install_and_activate", "NOT_RUN", False)
+    assert receipt["fpga_load"] == {"requested": False, "result": "NOT_RUN"}
+    assert h.active()["asset_set_sha256"] == digest
+    assert "root:bundle-load" not in h.events
+    assert h.events[-4:] == ["lease:acquired", "journal:activating",
+                             "journal:asset_set_active", "lease:released"]
+
+
+def test_b3_fpga_bundle_activation_is_refused_while_the_runtime_is_busy(tmp_path):
+    archive, digest, _bin_sha, _ = fpga_bundle(tmp_path)
+    h = Harness(tmp_path, outcome=AssertionError("must not load"),
+                lease_error=RuntimeError("ACTIVE_JOB"))
+    with pytest.raises(engine.DeploymentError, match="B3_RUNTIME_QUIESCE_DENIED"):
         h.co.execute_bundle_v3_install(
             load_request(archive, digest, fpga_load=False, mode="activate"))
-    assert h.co.journal.read().state == "verify_failed"
-    assert "journal:staging" not in h.events
-    assert "lease:acquired" not in h.events
-    assert h.active()["state"] == "EMPTY"
+    assert h.co.journal.read().error_code == "b3_runtime_quiesce_denied"
+    assert h.active()["state"] == "EMPTY" and "root:bundle-load" not in h.events
 
 
-def test_service_explicit_fpga_activation_denied_without_load_and_stage_only_conflict(tmp_path):
+def test_service_forwards_fpga_activation_without_load_and_denies_stage_only_conflict(tmp_path):
     srv, paths, calls, _id = admitted_fpga_bundle(tmp_path)
-    with pytest.raises(bootstrap.BootstrapServiceError, match="B3_FPGA_ACTIVATION_REQUIRES_EXPLICIT_LOAD"):
-        srv.start_deployment(install_body(paths, bootstrap._deployment_api_record(paths),
-                                          fpga_load=False, mode="activate"))
     with pytest.raises(bootstrap.BootstrapServiceError, match="B3_INSTALL_REQUEST_FIELDS_DENIED"):
         srv.start_deployment(b3(paths) | {"mode": "stage_only"})
     assert calls == []
+    srv.start_deployment(install_body(paths, bootstrap._deployment_api_record(paths),
+                                      fpga_load=False, mode="activate"))
+    srv.deployment_thread.join(timeout=10)
+    assert [(call[2]["mode"], call[2]["fpga_load"]) for call in calls] == [("activate", False)]
 
 
 def test_service_missing_mode_and_fpga_flag_never_infer_privilege(tmp_path):

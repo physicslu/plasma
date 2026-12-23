@@ -50,6 +50,26 @@ class BootstrapManagerError(RuntimeError):
     """Raised when Manager cannot safely control a registered PPU Bootstrap."""
 
 
+class BootstrapRequestRefused(BootstrapManagerError):
+    """The paired PPU answered, authenticated, that it did not start this request."""
+
+    def __init__(self, message: str, code: str) -> None:
+        super().__init__(f"{message}: {code}")
+        self.code = code
+
+
+def _raise_if_refused(message: str, status: int, response: Any) -> None:
+    """The Bootstrap's 409 bodies for a request it rejected before starting any
+    deployment. The client has already verified the PPU's response MAC; every
+    other unexpected answer stays unproven."""
+    if status != 409 or not isinstance(response, dict) or response.get("ok") is not False:
+        return
+    code = {"bootstrap_request_rejected": response.get("message"),
+            "operation_state_refused": response.get("code")}.get(response.get("error"))
+    if type(code) is str and code:
+        raise BootstrapRequestRefused(message, code[:160])
+
+
 class BootstrapEndpointError(BootstrapManagerError):
     """This registered PPU is incompatible with the configured transport."""
 
@@ -872,6 +892,8 @@ class ManagerBootstrapCoordinator:
                 "kind": "fpga-resolve", "plan_transaction_id": plan_tx,
                 "authorization": authorization,
             })
+            _raise_if_refused("FPGA resolve submission response is not a queued transaction",
+                              status, response)
             deployment = response.get("deployment") if isinstance(response, dict) else None
             owner = deployment.get("owner_authorization") if isinstance(deployment, dict) else None
             if (
@@ -927,6 +949,8 @@ class ManagerBootstrapCoordinator:
                 "mode": mode, "fpga_load": body["fpga_load"],
                 "authorization": authorization,
             })
+            _raise_if_refused("Bundle B3 submission response is not a queued transaction",
+                              status, response)
             deployment = response.get("deployment") if isinstance(response, dict) else None
             owner = deployment.get("owner_authorization") if isinstance(deployment, dict) else None
             if (

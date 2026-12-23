@@ -452,7 +452,8 @@ def test_real_worker_unproven_safe_off_seals_site_and_blocks_next_job():
         assert len(env["sim"].argvs) == children_before_denial
 
 
-def _runtime_execute(env, monkeypatch, *, pinned_profile=None, fpga_identity_guard=None):
+def _runtime_execute(env, monkeypatch, *, pinned_profile=None, fpga_identity_guard=None,
+                     with_fpga=False):
     """Real Runtime/Worker/ABI5; only socket and physical process edges replaced."""
     original_load = engine.load_engine
 
@@ -465,7 +466,8 @@ def _runtime_execute(env, monkeypatch, *, pinned_profile=None, fpga_identity_gua
     def no_fpga_handoff(*args, **kwargs):
         raise AssertionError("Profile-only Job must not request an FPGA handoff/load")
 
-    monkeypatch.setattr(assets, "resolve_staged_fpga_handoff", no_fpga_handoff)
+    if not with_fpga:
+        monkeypatch.setattr(assets, "resolve_staged_fpga_handoff", no_fpga_handoff)
     calls = env["worker_calls"] = []
 
     def worker_call(op, *, timeout_s=None, **fields):
@@ -529,6 +531,25 @@ def test_a_refused_reservation_fpga_identity_opens_no_site_session(monkeypatch):
 
         with pytest.raises(Exception, match="RESERVED_FPGA_IDENTITY_REFUSED"):
             _runtime_execute(env, monkeypatch, fpga_identity_guard=refuse)
+        assert env["sim"].argvs == []
+        assert "open_job_session" not in env["worker_calls"]
+
+
+@pytest.mark.parametrize("loaded", [
+    {}, {"image_id": "previous-bundle-image"}, {"firmware_sha256": "e" * 64},
+    {"status": "UNKNOWN"}, {"boot_id": "an-earlier-boot"},
+], ids=["own-image", "other-image", "other-bin", "unknown", "old-boot"])
+def test_an_active_fpga_set_runs_only_on_its_own_loaded_image(monkeypatch, loaded):
+    """Activation is not FPGA readiness: a Set may be Active before its Image
+    is loaded, and then the PPU itself refuses the Job before any session."""
+    with installed_bundle(with_control_socket=False, platform_provider=True) as env:
+        journal = env["adapter"].journal
+        journal.write_text(json.dumps({**json.loads(journal.read_text()), **loaded}))
+        if not loaded:
+            assert _runtime_execute(env, monkeypatch, with_fpga=True)["result"] == "PASS"
+            return
+        with pytest.raises(Exception, match="OPF_FPGA_IDENTITY_UNVERIFIED"):
+            _runtime_execute(env, monkeypatch, with_fpga=True)
         assert env["sim"].argvs == []
         assert "open_job_session" not in env["worker_calls"]
 

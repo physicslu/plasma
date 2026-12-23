@@ -2242,8 +2242,6 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             for item in plan["packages"])
         if fpga_load and not has_fpga_image:
             raise BootstrapServiceError("B3_FPGA_LOAD_REQUIRES_FPGA_IMAGE")
-        if mode == "activate" and has_fpga_image and not fpga_load:
-            raise BootstrapServiceError("B3_FPGA_ACTIVATION_REQUIRES_EXPLICIT_LOAD")
         if mode not in policy["modes"]:
             raise BootstrapServiceError("B3_MODE_POLICY_DENIED")
         previous_coordinator = _admit_coordinator_journal(self.bootstrap_paths)
