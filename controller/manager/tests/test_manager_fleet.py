@@ -221,12 +221,12 @@ class FleetAggregatorTests(unittest.TestCase):
             with self.assertRaises(PPUTransportError):
                 aggregator.latest_status(endpoint)
             aggregator.observe_status(endpoint, lambda: calls.append(1) or {"sites": []})
-            self.assertIsNone(aggregator.latest_status(endpoint, after=101))
+            self.assertEqual(aggregator.latest_status(endpoint, after=101), (1, None))
             for _ in range(64):
-                sample = aggregator.latest_status(endpoint)
+                _, sample = aggregator.latest_status(endpoint)
                 sample["sites"].append("local mutation")
             self.assertEqual(calls, [1])
-            self.assertEqual(aggregator.latest_status(endpoint), {"sites": []})
+            self.assertEqual(aggregator.latest_status(endpoint), (1, {"sites": []}))
         with patch("plasma_manager.fleet.monotonic", return_value=1000):
             with self.assertRaises(PPUTransportError):
                 aggregator.latest_status(endpoint)
@@ -236,6 +236,44 @@ class FleetAggregatorTests(unittest.TestCase):
             aggregator.observe_status(endpoint, failed_read)
         with self.assertRaises(PPUTransportError):
             aggregator.latest_status(endpoint)
+
+    def test_status_wait_ends_only_on_a_newer_successful_read(self):
+        import time
+        aggregator = FleetAggregator(self.config(["http://ppu-2"]), FakePPUClient)
+        endpoint = "http://ppu-2"
+
+        def waited(version, timeout_s):
+            started = time.monotonic()
+            aggregator.wait_status(endpoint, version, timeout_s)
+            return time.monotonic() - started
+
+        aggregator.observe_status(endpoint, dict)
+        version, _ = aggregator.latest_status(endpoint)
+        # Published after the check but before the wait: not lost.
+        aggregator.observe_status(endpoint, dict)
+        self.assertLess(waited(version, 30), 5)
+        version, _ = aggregator.latest_status(endpoint)
+
+        def failed_read():
+            raise PPUTransportError("lost observation")
+
+        def disturb():
+            with self.assertRaises(PPUTransportError):
+                aggregator.observe_status(endpoint, failed_read)
+            aggregator.observe_status("http://ppu-4", dict)
+
+        # A failed read and another PPU's observation wake nobody, and the
+        # failure is still what the next check sees.
+        timer = threading.Timer(0.05, disturb)
+        timer.start()
+        self.assertGreaterEqual(waited(version, 0.3), 0.29)
+        timer.join()
+        with self.assertRaises(PPUTransportError):
+            aggregator.latest_status(endpoint)
+        timer = threading.Timer(0.05, aggregator.observe_status, (endpoint, dict))
+        timer.start()
+        self.assertLess(waited(version, 30), 5)
+        timer.join()
 
     def test_aggregates_heterogeneous_2_4_8_site_ppus(self):
         snapshot = FleetAggregator(

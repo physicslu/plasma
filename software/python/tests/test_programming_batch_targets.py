@@ -1470,10 +1470,11 @@ def test_running_job_waits_for_shared_post_admission_sample_without_http(tmp_pat
     workflow.status_observer = observer
     reads = []
     job = {"job_id": "accepted-job", "state": "success"}
-    def publish(_delay):
+    def publish(_endpoint, version, _timeout_s):
+        assert version == 1
         reads.append(1)
         observer.observe_status(endpoint, lambda: {"terminal_evidence": [job]})
-    workflow.sleep = publish
+    observer.wait_status = publish
     workflow._update = lambda run, **changes: run.__dict__.update(changes)
     def forbidden(*args, **kwargs):
         raise AssertionError("Job consumer issued HTTP")
@@ -1510,7 +1511,7 @@ def test_inflight_pre_admission_status_is_not_job_evidence(tmp_path):
         release.set()
         return observer.latest_status(endpoint, after=after)
 
-    def next_periodic_read(_delay):
+    def next_periodic_read(_endpoint, _version, _timeout_s):
         fresh_reads.append(1)
         observer.observe_status(endpoint, lambda: {"terminal_evidence": [fresh_job]})
 
@@ -1518,8 +1519,8 @@ def test_inflight_pre_admission_status_is_not_job_evidence(tmp_path):
         requests.append((args, kwargs))
         raise PPUTransportError("terminal Job receipt is unavailable")
 
-    workflow.status_observer = SimpleNamespace(latest_status=latest_status)
-    workflow.sleep = next_periodic_read
+    workflow.status_observer = SimpleNamespace(
+        latest_status=latest_status, wait_status=next_periodic_read)
     client = SimpleNamespace(endpoint=endpoint, relay=unavailable_receipt)
     with ThreadPoolExecutor(max_workers=1) as pool:
         read = pool.submit(observer.observe_status, endpoint, in_flight_read)
@@ -1531,6 +1532,58 @@ def test_inflight_pre_admission_status_is_not_job_evidence(tmp_path):
             assert read.result(timeout=5) == stale
     assert fresh_reads == [1]
     assert requests == []
+
+
+@pytest.mark.parametrize("lost", [False, True])
+def test_a_new_observation_ends_the_job_wait_and_a_lost_one_stays_unknown(tmp_path, lost):
+    import time
+    from threading import Timer
+
+    from plasma_manager.config import ManagerConfig
+    from plasma_manager.fleet import FleetAggregator
+
+    _, workflow, _, _ = rig(tmp_path)
+    observer = FleetAggregator(ManagerConfig())
+    endpoint, job_id = "http://shared-ppu", "accepted-job"
+    running = {"terminal_evidence": [], "sites": [
+        {"site_id": 2, "latest_job": {"job_id": job_id, "state": "running"}}]}
+    done = {"terminal_evidence": [{"job_id": job_id, "state": "success"}]}
+    observer.observe_status(endpoint, lambda: running)
+    workflow.status_observer = observer
+    workflow.job_poll_interval_s = 0.5 if lost else 30.0
+    checks = []
+    latest = observer.latest_status
+    observer.latest_status = lambda *a, **kw: checks.append(1) or latest(*a, **kw)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Job lane issued HTTP")
+
+    def final():
+        if lost:
+            with pytest.raises(PPUTransportError):
+                observer.observe_status(endpoint, lambda: (_ for _ in ()).throw(
+                    PPUTransportError("lost observation")))
+        else:
+            observer.observe_status(endpoint, lambda: done)
+
+    timers = [Timer(0.05, observer.observe_status, (endpoint, lambda: running)), Timer(0.15, final)]
+    for timer in timers:
+        timer.start()
+    started = time.monotonic()
+    try:
+        poll = lambda: workflow._poll_job(  # noqa: E731
+            SimpleNamespace(site=2), SimpleNamespace(endpoint=endpoint, relay=forbidden), job_id)
+        if lost:
+            with pytest.raises(Exception, match="JOB_STATUS_UNKNOWN_DO_NOT_RESUBMIT"):
+                poll()
+            assert time.monotonic() - started >= 0.5  # the unchanged interval found it
+        else:
+            assert poll()["state"] == "success"
+            assert time.monotonic() - started < 10
+    finally:
+        for timer in timers:
+            timer.join()
+    assert len(checks) == 3  # pre-admission, running, terminal or lost: no spurious check
 
 
 def test_eight_job_lanes_consume_one_periodic_ppu_producer(tmp_path):

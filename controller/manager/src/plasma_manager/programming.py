@@ -2683,18 +2683,29 @@ class BundleProgrammingWorkflow:
     def _poll_job(self, run: _Run, client: Any, job_id: str) -> dict[str, Any]:
         deadline = self.monotonic() + self.job_deadline_s
         admitted_at = time.monotonic()
+        endpoint = getattr(client, "endpoint", None)
+        observer = self.status_observer if isinstance(endpoint, str) else None
+        version = 0
+
+        def pause() -> None:
+            # The interval is unchanged; a newer shared observation ends it early.
+            if observer is None:
+                self.sleep(self.job_poll_interval_s)
+            else:
+                observer.wait_status(endpoint, version, self.job_poll_interval_s)
+
         while True:
             try:
                 # FleetPoller owns periodic HTTP production; Job lanes consume
                 # its shared observation, even when their wakeups are staggered.
-                endpoint = getattr(client, "endpoint", None)
-                status = (self.status_observer.latest_status(endpoint, after=admitted_at)
-                          if self.status_observer is not None and isinstance(endpoint, str)
-                          else self._gateway_get(client, "/api/status"))
+                if observer is None:
+                    status = self._gateway_get(client, "/api/status")
+                else:
+                    version, status = observer.latest_status(endpoint, after=admitted_at)
                 if status is None:
                     if self.monotonic() >= deadline:
                         raise _OutcomeUnknown("JOB_RESULT_UNKNOWN_DO_NOT_RESUBMIT")
-                    self.sleep(self.job_poll_interval_s)
+                    pause()
                     continue
                 terminal = status.get("terminal_evidence")
                 if not isinstance(terminal, list):
@@ -2735,7 +2746,7 @@ class BundleProgrammingWorkflow:
                 return job
             if job.get("state") not in ("queued", "running") or self.monotonic() >= deadline:
                 raise _OutcomeUnknown("JOB_RESULT_UNKNOWN_DO_NOT_RESUBMIT")
-            self.sleep(self.job_poll_interval_s)
+            pause()
 
     # --------------------------------------------------------------- read output
     def _read_output_path(self, run_id: str) -> Path | None:

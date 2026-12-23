@@ -4,7 +4,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import datetime, timezone
-from threading import Lock
+from threading import Condition, Lock
 from time import monotonic
 from typing import Any, Callable
 
@@ -34,29 +34,45 @@ class FleetAggregator:
         self.registry_provider = registry_provider
         self.on_status_observed: Callable[[str], None] | None = None
         self._status_guard = Lock()
-        self._status_locks: dict[str, Lock] = {}
+        self._status_locks: dict[str, Condition] = {}
         self._status_versions: dict[str, int] = {}
         self._status_recent: dict[str, dict[str, Any]] = {}
         self._status_observed_at: dict[str, float] = {}
 
-    def latest_status(self, endpoint: str, *, after: float = 0.0) -> dict[str, Any] | None:
-        """Consume a bounded-age observation without issuing a PPU request."""
+    def _status_lock(self, endpoint: str) -> Condition:
         with self._status_guard:
-            lock = self._status_locks.setdefault(endpoint, Lock())
-        with lock:
+            return self._status_locks.setdefault(endpoint, Condition(Lock()))
+
+    def latest_status(self, endpoint: str, *, after: float = 0.0
+                      ) -> tuple[int, dict[str, Any] | None]:
+        """Consume a bounded-age observation without issuing a PPU request.
+
+        Its version, read under the same lock, is what ``wait_status`` needs.
+        """
+        with self._status_lock(endpoint):
             observed = self._status_observed_at.get(endpoint)
             max_age = self.config.poll_interval_s + self.config.request_timeout_s * 4
             if observed is None or monotonic() - observed > max_age:
                 raise PPUTransportError("PPU status observation is unavailable or stale")
+            version = self._status_versions[endpoint]
             if observed <= after:
-                return None
-            return deepcopy(self._status_recent[endpoint])
+                return version, None
+            return version, deepcopy(self._status_recent[endpoint])
+
+    def wait_status(self, endpoint: str, seen_version: int, timeout_s: float) -> None:
+        """Wait up to ``timeout_s`` for a successful read newer than ``seen_version``.
+
+        A failed read wakes nobody: the caller's own interval still observes it.
+        """
+        published = self._status_lock(endpoint)
+        with published:
+            published.wait_for(
+                lambda: self._status_versions.get(endpoint, 0) != seen_version, timeout_s)
 
     def observe_status(self, endpoint: str, read: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         """One fresh PPU Status read for concurrent UI and transaction observers."""
-        with self._status_guard:
-            lock = self._status_locks.setdefault(endpoint, Lock())
-            seen_version = self._status_versions.get(endpoint, 0)
+        lock = self._status_lock(endpoint)
+        seen_version = self._status_versions.get(endpoint, 0)
         with lock:
             if self._status_versions.get(endpoint, 0) != seen_version:
                 return deepcopy(self._status_recent[endpoint])
@@ -72,6 +88,7 @@ class FleetAggregator:
             self._status_recent[endpoint] = deepcopy(status)
             self._status_observed_at[endpoint] = started_at
             self._status_versions[endpoint] = seen_version + 1
+            lock.notify_all()
             return status
 
     def _registry_entries(self) -> tuple[PPURegistryEntry, ...]:
