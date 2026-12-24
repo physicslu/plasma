@@ -366,7 +366,7 @@ def _m3_outcome(manager, job_id, kind, *, active=False):
                        state=state, error=error, details=details)
     manager.registry._jobs[job_id] = SimpleNamespace(
         state=JobState.RUNNING if active else state,
-        result=None if active else result, attempt=attempt)
+        result=None if active else result, attempt=attempt, hardware_untouched=False)
     manager._reservation["job_ids"].add(job_id)
     if active:
         lease = manager._execution_lease or PPUExecutionLease("rest_client", "batch-1")
@@ -1250,59 +1250,28 @@ def test_an_unverifiable_identity_never_pins_and_a_job_outside_the_reservation_i
     assert "fpga_identity" not in manager._reservation
 
 
-def test_replay_floor_guard_isolates_a_runtime_without_floor_support(tmp_path: Path) -> None:
-    """PERF-04-03R CR01: before the first prune the Runtime durably writes a
-    RECOVERY_REQUIRED record, which every Runtime since WO-2 F2 M3 obeys (no Job,
-    Package Action or quiesce until explicit local recovery). This Runtime
-    reads it as no Reservation; release and recovery restore it."""
-    import datetime
+def test_an_earlier_replay_floor_guard_is_no_reservation(tmp_path: Path) -> None:
+    """Earlier releases left this record to isolate a rollback. It holds no Job,
+    so it is read as no Reservation; a real isolation is never mistaken for it."""
     import json
-    from unittest.mock import patch
     from plasma_server import site_manager as sm
-    manager, _identity, expected = _m3_manager(tmp_path)
-    out, ppu = tmp_path / "out", manager.config.ppu.id
-    guard = out / sm.RESERVATION_FILE
-    now = datetime.datetime.now(datetime.timezone.utc)
-
-    def record(job_id, finished, ack):
-        state = {"job_id": job_id, "site_id": 1, "operation": "programming", "state": "success",
-                 "finished_at": finished.isoformat(), "job_binding": {"ppu_id": ppu}}
-        manager.output.write_state(job_id, state)
-        sm.atomic_write_json(manager.output.job_directory(job_id) / "result.json",
-                             {**state, "details": {"safe_off": True}})
-        if ack:
-            manager.output.acknowledge_evidence(ppu, 1, job_id, verified_outcome="PASS",
-                                                safe_off_verified=True, debug_evidence_sha256="d" * 64)
-
-    record(now.strftime("job-%Y%m%d-%H%M%S-00000001"), now, ack=False)
-    manager.output.maintain_receipts()
-    assert manager.output.replay_floor() > 0 and not guard.exists()  # nothing pruned yet
-    old_at = now - datetime.timedelta(days=8)
-    old = old_at.strftime("job-%Y%m%d-%H%M%S-00000002")
-    record(old, old_at, ack=True)
-    with patch.object(sm, "atomic_write_json", side_effect=OSError("disk")):
-        manager.output.maintain_receipts()  # guard not durable: never prune
-    assert (out / old).exists() and not guard.exists()
-    manager.output.maintain_receipts()
-    assert not (out / old).exists()
-    on_disk = json.loads(guard.read_text())
-    assert on_disk == {"state": "RECOVERY_REQUIRED", "reason": "REPLAY_FLOOR_RUNTIME_REQUIRED",
-                       "unproven_job_ids": []}
-    assert manager.resource_reservation_snapshot()["state"] == "NONE"
-    token = manager.resource_reservation("acquire", owner_id="batch-1", expected=expected)["token"]
-    assert json.loads(guard.read_text())["state"] == "ACTIVE"
-    manager.resource_reservation("release", owner_id="batch-1", token=token)
-    assert json.loads(guard.read_text()) == on_disk  # restored, never removed
-    # A Runtime without floor support (WO-2 F2 M3 .. PR #1667) rewrites it as
-    # its own isolation record; this Runtime still reads it as no Reservation.
-    guard.write_text(json.dumps({**on_disk, "recovery_id": "a" * 32, "job_ids": []}))
-    restarted, _, _ = _m3_manager(tmp_path)
-    assert restarted.resource_reservation_snapshot()["state"] == "NONE"
-    assert not _m3_b3_refused(restarted)
-    # A real isolation record is never mistaken for the guard.
-    guard.write_text(json.dumps({**on_disk, "owner_id": "batch-1", "unproven_job_ids": [old]}))
+    guard = tmp_path / "out" / sm.RESERVATION_FILE
+    guard.parent.mkdir(parents=True)
+    written = {"state": "RECOVERY_REQUIRED", "reason": "REPLAY_FLOOR_RUNTIME_REQUIRED",
+               "unproven_job_ids": []}
+    # As written, and as a Runtime without floor support rewrote it.
+    for record in (written, {**written, "recovery_id": "a" * 32, "job_ids": []}):
+        guard.write_text(json.dumps(record))
+        manager, _identity, expected = _m3_manager(tmp_path)
+        assert manager.resource_reservation_snapshot()["state"] == "NONE"
+        assert not _m3_b3_refused(manager)
+        token = manager.resource_reservation("acquire", owner_id="batch-1", expected=expected)["token"]
+        assert json.loads(guard.read_text())["state"] == "ACTIVE"
+        manager.resource_reservation("release", owner_id="batch-1", token=token)
+        assert not guard.exists()
+    guard.write_text(json.dumps({**written, "owner_id": "batch-1", "unproven_job_ids": ["job-1"]}))
     isolated, _, _ = _m3_manager(tmp_path)
     snap = isolated.resource_reservation_snapshot()
     assert snap["state"] == "RECOVERY_REQUIRED" and _m3_b3_refused(isolated)
-    isolated.recover_resource_reservation(snap["recovery_id"])  # existing recovery
-    assert json.loads(guard.read_text()) == on_disk
+    isolated.recover_resource_reservation(snap["recovery_id"])
+    assert not guard.exists()

@@ -141,6 +141,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 )
                 if cls.aggregator is not None:
                     cls.aggregator.on_status_observed = cls.programming_workflow.retry_terminal_evidence_acks
+                    cls.aggregator.open_work = cls.programming_workflow.has_open_work
                 if cls.poller is not None and hasattr(cls.poller, "after_poll"):
                     # CR09: pending (non-barrier) lines become durable within
                     # about one poll round even when the Manager is idle.

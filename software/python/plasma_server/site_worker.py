@@ -387,6 +387,8 @@ class SiteWorker:
                 attempt_started_at = iso_now()
                 attempt_started_monotonic = time.monotonic()
                 logger.event("attempt_started", attempt=attempts)
+                untouched = attempts == 1 or runtime.hardware_untouched
+                runtime.hardware_untouched = untouched  # binding is not hardware access
                 # Every interface is bound through the same trusted context,
                 # rebuilt for each attempt. SiteWorker never decides which
                 # authorization an interface may use: the context carries at
@@ -401,6 +403,7 @@ class SiteWorker:
                     trusted_provider=runtime.trusted_provider,
                     fpga_identity_guard=runtime.fpga_identity_guard,
                 ))
+                runtime.hardware_untouched = False
                 runtime.active_task = asyncio.create_task(
                     self.handler.execute(request, stage_callback),
                     name=f"{request.job_id}-attempt-{attempts}",
@@ -425,6 +428,11 @@ class SiteWorker:
                     )
                 except PlasmaError as exc:
                     final_error = exc
+                    # The attempt ended by itself, so nothing of it still runs.
+                    # After a timeout or cancel a thread may: never a proof.
+                    runtime.hardware_untouched = (
+                        untouched and not runtime.active_task.cancelling()
+                        and not selected_interface.hardware_requested)
                 except Exception as exc:
                     final_error = PlasmaError(
                         ErrorCode.INTERNAL_ERROR,
