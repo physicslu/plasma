@@ -45,6 +45,9 @@ class Bench:
             return real(method, path, **kwargs)
 
         client.relay = relay
+        for endpoint in self.endpoints.values():
+            # As the real client: Job lanes then consume the shared observation.
+            self.workflow.gateway_client_factory(endpoint, 1).endpoint = endpoint
         bench = self
 
         class Client:
@@ -124,6 +127,8 @@ def test_healthy_ppu_stays_observed_and_its_jobs_finish(bench):
     # A Job of the healthy PPU, observed through the shared poller only.
     h = bench.h
     h.workflow.status_observer = bench.fleet
+    shared, latest = [], bench.fleet.latest_status
+    bench.fleet.latest_status = lambda endpoint, **kw: shared.append(endpoint) or latest(endpoint, **kw)
     good = h.gateways["good"]
     for event in good.release.values():
         event.clear()
@@ -133,6 +138,7 @@ def test_healthy_ppu_stays_observed_and_its_jobs_finish(bench):
     time.sleep(12 * TIMEOUT)  # running across several rounds of ACK timeouts
     batch = h.finish()
     assert batch["outcome"] == "PASS" and batch["counts"]["unknown"] == 0
+    assert bench.endpoints["good"] in shared  # observed by the poller, not directly
     assert all(unit["attempts"][-1]["safe_off"] is True for unit in batch["units"])
 
 
