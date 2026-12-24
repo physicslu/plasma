@@ -22,6 +22,9 @@ class BaseInterface(ABC):
     # verifies it against what it was asked to do. Declaring it grants no
     # execution authority: route admission remains the execution authority.
     CONSUMES_JOB_BINDING = False
+    # Did the bound attempt ask for hardware access? An interface that cannot
+    # tell keeps True: only an observed False proves "hardware never touched".
+    hardware_requested = True
 
     def prepare_request(self, request: "JobRequest") -> None:
         """Prepare one handler attempt for a Job.

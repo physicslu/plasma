@@ -14,7 +14,7 @@
 | E3006 | PROTOCOL_CHECKSUM_MISMATCH | Binary SHA-256 不符 |
 | E4001 | SITE_INVALID | one-based Site ID 不存在 |
 | E4002 | SITE_DISABLED | Site 存在但已停用 |
-| E4003 | SITE_BUSY | Site queue 已滿 |
+| E4003 | SITE_BUSY | Site 仍有 Job 執行中（`JOB_ACTIVE`），或上一個 Job 未證明 SAFE_OFF（`SAFE_OFF_NOT_PROVEN`） |
 | E4004 | JOB_NOT_FOUND | Job ID 不存在 |
 | E4005 | OPERATION_UNSUPPORTED | 操作不支援 |
 | E4006 | DUPLICATE_JOB | Job ID 重複 |

@@ -162,6 +162,8 @@ class ExecutionContractServerTests(unittest.IsolatedAsyncioTestCase):
         programmed = await client.submit(
             JobRequest(site_id=1, operation=Operation.PROGRAM, image_ref=image_ref)
         )
+        # A plain Mock Program reports no SAFE_OFF; the next Job needs it.
+        self.server.manager._safe_off_settled.add(programmed["result"]["job_id"])
         verified = await client.submit(
             JobRequest(site_id=1, operation=Operation.VERIFY, image_ref=image_ref)
         )
