@@ -266,8 +266,23 @@ export function saveManagerPpuNetwork(
   });
 }
 
+const inFlightSites = new Map<string, Promise<PPUSiteConfigurationPayload>>();
+
+/** The Sites page observes one PPU from two cards; simultaneous reads are one request. */
 export function getManagerPpuSites(alias: string): Promise<PPUSiteConfigurationPayload> {
-  return jsonRequest<PPUSiteConfigurationPayload>(`/api/manager/registry/${encodeURIComponent(alias)}/sites`);
+  const existing = inFlightSites.get(alias);
+  if (existing) return existing;
+  const request = jsonRequest<PPUSiteConfigurationPayload>(`/api/manager/registry/${encodeURIComponent(alias)}/sites`)
+    .finally(() => {
+      if (inFlightSites.get(alias) === request) inFlightSites.delete(alias);
+    });
+  inFlightSites.set(alias, request);
+  return request;
+}
+
+/** A read that began before a write must never answer the read that follows it. */
+function forgetSitesRead<T>(alias: string, write: Promise<T>): Promise<T> {
+  return write.finally(() => { inFlightSites.delete(alias); });
 }
 
 export function saveManagerPpuSite(
@@ -282,7 +297,7 @@ export function saveManagerPpuSite(
   if (!/^sha256:[0-9a-f]{64}$/.test(expectedRevision)) {
     return Promise.reject(new Error("Site desired revision is invalid"));
   }
-  return jsonRequest<PPUSiteConfigurationPayload>(
+  return forgetSitesRead(alias, jsonRequest<PPUSiteConfigurationPayload>(
     `/api/manager/registry/${encodeURIComponent(alias)}/sites/${siteId}`,
     {
       method: "POST",
@@ -292,7 +307,7 @@ export function saveManagerPpuSite(
       },
       body: JSON.stringify(desired),
     },
-  );
+  ));
 }
 
 export function activateManagerPpuSiteDesired(
@@ -306,7 +321,7 @@ export function activateManagerPpuSiteDesired(
   if (!expectedPpuId.trim()) {
     return Promise.reject(new Error("PPU identity is required for runtime activation"));
   }
-  return jsonRequest<PPURuntimeActivationPayload>(
+  return forgetSitesRead(alias, jsonRequest<PPURuntimeActivationPayload>(
     `/api/manager/registry/${encodeURIComponent(alias)}/sites/activation`,
     {
       method: "POST",
@@ -319,7 +334,7 @@ export function activateManagerPpuSiteDesired(
         expected_ppu_id: expectedPpuId,
       }),
     },
-  );
+  ));
 }
 
 export async function getManagerPpuNetworkCommissioning(

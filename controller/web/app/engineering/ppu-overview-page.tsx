@@ -87,6 +87,8 @@ export default function PpuOverviewPage({ onNavigate }: Props) {
   const [selectedAlias, setSelectedAlias] = useState("");
   const [bootstrap, setBootstrap] = useState<ManagerBootstrapStatus | null>(null);
   const [platformCapability, setPlatformCapability] = useState<PlatformCapabilityState>("checking");
+  const [platformCheckedAt, setPlatformCheckedAt] = useState<string | null>(null);
+  const [platformRequest, setPlatformRequest] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -123,17 +125,30 @@ export default function PpuOverviewPage({ onNavigate }: Props) {
     };
   }, [refresh]);
 
+  const selectedEntry = useMemo(
+    () => registry?.ppus.find(entry => entry.alias === selectedAlias) ?? null,
+    [registry, selectedAlias],
+  );
+  const selectedFleet = selectedEntry ? fleetForEntry(selectedEntry, fleet) : null;
+  const lifecycle = selectedEntry ? lifecycleState(selectedEntry) : null;
+  const connectivity = connectivityState(selectedFleet);
+  const health = healthState(selectedFleet);
+
+  // The Platform status makes the PPU verify every installed Bundle: read it
+  // for a selection, a manual Refresh or a changed PPU state, never on a timer.
   useEffect(() => {
     let cancelled = false;
     if (selectedAlias) {
       void getManagerPpuBootstrap(selectedAlias)
         .then(status => {
           if (cancelled) return;
+          setPlatformCheckedAt(new Date().toLocaleTimeString());
           setBootstrap(status);
           setPlatformCapability("supported");
         })
         .catch(reason => {
           if (cancelled) return;
+          setPlatformCheckedAt(new Date().toLocaleTimeString());
           setBootstrap(null);
           if (isMissingBootstrapCapabilityRoute(reason)) {
             setPlatformCapability("unsupported");
@@ -143,16 +158,7 @@ export default function PpuOverviewPage({ onNavigate }: Props) {
         });
     }
     return () => { cancelled = true; };
-  }, [selectedAlias, registry, fleet]);
-
-  const selectedEntry = useMemo(
-    () => registry?.ppus.find(entry => entry.alias === selectedAlias) ?? null,
-    [registry, selectedAlias],
-  );
-  const selectedFleet = selectedEntry ? fleetForEntry(selectedEntry, fleet) : null;
-  const lifecycle = selectedEntry ? lifecycleState(selectedEntry) : null;
-  const connectivity = connectivityState(selectedFleet);
-  const health = healthState(selectedFleet);
+  }, [selectedAlias, platformRequest, connectivity.label, health.label]);
 
   const siteSummary = useMemo(() => {
     const sites = selectedFleet?.topology.sites ?? [];
@@ -186,7 +192,7 @@ export default function PpuOverviewPage({ onNavigate }: Props) {
           <h2>Overview</h2>
           <p>Read-only operational snapshot of the selected PPU across Platform, Registration, and Sites.</p>
         </div>
-        <button className="ppuSiteButton" type="button" disabled={loading} onClick={() => void refresh()}>
+        <button className="ppuSiteButton" type="button" disabled={loading} onClick={() => { setPlatformRequest(current => current + 1); void refresh(); }}>
           {loading ? "Refreshing..." : "Refresh"}
         </button>
       </header>
@@ -229,7 +235,10 @@ export default function PpuOverviewPage({ onNavigate }: Props) {
         <>
           <section className="ppuSiteCard" aria-label="PPU operational snapshot">
             <header className="ppuSiteCardHeader">
-              <div><small>OPERATIONAL SNAPSHOT</small><h3>Current state</h3></div>
+              <div>
+                <small>OPERATIONAL SNAPSHOT</small><h3>Current state</h3>
+                <p>Platform and Runtime version last checked: {platformCheckedAt ?? "—"}. Refresh to check again.</p>
+              </div>
             </header>
             <div className="ppuOverviewSnapshotGrid">
               <article className="ppuOverviewMetric" data-tone={connectivity.tone}>

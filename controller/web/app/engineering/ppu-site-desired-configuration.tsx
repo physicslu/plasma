@@ -78,12 +78,20 @@ export default function PpuSiteDesiredConfiguration(props: Props) {
     };
   }, [alias]);
 
+  // The one timer of this page: both cards read on the same tick, as one request.
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!alias || siteDesiredCapability !== "supported") return;
+    const timer = window.setInterval(() => setTick(current => current + 1), 2500);
+    return () => window.clearInterval(timer);
+  }, [alias, siteDesiredCapability]);
+
   return (
     <>
       {siteDesiredCapability === "supported" ? (
         <>
-          <PpuSiteDesiredConfigurationCore {...props} />
-          <PpuRuntimeActivation {...props} />
+          <PpuSiteDesiredConfigurationCore {...props} tick={tick} />
+          <PpuRuntimeActivation {...props} tick={tick} />
         </>
       ) : (
         <SiteConfigurationCapabilitySummary state={siteDesiredCapability} />

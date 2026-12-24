@@ -56,6 +56,7 @@ export default function PpuRuntimeDeployment({
   const [pendingSubmission, setPendingSubmission] = useState<PendingSubmission | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [checkedAt, setCheckedAt] = useState<string | null>(null);
   const [lastDeployment, setLastDeployment] = useState<BootstrapDeploymentRecord | null>(null);
   const statusRead = useRef<Promise<void> | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -82,6 +83,7 @@ export default function PpuRuntimeDeployment({
         const next = await getManagerPpuBootstrap(alias);
         setStatus(next);
         setLastDeployment(next.bootstrap.deployment);
+        setCheckedAt(new Date().toLocaleTimeString());
         setPlatformCapability("supported");
         setStatusError(null);
         const identity = next.bootstrap.identity;
@@ -123,12 +125,6 @@ export default function PpuRuntimeDeployment({
     };
   }, [refresh]);
 
-  useEffect(() => {
-    if (busy === "deploy" || busy === "bundle") return;
-    const timer = window.setInterval(() => { void refresh(true); }, 3000);
-    return () => window.clearInterval(timer);
-  }, [refresh, busy]);
-
   const bootstrap = status?.bootstrap ?? null;
   const pairing = status?.pairing ?? null;
   const authenticatedIdentity = pairing?.paired === true && pairing.device_match === true && pairing.device_authenticated === true;
@@ -142,6 +138,15 @@ export default function PpuRuntimeDeployment({
   // it (the PPU admits every deployment atomically and may still refuse).
   const operationState = authenticatedIdentity ? bootstrap?.operation?.operation_state ?? null : null;
   const operationIdle = operationState === "IDLE";
+  // Every settled status makes the PPU verify all installed Bundles, so a
+  // settled PPU is read on open, after an operation and by Refresh Status only.
+  const unsettled = statusError !== null || pendingSubmission !== null || deploymentInFlight
+    || operationState === "DEPLOYMENT" || operationState === "BOOTING";
+  useEffect(() => {
+    if (!unsettled || busy === "deploy" || busy === "bundle") return;
+    const timer = window.setInterval(() => { void refresh(true); }, 3000);
+    return () => window.clearInterval(timer);
+  }, [refresh, busy, unsettled]);
   const forceDeployment = operationState === "RECOVERY";
   const recoveryRequired = forceDeployment || deployment?.state === "recovery_required";
   const firstInstall = runtime?.state === "runtime_absent";
@@ -435,7 +440,7 @@ export default function PpuRuntimeDeployment({
           <div>
             <small>STATUS</small>
             <h4 id="platform-summary-heading">Platform Summary</h4>
-            <p>Bootstrap, Runtime, device identity, and maintenance authorization for the selected PPU.</p>
+            <p>Bootstrap, Runtime, device identity, and maintenance authorization for the selected PPU. Last checked: {checkedAt ?? "—"}; use Refresh Status to check again.</p>
           </div>
           <div className="ppuPlatformSummaryActions">
             <span className="ppuPlatformStatusPill" data-tone={pairing?.paired && pairing.device_match ? "success" : "warning"}>

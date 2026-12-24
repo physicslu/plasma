@@ -85,6 +85,7 @@ export type ManagedAvailabilityCode =
   | "unauthorized"
   | "runtime-inactive"
   | "recovery-required"
+  | "maintenance"
   | "routes-unavailable"
   | "outcome-unknown";
 
@@ -101,6 +102,19 @@ const READY: ManagedAvailability = { ready: true, code: "ready", label: "READY",
 
 function blocked(code: ManagedAvailabilityCode, label: string, reason: string): ManagedAvailability {
   return { ready: false, code, label, reason };
+}
+
+/** What the PPU's own operation state forbids. BUSY is normal use; a PPU that
+ * reports none is judged as before. Display only: the Manager and the PPU admit. */
+function operationBlock(state: string | null | undefined): ManagedAvailability | null {
+  if (state === "RECOVERY") {
+    return blocked("recovery-required", "RECOVERY REQUIRED",
+      "The PPU requires explicit recovery in PPU → Platform before any Programming.");
+  }
+  if (state === "DEPLOYMENT" || state === "BOOTING") {
+    return blocked("maintenance", "PPU MAINTENANCE", `The PPU is in ${state}; Programming is possible once it is finished.`);
+  }
+  return null;
 }
 
 export type ManagedPpu = {
@@ -153,7 +167,7 @@ function fleetAvailability(view: FleetPPUView | null): ManagedAvailability {
   if (view.execution_state !== "ready" || view.degraded) {
     return blocked("degraded", "PPU DEGRADED", "The PPU Runtime is not ready for execution.");
   }
-  return READY;
+  return operationBlock(view.operation_state) ?? READY;
 }
 
 /**
@@ -230,11 +244,8 @@ export function platformAvailability(status: ManagerBootstrapStatus | null, erro
     return blocked("runtime-inactive", "RUNTIME NOT ACTIVE",
       `The PPU Runtime is ${status.bootstrap.runtime.state}; deploy or start it in PPU → Platform.`);
   }
-  if (status.bootstrap.deployment?.state === "recovery_required") {
-    return blocked("recovery-required", "RECOVERY REQUIRED",
-      "The PPU requires explicit recovery in PPU → Platform before any Programming.");
-  }
-  return READY;
+  if (status.bootstrap.deployment?.state === "recovery_required") return operationBlock("RECOVERY")!;
+  return operationBlock(status.bootstrap.operation?.operation_state) ?? READY;
 }
 
 export async function loadPlatformAvailability(alias: string): Promise<ManagedAvailability> {

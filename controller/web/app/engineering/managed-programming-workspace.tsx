@@ -88,7 +88,7 @@ import "./programming-workspace-v2.css";
 // Browser cannot submit, retry or cancel a Job on a PPU directly.
 
 const TOPOLOGY_POLL_MS = 3000;
-const PLATFORM_POLL_MS = 5000;
+const PLATFORM_RETRY_MS = 5000;
 const MAX_LOG_ENTRIES = 1000;
 // Catalog Level is not a programming gate; the Programming Route decides.
 const PICKER_LEVELS: Array<1 | 2 | 3> = [1, 2, 3];
@@ -216,7 +216,8 @@ export default function ManagedProgrammingWorkspace() {
   const [topologyError, setTopologyError] = useState<string | null>(null);
   const [selectedAlias, setSelectedAlias] = useJobSetting<string | null>("emode.alias", null);
   const [routesByAlias, setRoutesByAlias] = useState<Record<string, RoutesState>>({});
-  const [platform, setPlatform] = useState<{ alias: string; availability: ManagedAvailability } | null>(null);
+  const [platform, setPlatform] = useState<{ alias: string; availability: ManagedAvailability; checkedAt: string } | null>(null);
+  const [platformRequest, setPlatformRequest] = useState(0);
 
   const [targetDevice, setTargetDevice] = useJobSetting<DeviceSearchResult | null>("emode.targetDevice", null);
   const [source, setSource] = useJobSetting<ProgrammingSource>("emode.source", "image");
@@ -344,22 +345,34 @@ export default function ManagedProgrammingWorkspace() {
     if (!programmingAlias) return;
     const alias = programmingAlias;
     let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     void loadProgrammingRoutes(alias).then(state => {
       if (!stopped) setRoutesByAlias(current => ({ ...current, [alias]: state }));
     });
+    return () => { stopped = true; };
+  }, [programmingAlias]);
+
+  // The Platform status makes the PPU verify every installed Bundle, so it is
+  // read for a selection, a changed Fleet state, a Recheck and after a run.
+  // Only an unreadable or passing (maintenance) status is retried.
+  // The Manager and PPU judge every Start themselves; this is display only.
+  const fleetState = topology?.ppus.find(item => item.alias === programmingAlias)?.availability.code ?? null;
+  useEffect(() => {
+    if (!programmingAlias) return;
+    const alias = programmingAlias;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     async function refresh() {
       const availability = await loadPlatformAvailability(alias);
       if (stopped) return;
-      setPlatform({ alias, availability });
-      timer = setTimeout(refresh, PLATFORM_POLL_MS);
+      setPlatform({ alias, availability, checkedAt: new Date().toLocaleTimeString() });
+      if (["platform-unknown", "maintenance"].includes(availability.code)) timer = setTimeout(refresh, PLATFORM_RETRY_MS);
     }
     void refresh();
     return () => {
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [programmingAlias]);
+  }, [programmingAlias, fleetState, platformRequest]);
 
   const ppu = topology?.ppus.find(item => item.alias === selectedAlias) ?? null;
   const facility = topology?.facilities.find(item => item.facilityId === ppu?.facilityId) ?? null;
@@ -800,6 +813,7 @@ export default function ManagedProgrammingWorkspace() {
     } finally {
       setRunContext(current => current ? { ...current, finishedAt: Date.now() } : current);
       setPhase("idle");
+      setPlatformRequest(current => current + 1);
       startLock.current = false;
     }
   }
@@ -1060,6 +1074,8 @@ export default function ManagedProgrammingWorkspace() {
                 {' · '}{ppu ? (ppu.online ? "PPU ONLINE" : "PPU OFFLINE") : "—"}
                 {' · '}System Topology: {topology?.facilities.length ?? 0} Facilities | {topology?.ppus.length ?? 0} PPUs
                 {' | '}{(topology?.ppus ?? []).reduce((total, item) => total + item.siteCount, 0)} Sites
+                {' · '}Platform {platformState.label}, last checked {platform?.alias === selectedAlias ? platform?.checkedAt : "—"}{' '}
+                <button type="button" className="programmingOperationViewToggle" disabled={!programmingAlias || active} onClick={() => setPlatformRequest(current => current + 1)}>Recheck</button>
               </div>
             </div>
           </section>

@@ -55,6 +55,8 @@ export type FleetPPUView = {
   degraded: boolean;
   /** Enrollment-proven PPU class (Manager, M2); never inferred from the alias. */
   ppu_class: PpuClass;
+  /** PPU operation state of this observation; null when not reported (older PPU). */
+  operation_state: string | null;
 };
 
 export type PpuClass = "mock" | "physical" | "unknown";
@@ -224,6 +226,7 @@ function ppuView(value: unknown): FleetPPUView {
     identity_conflict: boolean(item.identity_conflict),
     degraded: array(item.errors).length > 0 || item.execution_ready !== true,
     ppu_class: ppuClass(item.ppu_class),
+    operation_state: text(item.operation_state),
   };
 }
 

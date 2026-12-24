@@ -20,6 +20,8 @@ import {
 type Props = {
   entry: ManagerRegistryEntry;
   hasActiveExecution: boolean;
+  /** Advances when the page's one timer asks for a read. */
+  tick: number;
 };
 
 type P3Configuration = PPUSiteConfigurationPayload["site_configuration"] & {
@@ -27,7 +29,7 @@ type P3Configuration = PPUSiteConfigurationPayload["site_configuration"] & {
   runtime_ppu_id?: string | null;
 };
 
-export default function PpuRuntimeActivation({ entry, hasActiveExecution }: Props) {
+export default function PpuRuntimeActivation({ entry, hasActiveExecution, tick }: Props) {
   const alias = entry.alias;
   const [capability, setCapability] = useState<RuntimeActivationCapability | null>(null);
   const [payload, setPayload] = useState<PPUSiteConfigurationPayload | null>(null);
@@ -57,12 +59,14 @@ export default function PpuRuntimeActivation({ entry, hasActiveExecution }: Prop
       setNotice(null);
       void refresh();
     }, 0);
-    const timer = alias ? window.setInterval(() => { void refresh(); }, 2500) : null;
-    return () => {
-      window.clearTimeout(initial);
-      if (timer !== null) window.clearInterval(timer);
-    };
+    return () => window.clearTimeout(initial);
   }, [alias, refresh]);
+
+  useEffect(() => {
+    if (!tick) return;
+    const timer = window.setTimeout(() => { void refresh(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [tick, refresh]);
 
   const configuration = payload?.site_configuration as P3Configuration | undefined;
   const desiredRuntimeRevision = configuration?.desired_runtime_revision ?? null;
