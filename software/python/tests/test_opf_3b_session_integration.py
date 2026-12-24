@@ -199,6 +199,6 @@ def test_safe_failure_cancellation_and_runtime_restart(tmp_path):
     client.call("close_session", session_id=second["session_id"])
     third = client.call("open_job_session", job_id="job-c", sites=[1], max_runtime_s=5)
     pid[0] = os.getpid() + 100000
-    core._drop_if_runtime_restarted()
+    core._drop_if_runtime_restarted(core.runtime_pid())
     assert third["session_id"] not in core._sessions
     assert core._site_owners == {}
