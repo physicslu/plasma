@@ -34,7 +34,7 @@ test("Site Desired collapses unsupported configuration capability into one non-f
   assert.match(desiredUi, /This is a capability boundary, not a runtime fault\./);
   assert.match(desiredUi, /Observed Site topology is independent from configuration and Runtime-activation capability/);
   assert.match(desiredUi, /siteDesiredCapability === "supported"/);
-  assert.match(desiredUi, /<PpuSiteDesiredConfigurationCore \{\.\.\.props\} \/>/);
-  assert.match(desiredUi, /<PpuRuntimeActivation \{\.\.\.props\} \/>/);
+  assert.match(desiredUi, /<PpuSiteDesiredConfigurationCore \{\.\.\.props\} tick=\{tick\} \/>/);
+  assert.match(desiredUi, /<PpuRuntimeActivation \{\.\.\.props\} tick=\{tick\} \/>/);
   assert.doesNotMatch(desiredUi, /setError\([^\n]*Not supported by this PPU profile/);
 });
