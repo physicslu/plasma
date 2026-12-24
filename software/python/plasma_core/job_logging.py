@@ -177,6 +177,8 @@ class OutputManager:
     _acked: dict[str, tuple] = field(default_factory=dict, init=False, repr=False, compare=False)
     _retired: dict[str, int] = field(default_factory=dict, init=False, repr=False, compare=False)
     _loose_bytes: int = field(default=0, init=False, repr=False, compare=False)
+    # Receipts whose entries could not be read (names; never removed here).
+    unreadable: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
     _floor: float | None = field(default=None, init=False, repr=False, compare=False)
     _newest: float = field(default=0.0, init=False, repr=False, compare=False)
 
@@ -290,7 +292,32 @@ class OutputManager:
                 state.setdefault(key, result[key])
         return {**state, "result": result}
 
+    def _note_unreadable(self, name: str, exc: OSError) -> None:
+        """One Receipt that cannot be read is neither absent nor acknowledged.
+
+        It is kept, counted and its Job ID stays refused; ``SiteManager`` then
+        isolates the PPU. An unreadable store is not one Receipt: it raises.
+        """
+        if isinstance(exc, FileNotFoundError):
+            raise exc
+        os.scandir(self.root).close()
+        self.unreadable.add(name)
+
+    def has_record(self, name: str, file: str = "") -> bool:
+        try:
+            return (self.root / name / file).exists()
+        except OSError as exc:
+            self._note_unreadable(name, exc)
+            return True
+
     def evidence_acknowledged(self, job_id: str) -> bool:
+        try:
+            return self._evidence_acknowledged(job_id)
+        except OSError as exc:
+            self._note_unreadable(job_id, exc)
+            return False
+
+    def _evidence_acknowledged(self, job_id: str) -> bool:
         retired = self.job_directory(job_id) / "retired-receipt.json"
         if retired.is_file():
             try:
@@ -373,7 +400,7 @@ class OutputManager:
         self._ensure_receipt_index()
         pending = []
         for job_id in sorted(self._live):
-            if job_id in self._acked or not (self.root / job_id / "job_state.json").is_file():
+            if job_id in self._acked or not self.has_record(job_id, "job_state.json"):
                 continue
             try:
                 acknowledged = self.evidence_acknowledged(job_id)
@@ -389,6 +416,13 @@ class OutputManager:
     def _tree_bytes(directory: Path) -> int:
         return directory.lstat().st_size + sum(
             p.lstat().st_size for p in directory.rglob("*") if not p.is_symlink())
+
+    def _live_bytes(self, name: str) -> int:
+        try:
+            return self._tree_bytes(self.root / name) if (self.root / name).is_dir() else 0
+        except OSError as exc:
+            self._note_unreadable(name, exc)
+            return 0  # size unknown; still counted as a Receipt
 
     def _ensure_receipt_index(self) -> None:
         if self._live is None:
@@ -414,6 +448,38 @@ class OutputManager:
         except (OSError, ValueError, KeyError, TypeError, PlasmaError):
             return  # active, unconfirmed, corrupt or recovery-pending stays protected
 
+    def _index_entry(self, entry: os.DirEntry, live: set[str], retired: dict[str, int]) -> int:
+        if entry.is_symlink():
+            return 0
+        if not entry.is_dir(follow_symlinks=False):
+            return entry.stat(follow_symlinks=False).st_size
+        name, directory = entry.name, Path(entry.path)
+        if name.startswith(PRUNING_PREFIX):
+            shutil.rmtree(directory)  # finish a prune interrupted by a crash
+            return 0
+        stamp = job_id_timestamp(name) or 0.0
+        if stamp > self._newest and (name in self._retired
+                or (directory / "job_state.json").is_file()
+                or (directory / "retired-receipt.json").is_file()):
+            self._newest = stamp  # durably admitted records only
+        if name in self._retired:
+            retired[name] = self._retired[name]
+            return 0
+        tombstone = directory / "retired-receipt.json"
+        try:
+            confirmed = tombstone.is_file() and self.evidence_acknowledged(name)
+        except (ValueError, PlasmaError):
+            confirmed = False
+        if confirmed:
+            # Complete a cleanup interrupted after its durable replay marker.
+            for child in directory.iterdir():
+                if child.name != tombstone.name and child.is_file() and not child.is_symlink():
+                    child.unlink()
+            retired[name] = self._tree_bytes(directory)
+        else:
+            live.add(name)  # incl. a corrupt tombstone: counted, never cleaned
+        return 0
+
     def _index_receipts(self) -> None:
         """Full scan: completes interrupted cleanups, reads new tombstones once."""
         live: set[str] = set()
@@ -422,36 +488,12 @@ class OutputManager:
         if self.root.exists():
             with os.scandir(self.root) as entries:
                 for entry in entries:
-                    if entry.is_symlink():
-                        continue
-                    if not entry.is_dir(follow_symlinks=False):
-                        loose += entry.stat(follow_symlinks=False).st_size
-                        continue
-                    name, directory = entry.name, Path(entry.path)
-                    if name.startswith(PRUNING_PREFIX):
-                        shutil.rmtree(directory)  # finish a prune interrupted by a crash
-                        continue
-                    stamp = job_id_timestamp(name) or 0.0
-                    if stamp > self._newest and (name in self._retired
-                            or (directory / "job_state.json").is_file()
-                            or (directory / "retired-receipt.json").is_file()):
-                        self._newest = stamp  # durably admitted records only
-                    if name in self._retired:
-                        retired[name] = self._retired[name]
-                        continue
-                    tombstone = directory / "retired-receipt.json"
                     try:
-                        confirmed = tombstone.is_file() and self.evidence_acknowledged(name)
-                    except (OSError, ValueError, PlasmaError):
-                        confirmed = False
-                    if confirmed:
-                        # Complete a cleanup interrupted after its durable replay marker.
-                        for child in directory.iterdir():
-                            if child.name != tombstone.name and child.is_file() and not child.is_symlink():
-                                child.unlink()
-                        retired[name] = self._tree_bytes(directory)
-                    else:
-                        live.add(name)  # incl. a corrupt tombstone: counted, never cleaned
+                        loose += self._index_entry(entry, live, retired)
+                    except OSError as exc:
+                        self._note_unreadable(entry.name, exc)
+                        if not entry.name.startswith(PRUNING_PREFIX):
+                            live.add(entry.name)
         self._live, self._retired, self._loose_bytes = live, retired, loose
         self._stated &= live
         self._acked = {k: v for k, v in self._acked.items() if k in live}
@@ -461,8 +503,8 @@ class OutputManager:
         self._ensure_receipt_index()
         if not self.root.exists():
             return 0
-        live = sum(self._acked[name][3] if name in self._acked else self._tree_bytes(self.root / name)
-                   for name in self._live if name in self._acked or (self.root / name).is_dir())
+        live = sum(self._acked[name][3] if name in self._acked else self._live_bytes(name)
+                   for name in self._live)
         return self.root.stat().st_size + self._loose_bytes + sum(self._retired.values()) + live
 
     def maintain_receipts(self, *, admission: bool = False, required_bytes: int = 0,
@@ -495,12 +537,17 @@ class OutputManager:
         for name in sorted(self._live):
             directory = self.root / name
             if name not in self._stated:
-                if not directory.is_dir() or directory.is_symlink():
-                    self._live.discard(name)  # looked up, never created
-                    continue
-                if (directory / "retired-receipt.json").is_file():
-                    continue  # corrupt marker never authorizes destructive cleanup
-                if not (directory / "job_state.json").exists():
+                try:
+                    if not directory.is_dir() or directory.is_symlink():
+                        self._live.discard(name)  # looked up, never created
+                        continue
+                    if (directory / "retired-receipt.json").is_file():
+                        continue  # corrupt marker never authorizes destructive cleanup
+                    if not (directory / "job_state.json").exists():
+                        continue
+                except OSError as exc:
+                    self._note_unreadable(name, exc)
+                    count += 1
                     continue
                 self._stated.add(name)
             count += 1
@@ -522,7 +569,11 @@ class OutputManager:
             pressure = count + int(admission) > self.max_receipts or used + required_bytes > self.max_storage_bytes
             if not expired and not pressure:
                 continue
-            before = sum(child.stat().st_size for child in directory.iterdir())
+            try:
+                before = sum(child.stat().st_size for child in directory.iterdir())
+            except OSError as exc:
+                self._note_unreadable(directory.name, exc)
+                continue  # nothing was removed; it stays counted
             if (job_id_timestamp(directory.name) or floor) < floor and may_prune():
                 # The durable floor already rejects this ID: no tombstone needed.
                 used -= self._tree_bytes(directory)
@@ -596,7 +647,10 @@ class OutputManager:
         recovered: list[str] = []
         if not self.root.exists():
             return recovered
-        for state_path in self.root.glob("*/job_state.json"):
+        for directory in list(self.root.iterdir()):
+            if not self.has_record(directory.name, "job_state.json"):
+                continue
+            state_path = directory / "job_state.json"
             try:
                 state = json.loads(state_path.read_text(encoding="utf-8"))
             except (OSError, ValueError):  # not UTF-8 or not JSON

@@ -135,6 +135,8 @@ class SiteManager:
         # persisted so a Runtime restart cannot forget an unproven Batch.
         self._reservation_path = config.server.output_root / RESERVATION_FILE
         self._reservation: dict[str, Any] | None = self._load_reservation()
+        # Unreadable Receipts that already isolated this PPU (until restart).
+        self._isolated_receipts: set[str] = set()
         self._delegated_package_jobs: set[str] = set()
         self._runtime_quiesce = RuntimeQuiesceGate()
         # DPS-01: Bootstrap's published PPU Operation State (None: no Bootstrap
@@ -618,8 +620,29 @@ class SiteManager:
             unproven_job_count=len(unproven))
         return self._reservation
 
+    def _isolate_unreadable_receipts(self) -> None:
+        """The same storage holds the Reservation and the replay floor: no new
+        Job until an operator recovers. New damage renews ``recovery_id``, so a
+        recovery never accepts damage that came after it was read."""
+        self._isolated_receipts |= self.output.unreadable
+        record = self._reservation or {}
+        recovering = record.get("state") == "RECOVERY_REQUIRED"
+        self._reservation = {
+            **self._recovery_record(
+                record, record["reason"] if recovering else "RECEIPT_STORAGE_UNREADABLE",
+                None if recovering else [job for job in record.get("job_ids", ())
+                                         if not self._job_safe_off_proven(job)]),
+            "unreadable_receipts": sorted(self._isolated_receipts)[:64],
+            "unreadable_receipt_count": len(self._isolated_receipts)}
+        self._persist_reservation(self._reservation)
+        self.server_log.event("ERROR", "ppu_receipt_storage_unreadable", ppu_id=self.config.ppu.id,
+                              count=len(self._isolated_receipts),
+                              receipts=self._reservation["unreadable_receipts"])
+
     def _reservation_now(self) -> dict[str, Any] | None:
         """Only called under _execution_lock; applies TTL without dropping safety."""
+        if self.output.unreadable - self._isolated_receipts:
+            self._isolate_unreadable_receipts()
         record = self._reservation
         if record is None or record["state"] == "RECOVERY_REQUIRED":
             return record
@@ -659,7 +682,8 @@ class SiteManager:
             return {"state": "NONE", "ppu_id": self.config.ppu.id, "epoch": self._runtime_epoch}
         view = {key: record[key] for key in (
             "state", "ppu_id", "owner_id", "epoch", "asset_set_sha256", "generation",
-            "resource_set_sha256", "reason", "recovery_id", "reserved_epoch") if key in record}
+            "resource_set_sha256", "reason", "recovery_id", "reserved_epoch",
+            "unreadable_receipts", "unreadable_receipt_count") if key in record}
         view["epoch"] = self._runtime_epoch
         if isinstance(record.get("fpga_identity"), dict):
             view["fpga_image_id"] = record["fpga_identity"].get("image_id")
@@ -1204,7 +1228,7 @@ class SiteManager:
                            if os.environ.get("PLASMA_M0_TIMING") == "1" else None)
         # PERF-04-03: bounded timestamp replay window before the exact-ID guard.
         self.output.check_job_admission(request.job_id, legacy=trusted_provider is not None)
-        if self.output.job_directory(request.job_id).exists():
+        if self.output.has_record(request.job_id):
             raise PlasmaError(ErrorCode.DUPLICATE_JOB,
                               f"persisted Job already exists: {request.job_id}")
         pending = [runtime.request for runtime in self.registry.all() if not runtime.state.terminal]
