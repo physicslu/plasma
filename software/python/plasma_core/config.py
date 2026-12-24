@@ -22,7 +22,7 @@ class ServerConfig:
     max_queue_depth_per_site: int = 16
     output_root: Path = Path("output")
     log_root: Path = Path("logs")
-    receipt_pass_ttl_days: float = 7
+    receipt_pass_ttl_days: float = 7  # accepted, unused: a PASS Receipt ends at its ACK
     receipt_abnormal_ttl_days: float = 30
     receipt_max_count: int = 10000
     receipt_max_storage_bytes: int = 1024 * 1024 * 1024

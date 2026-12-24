@@ -45,6 +45,8 @@ class JobRuntime:
     # U8: checks the loaded FPGA identity against the Batch Reservation's pin.
     fpga_identity_guard: Any | None = field(default=None, repr=False)
     updated_at: str = ""
+    # The Manager holds the evidence durably; Status no longer offers it.
+    evidence_acknowledged: bool = field(default=False, repr=False)
     # Observation only: monotonic creation time and enqueue admission timing.
     created_monotonic: float = field(default_factory=time.monotonic, repr=False)
     admission_timing_ms: dict[str, float] | None = field(default=None, repr=False)
@@ -100,6 +102,9 @@ class JobRuntime:
 class JobRegistry:
     def __init__(self) -> None:
         self._jobs: dict[str, JobRuntime] = {}
+        #: Only ever grows: a change that is undone, such as a refused Job,
+        #: never brings back an earlier value.
+        self.changes = 0
 
     def create(self, request: JobRequest) -> JobRuntime:
         if request.job_id in self._jobs:
@@ -109,6 +114,7 @@ class JobRegistry:
         terminal = [job_id for job_id, runtime in self._jobs.items() if runtime.state.terminal]
         for job_id in terminal[:-128]:
             del self._jobs[job_id]
+        self.changes += 1
         future: asyncio.Future[JobResult] = asyncio.get_running_loop().create_future()
         runtime = JobRuntime(request=request, future=future)
         self._jobs[request.job_id] = runtime

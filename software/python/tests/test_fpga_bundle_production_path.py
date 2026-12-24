@@ -214,6 +214,22 @@ def test_every_job_runs_on_its_own_bundles_image_and_only_a_change_loads(ppu):
     assert len(ppu.loads) == 3
 
 
+def test_the_next_request_waits_for_a_worker_that_already_reported_success(ppu, monkeypatch):
+    """The PPU publishes ``succeeded`` before its worker thread ends. The Manager
+    goes on at once: resolve plan, switch, next upload. None may be refused."""
+    release, slowed = service._release_restart_fence, []
+
+    def slow(fence):
+        if threading.current_thread().name == "plasma-bootstrap-deploy":
+            slowed.append(service._deployment_api_record(ppu.paths)["state"])
+            time.sleep(0.1)
+        release(fence)
+
+    monkeypatch.setattr(service, "_release_restart_fence", slow)
+    assert [ppu.run(name)["outcome"] for name in "ABA"] == ["PASS"] * 3
+    assert slowed == ["succeeded"] * 6 and len(ppu.loads) == 3      # B3 and switch, each once
+
+
 def test_a_batch_reads_the_full_status_only_where_its_content_is_used(ppu, monkeypatch):
     """BSW-01 P2: an authenticated status hashes every staged Set on the PPU."""
     assert [ppu.run(name)["outcome"] for name in "AC"] == ["PASS", "PASS"]
