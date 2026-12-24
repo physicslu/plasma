@@ -638,3 +638,49 @@ def test_manager_rejects_unproven_success(ppu, tmp_path: Path):
     client.client = DroppingRelay()  # type: ignore[assignment]
     with pytest.raises(BootstrapManagerError, match="not authenticated by the paired device"):
         client.status(TOKEN, server.device_id())
+
+
+def _identity_only_requests(coordinator):
+    """Every Manager request that needs the paired identity but no status content."""
+    digest, tx = "0" * 64, "a" * 32
+    bundle = {"kind": "bundle", "upload_id": tx, "archive_sha256": digest}
+    return {
+        "commit": lambda: coordinator.commit_upload("z2", tx),
+        "b2": lambda: coordinator.start_deployment("z2", bundle),
+        "b3": lambda: coordinator.start_deployment("z2", {
+            **bundle, "admission_transaction_id": tx, "mode": "activate", "fpga_load": False}),
+        "fpga_plan": lambda: coordinator.start_deployment("z2", {
+            "kind": "fpga-resolve", "requirement": {"site_ids": [1], "operations": ["program"]}}),
+        "fpga_execute": lambda: coordinator.start_deployment("z2", {
+            "kind": "fpga-resolve", "plan_transaction_id": tx, "asset_set_sha256": digest}),
+    }
+
+
+@pytest.mark.parametrize("case", ["wrong_credential", "taken_over", "generation_backwards", "other_device"])
+@pytest.mark.parametrize("request_name", ["commit", "b2", "b3", "fpga_plan", "fpga_execute"])
+def test_identity_only_requests_refuse_every_wrong_identity_before_any_effect(
+        ppu, tmp_path, monkeypatch, case, request_name):
+    """BSW-01 P2: without the status read, the request's own proof still decides."""
+    server, paths = ppu
+    store, coordinator = _manager(tmp_path, server.server_port)
+    store.set("z2", OTHER_DEVICE if case == "other_device" else server.device_id(),
+              WRONG if case == "wrong_credential" else TOKEN,
+              generation=2 if case == "generation_backwards" else 1)
+    if case == "taken_over":
+        seed_controller(paths.state_root, "r" * 40)
+    seen, exchange = [], BootstrapHttpClient._exchange
+    monkeypatch.setattr(BootstrapHttpClient, "_exchange", lambda self, method, path, **kwargs: (
+        seen.append((method, path)) or exchange(self, method, path, **kwargs)))
+    def state():                                           # the restart fence's lock file is no effect
+        return {str(path): path.read_bytes() for path in paths.state_root.rglob("*")
+                if path.is_file() and path.suffix != ".lock"}
+    before = state()
+    with pytest.raises(ControllerReplacedError if case == "taken_over" else BootstrapCredentialError):
+        _identity_only_requests(coordinator)[request_name]()
+    posts = [path for method, path in seen if method == "POST"]
+    # Only a wrong credential on the right device and generation reaches the
+    # PPU, which rejects it; every other mismatch stops at the challenge.
+    assert len(posts) == (1 if case == "wrong_credential" else 0)
+    assert ("GET", "/v1/status") not in seen
+    assert service._deployment_api_record(paths) is None
+    assert state() == before

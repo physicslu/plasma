@@ -46,7 +46,7 @@ class FakeBootstrapClient:
 
 def coordinator(client: FakeBootstrapClient) -> ManagerBootstrapCoordinator:
     instance = ManagerBootstrapCoordinator(None, None, 1.0)
-    instance._authenticated = lambda alias: (alias, None, client, {}, DEVICE, "t" * 43)
+    instance._enrolled = lambda alias: (alias, None, client, DEVICE, "t" * 43)
     return instance
 
 

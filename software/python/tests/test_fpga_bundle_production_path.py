@@ -214,6 +214,27 @@ def test_every_job_runs_on_its_own_bundles_image_and_only_a_change_loads(ppu):
     assert len(ppu.loads) == 3
 
 
+def test_a_batch_reads_the_full_status_only_where_its_content_is_used(ppu, monkeypatch):
+    """BSW-01 P2: an authenticated status hashes every staged Set on the PPU."""
+    assert [ppu.run(name)["outcome"] for name in "AC"] == ["PASS", "PASS"]
+    reads, request = [], manager_bootstrap.BootstrapHttpClient._json
+
+    def counted(self, method, path, **kwargs):
+        if path == "/v1/status" and kwargs.get("credential") is not None:
+            reads.append(path)
+        return request(self, method, path, **kwargs)
+
+    monkeypatch.setattr(manager_bootstrap.BootstrapHttpClient, "_json", counted)
+    observed = {}
+    for kind, name in (("same", "C"), ("reuse", "A"), ("switch", "B")):
+        reads.clear()
+        loads = len(ppu.loads)
+        assert ppu.run(name)["outcome"] == "PASS"
+        observed[kind] = (len(reads), len(ppu.loads) - loads)
+    # The admission check of the Batch and, for a new Bundle, the upload's contracts.
+    assert observed == {"same": (1, 0), "reuse": (2, 0), "switch": (2, 1)}
+
+
 def test_a_refused_fpga_load_leaves_the_set_active_and_starts_no_job(ppu):
     ppu.root_result = {"result": "fpga_load_denied", "code": "HARDWARE_CONSUMER"}
     assert_blocked(ppu, ppu.run("A"), "FPGA_SWITCH_FAILED", "TARGET_NOT_READY")

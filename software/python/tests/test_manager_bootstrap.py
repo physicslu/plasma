@@ -114,8 +114,8 @@ class FakeBootstrapClient:
 
 def test_upload_chunks_do_not_each_read_the_maced_status(tmp_path: Path):
     """DEP-B T08: a status (Platform Inventory) per MiB starved the PPU. The
-    upload is opened and committed under a MACed status proof; each chunk is
-    authenticated by its own device/generation-bound request and response MAC."""
+    upload is opened under a MACed status proof; each chunk and the commit are
+    authenticated by their own device/generation-bound request and response MAC."""
     FakeBootstrapClient.instances.clear()
     coordinator = VerifiedManagerBootstrapCoordinator(
         _registry(tmp_path), BootstrapCredentialStore(tmp_path / "credentials.json"), 2.0,
@@ -129,7 +129,7 @@ def test_upload_chunks_do_not_each_read_the_maced_status(tmp_path: Path):
     coordinator.commit_upload("z2", "a" * 32)
     kinds = [call[0] for client in FakeBootstrapClient.instances for call in client.calls]
     assert kinds == ["status", "create_upload", "append_chunk", "append_chunk", "append_chunk",
-                     "status", "commit_upload"]
+                     "commit_upload"]
 
 
 def test_manager_owns_bootstrap_target_and_secret_after_enrollment(tmp_path: Path):
