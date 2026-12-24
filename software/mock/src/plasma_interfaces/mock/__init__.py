@@ -240,6 +240,7 @@ class MockInterface(BaseInterface):
                 context={"job_id": context.job_id, "site_id": context.site_id},
             )
         self._context = context
+        self.hardware_requested = False
 
     def _binding(self, operation: Operation) -> Mapping[str, Any]:
         """The admitted Job Binding of this Job; there is no default."""
@@ -391,6 +392,7 @@ class MockInterface(BaseInterface):
         total_units: int,
     ) -> None:
         self.calls[operation] += 1
+        self.hardware_requested = True
         if self.tracker:
             self.tracker.enter()
         try:

@@ -101,7 +101,8 @@ Default Gateway         Linux eth0 的 Layer-3 next-hop router
 
 - Python 3.11+。
 - YAML 動態設定 1～8 個 one-based Sites，任一 Site 可停用。
-- 每個 Site 有獨立 queue、worker、state、interface instance 與 audit log。
+- 每個 Site 一次只接受一個 Job，不排隊；`max_queue_depth_per_site` 僅為設定檔相容而保留。
+- 每個 Site 有獨立 worker、state、interface instance 與 audit log。
 - 全域 `max_concurrent_jobs` 控制執行並行度。
 - 操作：Erase / Program / Verify / Read / Status / Cancel。
 - Program 只負責寫入 Image；完整流程由 Client/Web 明確組合，例如 `erase -> program -> verify`。

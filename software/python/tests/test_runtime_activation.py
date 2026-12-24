@@ -366,7 +366,7 @@ def _m3_outcome(manager, job_id, kind, *, active=False):
                        state=state, error=error, details=details)
     manager.registry._jobs[job_id] = SimpleNamespace(
         state=JobState.RUNNING if active else state,
-        result=None if active else result, attempt=attempt)
+        result=None if active else result, attempt=attempt, hardware_untouched=False)
     manager._reservation["job_ids"].add(job_id)
     if active:
         lease = manager._execution_lease or PPUExecutionLease("rest_client", "batch-1")

@@ -128,6 +128,8 @@ class SiteManager:
         # Jobs of the current Reservation whose own result already proved
         # SAFE_OFF; the Job registry only retains recent terminal Jobs.
         self._safe_off_settled: set[str] = set()
+        # The last Job admitted to each Site; the next one waits for its proof.
+        self._site_jobs: dict[int, str] = {}
         self._execution_lock = threading.RLock()
         self._execution_lease: PPUExecutionLease | None = None
         self._runtime_epoch = uuid.uuid4().hex
@@ -324,6 +326,7 @@ class SiteManager:
                     job_ids=set(lease.job_ids),
                 )
             else:
+                self._require_site_released(request.site_id, reservation)
                 if lease is None:
                     lease = PPUExecutionLease(owner_kind=owner_kind, owner_id=owner_id)
                     self._execution_lease = lease
@@ -567,6 +570,28 @@ class SiteManager:
                               observed_image_id=(observed or {}).get("image_id"))
         raise self._reservation_busy("reserved FPGA identity changed", reservation)
 
+    def _require_site_released(self, site_id: int, reservation: dict[str, Any] | None) -> None:
+        """One Job at a time per Site: only called under _execution_lock.
+
+        The next Job is admitted, never queued, once the previous one ended and
+        its own result proves SAFE_OFF. A new Reservation starts clean: the old
+        one was released with proof, or an operator recovered it. A Package
+        Action has no Reservation; the Site Worker's own seal guards the Site.
+        """
+        job_id = self._site_jobs.get(site_id)
+        lease = self._execution_lease
+        active = lease is not None and job_id in lease.job_ids
+        if not active and (reservation is None or job_id not in reservation["job_ids"]
+                           or self._job_safe_off_proven(job_id)):
+            return
+        raise PlasmaError(
+            ErrorCode.SITE_BUSY,
+            f"SITE{site_id} " + ("is executing a Job" if active else
+                                 "is blocked: SAFE_OFF of its last Job is not proven"),
+            recoverable=active,
+            context={"site_id": site_id, "blocking_job_id": job_id,
+                     "blocking_reason": "JOB_ACTIVE" if active else "SAFE_OFF_NOT_PROVEN"})
+
     def _job_safe_off_proven(self, job_id: str) -> bool:
         """This PPU's own terminal Job result proves the Site is safe."""
         if job_id in self._safe_off_settled:
@@ -577,8 +602,8 @@ class SiteManager:
             return False
         if not runtime.state.terminal or runtime.result is None:
             return False
-        if runtime.attempt == 0:
-            return True  # no interface attempt: hardware never touched
+        if runtime.attempt == 0 or runtime.hardware_untouched:
+            return True  # hardware never touched
         result = runtime.result
         evidence = [item for item in result.details.values() if isinstance(item, dict)]
         if any(item.get("safe_off") is True for item in evidence):
@@ -1217,12 +1242,6 @@ class SiteManager:
                 "target (exact ICPN) is required for a real-hardware Job",
                 context={"site_id": request.site_id},
             )
-        if worker.queue.full():
-            raise PlasmaError(
-                ErrorCode.SITE_BUSY,
-                f"SITE{request.site_id} queue is full",
-                recoverable=True,
-            )
 
         enqueue_started = (time.monotonic()
                            if os.environ.get("PLASMA_M0_TIMING") == "1" else None)
@@ -1307,6 +1326,7 @@ class SiteManager:
                 execution_owner_kind=owner_kind, execution_owner_id=owner_id,
                 admission_timing_ms=timing)
             worker.enqueue(runtime)
+            self._site_jobs[request.site_id] = request.job_id
         except Exception:
             self.registry.discard(request.job_id)
             with self._execution_lock:  # refused before enqueue: never ran

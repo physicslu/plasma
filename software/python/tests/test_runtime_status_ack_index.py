@@ -51,6 +51,8 @@ class RuntimeStatusAckIndexTests(unittest.IsolatedAsyncioTestCase):
             state = json.loads(state_path.read_text())
             state["job_binding"] = {"ppu_id": self.server.config.ppu.id}
             manager.output.write_state(request.job_id, state)
+            # A plain Mock Erase reports no SAFE_OFF; the next Job needs it.
+            manager._safe_off_settled.add(request.job_id)
             ids.append(request.job_id)
         return ids
 
