@@ -105,10 +105,9 @@ async def finish(stack, job_id):
 
 
 
-READY, FULL = ["/api/health/ready"], [
-    "/api/health/live", "/api/health/ready", "/api/node", "/api/status"]
+READY, FULL = ["/api/health/ready"], ["/api/health/live", "/api/health/ready", "/api/node"]
 #: The full round reuses the readiness answer that ended the IDLE rounds.
-CHANGED = ["/api/health/ready", "/api/health/live", "/api/node", "/api/status"]
+CHANGED = ["/api/health/ready", "/api/health/live", "/api/node"]
 
 
 def release(stack):

@@ -75,7 +75,10 @@ class SiteConfigurationRestTests(unittest.TestCase):
         class Handler(Phase2PlasmaWebHandler):
             snapshot = deepcopy(runtime_snapshot)
 
-            def _local_snapshot(self):
+            resolved = []
+
+            def _local_snapshot(self, *, resolve_resources=True):
+                type(self).resolved.append(resolve_resources)
                 return deepcopy(type(self).snapshot)
 
         Handler.site_configuration = SiteConfigurationController(self.path)
@@ -213,6 +216,10 @@ class SiteConfigurationRestTests(unittest.TestCase):
         self.assertEqual(conflict["error"]["context"]["expected_revision"], stale_revision)
         self.assertEqual(conflict["error"]["context"]["current_revision"], current_revision)
         self.assertEqual(self.path.read_text(encoding="utf-8"), before_conflict)
+
+    def test_get_asks_for_no_bundle_verification(self) -> None:
+        status, _payload = self.request("GET", "/api/settings/sites")
+        self.assertEqual((status, self.handler.resolved), (200, [False]))
 
     def test_active_execution_rejects_write_before_persistence(self) -> None:
         before = self.path.read_text(encoding="utf-8")

@@ -578,6 +578,34 @@ def test_site_never_released_pauses_after_the_bound_without_submitting(tmp_path)
     assert len(s.gateway.posts) == 1
 
 
+@pytest.mark.parametrize("ppu", ["new", "old", "recovery"])
+def test_release_wait_reads_only_the_light_node_until_the_site_is_free(tmp_path, ppu):
+    s = Session(tmp_path, repeat=2, replace_ic_before_next_cycle=False)
+    s.batches.release_wait_s = 10.0
+    seen, nodes, relay = _release_pending(s, 1), [], s.gateway.relay
+
+    def node(method, path, **kw):
+        if path != "/api/node":
+            return relay(method, path, **kw)
+        nodes.append(len(seen))
+        status, headers, raw = relay(method, "/api/status", **kw)
+        value = json.loads(raw)
+        value["ppu"]["operation_state"] = "RECOVERY" if ppu == "recovery" else "BUSY"
+        if len(nodes) <= 3:
+            for row in value["sites"]:
+                row["state"] = "running"
+        if ppu == "old":
+            del value["sites"]
+        return status, headers, json.dumps(value).encode()
+
+    s.gateway.relay = node
+    batch = s.done()
+    assert batch["units"][0]["cycle"]["pass"] == 2 and len(s.gateway.posts) == 2
+    # One full verdict started the wait; the next one came after the release.
+    # An older PPU, or one that left BUSY, is asked in full at once.
+    assert len(nodes) == (4 if ppu == "new" else 1) and set(nodes) == {1}
+
+
 def test_stop_during_release_wait_submits_nothing(tmp_path):
     s = Session(tmp_path, repeat=2, replace_ic_before_next_cycle=False)
     s.batches.release_wait_s = 30.0

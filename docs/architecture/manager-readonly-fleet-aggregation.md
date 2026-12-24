@@ -79,8 +79,11 @@ A dedicated background poller refreshes the snapshot by querying each configured
 GET /api/health/live
 GET /api/health/ready
 GET /api/node
-GET /api/status
 ```
+
+`/api/node` carries the Site rows, so a round verifies no Bundle content: Resources are verified where they are used (planning, Reservation, Job admission, execution, FPGA load). `GET /api/status` is read in a round only from an older PPU whose `/api/node` has no `sites`. A Job lane takes the final result from `GET /api/jobs/{id}/receipt`, and from the full Status when that Receipt cannot be read. That one Receipt read is also the Run's archived evidence. Before a later Cycle the Manager waits for the Site to be released on `/api/node` alone, then runs the full admission once.
+
+The observation database is written when a Site, Job identity, Job state or PPU state changes. Progress and stage of a running Job alone are shown from memory, not written.
 
 **IDLE PPUs need one request.** `GET /api/health/ready` also reports the PPU's
 `operation_state` (`IDLE`, `BUSY`, `RECOVERY`, `DEPLOYMENT`, `BOOTING`) and a

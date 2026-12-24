@@ -665,7 +665,7 @@ class SiteManager:
     def _require_reserved_identity(self, record: dict[str, Any],
                                    identity: dict[str, Any] | None,
                                    admitting: str | None = None) -> None:
-        """Only called under _execution_lock, by Check and Binding admission.
+        """Only called under _execution_lock, by Binding admission.
 
         An unverifiable or changed identity under a Reservation is an anomaly:
         isolate, never silently re-open B3. ``admitting`` is the Job being
@@ -681,6 +681,13 @@ class SiteManager:
                    if job != admitting and not self._job_safe_off_proven(job)))
         self._persist_reservation(self._reservation)
         raise self._reservation_busy("reserved Resource identity changed", self._reservation)
+
+    def _isolate_unverifiable(self, admitting: str) -> None:
+        """Reserved content that no longer verifies isolates, as a changed one."""
+        with self._execution_lock:
+            reservation = self._reservation_now()
+            if reservation is not None and reservation["state"] == "ACTIVE":
+                self._require_reserved_identity(reservation, None, admitting)
 
     def _reservation_busy(self, message: str, record: dict[str, Any]) -> PlasmaError:
         return PlasmaError(ErrorCode.PPU_BUSY, message, recoverable=True,
@@ -769,11 +776,6 @@ class SiteManager:
                                                      settled)
                     return {"state": "RELEASED", "ppu_id": self.config.ppu.id,
                             "epoch": self._runtime_epoch}
-                try:  # full PPU content verification on every Check
-                    identity = self._resolve_active_resources()
-                except PlasmaError:
-                    identity = None
-                self._require_reserved_identity(current, identity)
                 current["deadline"] = time.monotonic() + RESERVATION_TTL_S
             return {"state": "ACTIVE", "ppu_id": current["ppu_id"],
                     "owner_id": current["owner_id"], "token": current["token"],
@@ -1072,7 +1074,11 @@ class SiteManager:
             raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED, "JOB_BINDING_NOT_QUALIFIED")
         if type(pinned) is not dict or pinned.get("state") != "ACTIVE":
             raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED, "JOB_RESOURCE_NOT_ACTIVE")
-        identity = _identity if _identity is not None else self._resolve_active_resources()
+        try:
+            identity = _identity if _identity is not None else self._resolve_active_resources()
+        except PlasmaError:
+            self._isolate_unverifiable(request.job_id)
+            raise
         with self._execution_lock:
             reservation = self._reservation_now()
             if reservation is not None:
@@ -1279,10 +1285,15 @@ class SiteManager:
                 if type(identity.get("active_set") if identity else None) is not dict:
                     identity = None
             # Pin the trusted Active Set when the Runtime composition provides it.
-            pinned = deepcopy(identity["active_set"]) if identity else deepcopy(
-                self._active_asset_set_reader()) if self._active_asset_set_reader else {
-                "state": "EMPTY", "asset_set_sha256": None, "ready": False,
-            }
+            try:
+                pinned = deepcopy(identity["active_set"]) if identity else deepcopy(
+                    self._active_asset_set_reader()) if self._active_asset_set_reader else {
+                    "state": "EMPTY", "asset_set_sha256": None, "ready": False,
+                }
+            except (OSError, ValueError, RuntimeError):
+                if binding_selected:
+                    self._isolate_unverifiable(request.job_id)
+                raise
             lap("active_set")
             bundle_keys = {
                 "bundle_asset_set_sha256", "bundle_asset_package_id",

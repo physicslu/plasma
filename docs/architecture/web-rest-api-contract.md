@@ -23,7 +23,7 @@ rest_contract_version = "3"
 
 `GET /api/node` publishes `rest_contract_version` independently from the fleet `contract_version`.
 
-`GET /api/node` is an identity read. Its `ppu.active_resources` is `{"state": "NOT_OBSERVED"}` (`UNSUPPORTED` when no resolver is wired), and the PPU entries of the Manager's `GET /api/fleet` carry the same value. It never means verified. Clients that need the verified resource state must read `GET /api/status`, which fully verifies the Active Set.
+`GET /api/node` is an identity read. Its `ppu.active_resources` is `{"state": "NOT_OBSERVED"}` (`UNSUPPORTED` when no resolver is wired), and the PPU entries of the Manager's `GET /api/fleet` carry the same value. It never means verified. Its `sites` are the current `GET /api/status` Site rows with `execution_capabilities: null`, because those derive from the verified Resources; it has no `terminal_evidence`. Clients that need the verified resource state must read `GET /api/status`, which fully verifies the Active Set.
 
 ## Remote-write security contract
 
@@ -337,8 +337,9 @@ idempotent confirmation marker. This stops Status broadcast only; receipt files
 and exact-ID recovery remain. Wrong identity and incomplete/mismatched receipts
 are rejected. Manager sends confirmation only after trusted verification and
 durable result storage, for PASS or trusted FAIL; UNKNOWN is never confirmed.
-Lost ACK leaves a durable pending intent, retried on a later observation of that
-PPU including after restart. Pending ACK runs are protected from pruning;
+Lost ACK leaves a durable pending intent, retried only by the periodic Fleet
+observation of that PPU (time-bounded per round) including after restart; a
+Status read for planning or admission never waits for it. Pending ACK runs are protected from pruning;
 admission bounds their backlog using the existing run retention limit until
 reconciliation. Only unresolved intents count as backlog: the first ACK is
 claimed atomically with the durable terminal update, is never sent twice

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from functools import partial
 from types import SimpleNamespace
 
 import pytest
@@ -83,9 +84,9 @@ def _readiness(site_interface: str, row_interface: str) -> dict:
         "sites": [{"site_id": 1, "enabled": True, "state": "idle", "current_job_id": None,
                    "queued_jobs": 0, "interface": row_interface}],
     }
-    responses = {"/api/health/ready": {"ok": True, "execution": "ready"},
-                 "/api/status": status}
+    responses = {"/api/status": {"ok": True, **status}}
     workflow = SimpleNamespace(_gateway_get=lambda client, path: responses[path],
+                               _site_ready=partial(BundleProgrammingWorkflow._site_ready, None),
                                _batch_session=lambda alias, owner: None,
                                monotonic=lambda: 0.0)
     return BundleProgrammingWorkflow._readiness_checked(workflow, object(), 1, site_interface,

@@ -64,7 +64,7 @@ class TestP3BootstrapTransitionAcceptance:
         class Handler(Phase3PlasmaWebHandler):
             snapshot = deepcopy(runtime_snapshot)
 
-            def _local_snapshot(self):
+            def _local_snapshot(self, *, resolve_resources=True):
                 return deepcopy(type(self).snapshot)
 
         Handler.site_configuration = SiteConfigurationController(self.path)

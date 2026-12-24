@@ -122,7 +122,8 @@ def test_per_cycle_call_counts_before_and_after(tmp_path, repeat):
     # PREFLIGHT read is gone); plus the Batch's one Reservation identity read.
     # Admission and Job polling now share one all-Site observation route.
     assert b.http["GET /api/status"] == 4 * repeat + 1
-    assert b.http["GET /api/health/ready"] == 2 * repeat
+    # POLL-01 D3: the same Status proves readiness; nothing asks for it twice.
+    assert b.http["GET /api/health/ready"] == 0
     assert b.http["POST /api/resource-reservations"] == 2
     assert b.local["routes"] == 1 and b.local["_parse_request"] == 2
 
@@ -369,16 +370,18 @@ def test_tamper_with_same_size_and_mtime_fails_after_a_hit(staged):
         assets.read_active_resource_identity(root)
 
 
-def test_m3_reservation_check_catches_same_size_mtime_tamper_and_isolates(staged, tmp_path):
-    """M3 P1-10: a reserved Batch reuses no stat identity; each PPU Check and
-    each Job admission fully verifies, and a tamper isolates the PPU."""
+def test_m3_next_job_catches_same_size_mtime_tamper_and_isolates(staged, verifications, tmp_path):
+    """M3 P1-10: a reserved Batch reuses no stat identity. Each Job admission
+    fully verifies and a tamper isolates the PPU; the renewal reads no Bundle."""
     from functools import partial
     from plasma_core.errors import PlasmaError
     from plasma_server.site_manager import SiteManager
     from .helpers import make_config
+    from .test_runtime_activation import _m3_job
     root, built = staged
     manager = SiteManager(make_config(tmp_path / "ppu"))
     manager._active_resource_resolver = partial(assets.read_active_resource_identity, root)
+    manager._active_asset_set_reader = partial(assets.read_active, root)
     identity = assets.read_active_resource_identity(root)
     token = manager.resource_reservation("acquire", owner_id="batch-1", expected={
         "ppu_id": manager.config.ppu.id, "asset_set_sha256": identity["asset_set_sha256"],
@@ -392,8 +395,21 @@ def test_m3_reservation_check_catches_same_size_mtime_tamper_and_isolates(staged
     raw[-2] = ord(" ") if raw[-2] != ord(" ") else ord("\t")
     victim.write_bytes(bytes(raw))
     os.utime(victim, ns=(info.st_atime_ns, info.st_mtime_ns))
-    with pytest.raises(PlasmaError):
-        manager.resource_reservation("check", owner_id="batch-1", token=token)
+    verifications.clear()
+    assert manager.resource_reservation(
+        "check", owner_id="batch-1", token=token)["state"] == "ACTIVE"
+    assert verifications == []
+
+    async def next_job():
+        await manager.start()
+        try:
+            with pytest.raises(PlasmaError, match="identity changed"):
+                manager.enqueue(_m3_job(identity, 1, token=token))
+        finally:
+            await manager.shutdown()
+
+    asyncio.run(next_job())
+    assert verifications
     snap = manager.resource_reservation_snapshot()
     assert (snap["state"], snap["reason"]) == (
         "RECOVERY_REQUIRED", "RESERVED_RESOURCE_IDENTITY_UNVERIFIABLE")

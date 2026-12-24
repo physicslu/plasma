@@ -214,6 +214,34 @@ class FleetObservationDurabilityTests(unittest.TestCase):
                              ("08", "06"))
             self.assertEqual(len(writes), 2)
 
+    def test_progress_alone_is_shown_but_not_written(self):
+        writes = []
+
+        class Counting(SQLiteObservationPersistence):
+            def replace(self, records):
+                writes.append(records)
+                super().replace(records)
+
+        def at(second, percent, state="running", job="job-1"):
+            value = fleet_snapshot(f"2026-08-19T06:00:{second:02d}+00:00", healthy=True)
+            value["ppus"][0]["sites"][0].update(
+                state="busy", current_job_id=job, current_stage="program", current_progress=percent,
+                latest_job={"job_id": job, "state": state, "stage": "program",
+                            "progress_percent": percent, "bytes_done": percent,
+                            "stage_events": [percent], "updated_at": str(second)})
+            return value
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = FleetObservationStore(SequenceFleetSource([
+                at(0, 1), at(2, 40), at(4, 90), at(6, 100, "success"), at(8, 1, job="job-2")]),
+                Counting(Path(directory) / "observations.sqlite3"))
+            shown = [store.fleet_snapshot()["ppus"][0]["last_known"]["sites"][0]["current_progress"]
+                     for _ in range(5)]
+        self.assertEqual(shown, [1, 40, 90, 100, 1])
+        # The first Job, its end and the next Job; the full row is what is kept.
+        self.assertEqual([r["http://ppu-a"]["sites"][0]["latest_job"]["progress_percent"]
+                          for r in writes], [1, 100, 1])
+
     def test_write_failure_keeps_current_fleet_state_and_is_retried(self):
         class FlakyPersistence:
             mode = "sqlite"
