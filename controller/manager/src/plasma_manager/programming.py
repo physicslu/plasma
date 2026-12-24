@@ -979,7 +979,7 @@ class BundleProgrammingWorkflow:
             raise _StepFailure(f"GATEWAY_READ_HTTP_{status}")
         try:
             value = json.loads(body)
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
             raise _StepFailure("GATEWAY_RESPONSE_INVALID",
                                failure_domain=TARGET_STATE_UNAVAILABLE) from exc
         if not isinstance(value, dict):
@@ -1104,7 +1104,7 @@ class BundleProgrammingWorkflow:
             max_response_bytes=65536)
         try:
             answer = json.loads(payload)
-        except (UnicodeDecodeError, ValueError) as exc:
+        except (UnicodeDecodeError, ValueError, RecursionError) as exc:
             raise ProgrammingError(503, "resource_reservation_untrusted", "PPU reservation response invalid") from exc
         reservation = answer.get("reservation") if status == 200 and isinstance(answer, dict) else None
         if not isinstance(reservation, dict):
