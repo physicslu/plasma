@@ -460,9 +460,15 @@ def test_states_that_begin_and_end_between_rounds_leave_nothing_stale():
             assert s.stack.manager.ppu_snapshot()["operation_state"] == "DEPLOYMENT"
             s.state.write_text('{"operation_state": "IDLE"}')
 
+        async def quiesce():
+            lease = s.stack.manager.acquire_runtime_quiesce(60)
+            assert s.stack.manager.ppu_snapshot()["operation_state"] == "BUSY"
+            s.stack.manager.release_runtime_quiesce(lease["token"])
+
         async def restart():
             s.stack.manager._runtime_epoch = "f" * 32
-        for change, expected in ((reservation, READY), (deployment, READY), (restart, CHANGED)):
+        for change, expected in ((reservation, READY), (deployment, READY), (quiesce, READY),
+                                 (restart, CHANGED)):
             assert (await between_rounds(s, change))[2] == expected
     scenario(body)
 
