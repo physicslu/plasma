@@ -167,3 +167,17 @@ def test_healthy_backlog_is_replayed_in_one_round_in_order(tmp_path):
     before = len(bench.acks)
     bench.workflow.retry_terminal_evidence_acks(bench.endpoints["slow"])
     assert bench.acks[before:] == expected and not bench.pending()
+
+
+def test_a_status_read_never_waits_for_an_ack_and_the_poller_still_delivers_it(tmp_path):
+    """POLL-01 D5: the periodic observer is the only one that replays ACKs."""
+    bench = lost_acks(Bench(tmp_path))
+    client = bench.workflow.gateway_client_factory(bench.endpoints["slow"], 1)
+    before, pending = len(bench.acks), {r.receipt["job_id"] for r in bench.pending()}
+    assert bench.workflow._gateway_get(client, "/api/status")["ppu"]
+    assert bench.workflow.target_block("slow", 1) is None  # nor does an admission
+    assert len(bench.acks) == before and len(bench.pending()) == 8
+    bench.faulty.clear()
+    bench.fleet.fleet_snapshot()
+    assert not bench.pending() and set(bench.acks[before:]) == pending
+    assert len(bench.acks[before:]) == 8 == len(bench.h.gateways["slow"].posts)

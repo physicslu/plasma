@@ -17,7 +17,7 @@ from plasma_core.job_logging import OutputManager
 from plasma_manager.client import PPUTransportError
 from plasma_manager.config import ManagerConfig, PPURegistryEntry
 from plasma_manager.fleet import FleetAggregator
-from plasma_manager.programming import BundleProgrammingWorkflow, _OutcomeUnknown
+from plasma_manager.programming import BundleProgrammingWorkflow, _OutcomeUnknown, _Run
 from plasma_opf import bundle_v3
 
 from .test_c3_rest_flash_cycle import run, short_tmp
@@ -289,3 +289,43 @@ def test_an_older_node_read_never_replaces_a_newer_status():
     fleet.observe_status(ENDPOINT, lambda: {"full": True})
     fleet._publish_node(ENDPOINT, node("running"), before)
     assert fleet.latest_status(ENDPOINT) == (1, {"full": True})
+
+
+@pytest.mark.parametrize("read", ["complete", "incomplete", "other_job"])
+def test_one_receipt_read_ends_the_job_and_is_its_evidence(tmp_path, read):
+    """D2: the exact Receipt is read once; what does not match is read again."""
+    async def scenario():
+        with short_tmp() as folder:
+            stack, _built = route_stack(folder)
+            async with stack:
+                client = Client(stack)
+                fleet = fleet_for(client)
+                await poll_round(fleet)
+                workflow = lane(fleet)
+                workflow.journal_path = workflow.production_log = tmp_path  # durable storage
+                run_ = _Run("run-1", "ppu", 2, {})
+                job_id = await post(stack, FW_A)
+                await finish(stack, job_id)
+                polling = asyncio.create_task(asyncio.to_thread(
+                    workflow._poll_job, run_, client, job_id))
+                await asyncio.sleep(0.05)
+                await poll_round(fleet)
+                job = await polling
+                receipt = {"job_id": job_id, "job_state": job["state"], "ppu_id": "p",
+                           "observed_job_binding_sha256": job["job_binding"]["job_binding_sha256"]}
+                if read == "incomplete":
+                    run_.exact_receipt = {k: v for k, v in job.items() if k != "stage_events"}
+                elif read == "other_job":
+                    run_.exact_receipt = {**job, "job_id": "another"}
+                line = await asyncio.to_thread(
+                    workflow._evidence_event, run_, client, receipt, "PASS")
+                gets = [path for path in client.paths if path.endswith("/receipt")]
+                assert len(gets) == 1
+                if read != "complete":  # never evidence, so never an ACK
+                    assert line is None
+                    run_.exact_receipt = None  # as _verify leaves it for the ACK path
+                    line = await asyncio.to_thread(
+                        workflow._evidence_event, run_, client, receipt, "PASS")
+                _, stored = await stack.api("GET", f"/api/jobs/{job_id}/receipt")
+                assert line["data"]["evidence"]["job"] == stored["job"]
+    run(scenario())

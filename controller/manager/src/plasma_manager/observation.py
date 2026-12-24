@@ -8,6 +8,12 @@ from typing import Any, Protocol
 from .persistence import ObservationPersistence, ObservationPersistenceError
 
 
+#: Site and ``latest_job`` fields that only say how far a running Job is.
+_PROGRESS = frozenset({
+    "current_stage", "current_progress", "stage", "stage_state", "stage_states",
+    "stage_events", "progress_percent", "bytes_done", "bytes_total", "updated_at"})
+
+
 class FleetSnapshotSource(Protocol):
     def fleet_snapshot(self) -> dict[str, Any]: ...
 
@@ -123,7 +129,7 @@ class FleetObservationStore:
     def _persist_records(self, records: dict[str, dict[str, Any]]) -> None:
         if self.persistence is None or not self._persistence_writable:
             return
-        # A newer clock alone is not new content.
+        # A newer clock or the progress of a running Job alone is not new content.
         if self._persistence_error is None and self._content(records) == self._content(self._persisted):
             return
         try:
@@ -137,7 +143,13 @@ class FleetObservationStore:
 
     @staticmethod
     def _content(records: dict[str, dict[str, Any]]) -> dict[str, tuple]:
-        return {endpoint: (record["ppu"], record["sites"]) for endpoint, record in records.items()}
+        def steady(row: Any) -> Any:
+            if not isinstance(row, dict):
+                return row
+            return {key: steady(value) if key == "latest_job" else value
+                    for key, value in row.items() if key not in _PROGRESS}
+        return {endpoint: (record["ppu"], [steady(site) for site in record["sites"]])
+                for endpoint, record in records.items()}
 
     def _persistence_status(self) -> dict[str, Any]:
         with self._lock:

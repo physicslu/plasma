@@ -411,6 +411,8 @@ class _Run:
     closed: bool = False
     #: When an ACK replay last left this Run's ACK pending (memory only).
     ack_tried_at: float = 0.0
+    #: The exact Receipt that ended this Job, until RUN.EVIDENCE (memory only).
+    exact_receipt: dict[str, Any] | None = None
 
     @property
     def lane_held(self) -> bool:
@@ -953,16 +955,6 @@ class BundleProgrammingWorkflow:
                                    f"Programming Routes are unavailable: {exc}") from exc
 
     def _gateway_get(self, client: Any, path: str) -> dict[str, Any]:
-        if path == "/api/status":
-            endpoint = getattr(client, "endpoint", None)
-            if isinstance(endpoint, str):
-                with self._lock:
-                    pending = [r for r in self._runs.values()
-                               if isinstance(r.receipt, dict)
-                               and r.receipt.get("evidence_ack_pending") is True]
-                for previous in pending:
-                    if self._observed_at(previous.alias, endpoint):
-                        self._ack_terminal_evidence(previous, client)
         if (path == "/api/status" and self.status_observer is not None
                 and isinstance(getattr(client, "endpoint", None), str)):
             return self.status_observer.observe_status(
@@ -1003,18 +995,35 @@ class BundleProgrammingWorkflow:
                            execution_owner_id: str | None, alias: str | None) -> dict[str, Any]:
         get_started = self.monotonic() if os.environ.get("PLASMA_M0_TIMING") == "1" else None
         try:
-            health = self._gateway_get(client, "/api/health/ready")
-        finally:
-            if get_started is not None:
-                _m0_timing("manager_readiness_http", site_id=site, endpoint="health_ready",
-                           duration_ms=round((self.monotonic() - get_started) * 1000, 3))
-        get_started = self.monotonic() if os.environ.get("PLASMA_M0_TIMING") == "1" else None
-        try:
             status = self._gateway_get(client, "/api/status")
         finally:
             if get_started is not None:
                 _m0_timing("manager_readiness_http", site_id=site, endpoint="site_status",
                            duration_ms=round((self.monotonic() - get_started) * 1000, 3))
+        return self._site_ready(status, site, site_interface, execution_owner_id, alias)
+
+    def release_pending(self, alias: str, site: int, execution_owner_id: str) -> bool:
+        """Whether ``/api/node`` still shows this Site as not released.
+
+        It verifies no Bundle and admits nothing: every other answer, or none,
+        is False and sends the caller to the full gates.
+        """
+        try:
+            client = self.gateway_client_factory(
+                self._record(alias).endpoint, self.request_timeout_s)
+            node = self._gateway_get_direct(client, "/api/node")
+            if (not isinstance(node.get("sites"), list)  # an older PPU
+                    or node["ppu"].get("operation_state") not in ("IDLE", "BUSY")):
+                return False
+            self._site_ready(node, site, None, execution_owner_id, alias)
+        except _StepFailure as exc:
+            return exc.reason == "SITE_NOT_READY_OR_BUSY"
+        except Exception:  # noqa: BLE001 - the full gates classify it
+            return False
+        return False
+
+    def _site_ready(self, status: Mapping[str, Any], site: int, site_interface: str | None,
+                    execution_owner_id: str | None, alias: str | None) -> dict[str, Any]:
         ppu = status.get("ppu") if isinstance(status.get("ppu"), dict) else {}
         session = self._batch_session(alias, execution_owner_id) if alias else None
         if session is not None:
@@ -1041,8 +1050,7 @@ class BundleProgrammingWorkflow:
                  and lease.get("owner_id") == execution_owner_id
                  and type(lease.get("active_job_count")) is int
                  and lease["active_job_count"] > 0)
-        ready = (health.get("ok") is True and health.get("execution") == "ready"
-                 and (released or owned)
+        ready = (status.get("ok") is True and (released or owned)
                  and (not isinstance(activation, dict) or activation.get("active") is False)
                  and row.get("site_id") == site and row.get("enabled") is True
                  and row.get("state") == "idle" and row.get("current_job_id") is None
@@ -2750,8 +2758,9 @@ class BundleProgrammingWorkflow:
             if (isinstance(latest, dict) and latest.get("job_id") == job_id
                     and latest.get("state") in ("queued", "running")):
                 return latest
-            return self._gateway_get(client, "/api/jobs/" + quote(job_id, safe="")
-                                     + "/receipt").get("job")
+            run.exact_receipt = self._gateway_get(
+                client, "/api/jobs/" + quote(job_id, safe="") + "/receipt").get("job")
+            return run.exact_receipt
 
         while True:
             try:
@@ -3143,6 +3152,7 @@ class BundleProgrammingWorkflow:
         # group, so a torn tail never holds a result without its evidence.
         evidence = (self._evidence_event(run, client, receipt, outcome)
                     if receipt["evidence_ack_pending"] else None)
+        run.exact_receipt = None  # an ACK retry reads the PPU again
         with self._lock:
             # Claimed in the same step that makes the intent durable, so a
             # concurrent admission never counts this first ACK as backlog.
@@ -3215,11 +3225,13 @@ class BundleProgrammingWorkflow:
         when the PPU's record does not match the receipt (never ACKed)."""
         if self.journal_path is None or self.production_log is None:
             return None  # volatile Manager storage cannot authorize PPU cleanup
-        try:
-            exact = self._gateway_get_direct(client, "/api/jobs/" +
-                quote(receipt["job_id"], safe="") + "/receipt").get("job")
-        except Exception:  # noqa: BLE001 - retried by the ACK path
-            return None
+        exact = run.exact_receipt
+        if exact is None:
+            try:
+                exact = self._gateway_get_direct(client, "/api/jobs/" +
+                    quote(receipt["job_id"], safe="") + "/receipt").get("job")
+            except Exception:  # noqa: BLE001 - retried by the ACK path
+                return None
         if (not isinstance(exact, dict) or exact.get("job_id") != receipt["job_id"]
                 or exact.get("site_id") != run.site
                 or exact.get("state") != receipt["job_state"]

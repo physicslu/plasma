@@ -147,7 +147,7 @@ def test_m1_bootstrap_reads_have_duration_and_do_not_repeat(monkeypatch, capsys)
     assert calls == ["z2", "z2"]
 
 
-def test_m1_readiness_2_gets_and_failure_remain_fail_closed(monkeypatch, capsys):
+def test_m1_readiness_1_get_and_failure_remain_fail_closed(monkeypatch, capsys):
     import time
     import pytest
     from plasma_manager.programming import BundleProgrammingWorkflow, _StepFailure
@@ -155,8 +155,8 @@ def test_m1_readiness_2_gets_and_failure_remain_fail_closed(monkeypatch, capsys)
     workflow = object.__new__(BundleProgrammingWorkflow)
     workflow.monotonic = time.monotonic
     paths = []
-    health = {"ok": True, "execution": "ready"}
     status = {
+        "ok": True,
         "ppu": {"ppu_id": "ppu", "execution": {"busy": False, "active_job_count": 0},
                 "active_resources": {"state": "VERIFIED"}},
         "sites": [{"site_id": 1, "enabled": True, "state": "idle",
@@ -165,26 +165,26 @@ def test_m1_readiness_2_gets_and_failure_remain_fail_closed(monkeypatch, capsys)
 
     def get(_client, path):
         paths.append(path)
-        return health if path == "/api/health/ready" else status
+        return status
 
     workflow._gateway_get = get
     monkeypatch.setenv("PLASMA_M0_TIMING", "1")
     ready = workflow._readiness(object(), 1, "mock")
     assert ready["ppu_id"] == "ppu" and ready["site_id"] == 1
-    assert paths == ["/api/health/ready", "/api/status"]
+    assert paths == ["/api/status"]
     events = _records(capsys)
     assert [r["event"] for r in events] == [
-        "manager_readiness_http", "manager_readiness_http", "manager_readiness"]
-    assert [r["endpoint"] for r in events[:2]] == ["health_ready", "site_status"]
+        "manager_readiness_http", "manager_readiness"]
+    assert [r["endpoint"] for r in events[:1]] == ["site_status"]
     assert all(r["duration_ms"] >= 0 for r in events)
 
     paths.clear()
     status["sites"][0]["state"] = "busy"
     with pytest.raises(_StepFailure, match="SITE_NOT_READY_OR_BUSY"):
         workflow._readiness(object(), 1, "mock")
-    assert paths == ["/api/health/ready", "/api/status"]
+    assert paths == ["/api/status"]
     assert [r["event"] for r in _records(capsys)] == [
-        "manager_readiness_http", "manager_readiness_http", "manager_readiness"]
+        "manager_readiness_http", "manager_readiness"]
 
 
 def test_m1_observation_off_preserves_no_clock_reads(monkeypatch, capsys):
@@ -193,8 +193,7 @@ def test_m1_observation_off_preserves_no_clock_reads(monkeypatch, capsys):
     workflow = object.__new__(BundleProgrammingWorkflow)
     workflow.monotonic = lambda: (_ for _ in ()).throw(AssertionError("clock advanced"))
     workflow._gateway_get = lambda _client, path: (
-        {"ok": True, "execution": "ready"} if path == "/api/health/ready"
-        else {"ppu": {"ppu_id": "ppu", "execution": {
+        {"ok": True, "ppu": {"ppu_id": "ppu", "execution": {
             "busy": False, "active_job_count": 0}},
               "sites": [{"site_id": 1, "enabled": True, "state": "idle",
                          "current_job_id": None, "queued_jobs": 0, "interface": "mock"}]})

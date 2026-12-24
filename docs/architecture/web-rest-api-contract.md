@@ -337,8 +337,9 @@ idempotent confirmation marker. This stops Status broadcast only; receipt files
 and exact-ID recovery remain. Wrong identity and incomplete/mismatched receipts
 are rejected. Manager sends confirmation only after trusted verification and
 durable result storage, for PASS or trusted FAIL; UNKNOWN is never confirmed.
-Lost ACK leaves a durable pending intent, retried on a later observation of that
-PPU including after restart. Pending ACK runs are protected from pruning;
+Lost ACK leaves a durable pending intent, retried only by the periodic Fleet
+observation of that PPU (time-bounded per round) including after restart; a
+Status read for planning or admission never waits for it. Pending ACK runs are protected from pruning;
 admission bounds their backlog using the existing run retention limit until
 reconciliation. Only unresolved intents count as backlog: the first ACK is
 claimed atomically with the durable terminal update, is never sent twice

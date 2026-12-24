@@ -428,9 +428,10 @@ def test_batch_reservation_spans_idle_cycles_and_releases_only_with_ppu_safe_off
                                                       expected=expected)
             resolver = manager._active_resource_resolver
             manager._active_resource_resolver = lambda: {**resolver(), "generation": 9}
+            assert manager.resource_reservation(  # the renewal proves the lock only
+                "check", owner_id="batch-1", token=second_res["token"]) == second_res
             with pytest.raises(PlasmaError) as drift:
-                manager.resource_reservation("check", owner_id="batch-1",
-                                             token=second_res["token"])
+                manager.enqueue(_m3_job(identity, 1, token=second_res["token"]))
             assert drift.value.code is ErrorCode.PPU_BUSY
             snap = manager.resource_reservation_snapshot()
             assert (snap["state"], snap["reason"]) == (
@@ -518,8 +519,7 @@ def test_u7_every_programming_job_needs_the_active_reservation_token_and_owner(t
                                                  expected=expected)["token"]
             resolver = manager._active_resource_resolver
             manager._active_resource_resolver = lambda: {**resolver(), "generation": 9}
-            with pytest.raises(PlasmaError):
-                manager.resource_reservation("check", owner_id="batch-1", token=token)
+            refused(manager, _m3_job(identity, 1, token=token), "identity changed")
             manager._active_resource_resolver = resolver
             refused(manager, _m3_job(identity, 1, token=token), "RECOVERY_REQUIRED")
         finally:

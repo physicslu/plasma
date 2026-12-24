@@ -278,6 +278,7 @@ class FakeGateway:
             resources = self._resources()
             capabilities = resources.pop("execution_capabilities", None)
             response = {
+                "ok": True,
                 "ppu": {"ppu_id": self.ppu_id,
                         "execution": {"busy": self.busy, "active_job_count": 0},
                         "runtime_activation": {"active": False},

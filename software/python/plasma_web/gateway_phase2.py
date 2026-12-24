@@ -453,7 +453,7 @@ class SiteConfigurationSupportMixin:
         if path.rstrip("/") != SITE_SETTINGS_PATH:
             return False
         try:
-            snapshot = self._local_snapshot()
+            snapshot = self._local_snapshot(resolve_resources=False)
         except Exception:
             self._execution_unavailable()
             return True

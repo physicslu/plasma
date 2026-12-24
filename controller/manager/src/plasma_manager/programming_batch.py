@@ -2256,7 +2256,12 @@ class ProgrammingBatchCoordinator:
                 admission_started = (self.monotonic()
                                      if os.environ.get("PLASMA_M0_TIMING") == "1" else None)
                 try:
-                    if site_verdict_fresh:
+                    if (number == 1 and release_deadline is not None
+                            and self.monotonic() < release_deadline
+                            and self.workflow.release_pending(alias, site, batch["batch_id"])):
+                        # Still releasing: no Bundle is verified to wait.
+                        verdict = (TARGET_NOT_READY, "SITE_NOT_READY_OR_BUSY")
+                    elif site_verdict_fresh:
                         site_verdict_fresh = False
                         session = self.workflow._batch_session(alias, batch["batch_id"])
                         if "platform_reservation" in evidence and (

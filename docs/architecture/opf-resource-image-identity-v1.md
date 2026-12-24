@@ -350,7 +350,11 @@ and FPGA reload for the whole Job), after pinning `read_active`:
    Resource Reservation it must first equal the reserved `asset_set_sha256`,
    `generation` and `resource_set_sha256`; a difference is `PPU_BUSY` and moves
    the Reservation to `RECOVERY_REQUIRED` /
-   `RESERVED_RESOURCE_IDENTITY_CHANGED`, as the periodic Check does;
+   `RESERVED_RESOURCE_IDENTITY_CHANGED`. Reserved content that no longer verifies
+   (changed, missing or extra file) refuses the Job in the same way
+   (`RESERVED_RESOURCE_IDENTITY_UNVERIFIABLE`). The 30 s renewal reads no Bundle:
+   it proves the lock (Owner, Token, Runtime epoch, reserved identity), and the
+   next Job admission proves the content;
 2. Job `provider`/`profile` = the Set's Provider/Profile Package ids
    (`JOB_RESOURCE_PACKAGE_MISMATCH`), Job `target` = Profile ICPN;
 3. `verify_image_asset` over the received bytes (image Operations) and
