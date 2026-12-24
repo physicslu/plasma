@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
@@ -510,7 +511,9 @@ def assert_site_interface_boundary(route: dict[str, Any]) -> dict[str, str]:
     live = lambda _client, path: http_json(f"{gateway_url(item)}{path}", timeout=10.0)  # noqa: E731
 
     def readiness(site_interface: str, get: Callable[[Any, str], Any]) -> str:
-        workflow = SimpleNamespace(_gateway_get=get, _batch_session=lambda alias, owner: None,
+        workflow = SimpleNamespace(_gateway_get=get,
+                                   _site_ready=partial(BundleProgrammingWorkflow._site_ready, None),
+                                   _batch_session=lambda alias, owner: None,
                                    monotonic=time.monotonic)
         try:
             BundleProgrammingWorkflow._readiness_checked(workflow, None, 1, site_interface,
