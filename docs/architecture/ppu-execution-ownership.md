@@ -151,3 +151,10 @@ This change establishes the active-work non-overlap invariant at the PPU executi
 Authentication and authorization are also separate. Execution ownership prevents accidental/concurrent control-plane overlap; it is not an identity security mechanism. Remote write authentication is required before treating owner identity as a security principal.
 
 The current lease is tied to active Jobs. A Batch may have short orchestration gaps between terminal Jobs and its next Job submission. Cross-PPU all-or-nothing reservation for an entire Batch is not claimed by this contract; the guaranteed invariant is that two different owners never have submitting, queued, running or cancelling Jobs on the same PPU simultaneously.
+
+## Reservation closure is separate from the Job outcome (ISO-01, 2026-12-24)
+
+* **Proof outlives the registry window.** The Runtime keeps the last 128 terminal Jobs in RAM. When a reserved Job ends, its SAFE_OFF proof is recorded for the current Reservation, so a Batch of any admitted `repeat` settles on the same evidence. A Job without proof still isolates the PPU, however long ago it ran.
+* **Batch `resource_release`.** Per PPU: `RELEASED`, or `NOT_CONFIRMED` with `reason` and the PPU's own `detail`. It is absent for a PPU that never held a Reservation. The request is sent once and never repeated.
+* **Job results are not changed by it.** An all-PASS Batch keeps `outcome: PASS`; its `reason` is then `RESOURCE_RELEASE_NOT_CONFIRMED`, the Web UI shows a warning and `plasmactl program` exits `1`. The PPU's live `resource_reservation` says whether it is `RECOVERY_REQUIRED`.
+* **Manager restart.** The token is lost with the process, so an interrupted Batch reads `NOT_CONFIRMED` / `MANAGER_RESTARTED`; the PPU settles the Reservation itself when the TTL ends.

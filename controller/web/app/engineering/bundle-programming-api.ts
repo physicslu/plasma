@@ -439,6 +439,10 @@ export type ProgrammingBatch = {
   execution_status: string;
   outcome: ProgrammingBatchOutcome | null;
   reason: string | null;
+  /** Reservation release per PPU, separate from the Job outcome; absent when none was held. */
+  resource_release?: Record<string, {
+    result: "RELEASED" | "NOT_CONFIRMED"; reason: string | null; detail: string | null;
+  }>;
   /** One best-effort pre-start observation for each target PPU alias. */
   time_sync?: Record<string, TimeSyncObservation>;
   failure_domain: string | null;
@@ -464,6 +468,13 @@ export type ProgrammingBatch = {
   };
   auto_retry: "DISABLED";
 };
+
+/** Null when every PPU confirmed the release; Job results are never changed by it. */
+export function unreleasedMessage(batch: ProgrammingBatch): string | null {
+  const open = Object.entries(batch.resource_release ?? {}).filter(([, entry]) => entry.result !== "RELEASED");
+  return open.length ? `Resource release not confirmed — ${open.map(([alias, entry]) =>
+    `PPU ${alias}: ${entry.detail ?? entry.reason}`).join("; ")}. Check the PPU state before the next Batch.` : null;
+}
 
 export type BatchInput = (
   | { icpn: string; operations: readonly SequenceOperation[]; image: Uint8Array; filename: string }

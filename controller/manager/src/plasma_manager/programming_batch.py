@@ -106,6 +106,7 @@ BATCH_SCHEMA = "plasma.manager.programming-batch.v2"
 MAX_RETRY_LIMIT = 5
 #: Manual Repeat: Cycles per selected Site in one Manual Session (WP-02).
 MAX_REPEAT = 10000
+RELEASE_NOT_CONFIRMED = "RESOURCE_RELEASE_NOT_CONFIRMED"
 #: After a settled Cycle the PPU may not show THIS Site released yet. The
 #: next Cycle re-reads the same gates for at most this long before it pauses
 #: for the operator. Only re-checks: no gate is skipped or relaxed meanwhile.
@@ -198,13 +199,24 @@ def _site_detail(unit: Mapping[str, Any]) -> str:
                   f"ATTEMPTS {attempts}")
 
 
+def unreleased_ppus(batch: Mapping[str, Any]) -> list[str]:
+    """PPUs whose Batch Resource Reservation release was not confirmed.
+
+    Never part of the outcome: Jobs keep the result their Receipts prove, and
+    the Batch says separately that its transaction did not close.
+    """
+    return [alias for alias, entry in (batch.get("resource_release") or {}).items()
+            if entry["result"] != "RELEASED"]
+
+
 def _batch_detail(batch: Mapping[str, Any]) -> str:
     """BATCH.FINISHED summary: the Batch result and its Site totals."""
     outcomes = [unit.get("outcome") for unit in batch.get("units") or []]
     return _words(batch.get("outcome"), batch.get("reason"), f"SITES {len(outcomes)}",
                   *(f"{name} {outcomes.count(name)}" for name in
                     ("PASS", "FAIL", "PARTIAL", "BLOCKED", "OUTCOME_UNKNOWN")
-                    if outcomes.count(name)))
+                    if outcomes.count(name)),
+                  *(f"PPU {alias} NOT RELEASED" for alias in unreleased_ppus(batch)))
 
 
 def _history_detail(record: Mapping[str, Any], where: str = "") -> str:
@@ -984,6 +996,10 @@ class ProgrammingBatchCoordinator:
                         outcome=outcome, reason=reason)
             cycle["state"] = "ENDED"
         outcome = aggregate_outcome(batch["units"])
+        for target in batch["targets"]:
+            # The token died with the old process: the PPU settles it by TTL.
+            batch.setdefault("resource_release", {}).setdefault(target["ppu_alias"], {
+                "result": "NOT_CONFIRMED", "reason": "MANAGER_RESTARTED", "detail": None})
         batch.update(state="finished", outcome=outcome,
                      execution_status="STOPPED" if batch.get("stop_requested") else "COMPLETED",
                      reason=batch_reason(batch["units"], outcome,
@@ -1741,6 +1757,7 @@ class ProgrammingBatchCoordinator:
                 # outcome in one durable group.
                 self._emit_locked(events + ([start] if start else []) + [self._batch_event(
                     batch, "BATCH.FINISHED", _batch_detail({**batch, **changes}),
+                    severity="WARN" if outcome == "PASS" and unreleased_ppus(batch) else None,
                     category="DAT")], barrier=True)
         except Exception:  # noqa: BLE001 - a failed journal is reported, not hidden
             self._control_failure = "BATCH_FINAL_JOURNAL_UNAVAILABLE"
@@ -1886,10 +1903,7 @@ class ProgrammingBatchCoordinator:
                                  f"PPU_STATE_UNREADABLE_{type(exc).__name__}")
             else:
                 for held_alias in reserved:
-                    try:
-                        self.workflow.end_batch_resource(held_alias, owner_id)
-                    except Exception:
-                        pass
+                    self._release_resource(batch, held_alias)
                 self._reservation_blocks.pop(owner_id, None)
                 raise _SharedControlFailure(
                     f"SITE_AUTHORITY_UNJUDGEABLE_{type(exc).__name__}") from exc
@@ -2005,14 +2019,23 @@ class ProgrammingBatchCoordinator:
             # for every reserved Job and otherwise isolates the PPU as
             # RECOVERY_REQUIRED (also when this request is lost and the TTL
             # ends). The Manager never claims a release it did not receive.
-            try:
-                self.workflow.end_batch_resource(alias, owner_id)
-            except Exception:
-                pass
+            self._release_resource(batch, alias)
         self._reservation_blocks.pop(owner_id, None)
         if failure is not None:
             raise _SharedControlFailure(failure)
-        self._finish(batch, None)
+        self._finish(batch, RELEASE_NOT_CONFIRMED if unreleased_ppus(batch) else None)
+
+    def _release_resource(self, batch: dict[str, Any], alias: str) -> None:
+        """One release request; its result becomes durable with BATCH.FINISHED."""
+        entry = {"result": "RELEASED", "reason": None, "detail": None}
+        try:
+            self.workflow.end_batch_resource(alias, batch["batch_id"])
+        except Exception as exc:  # noqa: BLE001 - recorded, never resent
+            entry = {"result": "NOT_CONFIRMED", "detail": str(exc)[:300],
+                     "reason": exc.code.upper() if isinstance(exc, ProgrammingError)
+                     else type(exc).__name__}
+        with self._lock:
+            batch.setdefault("resource_release", {})[alias] = entry
 
     def _run_lane(self, batch: dict[str, Any], unit: dict[str, Any],
                   plan_body: Mapping[str, Any], platform: Future,

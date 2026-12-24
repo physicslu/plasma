@@ -66,6 +66,7 @@ import {
   operationsTakeImage,
   SEQUENCE_OPERATIONS,
   stopProgrammingBatch,
+  unreleasedMessage,
   type SequenceOperation,
   type StopPolicy,
 } from "./bundle-programming-api";
@@ -1202,6 +1203,11 @@ export default function ManagedProgrammingWorkspace() {
             {blockedMessage && (
               <div className="warning engineeringOperationWarning" role="alert" data-testid="managed-blocked">
                 <span>Not started — no Job was submitted. {blockedMessage}</span>
+              </div>
+            )}
+            {batch && unreleasedMessage(batch) && (
+              <div className="warning engineeringOperationWarning" role="alert" data-testid="managed-release-unconfirmed">
+                <span>{unreleasedMessage(batch)}</span>
               </div>
             )}
             {startUnknown && (

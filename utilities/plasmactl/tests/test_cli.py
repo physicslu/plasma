@@ -213,6 +213,21 @@ def test_receipt_requires_finished_and_durable_journal(field, value):
     assert result["manager_reported_pass"] is False
 
 
+@pytest.mark.parametrize("release, passed", [
+    ({"z2": {"result": "RELEASED"}, "second": {"result": "RELEASED"}}, True),
+    ({"z2": {"result": "RELEASED"}, "second": {"result": "NOT_CONFIRMED"}}, False),
+    ({"z2": None}, False), ([], True), ("RELEASED", False),
+])
+def test_receipt_is_not_pass_while_a_ppu_release_is_unconfirmed(release, passed):
+    from plasma_cli.programming import EXIT_NOT_PASS, EXIT_PASS, batch_exit, summarize_batch
+    record = {**recorded_batch(), "resource_release": release}
+    _, success = verify_batch_receipt(record, parse_targets(["z2:1"]))
+    assert success is passed
+    assert batch_exit(record) == (EXIT_PASS if passed else EXIT_NOT_PASS)
+    summary = summarize_batch(record)
+    assert summary["resource_release"] == release and summary["outcome"] == "PASS"
+
+
 def test_receipt_unfinished_unit_cannot_be_misreported_as_pass():
     record = recorded_batch()
     record["units"][0]["status"] = "NOT_RUN"

@@ -304,6 +304,7 @@ def summarize_batch(batch: dict) -> dict:
         "failure_domain": batch.get("failure_domain"),
         "stop_requested": batch.get("stop_requested"),
         "journal_persisted": batch.get("journal_persisted"),
+        "resource_release": batch.get("resource_release"),
         "counts": batch.get("counts"),
         "created_at": batch.get("created_at"), "finished_at": batch.get("finished_at"),
         "sites": [{
@@ -345,9 +346,17 @@ def batch_exit(batch: dict) -> int:
     return _OUTCOME_EXIT.get(batch.get("outcome"), EXIT_UNKNOWN)
 
 
+def _release_confirmed(batch: dict) -> bool:
+    """False when a PPU did not confirm the Batch Reservation release."""
+    release = batch.get("resource_release") or {}
+    return isinstance(release, dict) and all(
+        isinstance(entry, dict) and entry.get("result") == "RELEASED"
+        for entry in release.values())
+
+
 def batch_is_pass(batch: dict) -> bool:
     units = batch.get("units")
-    return (batch.get("state") == "finished" and batch.get("journal_persisted") is True
+    return (_release_confirmed(batch) and batch.get("state") == "finished" and batch.get("journal_persisted") is True
             and batch.get("outcome") == "PASS" and isinstance(units, list) and bool(units)
             and all(isinstance(u, dict) and u.get("outcome") == "PASS"
                     and u.get("status") == "FINISHED" for u in units))
