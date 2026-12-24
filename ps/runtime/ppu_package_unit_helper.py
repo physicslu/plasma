@@ -70,7 +70,7 @@ class PackageUnitHelper:
         try:
             pid, uid, _gid = peer
             trusted = self.runtime_pid()
-            _require(trusted is not None and pid == trusted and uid == self.runtime_uid,
+            _require(trusted is not None and trusted > 1 and pid == trusted and uid == self.runtime_uid,
                      "PEER_NOT_TRUSTED_RUNTIME")
             _require(isinstance(request, dict) and request.get("protocol") == PROTOCOL
                      and type(request.get("op")) is str, "REQUEST_INVALID")

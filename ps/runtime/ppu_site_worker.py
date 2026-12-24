@@ -562,17 +562,22 @@ class SiteWorkerCore:
             raise SiteWorkerDenied("OPERATION_GUARD_RELEASE_FAILED") from None
 
     # --- dispatch ------------------------------------------------------------------
-    def _drop_if_runtime_restarted(self) -> None:
+    def _drop_if_runtime_restarted(self, current: int | None, closing: object = None) -> None:
         """Cancel stale Runtime sessions without releasing an in-flight Site."""
-        current = self.runtime_pid()
         with self._lock:
             for session_id, sess in list(self._sessions.items()):
                 # A closed Session in the *current* Runtime is retained
                 # until its explicit close_session can return the seal receipt.
                 if sess.runtime_pid == current:
                     continue
+                # Unreadable is not "restarted": an operation already running
+                # goes on, unless this request closes it. Idle Sessions still end.
+                if (current is None and session_id != closing
+                        and any(self._site_locks[site].locked() for site in sess.sites)):
+                    continue
                 sess.closed = True
                 sess.cancel.set()
+                sess.runtime_pid = -1  # no Runtime will close it: end it once idle
                 # Do not re-admit this Site before its adapter has exited.
                 if any(self._site_locks[site].locked() for site in sess.sites):
                     continue
@@ -594,20 +599,24 @@ class SiteWorkerCore:
                 _require(op in CONTROL_OPS, "OPERATION_DENIED_ON_CONTROL_SOCKET")
             elif role == "transport":
                 _require(op not in CONTROL_OPS, "CONTROL_PEER_DENIED")
-            self._drop_if_runtime_restarted()
+            # One reading per request: a second one could fail after the first
+            # and lose a close (the Runtime does not repeat it).
+            trusted = self.runtime_pid()
+            self._drop_if_runtime_restarted(
+                trusted, request.get("session_id") if op == "close_session" else None)
             if op in CONTROL_OPS:
-                return {"ok": True, "result": self._control(op, request, peer, event_sink)}
+                return {"ok": True, "result": self._control(op, request, peer, trusted, event_sink)}
             return {"ok": True, "result": self._transport(op, request, peer)}
         except SiteWorkerDenied as exc:
             if exc.safety is not None:
                 return {"ok": False, "error": exc.code, "safety": dict(exc.safety)}
             return {"ok": False, "error": exc.code}
 
-    def _control(self, op: str, request: dict, peer: tuple[int, int, int],
+    def _control(self, op: str, request: dict, peer: tuple[int, int, int], trusted: int | None,
                  event_sink: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
         pid, _uid, _gid = peer
-        trusted = self.runtime_pid()
-        _require(trusted is not None and pid == trusted, "CONTROL_PEER_DENIED")
+        # A peer of another PID namespace reads as pid 0, a stopped unit too.
+        _require(trusted is not None and trusted > 1 and pid == trusted, "CONTROL_PEER_DENIED")
         if op == "status":
             _require(set(request) == {"protocol", "op"}, "REQUEST_INVALID")
             with self._lock:
@@ -1202,13 +1211,19 @@ class SiteWorkerClient:
 # --- production trust providers ----------------------------------------------------
 
 def systemd_main_pid(unit: str = "plasma-server.service") -> Callable[[], int | None]:
-    """The trusted Runtime is the unit's MainPID (a Package child never is)."""
+    """The trusted Runtime is the unit's MainPID (a Package child never is).
+
+    0: the unit has no main process. None: unknown, neither running nor stopped.
+    """
     def provider() -> int | None:
-        out = subprocess.run(["systemctl", "show", "-p", "MainPID", "--value", unit],
-                             capture_output=True, text=True, timeout=5,
-                             env={"PATH": "/usr/bin:/bin", "LANG": "C"})
+        try:
+            out = subprocess.run(["systemctl", "show", "-p", "MainPID", "--value", unit],
+                                 capture_output=True, text=True, timeout=5,
+                                 env={"PATH": "/usr/bin:/bin", "LANG": "C"})
+        except (OSError, subprocess.TimeoutExpired):
+            return None
         value = out.stdout.strip()
-        return int(value) if out.returncode == 0 and value.isdigit() and int(value) > 1 else None
+        return int(value) if out.returncode == 0 and value.isdigit() else None
     return provider
 
 
