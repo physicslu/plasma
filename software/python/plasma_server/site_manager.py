@@ -1333,6 +1333,7 @@ class SiteManager:
         already_terminal = runtime.state.terminal
         worker.cancel(runtime)
         runtime.updated_at = iso_now()
+        self.registry.changes += 1
         self.server_log.event(
             "INFO",
             "job_cancel_requested",
@@ -1370,8 +1371,8 @@ class SiteManager:
         return {
             # Observation only: admission reads its own authorities.
             "operation_state": operation,
-            # Differs after every admitted Job and every Runtime start.
-            "revision": f"{self._runtime_epoch}:{jobs[-1].request.job_id if jobs else ''}",
+            # Never repeats: new after every Job, cancel request and Runtime start.
+            "revision": f"{self._runtime_epoch}:{self.registry.changes}",
             "ppu_id": ppu.id,
             "facility_id": ppu.facility_id,
             "model": ppu.model,

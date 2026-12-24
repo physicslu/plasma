@@ -226,7 +226,9 @@ class FleetAggregator:
                     raise
                 except PPUHTTPError:
                     pass
-                if answer is not None and answer[0] == 200 and self._idle_key(answer[1]) == known[0]:
+                if (answer is not None and answer[0] == 200 and answer[1].get("ok") is True
+                        and answer[1].get("gateway") == "alive" and answer[1].get("execution") == "ready"
+                        and self._idle_key(answer[1]) == known[0]):
                     self._idle_rounds[entry.endpoint] = known
                     result.update(
                         gateway_live=True, execution_ready=True, transport_state="reachable",

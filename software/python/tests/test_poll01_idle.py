@@ -39,6 +39,7 @@ class Client:
         self.loop, self.paths = asyncio.get_running_loop(), []
 
     down = None
+    alter = None   # rewrites one readiness answer
 
     def get(self, path):
         self.paths.append(path)
@@ -46,6 +47,8 @@ class Client:
             self.stack.api("GET", path), self.loop).result(20)
         if self.down is not None:
             raise PPUTransportError("down") from self.down
+        if path == "/api/health/ready" and self.alter is not None:
+            status, body = self.alter(status, body)
         if path == "/api/health/ready" and self.old_ppu:
             body.pop("operation_state", None), body.pop("revision", None)
         return status, body
@@ -347,4 +350,137 @@ def test_one_failed_ppu_changes_nothing_for_an_idle_peer():
                 good, bad = (await asyncio.to_thread(fleet.fleet_snapshot))["ppus"]
                 assert good["execution_ready"] is True and bad["execution_ready"] is False
             assert s.client.paths == READY * 2
+    scenario(body)
+
+
+@pytest.mark.parametrize("name,alter", [
+    ("not ok", lambda c, b: (c, {**b, "ok": False})),
+    ("ok is not a boolean", lambda c, b: (c, {**b, "ok": 1})),
+    ("ok missing", lambda c, b: (c, {k: v for k, v in b.items() if k != "ok"})),
+    ("execution unavailable", lambda c, b: (c, {**b, "execution": "unavailable"})),
+    ("execution missing", lambda c, b: (c, {k: v for k, v in b.items() if k != "execution"})),
+    ("503", lambda c, b: (503, b)),
+    ("ppu_id missing", lambda c, b: (c, {k: v for k, v in b.items() if k != "ppu_id"})),
+    ("ppu_id empty", lambda c, b: (c, {**b, "ppu_id": ""})),
+    ("another ppu_id", lambda c, b: (c, {**b, "ppu_id": "another"}))])
+def test_an_idle_round_accepts_no_answer_the_full_round_refuses(name, alter):
+    """IDLE, revision and all other fields stay valid; only one check fails."""
+    async def body(s):
+        await s.round()
+        assert (await s.round())[1] == READY
+        s.client.alter = alter
+        fast, seen = await s.round()
+        assert seen[:2] == CHANGED[:2]            # judged by the full round, same answer
+        assert fast["errors"] and fast["sites"] == [] and fast["ppu"] is None
+        full, seen = await s.round()              # no known round: the full round alone
+        assert seen[:2] == FULL[:2]
+        assert fast == full
+        s.client.alter = None
+        assert (await s.round())[1] == FULL
+        assert (await s.round())[1] == READY
+    scenario(body)
+
+
+def test_an_idle_round_needs_an_alive_gateway():
+    """Liveness is its own request in the full round, so that round decides."""
+    async def body(s):
+        await s.round()
+        assert (await s.round())[1] == READY
+        for gateway in ("stopping", None):
+            s.client.alter = lambda c, b, g=gateway: (c, {**b, "gateway": g})
+            assert (await s.round())[1] == CHANGED
+    scenario(body)
+
+
+def rows(sites):
+    return [{**row, "execution_capabilities": None} for row in sites]
+
+
+async def between_rounds(s, change):
+    """``change`` begins and ends between two rounds; IDLE before and after."""
+    before, _ = await s.round()
+    assert (await s.round())[1] == READY
+    await change()
+    item, seen = await s.round()
+    _, fresh = await s.stack.api("GET", "/api/status")
+    assert item["operation_state"] == "IDLE"
+    assert rows(item["sites"]) == rows(fresh["sites"])
+    for key in ("execution", "resource_reservation", "runtime_activation"):
+        assert item["ppu"][key] == fresh["ppu"][key], key
+    return before, item, seen
+
+
+def test_a_cancel_of_a_finished_job_between_rounds_is_seen():
+    async def body(s):
+        job = await post(s.stack, FW_A)
+        await finish(s.stack, job)
+        release(s.stack)
+
+        async def change():
+            s.stack.manager.registry.get(job).updated_at = "2026-01-01T00:00:00+00:00"
+            assert s.stack.manager.cancel(job)
+        before, item, seen = await between_rounds(s, change)
+        assert seen == CHANGED and rows(before["sites"]) != rows(item["sites"])
+    scenario(body)
+
+
+def test_a_refused_job_that_evicted_an_old_one_between_rounds_is_seen(monkeypatch):
+    """The refused Job leaves the registry; the row it evicted does not return."""
+    async def body(s):
+        registry = s.stack.manager.registry
+        job = await post(s.stack, FW_A)
+        await finish(s.stack, job)
+        release(s.stack)
+        old = registry.get(job)
+        for number in range(128):                 # newer Jobs of another Site
+            registry._jobs[f"filler-{number}"] = SimpleNamespace(
+                state=old.state, result=None, request=SimpleNamespace(job_id=f"filler-{number}", site_id=99))
+
+        async def change():
+            refused = SimpleNamespace(job_id="refused", site_id=99)
+            registry.create(refused)
+            registry.discard("refused")
+        before, item, seen = await between_rounds(s, change)
+        assert seen == CHANGED
+        assert before["sites"][0]["latest_job"]["job_id"] == job and item["sites"][0]["latest_job"] is None
+    scenario(body)
+
+
+def test_states_that_begin_and_end_between_rounds_leave_nothing_stale():
+    """Reservation, deployment and Runtime quiesce without a Job: the PPU is
+    IDLE again and every reused field equals a fresh Status."""
+    async def body(s):
+        async def reservation():
+            body = await s.stack.reserved(job_body(bundle_v3.resource_set_descriptor(c3_route()), FW_A))
+            assert body and s.stack.manager.resource_reservation_snapshot()["state"] == "ACTIVE"
+            release(s.stack)
+
+        async def deployment():
+            s.state.write_text('{"operation_state": "DEPLOYMENT"}')
+            assert s.stack.manager.ppu_snapshot()["operation_state"] == "DEPLOYMENT"
+            s.state.write_text('{"operation_state": "IDLE"}')
+
+        async def restart():
+            s.stack.manager._runtime_epoch = "f" * 32
+        for change, expected in ((reservation, READY), (deployment, READY), (restart, CHANGED)):
+            assert (await between_rounds(s, change))[2] == expected
+    scenario(body)
+
+
+def test_the_revision_never_returns_to_an_earlier_value():
+    async def body(s):
+        manager, seen = s.stack.manager, []
+        revision = lambda: seen.append(manager.ppu_snapshot()["revision"])  # noqa: E731
+        revision()
+        for firmware in (FW_A, FW_B):
+            job = await post(s.stack, firmware)
+            revision()
+            await finish(s.stack, job)
+            release(s.stack)
+            manager.cancel(job)
+            revision()
+        manager.registry.create(SimpleNamespace(job_id="refused", site_id=1))
+        manager.registry.discard("refused")
+        revision()
+        assert len(set(seen)) == len(seen) == 6
     scenario(body)

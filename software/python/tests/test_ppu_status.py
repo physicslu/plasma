@@ -68,7 +68,7 @@ class PPUStatusTests(unittest.TestCase):
                 status["ppu"],
                 {
                     "operation_state": "IDLE",
-                    "revision": f"{manager._runtime_epoch}:",
+                    "revision": f"{manager._runtime_epoch}:0",
                     "ppu_id": "ppu-42",
                     "facility_id": "factory-a",
                     "model": "Plasma-4Site",

@@ -84,13 +84,15 @@ GET /api/status
 
 **IDLE PPUs need one request.** `GET /api/health/ready` also reports the PPU's
 `operation_state` (`IDLE`, `BUSY`, `RECOVERY`, `DEPLOYMENT`, `BOOTING`) and a
-`revision` that differs after every admitted Job and every Runtime start. After a
+`revision` that never repeats: it is new after every Job the Runtime records
+(also one it then refuses), every cancel request and every Runtime start. After a
 full round in which every answer said `IDLE` with one `revision`, the next rounds
 send only this request and keep that round's identity and Site rows
 (`execution_capabilities` becomes `null`: it is no verified claim). The full round
 runs again, in the same round, on any other state, `revision`, `ppu_id` or HTTP
-error, and always while this Manager has an unsettled or unacknowledged UNKNOWN
-Run or a pending evidence ACK for the PPU. An unacknowledged Receipt without a
+error, on an answer that is not `ok`, `alive` and `ready`, and always while this
+Manager has an unsettled or unacknowledged UNKNOWN Run or a pending evidence ACK
+for the PPU. An unacknowledged Receipt without a
 Run in this Manager does not count; the PPU keeps it. When the request gets no
 answer the round ends: `unreachable` if no connection was made, else `unknown`,
 and the next round is a full one. A PPU that does not report these fields is
