@@ -95,23 +95,6 @@ def test_a_failed_release_write_is_a_recovery_after_restart(tmp_path, monkeypatc
     assert state(restarted) == ("RECOVERY_REQUIRED", "RUNTIME_RESTARTED")
 
 
-def test_startup_survives_a_replay_guard_that_cannot_be_written(tmp_path, monkeypatch) -> None:
-    async def scenario() -> None:
-        manager, _identity, _expected = _m3_manager(tmp_path)
-        old_at = datetime.now(timezone.utc) - timedelta(days=8)
-        old = receipt(manager, old_at.strftime("job-%Y%m%d-%H%M%S-00000001"), acked_days_ago=8)
-        receipt(manager, new_job_id())  # moves the floor past the old Receipt
-        with write_fails(monkeypatch):
-            await manager.start()
-        assert manager.output.replay_floor() > 0
-        assert old.exists() and not manager._reservation_path.exists()  # never pruned unguarded
-        assert "ppu_replay_floor_guard_failed" in logged(manager)
-        manager.output.maintain_receipts()
-        assert not old.exists() and manager._reservation_path.exists()
-        await manager.shutdown()
-    asyncio.run(scenario())
-
-
 @pytest.mark.parametrize("damage", ["EIO", "not-json", "not-utf8", "not-an-object"])
 def test_an_unreadable_reservation_file_is_kept_until_recovery(tmp_path, monkeypatch, damage) -> None:
     manager, _identity, expected = _m3_manager(tmp_path)

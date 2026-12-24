@@ -21,7 +21,7 @@ from plasma_core.config import PlasmaConfig, SiteConfig
 from plasma_core.enums import JobState, Operation, SiteState
 from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_core.job_logging import OutputManager, ServerEventLogger, atomic_write_json
-from plasma_core.models import JobRequest, JobResult, iso_now
+from plasma_core.models import JobRequest, JobResult, iso_now, job_id_timestamp
 from plasma_core.protocol import PROTOCOL_VERSION
 from plasma_opf.site_safety import site_safety_class
 from plasma_interfaces.base import BaseInterface
@@ -89,11 +89,7 @@ def _storage_error(exc: BaseException) -> str:
 
 
 RESERVATION_FILE = "ppu-resource-reservation.json"
-# PERF-04-03R CR01: once the replay floor prunes a record, a Runtime without
-# replay-floor support (rollback) must not admit Jobs on this store. Every
-# such Runtime since WO-2 F2 M3 isolates itself on any record in this file
-# (RECOVERY_REQUIRED: no Job, Package Action or quiesce; Status/Receipt/ACK
-# and explicit local recovery unchanged). This Runtime reads it as no record.
+# Written by earlier releases to isolate a rollback; it is no Reservation.
 REPLAY_FLOOR_GUARD_REASON = "REPLAY_FLOOR_RUNTIME_REQUIRED"
 RESERVATION_TTL_S = 90
 #: U8: a Batch Reservation pins the loaded-image identity the root Site Worker
@@ -116,11 +112,11 @@ class SiteManager:
         self._observe_mock_status = (os.name == "nt" and bool(config.sites)
                                      and all(site.interface == "mock" for site in config.sites))
         self.output = OutputManager(config.server.output_root,
-            pass_ttl_days=config.server.receipt_pass_ttl_days,
             abnormal_ttl_days=config.server.receipt_abnormal_ttl_days,
             max_receipts=config.server.receipt_max_count,
             max_storage_bytes=config.server.receipt_max_storage_bytes,
-            replay_guard=self._ensure_replay_guard)
+            on_diagnostics_error=lambda name, exc: self._storage_event(
+                "ppu_job_diagnostics_unreadable", exc, level="WARNING", directory=name))
         self.server_log = ServerEventLogger(config.server.log_root)
         self.registry = JobRegistry()
         self._active_asset_set_reader = active_asset_set_reader
@@ -494,20 +490,19 @@ class SiteManager:
                 "unproven_job_ids": sorted(unproven)[:64],
                 "recovery_id": uuid.uuid4().hex, "job_ids": set()}
 
-    def _storage_event(self, event: str, exc: BaseException) -> None:
+    def _storage_event(self, event: str, exc: BaseException, *, level: str = "ERROR",
+                       **fields: Any) -> None:
         # The same full or failing disk may refuse the log line too.
         with suppress(OSError, PlasmaError):
-            self.server_log.event("ERROR", event, ppu_id=self.config.ppu.id,
-                                  error=_storage_error(exc))
+            self.server_log.event(level, event, ppu_id=self.config.ppu.id,
+                                  error=_storage_error(exc), **fields)
 
     def _persist_reservation(self, record: dict[str, Any] | None) -> None:
         """Durable PPU state; a failed write is logged, the memory state still blocks."""
         if record is not None and record.get("reason") == "RESERVATION_STATE_UNREADABLE":
             return  # the file is the evidence; it isolates every restart until recovery
         try:
-            if record is None and self._replay_guard_required():
-                self._write_replay_guard()
-            elif record is None:
+            if record is None:
                 self._reservation_path.unlink(missing_ok=True)
             else:
                 atomic_write_json(self._reservation_path, {
@@ -518,34 +513,6 @@ class SiteManager:
             if record is not None and record["state"] == "ACTIVE":
                 raise PlasmaError(ErrorCode.PPU_BUSY,
                                   "PPU Resource Reservation could not be made durable") from None
-
-    def _replay_guard_required(self) -> bool:
-        try:
-            return self.output.replay_floor() > 0
-        except PlasmaError:
-            return True  # unreadable floor: keep isolating an older Runtime
-
-    def _write_replay_guard(self) -> None:
-        atomic_write_json(self._reservation_path, {
-            "state": "RECOVERY_REQUIRED", "reason": REPLAY_FLOOR_GUARD_REASON,
-            "unproven_job_ids": []})
-        fd = os.open(self._reservation_path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-
-    def _ensure_replay_guard(self) -> bool:
-        """Before any prune: a durable record must isolate an older Runtime."""
-        with self._execution_lock:
-            if self._reservation_path.is_file():
-                return True  # a Reservation record or the guard: both isolate
-            try:
-                self._write_replay_guard()
-            except (OSError, PlasmaError) as exc:
-                self._storage_event("ppu_replay_floor_guard_failed", exc)
-                return False  # keep tombstones; never prune unguarded
-            return True
 
     def _guard_reserved_fpga_identity(self, job_id: str, identity: Any) -> None:
         """U8: one loaded FPGA image for the whole Batch Reservation.
@@ -661,7 +628,7 @@ class SiteManager:
         return self._reservation
 
     def _isolate_unreadable_receipts(self) -> None:
-        """The same storage holds the Reservation and the replay floor: no new
+        """The same storage holds the Reservation record: no new
         Job until an operator recovers. New damage renews ``recovery_id``, so a
         recovery never accepts damage that came after it was read."""
         self._isolated_receipts |= self.output.unreadable
@@ -1262,9 +1229,16 @@ class SiteManager:
 
         enqueue_started = (time.monotonic()
                            if os.environ.get("PLASMA_M0_TIMING") == "1" else None)
-        # PERF-04-03: bounded timestamp replay window before the exact-ID guard.
-        self.output.check_job_admission(request.job_id, legacy=trusted_provider is not None)
-        if self.output.has_record(request.job_id):
+        if trusted_provider is None and job_id_timestamp(request.job_id) is None:
+            raise PlasmaError(ErrorCode.INVALID_ARGUMENT,
+                              "job_id must be canonical job-YYYYMMDD-HHMMSS-xxxxxxxx",
+                              context={"job_id_admission": "NON_CANONICAL"})
+        # A Job runs only under the ACTIVE Reservation's token, which no earlier
+        # Batch or Runtime shares. Within that Reservation its own list of Job
+        # IDs outlives the Receipt, so an acknowledged Job cannot run again.
+        with self._execution_lock:
+            reserved = request.job_id in (self._reservation or {}).get("job_ids", ())
+        if reserved or self.output.has_record(request.job_id):
             raise PlasmaError(ErrorCode.DUPLICATE_JOB,
                               f"persisted Job already exists: {request.job_id}")
         pending = [runtime.request for runtime in self.registry.all() if not runtime.state.terminal]
@@ -1360,6 +1334,12 @@ class SiteManager:
                        duration_ms=round((time.monotonic() - enqueue_started) * 1000, 3),
                        admission_timing_ms=timing)
         return runtime.future
+
+    def acknowledge_evidence(self, ppu_id: str, site_id: int, job_id: str, **ack: Any) -> str:
+        verdict = self.output.acknowledge_evidence(ppu_id, site_id, job_id, **ack)
+        with suppress(PlasmaError):  # no longer resident: only the Receipt counted
+            self.registry.get(job_id).evidence_acknowledged = True
+        return verdict
 
     async def submit(self, request: JobRequest) -> JobResult:
         return await self.enqueue(request)
@@ -1482,7 +1462,7 @@ class SiteManager:
         for runtime in reversed(self.registry.all() if resolve_resources else []):
             current_id = runtime.request.site_id
             if (current_id in site_ids and runtime.state.terminal and runtime.result is not None
-                    and not self.output.receipt_acknowledged(runtime.request.job_id)):
+                    and not runtime.evidence_acknowledged):
                 if terminal_count_by_site.get(current_id, 0) >= 16 or len(terminal_evidence) >= 32:
                     terminal_evidence_overflow += 1
                     continue
