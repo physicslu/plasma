@@ -307,6 +307,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                         "node_role": "ppu",
                         "manager_required": False,
                         "ppu": snapshot["ppu"],
+                        "sites": snapshot["sites"],
                         "links": {
                             "status": "/api/status",
                             "jobs": "/api/jobs",

@@ -2730,6 +2730,29 @@ class BundleProgrammingWorkflow:
             else:
                 observer.wait_status(endpoint, version, self.job_poll_interval_s)
 
+        def observed(status: Mapping[str, Any], terminal: Any) -> Any:
+            """This Job in one observation, else its exact persisted Receipt."""
+            if not isinstance(terminal, list):
+                raise ValueError("terminal evidence is missing")
+            matched = [item for item in terminal if isinstance(item, dict)
+                       and item.get("job_id") == job_id]
+            if len(matched) > 1:
+                raise ValueError("duplicate terminal evidence")
+            if matched:
+                return matched[0]
+            sites = status.get("sites")
+            rows = ([item for item in sites if isinstance(item, dict)
+                     and item.get("site_id") == run.site]
+                    if isinstance(sites, list) else [])
+            if len(rows) != 1:
+                raise ValueError("Site observation is missing")
+            latest = rows[0].get("latest_job")
+            if (isinstance(latest, dict) and latest.get("job_id") == job_id
+                    and latest.get("state") in ("queued", "running")):
+                return latest
+            return self._gateway_get(client, "/api/jobs/" + quote(job_id, safe="")
+                                     + "/receipt").get("job")
+
         while True:
             try:
                 # FleetPoller owns periodic HTTP production; Job lanes consume
@@ -2743,29 +2766,25 @@ class BundleProgrammingWorkflow:
                         raise _OutcomeUnknown("JOB_RESULT_UNKNOWN_DO_NOT_RESUBMIT")
                     pause()
                     continue
-                terminal = status.get("terminal_evidence")
-                if not isinstance(terminal, list):
-                    raise ValueError("terminal evidence is missing")
-                matched = [item for item in terminal if isinstance(item, dict)
-                           and item.get("job_id") == job_id]
-                if len(matched) > 1:
-                    raise ValueError("duplicate terminal evidence")
-                if matched:
-                    job = matched[0]
+                if status.get("node_role") != "ppu":
+                    job = observed(status, status.get("terminal_evidence"))
                 else:
-                    sites = status.get("sites")
-                    rows = ([item for item in sites if isinstance(item, dict)
-                             and item.get("site_id") == run.site]
-                            if isinstance(sites, list) else [])
-                    if len(rows) != 1:
-                        raise ValueError("Site observation is missing")
-                    latest = rows[0].get("latest_job")
-                    if (isinstance(latest, dict) and latest.get("job_id") == job_id
-                            and latest.get("state") in ("queued", "running")):
-                        job = latest
-                    else:
-                        job = self._gateway_get(client, "/api/jobs/" + quote(job_id, safe="")
-                                                + "/receipt").get("job")
+                    try:  # /api/node: Site rows, no terminal evidence
+                        job = observed(status, [])
+                    except Exception:
+                        # A Job ends in Runtime memory before its Receipt is
+                        # durable, so an unreadable Receipt proves nothing:
+                        # the full Status holds that terminal evidence.
+                        try:
+                            status = self._gateway_get(client, "/api/status")
+                        except Exception:
+                            # As one failed Fleet read: the observation age
+                            # and the Job deadline still end it as UNKNOWN.
+                            if self.monotonic() >= deadline:
+                                raise
+                            pause()
+                            continue
+                        job = observed(status, status.get("terminal_evidence"))
             except Exception as exc:
                 raise _OutcomeUnknown("JOB_STATUS_UNKNOWN_DO_NOT_RESUBMIT") from exc
             if not isinstance(job, dict) or job.get("job_id") != job_id:

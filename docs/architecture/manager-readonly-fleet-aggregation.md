@@ -79,8 +79,9 @@ A dedicated background poller refreshes the snapshot by querying each configured
 GET /api/health/live
 GET /api/health/ready
 GET /api/node
-GET /api/status
 ```
+
+`/api/node` carries the Site rows, so a round verifies no Bundle content: Resources are verified where they are used (planning, Reservation, Job admission, execution, FPGA load). `GET /api/status` is read in a round only from an older PPU whose `/api/node` has no `sites`. A Job lane takes the final result from `GET /api/jobs/{id}/receipt`, and from the full Status when that Receipt cannot be read.
 
 Scaling remains:
 

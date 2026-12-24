@@ -23,7 +23,7 @@ rest_contract_version = "3"
 
 `GET /api/node` publishes `rest_contract_version` independently from the fleet `contract_version`.
 
-`GET /api/node` is an identity read. Its `ppu.active_resources` is `{"state": "NOT_OBSERVED"}` (`UNSUPPORTED` when no resolver is wired), and the PPU entries of the Manager's `GET /api/fleet` carry the same value. It never means verified. Clients that need the verified resource state must read `GET /api/status`, which fully verifies the Active Set.
+`GET /api/node` is an identity read. Its `ppu.active_resources` is `{"state": "NOT_OBSERVED"}` (`UNSUPPORTED` when no resolver is wired), and the PPU entries of the Manager's `GET /api/fleet` carry the same value. It never means verified. Its `sites` are the current `GET /api/status` Site rows with `execution_capabilities: null`, because those derive from the verified Resources; it has no `terminal_evidence`. Clients that need the verified resource state must read `GET /api/status`, which fully verifies the Active Set.
 
 ## Remote-write security contract
 

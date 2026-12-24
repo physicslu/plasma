@@ -77,7 +77,8 @@ class FleetAggregator:
         lock = self._status_lock(endpoint)
         seen_version = self._status_versions.get(endpoint, 0)
         with lock:
-            if self._status_versions.get(endpoint, 0) != seen_version:
+            if (self._status_versions.get(endpoint, 0) != seen_version
+                    and "node_role" not in self._status_recent[endpoint]):
                 return deepcopy(self._status_recent[endpoint])
             # A failed read never turns a stale cache entry into admission
             # evidence. Other PPUs use different locks and remain independent.
@@ -91,9 +92,24 @@ class FleetAggregator:
             self._status_recent[endpoint] = deepcopy(status)
             self._status_observed_at[endpoint] = started_at
             self._status_lost.discard(endpoint)
-            self._status_versions[endpoint] = seen_version + 1
+            self._status_versions[endpoint] = self._status_versions.get(endpoint, 0) + 1
             lock.notify_all()
             return status
+
+    def _publish_node(self, endpoint: str, node: dict[str, Any], started_at: float) -> None:
+        """Share a ``/api/node`` read with the Job lanes unless a newer read exists.
+
+        It verifies no Resources, so ``observe_status`` never returns it.
+        """
+        lock = self._status_lock(endpoint)
+        with lock:
+            if self._status_observed_at.get(endpoint, 0.0) >= started_at:
+                return
+            self._status_recent[endpoint] = deepcopy(node)
+            self._status_observed_at[endpoint] = started_at
+            self._status_lost.discard(endpoint)
+            self._status_versions[endpoint] = self._status_versions.get(endpoint, 0) + 1
+            lock.notify_all()
 
     def _registry_entries(self) -> tuple[PPURegistryEntry, ...]:
         return self.registry_provider() if self.registry_provider is not None else self.config.ppus
@@ -233,14 +249,20 @@ class FleetAggregator:
             result["execution_ready"] = True
             result["execution_state"] = "ready"
 
+            started_at = monotonic()
             _, node = client.node()
             self._validate_node(node)
             if readiness_ppu_id != node["ppu"]["ppu_id"]:
                 raise PPUHTTPError("/api/health/ready and /api/node disagree on ppu_id")
             result["contract_compatible"] = True
 
-            status = self.observe_status(entry.endpoint, lambda: client.status()[1])
-            self._validate_status(node, status)
+            if isinstance(node.get("sites"), list):
+                status = node
+                self._validate_status(node, status)
+                self._publish_node(entry.endpoint, node, started_at)
+            else:  # an older PPU: its Sites are only in the full Status
+                status = self.observe_status(entry.endpoint, lambda: client.status()[1])
+                self._validate_status(node, status)
             if self.on_status_observed is not None:
                 self.on_status_observed(entry.endpoint)
             result["ppu"] = dict(node["ppu"])
