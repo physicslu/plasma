@@ -17,6 +17,7 @@ from plasma_core.job_logging import OutputManager
 from plasma_manager.client import PPUTransportError
 from plasma_manager.config import ManagerConfig, PPURegistryEntry
 from plasma_manager.fleet import FleetAggregator
+from plasma_manager.observation import FleetObservationStore
 from plasma_manager.programming import BundleProgrammingWorkflow, _OutcomeUnknown, _Run
 from plasma_opf import bundle_v3
 
@@ -328,4 +329,28 @@ def test_one_receipt_read_ends_the_job_and_is_its_evidence(tmp_path, read):
                         workflow._evidence_event, run_, client, receipt, "PASS")
                 _, stored = await stack.api("GET", f"/api/jobs/{job_id}/receipt")
                 assert line["data"]["evidence"]["job"] == stored["job"]
+    run(scenario())
+
+
+def test_rounds_of_a_held_ppu_write_the_observation_once(monkeypatch):
+    """O1 on the real payload: a running Reservation TTL is not new content."""
+    async def scenario():
+        with short_tmp() as folder:
+            stack, _built = route_stack(folder)
+            async with stack:
+                writes = []
+                memory = SimpleNamespace(mode="sqlite", load=dict, replace=writes.append)
+                store = FleetObservationStore(fleet_for(Client(stack)), memory)
+                await stack.reserved(job_body(bundle_v3.resource_set_descriptor(c3_route()), FW_A))
+                ttl = []
+                for _ in range(3):
+                    [item] = (await asyncio.to_thread(store.fleet_snapshot))["ppus"]
+                    ttl.append(item["ppu"]["resource_reservation"]["ttl_remaining_s"])
+                    await asyncio.sleep(0.02)
+                assert ttl[0] > ttl[1] > ttl[2]  # shown live
+                assert len(writes) == 1
+                job_id = await post(stack, FW_A)  # new content is still written
+                await finish(stack, job_id)
+                await asyncio.to_thread(store.fleet_snapshot)
+                assert len(writes) == 2
     run(scenario())

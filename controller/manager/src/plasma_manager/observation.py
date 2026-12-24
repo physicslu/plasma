@@ -8,10 +8,11 @@ from typing import Any, Protocol
 from .persistence import ObservationPersistence, ObservationPersistenceError
 
 
-#: Site and ``latest_job`` fields that only say how far a running Job is.
+#: Fields that only say how far a running Job, or a held Reservation's TTL, is.
 _PROGRESS = frozenset({
     "current_stage", "current_progress", "stage", "stage_state", "stage_states",
-    "stage_events", "progress_percent", "bytes_done", "bytes_total", "updated_at"})
+    "stage_events", "progress_percent", "bytes_done", "bytes_total", "updated_at",
+    "ttl_remaining_s"})
 
 
 class FleetSnapshotSource(Protocol):
@@ -143,12 +144,13 @@ class FleetObservationStore:
 
     @staticmethod
     def _content(records: dict[str, dict[str, Any]]) -> dict[str, tuple]:
-        def steady(row: Any) -> Any:
-            if not isinstance(row, dict):
-                return row
-            return {key: steady(value) if key == "latest_job" else value
-                    for key, value in row.items() if key not in _PROGRESS}
-        return {endpoint: (record["ppu"], [steady(site) for site in record["sites"]])
+        def steady(value: Any) -> Any:
+            if isinstance(value, list):
+                return [steady(item) for item in value]
+            if not isinstance(value, dict):
+                return value
+            return {key: steady(item) for key, item in value.items() if key not in _PROGRESS}
+        return {endpoint: (steady(record["ppu"]), steady(record["sites"]))
                 for endpoint, record in records.items()}
 
     def _persistence_status(self) -> dict[str, Any]:
