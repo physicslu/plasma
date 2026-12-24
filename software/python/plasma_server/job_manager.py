@@ -45,6 +45,8 @@ class JobRuntime:
     # U8: checks the loaded FPGA identity against the Batch Reservation's pin.
     fpga_identity_guard: Any | None = field(default=None, repr=False)
     updated_at: str = ""
+    # The Manager holds the evidence durably; Status no longer offers it.
+    evidence_acknowledged: bool = field(default=False, repr=False)
     # Observation only: monotonic creation time and enqueue admission timing.
     created_monotonic: float = field(default_factory=time.monotonic, repr=False)
     admission_timing_ms: dict[str, float] | None = field(default=None, repr=False)

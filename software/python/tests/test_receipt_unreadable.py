@@ -244,35 +244,27 @@ def test_an_unreadable_interrupted_prune_is_isolated(tmp_path):
     asyncio.run(scenario())
 
 
-def test_an_unreadable_receipt_counts_and_never_moves_the_floor(tmp_path):
+def test_an_unreadable_receipt_counts_and_is_never_removed(tmp_path):
     manager, _identity, _expected = _m3_manager(tmp_path)
-    output, directory = manager.output, receipt(manager, new_job_id())
+    output, directory = manager.output, receipt(manager, new_job_id(), acked_days_ago=0)
     before, later = content(directory), datetime.now(timezone.utc) + timedelta(days=60)
-    output.max_receipts, output.replay_guard = 1, lambda: True
+    output.max_receipts = 1
     with unreadable(directory):
         assert output.maintain_receipts(now=later.timestamp())["receipt_count"] == 1
-        assert output.replay_floor() == 0
         with pytest.raises(PlasmaError) as full:
             output.maintain_receipts(admission=True, now=later.timestamp())
         assert full.value.context["receipt_backpressure"] is True
-        with pytest.raises(PlasmaError) as expired:
-            output.check_job_admission(directory.name, now=later.timestamp())
-        assert expired.value.context["job_id_admission"] == "EXPIRED"
+        assert output.has_record(directory.name)
     assert content(directory) == before
 
 
-@pytest.mark.parametrize("damage", ["store", "floor"])
-def test_an_unreadable_store_or_floor_still_prevents_the_start(tmp_path, damage):
+def test_an_unreadable_store_still_prevents_the_start(tmp_path):
     async def scenario():
         manager, _identity, _expected = _m3_manager(tmp_path)
         receipt(manager, new_job_id())
-        floor = manager.output.root / "replay-floor.json"
-        if damage == "floor":
-            floor.write_bytes(b"\xff\xfe")
-        with unreadable(manager.output.root) if damage == "store" else contextlib.nullcontext():
+        with unreadable(manager.output.root):
             with pytest.raises((OSError, PlasmaError)):
                 await manager.start()
-        assert damage == "store" or floor.read_bytes() == b"\xff\xfe"
 
     asyncio.run(scenario())
 
@@ -299,5 +291,5 @@ def test_a_vanished_file_is_not_damage(tmp_path, monkeypatch):
         raise FileNotFoundError(errno.ENOENT, "gone")
     monkeypatch.setattr(type(manager.output), "_tree_bytes", staticmethod(vanished))
     with pytest.raises(FileNotFoundError):
-        manager.output.receipt_storage_bytes()
+        manager.output.maintain_receipts()
     assert not manager.output.unreadable
