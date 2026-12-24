@@ -82,6 +82,23 @@ GET /api/node
 GET /api/status
 ```
 
+**IDLE PPUs need one request.** `GET /api/health/ready` also reports the PPU's
+`operation_state` (`IDLE`, `BUSY`, `RECOVERY`, `DEPLOYMENT`, `BOOTING`) and a
+`revision` that differs after every admitted Job and every Runtime start. After a
+full round in which every answer said `IDLE` with one `revision`, the next rounds
+send only this request and keep that round's identity and Site rows
+(`execution_capabilities` becomes `null`: it is no verified claim). The full round
+runs again, in the same round, on any other state, `revision`, `ppu_id` or HTTP
+error, and always while this Manager has an unsettled or unacknowledged UNKNOWN
+Run or a pending evidence ACK for the PPU. An unacknowledged Receipt without a
+Run in this Manager does not count; the PPU keeps it. When the request gets no
+answer the round ends: `unreachable` if no connection was made, else `unknown`,
+and the next round is a full one. A PPU that does not report these fields is
+always read in full. This is observation only: planning, admission and
+submission read the PPU themselves. Each PPU entry carries `operation_state`
+(`null` when not known); `execution_ready` keeps its meaning, so a PPU in
+`RECOVERY` with a responding Runtime is still `execution_ready`.
+
 Scaling remains:
 
 ```text
@@ -133,6 +150,7 @@ Each PPU entry exposes:
     "state": "stale",
     "stale": true,
     "last_success_at": "2026-08-19T06:20:37.763570+00:00",
+    "last_persisted_at": "2026-08-19T06:05:11.102334+00:00",
     "stale_age_s": 12.5
   },
   "last_known": {
@@ -171,6 +189,13 @@ Durable persistence is intentionally narrow. SQLite stores **one latest trusted 
 ```text
 endpoint -> observed_at + canonical PPU object + canonical Sites
 ```
+
+The record is written when a PPU object, its Sites or the set of endpoints
+changes, not on every round. `observation.last_success_at` is **Last Seen**: the
+newest trusted observation of this Manager process. `observation.last_persisted_at`
+is **Last Persisted**: the time of the record in the database (`null` without one).
+After a Manager restart, and until the PPU answers, both show the persisted time;
+the PPU may have been seen later than that.
 
 It does not store a time series, job history, audit trail, credentials, Programming Image state, scheduling state, or authoritative execution state. The PPU remains the source of truth whenever a new trusted observation succeeds.
 

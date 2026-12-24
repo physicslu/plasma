@@ -62,10 +62,13 @@ class PPUStatusTests(unittest.TestCase):
                     display_name="Line A PPU",
                 ),
             )
-            status = SiteManager(config).status()
+            manager = SiteManager(config)
+            status = manager.status()
             self.assertEqual(
                 status["ppu"],
                 {
+                    "operation_state": "IDLE",
+                    "revision": f"{manager._runtime_epoch}:",
                     "ppu_id": "ppu-42",
                     "facility_id": "factory-a",
                     "model": "Plasma-4Site",

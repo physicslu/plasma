@@ -1357,7 +1357,21 @@ class SiteManager:
             reservation = self.resource_reservation_snapshot()
             execution = self.execution_lease_snapshot()
             activation = self.runtime_quiesce_snapshot()
+            operation, jobs = self._operation_state(), self.registry.all()
+            if operation == "IDLE" and reservation["state"] == "RECOVERY_REQUIRED":
+                operation = "RECOVERY"
+            elif operation == "IDLE" and (
+                    reservation["state"] != "NONE" or execution["busy"]
+                    or activation.get("active") is not False
+                    or any(not job.state.terminal for job in jobs)
+                    # A finished Job releases its lease before its Site is idle.
+                    or any(worker.state is not SiteState.IDLE for worker in self.workers.values())):
+                operation = "BUSY"
         return {
+            # Observation only: admission reads its own authorities.
+            "operation_state": operation,
+            # Differs after every admitted Job and every Runtime start.
+            "revision": f"{self._runtime_epoch}:{jobs[-1].request.job_id if jobs else ''}",
             "ppu_id": ppu.id,
             "facility_id": ppu.facility_id,
             "model": ppu.model,
