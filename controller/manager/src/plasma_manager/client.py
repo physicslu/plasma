@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import time
+from http.client import HTTPException
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -18,6 +19,11 @@ class PPUHTTPError(RuntimeError):
 
 class PPUTransportError(PPUHTTPError):
     """Raised when Manager cannot establish or complete HTTP transport to a PPU."""
+
+
+def _malformed(path: str, exc: HTTPException) -> PPUHTTPError:
+    """The PPU answered, but not with HTTP: that PPU's state is unconfirmed."""
+    return PPUHTTPError(f"{path} returned malformed HTTP: {type(exc).__name__}")
 
 
 # Manager-to-PPU traffic is a product-managed private network path. Inheriting a
@@ -111,7 +117,7 @@ class PPUHttpClient:
                 raise PPUHTTPError(f"{path} returned HTTP {status}")
             try:
                 payload = json.loads(response_data)
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
                 raise PPUHTTPError(f"{path} returned invalid JSON") from exc
             if not isinstance(payload, dict):
                 raise PPUHTTPError(f"{path} JSON payload must be an object")
@@ -123,25 +129,24 @@ class PPUHttpClient:
             method=method,
         )
         try:
-            with _DIRECT_HTTP.open(
-                request,
-                timeout=self.timeout_s if timeout_s is None else timeout_s,
-            ) as response:
-                status = response.status
+            try:
+                response = _DIRECT_HTTP.open(
+                    request, timeout=self.timeout_s if timeout_s is None else timeout_s)
+            except HTTPError as exc:
+                response = exc
+            with response:
+                status = int(response.status if hasattr(response, "status") else response.code)
                 response_data = response.read()
-        except HTTPError as exc:
-            status = exc.code
-            response_data = exc.read()
-            if status not in accepted_statuses:
-                raise PPUHTTPError(f"{path} returned HTTP {status}") from exc
         except (URLError, OSError, TimeoutError) as exc:
             raise PPUTransportError(f"{path} request failed: {exc}") from exc
+        except HTTPException as exc:
+            raise _malformed(path, exc) from exc
 
         if status not in accepted_statuses:
             raise PPUHTTPError(f"{path} returned HTTP {status}")
         try:
             payload = json.loads(response_data)
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
             raise PPUHTTPError(f"{path} returned invalid JSON") from exc
         if not isinstance(payload, dict):
             raise PPUHTTPError(f"{path} JSON payload must be an object")
@@ -224,6 +229,8 @@ class PPUHttpClient:
                     (time.monotonic() - started) * 1000,
                 )
             raise PPUTransportError(f"{path_and_query} request failed: {exc}") from exc
+        except HTTPException as exc:
+            raise _malformed(path_and_query, exc) from exc
 
         if len(response_data) > max_response_bytes:
             raise PPUHTTPError(f"{path_and_query} response exceeds Manager relay limit")

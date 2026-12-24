@@ -607,7 +607,7 @@ class BootstrapHttpClient:
             raise BootstrapManagerError("PPU Bootstrap returned a non-JSON response")
         try:
             payload = json.loads(response_body)
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
             raise BootstrapManagerError("PPU Bootstrap returned invalid JSON") from exc
         if not isinstance(payload, dict):
             raise BootstrapManagerError("PPU Bootstrap response must be a JSON object")

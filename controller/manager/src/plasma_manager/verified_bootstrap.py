@@ -233,7 +233,7 @@ class VerifiedManagerBootstrapCoordinator(ManagerBootstrapCoordinator):
             timeout_s=min(timeout_s, 15.0), max_response_bytes=65536)
         try:
             challenge = json.loads(raw) if status == 200 else {}
-        except (UnicodeDecodeError, ValueError):
+        except (UnicodeDecodeError, ValueError, RecursionError):
             challenge = {}
         nonce = check_challenge(status, challenge if isinstance(challenge, dict) else {},
                                 device_id=record.device_id, generation=record.generation)
