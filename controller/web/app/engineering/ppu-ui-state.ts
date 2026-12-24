@@ -89,6 +89,20 @@ export function healthState(fleetView: FleetPPUView | null): PpuDimensionState {
       tone: "warning",
     };
   }
+  if (fleetView.operation_state === "RECOVERY") {
+    return {
+      label: "Recovery Required",
+      reason: "The PPU requires explicit recovery in Platform; it admits no Programming.",
+      tone: "danger",
+    };
+  }
+  if (fleetView.operation_state === "DEPLOYMENT" || fleetView.operation_state === "BOOTING") {
+    return {
+      label: "Maintenance",
+      reason: `The PPU is in ${fleetView.operation_state}; it admits no Programming until this is finished.`,
+      tone: "warning",
+    };
+  }
   return {
     label: "Healthy",
     reason: "No degraded health condition is reported.",

@@ -28,6 +28,8 @@ export type MockPpu = {
   authentication?: "PROVEN" | "REJECTED" | "UNAVAILABLE";
   runtimeState?: string;
   deploymentState?: string | null;
+  /** PPU operation state in Fleet and Bootstrap; absent: a PPU that reports none. */
+  operationState?: "IDLE" | "BUSY" | "RECOVERY" | "DEPLOYMENT" | "BOOTING";
   /** Site interface the PPU reports: "openocd" (hardware path) or "mock". */
   siteInterface?: string;
   /** One PPU can report different interface families on separate Sites. */
@@ -104,6 +106,7 @@ function fleetView(ppu: MockPpu) {
   return {
     alias: ppu.alias,
     ppu_class: ppu.ppuClass ?? "physical",
+    operation_state: ppu.operationState ?? null,
     identity: { ppu_id: ppu.ppuId, facility_id: ppu.facilityId ?? "lab", model: "PYNQ-Z2", display_name: ppu.ppuId ?? ppu.alias },
     transport_state: ppu.transport ?? "reachable",
     execution_state: reachable ? ppu.execution ?? "ready" : "unknown",
@@ -132,6 +135,8 @@ function bootstrapStatus(ppu: MockPpu) {
       capabilities: { runtime_deployment: true, identity_update: false, fpga_update: false },
       deployment: ppu.deploymentState ? { transaction_id: "t", state: ppu.deploymentState, upload_id: "u",
         started_at_epoch_s: 0, updated_at_epoch_s: 0, error: null, result: null } : null,
+      ...(ppu.operationState ? { operation: { schema: "plasma.ppu.operation.v1", reason: null, deployment: null,
+        operation_state: ppu.operationState === "BUSY" ? "PROGRAMMING" : ppu.operationState } } : {}),
     },
   };
 }

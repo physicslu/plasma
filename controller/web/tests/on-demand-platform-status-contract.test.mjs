@@ -15,7 +15,7 @@ test("an open page never re-reads a settled Platform status on a timer", async (
   assert.match(platform, /unsettled = statusError !== null \|\| pendingSubmission !== null \|\| deploymentInFlight/);
   assert.match(overview, /\[selectedAlias, platformRequest, connectivity\.label, health\.label\]/);
   assert.doesNotMatch(overview, /\[selectedAlias, registry, fleet\]/);
-  assert.match(workspace, /if \(availability\.code === "platform-unknown"\) timer = setTimeout\(refresh, PLATFORM_RETRY_MS\)/);
+  assert.match(workspace, /\["platform-unknown", "maintenance"\]\.includes\(availability\.code\)\) timer = setTimeout\(refresh, PLATFORM_RETRY_MS\)/);
   assert.match(workspace, /\[programmingAlias, fleetState, platformRequest\]/);
 });
 

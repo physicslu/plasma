@@ -22,6 +22,8 @@ const SITE_INTERFACES = ["mock", "openocd", "fpga"] as const;
 type Props = {
   entry: ManagerRegistryEntry;
   hasActiveExecution: boolean;
+  /** Advances when the page's one timer asks for a quiet read. */
+  tick: number;
 };
 
 function reconciliationLabel(state: PPUSiteReconciliation): string {
@@ -55,7 +57,7 @@ function sameDesired(left: PPUSiteDesired, right: PPUSiteDesired): boolean {
     && left.interface === right.interface;
 }
 
-export default function PpuSiteDesiredConfiguration({ entry, hasActiveExecution }: Props) {
+export default function PpuSiteDesiredConfiguration({ entry, hasActiveExecution, tick }: Props) {
   const alias = entry.alias;
   const [payload, setPayload] = useState<PPUSiteConfigurationPayload | null>(null);
   const [drafts, setDrafts] = useState<Record<number, PPUSiteDesired>>({});
@@ -124,12 +126,14 @@ export default function PpuSiteDesiredConfiguration({ entry, hasActiveExecution 
       setError(null);
       if (alias) void refresh();
     }, 0);
-    const timer = alias ? window.setInterval(() => { void refresh(true); }, 2500) : null;
-    return () => {
-      window.clearTimeout(initial);
-      if (timer !== null) window.clearInterval(timer);
-    };
+    return () => window.clearTimeout(initial);
   }, [alias, refresh, replaceDirty]);
+
+  useEffect(() => {
+    if (!tick) return;
+    const timer = window.setTimeout(() => { void refresh(true); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [tick, refresh]);
 
   const writeBlockReason = useMemo(() => {
     if (entry.lifecycle !== "commissioned") return "Validate & Enable this PPU before changing Site desired configuration.";

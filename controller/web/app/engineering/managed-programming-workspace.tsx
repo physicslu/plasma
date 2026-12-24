@@ -353,7 +353,7 @@ export default function ManagedProgrammingWorkspace() {
 
   // The Platform status makes the PPU verify every installed Bundle, so it is
   // read for a selection, a changed Fleet state, a Recheck and after a run.
-  // Only an unreadable status is retried: nothing else could unblock Start.
+  // Only an unreadable or passing (maintenance) status is retried.
   // The Manager and PPU judge every Start themselves; this is display only.
   const fleetState = topology?.ppus.find(item => item.alias === programmingAlias)?.availability.code ?? null;
   useEffect(() => {
@@ -365,7 +365,7 @@ export default function ManagedProgrammingWorkspace() {
       const availability = await loadPlatformAvailability(alias);
       if (stopped) return;
       setPlatform({ alias, availability, checkedAt: new Date().toLocaleTimeString() });
-      if (availability.code === "platform-unknown") timer = setTimeout(refresh, PLATFORM_RETRY_MS);
+      if (["platform-unknown", "maintenance"].includes(availability.code)) timer = setTimeout(refresh, PLATFORM_RETRY_MS);
     }
     void refresh();
     return () => {

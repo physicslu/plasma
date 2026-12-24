@@ -872,14 +872,18 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
       const runtime = runtimes[active.key];
       const reconnecting = runtime?.sites.some(site => site.communicationState === "reconnecting") ?? false;
       const communicationFailed = runtime?.sites.some(site => site.communicationState === "failed") ?? false;
+      // RECOVERY, DEPLOYMENT or BOOTING answers every read, but is not READY.
+      const availability = managedTopology?.ppus.find(ppu => ppu.alias === active.target.ppu_id)?.availability;
+      const operationBlocked = availability?.code === "recovery-required" || availability?.code === "maintenance";
       return {
         loading: !runtime || runtime.loading || reconnecting,
-        error: runtime?.error ?? (communicationFailed ? "PPU communication failed" : undefined),
+        error: runtime?.error ?? (communicationFailed ? "PPU communication failed"
+          : operationBlocked ? availability.reason : undefined),
         expectedSiteIds: active.siteIds,
         observedSiteIds: runtime?.sites.map(site => site.id) ?? [],
       };
     }),
-  ), [catalog, gatewayHealth, productionTargets, providerError, runtimes]);
+  ), [catalog, gatewayHealth, managedTopology, productionTargets, providerError, runtimes]);
   const gatewayTone = gatewayHealth === "online" ? "online" : gatewayHealth === "unreachable" ? "offline" : "loading";
   const gatewayLabel = gatewayHealth === "online"
     ? "Gateway ONLINE"
