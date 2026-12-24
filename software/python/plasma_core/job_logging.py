@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shutil
@@ -177,6 +178,7 @@ class OutputManager:
     _acked: dict[str, tuple] = field(default_factory=dict, init=False, repr=False, compare=False)
     _retired: dict[str, int] = field(default_factory=dict, init=False, repr=False, compare=False)
     _loose_bytes: int = field(default=0, init=False, repr=False, compare=False)
+    unreadable_error: str | None = field(default=None, init=False, repr=False, compare=False)
     # Receipts whose entries could not be read (names; never removed here).
     unreadable: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
     _floor: float | None = field(default=None, init=False, repr=False, compare=False)
@@ -302,6 +304,7 @@ class OutputManager:
             raise exc
         os.scandir(self.root).close()
         self.unreadable.add(name)
+        self.unreadable_error = errno.errorcode.get(exc.errno or 0, type(exc).__name__)
 
     def has_record(self, name: str, file: str = "") -> bool:
         try:

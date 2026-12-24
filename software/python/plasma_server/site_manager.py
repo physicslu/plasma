@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
 import os
 import re
@@ -78,6 +79,13 @@ class PPUExecutionLease:
             # only for a Job that currently holds this lease.
             "job_ids": sorted(self.job_ids),
         }
+
+
+def _storage_error(exc: BaseException) -> str:
+    """Error type and errno name; ``atomic_write_json`` wraps the ``OSError``."""
+    cause = exc if isinstance(exc, OSError) else exc.__cause__ or exc
+    code = errno.errorcode.get(getattr(cause, "errno", None) or 0)
+    return type(cause).__name__ + (f":{code}" if code else "")
 
 
 RESERVATION_FILE = "ppu-resource-reservation.json"
@@ -460,8 +468,9 @@ class SiteManager:
                 return None  # replay-floor guard only (also as an old Runtime rewrote it)
         except FileNotFoundError:
             return None
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError, AttributeError) as exc:
             raw, reason = {}, "RESERVATION_STATE_UNREADABLE"
+            self._storage_event("ppu_resource_reservation_unreadable", exc)
         record = self._recovery_record(raw if isinstance(raw, dict) else {},
                                        reason if type(reason) is str else "RUNTIME_RESTARTED")
         self._persist_reservation(record)
@@ -482,8 +491,16 @@ class SiteManager:
                 "unproven_job_ids": sorted(unproven)[:64],
                 "recovery_id": uuid.uuid4().hex, "job_ids": set()}
 
+    def _storage_event(self, event: str, exc: BaseException) -> None:
+        # The same full or failing disk may refuse the log line too.
+        with suppress(OSError, PlasmaError):
+            self.server_log.event("ERROR", event, ppu_id=self.config.ppu.id,
+                                  error=_storage_error(exc))
+
     def _persist_reservation(self, record: dict[str, Any] | None) -> None:
         """Durable PPU state; a failed write is logged, the memory state still blocks."""
+        if record is not None and record.get("reason") == "RESERVATION_STATE_UNREADABLE":
+            return  # the file is the evidence; it isolates every restart until recovery
         try:
             if record is None and self._replay_guard_required():
                 self._write_replay_guard()
@@ -493,9 +510,8 @@ class SiteManager:
                 atomic_write_json(self._reservation_path, {
                     key: (sorted(value) if isinstance(value, set) else value)
                     for key, value in record.items() if key not in ("deadline", "token")})
-        except OSError as exc:
-            self.server_log.event("ERROR", "ppu_resource_reservation_persist_failed",
-                                  ppu_id=self.config.ppu.id, error=type(exc).__name__)
+        except (OSError, PlasmaError) as exc:
+            self._storage_event("ppu_resource_reservation_persist_failed", exc)
             if record is not None and record["state"] == "ACTIVE":
                 raise PlasmaError(ErrorCode.PPU_BUSY,
                                   "PPU Resource Reservation could not be made durable") from None
@@ -523,9 +539,8 @@ class SiteManager:
                 return True  # a Reservation record or the guard: both isolate
             try:
                 self._write_replay_guard()
-            except OSError as exc:
-                self.server_log.event("ERROR", "ppu_replay_floor_guard_failed",
-                                      ppu_id=self.config.ppu.id, error=type(exc).__name__)
+            except (OSError, PlasmaError) as exc:
+                self._storage_event("ppu_replay_floor_guard_failed", exc)
                 return False  # keep tombstones; never prune unguarded
             return True
 
@@ -635,9 +650,11 @@ class SiteManager:
             "unreadable_receipts": sorted(self._isolated_receipts)[:64],
             "unreadable_receipt_count": len(self._isolated_receipts)}
         self._persist_reservation(self._reservation)
-        self.server_log.event("ERROR", "ppu_receipt_storage_unreadable", ppu_id=self.config.ppu.id,
-                              count=len(self._isolated_receipts),
-                              receipts=self._reservation["unreadable_receipts"])
+        with suppress(OSError, PlasmaError):  # isolated either way
+            self.server_log.event("ERROR", "ppu_receipt_storage_unreadable",
+                                  ppu_id=self.config.ppu.id, count=len(self._isolated_receipts),
+                                  receipts=self._reservation["unreadable_receipts"],
+                                  error=self.output.unreadable_error)
 
     def _reservation_now(self) -> dict[str, Any] | None:
         """Only called under _execution_lock; applies TTL without dropping safety."""
