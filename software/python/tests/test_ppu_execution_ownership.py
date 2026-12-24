@@ -206,6 +206,7 @@ class PPUSiteConcurrencyOracleTests(unittest.IsolatedAsyncioTestCase):
                          ("rest_client", "batch-a", 2))
         states = {site: manager.registry.get(cid(f"batch-a-site-{site}")).state.value for site in (1, 2)}
         self.assertEqual(states, {1: "running", 2: "running"})
+        self.assertEqual(lease["executing_site_ids"], [1, 2])
         release.set()
         results = await asyncio.wait_for(asyncio.gather(*futures), 5)
         self.assertEqual([r.state.value for r in results], ["success", "success"])
@@ -223,6 +224,7 @@ class PPUSiteConcurrencyOracleTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(arrived[other].is_set(), "max_concurrent_jobs=1 let a peer overlap")
         self.assertEqual(manager.registry.get(cid(f"batch-a-site-{other}")).state.value, "queued")
         self.assertEqual(manager.execution_lease_snapshot()["active_job_count"], 2)
+        self.assertEqual(manager.execution_lease_snapshot()["executing_site_ids"], [held])
         release.set()
         await asyncio.wait_for(arrived[other].wait(), 5)
         results = await asyncio.wait_for(asyncio.gather(*futures), 5)

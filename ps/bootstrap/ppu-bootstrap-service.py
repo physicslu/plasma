@@ -1927,7 +1927,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
               controller_state, required=controller_state not in {"UNENROLLED"})
         # Site Hardware Safety: existing seals and unknown observations.
         probe = self._safety_probe()
-        seals, blockers = probe.seals(), probe.extra_blockers()
+        seals, blockers = self._sealed_sites({})[0], probe.extra_blockers()
         check("site_safety", "FAIL" if seals or blockers else "PASS",
               {"sealed_sites": seals, "blockers": blockers,
                "electrical_safe_off": "NOT_CLAIMED_HOST_OBSERVATION"})
@@ -2037,7 +2037,8 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         The Site Worker keeps the same marker file for the whole of every
         hardware operation and leaves it in place, content unchanged, when the
         outcome is UNKNOWN. So the content alone never clears a Site: it must
-        name an operation in progress while the Runtime reports a Job executing.
+        name an operation in progress while the Runtime reports a Job executing
+        on that same Site; another Site's Job proves nothing about this one.
         A marker counts only if unchanged across that Runtime observation, so a
         Job that starts or ends in between is judged by the next step.
         """
@@ -2047,10 +2048,10 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             return [], runtime
         self.last_runtime = runtime = self._runtime_admission()
         after = probe.seal_markers()
-        executing = runtime.get("execution_busy") is True
+        executing = runtime.get("executing_sites") or []
         return sorted(site for site, marker in before.items()
                       if site in after and after[site] == marker
-                      and not (executing and _operation_in_progress(marker))), runtime
+                      and not (site in executing and _operation_in_progress(marker))), runtime
 
     def reconcile_operation_state(self) -> None:
         """One monitor step: bound every non-IDLE state; never assume SAFE_OFF."""
