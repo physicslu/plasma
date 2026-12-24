@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -345,3 +346,72 @@ def test_a_switch_whose_plan_changed_is_refused_without_loading(tmp_path, monkey
     record = json.loads(co.journal.path.read_text())
     assert (record["kind"], record["state"], record["error_code"]) == (
         "fpga-resolve", "fpga_load_denied", "fpga_resolution_changed")
+
+
+def _counted_digests(monkeypatch):
+    real, calls = assets._digest, []
+    monkeypatch.setattr(assets, "_digest", lambda path: calls.append(path) or real(path))
+    return calls
+
+
+def test_one_request_hashes_each_file_once_and_the_next_request_hashes_again(tmp_path, monkeypatch):
+    co, sha, *_ = fixture(tmp_path)
+    product, calls = co.paths.product_root, _counted_digests(monkeypatch)
+    plain = assets.fpga_library(product)
+    without_proofs = len(calls)
+    for _request in range(2):
+        calls.clear()
+        proofs: dict = {}
+        assert assets.read_active(product, _proofs=proofs)["asset_set_sha256"] == sha
+        assert assets.resolve_staged_fpga_handoff(product, sha, _proofs=proofs) == \
+            assets.resolve_staged_fpga_handoff(product, sha, _proofs=proofs)
+        assert assets.fpga_library(product, _proofs=proofs) == plain
+        files = {path for path in (product / "assets/staged" / sha).rglob("*")
+                 if path.is_file() and path.name != "b3-install.json"}
+        assert set(calls) == files and len(calls) == len(files)
+    # A caller without request proofs (switch, Root handoff, execution) is unchanged.
+    calls.clear()
+    assets.resolve_staged_fpga_handoff(product, sha)
+    assert len(calls) == len(files) + 3 and without_proofs == 2 * len(files) + 3
+
+
+@pytest.mark.parametrize("name", ["swd.bin", "swd.hwh", "image.json"])
+def test_a_file_changed_inside_one_request_is_never_a_handoff(tmp_path, monkeypatch, name):
+    """Same size and restored mtime, after its hash and before the handoff ends."""
+    co, sha, *_, root = fixture(tmp_path)
+    product, proofs = co.paths.product_root, {}
+    assets.verify_staged(product, sha, _proofs=proofs)
+    target, read_json = root / "payload/packages/custom-swd/fpga" / name, assets._json_file
+
+    def change_before_last_read(path, **kwargs):
+        value = read_json(path, **kwargs)
+        if path.name == "image.json":
+            before = target.stat()
+            target.chmod(0o600)
+            raw = target.read_bytes()
+            target.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+            os.utime(target, ns=(before.st_atime_ns, before.st_mtime_ns))
+            target.chmod(before.st_mode & 0o777)
+        return value
+
+    monkeypatch.setattr(assets, "_json_file", change_before_last_read)
+    with pytest.raises(assets.AssetSetError, match="ASSET_HANDOFF_SET_CHANGED"):
+        assets.resolve_staged_fpga_handoff(product, sha, _proofs=proofs)
+    monkeypatch.setattr(assets, "_json_file", read_json)
+    for later in (proofs, {}, None):                       # the same and every later request
+        with pytest.raises(assets.AssetSetError, match="ASSET_SET_FILE_MISMATCH"):
+            assets.resolve_staged_fpga_handoff(product, sha, _proofs=later)
+    assert assets.fpga_library(product, _proofs={}) == []
+
+
+def test_request_proofs_never_accept_a_foreign_image_identity(tmp_path):
+    co, sha, *_, root = fixture(tmp_path)
+    receipt = json.loads((root / "b3-install.json").read_text())
+    manifest = json.loads((root / "manifest.json").read_text())
+    manifest["target"]["fpga_part"] = "xc7z010clg400-1"     # self-consistent files, other device
+    for path, value in (("manifest.json", manifest), ("b3-install.json", receipt)):
+        (root / path).chmod(0o600)
+        (root / path).write_text(json.dumps(value))
+        receipt["manifest_sha256"] = hashlib.sha256((root / "manifest.json").read_bytes()).hexdigest()
+    with pytest.raises(assets.AssetSetError, match="ASSET_HANDOFF_FPGA_MANIFEST_INCOMPATIBLE"):
+        assets.resolve_staged_fpga_handoff(co.paths.product_root, sha, _proofs={})
