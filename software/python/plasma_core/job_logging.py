@@ -599,7 +599,7 @@ class OutputManager:
         for state_path in self.root.glob("*/job_state.json"):
             try:
                 state = json.loads(state_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
+            except (OSError, ValueError):  # not UTF-8 or not JSON
                 continue
             if not isinstance(state, dict):
                 continue
