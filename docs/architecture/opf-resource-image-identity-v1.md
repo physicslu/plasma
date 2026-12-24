@@ -346,7 +346,11 @@ Inside the existing PPU-wide execution lease (which excludes Asset activation
 and FPGA reload for the whole Job), after pinning `read_active`:
 
 1. resolver output must be `VERIFIED` with the same `asset_set_sha256` and
-   `generation` as the pinned Set (`JOB_RESOURCE_ACTIVE_SET_CHANGED`);
+   `generation` as the pinned Set (`JOB_RESOURCE_ACTIVE_SET_CHANGED`). Under a Batch
+   Resource Reservation it must first equal the reserved `asset_set_sha256`,
+   `generation` and `resource_set_sha256`; a difference is `PPU_BUSY` and moves
+   the Reservation to `RECOVERY_REQUIRED` /
+   `RESERVED_RESOURCE_IDENTITY_CHANGED`, as the periodic Check does;
 2. Job `provider`/`profile` = the Set's Provider/Profile Package ids
    (`JOB_RESOURCE_PACKAGE_MISMATCH`), Job `target` = Profile ICPN;
 3. `verify_image_asset` over the received bytes (image Operations) and
@@ -357,7 +361,8 @@ and FPGA reload for the whole Job), after pinning `read_active`:
    `flash_cycle`; every other Operation fails `OPERATION_UNSUPPORTED`
    (`C-3 supports only flash_cycle`) and is never rewritten.
 
-All denials are `OPERATION_UNSUPPORTED` before the Site Worker starts.
+All other denials are `OPERATION_UNSUPPORTED`; every denial is before the Site
+Worker starts.
 The accepted Binding is echoed in the Job snapshot as `job_binding`
 `{job_binding_sha256, resource_set_sha256, image_asset_sha256, operation,
 range, ppu_id, site_id, icpn, profile, asset_set_sha256, generation}`.

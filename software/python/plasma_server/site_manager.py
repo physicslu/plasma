@@ -630,6 +630,26 @@ class SiteManager:
             return self._settle_reservation(record, "RESERVATION_EXPIRED")
         return record
 
+    def _require_reserved_identity(self, record: dict[str, Any],
+                                   identity: dict[str, Any] | None,
+                                   admitting: str | None = None) -> None:
+        """Only called under _execution_lock, by Check and Binding admission.
+
+        An unverifiable or changed identity under a Reservation is an anomaly:
+        isolate, never silently re-open B3. ``admitting`` is the Job being
+        refused right now; it never ran, so it needs no SAFE_OFF proof.
+        """
+        if identity is not None and all(identity[key] == record[key] for key in (
+                "asset_set_sha256", "generation", "resource_set_sha256")):
+            return
+        self._reservation = self._recovery_record(
+            record, "RESERVED_RESOURCE_IDENTITY_CHANGED" if identity
+            else "RESERVED_RESOURCE_IDENTITY_UNVERIFIABLE",
+            sorted(job for job in record["job_ids"]
+                   if job != admitting and not self._job_safe_off_proven(job)))
+        self._persist_reservation(self._reservation)
+        raise self._reservation_busy("reserved Resource identity changed", self._reservation)
+
     def _reservation_busy(self, message: str, record: dict[str, Any]) -> PlasmaError:
         return PlasmaError(ErrorCode.PPU_BUSY, message, recoverable=True,
                            context={"resource_reservation": self._reservation_view(record)})
@@ -720,20 +740,7 @@ class SiteManager:
                     identity = self._resolve_active_resources()
                 except PlasmaError:
                     identity = None
-                if (identity is None
-                        or identity["asset_set_sha256"] != current["asset_set_sha256"]
-                        or identity["generation"] != current["generation"]
-                        or identity["resource_set_sha256"] != current["resource_set_sha256"]):
-                    # An unverifiable or changed identity under a Reservation
-                    # is an anomaly: isolate, never silently re-open B3.
-                    self._reservation = self._recovery_record(
-                        current, "RESERVED_RESOURCE_IDENTITY_CHANGED" if identity
-                        else "RESERVED_RESOURCE_IDENTITY_UNVERIFIABLE",
-                        sorted(job for job in current["job_ids"]
-                               if not self._job_safe_off_proven(job)))
-                    self._persist_reservation(self._reservation)
-                    raise self._reservation_busy("reserved Resource identity changed",
-                                                 self._reservation)
+                self._require_reserved_identity(current, identity)
                 current["deadline"] = time.monotonic() + RESERVATION_TTL_S
             return {"state": "ACTIVE", "ppu_id": current["ppu_id"],
                     "owner_id": current["owner_id"], "token": current["token"],
@@ -1033,6 +1040,13 @@ class SiteManager:
         if type(pinned) is not dict or pinned.get("state") != "ACTIVE":
             raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED, "JOB_RESOURCE_NOT_ACTIVE")
         identity = _identity if _identity is not None else self._resolve_active_resources()
+        with self._execution_lock:
+            reservation = self._reservation_now()
+            if reservation is not None:
+                if reservation["state"] == "RECOVERY_REQUIRED":  # isolated since this Job reserved
+                    raise self._reservation_busy("PPU Resource Reservation is RECOVERY_REQUIRED",
+                                                 reservation)
+                self._require_reserved_identity(reservation, identity, request.job_id)
         if (identity["asset_set_sha256"] != pinned.get("asset_set_sha256")
                 or identity["generation"] != pinned.get("generation")):
             raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED,
