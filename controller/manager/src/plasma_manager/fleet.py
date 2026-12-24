@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from threading import Condition, Lock
 from time import monotonic
 from typing import Any, Callable
+from urllib.error import URLError
 
 from .client import PPUHTTPError, PPUHttpClient, PPUTransportError
 from .config import ManagerConfig, PPURegistryEntry
@@ -39,6 +40,11 @@ class FleetAggregator:
         self._status_recent: dict[str, dict[str, Any]] = {}
         self._status_observed_at: dict[str, float] = {}
         self._status_lost: set[str] = set()
+        # Last full round of a purely IDLE PPU: (idle key, ppu, sites).
+        self._idle_rounds: dict[str, tuple[tuple, dict[str, Any], list[Any]]] = {}
+        # Whether this Manager still waits for a Run or owes an ACK there.
+        # Not wired yet means not known, which is never IDLE.
+        self.open_work: Callable[[str], bool] | None = None
 
     def _status_lock(self, endpoint: str) -> Condition:
         with self._status_guard:
@@ -181,6 +187,13 @@ class FleetAggregator:
             "ppus": ppus,
         }
 
+    @staticmethod
+    def _idle_key(payload: dict[str, Any]) -> tuple | None:
+        """What must stay equal for the last full round of an IDLE PPU to hold."""
+        key = payload.get("ppu_id"), payload.get("revision")
+        return key if (payload.get("operation_state") == "IDLE"
+                       and all(isinstance(part, str) and part for part in key)) else None
+
     def _poll_one(self, entry: PPURegistryEntry) -> dict[str, Any]:
         result: dict[str, Any] = {
             "endpoint": entry.endpoint,
@@ -191,6 +204,7 @@ class FleetAggregator:
             "execution_state": "unknown",
             "contract_compatible": False,
             "identity_conflict": False,
+            "operation_state": None,
             "ppu": None,
             "sites": [],
             "errors": [],
@@ -198,6 +212,30 @@ class FleetAggregator:
         client = self.client_factory(entry.endpoint, self.config.request_timeout_s)
 
         try:
+            # An IDLE PPU needs one small request; anything but the same IDLE
+            # answer runs the full round below, in this round.
+            known, answer = self._idle_rounds.pop(entry.endpoint, None), None
+            if known is not None and self.open_work is not None and not self.open_work(entry.endpoint):
+                try:
+                    answer = client.readiness()
+                except PPUTransportError as exc:
+                    # Asking again would only wait as long again. A connection
+                    # without an answer is named by the next, full round.
+                    result["transport_state"] = (
+                        "unreachable" if isinstance(exc.__cause__, URLError) else "unknown")
+                    raise
+                except PPUHTTPError:
+                    pass
+                if (answer is not None and answer[0] == 200 and answer[1].get("ok") is True
+                        and answer[1].get("gateway") == "alive" and answer[1].get("execution") == "ready"
+                        and self._idle_key(answer[1]) == known[0]):
+                    self._idle_rounds[entry.endpoint] = known
+                    result.update(
+                        gateway_live=True, execution_ready=True, transport_state="reachable",
+                        execution_state="ready", contract_compatible=True,
+                        operation_state="IDLE", ppu=dict(known[1]), sites=list(known[2]))
+                    return result
+
             try:
                 _, live = client.liveness()
             except PPUTransportError as exc:
@@ -218,7 +256,7 @@ class FleetAggregator:
                 raise PPUHTTPError("liveness payload does not declare an alive Gateway")
             result["gateway_live"] = True
 
-            readiness_status, readiness = client.readiness()
+            readiness_status, readiness = answer or client.readiness()
             if readiness_status == 503 or readiness.get("execution") != "ready":
                 result["execution_state"] = "unavailable"
                 error = readiness.get("error")
@@ -245,6 +283,12 @@ class FleetAggregator:
                 self.on_status_observed(entry.endpoint)
             result["ppu"] = dict(node["ppu"])
             result["sites"] = list(status["sites"])
+            result["operation_state"] = status["ppu"].get("operation_state")
+            key = self._idle_key(readiness)
+            if key is not None and key == self._idle_key(node["ppu"]) == self._idle_key(status["ppu"]):
+                # A reused row never repeats the Resource verdict of an earlier round.
+                self._idle_rounds[entry.endpoint] = (key, result["ppu"], [
+                    {**site, "execution_capabilities": None} for site in result["sites"]])
             return result
         except Exception as exc:
             result["errors"].append(str(exc))

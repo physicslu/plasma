@@ -289,6 +289,8 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                         "gateway": "alive",
                         "execution": "ready",
                         "ppu_id": snapshot["ppu"]["ppu_id"],
+                        "operation_state": snapshot["ppu"].get("operation_state"),
+                        "revision": snapshot["ppu"].get("revision"),
                     },
                 )
                 return

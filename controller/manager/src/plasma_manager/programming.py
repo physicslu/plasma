@@ -3140,6 +3140,20 @@ class BundleProgrammingWorkflow:
         if claimed:
             self._ack_terminal_evidence(run, client, claimed=True)
 
+    def has_open_work(self, endpoint: str) -> bool:
+        """Whether a Run of this PPU is unsettled, UNKNOWN or not yet ACKed.
+
+        A PPU Receipt without a Run here is not this Manager's work: it can
+        never ACK it, and the PPU keeps it.
+        """
+        with self._lock:
+            aliases = {run.alias for run in self._runs.values()
+                       if run.outcome is None
+                       or (run.outcome == "OUTCOME_UNKNOWN" and not run.acknowledged)
+                       or (isinstance(run.receipt, dict)
+                           and run.receipt.get("evidence_ack_pending") is True)}
+        return any(self._observed_at(alias, endpoint) for alias in aliases)
+
     def retry_terminal_evidence_acks(self, endpoint: str) -> None:
         """Replay durable confirmation intents from the periodic observer.
 

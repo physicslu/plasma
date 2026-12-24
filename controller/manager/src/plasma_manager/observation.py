@@ -25,6 +25,9 @@ class FleetObservationStore:
         self._lock = Lock()
         self._last_known_by_endpoint: dict[str, dict[str, Any]] = {}
         self._persistence_error: str | None = None
+        #: What the database holds. Its ``observed_at`` is Last Persisted; the
+        #: one in memory is Last Seen and moves with every trusted round.
+        self._persisted: dict[str, dict[str, Any]] = {}
         self._persistence_writable = persistence is not None
         self._restore_persisted_records()
 
@@ -96,6 +99,10 @@ class FleetObservationStore:
             records_to_persist = deepcopy(self._last_known_by_endpoint)
 
         self._persist_records(records_to_persist)
+        for item in ppus:
+            if isinstance(item, dict) and isinstance(item.get("observation"), dict):
+                item["observation"]["last_persisted_at"] = self._persisted.get(
+                    item["endpoint"], {}).get("observed_at")
         snapshot["observation_store"] = self._persistence_status()
         return snapshot
 
@@ -109,20 +116,28 @@ class FleetObservationStore:
             self._persistence_writable = False
             return
         self._last_known_by_endpoint = deepcopy(records)
+        self._persisted = records
         self._persistence_error = None
         self._persistence_writable = True
 
     def _persist_records(self, records: dict[str, dict[str, Any]]) -> None:
         if self.persistence is None or not self._persistence_writable:
             return
+        # A newer clock alone is not new content.
+        if self._persistence_error is None and self._content(records) == self._content(self._persisted):
+            return
         try:
             self.persistence.replace(records)
         except ObservationPersistenceError as exc:
             error = f"{type(exc).__name__}: {exc}"
         else:
-            error = None
+            error, self._persisted = None, records
         with self._lock:
             self._persistence_error = error
+
+    @staticmethod
+    def _content(records: dict[str, dict[str, Any]]) -> dict[str, tuple]:
+        return {endpoint: (record["ppu"], record["sites"]) for endpoint, record in records.items()}
 
     def _persistence_status(self) -> dict[str, Any]:
         with self._lock:
