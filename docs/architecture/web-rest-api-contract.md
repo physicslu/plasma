@@ -452,6 +452,13 @@ reason. It is found by the existing startup, periodic and admission scans. An
 unreadable output root or replay floor still fails closed: the Runtime does not
 start.
 
+A `ppu-resource-reservation.json` that cannot be read or parsed isolates the PPU
+as `RESERVATION_STATE_UNREADABLE` and is kept unchanged as evidence until
+`recover_resource_reservation`, so every restart isolates again. A Reservation
+that cannot be made durable is refused with `PPU_BUSY`; any other failed write of
+that file is logged and the state in memory still blocks. Storage errors are
+logged with their errno name.
+
 Submission expiry does not change the historical query contract: PPU Status by
 Job ID reads the runtime registry; an exact-ID Receipt below the floor answers
 410 `receipt_expired` like any retired receipt. The evidence ACK response carries
