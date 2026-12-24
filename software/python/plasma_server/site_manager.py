@@ -125,6 +125,9 @@ class SiteManager:
         self.provider_interfaces: dict[int, PackageProviderInterface] = {}
         self.execution_routers: dict[int, SiteExecutionRouter] = {}
         self.workers: dict[int, SiteWorker] = {}
+        # Jobs of the current Reservation whose own result already proved
+        # SAFE_OFF; the Job registry only retains recent terminal Jobs.
+        self._safe_off_settled: set[str] = set()
         self._execution_lock = threading.RLock()
         self._execution_lease: PPUExecutionLease | None = None
         self._runtime_epoch = uuid.uuid4().hex
@@ -303,6 +306,7 @@ class SiteManager:
                     raise PlasmaError(ErrorCode.PPU_BUSY,
                                       "PPU Resource Reservation belongs to another execution")
                 reservation["job_ids"].add(request.job_id)
+                self._safe_off_settled.discard(request.job_id)
             if self._runtime_quiesce.active():
                 raise PlasmaError(
                     ErrorCode.PPU_BUSY,
@@ -563,6 +567,8 @@ class SiteManager:
 
     def _job_safe_off_proven(self, job_id: str) -> bool:
         """This PPU's own terminal Job result proves the Site is safe."""
+        if job_id in self._safe_off_settled:
+            return True
         try:
             runtime = self.registry.get(job_id)
         except PlasmaError:
@@ -688,6 +694,7 @@ class SiteManager:
                 current = {**observed, "state": "ACTIVE", "owner_id": owner_id,
                            "token": uuid.uuid4().hex, "epoch": self._runtime_epoch,
                            "deadline": time.monotonic() + RESERVATION_TTL_S, "job_ids": set()}
+                self._safe_off_settled.clear()
                 self._persist_reservation(current)  # refuses unless durable
                 self._reservation = current
             else:
@@ -850,6 +857,9 @@ class SiteManager:
                 return
             lease.job_ids.discard(job_id)
             self._delegated_package_jobs.discard(job_id)
+            if (self._reservation is not None and job_id in self._reservation["job_ids"]
+                    and self._job_safe_off_proven(job_id)):
+                self._safe_off_settled.add(job_id)
             if not lease.job_ids:
                 released = (lease.owner_kind, lease.owner_id)
                 self._execution_lease = None

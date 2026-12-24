@@ -7,7 +7,7 @@ import {
   awaitingUnits, batchSiteVerdict, runOfUnit, siteCapability, unitCycleLabel, unitFailDetail,
   unitProgressPercent, type ManagedTopology, type ProgrammingRoute,
 } from "../programming/managed-programming";
-import type { ProgrammingBatch, ProgrammingBatchUnit } from "../engineering/bundle-programming-api";
+import { unreleasedMessage, type ProgrammingBatch, type ProgrammingBatchUnit } from "../engineering/bundle-programming-api";
 import { unitCycleTally } from "../programming/batch-statistics";
 import type { ProgrammingCapabilityCatalog } from "../programming-capabilities";
 import type { BatchSiteSnapshot, ServerBatchSiteState, ServerBatchSnapshot, ServerBatchState } from "../batch-snapshot";
@@ -180,6 +180,7 @@ export function managedProductionSnapshot(
     ready: 0, running: 0, success: 0, faulted: 0, error: 0, stopped: 0, cancelled: 0,
   };
   for (const site of sites) site_counts[site.state] += 1;
+  const unreleased = unreleasedMessage(batch);
   const allSitesVerified = sites.length > 0 && site_counts.success === sites.length;
   const state: ServerBatchState = batch.outcome == null
     ? batch.stop_requested ? "stopping" : "running"
@@ -210,7 +211,8 @@ export function managedProductionSnapshot(
     target_device: null, asset: null, read: { scope: "main_flash" },
     cancel_requested: batch.stop_requested,
     stop_reason: batch.stop_requested ? batch.reason : null,
-    error: state === "error" ? { message: batch.reason ?? "Manager Batch not confirmed PASS" } : null,
+    error: state === "error" ? { message: batch.reason ?? "Manager Batch not confirmed PASS" }
+      : unreleased ? { message: unreleased } : null,
     faulted_site_count: site_counts.faulted,
     site_counts, operation_statistics: {}, sites,
   };

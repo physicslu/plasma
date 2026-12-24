@@ -1108,7 +1108,10 @@ class BundleProgrammingWorkflow:
             raise ProgrammingError(503, "resource_reservation_untrusted", "PPU reservation response invalid") from exc
         reservation = answer.get("reservation") if status == 200 and isinstance(answer, dict) else None
         if not isinstance(reservation, dict):
-            raise ProgrammingError(409, "resource_reservation_refused", "PPU refused Resource Reservation")
+            error = answer.get("error") if isinstance(answer, dict) else None
+            detail = error.get("message") if isinstance(error, dict) else None
+            raise ProgrammingError(409, "resource_reservation_refused", "PPU refused Resource Reservation"
+                                   + (f": {detail[:200]}" if isinstance(detail, str) else ""))
         return reservation
 
     def activate_batch_resource(self, alias: str, prepared: _Prepared, site: int, *,
@@ -1225,10 +1228,14 @@ class BundleProgrammingWorkflow:
             raise ProgrammingError(409, "resource_reservation_changed", "Batch Resource changed")
 
     def end_batch_resource(self, alias: str, owner_id: str) -> None:
+        """Return only when the PPU itself confirmed the release."""
         session = self._batch_resources.pop((owner_id, alias), None)
-        if session is not None:
-            self._reservation_write(alias, {"action": "release", "owner_id": owner_id,
-                                            "token": session["reservation"]["token"]})
+        if session is None:
+            raise ProgrammingError(409, "resource_reservation_missing", "Batch Resource Reservation is absent")
+        released = self._reservation_write(alias, {"action": "release", "owner_id": owner_id,
+                                                   "token": session["reservation"]["token"]})
+        if released.get("state") != "RELEASED":
+            raise ProgrammingError(503, "resource_reservation_untrusted", "PPU did not confirm the release")
 
     def pre_start_time_sync(self, alias: str, owner_id: str, ppu_id: str) -> dict[str, Any]:
         """One optional PPU observation; it never changes Programming Admission."""
