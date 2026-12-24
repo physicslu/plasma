@@ -921,6 +921,47 @@ def test_fpga_resolve_plan_refused_while_a_deployment_runs(tmp_path):
     assert runs == []
 
 
+@pytest.mark.parametrize("state, waits", [
+    ("succeeded", True), ("failed", True), ("recovery_required", True),
+    ("queued", False), ("running", False), (None, False), ("unreadable", False)])
+def test_only_a_worker_that_published_its_end_is_waited_for(tmp_path, monkeypatch, state, waits):
+    """The terminal record is visible before the worker thread has ended."""
+    srv, paths, _runs = fpga_resolve_server(tmp_path)
+    if state == "unreadable":
+        paths.deployment_record.parent.mkdir(parents=True, exist_ok=True)
+        paths.deployment_record.write_text("{")
+    elif state is not None:
+        bootstrap._atomic_json(paths.deployment_record, {
+            "schema_version": 1, "transaction_id": "a" * 32, "kind": "bundle", "state": state,
+            "upload_id": "b" * 32, "started_at_epoch_s": 1.0, "updated_at_epoch_s": 1.0,
+            "error_code": None, "error": None, "result": None})
+        assert bootstrap._deployment_api_record(paths)["state"] == state
+    release = threading.Event()
+    joined = []
+
+    class Worker(threading.Thread):
+        def join(self, timeout=None):
+            joined.append(timeout)
+            if ends:
+                release.set()
+            super().join(timeout)
+
+    monkeypatch.setattr(bootstrap, "DEPLOYMENT_FINISH_WAIT_S", 0.05)
+    srv.deployment_thread = worker = Worker(target=release.wait, daemon=True)
+    worker.start()
+    try:
+        ends = False
+        assert srv._deployment_running() is True         # stuck: refused after the bound
+        assert joined == ([0.05] if waits else [])
+        ends = True
+        monkeypatch.setattr(bootstrap, "DEPLOYMENT_FINISH_WAIT_S", 10)
+        assert srv._deployment_running() is not waits
+    finally:
+        release.set()
+        threading.Thread.join(worker, 5)
+    assert srv._deployment_running() is False
+
+
 def test_fpga_resolve_execute_switches_the_planned_set_and_reconciles(tmp_path):
     srv, paths, runs = fpga_resolve_server(tmp_path)
     plan_tx = plan_fpga(srv)["transaction_id"]
