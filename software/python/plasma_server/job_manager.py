@@ -34,6 +34,8 @@ class JobRuntime:
     bytes_done: int | None = None
     bytes_total: int | None = None
     attempt: int = 0
+    # Observed, never assumed: no attempt of this Job asked for hardware access.
+    hardware_untouched: bool = field(default=False, repr=False)
     attempt_history: list[JobAttemptResult] = field(default_factory=list)
     retry_exhausted: bool = False
     active_asset_set: dict[str, Any] | None = None

@@ -503,6 +503,8 @@ class Stack:
 
             def worker_call(op, *, timeout_s=None, **fields):
                 stage_event = fields.pop("stage_event", None)
+                if op != "status":  # as SiteWorkerControlClient.call does
+                    self.manager.interfaces[2]._site_worker.session_requested = True
                 self.worker_requests.append({"op": op, **fields})
                 reply = self.core.handle({"protocol": worker.PROTOCOL, "op": op, **fields},
                                          (os.getpid(), os.getuid(), os.getgid()), "control",
@@ -914,9 +916,10 @@ def test_rest_flash_cycle_timeout_never_reports_success_and_seals(in_process):
                     await asyncio.sleep(0.02)
                 assert status["sealed_sites"] == [2] and status["session"] is None
                 assert list(stack.images.iterdir()) == []
-                # A sealed Site refuses the next Job (operator recovery required).
+                # Without a SAFE_OFF proof the next Job never reaches the Worker.
                 _job_id, nxt = await stack.flash(b"NEXT")
-                assert nxt["state"] != "success" and "SITE_SEALED" in json.dumps(nxt)
+                assert nxt.get("state") != "success", nxt
+                assert "SAFE_OFF_NOT_PROVEN" in json.dumps(nxt)
     run(scenario())
 
 

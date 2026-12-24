@@ -142,6 +142,13 @@ Otherwise it is refused with `E4010 PPU_BUSY` (`PPU Resource Reservation require
 
 The single exception is the root-only Stage C Package Action: its authority is the `TrustedProviderAction` object created behind the root `SO_PEERCRED` runtime control socket and the owner `asset.execute` authorization, never request metadata. It still cannot enter another owner's Reservation, and while it runs no Reservation can be acquired. No diagnostic, Mock or client label in request metadata bypasses admission.
 
+**One Job at a time per Site (ISO-01).** Under the same lock the PPU also refuses a Job with `E4003 SITE_BUSY` while the Site's previous Job of this Reservation:
+
+* has not ended (`context.blocking_reason = JOB_ACTIVE`, recoverable); or
+* ended without its own SAFE_OFF proof (`SAFE_OFF_NOT_PROVEN`, not recoverable). Only this Site is refused; releasing the Reservation then isolates the PPU as before.
+
+The Job is refused, never queued: the Manager submits only to a Site that reports idle. Mock and physical Sites follow the same rule. `max_queue_depth_per_site` is still accepted in `ppu.yaml` but no longer admits a second Job. A Job that failed before any hardware access is proven safe without SAFE_OFF evidence, but only when it was observed: its interface sent the Site Worker nothing except the read-only `status` in any attempt, and the last attempt ended by itself (not by timeout or cancel). The Site Worker's own seal stays the final guard of a physical Site and is the only one for Package Actions.
+
 Removed direct ingress: the Manager PPU relay no longer forwards `POST /api/jobs`, `/api/jobs/{id}/cancel`, or the Engineering target `jobs`, `jobs/{id}/cancel` and `programming-assets` writes; `scripts/plasma_program.py flash|run` is retired. The Owner model above (page-instance and raw REST owners) describes owner identity only; none of those owners can program without a Reservation.
 
 ## Scope and limitations
