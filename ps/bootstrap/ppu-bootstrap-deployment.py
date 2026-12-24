@@ -806,7 +806,11 @@ def runtime_admission(socket_path: Path | None, *,
             or not isinstance(reservation, dict) or not isinstance(reservation.get("state"), str)
             or type(result.get("active")) is not bool):
         return {"state": "UNKNOWN", "detail": "status reply is invalid"}
+    sites = execution.get("executing_site_ids")
+    if not (execution["busy"] and isinstance(sites, list) and all(type(site) is int for site in sites)):
+        sites = []   # absent or invalid: no Site is proven to be executing
     observed = {"resource_reservation": reservation["state"], "execution_busy": execution["busy"],
+                "executing_sites": sites,
                 "quiesce_active": result["active"]}
     if reservation["state"] == "RECOVERY_REQUIRED":
         return {"state": "RECOVERY_REQUIRED", **observed}

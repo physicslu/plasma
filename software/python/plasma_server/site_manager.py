@@ -943,7 +943,12 @@ class SiteManager:
                     "owner_id": None,
                     "active_job_count": 0,
                 }
+            # Exactly the Sites with a Job now RUNNING under this lease. A Package
+            # Action owns the whole PPU without naming its Site: none is listed.
             return {**lease.snapshot(),
+                    "executing_site_ids": sorted({
+                        job.request.site_id for job in self.registry.all()
+                        if job.request.job_id in lease.job_ids and job.state is JobState.RUNNING}),
                     "delegated_package_job_ids": sorted(self._delegated_package_jobs)}
 
     def _reader_is_resolver_active_set(self) -> bool:
