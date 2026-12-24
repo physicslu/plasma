@@ -437,6 +437,21 @@ unbacked or SAFE_OFF-unverified receipts and corrupt tombstones stay protected
 regardless of age. Replay metadata is therefore bounded by one 900 s admission
 window of Jobs instead of growing with lifetime production.
 
+**Unreadable Receipt storage (ISO-01 R2).** A Receipt whose directory entries
+cannot be read is neither absent nor acknowledged: it is kept unchanged, counts
+against the receipt cap (its size is unknown and counts as 0), and its Job ID
+stays refused. The Runtime starts, or keeps running, but the PPU becomes
+`RECOVERY_REQUIRED` / `RECEIPT_STORAGE_UNREADABLE`, because the Reservation and
+the replay floor live on the same storage: no new Job, Package Action or
+quiesce; Status, other Receipts and ACKs still work. The Reservation snapshot
+lists the first 64 names in `unreadable_receipts` and the total in
+`unreadable_receipt_count`. `recover_resource_reservation` accepts the damage
+known at that moment until the next restart; newly found damage isolates again
+under a new `recovery_id`. A PPU that is already `RECOVERY_REQUIRED` keeps its
+reason. It is found by the existing startup, periodic and admission scans. An
+unreadable output root or replay floor still fails closed: the Runtime does not
+start.
+
 Submission expiry does not change the historical query contract: PPU Status by
 Job ID reads the runtime registry; an exact-ID Receipt below the floor answers
 410 `receipt_expired` like any retired receipt. The evidence ACK response carries
