@@ -288,7 +288,7 @@ class PlasmaServer:
             if metadata["ppu_id"] != self.config.ppu.id:
                 raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "PPU ACK identity mismatch")
             try:
-                ack = self.manager.output.acknowledge_evidence(
+                ack = self.manager.acknowledge_evidence(
                     metadata["ppu_id"], metadata["site_id"], metadata["job_id"],
                     verified_outcome=metadata["verified_outcome"],
                     safe_off_verified=metadata["safe_off_verified"],

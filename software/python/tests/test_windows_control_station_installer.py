@@ -903,22 +903,20 @@ def test_native_installer_restricts_only_known_inherited_credential_acl(tmp_path
     assert foreign.read_bytes() == payload
 
 
-def test_installed_mock_reopens_durable_replay_floor_after_batch(tmp_path):
-    from plasma_core.errors import PlasmaError
+def test_installed_mock_reopens_its_store_after_batch(tmp_path):
     from plasma_core.job_logging import OutputManager, atomic_write_json
 
     output = OutputManager(tmp_path)
-    latest_job = "job-20260101-124500-00000001"
-    older_job = "job-20260101-120000-00000002"
-    clock = datetime(2026, 1, 1, 12, 45, tzinfo=timezone.utc).timestamp()
-    atomic_write_json(tmp_path / latest_job / "job_state.json", {"state": "success"})
-
-    # Runtime startup rebuilds the receipt index and persists its admission floor.
-    output.maintain_receipts(now=clock)
-    assert output.replay_floor() == clock - output.admission_window_s
+    for name, state in (("done", "success"), ("bad", "failed"), ("open", "success")):
+        job = {"job_id": name, "site_id": 1, "operation": "programming", "state": state,
+               "job_binding": {"ppu_id": "ppu"}}
+        atomic_write_json(tmp_path / name / "job_state.json", job)
+        atomic_write_json(tmp_path / name / "result.json", job)
+    for name, outcome in (("done", "PASS"), ("bad", "FAIL")):
+        assert output.acknowledge_evidence(
+            "ppu", 1, name, verified_outcome=outcome, safe_off_verified=True,
+            debug_evidence_sha256="d" * 64) == "ACKNOWLEDGED"
     reopened = OutputManager(tmp_path)
-    reopened.maintain_receipts(now=clock)
-    assert reopened.replay_floor() == output.replay_floor()
-    with pytest.raises(PlasmaError, match="BELOW_REPLAY_FLOOR"):
-        reopened.check_job_admission(older_job, now=clock)
-    assert (tmp_path / latest_job / "job_state.json").is_file()
+    reopened.maintain_receipts()
+    assert reopened.pending_evidence_ids() == ["open"]
+    assert sorted(path.name for path in tmp_path.iterdir()) == [".diag-bad", "open"]

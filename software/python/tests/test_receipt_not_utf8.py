@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import pytest
 
@@ -52,7 +52,8 @@ def test_runtime_starts_and_the_damaged_id_stays_refused(tmp_path, name, damage)
         try:
             shown = {item["job_id"] for item in manager.status()["terminal_evidence"]}
             # An unreadable ACK is no ACK: that intact result is still pending.
-            assert healthy in shown and (damaged in shown) is (name == "manager-evidence-ack.json")
+            assert healthy in shown and (damaged in shown) is (
+                name in ("manager-evidence-ack.json", "retired-receipt.json"))
             token = manager.resource_reservation("acquire", owner_id="batch-1",
                                                  expected=expected)["token"]
             job = _m3_job(identity, 1, token=token)
@@ -62,16 +63,12 @@ def test_runtime_starts_and_the_damaged_id_stays_refused(tmp_path, name, damage)
             assert (await manager.enqueue(job)).state.value == "success"
             assert manager.resource_reservation("release", owner_id="batch-1",
                                                 token=token)["state"] == "RELEASED"
-            # Capacity pressure 60 days later, below the replay floor: still kept, still refused.
-            output, later = manager.output, datetime.now(timezone.utc) + timedelta(days=60)
-            output.max_receipts, output.replay_guard = 1, lambda: True
-            newest = "job-" + (later - timedelta(days=1)).strftime("%Y%m%d-%H%M%S") + "-00000009"
-            receipt(manager, newest)
-            output.maintain_receipts(now=later.timestamp())
+            # Under capacity pressure, 60 days later: still kept, still refused.
+            output = manager.output
+            output.max_receipts = 1
+            output.maintain_receipts(now=datetime.now(timezone.utc).timestamp() + 60 * 86400)
             assert content(directory) == before
-            with pytest.raises(PlasmaError) as expired:
-                output.check_job_admission(damaged, now=later.timestamp())
-            assert expired.value.context["job_id_admission"] == "BELOW_REPLAY_FLOOR"
+            assert output.has_record(damaged)
         finally:
             await manager.shutdown()
 
@@ -98,14 +95,17 @@ def test_an_interrupted_batch_still_needs_recovery(tmp_path, damage):
     asyncio.run(scenario())
 
 
-def test_a_damaged_replay_floor_still_prevents_the_start(tmp_path):
+def test_a_damaged_replay_floor_of_an_earlier_release_is_not_read_or_changed(tmp_path):
+    """No admission depends on it any more, so it cannot stop the Runtime."""
     async def scenario():
-        manager, _identity, _expected = _m3_manager(tmp_path)
+        manager, _identity, expected = _m3_manager(tmp_path)
         manager.output.root.mkdir(parents=True, exist_ok=True)
         floor = manager.output.root / "replay-floor.json"
         floor.write_bytes(DAMAGE["not_utf8"])
-        with pytest.raises(PlasmaError, match="replay floor is unreadable"):
-            await manager.start()
+        await manager.start()
+        assert manager.resource_reservation("acquire", owner_id="batch-1",
+                                            expected=expected)["state"] == "ACTIVE"
+        await manager.shutdown()
         assert floor.read_bytes() == DAMAGE["not_utf8"]
 
     asyncio.run(scenario())
