@@ -409,6 +409,8 @@ class _Run:
     #: The event log closed this Run (memory only): nothing more is logged
     #: about it and a restart does not load it.
     closed: bool = False
+    #: When an ACK replay last left this Run's ACK pending (memory only).
+    ack_tried_at: float = 0.0
 
     @property
     def lane_held(self) -> bool:
@@ -3139,18 +3141,28 @@ class BundleProgrammingWorkflow:
             self._ack_terminal_evidence(run, client, claimed=True)
 
     def retry_terminal_evidence_acks(self, endpoint: str) -> None:
-        """Replay durable confirmation intents from the periodic observer."""
+        """Replay durable confirmation intents from the periodic observer.
+
+        Every PPU's observation waits for this call, so no attempt starts once
+        one ``request_timeout_s`` is spent. What is left stays pending for the
+        next round, least recently tried first: one Receipt that keeps timing
+        out never starves the others.
+        """
         with self._lock:
             pending = [r for r in self._runs.values() if isinstance(r.receipt, dict)
                        and r.receipt.get("evidence_ack_pending") is True]
-        for run in pending:
+        started = time.monotonic()
+        for run in sorted(pending, key=lambda r: r.ack_tried_at):
             if not self._observed_at(run.alias, endpoint):
                 continue
+            if time.monotonic() - started >= self.request_timeout_s:
+                return
             client = self.gateway_client_factory(endpoint, self.request_timeout_s)
             signer = getattr(self.coordinator, "gateway_signer", None)
             if signer is not None and hasattr(client, "write_signer"):
                 client.write_signer = signer(run.alias)
             self._ack_terminal_evidence(run, client)
+            run.ack_tried_at = time.monotonic()
 
     def _ack_terminal_evidence(self, run: _Run, client: Any, *, claimed: bool = False) -> None:
         if not claimed:
