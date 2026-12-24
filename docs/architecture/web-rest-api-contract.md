@@ -374,98 +374,99 @@ new Starts and Batches are refused with 507
 Page limits bound responses; log files legitimately accumulate production
 history and are not a PPU storage leak.
 
-### Outcome-aware PPU receipt retention
+### PPU Receipt lifecycle
 
-Server configuration: `receipt_pass_ttl_days=7`, `receipt_abnormal_ttl_days=30`,
-`receipt_max_count=10000`, `receipt_max_storage_bytes=1073741824`,
-`receipt_maintenance_interval_s=60`. All are configurable positive values
-(count/bytes are integers). These apply to PPU output only, never Controller
-production history. Expiry and capacity pressure clean confirmed PASS first,
-then confirmed/backed-up abnormal outcomes, oldest first. Active, unacknowledged,
-UNKNOWN/recovery-pending and unresolved SAFE_OFF evidence remains protected.
+The PPU keeps a Receipt only until the Manager holds the evidence durably; the
+Controller production history is the permanent record. Server configuration:
+`receipt_abnormal_ttl_days=30`, `receipt_max_count=10000`,
+`receipt_max_storage_bytes=1073741824`, `receipt_maintenance_interval_s=60`, all
+positive (count/bytes are integers). `receipt_pass_ttl_days` is still accepted
+and has no effect.
 
-Each Job's diagnostic trail is one `events.jsonl` inside its Receipt directory,
-so the same limits and protections apply and it counts against the same byte
-cap. A confirmed PASS ACK removes it (the Receipt already holds the result);
-`PLASMA_M0_TIMING=1` on the Runtime keeps it until the Receipt is retired.
-Recovery, ACK and replay never read it.
+| Receipt | On the PPU |
+|---|---|
+| Active, unacknowledged, UNKNOWN, SAFE_OFF unresolved | Kept, never deleted by age, clock or capacity |
+| Acknowledged PASS | Ends at the ACK (deleted) |
+| Acknowledged FAIL | Ends at the ACK; its files stay as diagnostics |
 
-Evidence ACK now carries `verified_outcome` (PASS or FAIL),
-`safe_off_verified:true`, and `debug_evidence_sha256` in addition to PPU/Site/Job
-identity. Before ACK the Manager retrieves the complete exact-ID receipt,
-checks Binding identity, and fsyncs the original Binding, Stage Events, Attempt
-History, Provider Result Details and Error Context in its existing daily
-structured archive. The ACK proof identifies that durable Controller record.
+Before the ACK the Manager retrieves the complete exact-ID Receipt, checks
+Binding identity, and fsyncs the original Binding, Stage Events, Attempt
+History, Provider Result Details and Error Context in its daily structured
+archive. The ACK carries PPU/Site/Job identity, `verified_outcome` (PASS or
+FAIL), `safe_off_verified:true` and `debug_evidence_sha256`; the PPU checks all
+of them against its own terminal result. One atomic, fsynced rename then ends
+the Receipt, so a crash leaves it either still offered or ended.
 
-Receipt cleanup leaves an atomic compact replay tombstone in the existing Job
-directory before removing payload files; duplicate Job IDs remain rejected,
-including across crashes/restarts. Tombstones count against the same PPU byte
-cap. If protected receipts/replay metadata leave no safe capacity, new Jobs are
-rejected before enqueue with explicit `receipt_backpressure:true`; Manager
-reports BLOCKED. No historical ID is forgotten to admit a new Job. Exact-ID
-receipt requests after expiry return 410; duplicate evidence ACK remains
-idempotent against the tombstone. This does not delete Controller records.
+**Diagnostics** are `.diag-<job_id>` directories (Job state, result and
+`events.jsonl`). They are kept for `receipt_abnormal_ttl_days` and given up
+first, oldest first, when capacity is needed. They are not Receipts: they take
+no part in replay protection, recovery or Status, and a damaged one is logged
+once as `ppu_job_diagnostics_unreadable` and never isolates the PPU or refuses a
+Job. The exact-ID Receipt route still serves them. A later Job with the same ID
+replaces them. `PLASMA_M0_TIMING=1` on the Runtime keeps a PASS the same way.
 
-### Bounded replay protection (PERF-04-03)
+If unacknowledged Receipts alone fill the capacity, new Jobs are rejected before
+enqueue with `receipt_backpressure:true`; the Manager reports BLOCKED.
 
-Every PPU Job admission (single submit, `jobs` envelope, Gateway REST) requires
-the canonical 28-byte UTC Job ID `job-YYYYMMDD-HHMMSS-xxxxxxxx` (lower-case hex)
-that `new_job_id()` produces. Only the trusted root Package Action keeps its
-32-hex transaction ID, with the permanent exact-ID tombstone described above.
-Before the exact-ID duplicate check the PPU admits an ID only when
-`replay_floor ≤ ts`, `now − 900 s ≤ ts` and `ts ≤ now + 300 s`. The Manager
-mints the ID immediately before one submit and never resends it, so 900 s
-covers Controller→PPU latency plus the 300 s clock-skew allowance. Rejections
-are `INVALID_ARGUMENT`, `not_enqueued:true` and carry
-`context.job_id_admission` = `NON_CANONICAL`, `EXPIRED`, `FUTURE` or
-`BELOW_REPLAY_FLOOR`; the Manager reports `PPU_JOB_ID_ADMISSION_WINDOW` as
-BLOCKED (nothing ran; never UNKNOWN, never resubmitted).
+**ACK reply.** `evidence_ack` is `ACKNOWLEDGED` (this ACK ended the Receipt) or
+`EXPIRED`: the PPU holds no Receipt for this ID, because an earlier ACK ended it
+or it was never here. EXPIRED proves neither. The Manager ends its lost-ACK retry
+on either and records the value. A Receipt request for an ID the PPU does not
+hold answers 410 `receipt_expired`.
 
-`replay-floor.json` in the PPU output root is the durable, never-decreasing
-admission floor. Periodic maintenance raises it to
-`min(PPU now, newest admitted Job-ID ts) − 900 s`, fsyncs it, and only then
-removes records below it. "Admitted" means durably admitted: an ID counts only
-once its `job_state.json` is written (restart rebuilds it from persisted records
-only), so an ID that passed the window but was then refused (duplicate,
-backpressure, Reservation, route) or failed to persist never moves the floor
-(PERF-04-03R CR04). Using the newest ID that both clocks agreed on means
-a lone PPU clock jump cannot advance the floor; a clock rollback or restart
-cannot lower it, so a removed ID is never admissible again. An unreadable floor
-fails closed. Only ACK-confirmed receipts/tombstones are removed (atomic rename
-to `.pruned-<id>`, resumed after a crash); active, unacknowledged, UNKNOWN,
-unbacked or SAFE_OFF-unverified receipts and corrupt tombstones stay protected
-regardless of age. Replay metadata is therefore bounded by one 900 s admission
-window of Jobs instead of growing with lifetime production.
+### Replay protection
 
-Submission expiry does not change the historical query contract: PPU Status by
-Job ID reads the runtime registry; an exact-ID Receipt below the floor answers
-410 `receipt_expired` like any retired receipt. The evidence ACK response carries
-`evidence_ack`: `ACKNOWLEDGED` (this PPU holds and verified the ACK, idempotent)
-or `EXPIRED` — the ID is below the floor with no PPU record, so it can never run
-again and nothing is left to release, but this proves neither that it ran here
-nor that an ACK was ever recorded (PERF-04-03R CR02). The Manager ends its
-Lost-ACK retry on either and keeps the value in the receipt (`evidence_ack`), so
-an EXPIRED ACK is never reported as a PPU-verified one; no per-ID history is kept.
+A Job runs only under the token of the ACTIVE Batch Reservation. The token is
+random, exists only in Runtime memory, and ends with release, TTL, Runtime
+restart or recovery, so no earlier request can run again.
 
-**Runtime rollback guard (PERF-04-03R CR01).** A Runtime without replay-floor
-support only knows the exact-ID directories, so once records are pruned it
-would re-admit their IDs. Before the first prune the Runtime durably writes
-`{"state":"RECOVERY_REQUIRED","reason":"REPLAY_FLOOR_RUNTIME_REQUIRED","unproven_job_ids":[]}`
-to the existing `ppu-resource-reservation.json` and prunes nothing if it cannot.
-Every Runtime since WO-2 F2 M3 isolates itself on that record (no Job, Package
-Action or quiesce; Status/Receipt/ACK and explicit local recovery unchanged); a
-floor-capable Runtime reads it as no Reservation and, once a floor exists,
-restores it after Reservation release or recovery instead of deleting the file. Recovery from a rollback is to reinstall a floor-capable release
-(root installer); clearing the record with `recover_resource_reservation` on an
-older Runtime is an explicit operator override that re-opens pruned IDs there.
-Runtimes older than WO-2 F2 M3 ignore the file and are not protected.
+| Case | Refused by |
+|---|---|
+| Same Reservation, Receipt already ended | The Reservation's own list of Job IDs: `DUPLICATE_JOB` |
+| Any other or no Reservation | The token: `PPU_BUSY` |
+| New token, ID with an open Receipt | The Receipt: `DUPLICATE_JOB` |
+| New token, ID acknowledged earlier | Not refused: a new Reservation is a new authorization, and its Controller answers for unique Job IDs |
 
-**Legacy Package Action IDs (PERF-04-03R CR03).** The trusted root Package Action
-keeps its 32-hex ID and permanent tombstone. Its Owner Operation Authorization
-(`asset.execute`) binds the 32-hex `transaction_id` but carries no issue time or
-expiry (valid until the pairing credential rotates) and the C-2 launch journal
-is also a permanent per-ID record, so no bounded lifecycle exists to expire it;
-migrating to the timestamp ID would change the Owner Authorization wire
-contract. These root-operator actions are manual and rare, so their tombstones
-are not a capacity risk. Clock correction itself remains the best-effort PR #1525 pre-start sync
+The PPU keeps no history of Job IDs, no Sequence and no time window. A Job ID
+must be the canonical `job-YYYYMMDD-HHMMSS-xxxxxxxx` (lower-case hex) that
+`new_job_id()` produces; otherwise `INVALID_ARGUMENT`, `not_enqueued:true`,
+`context.job_id_admission` = `NON_CANONICAL`. The timestamp is not evaluated.
+The Manager mints an ID immediately before one submit and never resends it.
+A trusted root Package Action keeps its 32-hex transaction ID, protected by its
+permanent C-2 launch journal; its Receipts and tombstones from earlier releases
+are never removed by the upgrade.
+
+**Upgrade.** Earlier releases kept acknowledged Receipts and tombstones. The
+startup and periodic scans end up to 512 of them each, and an admission that
+needs capacity ends as many more as it needs. An ACK file alone is not enough:
+it must be complete and match the PPU, Site, Job ID and terminal result, else
+the Receipt stays open and unchanged. `replay-floor.json` is neither read nor
+deleted. A `ppu-resource-reservation.json` with reason
+`REPLAY_FLOOR_RUNTIME_REQUIRED` and no Job is read as no Reservation.
+
+**Rollback.** An earlier release starts normally on this store, keeps open
+evidence and refuses old requests by the same token rule.
+
+**Unreadable Receipt storage (ISO-01 R2).** A Receipt whose directory entries
+cannot be read is neither absent nor acknowledged: it is kept unchanged, counts
+against the receipt cap (its size is unknown and counts as 0), and its Job ID
+stays refused. The Runtime starts, or keeps running, but the PPU becomes
+`RECOVERY_REQUIRED` / `RECEIPT_STORAGE_UNREADABLE`, because the Reservation
+record lives on the same storage: no new Job, Package Action or
+quiesce; Status, other Receipts and ACKs still work. The Reservation snapshot
+lists the first 64 names in `unreadable_receipts` and the total in
+`unreadable_receipt_count`. `recover_resource_reservation` accepts the damage
+known at that moment until the next restart; newly found damage isolates again
+under a new `recovery_id`. A PPU that is already `RECOVERY_REQUIRED` keeps its
+reason. It is found by the existing startup, periodic and admission scans. An
+unreadable output root still fails closed: the Runtime does not start.
+
+A `ppu-resource-reservation.json` that cannot be read or parsed isolates the PPU
+as `RESERVATION_STATE_UNREADABLE` and is kept unchanged as evidence until
+`recover_resource_reservation`, so every restart isolates again. A Reservation
+that cannot be made durable is refused with `PPU_BUSY`; any other failed write of
+that file is logged and the state in memory still blocks. Storage errors are
+logged with their errno name.
+
+Clock correction itself remains the best-effort PR #1525 pre-start sync
 ([pre-start time sync](pre-start-time-sync-v1.md)); no time service is added.

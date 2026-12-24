@@ -84,6 +84,8 @@ DEPLOYMENT_API_IN_FLIGHT_STATES = {"queued", "running"}
 # ``bundle.activate-fpga-load`` authorization (like B2 ``admitted`` for B3).
 DEPLOYMENT_API_TERMINAL_STATES = {"succeeded", "admitted", "failed", "recovery_required",
                                   "reconciled", "fpga_planned"}
+# Bound of the wait for a worker that already published its terminal record.
+DEPLOYMENT_FINISH_WAIT_S = 2.0
 COORDINATOR_SAFE_RESTART_STATES = {
     "runtime_active", "package_active",
     "bundle_installed", "asset_set_active", "rolled_back", "verify_failed",
@@ -1811,12 +1813,31 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             blockers.append("FPGA_RELOAD_FENCE_UNKNOWN")
         return blockers
 
+    def _deployment_running(self) -> bool:
+        """Whether an admission must be refused for the current worker.
+
+        A client may see the terminal record, published last by the work itself,
+        before the worker thread has released its fence and ended. That tail
+        is waited for, not refused; it never needs ``mutation_lock``, which the
+        caller holds. The worker's own ``queued`` record precedes its start, so
+        a terminal record beside a live thread is always that worker's."""
+        thread = self.deployment_thread
+        if thread is None or not thread.is_alive():
+            return False
+        try:
+            record = _deployment_api_record(self.bootstrap_paths)
+        except BootstrapServiceError:
+            return True
+        if record is not None and record["state"] in DEPLOYMENT_API_TERMINAL_STATES:
+            thread.join(DEPLOYMENT_FINISH_WAIT_S)
+        return thread.is_alive()
+
     def admit_operation(self, *, upload_id: str | None = None, force: bool = False,
                         kind: str = "api") -> dict[str, Any]:
         """Atomically take the PPU for a deployment, or continue the DEPLOYMENT
         this Bootstrap already holds for the same upload. Caller holds
         ``mutation_lock``."""
-        if self.deployment_thread is not None and self.deployment_thread.is_alive():
+        if self._deployment_running():
             raise OperationStateRefused("DEPLOYMENT_RUNNING", self.operation_status())
         current = self.operation_gate.read()
         held = (current or {}).get("owner") or {}
@@ -2205,7 +2226,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         if type(upload_id) is not str or not UPLOAD_ID_RE.fullmatch(upload_id):
             raise BootstrapServiceError("PACKAGE_UPLOAD_ID_DENIED")
         with self.mutation_lock:
-            if self.deployment_thread is not None and self.deployment_thread.is_alive():
+            if self._deployment_running():
                 raise BootstrapServiceError("another deployment is already running")
             # B2 is non-executing: it is admitted like any deployment step and
             # gives the PPU back unchanged. B3 is admitted again on its own.
@@ -2292,7 +2313,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         if type(upload_id) is not str or not UPLOAD_ID_RE.fullmatch(upload_id):
             raise BootstrapServiceError("B3_UPLOAD_ID_INVALID")
         with self.mutation_lock:
-            if self.deployment_thread is not None and self.deployment_thread.is_alive():
+            if self._deployment_running():
                 raise BootstrapServiceError("B3_DEPLOYMENT_ALREADY_RUNNING")
             owner = self.admit_operation(upload_id=upload_id)
             try:
@@ -2441,7 +2462,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             raise BootstrapServiceError("FPGA_RESOLVE_REQUEST_FIELDS_DENIED")
         requirement = _fpga_requirement(body["requirement"])
         with self.mutation_lock:
-            if self.deployment_thread is not None and self.deployment_thread.is_alive():
+            if self._deployment_running():
                 raise BootstrapServiceError("FPGA_RESOLVE_DEPLOYMENT_RUNNING")
             previous = _deployment_api_record(self.bootstrap_paths)
             if (previous is not None and previous["state"]
@@ -2475,7 +2496,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             raise BootstrapServiceError("FPGA_RESOLVE_REQUEST_FIELDS_DENIED")
         plan_tx = body["plan_transaction_id"]
         with self.mutation_lock:
-            if self.deployment_thread is not None and self.deployment_thread.is_alive():
+            if self._deployment_running():
                 raise BootstrapServiceError("FPGA_RESOLVE_DEPLOYMENT_RUNNING")
             operation = self.admit_operation(kind="fpga")
             try:
@@ -2606,7 +2627,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             self.bootstrap_paths, authorization, action="runtime.deploy",
             subject_sha256=meta.get("sha256"), transaction_id=upload_id)
         with self.mutation_lock:
-            if self.deployment_thread is not None and self.deployment_thread.is_alive():
+            if self._deployment_running():
                 raise BootstrapServiceError("another deployment is already running")
             owner = self.admit_operation(upload_id=upload_id, force=force)
             try:

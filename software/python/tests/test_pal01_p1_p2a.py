@@ -171,7 +171,8 @@ def test_p2a_only_readiness_and_node_skip_resolution_and_status_is_unchanged():
                     lambda inner: (calls.append(1), inner())[1], real)
                 status, ready = await stack.api("GET", "/api/health/ready")
                 assert status == 200 and calls == []
-                assert set(ready) == {"ok", "service", "gateway", "execution", "ppu_id"}
+                assert set(ready) == {"ok", "service", "gateway", "execution", "ppu_id",
+                                      "operation_state", "revision"}
                 assert ready["execution"] == "ready"
                 status, node = await stack.api("GET", "/api/node")
                 assert status == 200 and calls == []

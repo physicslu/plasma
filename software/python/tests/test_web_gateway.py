@@ -185,12 +185,14 @@ class WebGatewayTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertFalse(payload["ok"])
 
-    def test_receipt_below_replay_floor_is_gone_not_unavailable(self):
-        (self.output_root / "replay-floor.json").write_text('{"replay_floor_utc": 1796515200}')
+    def test_a_receipt_the_ppu_does_not_hold_is_gone(self):
         status, payload, _ = self.request("GET", "/api/jobs/job-20261201-000000-0123abcd/receipt")
         self.assertEqual((status, payload["error"]["code"]), (410, "receipt_expired"))
-        status, _, _ = self.request("GET", "/api/jobs/job-20261231-000000-0123abcd/receipt")
-        self.assertEqual(status, 400)  # above the floor: absent, not pruned
+        # Present but damaged is never "gone".
+        directory = self.output_root / "job-20261202-000000-0123abcd"
+        directory.mkdir()
+        (directory / "job_state.json").write_text("{bad")
+        self.assertEqual(self.request("GET", f"/api/jobs/{directory.name}/receipt")[0], 400)
 
     def test_terminal_receipt_accepts_timeout_and_restart_aborted(self):
         for state_name in ("timeout", "aborted"):
@@ -224,7 +226,7 @@ class WebGatewayTests(unittest.TestCase):
         self.assertEqual(payload["job"]["result"]["state"], "aborted")
         self.assertEqual(payload["job"]["job_binding"], state["job_binding"])
 
-    def test_terminal_evidence_ack_is_identity_bound_and_preserves_receipt(self):
+    def test_terminal_evidence_ack_is_identity_bound_and_keeps_fail_diagnostics_readable(self):
         job_id = "receipt-ack-1"
         directory = self.output_root / job_id
         directory.mkdir()
@@ -245,11 +247,11 @@ class WebGatewayTests(unittest.TestCase):
                 "verified_outcome": "FAIL", "safe_off_verified": True,
                 "debug_evidence_sha256": "d" * 64}
         self.assertEqual(self.request("POST", route, body)[0], 400)
-        self.assertFalse((directory / "manager-evidence-ack.json").exists())
+        self.assertTrue((directory / "result.json").exists())
         body["ppu_id"] = "ppu-test"
         for _ in range(2):
             self.assertEqual(self.request("POST", route, body)[0], 200)
-        self.assertTrue((directory / "manager-evidence-ack.json").exists())
+        self.assertFalse(directory.exists())
         self.assertEqual(self.request("GET", f"/api/jobs/{job_id}/receipt")[0], 200)
 
     def test_verify_requires_programming_asset(self):

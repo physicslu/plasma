@@ -49,10 +49,14 @@ class SiteWorkerControlClient:
     def __init__(self, socket_path: Path, timeout_s: float = 30.0) -> None:
         self.socket_path = Path(socket_path)
         self.timeout_s = timeout_s
+        # Set before any operation other than the read-only ``status`` is sent.
+        self.session_requested = False
 
     def call(self, op: str, *, timeout_s: float | None = None,
              stage_event: Callable[[dict[str, Any]], None] | None = None,
              **fields: Any) -> dict[str, Any]:
+        if op != "status":
+            self.session_requested = True
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
                 sock.settimeout(self.timeout_s if timeout_s is None else timeout_s)

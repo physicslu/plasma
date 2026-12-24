@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
 import os
 import re
@@ -20,7 +21,7 @@ from plasma_core.config import PlasmaConfig, SiteConfig
 from plasma_core.enums import JobState, Operation, SiteState
 from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_core.job_logging import OutputManager, ServerEventLogger, atomic_write_json
-from plasma_core.models import JobRequest, JobResult, iso_now
+from plasma_core.models import JobRequest, JobResult, iso_now, job_id_timestamp
 from plasma_core.protocol import PROTOCOL_VERSION
 from plasma_opf.site_safety import site_safety_class
 from plasma_interfaces.base import BaseInterface
@@ -80,12 +81,15 @@ class PPUExecutionLease:
         }
 
 
+def _storage_error(exc: BaseException) -> str:
+    """Error type and errno name; ``atomic_write_json`` wraps the ``OSError``."""
+    cause = exc if isinstance(exc, OSError) else exc.__cause__ or exc
+    code = errno.errorcode.get(getattr(cause, "errno", None) or 0)
+    return type(cause).__name__ + (f":{code}" if code else "")
+
+
 RESERVATION_FILE = "ppu-resource-reservation.json"
-# PERF-04-03R CR01: once the replay floor prunes a record, a Runtime without
-# replay-floor support (rollback) must not admit Jobs on this store. Every
-# such Runtime since WO-2 F2 M3 isolates itself on any record in this file
-# (RECOVERY_REQUIRED: no Job, Package Action or quiesce; Status/Receipt/ACK
-# and explicit local recovery unchanged). This Runtime reads it as no record.
+# Written by earlier releases to isolate a rollback; it is no Reservation.
 REPLAY_FLOOR_GUARD_REASON = "REPLAY_FLOOR_RUNTIME_REQUIRED"
 RESERVATION_TTL_S = 90
 #: U8: a Batch Reservation pins the loaded-image identity the root Site Worker
@@ -108,11 +112,11 @@ class SiteManager:
         self._observe_mock_status = (os.name == "nt" and bool(config.sites)
                                      and all(site.interface == "mock" for site in config.sites))
         self.output = OutputManager(config.server.output_root,
-            pass_ttl_days=config.server.receipt_pass_ttl_days,
             abnormal_ttl_days=config.server.receipt_abnormal_ttl_days,
             max_receipts=config.server.receipt_max_count,
             max_storage_bytes=config.server.receipt_max_storage_bytes,
-            replay_guard=self._ensure_replay_guard)
+            on_diagnostics_error=lambda name, exc: self._storage_event(
+                "ppu_job_diagnostics_unreadable", exc, level="WARNING", directory=name))
         self.server_log = ServerEventLogger(config.server.log_root)
         self.registry = JobRegistry()
         self._active_asset_set_reader = active_asset_set_reader
@@ -128,6 +132,8 @@ class SiteManager:
         # Jobs of the current Reservation whose own result already proved
         # SAFE_OFF; the Job registry only retains recent terminal Jobs.
         self._safe_off_settled: set[str] = set()
+        # The last Job admitted to each Site; the next one waits for its proof.
+        self._site_jobs: dict[int, str] = {}
         self._execution_lock = threading.RLock()
         self._execution_lease: PPUExecutionLease | None = None
         self._runtime_epoch = uuid.uuid4().hex
@@ -135,6 +141,8 @@ class SiteManager:
         # persisted so a Runtime restart cannot forget an unproven Batch.
         self._reservation_path = config.server.output_root / RESERVATION_FILE
         self._reservation: dict[str, Any] | None = self._load_reservation()
+        # Unreadable Receipts that already isolated this PPU (until restart).
+        self._isolated_receipts: set[str] = set()
         self._delegated_package_jobs: set[str] = set()
         self._runtime_quiesce = RuntimeQuiesceGate()
         # DPS-01: Bootstrap's published PPU Operation State (None: no Bootstrap
@@ -322,6 +330,7 @@ class SiteManager:
                     job_ids=set(lease.job_ids),
                 )
             else:
+                self._require_site_released(request.site_id, reservation)
                 if lease is None:
                     lease = PPUExecutionLease(owner_kind=owner_kind, owner_id=owner_id)
                     self._execution_lease = lease
@@ -458,8 +467,9 @@ class SiteManager:
                 return None  # replay-floor guard only (also as an old Runtime rewrote it)
         except FileNotFoundError:
             return None
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError, AttributeError) as exc:
             raw, reason = {}, "RESERVATION_STATE_UNREADABLE"
+            self._storage_event("ppu_resource_reservation_unreadable", exc)
         record = self._recovery_record(raw if isinstance(raw, dict) else {},
                                        reason if type(reason) is str else "RUNTIME_RESTARTED")
         self._persist_reservation(record)
@@ -480,52 +490,29 @@ class SiteManager:
                 "unproven_job_ids": sorted(unproven)[:64],
                 "recovery_id": uuid.uuid4().hex, "job_ids": set()}
 
+    def _storage_event(self, event: str, exc: BaseException, *, level: str = "ERROR",
+                       **fields: Any) -> None:
+        # The same full or failing disk may refuse the log line too.
+        with suppress(OSError, PlasmaError):
+            self.server_log.event(level, event, ppu_id=self.config.ppu.id,
+                                  error=_storage_error(exc), **fields)
+
     def _persist_reservation(self, record: dict[str, Any] | None) -> None:
         """Durable PPU state; a failed write is logged, the memory state still blocks."""
+        if record is not None and record.get("reason") == "RESERVATION_STATE_UNREADABLE":
+            return  # the file is the evidence; it isolates every restart until recovery
         try:
-            if record is None and self._replay_guard_required():
-                self._write_replay_guard()
-            elif record is None:
+            if record is None:
                 self._reservation_path.unlink(missing_ok=True)
             else:
                 atomic_write_json(self._reservation_path, {
                     key: (sorted(value) if isinstance(value, set) else value)
                     for key, value in record.items() if key not in ("deadline", "token")})
-        except OSError as exc:
-            self.server_log.event("ERROR", "ppu_resource_reservation_persist_failed",
-                                  ppu_id=self.config.ppu.id, error=type(exc).__name__)
+        except (OSError, PlasmaError) as exc:
+            self._storage_event("ppu_resource_reservation_persist_failed", exc)
             if record is not None and record["state"] == "ACTIVE":
                 raise PlasmaError(ErrorCode.PPU_BUSY,
                                   "PPU Resource Reservation could not be made durable") from None
-
-    def _replay_guard_required(self) -> bool:
-        try:
-            return self.output.replay_floor() > 0
-        except PlasmaError:
-            return True  # unreadable floor: keep isolating an older Runtime
-
-    def _write_replay_guard(self) -> None:
-        atomic_write_json(self._reservation_path, {
-            "state": "RECOVERY_REQUIRED", "reason": REPLAY_FLOOR_GUARD_REASON,
-            "unproven_job_ids": []})
-        fd = os.open(self._reservation_path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-
-    def _ensure_replay_guard(self) -> bool:
-        """Before any prune: a durable record must isolate an older Runtime."""
-        with self._execution_lock:
-            if self._reservation_path.is_file():
-                return True  # a Reservation record or the guard: both isolate
-            try:
-                self._write_replay_guard()
-            except OSError as exc:
-                self.server_log.event("ERROR", "ppu_replay_floor_guard_failed",
-                                      ppu_id=self.config.ppu.id, error=type(exc).__name__)
-                return False  # keep tombstones; never prune unguarded
-            return True
 
     def _guard_reserved_fpga_identity(self, job_id: str, identity: Any) -> None:
         """U8: one loaded FPGA image for the whole Batch Reservation.
@@ -565,6 +552,28 @@ class SiteManager:
                               observed_image_id=(observed or {}).get("image_id"))
         raise self._reservation_busy("reserved FPGA identity changed", reservation)
 
+    def _require_site_released(self, site_id: int, reservation: dict[str, Any] | None) -> None:
+        """One Job at a time per Site: only called under _execution_lock.
+
+        The next Job is admitted, never queued, once the previous one ended and
+        its own result proves SAFE_OFF. A new Reservation starts clean: the old
+        one was released with proof, or an operator recovered it. A Package
+        Action has no Reservation; the Site Worker's own seal guards the Site.
+        """
+        job_id = self._site_jobs.get(site_id)
+        lease = self._execution_lease
+        active = lease is not None and job_id in lease.job_ids
+        if not active and (reservation is None or job_id not in reservation["job_ids"]
+                           or self._job_safe_off_proven(job_id)):
+            return
+        raise PlasmaError(
+            ErrorCode.SITE_BUSY,
+            f"SITE{site_id} " + ("is executing a Job" if active else
+                                 "is blocked: SAFE_OFF of its last Job is not proven"),
+            recoverable=active,
+            context={"site_id": site_id, "blocking_job_id": job_id,
+                     "blocking_reason": "JOB_ACTIVE" if active else "SAFE_OFF_NOT_PROVEN"})
+
     def _job_safe_off_proven(self, job_id: str) -> bool:
         """This PPU's own terminal Job result proves the Site is safe."""
         if job_id in self._safe_off_settled:
@@ -575,8 +584,8 @@ class SiteManager:
             return False
         if not runtime.state.terminal or runtime.result is None:
             return False
-        if runtime.attempt == 0:
-            return True  # no interface attempt: hardware never touched
+        if runtime.attempt == 0 or runtime.hardware_untouched:
+            return True  # hardware never touched
         result = runtime.result
         evidence = [item for item in result.details.values() if isinstance(item, dict)]
         if any(item.get("safe_off") is True for item in evidence):
@@ -618,8 +627,31 @@ class SiteManager:
             unproven_job_count=len(unproven))
         return self._reservation
 
+    def _isolate_unreadable_receipts(self) -> None:
+        """The same storage holds the Reservation record: no new
+        Job until an operator recovers. New damage renews ``recovery_id``, so a
+        recovery never accepts damage that came after it was read."""
+        self._isolated_receipts |= self.output.unreadable
+        record = self._reservation or {}
+        recovering = record.get("state") == "RECOVERY_REQUIRED"
+        self._reservation = {
+            **self._recovery_record(
+                record, record["reason"] if recovering else "RECEIPT_STORAGE_UNREADABLE",
+                None if recovering else [job for job in record.get("job_ids", ())
+                                         if not self._job_safe_off_proven(job)]),
+            "unreadable_receipts": sorted(self._isolated_receipts)[:64],
+            "unreadable_receipt_count": len(self._isolated_receipts)}
+        self._persist_reservation(self._reservation)
+        with suppress(OSError, PlasmaError):  # isolated either way
+            self.server_log.event("ERROR", "ppu_receipt_storage_unreadable",
+                                  ppu_id=self.config.ppu.id, count=len(self._isolated_receipts),
+                                  receipts=self._reservation["unreadable_receipts"],
+                                  error=self.output.unreadable_error)
+
     def _reservation_now(self) -> dict[str, Any] | None:
         """Only called under _execution_lock; applies TTL without dropping safety."""
+        if self.output.unreadable - self._isolated_receipts:
+            self._isolate_unreadable_receipts()
         record = self._reservation
         if record is None or record["state"] == "RECOVERY_REQUIRED":
             return record
@@ -659,7 +691,8 @@ class SiteManager:
             return {"state": "NONE", "ppu_id": self.config.ppu.id, "epoch": self._runtime_epoch}
         view = {key: record[key] for key in (
             "state", "ppu_id", "owner_id", "epoch", "asset_set_sha256", "generation",
-            "resource_set_sha256", "reason", "recovery_id", "reserved_epoch") if key in record}
+            "resource_set_sha256", "reason", "recovery_id", "reserved_epoch",
+            "unreadable_receipts", "unreadable_receipt_count") if key in record}
         view["epoch"] = self._runtime_epoch
         if isinstance(record.get("fpga_identity"), dict):
             view["fpga_image_id"] = record["fpga_identity"].get("image_id")
@@ -1193,18 +1226,19 @@ class SiteManager:
                 "target (exact ICPN) is required for a real-hardware Job",
                 context={"site_id": request.site_id},
             )
-        if worker.queue.full():
-            raise PlasmaError(
-                ErrorCode.SITE_BUSY,
-                f"SITE{request.site_id} queue is full",
-                recoverable=True,
-            )
 
         enqueue_started = (time.monotonic()
                            if os.environ.get("PLASMA_M0_TIMING") == "1" else None)
-        # PERF-04-03: bounded timestamp replay window before the exact-ID guard.
-        self.output.check_job_admission(request.job_id, legacy=trusted_provider is not None)
-        if self.output.job_directory(request.job_id).exists():
+        if trusted_provider is None and job_id_timestamp(request.job_id) is None:
+            raise PlasmaError(ErrorCode.INVALID_ARGUMENT,
+                              "job_id must be canonical job-YYYYMMDD-HHMMSS-xxxxxxxx",
+                              context={"job_id_admission": "NON_CANONICAL"})
+        # A Job runs only under the ACTIVE Reservation's token, which no earlier
+        # Batch or Runtime shares. Within that Reservation its own list of Job
+        # IDs outlives the Receipt, so an acknowledged Job cannot run again.
+        with self._execution_lock:
+            reserved = request.job_id in (self._reservation or {}).get("job_ids", ())
+        if reserved or self.output.has_record(request.job_id):
             raise PlasmaError(ErrorCode.DUPLICATE_JOB,
                               f"persisted Job already exists: {request.job_id}")
         pending = [runtime.request for runtime in self.registry.all() if not runtime.state.terminal]
@@ -1283,6 +1317,7 @@ class SiteManager:
                 execution_owner_kind=owner_kind, execution_owner_id=owner_id,
                 admission_timing_ms=timing)
             worker.enqueue(runtime)
+            self._site_jobs[request.site_id] = request.job_id
         except Exception:
             self.registry.discard(request.job_id)
             with self._execution_lock:  # refused before enqueue: never ran
@@ -1300,6 +1335,12 @@ class SiteManager:
                        admission_timing_ms=timing)
         return runtime.future
 
+    def acknowledge_evidence(self, ppu_id: str, site_id: int, job_id: str, **ack: Any) -> str:
+        verdict = self.output.acknowledge_evidence(ppu_id, site_id, job_id, **ack)
+        with suppress(PlasmaError):  # no longer resident: only the Receipt counted
+            self.registry.get(job_id).evidence_acknowledged = True
+        return verdict
+
     async def submit(self, request: JobRequest) -> JobResult:
         return await self.enqueue(request)
 
@@ -1309,6 +1350,7 @@ class SiteManager:
         already_terminal = runtime.state.terminal
         worker.cancel(runtime)
         runtime.updated_at = iso_now()
+        self.registry.changes += 1
         self.server_log.event(
             "INFO",
             "job_cancel_requested",
@@ -1333,7 +1375,21 @@ class SiteManager:
             reservation = self.resource_reservation_snapshot()
             execution = self.execution_lease_snapshot()
             activation = self.runtime_quiesce_snapshot()
+            operation, jobs = self._operation_state(), self.registry.all()
+            if operation == "IDLE" and reservation["state"] == "RECOVERY_REQUIRED":
+                operation = "RECOVERY"
+            elif operation == "IDLE" and (
+                    reservation["state"] != "NONE" or execution["busy"]
+                    or activation.get("active") is not False
+                    or any(not job.state.terminal for job in jobs)
+                    # A finished Job releases its lease before its Site is idle.
+                    or any(worker.state is not SiteState.IDLE for worker in self.workers.values())):
+                operation = "BUSY"
         return {
+            # Observation only: admission reads its own authorities.
+            "operation_state": operation,
+            # Never repeats: new after every Job, cancel request and Runtime start.
+            "revision": f"{self._runtime_epoch}:{self.registry.changes}",
             "ppu_id": ppu.id,
             "facility_id": ppu.facility_id,
             "model": ppu.model,
@@ -1421,7 +1477,7 @@ class SiteManager:
         for runtime in reversed(self.registry.all() if resolve_resources else []):
             current_id = runtime.request.site_id
             if (current_id in site_ids and runtime.state.terminal and runtime.result is not None
-                    and not self.output.receipt_acknowledged(runtime.request.job_id)):
+                    and not runtime.evidence_acknowledged):
                 if terminal_count_by_site.get(current_id, 0) >= 16 or len(terminal_evidence) >= 32:
                     terminal_evidence_overflow += 1
                     continue

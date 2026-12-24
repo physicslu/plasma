@@ -183,6 +183,37 @@ class FleetObservationDurabilityTests(unittest.TestCase):
             self.assertEqual(last_known["observed_at"], "2026-08-19T06:01:00+00:00")
             self.assertTrue(last_known["sites"][1]["enabled"])
 
+    def test_only_new_content_is_written_and_last_seen_is_not_last_persisted(self):
+        writes = []
+
+        class Counting(SQLiteObservationPersistence):
+            def replace(self, records):
+                writes.append(1)
+                super().replace(records)
+
+        def seen(store):
+            return store.fleet_snapshot()["ppus"][0]["observation"]
+
+        def at(second, enabled_sites=1):
+            return fleet_snapshot(f"2026-08-19T06:00:{second:02d}+00:00", healthy=True,
+                                  enabled_sites=enabled_sites)
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "observations.sqlite3"
+            store = FleetObservationStore(
+                SequenceFleetSource([at(0), at(2), at(4), at(6, 2)]), Counting(path))
+            stamps = [(o["last_success_at"][17:19], o["last_persisted_at"][17:19])
+                      for o in (seen(store) for _ in range(4))]
+            self.assertEqual(stamps, [("00", "00"), ("02", "00"), ("04", "00"), ("06", "06")])
+            self.assertEqual(len(writes), 2)
+
+            # Restart: unchanged content is not written again.
+            again = FleetObservationStore(SequenceFleetSource([at(8, 2)]), Counting(path))
+            observed = seen(again)
+            self.assertEqual((observed["last_success_at"][17:19], observed["last_persisted_at"][17:19]),
+                             ("08", "06"))
+            self.assertEqual(len(writes), 2)
+
     def test_write_failure_keeps_current_fleet_state_and_is_retried(self):
         class FlakyPersistence:
             mode = "sqlite"
