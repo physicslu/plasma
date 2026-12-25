@@ -47,7 +47,7 @@ Read [Common](docs/development/plasma-development-common.md) for shared executio
 
 **GOS test host (`ssh gos`).** GitHub is the source of truth and SWPC the development host; GOS runs non-hardware tests only and neither edits nor commits product code. All sessions share one clone, `/data/plasma`, updated by `git fetch`; each test uses its own worktree in `/data/plasma-worktrees`, and evidence is staged in `/data/plasma-evidence`, then copied to SWPC with SHA-256.
 - Before any test, `findmnt /data` must show the data disk; otherwise stop, so nothing large lands on the system disk. Confirm the full commit SHA. For uncommitted code keep the complete diff, the untracked files and their SHA-256.
-- Reuse the interpreter and packages in `/data/plasma-worktrees/.env`. Never change `/data/plasma-os`, `/data/yocto`, `/data/toolchains`, `/data/artifacts`, `/data/logs` or `/data/lost+found`, and keep Z2 and other hardware credentials off GOS.
+- Give every worktree its own Python environment: an editable install is bound to one worktree. Share only the interpreter and tools in `/data/plasma-worktrees/.env` and the download cache. Never change `/data/plasma-os`, `/data/yocto`, `/data/toolchains`, `/data/artifacts`, `/data/logs` or `/data/lost+found`, and keep Z2 and other hardware credentials off GOS.
 - Choose SWPC or GOS by their actual load, counting Yocto builds. A formal performance comparison runs both versions on one host with no other test or Yocto build active. Never interrupt another session's test.
 
 ## Verification and evidence
