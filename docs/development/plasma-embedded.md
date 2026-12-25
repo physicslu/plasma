@@ -56,6 +56,8 @@ authorized maintenance execution, stop the Worker, prove no Runtime lease,
 OpenOCD process or admission record, run `recover <site> --operator <name>`
 to verify SAFE_OFF and archive the marker with its evidence, then restart the
 Worker and check fresh admission. Any unproven check leaves the seal in place.
+The evidence is durable before the marker is removed; go on only after
+`RECOVERED`, and run the same command again after an interruption.
 
 ## Z2 SSH/sudo and hardware recovery boundary (normative)
 
