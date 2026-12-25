@@ -45,6 +45,11 @@ Read [Common](docs/development/plasma-development-common.md) for shared executio
 
 **Canonical operator paths.** Reuse [plasmactl](utilities/plasmactl/README.md); do not create parallel CLIs or wrappers. Bundle v3 is the only admitted Bundle wire format. Use the canonical Bootstrap/API, Coordinator, recovery and package contracts rather than inventing alternate deployment or admission paths. SWPC project root is `/storage/projects/plasma/`; its `repo/` is the canonical owner checkout (clean on main; read-only unless separately authorized). Follow the [SWPC workspace policy](docs/development/plasma-development-common.md) for source, deployment, archive and evidence writes.
 
+**GOS test host (`ssh gos`).** GitHub is the source of truth and SWPC the development host; GOS runs non-hardware tests only and neither edits nor commits product code. All sessions share one clone, `/data/plasma`, updated by `git fetch`; each test uses its own worktree in `/data/plasma-worktrees`, and evidence is staged in `/data/plasma-evidence`, then copied to SWPC with SHA-256.
+- Before any test, `findmnt /data` must show the data disk; otherwise stop, so nothing large lands on the system disk. Confirm the full commit SHA. For uncommitted code keep the complete diff, the untracked files and their SHA-256.
+- Reuse the interpreter and packages in `/data/plasma-worktrees/.env`. Never change `/data/plasma-os`, `/data/yocto`, `/data/toolchains`, `/data/artifacts`, `/data/logs` or `/data/lost+found`, and keep Z2 and other hardware credentials off GOS.
+- Choose SWPC or GOS by their actual load, counting Yocto builds. A formal performance comparison runs both versions on one host with no other test or Yocto build active. Never interrupt another session's test.
+
 ## Verification and evidence
 
 - **Evidence Before Code.** Identify the actual failure, current source/entry point and observed behavior before editing. For observations, prefer executable code/config, the canonical CLI, package manifests, tests, current documentation, then history. The source hierarchy is not authority to override a normative constraint. Never infer product support from a label, metadata, mock or successful tool exit.
