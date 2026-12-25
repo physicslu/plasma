@@ -241,6 +241,27 @@ def test_a_late_stage_checkpoint_never_replaces_the_outcome(tmp_path, monkeypatc
     asyncio.run(scenario())
 
 
+def test_a_stage_checkpoint_of_a_job_that_still_ends_well_lands_before_it(tmp_path, monkeypatch):
+    """A Provider may report a failed stage and still finish the Job."""
+    async def scenario():
+        async with ppu(tmp_path) as unit:
+            token = (await unit.reserve("acquire"))["token"]
+            handler = unit.manager.workers[1].handler
+            execute = handler.execute
+
+            async def recovered(request, stage_callback):
+                output = await execute(request, stage_callback)
+                await stage_callback("verify", "failed", {})
+                return output
+            monkeypatch.setattr(handler, "execute", recovered)
+            Late(monkeypatch, OutputManager, "write_state", writes("running", stage_state="failed"))
+            job = _m3_job(unit.identity, 1, token=token)
+            assert (await unit.manager.enqueue(job)).state is JobState.SUCCESS
+            await asyncio.wait({unit.manager.registry.get(job.job_id).checkpoint})
+            assert unit.manager.output.terminal_receipt(job.job_id)["state"] == "success"
+    asyncio.run(scenario())
+
+
 def test_a_slow_stage_checkpoint_keeps_the_real_error(tmp_path, monkeypatch):
     """The write outlasts the Job deadline: still the stage's error, not a timeout."""
     async def scenario():
@@ -300,6 +321,21 @@ def test_a_bad_bundle_found_at_admission_isolates_before_the_answer(tmp_path, mo
             assert not unit.manager.interfaces[1].calls
             assert not unit.manager.output.has_record(job.job_id)
             assert unit.manager.execution_lease_snapshot()["busy"] is False
+    asyncio.run(scenario())
+
+
+def test_a_receipt_found_unreadable_at_admission_isolates_before_the_answer(tmp_path):
+    async def scenario():
+        async with ppu(tmp_path) as unit:
+            token = (await unit.reserve("acquire"))["token"]
+            damaged = receipt(unit.manager, new_job_id())
+            unit.manager.output.maintain_receipts()  # indexed while it was still readable
+            with unreadable(damaged):
+                with pytest.raises(PlasmaError):
+                    await unit.submit(_m3_job(unit.identity, 1, token=token))
+                saved = json.loads(unit.path.read_text())
+            assert (saved["state"], saved["reason"]) == ("RECOVERY_REQUIRED", "RECEIPT_STORAGE_UNREADABLE")
+            assert not unit.manager.interfaces[1].calls
     asyncio.run(scenario())
 
 
