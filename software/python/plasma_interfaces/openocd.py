@@ -4,7 +4,6 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from plasma_core import job_timing
 from plasma_core.enums import Operation
 from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_core.models import JobRequest
@@ -50,10 +49,8 @@ class OpenOCDInterface(BaseInterface):
             str(options.get("normalized_image_root", DEFAULT_IMAGE_ROOT))
         )
         self._request: JobRequest | None = None
-        self._prepared_profile: dict[str, Any] | None = None
         # Installed by the trusted Runtime composition, never by Job metadata.
         self.opf_flash_executor: Callable[..., Awaitable[dict[str, Any]]] | None = None
-        self.opf_flash_preflight: Callable[..., dict[str, Any]] | None = None
         self.opf_memory_executor: Callable[..., Awaitable[dict[str, Any]]] | None = None
         self._context: RuntimeJobContext | None = None
         # Worker receipt of the prepared ``read`` Job (bytes excluded).
@@ -164,7 +161,6 @@ class OpenOCDInterface(BaseInterface):
             raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED,
                               "RUNTIME_CONTEXT_JOB_MISMATCH")
         binding = self._binding(request.operation)
-        self._prepared_profile = None
         if binding.get("execution_backend") == "neutral-memory":
             if self.opf_memory_executor is None:
                 raise PlasmaError(ErrorCode.INTERFACE_NOT_CONFIGURED, "OPF_MEMORY_NOT_WIRED")
@@ -173,21 +169,10 @@ class OpenOCDInterface(BaseInterface):
             self._request = request
             self.operation_evidence = None
             return
-        if self.opf_flash_preflight is None:
+        if self.opf_flash_executor is None:
             raise PlasmaError(ErrorCode.INTERFACE_NOT_CONFIGURED, "OPF_RUNTIME_NOT_WIRED")
-        try:
-            with job_timing.span("prepare_preflight"):
-                # U4: the one Active-Set verification of this Job; execution
-                # reuses it rather than verifying the same Set a second time.
-                self._prepared_profile = self.opf_flash_preflight(
-                    active_asset_set=thaw(self._context.active_asset_set), target=request.target,
-                    site_id=request.site_id, image_size=request.image_size,
-                    job_binding=thaw(self._context.admitted_job_binding),
-                    provider=request.metadata.get("provider"), profile=request.metadata.get("profile"),
-                    operation=request.operation.value)
-        except (ValueError, OSError, KeyError, TypeError) as exc:
-            raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED,
-                              "OPF_FLASH_DENIED:" + str(exc)) from exc
+        # The executor verifies the Active Set off the event loop, before it
+        # opens any Site session: file reads here would stop every STATUS reply.
         self._request = request
         self.operation_evidence = None
 
@@ -228,7 +213,6 @@ class OpenOCDInterface(BaseInterface):
             job_binding=thaw(self._context.admitted_job_binding),
             stage_event=self.stage_event,
             attempt=self._context.attempt,
-            pinned_profile=self._prepared_profile,
             fpga_identity_guard=self._context.fpga_identity_guard,
         ))
 
@@ -298,6 +282,5 @@ class OpenOCDInterface(BaseInterface):
     async def safe_shutdown(self) -> None:
         # The context never outlives the Job it was bound for.
         self._request = None
-        self._prepared_profile = None
         self._context = None
         self.operation_evidence = None

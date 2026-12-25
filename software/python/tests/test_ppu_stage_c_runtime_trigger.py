@@ -310,5 +310,4 @@ def test_platform_wires_openocd_without_per_site_socket_configuration(tmp_path):
     for interface in (physical, legacy):
         assert interface.site_worker_ready
         assert interface._site_worker.socket_path == socket_path
-        assert callable(interface.opf_flash_preflight)
         assert callable(interface.opf_flash_executor)

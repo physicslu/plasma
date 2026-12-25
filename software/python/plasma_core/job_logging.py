@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import errno
 import json
 import os
@@ -143,6 +144,8 @@ class OutputManager:
     on_diagnostics_error: Callable[[str, OSError], None] | None = field(
         default=None, repr=False, compare=False)
     _reported: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
+    # The Receipt an ACK is ending in its thread; leaves only after _live has.
+    _ending: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
     _loose_bytes: int = field(default=0, init=False, repr=False, compare=False)
     unreadable_error: str | None = field(default=None, init=False, repr=False, compare=False)
     # Receipts whose entries could not be read (names; never removed here).
@@ -178,6 +181,19 @@ class OutputManager:
                 del state[key]
         self.write_state(result.job_id, state)
         self.write_result(result)
+
+    # The Runtime answers STATUS on its event loop, so a slow disk must not be
+    # waited for there. Each call returns only once its files are durable.
+    async def write_state_off_loop(self, job_id: str, data: dict[str, Any]) -> None:
+        await asyncio.to_thread(self.write_state, job_id, data)
+        self.job_directory(job_id)  # a scan during the write may have missed it
+
+    async def write_terminal_off_loop(self, state: dict[str, Any], result: JobResult) -> None:
+        await asyncio.to_thread(self.write_terminal, state, result)
+
+    async def acknowledge_off_loop(self, ppu_id: str, site_id: int, job_id: str,
+                                   **ack: Any) -> str:
+        return await asyncio.to_thread(self.acknowledge_evidence, ppu_id, site_id, job_id, **ack)
 
     def terminal_receipt(self, job_id: str) -> dict[str, Any]:
         directory = self.job_directory(job_id)
@@ -258,16 +274,20 @@ class OutputManager:
             target = self.root / (PRUNING_PREFIX + job_id)
             with suppress(OSError):
                 shutil.rmtree(target)
-        if os.name == "nt":
-            from .windows_state import replace
+        self._ending.add(job_id)
+        try:
+            if os.name == "nt":
+                from .windows_state import replace
 
-            replace(source, target, replace_existing=False)
-        else:
-            os.rename(source, target)
-            if sync:
-                _fsync_directory(self.root)
-        if self._live is not None:
-            self._live.discard(job_id)
+                replace(source, target, replace_existing=False)
+            else:
+                os.rename(source, target)
+                if sync:
+                    _fsync_directory(self.root)
+            if self._live is not None:
+                self._live.discard(job_id)
+        finally:
+            self._ending.discard(job_id)
         if keep_diagnostics:
             self._note_diagnostics(target)
         else:
@@ -374,10 +394,12 @@ class OutputManager:
         now = datetime.now(timezone.utc).timestamp() if now is None else now
         if not admission or self._live is None:
             self._index_receipts()
-        names = [name for name in self._live if self.has_record(name, "job_state.json")]
+        # Copies: another Job's write or ACK may end in its thread meanwhile.
+        live, diagnostics = list(self._live), list(self._diagnostics.values())
+        names = [name for name in live if self.has_record(name, "job_state.json")]
         used = ((self.root.stat().st_size if self.root.exists() else 0) + self._loose_bytes
-                + sum(self._live_bytes(name) for name in self._live)
-                + sum(size for _age, size in self._diagnostics.values()))
+                + sum(self._live_bytes(name) for name in live)
+                + sum(size for _age, size in diagnostics))
 
         def full() -> bool:
             return (len(names) + len(self._diagnostics) + int(admission) > self.max_receipts
@@ -409,12 +431,23 @@ class OutputManager:
 
     @staticmethod
     def _tree_bytes(directory: Path) -> int:
-        return directory.lstat().st_size + sum(
-            p.lstat().st_size for p in directory.rglob("*") if not p.is_symlink())
+        used = directory.lstat().st_size
+        for path in directory.rglob("*"):
+            try:
+                used += 0 if path.is_symlink() else path.lstat().st_size
+            except FileNotFoundError:
+                if not path.name.endswith(".tmp"):  # a finished write renamed its temporary
+                    raise
+        return used
 
     def _live_bytes(self, name: str) -> int:
         try:
             return self._tree_bytes(self.root / name) if (self.root / name).is_dir() else 0
+        except FileNotFoundError:
+            # Normal only for a Receipt its own ACK is ending or has ended.
+            if name in self._ending or name not in (self._live or ()):
+                return 0
+            raise
         except OSError as exc:
             self._note_unreadable(name, exc)
             return 0  # size unknown; still counted as a Receipt
