@@ -21,7 +21,8 @@ from plasma_interfaces.axi_spi import (
 )
 from plasma_interfaces.linux_mmio import LinuxMMIO
 from plasma_interfaces.pin_router import PinRouter
-from ppu_site_worker import MemoryProfile, TransportDenied, TransportUnknown
+from ppu_site_worker import (ImageChangedBeforeHardware, MemoryProfile, TransportDenied,
+                             TransportUnknown, require_image_unchanged)
 
 
 @dataclass
@@ -32,7 +33,8 @@ class SpiJobSession:
 
 
 @contextmanager
-def root_spi_job_session(site, *, requested_hz, admit, revoke, router_library):
+def root_spi_job_session(site, *, requested_hz, admit, revoke, router_library,
+                         confirm_image=lambda: None):
     """Existing SPI Root admission and exact same-Site MMIO ownership.
 
     No blind revoke on uncertainty. The trusted caller owns the C-3 Job
@@ -47,6 +49,13 @@ def root_spi_job_session(site, *, requested_hz, admit, revoke, router_library):
     apertures = site_apertures(site, programmable=True)
     resource = (apertures[0].base, apertures[1].base, SPI_ROUTE)
     clock_base = apertures[2].base
+    def proven_revoke() -> None:
+        revoked = revoke(site)
+        if (revoked.get("result") != "SITE_ADMISSION_RECORD_REVOKED"
+                or revoked.get("site_id") != site
+                or revoked.get("existed") is not True or os.path.lexists(record)):
+            raise TransportUnknown("SPI_ADMISSION_REVOKE_UNPROVEN")
+
     receipt = admit(site)
     if (receipt.get("result") != "SITE_ADMISSION_RECORD_ISSUED"
             or receipt.get("site_id") != site
@@ -57,6 +66,12 @@ def root_spi_job_session(site, *, requested_hz, admit, revoke, router_library):
         raise TransportUnknown("SPI_ADMISSION_RECEIPT_INVALID")
     # The existing Root record, not Job data, proves the divider aperture.
     _verify_admission(site, resource, clock_base)
+    try:
+        confirm_image()
+    except ImageChangedBeforeHardware:
+        # No aperture is open yet, so removing our own record is safe.
+        proven_revoke()
+        raise
     with LinuxMMIO(apertures, site_owner=site, site_owner_protocol="spi") as mmio:
         with mmio.claim_site(site, resource[0]) as spi, \
              mmio.claim_site(site, resource[1]) as pins, \
@@ -70,11 +85,7 @@ def root_spi_job_session(site, *, requested_hz, admit, revoke, router_library):
                 yield session
             # Native release must have completed; retain Linux locks until
             # the matching Root record is removed and absence is observed.
-            revoked = revoke(site)
-            if (revoked.get("result") != "SITE_ADMISSION_RECORD_REVOKED"
-                    or revoked.get("site_id") != site
-                    or revoked.get("existed") is not True or os.path.lexists(record)):
-                raise TransportUnknown("SPI_ADMISSION_REVOKE_UNPROVEN")
+            proven_revoke()
     session.release_verified = True
 
 
@@ -109,7 +120,8 @@ class SpiReadVerifyAdapter:
         return self._startup_sealed_sites()
 
     def run(self, site, operation, *, deadline, cancel, image=None,
-            flash_range=None, operations=None, finalization="NO_RESET", stage_event=None):
+            flash_range=None, operations=None, finalization="NO_RESET", stage_event=None,
+            expected_identity=None):
         bound = image if operation == "programming" else flash_range
         if (site not in self.supported_sites or finalization != "NO_RESET"
                 or operation not in self.operations or bound is None
@@ -138,7 +150,9 @@ class SpiReadVerifyAdapter:
         try:
             if operation == "programming" and stage_event is not None:
                 stage_event("verify", "started")
-            with self._session_factory(site, requested_hz=hz) as session:
+            confirm = {} if expected_identity is None else {
+                "confirm_image": lambda: require_image_unchanged(self._identity, expected_identity)}
+            with self._session_factory(site, requested_hz=hz, **confirm) as session:
                 if session.nominal_sck_hz != MAX_SCK_HZ // divisor:
                     raise TransportUnknown("SPI_CLOCK_RECEIPT_MISMATCH")
                 actual = bytearray()
@@ -169,7 +183,7 @@ class SpiReadVerifyAdapter:
                 result = {"read_address": address, "read_length": length,
                           "bytes_read": length, "sha256": digest,
                           "data_base64": base64.b64encode(data).decode("ascii")}
-        except TransportUnknown:
+        except (TransportUnknown, ImageChangedBeforeHardware):
             raise
         except Exception as exc:
             raise TransportUnknown("SPI_SESSION_OUTCOME_UNPROVEN") from exc

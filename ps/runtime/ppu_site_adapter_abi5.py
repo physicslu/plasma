@@ -59,7 +59,7 @@ from typing import Any, Callable, Mapping
 from ppu_site_engine import EngineSelection
 from ppu_site_worker import (PROGRAMMING, FlashImage, FlashProfile, FlashRange,
                              SiteWorkerDenied, TransportDenied, TransportFailed,
-                             TransportUnknown, parse_operations)
+                             TransportUnknown, parse_operations, require_image_unchanged)
 
 DPIDR = re.compile(r"SWD DPIDR (0x[0-9a-fA-F]{8})")
 # OpenOCD's own observation of the executed Flash range (command_print output).
@@ -417,7 +417,8 @@ class Abi5OpenocdAdapter:
                         cancel: threading.Event, image: FlashImage | None,
                         flash_range: FlashRange | None,
                         stage_event: Callable[[str, str], None] | None = None,
-                        finalization: str = NO_RESET) -> Mapping[str, Any]:
+                        finalization: str = NO_RESET,
+                        expected_identity: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
         """``programming`` (ordered erase / program / verify list) or ``read``.
 
         One admitted OpenOCD session runs exactly the listed steps in order;
@@ -498,7 +499,8 @@ class Abi5OpenocdAdapter:
             argv = self._operation_argv(site, bound, actions, finalization)
             log, rc, safe_off = self._session(site, deadline=deadline, cancel=cancel,
                                               argv=argv, max_duration_s=300,
-                                              stage_event=emit)
+                                              stage_event=emit,
+                                              expected_identity=expected_identity)
             timing = self._session_timing.pop(site, None)
             if timing is not None:
                 base["timing_ms"] = timing
@@ -646,7 +648,8 @@ class Abi5OpenocdAdapter:
             flash_range: FlashRange | None = None,
             operations: tuple[str, ...] | None = None,
             stage_event: Callable[[str, str], None] | None = None,
-            finalization: str = NO_RESET) -> Mapping[str, Any]:
+            finalization: str = NO_RESET,
+            expected_identity: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
         if site not in self.supported_sites or operation not in self.operations:
             raise TransportDenied("OPERATION_OR_SITE_NOT_SUPPORTED")
         if finalization not in FINALIZATION_COMMANDS or (
@@ -660,11 +663,14 @@ class Abi5OpenocdAdapter:
                 raise TransportDenied("OPERATIONS_INVALID") from None
             return self._run_operations(site, steps, deadline=deadline, cancel=cancel,
                                         image=image, flash_range=flash_range,
-                                        stage_event=stage_event, finalization=finalization)
+                                        stage_event=stage_event, finalization=finalization,
+                                        expected_identity=expected_identity)
         if operation == "read":
             return self._run_operations(site, ("read",), deadline=deadline, cancel=cancel,
-                                        image=None, flash_range=flash_range)
-        log, rc, safe_off = self._session(site, deadline=deadline, cancel=cancel)
+                                        image=None, flash_range=flash_range,
+                                        expected_identity=expected_identity)
+        log, rc, safe_off = self._session(site, deadline=deadline, cancel=cancel,
+                                          expected_identity=expected_identity)
         connect, dpreg = DPIDR.findall(log), DPREG0.findall(log)
         values = {int(v, 16) for v in connect + dpreg}
         if rc == 0 and connect and dpreg and len(values) == 1:
@@ -673,14 +679,16 @@ class Abi5OpenocdAdapter:
         return {"result": "FAIL", "code": "DPIDR_NOT_READ", "openocd_rc": rc,
                 **safe_off.receipt()}
 
-    def verify_safe_off(self, site: int, *, deadline: float) -> Mapping[str, Any]:
+    def verify_safe_off(self, site: int, *, deadline: float,
+                        expected_identity: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
         """Operator recovery evidence: one admitted OpenOCD session (read-only
         ``dap init``) that ends with the ps_owner SAFE_OFF verification.
         Raises TransportDenied / TransportUnknown exactly like ``run``."""
         if site not in self.supported_sites:
             raise TransportDenied("OPERATION_OR_SITE_NOT_SUPPORTED")
         log, rc, safe_off = self._session(site, deadline=deadline,
-                                          cancel=threading.Event(), cleanup_probe=False)
+                                          cancel=threading.Event(), cleanup_probe=False,
+                                          expected_identity=expected_identity)
         return {"result": "SAFE_OFF_VERIFIED", "openocd_rc": rc,
                 "log_sha256": hashlib.sha256(log.encode()).hexdigest(),
                 **safe_off.receipt()}
@@ -689,7 +697,8 @@ class Abi5OpenocdAdapter:
                  argv: list[str] | None = None,
                  max_duration_s: float = OPENOCD_MAX_S,
                  cleanup_probe: bool = True,
-                 stage_event: Callable[[str, str], None] | None = None) -> tuple[str, Any, SafeOff]:
+                 stage_event: Callable[[str, str], None] | None = None,
+                 expected_identity: Mapping[str, Any] | None = None) -> tuple[str, Any, SafeOff]:
         """Run one admitted OpenOCD session and observe its safe release.
 
         Returns only on a session that proved SAFE_OFF; the returned
@@ -730,6 +739,7 @@ class Abi5OpenocdAdapter:
             openocd_argv = with_route(self._argv(site) if argv is None else argv,
                                  self.adapter_driver, site,
                                  admitted_route(a.stdout, site))
+            require_image_unchanged(self.identity, expected_identity)
         except TransportDenied:
             if not self._revoke(site):
                 raise TransportUnknown("ADMISSION_REVOKE_FAILED")
@@ -822,7 +832,8 @@ class Abi5OpenocdAdapter:
             if child is None:
                 raise TransportDenied("OPENOCD_START_FAILED:" + operation_error)
             try:
-                self.verify_safe_off(site, deadline=time.monotonic() + CLEANUP_PROBE_MAX_S)
+                self.verify_safe_off(site, deadline=time.monotonic() + CLEANUP_PROBE_MAX_S,
+                                     expected_identity=expected_identity)
             except Exception as exc:
                 raise TransportUnknown((reason or operation_error) + ":CLEANUP_UNVERIFIED:" +
                                        getattr(exc, "code", type(exc).__name__)) from None

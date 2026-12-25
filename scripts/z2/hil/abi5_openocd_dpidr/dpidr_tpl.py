@@ -45,6 +45,8 @@ if ok:
                 out["openocd"]={"rc":"TIMEOUT_KILLED_CHILD","log":str((e.stdout or b"")[-6000:])+str((e.stderr or b"")[-6000:])}
             out["openocd_s"]=round(time.monotonic()-t0,3)
     finally:
+      # Never remove a record another owner holds.
+      if a.returncode==0:
         r=subprocess.run([PY,"-I","-B",ADM,"revoke",SITE],capture_output=True,text=True,timeout=60)
         out["revoke"]={"rc":r.returncode,"out":r.stdout[-500:]}
 post=out["post"]=facts()
