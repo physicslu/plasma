@@ -332,6 +332,10 @@ class SiteWorker:
                 image_sha256=request.image_sha256 if request.has_image else None,
                 image_reference_scheme=request.image_ref.scheme if request.image_ref else None,
             )
+            await logger.written()  # a trail that cannot be kept runs nothing
+            if runtime.cancel_requested:  # cancelled during that wait
+                await self._finish_cancelled(runtime, logger, started=True)
+                return
             started_monotonic = time.monotonic()
 
             def timing_sink(phase: str, **fields: Any) -> None:
@@ -481,6 +485,12 @@ class SiteWorker:
                         await asyncio.shield(runtime.checkpoint)
                     except PlasmaError as exc:
                         final_error = exc
+                else:
+                    runtime.outcome_decided = True  # too late to cancel, as below
+                try:
+                    await logger.written()
+                except PlasmaError as exc:
+                    final_error = final_error or exc
 
                 if final_error is None:
                     runtime.attempt_history.append(
@@ -686,6 +696,7 @@ class SiteWorker:
                 failure_source=result.error.failure_source if result.error else None,
                 output_files=result.output_files,
             )
+            await logger.written()
             self._publish_terminal(runtime, result)
 
     async def _finish_cancelled(
@@ -723,4 +734,5 @@ class SiteWorker:
         runtime.stage_state = "cancelled"
         await self._write_terminal(runtime, result, detail)
         logger.event("job_cancelled", level="WARNING", state=result.state.value)
+        await logger.written()
         self._publish_terminal(runtime, result)
