@@ -225,10 +225,19 @@ class SiteWorker:
             await self._write_terminal(runtime, result, detail)
         self._publish_terminal(runtime, result)
 
+    async def _write_checkpoint(self, runtime: JobRuntime) -> None:
+        """Durable before the Job goes on. The thread outlives a cancelled or
+        timed out attempt, so the outcome waits for it."""
+        runtime.checkpoint = asyncio.create_task(self.output.write_state_off_loop(
+            runtime.request.job_id, self._state_payload(runtime)))
+        await asyncio.shield(runtime.checkpoint)
+
     async def _write_terminal(self, runtime: JobRuntime, result: JobResult,
                               error: ErrorDetail | None) -> None:
         """Make the outcome durable while the Job still counts as running."""
         runtime.outcome_decided = True
+        if runtime.checkpoint is not None:  # an older state must never land after it
+            await asyncio.wait({runtime.checkpoint})
         runtime.updated_at = iso_now()
         await self.output.write_terminal_off_loop(
             {**self._state_payload(runtime, error), "state": result.state.value}, result)
@@ -304,7 +313,10 @@ class SiteWorker:
             runtime.started_at = iso_now()
             runtime.updated_at = runtime.started_at
             self.state = SiteState.RUNNING
-            self.output.write_state(request.job_id, self._state_payload(runtime))
+            await self._write_checkpoint(runtime)
+            if runtime.cancel_requested:  # cancelled during the write: nothing has run
+                await self._finish_cancelled(runtime, logger, started=True)
+                return
             logger.event(
                 "job_started",
                 operation=request.operation.value,
@@ -382,7 +394,7 @@ class SiteWorker:
                 # checkpoint and native operation guard survive a crash; keep
                 # failure checkpoints and persist the observed trace at terminal.
                 if event == "failed":
-                    self.output.write_state(request.job_id, self._state_payload(runtime))
+                    await self._write_checkpoint(runtime)
                 logger.event(f"stage_{event}", level=level, stage=name, **fields)
 
             # Job-scoped Provider selection; same SiteWorker and PPU lease.
@@ -629,8 +641,10 @@ class SiteWorker:
             )
 
             if state is JobState.SUCCESS and output.read_sections:
+                runtime.outcome_decided = True  # too late to cancel, as in _write_terminal
                 try:
-                    paths = self.output.write_read_sections(
+                    paths = await asyncio.to_thread(
+                        self.output.write_read_sections,
                         request.job_id,
                         request.site_id,
                         output.read_sections,

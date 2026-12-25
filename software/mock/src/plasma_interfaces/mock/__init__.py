@@ -480,7 +480,7 @@ class MockInterface(BaseInterface):
         self._validate_range(address, len(image))
         await self._before("program", progress, len(image))
         assert self.image_store is not None
-        ref = self.image_store.put(image)
+        ref = await asyncio.to_thread(self.image_store.put, image)
         self.flash_state.program_shared(
             image_sha256=ref.sha256,
             image_size_bytes=ref.size_bytes,
@@ -579,7 +579,7 @@ class MockInterface(BaseInterface):
             if "program" in bound:
                 await self._before("program", None, length)
                 assert self.image_store is not None
-                ref = self.image_store.put(image)
+                ref = await asyncio.to_thread(self.image_store.put, image)
                 self.flash_state.program_shared(
                     image_sha256=ref.sha256,
                     image_size_bytes=ref.size_bytes,

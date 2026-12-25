@@ -369,6 +369,9 @@ class PlasmaServer:
                     if exc.code is not ErrorCode.DUPLICATE_JOB:
                         try:
                             runtime = self.manager.registry.get(job_id)
+                            if runtime.admission is not None:  # still undecided: not accepted yet
+                                await asyncio.wait({runtime.admission})
+                                runtime = self.manager.registry.get(job_id)
                         except PlasmaError:
                             runtime = None
                         if runtime is not None and runtime.request.site_id == site:
@@ -399,12 +402,17 @@ class PlasmaServer:
             site_id = self._site_id_from_wire(metadata, required=False)
             if metadata.get("target_job_id") is not None:
                 await self._time_sync_ended()
+            full = metadata.get("resolve_resources") is not False
             result = self.manager.status(
                 site_id=site_id,
                 job_id=metadata.get("target_job_id"),
                 protocol_version=protocol_version,
-                resolve_resources=metadata.get("resolve_resources") is not False,
+                resolve_resources=full,
+                observed=(await asyncio.to_thread(
+                    self.manager.observe_storage, site_id, protocol_version)
+                    if full and not metadata.get("target_job_id") else None),
             )
+            self.manager.save_isolation_soon()
             terminal = result.pop("terminal_evidence", None)
             if terminal is None:
                 return self._success(result)
@@ -517,7 +525,7 @@ class PlasmaServer:
             and site_config is not None
             and site_config.interface == "mock"
         ):
-            shared = default_mock_image_store().put(frame.binary)
+            shared = await asyncio.to_thread(default_mock_image_store().put, frame.binary)
             image_ref = ExecutionImageRef(
                 scheme=LOCAL_MOCK_BLOB_SCHEME,
                 sha256=shared.sha256,
@@ -567,7 +575,10 @@ class PlasmaServer:
             metadata={key: value for key, value in metadata.items() if key not in known},
         )
         await self._time_sync_ended()
-        future = self.manager.enqueue(request)
+        try:
+            future = self.manager.enqueue(request)
+        finally:
+            self.manager.save_isolation_soon()
         if not wait_for_completion:
             runtime = self.manager.registry.get(request.job_id)
             await asyncio.wait({runtime.admission})  # accepted means durable

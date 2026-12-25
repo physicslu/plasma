@@ -404,7 +404,7 @@ def test_m3_next_job_catches_same_size_mtime_tamper_and_isolates(staged, verific
         await manager.start()
         try:
             with pytest.raises(PlasmaError, match="identity changed"):
-                manager.enqueue(_m3_job(identity, 1, token=token))
+                await manager.enqueue(_m3_job(identity, 1, token=token))
         finally:
             await manager.shutdown()
 

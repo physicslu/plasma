@@ -175,16 +175,9 @@ class PackageActionRuntime:
                 typed.job_id, trusted.route.site_id),
             trusted_executors={typed.package_kind: executor})
 
-    async def run_programming_control(
+    def _prepare_programming(
             self, request: Mapping[str, Any], authorization: Mapping[str, Any],
-            ephemeral_credential: str, device_id: str,
-            cancel_event: threading.Event) -> dict[str, Any]:
-        """Root-authorized option of the existing Package Action control socket.
-
-        There is no additional public endpoint, execution engine, or Site owner.
-        Hardware capability must come from a trusted observer; unconfigured
-        production hardware fails closed (Host-only fake may inject an observer).
-        """
+            ephemeral_credential: str, device_id: str) -> tuple[JobRequest, TrustedProviderAction]:
         if (not isinstance(request, Mapping)
                 or set(request) != {"asset_set_sha256", "package_id", "package_version",
                                     "package_kind", "package_identity_sha256", "job_id",
@@ -240,6 +233,20 @@ class PackageActionRuntime:
                       "image_name":resolved["image_name"],
                       "source_asset_sha256":resolved["image_sha256"]})
         trusted = TrustedProviderAction(typed, authorization, credential, route)
+        return job, trusted
+
+    async def run_programming_control(
+            self, request: Mapping[str, Any], authorization: Mapping[str, Any],
+            ephemeral_credential: str, device_id: str,
+            cancel_event: threading.Event) -> dict[str, Any]:
+        """Root-authorized option of the existing Package Action control socket.
+
+        There is no additional public endpoint, execution engine, or Site owner.
+        Hardware capability must come from a trusted observer; unconfigured
+        production hardware fails closed (Host-only fake may inject an observer).
+        """
+        job, trusted = await asyncio.to_thread(  # Bundle files and Site Worker
+            self._prepare_programming, request, authorization, ephemeral_credential, device_id)
         future = self.site_manager.enqueue(job, trusted_provider=trusted)
         while not future.done():
             if cancel_event.is_set():

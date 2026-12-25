@@ -50,6 +50,8 @@ class JobRuntime:
     # Ends once the QUEUED state is durable and the Job is in its Site queue,
     # or the Job is refused and ``future`` carries the reason.
     admission: asyncio.Task[None] | None = field(default=None, repr=False)
+    # The last state write before the outcome; it may outlive its attempt.
+    checkpoint: asyncio.Task[None] | None = field(default=None, repr=False)
     # The outcome is being made durable: too late to cancel, not yet published.
     outcome_decided: bool = field(default=False, repr=False)
     # Ends this Job's part of the PPU execution lease, in the same step that

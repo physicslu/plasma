@@ -433,7 +433,7 @@ def test_batch_reservation_spans_idle_cycles_and_releases_only_with_ppu_safe_off
             assert manager.resource_reservation(  # the renewal proves the lock only
                 "check", owner_id="batch-1", token=second_res["token"]) == second_res
             with pytest.raises(PlasmaError) as drift:
-                manager.enqueue(_m3_job(identity, 1, token=second_res["token"]))
+                await manager.enqueue(_m3_job(identity, 1, token=second_res["token"]))
             assert drift.value.code is ErrorCode.PPU_BUSY
             snap = manager.resource_reservation_snapshot()
             assert (snap["state"], snap["reason"]) == (
@@ -461,9 +461,9 @@ def test_u7_every_programming_job_needs_the_active_reservation_token_and_owner(t
     from dataclasses import replace
     from .test_mock_programming_operations import LENGTH, LOAD_ADDRESS, read_request
 
-    def refused(manager, request, match: str) -> None:
+    async def refused(manager, request, match: str) -> None:
         with pytest.raises(PlasmaError, match=match) as denied:
-            manager.enqueue(request)
+            await manager.enqueue(request)
         assert denied.value.code is ErrorCode.PPU_BUSY
         assert request.job_id not in {job.request.job_id for job in manager.registry.all()}
         assert manager._execution_lease is None
@@ -484,25 +484,25 @@ def test_u7_every_programming_job_needs_the_active_reservation_token_and_owner(t
         await manager.start()
         try:
             # No Reservation: Programming and Read Memory alike, with or without labels.
-            refused(manager, _m3_job(identity, 1), "Reservation required")
-            refused(manager, read(identity), "Reservation required")
+            await refused(manager, _m3_job(identity, 1), "Reservation required")
+            await refused(manager, read(identity), "Reservation required")
             bare = _m3_job(identity, 1)
-            refused(manager, replace(bare, metadata={
+            await refused(manager, replace(bare, metadata={
                 key: value for key, value in bare.metadata.items()
                 if not key.startswith("execution_owner")}), "Reservation required")
             for label in ({"diagnostic": True}, {"mock": True, "interface": "mock"}):
-                refused(manager, replace(bare, metadata={**bare.metadata, **label}),
+                await refused(manager, replace(bare, metadata={**bare.metadata, **label}),
                         "Reservation required")
-            refused(manager, _m3_job(identity, 1, token="f" * 32), "Reservation expired")
+            await refused(manager, _m3_job(identity, 1, token="f" * 32), "Reservation expired")
 
             token = manager.resource_reservation("acquire", owner_id="batch-1",
                                                  expected=expected)["token"]
             # Missing / wrong token, wrong owner or owner kind.
-            refused(manager, _m3_job(identity, 1), "another execution")
-            refused(manager, _m3_job(identity, 1, token="0" * 32), "another execution")
-            refused(manager, _m3_job(identity, 1, owner="batch-2", token=token), "another execution")
+            await refused(manager, _m3_job(identity, 1), "another execution")
+            await refused(manager, _m3_job(identity, 1, token="0" * 32), "another execution")
+            await refused(manager, _m3_job(identity, 1, owner="batch-2", token=token), "another execution")
             spoofed = _m3_job(identity, 1, token=token)
-            refused(manager, replace(spoofed, metadata={
+            await refused(manager, replace(spoofed, metadata={
                 **spoofed.metadata, "execution_owner_kind": "engineering_session"}), "another execution")
             # Valid: Programming and Read Memory under the same Reservation.
             assert (await manager.enqueue(_m3_job(identity, 1, token=token))).state.value == "success"
@@ -510,22 +510,22 @@ def test_u7_every_programming_job_needs_the_active_reservation_token_and_owner(t
 
             # Expired: the TTL lapsed with nothing running.
             manager._reservation["deadline"] = time.monotonic() - 1
-            refused(manager, _m3_job(identity, 1, token=token), "Reservation is EXPIRED")
+            await refused(manager, _m3_job(identity, 1, token=token), "Reservation is EXPIRED")
             manager.settle_expired_reservation()
-            refused(manager, _m3_job(identity, 1, token=token), "Reservation expired")
+            await refused(manager, _m3_job(identity, 1, token=token), "Reservation expired")
             # Released.
             token = manager.resource_reservation("acquire", owner_id="batch-1",
                                                  expected=expected)["token"]
             manager.resource_reservation("release", owner_id="batch-1", token=token)
-            refused(manager, _m3_job(identity, 1, token=token), "Reservation expired")
+            await refused(manager, _m3_job(identity, 1, token=token), "Reservation expired")
             # Recovery required.
             token = manager.resource_reservation("acquire", owner_id="batch-1",
                                                  expected=expected)["token"]
             resolver = manager._active_resource_resolver
             manager._active_resource_resolver = lambda: {**resolver(), "generation": 9}
-            refused(manager, _m3_job(identity, 1, token=token), "identity changed")
+            await refused(manager, _m3_job(identity, 1, token=token), "identity changed")
             manager._active_resource_resolver = resolver
-            refused(manager, _m3_job(identity, 1, token=token), "RECOVERY_REQUIRED")
+            await refused(manager, _m3_job(identity, 1, token=token), "RECOVERY_REQUIRED")
         finally:
             await manager.shutdown()
 
@@ -774,6 +774,7 @@ def test_p4_job_pins_active_identity_inside_ppu_lease(tmp_path):
             request = reserved_request(manager, JobRequest(site_id=1, operation=Operation.READ, job_id=cid("p4-pinned")))
             future = manager.enqueue(request)
             runtime = manager.registry.get(request.job_id)
+            await asyncio.wait({runtime.admission})
             active["asset_set_sha256"] = "b" * 64
             assert runtime.snapshot()["active_asset_set"]["asset_set_sha256"] == "a" * 64
             # Duplicate admission cannot release the original Job's lease.
@@ -797,7 +798,7 @@ def test_p4_asset_read_failure_releases_job_reservation(tmp_path):
         await manager.start()
         try:
             with pytest.raises(RuntimeError, match="ASSET_SET_CORRUPT"):
-                manager.enqueue(reserved_request(manager, JobRequest(site_id=1, operation=Operation.READ, job_id=cid("p4-denied"))))
+                await manager.enqueue(reserved_request(manager, JobRequest(site_id=1, operation=Operation.READ, job_id=cid("p4-denied"))))
             assert manager.execution_lease_snapshot()["busy"] is False
             assert manager.registry.all() == []
         finally:

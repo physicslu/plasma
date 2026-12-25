@@ -48,10 +48,10 @@ def _count_enqueue(stack, calls):
 
     def enqueue(request, **kw):
         before = len(calls)
-        try:
-            return original(request, **kw)
-        finally:
-            seen.append(len(calls) - before)
+        future = original(request, **kw)
+        stack.manager.registry.get(request.job_id).admission.add_done_callback(
+            lambda _admitted: seen.append(len(calls) - before))
+        return future
 
     stack.manager.enqueue = enqueue
     return seen
