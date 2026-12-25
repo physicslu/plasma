@@ -64,26 +64,127 @@ DIAGNOSTICS_PREFIX = ".diag-"  # files kept of an acknowledged FAIL; not a Recei
 CLEANUP_PER_SCAN = 512
 
 
+#: Lines a log holds in memory while its disk does not answer. An INFO line
+#: beyond the first limit is given up and counted; WARNING and ERROR lines have
+#: the second one. The decisions they explain are in the Job and Reservation files.
+LOG_LINES_HELD = 512
+LOG_LINES_HELD_IMPORTANT = 1024
+
+
+class _LogFile:
+    """Appends lines in order. ``add`` never waits for the disk: a thread of the
+    event loop's own pool writes, one append at a time, and lines that arrive
+    meanwhile go out together. Without an event loop the caller writes."""
+
+    def __init__(self, path: Path, lost_line: Callable[[int], str]) -> None:
+        self.path = path
+        self._lost_line = lost_line
+        self._turn = threading.Condition()  # never held during a write
+        self._held: list[str] = []
+        self._lost = 0
+        self._added = self._ended = 0
+        self._writing = self._called = False
+        self._failure: OSError | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    def add(self, line: str, *, important: bool) -> None:
+        with suppress(RuntimeError):
+            self._loop = asyncio.get_running_loop()
+        with self._turn:
+            if len(self._held) >= (LOG_LINES_HELD_IMPORTANT if important else LOG_LINES_HELD):
+                self._lost += 1
+                return
+            self._held.append(line)
+            self._added += 1
+            if self._called or self._writing:
+                return
+            self._called = self._loop is not None
+        if self._loop is not None:
+            try:
+                self._loop.call_soon_threadsafe(self._hand_over)
+                return
+            except RuntimeError:  # that loop has ended
+                self._loop = None
+        self.flush()
+
+    def _hand_over(self) -> None:
+        try:
+            asyncio.get_running_loop().run_in_executor(None, self._write)
+        except RuntimeError:  # shutting down: the closing flush writes them
+            with self._turn:
+                self._called = False
+
+    def _write(self) -> None:
+        with self._turn:
+            self._called = False
+            if self._writing:
+                return
+            self._writing = True
+        while True:
+            with self._turn:
+                lines, self._held = self._held, []
+                lost, self._lost = self._lost, 0
+                if not lines and not lost:
+                    self._writing = False
+                    self._turn.notify_all()
+                    return
+            text = "".join(lines) + (self._lost_line(lost) if lost else "")
+            failure = None
+            try:
+                with self.path.open("a", encoding="utf-8") as stream:
+                    stream.write(text)
+            except OSError as exc:
+                failure = exc
+            with self._turn:
+                self._ended += len(lines)
+                if failure is not None:
+                    self._failure = failure
+                    if not lines:  # only the count is left: tell it with the next line
+                        self._lost += lost
+                        self._writing = False
+                        self._turn.notify_all()
+                        return
+                    self._lost += lost + len(lines)
+                self._turn.notify_all()
+
+    def flush(self) -> None:
+        """Every line added before this call is on the disk, or this raises."""
+        with self._turn:
+            wanted = self._added
+        self._write()
+        with self._turn:
+            self._turn.wait_for(lambda: self._ended >= wanted)
+            failure, self._failure = self._failure, None
+        if failure is not None:
+            raise failure
+
+
 class ServerEventLogger:
     def __init__(self, root: Path) -> None:
         date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         self.path = root / date / "server.log"
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
+        self._file = _LogFile(self.path, lambda lost: (
+            f"{iso_now()} WARNING log_lines_lost count={lost}\n"))
 
     def event(self, level: str, event: str, **fields: Any) -> None:
         values = " ".join(f"{key}={value!r}" for key, value in fields.items() if value is not None)
-        line = f"{iso_now()} {level.upper():<5} {event} {values}".rstrip() + "\n"
         try:
-            with self._lock:
-                with self.path.open("a", encoding="utf-8") as stream:
-                    stream.write(line)
+            self._file.add(f"{iso_now()} {level.upper():<5} {event} {values}".rstrip() + "\n",
+                           important=level.upper() != "INFO")
         except OSError as exc:
-            raise PlasmaError(
-                ErrorCode.OUTPUT_WRITE_FAILED,
-                f"failed to write server log: {self.path}",
-                original_exception=exc,
-            ) from exc
+            raise self._failed(exc) from exc
+
+    def flush(self) -> None:
+        """Blocks: only for a thread, or where nothing else is served any more."""
+        try:
+            self._file.flush()
+        except OSError as exc:
+            raise self._failed(exc) from exc
+
+    def _failed(self, exc: OSError) -> PlasmaError:
+        return PlasmaError(ErrorCode.OUTPUT_WRITE_FAILED, f"failed to write server log: {self.path}",
+                           original_exception=exc)
 
 
 JOB_EVENTS_FILE = "events.jsonl"
@@ -102,9 +203,10 @@ class JobEventLogger:
         self.path = directory / JOB_EVENTS_FILE
         self.site_id = site_id
         self.job_id = job_id
-        self._lock = threading.Lock()
+        self._file = _LogFile(self.path, lambda lost: self._line(
+            "log_lines_lost", "WARNING", {"count": lost}))
 
-    def event(self, event: str, *, level: str = "INFO", **fields: Any) -> None:
+    def _line(self, event: str, level: str, fields: dict[str, Any]) -> str:
         record = {
             "timestamp": iso_now(),
             "level": level.upper(),
@@ -113,17 +215,24 @@ class JobEventLogger:
             "site_id": self.site_id,
             **{key: value for key, value in fields.items() if value is not None},
         }
-        json_line = json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+        return json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+    def event(self, event: str, *, level: str = "INFO", **fields: Any) -> None:
         try:
-            with self._lock:
-                with self.path.open("a", encoding="utf-8") as stream:
-                    stream.write(json_line)
+            self._file.add(self._line(event, level, fields), important=level.upper() != "INFO")
         except OSError as exc:
-            raise PlasmaError(
-                ErrorCode.OUTPUT_WRITE_FAILED,
-                f"failed to write job log for {self.job_id}",
-                original_exception=exc,
-            ) from exc
+            raise self._failed(exc) from exc
+
+    async def written(self) -> None:
+        """The trail so far is on the disk, or this raises. STATUS goes on."""
+        try:
+            await asyncio.to_thread(self._file.flush)
+        except OSError as exc:
+            raise self._failed(exc) from exc
+
+    def _failed(self, exc: OSError) -> PlasmaError:
+        return PlasmaError(ErrorCode.OUTPUT_WRITE_FAILED, f"failed to write job log for {self.job_id}",
+                           original_exception=exc)
 
 
 @dataclass(slots=True)

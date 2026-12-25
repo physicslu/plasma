@@ -298,6 +298,7 @@ class SiteManager:
             ppu_id=self.config.ppu.id,
             facility_id=self.config.ppu.facility_id,
         )
+        await asyncio.to_thread(self.server_log.flush)
 
     def _resolve_site(self, site_id: int) -> SiteWorker:
         config = self._site_configs.get(site_id)
@@ -994,6 +995,7 @@ class SiteManager:
         self.server_log.event("WARNING", "ppu_resource_reservation_recovered",
                               ppu_id=self.config.ppu.id, recovery_id=recovery_id,
                               reason=record["reason"], owner_id=record.get("owner_id"))
+        self.server_log.flush()  # in a thread; this line is the only record of a recovery
         return self.resource_reservation_snapshot()
 
     def resource_reservation_snapshot(self) -> dict[str, Any]:
