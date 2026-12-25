@@ -281,6 +281,14 @@ def serve(config: ManagerConfig) -> None:
     poller = configure_manager_request(config, ConfiguredManagerRequest)
     app = create_app(ConfiguredManagerRequest)
     class ManagerServer(uvicorn.Server):
+        async def startup(self, sockets=None):
+            await super().startup(sockets=sockets)
+            # Only once the port is ours: a second Manager started by mistake
+            # exits above and never opens the event log. In the background:
+            # replaying a long log must not delay the first request.
+            Thread(target=ConfiguredManagerRequest.prepare_programming,
+                   name="plasma-programming-start", daemon=True).start()
+
         async def shutdown(self, sockets=None):
             # Wake indefinite streams before Uvicorn drains outstanding HTTP
             # work; preserve the existing REST graceful shutdown semantics.

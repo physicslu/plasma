@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import base64
 import hashlib
+import sys
 import time
 from http import HTTPStatus
 from threading import RLock
@@ -99,42 +100,42 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         action = (match.group(2) or "").strip("/")
         return alias, action
 
-    def _bootstrap(self) -> ManagerBootstrapCoordinator:
-        cls = type(self)
+    @classmethod
+    def _bootstrap(cls) -> ManagerBootstrapCoordinator:
         if cls.bootstrap_coordinator is not None:
             return cls.bootstrap_coordinator
         with cls._bootstrap_init_lock:
             if cls.bootstrap_coordinator is not None:
                 return cls.bootstrap_coordinator
-            if self.registry_store is None:
+            if cls.registry_store is None:
                 raise BootstrapManagerError("Manager runtime registry is unavailable")
-            config = self._config()
+            config = cls._config()
             credentials = BootstrapCredentialStore(
                 BootstrapCredentialStore.path_for_registry(config.registry_state_path)
             )
             cls.bootstrap_coordinator = VerifiedManagerBootstrapCoordinator(
-                self.registry_store,
+                cls.registry_store,
                 credentials,
                 config.request_timeout_s,
             )
-            if self.network_commissioning is not None:
-                self.network_commissioning.write_signer_for = cls.bootstrap_coordinator.gateway_signer
+            if cls.network_commissioning is not None:
+                cls.network_commissioning.write_signer_for = cls.bootstrap_coordinator.gateway_signer
             return cls.bootstrap_coordinator
 
-    def _programming(self) -> BundleProgrammingWorkflow:
-        cls = type(self)
+    @classmethod
+    def _programming(cls) -> BundleProgrammingWorkflow:
         if cls.programming_workflow is not None:
             return cls.programming_workflow
         with cls._bootstrap_init_lock:
             if cls.programming_workflow is None:
-                config = self._config()
+                config = cls._config()
                 journal = (config.registry_state_path.with_name("bundle-programming-runs.json")
                            if config.registry_state_path is not None else None)
                 cls.programming_workflow = BundleProgrammingWorkflow(
-                    coordinator=self._bootstrap(),
-                    registry=self.registry_store,
+                    coordinator=cls._bootstrap(),
+                    registry=cls.registry_store,
                     gateway_client_factory=cls.runtime_client_factory,
-                    gate=self._operation_gate(),
+                    gate=cls._operation_gate(),
                     request_timeout_s=config.request_timeout_s,
                     journal_path=journal,
                     status_observer=cls.aggregator,
@@ -147,6 +148,21 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                     # about one poll round even when the Manager is idle.
                     cls.poller.after_poll.append(cls.programming_workflow.flush_log)
             return cls.programming_workflow
+
+    @classmethod
+    def prepare_programming(cls) -> None:
+        """Attach the programming workflow to the Fleet poller at Manager start.
+
+        Until then every poll round of an IDLE PPU is a full one, pending
+        evidence ACKs are not retried and log lines are not flushed. A failure
+        is not final: the first programming request tries again and reports it.
+        """
+        try:
+            cls._bootstrap()   # first: other requests need it and must not wait for the replay
+            cls._programming()
+        except Exception as exc:  # noqa: BLE001 - the Manager still serves its status
+            print(f"programming workflow is not ready: {type(exc).__name__}: {exc}",
+                  file=sys.stderr, flush=True)
 
     def _batches(self) -> ProgrammingBatchCoordinator:
         cls = type(self)
