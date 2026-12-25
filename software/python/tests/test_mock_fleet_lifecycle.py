@@ -266,3 +266,42 @@ def test_http_surface_accepts_no_arguments_and_reports_refusals(tmp_path):
     request = object.__new__(Request)
     request.command = "GET"
     assert request._mock_fleet_request("/api/mock-fleet/stop") is False
+
+
+def test_the_served_manager_checks_the_batches_its_requests_run(tmp_path, monkeypatch):
+    """Lazily created Manager state lives on the class that serves requests.
+    A fleet owner bound to another class would see no Batch, and would open
+    the production log a second time and take it from the running Manager."""
+    import uvicorn
+    from starlette.testclient import TestClient
+    from plasma_manager import asgi, bootstrap_server
+    from plasma_manager.config import load_manager_config
+
+    process = Process("running")
+    monkeypatch.setattr(bootstrap_server, "installed_mock_process", lambda _url: process)
+    config = tmp_path / "manager.yaml"
+    config.write_text(f'manager:\n  host: 127.0.0.1\n  port: 18280\n'
+                      f'  registry_state_path: "{(tmp_path / "registry.json").as_posix()}"\nppus: []\n')
+    answers = []
+
+    def run(server):
+        app = server.config.app
+        with TestClient(app) as client:
+            issue = lambda: client.post("/api/programming/starts", json={"kind": "batch"}).status_code
+            answers.append(issue())
+            client.get("/api/programming/batches/" + "0" * 32)
+            state = app.state.request_type
+            alias, endpoint = next(iter(module.built_in_identities().items()))
+            state.registry_store.add(alias=alias, endpoint=endpoint)
+            state.registry_store.set_lifecycle(alias, "commissioned")
+            running = {"batch_id": "b", "outcome": None, "targets": [{"ppu_alias": alias}]}
+            state.programming_batches._batches["b"] = running
+            refused = client.post("/api/mock-fleet/stop", json={})
+            del state.programming_batches._batches["b"]
+            answers.extend([refused.status_code, refused.json()["error"]["message"], issue()])
+        server.started = True
+
+    monkeypatch.setattr(uvicorn.Server, "run", run)
+    asgi.serve(load_manager_config(config))
+    assert answers == [200, 409, "a Batch is still running on the Mock fleet", 200]
+    assert process.stops == 0

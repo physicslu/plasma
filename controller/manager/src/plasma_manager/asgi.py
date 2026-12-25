@@ -207,6 +207,9 @@ def create_app(request_type: type[ManagerRequest]) -> FastAPI:
                 raise RuntimeError("Manager request completed without a response")
             return self.response
 
+    # The class whose attributes hold the lazily created Manager state.
+    app.state.request_type = ASGIManagerRequest
+
     async def dispatch(request: Request) -> Response:
         # Preserve the existing bounded body contract. Do not read an unbounded
         # upload into memory or invoke policy on an incomplete request.
@@ -296,7 +299,8 @@ def serve(config: ManagerConfig) -> None:
         app, host=config.host, port=config.port, workers=1,
         proxy_headers=False, ws="none", lifespan="off",
     ))
-    object.__new__(ConfiguredManagerRequest)._mock_fleet().forget_stopped()
+    # On the class that serves the requests: its Batches are the real ones.
+    object.__new__(app.state.request_type)._mock_fleet().forget_stopped()
     poller.start(prime_cache=False)
     try:
         Thread(target=warm_device_selector, name="plasma-device-selector-warm", daemon=True).start()
