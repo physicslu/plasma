@@ -141,6 +141,23 @@ def test_stop_is_refused_and_changes_nothing_while_work_is_open_or_unknown(tmp_p
     assert f.gate.try_begin_platform_launch("mock-ppu-01")      # nothing stays held
 
 
+def test_a_stop_never_ends_the_batch_it_is_refused_for(tmp_path):
+    """A lane that finds its PPU held ends BLOCKED, so a stop that held the
+    PPUs before it looked for a Batch would end that Batch and then succeed."""
+    f = Fixture(tmp_path)
+    _active_batch(f)
+    hold = f.gate.try_begin_platform_launch
+
+    def blocks_the_lane(alias):
+        f.batches._batches["b"]["outcome"] = "BLOCKED"
+        return hold(alias)
+    f.gate.try_begin_platform_launch = blocks_the_lane
+    with pytest.raises(MockFleetError) as refused:
+        f.fleet.stop()
+    assert refused.value.code == "mock_fleet_busy"
+    assert f.batches._batches["b"]["outcome"] is None and f.process.stops == 0
+
+
 def test_no_batch_or_registry_write_is_admitted_while_stopping(tmp_path):
     f = Fixture(tmp_path)
     f.process.release.clear()

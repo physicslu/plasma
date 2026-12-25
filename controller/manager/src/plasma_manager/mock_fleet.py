@@ -188,30 +188,30 @@ class MockFleet:
             if self._stopping:
                 return self.status()
             records = self._records()
-            # Exclusive: no deployment, registry change or relayed write on
-            # these PPUs from here until their entries are gone.
-            held: list[str] = []
+            held = self._close_admission(records)
             try:
-                for alias in self._identities():
-                    if not self.gate.try_begin_platform_launch(alias):
-                        raise MockFleetError(HTTPStatus.CONFLICT, "mock_fleet_busy",
-                                             f"{alias} has a write in progress")
-                    held.append(alias)
                 if state == RUNNING:
                     for record in records:
                         if record.lifecycle == "commissioned":
                             self._require_idle(record.alias)
-                self._close_admission(records)
             except BaseException:
-                self._release(held)
+                try:
+                    self._set_lifecycle(records, "commissioned")
+                finally:
+                    self._release(held)
                 raise
             self._stopping, self._error = True, None
             threading.Thread(target=self._finish_stop, args=(records, held),
                              name="mock-fleet-stop", daemon=True).start()
         return self.status()
 
-    def _close_admission(self, records: list[Any]) -> None:
-        """Refuse new Batches, in the same lock that admits them."""
+    def _close_admission(self, records: list[Any]) -> list[str]:
+        """Refuse new Batches, in the same lock that admits them.
+
+        Running work is checked before any PPU is held: holding first would
+        make an admitted Batch end BLOCKED, and the check would then pass.
+        """
+        held: list[str] = []
         batches = self._batches()
         with batches._lock:
             aliases = {record.alias for record in records}
@@ -222,7 +222,19 @@ class MockFleet:
             if any(batches.workflow.has_open_work(record.endpoint) for record in records):
                 raise MockFleetError(HTTPStatus.CONFLICT, "mock_fleet_open_work",
                                      "a Mock result is not confirmed yet")
-            self._set_lifecycle(records, "disabled")
+            # Exclusive: no deployment, registry change or relayed write on
+            # these PPUs from here until their entries are gone.
+            try:
+                for alias in self._identities():
+                    if not self.gate.try_begin_platform_launch(alias):
+                        raise MockFleetError(HTTPStatus.CONFLICT, "mock_fleet_busy",
+                                             f"{alias} has a write in progress")
+                    held.append(alias)
+                self._set_lifecycle(records, "disabled")
+            except BaseException:
+                self._release(held)
+                raise
+        return held
 
     def _set_lifecycle(self, records: list[Any], lifecycle: str) -> None:
         changed: list[Any] = []
