@@ -138,12 +138,13 @@ class RuntimeStatusAckIndexTests(unittest.IsolatedAsyncioTestCase):
     async def test_receipt_maintenance_survives_a_disk_that_also_refuses_the_log(self) -> None:
         await self.start_server()
         manager, passes, recovered = self.server.manager, [], asyncio.Event()
+        loop = asyncio.get_running_loop()  # the pass itself runs in a thread
 
         def maintain():
             passes.append(1)
             if len(passes) < 3:
                 raise OSError(28, "No space left on device")
-            recovered.set()
+            loop.call_soon_threadsafe(recovered.set)
         settings = mock.Mock(**{"server.receipt_maintenance_interval_s": 0})
         log = mock.Mock(side_effect=PlasmaError(ErrorCode.OUTPUT_WRITE_FAILED, "log refused"))
         with mock.patch.object(manager, "config", settings), \

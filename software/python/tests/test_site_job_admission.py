@@ -170,7 +170,9 @@ def test_doubt_is_never_a_proof(tmp_path, monkeypatch, case):
                 patch.setattr(type(handler), "execute", lambda _self, *args: execute(*args))
                 waiting = manager.enqueue(request)
                 if case == "cancel":
-                    await asyncio.sleep(0.02)
+                    async with asyncio.timeout(10):
+                        while not attempts:  # the Job itself must have begun
+                            await asyncio.sleep(0.001)
                     manager.cancel(request.job_id)
                 assert (await waiting).state is not JobState.SUCCESS
             assert len(attempts) == (2 if case == "refused_retry_after_access" else 1)

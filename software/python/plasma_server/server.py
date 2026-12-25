@@ -40,7 +40,7 @@ from plasma_core.protocol import (
     read_frame,
 )
 
-from .site_manager import SiteManager
+from .site_manager import ReceiptScan, SiteManager
 
 
 class PlasmaServer:
@@ -277,7 +277,8 @@ class PlasmaServer:
         while self._time_sync is not None and not self._time_sync.done():
             await asyncio.wait({self._time_sync})
 
-    async def _dispatch(self, frame: Frame, peer: Any) -> Frame:
+    async def _dispatch(self, frame: Frame, peer: Any, *,
+                        scan: ReceiptScan | None = None) -> Frame:
         metadata = frame.metadata
         protocol_version = str(metadata["protocol_version"])
         if protocol_version != PROTOCOL_VERSION:
@@ -352,13 +353,14 @@ class PlasmaServer:
                     or len(set(job_ids)) != len(job_ids)):
                 raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "jobs contain missing or duplicate job_id")
             admissions = []
+            scan = self.manager.scan_receipts()  # one look for every Job of this command
             for site, item in zip(sites, jobs, strict=True):
                 nested = item.get("metadata")
                 map_data = item.get("map_data")
                 job_id = nested.get("job_id")
                 try:
                     result = await self._dispatch(Frame(metadata=nested, map_data=map_data,
-                                                        binary=frame.binary), peer)
+                                                        binary=frame.binary), peer, scan=scan)
                     accepted = result.metadata["job"]
                     admissions.append({"site_id": site, "job_id": job_id,
                                        "accepted": True, "job": {
@@ -576,9 +578,14 @@ class PlasmaServer:
         )
         await self._time_sync_ended()
         try:
-            future = self.manager.enqueue(request)
-        except Exception:  # damage found by this admission: saved before the refusal
-            await asyncio.to_thread(self.manager.save_isolation)
+            future = self.manager.enqueue(request, scan=scan)
+        except Exception as exc:
+            try:
+                if isinstance(exc, PlasmaError) and exc.code in (
+                        ErrorCode.PPU_BUSY, ErrorCode.SITE_BUSY):
+                    await self.manager.refused_by_receipts(request, scan)
+            finally:  # damage found by this admission: saved before the refusal
+                await asyncio.to_thread(self.manager.save_isolation)
             raise
         if not wait_for_completion:
             runtime = self.manager.registry.get(request.job_id)

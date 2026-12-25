@@ -15,12 +15,12 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from plasma_core.config import PlasmaConfig, SiteConfig
 from plasma_core.enums import JobState, Operation, SiteState
 from plasma_core.errors import ErrorCode, PlasmaError
-from plasma_core.job_logging import OutputManager, ServerEventLogger, atomic_write_json
+from plasma_core.job_logging import OutputManager, ReceiptUse, ServerEventLogger, atomic_write_json
 from plasma_core.models import JobRequest, JobResult, iso_now, job_id_timestamp
 from plasma_core.protocol import PROTOCOL_VERSION
 from plasma_opf.site_safety import site_safety_class
@@ -99,6 +99,16 @@ RESERVATION_TTL_S = 90
 FPGA_IDENTITY_VOLATILE = frozenset({"journal_sha256"})
 
 
+#: How long an admission or an ACK waits for the Receipt storage. Below the
+#: Controller's 18 s submission limit, so it gets a refusal, not a lost answer.
+RECEIPT_WAIT_S = 10.0
+
+
+class ReceiptScan(NamedTuple):
+    task: asyncio.Task[ReceiptUse]
+    deadline: float
+
+
 class _EvidencePage:
     """Terminal evidence for one Status: 16 per Site, 32 and 512 KiB in all."""
 
@@ -166,6 +176,9 @@ class SiteManager:
         # Until that ends _reservation is never None and nobody else writes.
         self._reservation_claim: dict[str, Any] | None = None
         self._reservation_unsaved = False  # isolated in memory; the file follows
+        # Admitted under the lease, but refused if its Receipt look finds damage:
+        # these have run nothing, so an isolation needs no proof for them.
+        self._receipts_unchecked: set[str] = set()
         self._clock_correction = False  # who holds the Runtime quiesce now
         self._runtime_epoch = uuid.uuid4().hex
         # Batch Resource Reservation: one record, guarded by _execution_lock,
@@ -250,7 +263,7 @@ class SiteManager:
                 self._storage_event("ppu_resource_reservation_settle_failed", exc)
             try:
                 async with self._receipt_end:
-                    self.output.maintain_receipts()
+                    await asyncio.to_thread(self.output.maintain_receipts)
                 self.resource_reservation_snapshot()  # isolates on damage just found
                 await asyncio.to_thread(self.save_isolation)
             except (OSError, PlasmaError) as exc:
@@ -754,7 +767,8 @@ class SiteManager:
             **self._recovery_record(
                 record, record["reason"] if recovering else "RECEIPT_STORAGE_UNREADABLE",
                 None if recovering else [job for job in record.get("job_ids", ())
-                                         if not self._job_safe_off_proven(job)]),
+                                         if job not in self._receipts_unchecked
+                                         and not self._job_safe_off_proven(job)]),
             "unreadable_receipts": sorted(self._isolated_receipts)[:64],
             "unreadable_receipt_count": len(self._isolated_receipts)})
         with suppress(OSError, PlasmaError):  # isolated either way
@@ -1358,7 +1372,9 @@ class SiteManager:
             return None
 
     def enqueue(self, request: JobRequest, *,
-                trusted_provider: TrustedProviderAction | None = None) -> asyncio.Future[JobResult]:
+                trusted_provider: TrustedProviderAction | None = None,
+                scan: ReceiptScan | None = None) -> asyncio.Future[JobResult]:
+        """``scan``: the look at the Receipts that the Jobs of one command share."""
         if not self._started:
             raise PlasmaError(ErrorCode.INTERNAL_ERROR, "site manager is not started")
         request.validate()
@@ -1409,20 +1425,14 @@ class SiteManager:
         # IDs outlives the Receipt, so an acknowledged Job cannot run again.
         with self._execution_lock:
             reserved = request.job_id in (self._reservation or {}).get("job_ids", ())
-        if reserved or self.output.has_record(request.job_id):
-            raise PlasmaError(ErrorCode.DUPLICATE_JOB,
-                              f"persisted Job already exists: {request.job_id}")
-        pending = [runtime.request for runtime in self.registry.all() if not runtime.state.terminal]
-        # Reserve bounded state/result frames and read-output headroom for every
-        # already admitted lane before allowing another Job across admission.
-        reserve = sum(self.config.server.max_map_bytes * 2 + (
-            self.config.server.max_binary_bytes if item.operation is Operation.READ else 0)
-            for item in [*pending, request])
-        self.output.maintain_receipts(admission=True, required_bytes=reserve)
+        if reserved or self.output.holds_receipt(request.job_id):
+            raise self._duplicate_job(request.job_id)
+        reserve = self._receipt_reserve(request)
         # Reserve before reading Active identity or resolving a hardware route.
         # The same lease excludes activation/FPGA reload through every queued
         # Job, retry and cancellation cleanup, across the whole PPU.
         runtime = self.registry.create(request)
+        self._receipts_unchecked.add(request.job_id)
         # Observation only: per-step admission durations (ms) for this Job.
         timing: dict[str, float] = {}
         clock = time.monotonic()
@@ -1494,6 +1504,8 @@ class SiteManager:
         async def admit() -> None:
             """Checked, durable QUEUED, then the Site queue; a failure runs nothing."""
             try:
+                use = await self._admit_receipt(request.job_id, reserve, scan)
+                lap("receipts")
                 runtime.request, runtime.active_asset_set, runtime.job_binding = (
                     await asyncio.to_thread(verify, request))
                 if runtime.job_binding is not None:
@@ -1502,6 +1514,7 @@ class SiteManager:
                 runtime.trusted_provider = trusted_provider
                 await self.output.write_state_off_loop(
                     request.job_id, worker._state_payload(runtime))
+                use.names.add(request.job_id)  # the next Job of this command counts it
                 lap("write_state")
                 runtime.admission_timing_ms = timing
                 self.server_log.event(
@@ -1527,10 +1540,74 @@ class SiteManager:
         runtime.admission = asyncio.create_task(admit(), name=f"{request.job_id}-admission")
         return runtime.future
 
+    @staticmethod
+    def _duplicate_job(job_id: str) -> PlasmaError:
+        return PlasmaError(ErrorCode.DUPLICATE_JOB, f"persisted Job already exists: {job_id}")
+
+    def scan_receipts(self) -> ReceiptScan:
+        """One look at every open Receipt, off the event loop, for all Jobs of
+        one command. It only reads, so it neither waits for an ACK nor delays one."""
+        task = asyncio.create_task(asyncio.to_thread(self.output.measure_receipts),
+                                   name="ppu-receipt-scan")
+        # Its waiters may all have given up; the next look sees the error anew.
+        task.add_done_callback(lambda done: done.cancelled() or done.exception())
+        return ReceiptScan(task, time.monotonic() + RECEIPT_WAIT_S)
+
+    def _receipt_reserve(self, request: JobRequest) -> int:
+        """Reserve bounded state/result frames and read-output headroom for every
+        already admitted lane before allowing another Job across admission."""
+        pending = [runtime.request for runtime in self.registry.all() if not runtime.state.terminal]
+        return sum(self.config.server.max_map_bytes * 2 + (
+            self.config.server.max_binary_bytes if item.operation is Operation.READ else 0)
+            for item in [*pending, request])
+
+    async def refused_by_receipts(self, request: JobRequest, scan: ReceiptScan | None) -> None:
+        """For a Job that the Reservation or its Site refused: a full or damaged
+        Receipt store is the reason to report first, so raise that instead."""
+        await self._admit_receipt(request.job_id, self._receipt_reserve(request), scan)
+
+    async def _admit_receipt(self, job_id: str, reserve: int,
+                             scan: ReceiptScan | None) -> ReceiptUse:
+        """Room for this Job, and no Receipt that cannot be read. Bounded: a
+        storage that does not answer refuses the Job, and nothing has run."""
+        limit = time.monotonic() + RECEIPT_WAIT_S
+        scan = scan or self.scan_receipts()
+        use = await self._receipts_answer(scan.task, min(limit, scan.deadline))
+
+        async def settle() -> None:
+            if await asyncio.to_thread(self.output.has_record, job_id):
+                raise self._duplicate_job(job_id)
+            if use.full(admission=True, required_bytes=reserve):
+                # Never refused on an old look: look again and make room.
+                async with self._receipt_end:
+                    await asyncio.to_thread(self.output.maintain_receipts, admission=True,
+                                            required_bytes=reserve)
+        await self._receipts_answer(asyncio.create_task(settle()), limit)
+        with self._execution_lock:
+            record = self._reservation_now()  # isolates on damage just found
+            self._receipts_unchecked.discard(job_id)
+            if record is not None and record["state"] != "ACTIVE":
+                raise self._reservation_busy(
+                    "PPU Resource Reservation is " + record["state"], record)
+        return use
+
+    @staticmethod
+    async def _receipts_answer(task: asyncio.Task[Any], deadline: float) -> Any:
+        await asyncio.wait({task}, timeout=max(0.0, deadline - time.monotonic()))
+        if not task.done():
+            task.add_done_callback(lambda done: done.cancelled() or done.exception())
+            raise PlasmaError(ErrorCode.PPU_BUSY, "PPU Receipt storage did not answer in time",
+                              recoverable=True, context={"receipt_storage_timeout": True})
+        return task.result()
+
     def _refuse_admission(self, job_id: str) -> None:
         """Refused before the Site queue: the Job never ran and holds nothing."""
         self.registry.discard(job_id)
         with self._execution_lock:
+            self._receipts_unchecked.discard(job_id)
+            # The Site's previous Job had already released it.
+            for site_id in [site for site, owner in self._site_jobs.items() if owner == job_id]:
+                del self._site_jobs[site_id]
             if self._reservation is not None:
                 self._reservation["job_ids"].discard(job_id)
         self._release_execution_job(job_id)
@@ -1538,8 +1615,16 @@ class SiteManager:
     async def acknowledge_evidence(self, ppu_id: str, site_id: int, job_id: str,
                                    **ack: Any) -> str:
         # One at a time, and never during a scan that removes ended Receipts.
-        async with self._receipt_end:
+        # Only the wait has a limit; an ACK that began is always finished.
+        try:
+            await asyncio.wait_for(self._receipt_end.acquire(), RECEIPT_WAIT_S)
+        except TimeoutError:
+            raise PlasmaError(ErrorCode.PPU_BUSY, "PPU Receipt storage did not answer in time",
+                              recoverable=True, context={"receipt_storage_timeout": True}) from None
+        try:
             verdict = await self.output.acknowledge_off_loop(ppu_id, site_id, job_id, **ack)
+        finally:
+            self._receipt_end.release()
         with suppress(PlasmaError):  # no longer resident: only the Receipt counted
             self.registry.get(job_id).evidence_acknowledged = True
         return verdict
