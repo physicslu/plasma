@@ -127,6 +127,67 @@ def test_one_lost_line_during_the_attempt_never_ends_in_success(tmp_path, monkey
     asyncio.run(scenario())
 
 
+@pytest.fixture
+def last_line_lost(monkeypatch):
+    """The disk refuses the line that names the outcome, and nothing before it."""
+    named, event = [], JobEventLogger.event
+    outcomes = {"job_completed", "job_failed", "job_cancelled"}
+    monkeypatch.setattr(JobEventLogger, "event", lambda log, name, **fields: (
+        named.append(name) if name in outcomes else None, event(log, name, **fields))[1])
+    SlowAppend(monkeypatch, "events.jsonl", when=lambda: bool(named), fail=OSError(28, "full"))
+    return named
+
+
+@pytest.mark.parametrize("outcome", ["success", "failed", "cancelled"])
+def test_a_lost_last_line_is_settled_before_the_outcome_is_durable(
+        tmp_path, monkeypatch, last_line_lost, outcome):
+    """One terminal write. A success becomes an error that still proves SAFE_OFF
+    and does not block the Site; any other outcome keeps its own error."""
+    async def scenario():
+        async with ppu(tmp_path) as unit:
+            token = (await unit.reserve("acquire"))["token"]
+            manager, written, terminal = unit.manager, [], OutputManager.write_terminal
+            monkeypatch.setattr(OutputManager, "write_terminal", lambda *a: (
+                written.append(a[1]["state"]), terminal(*a))[1])
+            if outcome == "failed":
+                manager.interfaces[1].failures["program"] = 1
+            job = _m3_job(unit.identity, 1, token=token)
+            waiting = manager.enqueue(job)
+            if outcome == "cancelled":
+                manager.cancel(job.job_id)
+            result = await waiting
+            assert last_line_lost
+            assert written == [result.state.value]
+            assert manager.output.terminal_receipt(job.job_id)["state"] == result.state.value
+            if outcome == "success":
+                assert result.state is JobState.ERROR
+                assert result.error.error_code == ErrorCode.OUTPUT_WRITE_FAILED.value
+                assert any(isinstance(item, dict) and item.get("safe_off") is True
+                           for item in result.details.values())
+            else:
+                assert result.state.value == outcome
+                assert result.error.error_code != ErrorCode.OUTPUT_WRITE_FAILED.value
+            assert manager._job_safe_off_proven(job.job_id)
+            assert (await unit.reserve("release", token=token))["state"] == "RELEASED"
+    asyncio.run(scenario())
+
+
+def test_an_outcome_that_is_not_durable_is_told_in_the_trail(tmp_path, monkeypatch):
+    async def scenario():
+        async with ppu(tmp_path) as unit:
+            token = (await unit.reserve("acquire"))["token"]
+
+            def refuse(*_args):
+                raise PlasmaError(ErrorCode.OUTPUT_WRITE_FAILED, "injected")
+            monkeypatch.setattr(OutputManager, "write_terminal", refuse)
+            job = _m3_job(unit.identity, 1, token=token)
+            result = await unit.manager.enqueue(job)
+            assert result.state is JobState.ERROR
+            events = [item["event"] for item in trail(unit.manager, job)]
+            assert events[-2:] == ["job_completed", "terminal_write_failed"]
+    asyncio.run(scenario())
+
+
 def test_the_outcome_is_published_after_its_whole_trail(tmp_path, monkeypatch):
     async def scenario():
         async with ppu(tmp_path) as unit:
@@ -139,7 +200,7 @@ def test_the_outcome_is_published_after_its_whole_trail(tmp_path, monkeypatch):
             assert (await unit.manager.enqueue(job)).state is JobState.FAILED
             events = [item["event"] for item in trail(unit.manager, job)]
             assert "stage_failed" in events and events[-1] == "job_failed"
-            assert order and order[0] in events[events.index("stage_failed"):]
+            assert order == ["job_failed"]
     asyncio.run(scenario())
 
 

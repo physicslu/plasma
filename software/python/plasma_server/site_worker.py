@@ -225,28 +225,39 @@ class SiteWorker:
             await self._write_terminal(runtime, result, detail)
         self._publish_terminal(runtime, result)
 
-    def _start_checkpoint(self, runtime: JobRuntime) -> asyncio.Task[None]:
-        """Write the state as it is now, after the one before it. A slow disk
-        must not turn a stage's own error into a Job timeout, so the attempt
-        does not wait; whatever comes after the attempt does."""
-        previous, payload = runtime.checkpoint, self._state_payload(runtime)
-
-        async def write() -> None:
-            if previous is not None:
-                await previous
-            await self.output.write_state_off_loop(runtime.request.job_id, payload)
-        runtime.checkpoint = asyncio.create_task(write())
-        return runtime.checkpoint
-
     async def _write_terminal(self, runtime: JobRuntime, result: JobResult,
                               error: ErrorDetail | None) -> None:
         """Make the outcome durable while the Job still counts as running."""
         runtime.outcome_decided = True
-        if runtime.checkpoint is not None:  # an older state must never land after it
-            await asyncio.wait({runtime.checkpoint})
         runtime.updated_at = iso_now()
         await self.output.write_terminal_off_loop(
             {**self._state_payload(runtime, error), "state": result.state.value}, result)
+
+    async def _finish(self, runtime: JobRuntime, logger: JobEventLogger,
+                      result: JobResult, **fields: Any) -> None:
+        """The trail, then the outcome, then its publication. A trail that cannot
+        be kept turns a success into an error before anything is durable; the
+        details, and with them the SAFE_OFF proof, stay. Any other outcome keeps
+        its own error."""
+        runtime.outcome_decided = True  # too late to cancel, as in _write_terminal
+        event, level = _terminal_log_event(result.state)
+        try:
+            logger.event(event, level=level, state=result.state.value, **fields)
+            await logger.written()
+        except PlasmaError as exc:
+            if result.state is JobState.SUCCESS:
+                result.state = JobState.ERROR
+                result.error = ErrorDetail.from_exception(
+                    exc, site_id=result.site_id, job_id=result.job_id,
+                    operation=result.operation)
+        try:
+            await self._write_terminal(runtime, result, result.error)
+        except Exception as exc:
+            with contextlib.suppress(PlasmaError):  # the trail named an outcome that is not durable
+                logger.event("terminal_write_failed", level="ERROR", error=str(exc))
+                await logger.written()
+            raise
+        self._publish_terminal(runtime, result)
 
     @staticmethod
     def _publish_terminal(runtime: JobRuntime, result: JobResult) -> None:
@@ -319,7 +330,7 @@ class SiteWorker:
             runtime.started_at = iso_now()
             runtime.updated_at = runtime.started_at
             self.state = SiteState.RUNNING
-            await asyncio.shield(self._start_checkpoint(runtime))
+            await self.output.write_state_off_loop(request.job_id, self._state_payload(runtime))
             if runtime.cancel_requested:  # cancelled during the write: nothing has run
                 await self._finish_cancelled(runtime, logger, started=True)
                 return
@@ -401,10 +412,8 @@ class SiteWorker:
                     runtime.bytes_total = None
                 runtime.updated_at = iso_now()
                 # Live progress is served from the Runtime. The admitted/running
-                # checkpoint and native operation guard survive a crash; keep
-                # failure checkpoints and persist the observed trace at terminal.
-                if event == "failed":
-                    self._start_checkpoint(runtime)  # the attempt ends on its own error
+                # state and native operation guard survive a crash; the observed
+                # trace is persisted with the outcome.
                 logger.event(f"stage_{event}", level=level, stage=name, **fields)
 
             # Job-scoped Provider selection; same SiteWorker and PPU lease.
@@ -477,19 +486,17 @@ class SiteWorker:
                     )
                 finally:
                     runtime.active_task = None
-                if final_error is not None:
-                    # A failed stage is durable before a retry or the outcome.
-                    runtime.outcome_decided = not (
-                        final_error.recoverable and attempts <= request.max_retries)
-                    try:
-                        await asyncio.shield(runtime.checkpoint)
-                    except PlasmaError as exc:
-                        final_error = exc
-                else:
-                    runtime.outcome_decided = True  # too late to cancel, as below
+                may_retry = (final_error is not None and final_error.recoverable
+                             and attempts <= request.max_retries)
+                runtime.outcome_decided = not may_retry  # then too late to cancel
                 try:
                     await logger.written()
                 except PlasmaError as exc:
+                    # Storage that fails ends the Job: no success, no further
+                    # attempt. An earlier error stays, with its SAFE_OFF proof.
+                    if may_retry:
+                        final_error.context["retry_stopped_by"] = exc.code.value
+                    may_retry, runtime.outcome_decided = False, True
                     final_error = final_error or exc
 
                 if final_error is None:
@@ -504,7 +511,7 @@ class SiteWorker:
                     )
                     break
 
-                retry_eligible = not cancelled and final_error.recoverable and attempts <= request.max_retries
+                retry_eligible = not cancelled and may_retry
                 retry_scheduled = retry_eligible and time.monotonic() < job_deadline
                 attempt_error = ErrorDetail.from_exception(
                     final_error,
@@ -683,12 +690,8 @@ class SiteWorker:
                         operation=request.operation,
                     )
 
-            await self._write_terminal(runtime, result, result.error)
-            event, level = _terminal_log_event(result.state)
-            logger.event(
-                event,
-                level=level,
-                state=result.state.value,
+            await self._finish(
+                runtime, logger, result,
                 elapsed_ms=result.elapsed_ms,
                 attempts=result.attempts,
                 retry_exhausted=result.retry_exhausted,
@@ -696,8 +699,6 @@ class SiteWorker:
                 failure_source=result.error.failure_source if result.error else None,
                 output_files=result.output_files,
             )
-            await logger.written()
-            self._publish_terminal(runtime, result)
 
     async def _finish_cancelled(
         self,
@@ -732,7 +733,4 @@ class SiteWorker:
             error=detail,
         )
         runtime.stage_state = "cancelled"
-        await self._write_terminal(runtime, result, detail)
-        logger.event("job_cancelled", level="WARNING", state=result.state.value)
-        await logger.written()
-        self._publish_terminal(runtime, result)
+        await self._finish(runtime, logger, result)
