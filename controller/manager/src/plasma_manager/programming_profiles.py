@@ -14,7 +14,6 @@ and Provider already consume.
 from __future__ import annotations
 
 import os
-import threading
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -39,24 +38,23 @@ def _repository_path() -> Path | None:
 
 def _default_electrical(icpn: str) -> dict[str, Any] | None:
     """Resolve the electrical binding from a product row, never source files in v5."""
-    from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
+    from plasma_web.catalog_sqlite_selector import qualifications_for_icpn
     path = _repository_path()
-    if path is not None:
-        repo = CatalogSqliteShadowRepository(path)
-        if repo.is_product_database():
-            snapshot = repo.read_active()
-            matches = [q for (_, exact), q in snapshot.qualifications.items() if exact == icpn.casefold()]
-            if len(matches) != 1:
-                return None
-            selected = matches[0]["product_display"]["selected_profile"]
-            if selected is None:
-                return None
-            baseline = selected["manufacturer_baseline"]
-            return {"manufacturer_baseline_id": baseline["baseline_id"], "sha256": baseline["sha256"],
-                    "icpn": selected["icpn"], "operating_vdd_v": selected["device"]["operating_electrical"].get("vdd_v"),
-                    "programming": selected["programming"]["electrical"]}
-    # The Product never falls back to source/evidence resolution.
-    return None
+    if path is None:
+        # The Product never falls back to source/evidence resolution.
+        return None
+    # The Selector's verified connection: the whole Catalog is validated once
+    # per database change, not decoded again for every Profile shown.
+    matches = qualifications_for_icpn(str(path), icpn)
+    if len(matches) != 1:
+        return None
+    selected = matches[0]["product_display"]["selected_profile"]
+    if selected is None:
+        return None
+    baseline = selected["manufacturer_baseline"]
+    return {"manufacturer_baseline_id": baseline["baseline_id"], "sha256": baseline["sha256"],
+            "icpn": selected["icpn"], "operating_vdd_v": selected["device"]["operating_electrical"].get("vdd_v"),
+            "programming": selected["programming"]["electrical"]}
 
 
 class ProgrammingProfileService:
@@ -66,8 +64,6 @@ class ProgrammingProfileService:
         self.workflow = workflow
         self._repository_path = repository_path
         self._electrical = electrical
-        self._catalog_lock = threading.Lock()
-        self._catalog_cache: tuple[tuple, frozenset[str]] | None = None
 
     # ------------------------------------------------------------- plumbing
     def _repo(self):
@@ -104,32 +100,35 @@ class ProgrammingProfileService:
             routes = self.workflow.routes()
         return {route.route_id: route for route in routes}
 
-    def _catalog_icpns(self) -> frozenset[str] | None:
-        """Exact ICPNs of the active Official revision (None: unreadable)."""
-        path = self._repository_path()
+    def _official_icpns(self, records: list[Mapping[str, Any]]) -> frozenset[str] | None:
+        """Which stored Profiles' exact ICPNs are Official (None: unreadable)."""
+        from plasma_web.catalog_sqlite_selector import official_icpns
         try:
-            stat = path.stat() if path is not None else None
-            wal = Path(f"{path}-wal").stat().st_mtime_ns if path and Path(f"{path}-wal").exists() else 0
-        except OSError:
-            return None
-        if stat is None:
-            return None
-        key = (str(path), stat.st_mtime_ns, stat.st_size, wal)
-        with self._catalog_lock:
-            if self._catalog_cache is not None and self._catalog_cache[0] == key:
-                return self._catalog_cache[1]
-        try:
-            snapshot = self._repo().read_active()
+            return official_icpns(str(self._repository_path()),
+                                  [record["exact_icpn"] for record in records])
         except Exception:  # noqa: BLE001 - reported as UNAVAILABLE, never guessed
             return None
-        icpns = frozenset(r.identifier.casefold() for r in snapshot.catalog.records)
-        with self._catalog_lock:
-            self._catalog_cache = (key, icpns)
-        return icpns
 
-    def _electrical_view(self, icpn: str, document: Mapping[str, Any] | None) -> dict[str, Any]:
+    def _electrical_once(self) -> Callable[[str], dict[str, Any] | None]:
+        """One response resolves each exact ICPN once, whatever it shows."""
+        found: dict[str, Any] = {}
+
+        def electrical(icpn: str) -> dict[str, Any] | None:
+            if icpn not in found:
+                try:
+                    found[icpn] = self._electrical(icpn)
+                except Exception as exc:  # noqa: BLE001 - raised to every reader below
+                    found[icpn] = exc
+            if isinstance(found[icpn], Exception):
+                raise found[icpn]
+            return found[icpn]
+
+        return electrical
+
+    def _electrical_view(self, icpn: str, document: Mapping[str, Any] | None,
+                         electrical: Callable[[str], dict[str, Any] | None]) -> dict[str, Any]:
         try:
-            baseline = self._electrical(icpn)
+            baseline = electrical(icpn)
             state = "RESOLVED" if baseline is not None else "NO_BASELINE"
         except Exception:  # noqa: BLE001
             baseline, state = None, "UNAVAILABLE"
@@ -149,8 +148,9 @@ class ProgrammingProfileService:
         }
 
     # ----------------------------------------------------------- validation
-    def validate(self, route: bundle_v3.ProgrammingRoute,
-                 document: object) -> tuple[profile_v2.Snapshot, bundle_v3.ProgrammingRoute]:
+    def validate(self, route: bundle_v3.ProgrammingRoute, document: object,
+                 electrical: Callable[[str], dict[str, Any] | None] | None = None,
+                 ) -> tuple[profile_v2.Snapshot, bundle_v3.ProgrammingRoute]:
         """Validate a Profile against its base Route; the Manager is the authority."""
         try:
             snapshot = profile_v2.parse_profile_v2(document)
@@ -160,7 +160,7 @@ class ProgrammingProfileService:
         reference = snapshot.data.get("electrical_evidence")
         if reference is not None:
             try:
-                baseline = self._electrical(route.icpn)
+                baseline = (electrical or self._electrical)(route.icpn)
             except Exception as exc:  # noqa: BLE001
                 raise ProgrammingError(422, "profile_invalid",
                                        "ELECTRICAL_EVIDENCE_UNRESOLVABLE") from exc
@@ -175,7 +175,9 @@ class ProgrammingProfileService:
 
     def _status(self, record: Mapping[str, Any],
                 routes: Mapping[str, bundle_v3.ProgrammingRoute],
-                catalog: frozenset[str] | None) -> tuple[list[str], Any]:
+                catalog: frozenset[str] | None,
+                electrical: Callable[[str], dict[str, Any] | None] | None = None,
+                ) -> tuple[list[str], Any]:
         """Re-validate a stored Profile against today's Routes and Catalog.
 
         Nothing is changed or deleted: an inapplicable Profile is reported
@@ -188,15 +190,15 @@ class ProgrammingProfileService:
             errors.append("ICPN_MISMATCH")
         else:
             try:
-                self.validate(route, record["snapshot_json"])
+                self.validate(route, record["snapshot_json"], electrical)
             except ProgrammingError as exc:
                 errors.append(exc.message)
         if catalog is not None and record["exact_icpn"].casefold() not in catalog:
             errors.append("ICPN_NOT_IN_ACTIVE_CATALOG")
         return errors, route
 
-    def _view(self, record: Mapping[str, Any], routes, catalog) -> dict[str, Any]:
-        errors, route = self._status(record, routes, catalog)
+    def _view(self, record: Mapping[str, Any], routes, catalog, electrical) -> dict[str, Any]:
+        errors, route = self._status(record, routes, catalog, electrical)
         document = profile_v2.parse_profile_v2(record["snapshot_json"]).data
         return {
             "kind": "user", "profile_id": record["profile_id"],
@@ -210,17 +212,21 @@ class ProgrammingProfileService:
             "catalog": ("UNAVAILABLE" if catalog is None else
                         "PRESENT" if record["exact_icpn"].casefold() in catalog else "ABSENT"),
             "constraints": None if route is None else profile_v2.profile_constraints(route),
-            "electrical": self._electrical_view(record["exact_icpn"], document),
+            "electrical": self._electrical_view(record["exact_icpn"], document, electrical),
         }
 
-    def _builtin(self, route: bundle_v3.ProgrammingRoute) -> dict[str, Any]:
+    def _view_one(self, record: Mapping[str, Any]) -> dict[str, Any]:
+        return self._view(record, self._routes(), self._official_icpns([record]),
+                          self._electrical_once())
+
+    def _builtin(self, route: bundle_v3.ProgrammingRoute, electrical) -> dict[str, Any]:
         snapshot = profile_v2.builtin_profile(route)
         return {"kind": "builtin", "profile_id": None, "display_name": f"Built-in · {route.route_id}",
                 "exact_icpn": route.icpn, "base_route_id": route.route_id, "revision": None,
                 "snapshot_sha256": snapshot.sha256, "profile": snapshot.data,
                 "status": "VALID", "errors": [],
                 "constraints": profile_v2.profile_constraints(route),
-                "electrical": self._electrical_view(route.icpn, snapshot.data)}
+                "electrical": self._electrical_view(route.icpn, snapshot.data, electrical)}
 
     # ------------------------------------------------------------------ API
     def list(self, icpn: str | None, alias: str | None = None) -> dict[str, Any]:
@@ -229,16 +235,17 @@ class ProgrammingProfileService:
         routes = self._routes(alias)
         repo = self._repo()
         records = self._call(lambda: repo.programming_profiles(icpn))
-        catalog = self._catalog_icpns()
+        catalog = self._official_icpns(records)
+        electrical = self._electrical_once()
         return {"ok": True, "icpn": icpn,
-                "builtin": [self._builtin(route) for route in routes.values()
+                "builtin": [self._builtin(route, electrical) for route in routes.values()
                             if icpn is None or route.icpn == icpn],
-                "profiles": [self._view(record, routes, catalog) for record in records]}
+                "profiles": [self._view(record, routes, catalog, electrical) for record in records]}
 
     def get(self, profile_id: str, revision: int | None = None) -> dict[str, Any]:
         repo = self._repo()
         record = self._call(lambda: repo.programming_profile(profile_id, revision))
-        view = self._view(record, self._routes(), self._catalog_icpns())
+        view = self._view_one(record)
         view["revisions"] = self._call(lambda: repo.programming_profile_revisions(profile_id)) \
             if record["deleted_at"] is None else []
         return {"ok": True, "profile": view}
@@ -262,7 +269,7 @@ class ProgrammingProfileService:
             exact_icpn=route.icpn, display_name=data["display_name"],
             base_route_id=route.route_id, snapshot_json=snapshot.canonical_json.decode("utf-8"),
             snapshot_sha256=snapshot.sha256, actor=ACTOR))
-        return {"ok": True, "profile": self._view(record, self._routes(), self._catalog_icpns())}
+        return {"ok": True, "profile": self._view_one(record)}
 
     def update(self, profile_id: str, body: object) -> dict[str, Any]:
         data, route = self._client_body(body, update=True)
@@ -275,7 +282,7 @@ class ProgrammingProfileService:
             profile_id, expected_revision=data["revision"], display_name=data["display_name"],
             base_route_id=route.route_id, snapshot_json=snapshot.canonical_json.decode("utf-8"),
             snapshot_sha256=snapshot.sha256, actor=ACTOR))
-        return {"ok": True, "profile": self._view(record, self._routes(), self._catalog_icpns())}
+        return {"ok": True, "profile": self._view_one(record)}
 
     def delete(self, profile_id: str, revision: object) -> dict[str, Any]:
         if type(revision) is not int:

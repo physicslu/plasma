@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
@@ -262,6 +262,54 @@ def resolve_catalog_icpn(
             (revision, vendor_key, icpn_key),
         ).fetchone()
         return (revision, *_row(*row)) if row else None
+
+    return _reads.run(database_path, read)
+
+
+def qualifications_for_icpn(database_path: str, icpn: str) -> list[dict[str, Any]]:
+    """Every active qualification of one exact ICPN, whichever vendor names it."""
+    def read(conn: sqlite3.Connection, revision: str, _counts: dict[str, int]):
+        rows = conn.execute(
+            "SELECT qualification_json FROM catalog_records WHERE revision_sha256=? AND icpn_key=?",
+            (revision, icpn.casefold()),
+        ).fetchall()
+        return [json.loads(row[0]) for row in rows]
+
+    return _reads.run(database_path, read)
+
+
+def official_icpns(database_path: str, icpns: Iterable[str]) -> frozenset[str]:
+    """Which of these exact ICPNs (as casefolded keys) the active revision holds."""
+    keys = json.dumps(sorted({icpn.casefold() for icpn in icpns}))
+
+    def read(conn: sqlite3.Connection, revision: str, _counts: dict[str, int]):
+        return frozenset(row[0] for row in conn.execute(
+            "SELECT DISTINCT icpn_key FROM catalog_records WHERE revision_sha256=? "
+            "AND icpn_key IN (SELECT value FROM json_each(?))", (revision, keys)))
+
+    return _reads.run(database_path, read)
+
+
+def linked_customer_profiles(database_path: str) -> list[dict[str, Any]]:
+    """Read customer-owned links without granting Job authority."""
+    def read(conn: sqlite3.Connection, revision: str, _counts: dict[str, int]):
+        rows = conn.execute(
+            """
+            SELECT overlay.profile_json, EXISTS (
+                SELECT 1 FROM catalog_records AS official
+                WHERE official.revision_sha256=? AND official.vendor_key=overlay.vendor_key
+                    AND official.icpn_key=overlay.icpn_key)
+            FROM controller_overlays AS overlay
+            WHERE overlay.namespace='official_profile_link'
+            ORDER BY overlay.vendor_key, overlay.icpn_key
+            """, (revision,))
+        return [{
+            **json.loads(payload),
+            "ic_origin": "OFFICIAL" if is_official else "CUSTOMER",
+            "profile_origin": "CUSTOMER",
+            "link_status": "ACTIVE" if is_official else "PENDING_OFFICIAL",
+            "verification": "UNVERIFIED",
+        } for payload, is_official in rows]
 
     return _reads.run(database_path, read)
 
