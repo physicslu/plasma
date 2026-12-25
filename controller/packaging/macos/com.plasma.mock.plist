@@ -13,8 +13,6 @@
   <false/>
   <key>KeepAlive</key>
   <false/>
-  <key>ProcessType</key>
-  <string>Background</string>
   <key>ExitTimeOut</key>
   <integer>20</integer>
 </dict>
