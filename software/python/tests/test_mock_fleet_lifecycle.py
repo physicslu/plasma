@@ -305,3 +305,50 @@ def test_the_served_manager_checks_the_batches_its_requests_run(tmp_path, monkey
     asgi.serve(load_manager_config(config))
     assert answers == [200, 409, "a Batch is still running on the Mock fleet", 200]
     assert process.stops == 0
+
+
+def test_a_started_manager_has_one_coordinator_and_one_event_log(tmp_path, monkeypatch):
+    """The start-up cleanup, the prepared workflow, the requests and the final
+    flush use one set of Manager state, in whatever order they come first."""
+    from dataclasses import replace
+    import uvicorn
+    from starlette.testclient import TestClient
+    from plasma_manager import asgi, bootstrap_server, production_log
+    from plasma_manager.config import load_manager_config
+
+    monkeypatch.setattr(bootstrap_server, "installed_mock_process", lambda _url: Process("stopped"))
+    created, flushed = [], []
+    for module_, name in ((bootstrap_server, "VerifiedManagerBootstrapCoordinator"),
+                          (production_log, "ProductionLog")):
+        real = getattr(module_, name)
+        monkeypatch.setattr(module_, name, lambda *a, _real=real, _name=name, **k:
+                            (created.append(_name), _real(*a, **k))[1])
+    flush = bootstrap_server.BundleProgrammingWorkflow.flush_log
+    monkeypatch.setattr(bootstrap_server.BundleProgrammingWorkflow, "flush_log",
+                        lambda self: (flushed.append(ended.is_set()), flush(self))[1])
+    ended = threading.Event()
+    config = tmp_path / "manager.yaml"
+    config.write_text(f'manager:\n  host: 127.0.0.1\n  port: 18280\n'
+                      f'  registry_state_path: "{(tmp_path / "registry.json").as_posix()}"\nppus: []\n')
+
+    real_run = uvicorn.Server.run
+
+    def run(server):
+        def requests():
+            deadline = time.monotonic() + 10
+            while not server.started and time.monotonic() < deadline:
+                time.sleep(0.01)
+            with TestClient(server.config.app) as client:
+                client.post("/api/programming/starts", json={"kind": "batch"})
+            for thread in threading.enumerate():
+                if thread.name == "plasma-programming-start":
+                    thread.join(10)
+            ended.set()
+            server.should_exit = True
+        threading.Thread(target=requests, daemon=True).start()
+        real_run(server)
+
+    monkeypatch.setattr(uvicorn.Server, "run", run)
+    asgi.serve(replace(load_manager_config(config), port=0))
+    assert sorted(created) == ["ProductionLog", "VerifiedManagerBootstrapCoordinator"]
+    assert True in flushed   # after the last request: CR09
