@@ -339,6 +339,29 @@ def test_a_receipt_found_unreadable_at_admission_isolates_before_the_answer(tmp_
     asyncio.run(scenario())
 
 
+def test_a_job_that_ends_during_a_slow_status_is_shown_with_its_result(tmp_path, monkeypatch):
+    """One answer never says that a Job ended without carrying its evidence."""
+    async def scenario():
+        async with ppu(tmp_path) as unit:
+            token = (await unit.reserve("acquire"))["token"]
+            slow = Late(monkeypatch, OutputManager, "pending_evidence_ids")
+            unit.manager.interfaces[1].default_delay_s = DELAY / 20
+            job = _m3_job(unit.identity, 1, token=token)
+            running = unit.manager.enqueue(job)  # already known when the observation starts
+            asking = asyncio.create_task(unit.server._dispatch(Frame(metadata={
+                "protocol_version": PROTOCOL_VERSION, "message_type": "request",
+                "operation": "status"}), "test"))
+            await started(slow)
+            assert not running.done()
+            assert (await running).state is JobState.SUCCESS
+            assert not slow.done.is_set()  # the Job ended inside the observation
+            answer = await asking
+            assert answer.metadata["sites"][0]["latest_job"]["state"] == "success"
+            [evidence] = answer.map_data["terminal_evidence"]
+            assert evidence["job_id"] == job.job_id and evidence["result"]["state"] == "success"
+    asyncio.run(scenario())
+
+
 def test_a_second_submission_is_not_accepted_on_an_undecided_first(tmp_path, monkeypatch):
     """Same ID, other content, while the first is checked and then refused."""
     async def scenario():

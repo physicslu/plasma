@@ -97,6 +97,31 @@ RESERVATION_TTL_S = 90
 #: fields); the Runtime user cannot read the journal. Only the journal file's
 #: own digest is left out: it is not part of the loaded image's identity.
 FPGA_IDENTITY_VOLATILE = frozenset({"journal_sha256"})
+
+
+class _EvidencePage:
+    """Terminal evidence for one Status: 16 per Site, 32 and 512 KiB in all."""
+
+    def __init__(self) -> None:
+        self.items: list[dict[str, Any]] = []
+        self.overflow = self._bytes = 0
+        self._per_site: dict[int, int] = {}
+
+    def add(self, site_id: int, read: Callable[[], dict[str, Any]]) -> None:
+        count = self._per_site.get(site_id, 0)
+        if count >= 16 or len(self.items) >= 32:
+            self.overflow += 1
+            return
+        evidence = read()
+        size = len(json.dumps(evidence, separators=(",", ":")).encode("utf-8"))
+        if self._bytes + size > 512 * 1024:
+            self.overflow += 1
+            return
+        self.items.append(evidence)
+        self._bytes += size
+        self._per_site[site_id] = count + 1
+
+
 class SiteManager:
     """Own the Programming Sites local to exactly one physical PPU."""
 
@@ -1644,49 +1669,21 @@ class SiteManager:
             if resources.get("state") == "VERIFIED" and current_id in self._site_configs
             and self._site_configs[current_id].enabled}
         resources_ready = time.monotonic()
-        terminal_evidence: list[dict[str, Any]] = []
-        terminal_count_by_site: dict[int, int] = {}
-        terminal_evidence_overflow = 0
-        evidence_bytes = 0
-        for runtime in reversed(self.registry.all()):
-            current_id = runtime.request.site_id
-            if (current_id in site_ids and runtime.state.terminal and runtime.result is not None
-                    and not runtime.evidence_acknowledged):
-                if terminal_count_by_site.get(current_id, 0) >= 16 or len(terminal_evidence) >= 32:
-                    terminal_evidence_overflow += 1
-                    continue
-                evidence = runtime.verification_snapshot(protocol_version)
-                size = len(json.dumps(evidence, separators=(",", ":")).encode("utf-8"))
-                if evidence_bytes + size <= 512 * 1024:
-                    terminal_evidence.append(evidence)
-                    evidence_bytes += size
-                    terminal_count_by_site[current_id] = terminal_count_by_site.get(current_id, 0) + 1
-                else:
-                    terminal_evidence_overflow += 1
         # The bounded RAM registry is not the owner of pending evidence.
         # Persisted exact-ID receipts survive eviction/restart and remain pending
         # until the Manager durably verifies them and writes an identity ACK.
+        stored = _EvidencePage()
         resident = {runtime.request.job_id for runtime in self.registry.all()}
         for job_id in self.output.pending_evidence_ids():
             if job_id in resident:
-                continue
+                continue  # ``status`` adds it, in one step with the Site states
             try:
                 evidence = self.output.terminal_receipt(job_id)
             except (OSError, ValueError, KeyError, TypeError):
                 continue  # incomplete/corrupt receipt remains available for recovery
-            current_id = evidence["site_id"]
-            if current_id not in site_ids:
-                continue
-            size = len(json.dumps(evidence, separators=(",", ":")).encode("utf-8"))
-            if (terminal_count_by_site.get(current_id, 0) >= 16
-                    or len(terminal_evidence) >= 32 or evidence_bytes + size > 512 * 1024):
-                terminal_evidence_overflow += 1
-                continue
-            terminal_evidence.append(evidence)
-            evidence_bytes += size
-            terminal_count_by_site[current_id] = terminal_count_by_site.get(current_id, 0) + 1
-        return (started, resources_ready, time.monotonic(), resources, capabilities,
-                terminal_evidence, terminal_evidence_overflow)
+            if evidence["site_id"] in site_ids:
+                stored.add(evidence["site_id"], lambda item=evidence: item)
+        return started, resources_ready, time.monotonic(), resources, capabilities, stored
 
     def status(
         self,
@@ -1713,10 +1710,25 @@ class SiteManager:
         if resolve_resources and observed is None:
             observed = self.observe_storage(site_id, protocol_version)
         (mock_started, resources_ready, evidence_ready, resources, capabilities,
-         terminal_evidence, terminal_evidence_overflow) = observed if resolve_resources else (
+         stored) = observed if resolve_resources else (
             *[time.monotonic()] * 3,
             {"state": "UNSUPPORTED" if self._active_resource_resolver is None
-             else "NOT_OBSERVED"}, {}, None, None)
+             else "NOT_OBSERVED"}, {}, None)
+        # With the Site states below and without a break: a Job shown as ended
+        # always has its evidence here, however long the observation took.
+        page = None
+        if stored is not None:
+            page = _EvidencePage()
+            for runtime in reversed(self.registry.all()):
+                if (runtime.request.site_id in site_ids and runtime.state.terminal
+                        and runtime.result is not None and not runtime.evidence_acknowledged):
+                    page.add(runtime.request.site_id,
+                             lambda job=runtime: job.verification_snapshot(protocol_version))
+            shown = {runtime.request.job_id for runtime in self.registry.all()}
+            for evidence in stored.items:
+                if evidence["job_id"] not in shown:
+                    page.add(evidence["site_id"], lambda item=evidence: item)
+            page.overflow += stored.overflow
         sites: list[dict[str, Any]] = []
         for current_id in site_ids:
             config = self._site_configs.get(current_id)
@@ -1766,6 +1778,6 @@ class SiteManager:
         return {
             "ppu": ppu,
             "sites": sites,
-            "terminal_evidence": terminal_evidence,
-            "terminal_evidence_overflow": terminal_evidence_overflow,
+            "terminal_evidence": None if page is None else page.items,
+            "terminal_evidence_overflow": None if page is None else page.overflow,
         }
