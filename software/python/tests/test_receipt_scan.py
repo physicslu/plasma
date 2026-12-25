@@ -14,7 +14,7 @@ import pytest
 from plasma_core import job_logging
 from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_core.job_logging import OutputManager
-from plasma_core.models import PROTOCOL_VERSION, JobState, new_job_id
+from plasma_core.models import PROTOCOL_VERSION, JobRequest, JobState, Operation, new_job_id
 from plasma_core.protocol import Frame
 from plasma_server import site_manager
 
@@ -160,6 +160,25 @@ def test_an_isolation_by_the_look_names_no_job_that_only_waited_for_it(tmp_path)
                     await unit.manager.enqueue(_m3_job(unit.identity, 1, token=token))
             assert unit.manager.resource_reservation_snapshot()["unproven_job_ids"] == []
             assert not unit.manager._receipts_unchecked
+    asyncio.run(scenario())
+
+
+def test_a_job_without_a_bundle_is_refused_by_its_own_look_too(tmp_path):
+    """No later admission step asks for the Reservation again for such a Job."""
+    async def scenario():
+        async with ppu(tmp_path) as unit:
+            token = (await unit.reserve("acquire"))["token"]
+            bound = _m3_job(unit.identity, 1, token=token)
+            job = JobRequest(site_id=1, operation=Operation.ERASE, metadata={
+                key: value for key, value in bound.metadata.items()
+                if key.startswith(("execution_owner", "resource_"))})
+            damaged = receipt(unit.manager, new_job_id())
+            unit.manager.output.maintain_receipts()
+            with unreadable(damaged):
+                with pytest.raises(PlasmaError, match="RECOVERY_REQUIRED"):
+                    await unit.manager.enqueue(job)
+            assert not unit.manager.interfaces[1].calls
+            assert not unit.manager.output.has_record(job.job_id)
     asyncio.run(scenario())
 
 
