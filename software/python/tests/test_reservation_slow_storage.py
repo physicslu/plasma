@@ -201,9 +201,12 @@ def test_isolation_during_the_file_work_wins_and_is_durable(tmp_path, monkeypatc
     slow, seen = Slow(monkeypatch, manager, step), []
 
     def isolate():
+        before = unit.path.read_text() if unit.path.exists() else None
         with unreadable(damaged):
             manager.output.maintain_receipts()
         seen.append(manager.resource_reservation_snapshot())
+        # Never a second writer beside the running file work.
+        assert (unit.path.read_text() if unit.path.exists() else None) == before
         # An operator may not free the PPU while the file is being changed.
         assert refusal(lambda: manager.recover_resource_reservation(
             seen[0]["recovery_id"])).code is ErrorCode.PPU_BUSY
