@@ -112,6 +112,8 @@ RELEASE_NOT_CONFIRMED = "RESOURCE_RELEASE_NOT_CONFIRMED"
 #: for the operator. Only re-checks: no gate is skipped or relaxed meanwhile.
 RELEASE_WAIT_S = 60.0
 RELEASE_RECHECK_S = 0.5
+# A lane that only waits for its operator looks at the log storage this often.
+WAIT_STORAGE_CHECK_S = 1.0
 #: The only verdict that is transient right after a terminal Job: this Site's
 #: own release. A peer Site of the same Batch never blocks it (the Platform
 #: gate no longer reads PPU-wide activity for programming), and PPU_BUSY now
@@ -1794,8 +1796,10 @@ class ProgrammingBatchCoordinator:
             batch["updated_at"] = _now()
             self._emit_locked([self._unit_event(batch, unit, "SITE.SKIPPED", f"{status} {reason}")])
 
-    def _dispatch_block(self, batch: Mapping[str, Any], alias: str) -> str | None:
-        """Called with the journal lock at every new attempt boundary."""
+    def _dispatch_block(self, batch: Mapping[str, Any], alias: str, *,
+                        storage: bool = True) -> str | None:
+        """Called with the journal lock at every new attempt boundary.
+        ``storage=False`` is only for a lane that waits and starts nothing."""
         shared = self._shared_block()
         if shared is not None:
             self._control_failure = shared
@@ -1809,7 +1813,7 @@ class ProgrammingBatchCoordinator:
             raise _SharedControlFailure(self._control_failure)
         if batch["stop_requested"]:
             return "STOP_REQUESTED_NOTHING_SUBMITTED"
-        if self.workflow.storage_refusal() is not None:
+        if storage and self.workflow.storage_refusal() is not None:
             # Capacity protection: no new attempt starts on a log that may
             # not hold its evidence. Nothing was submitted.
             return "PRODUCTION_LOG_STORAGE_LOW_NOTHING_SUBMITTED"
@@ -2143,10 +2147,16 @@ class ProgrammingBatchCoordinator:
             self._emit_locked([self._unit_event(
                 batch, unit, "CYCLE.AWAIT", f"AWAITING CONTINUE {cycle['continue_seq']} {why}",
                 fields=("cycle",), severity="INFO")])
+        storage_due = self.monotonic()
         while True:
             with self._lock:
-                block = self._dispatch_block(batch, alias)
-                if block is None and cycle["continued_seq"] == cycle["continue_seq"]:
+                resumed = cycle["continued_seq"] == cycle["continue_seq"]
+                # Always checked before resuming; a waiting lane needs it rarely.
+                storage = resumed or self.monotonic() >= storage_due
+                if storage:
+                    storage_due = self.monotonic() + WAIT_STORAGE_CHECK_S
+                block = self._dispatch_block(batch, alias, storage=storage)
+                if block is None and resumed:
                     cycle.update(state="ACTIVE", wait_reason=None)
                     unit["status"] = "RUNNING"
                     batch["updated_at"] = _now()

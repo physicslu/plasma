@@ -56,6 +56,7 @@ class SQLiteObservationPersistence:
         return records
 
     def replace(self, records: dict[str, dict[str, Any]]) -> None:
+        """Make the database hold exactly ``records``; equal rows are not rewritten."""
         serialized: list[tuple[str, str]] = []
         for endpoint, record in records.items():
             self._validate_record(endpoint, record)
@@ -77,10 +78,12 @@ class SQLiteObservationPersistence:
             with self._connect() as connection:
                 self._ensure_schema(connection)
                 connection.execute("BEGIN IMMEDIATE")
-                connection.execute("DELETE FROM observations")
+                stored = dict(connection.execute("SELECT endpoint, record_json FROM observations"))
+                connection.executemany("DELETE FROM observations WHERE endpoint = ?",
+                                       [(endpoint,) for endpoint in stored if endpoint not in records])
                 connection.executemany(
-                    "INSERT INTO observations(endpoint, record_json) VALUES (?, ?)",
-                    serialized,
+                    "INSERT OR REPLACE INTO observations(endpoint, record_json) VALUES (?, ?)",
+                    [row for row in serialized if stored.get(row[0]) != row[1]],
                 )
                 connection.commit()
         except (OSError, sqlite3.Error) as exc:

@@ -131,8 +131,12 @@ class FleetObservationStore:
         if self.persistence is None or not self._persistence_writable:
             return
         # A newer clock or the progress of a running Job alone is not new content.
-        if self._persistence_error is None and self._content(records) == self._content(self._persisted):
+        old, new = self._content(self._persisted), self._content(records)
+        if self._persistence_error is None and old == new:
             return
+        # A PPU without new content keeps its stored record, so its row stays.
+        records = {endpoint: self._persisted[endpoint] if old.get(endpoint) == new[endpoint]
+                   else record for endpoint, record in records.items()}
         try:
             self.persistence.replace(records)
         except ObservationPersistenceError as exc:

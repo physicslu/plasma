@@ -113,6 +113,36 @@ class SQLiteObservationPersistenceTests(unittest.TestCase):
             self.assertEqual(set(records), {"http://ppu-b"})
             self.assertEqual(records["http://ppu-b"]["ppu"]["ppu_id"], "ppu-b")
 
+    def test_only_changed_rows_are_rewritten(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "observations.sqlite3"
+            persistence = SQLiteObservationPersistence(path)
+            records = {f"http://ppu-{n}": self.record(ppu_id=f"ppu-{n}") for n in range(8)}
+            persistence.replace(records)
+            with sqlite3.connect(path) as connection:
+                connection.executescript(
+                    "CREATE TABLE touched (op TEXT, endpoint TEXT);"
+                    "CREATE TRIGGER i AFTER INSERT ON observations BEGIN"
+                    " INSERT INTO touched VALUES ('write', NEW.endpoint); END;"
+                    "CREATE TRIGGER d AFTER DELETE ON observations BEGIN"
+                    " INSERT INTO touched VALUES ('delete', OLD.endpoint); END;")
+
+            def touched():
+                with sqlite3.connect(path) as connection:
+                    rows = connection.execute("SELECT op, endpoint FROM touched").fetchall()
+                    connection.execute("DELETE FROM touched")
+                return rows
+
+            persistence.replace(records)
+            self.assertEqual(touched(), [])
+            records["http://ppu-3"] = self.record("2026-08-19T06:01:00+00:00", "ppu-3")
+            del records["http://ppu-5"]
+            records["http://ppu-9"] = self.record(ppu_id="ppu-9")
+            persistence.replace(records)
+            self.assertEqual(sorted(touched()), [("delete", "http://ppu-5"), ("write", "http://ppu-3"),
+                                                 ("write", "http://ppu-9")])
+            self.assertEqual(persistence.load(), records)
+
     def test_future_schema_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "observations.sqlite3"
@@ -213,6 +243,32 @@ class FleetObservationDurabilityTests(unittest.TestCase):
             self.assertEqual((observed["last_success_at"][17:19], observed["last_persisted_at"][17:19]),
                              ("08", "06"))
             self.assertEqual(len(writes), 2)
+
+    def test_one_changed_ppu_does_not_rewrite_the_others(self):
+        written = []
+
+        class Recording(SQLiteObservationPersistence):
+            def replace(self, records):
+                written.append({key: value["observed_at"][17:19] for key, value in records.items()})
+                super().replace(records)
+
+        def at(second, enabled_b=1):
+            value = fleet_snapshot(f"2026-08-19T06:00:{second:02d}+00:00", healthy=True)
+            other = fleet_snapshot("", healthy=True, ppu_id="ppu-b", enabled_sites=enabled_b)["ppus"][0]
+            value["ppus"].append({**other, "endpoint": "http://ppu-b", "alias": "ppu-b"})
+            return value
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "observations.sqlite3"
+            store = FleetObservationStore(SequenceFleetSource([at(0), at(2, 2)]), Recording(path))
+            store.fleet_snapshot()
+            shown = store.fleet_snapshot()["ppus"][0]["observation"]
+            self.assertEqual(written, [{"http://ppu-a": "00", "http://ppu-b": "00"},
+                                       {"http://ppu-a": "00", "http://ppu-b": "02"}])
+            self.assertEqual((shown["last_success_at"][17:19], shown["last_persisted_at"][17:19]),
+                             ("02", "00"))
+            self.assertEqual({key: value["observed_at"][17:19] for key, value
+                              in SQLiteObservationPersistence(path).load().items()}, written[-1])
 
     def test_progress_alone_is_shown_but_not_written(self):
         writes = []

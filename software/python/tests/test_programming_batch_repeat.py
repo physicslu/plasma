@@ -242,6 +242,47 @@ def test_final_cycle_fail_settles_without_another_pause(tmp_path):
 
 # ------------------------------------------------------------ same-IC Debug
 
+def test_waiting_lane_checks_storage_once_a_second_but_always_before_it_resumes(tmp_path):
+    """FIO-01 N2: the poll tick is 10 Hz; the storage check is not."""
+    s = Session(tmp_path, repeat=3, replace_ic_before_next_cycle=True)
+    s.awaiting(seq=1)
+    clock, refusal, checks = [s.batches.monotonic()], [None], []
+    ticks = []
+    s.batches.monotonic = lambda: clock[0]
+    s.batches.sleep = lambda _s: (ticks.append(1), time.sleep(0.002))
+    s.workflow.storage_refusal = lambda: (checks.append(1), refusal[0])[1]
+
+    def after(count):
+        target = len(ticks) + count
+        deadline = time.monotonic() + WAIT
+        while len(ticks) < target:
+            assert time.monotonic() < deadline
+            time.sleep(0.002)
+        return len(checks)
+    first = after(5)
+    assert first <= 1 and after(30) == first          # the clock stands: no more checks
+    clock[0] += 1.1
+    assert after(30) == first + 1
+    # The clock still stands, yet the resume itself is checked and refused.
+    unit = s.batches._batches[s.batch_id]["units"][0]
+    refusal[0] = "PRODUCTION_LOG_STORAGE_LOW"
+    posts = len(s.gateway.posts)
+    with s.batches._lock:
+        unit["cycle"]["continued_seq"] = unit["cycle"]["continue_seq"]
+    s.thread.join(WAIT)
+    assert not s.thread.is_alive() and len(s.gateway.posts) == posts
+    assert s.unit()["reason"] == "PRODUCTION_LOG_STORAGE_LOW_NOTHING_SUBMITTED"
+
+
+def test_storage_loss_ends_a_waiting_lane(tmp_path):
+    s = Session(tmp_path, repeat=2, replace_ic_before_next_cycle=True)
+    s.awaiting(seq=1)
+    s.workflow.storage_refusal = lambda: "PRODUCTION_LOG_STORAGE_LOW"
+    s.thread.join(WAIT)
+    assert not s.thread.is_alive() and len(s.gateway.posts) == 1
+    assert s.unit()["reason"] == "PRODUCTION_LOG_STORAGE_LOW_NOTHING_SUBMITTED"
+
+
 def test_debug_pass_runs_the_next_cycle_without_an_operator(tmp_path):
     s = Session(tmp_path, repeat=3, replace_ic_before_next_cycle=False)
     batch = s.done()
