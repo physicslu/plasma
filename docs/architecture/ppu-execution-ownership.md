@@ -127,6 +127,8 @@ A Batch Resource Reservation (#1521) also pins the **loaded FPGA image** of the 
   * The file is opened without following links. Only a small regular file is read. An unreadable or malformed file fails closed (`RUNTIME_RESERVATION_UNREADABLE`).
   * The file is used only to refuse; it never authorizes anything.
   * `RECOVERY_REQUIRED` and released Reservations do not block operator recovery.
+  * The Runtime writes the file before it hands out the token and deletes it before the PPU counts as free. Both run without `_execution_lock`; meanwhile the Reservation reads `ACQUIRING` or `RELEASING` and nothing is admitted.
+  * If the delete fails, the release is not confirmed: the Reservation reads `EXPIRED`, the PPU stays BUSY and the delete is tried again.
 * **B3.** The B3 FPGA load was already excluded: it needs the Runtime's asset quiesce lease, which a held Reservation refuses.
 * **Residual window.** A Root load between a Job's Worker `status` read and its own `open_job_session` is still caught by the Worker's per-session identity comparison and the Reload Fence. That comparison is not against the Reservation pin.
 
@@ -164,4 +166,5 @@ The current lease is tied to active Jobs. A Batch may have short orchestration g
 * **Proof outlives the registry window.** The Runtime keeps the last 128 terminal Jobs in RAM. When a reserved Job ends, its SAFE_OFF proof is recorded for the current Reservation, so a Batch of any admitted `repeat` settles on the same evidence. A Job without proof still isolates the PPU, however long ago it ran.
 * **Batch `resource_release`.** Per PPU: `RELEASED`, or `NOT_CONFIRMED` with `reason` and the PPU's own `detail`. It is absent for a PPU that never held a Reservation. The request is sent once and never repeated.
 * **Job results are not changed by it.** An all-PASS Batch keeps `outcome: PASS`; its `reason` is then `RESOURCE_RELEASE_NOT_CONFIRMED`, the Web UI shows a warning and `plasmactl program` exits `1`. The PPU's live `resource_reservation` says whether it is `RECOVERY_REQUIRED`.
-* **Manager restart.** The token is lost with the process, so an interrupted Batch reads `NOT_CONFIRMED` / `MANAGER_RESTARTED`; the PPU settles the Reservation itself when the TTL ends.
+* **Manager restart.** The token is lost with the process, so an interrupted Batch reads `NOT_CONFIRMED` / `MANAGER_RESTARTED`; the PPU settles the Reservation itself after the TTL ends.
+* **Who settles (#1902).** STATUS only reports `EXPIRED`. The next Reservation request or the periodic maintenance settles it: at the latest after one maintenance interval (`receipt_maintenance_interval_s`, 60 s by default), plus the maintenance round and the settling itself. Until then the PPU stays BUSY.

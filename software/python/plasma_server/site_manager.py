@@ -137,6 +137,10 @@ class SiteManager:
         self._execution_lock = threading.RLock()
         self._receipt_end = asyncio.Lock()  # never held by, or waited for in, STATUS
         self._execution_lease: PPUExecutionLease | None = None
+        # The record whose owner writes or deletes the file without the lock.
+        # Until that ends _reservation is never None and nobody else writes.
+        self._reservation_claim: dict[str, Any] | None = None
+        self._clock_correction = False  # who holds the Runtime quiesce now
         self._runtime_epoch = uuid.uuid4().hex
         # Batch Resource Reservation: one record, guarded by _execution_lock,
         # persisted so a Runtime restart cannot forget an unproven Batch.
@@ -214,6 +218,10 @@ class SiteManager:
     async def _maintain_receipts(self) -> None:
         while True:
             await asyncio.sleep(self.config.server.receipt_maintenance_interval_s)
+            try:  # on its own: neither step may stop the other
+                await asyncio.to_thread(self.settle_expired_reservation)
+            except Exception as exc:  # noqa: BLE001 - still BUSY; the next round retries
+                self._storage_event("ppu_resource_reservation_settle_failed", exc)
             try:
                 async with self._receipt_end:
                     self.output.maintain_receipts()
@@ -229,6 +237,8 @@ class SiteManager:
             self._retention_task.cancel()
             await asyncio.gather(self._retention_task, return_exceptions=True)
             self._retention_task = None
+        # STATUS no longer settles: a proven one must not read as interrupted later.
+        await asyncio.to_thread(self.settle_expired_reservation)
         for runtime in self.registry.all():
             if not runtime.state.terminal:
                 worker = self.workers.get(runtime.request.site_id)
@@ -455,8 +465,12 @@ class SiteManager:
     # -- Batch Resource Reservation ------------------------------------
     # ACTIVE: the Batch owner holds the PPU between its Jobs (Job, B3 quiesce,
     #   Package Action and other owners are refused).
-    # EXPIRED: TTL passed while a reserved Job is still active; the owner's
-    #   claim has ended (no new Job, no Check), every exclusion stays.
+    # ACQUIRING / RELEASING: file work of an acquire or a safe release runs
+    #   without the lock. Nothing is admitted; the token is not given yet, or
+    #   no longer valid.
+    # EXPIRED: TTL passed, or a safe release could not delete the file; the
+    #   owner's claim has ended (no new Job, no Check), every exclusion stays
+    #   until ``settle_expired_reservation`` succeeds.
     # RECOVERY_REQUIRED: SAFE_OFF of a reserved Job is not proven by this
     #   PPU's own Job results, the reserved identity changed, or the Runtime
     #   restarted with a record on disk. Persisted; cleared only by
@@ -505,8 +519,12 @@ class SiteManager:
 
     def _persist_reservation(self, record: dict[str, Any] | None) -> None:
         """Durable PPU state; a failed write is logged, the memory state still blocks."""
+        if self._reservation_claim is None:  # else its owner writes when it ends
+            self._write_reservation(record)
+
+    def _write_reservation(self, record: dict[str, Any] | None) -> bool:
         if record is not None and record.get("reason") == "RESERVATION_STATE_UNREADABLE":
-            return  # the file is the evidence; it isolates every restart until recovery
+            return True  # the file is the evidence; it isolates every restart until recovery
         try:
             if record is None:
                 self._reservation_path.unlink(missing_ok=True)
@@ -516,9 +534,8 @@ class SiteManager:
                     for key, value in record.items() if key not in ("deadline", "token")})
         except (OSError, PlasmaError) as exc:
             self._storage_event("ppu_resource_reservation_persist_failed", exc)
-            if record is not None and record["state"] == "ACTIVE":
-                raise PlasmaError(ErrorCode.PPU_BUSY,
-                                  "PPU Resource Reservation could not be made durable") from None
+            return False
+        return True
 
     def _guard_reserved_fpga_identity(self, job_id: str, identity: Any) -> None:
         """U8: one loaded FPGA image for the whole Batch Reservation.
@@ -612,26 +629,55 @@ class SiteManager:
         lease = self._execution_lease
         return lease is not None and bool(record["job_ids"] & lease.job_ids)
 
-    def _settle_reservation(self, record: dict[str, Any], cause: str) -> dict[str, Any] | None:
-        """No reserved Job active: safe release only with SAFE_OFF proof for each.
+    def settle_expired_reservation(self) -> None:
+        """Called by the next Reservation request and the periodic maintenance."""
+        with self._execution_lock:
+            record = self._reservation_now()
+            if (record is None or record["state"] != "EXPIRED"
+                    or self._reserved_jobs_active(record)
+                    or not self._begin_release(record, "RESERVATION_EXPIRED")):
+                return
+        self._finish_release(record, "RESERVATION_EXPIRED")
+
+    def _begin_release(self, record: dict[str, Any], cause: str) -> bool:
+        """Only called under _execution_lock with no reserved Job active: a safe
+        release needs SAFE_OFF proof for each. False: isolated for recovery.
 
         ``cause`` is RELEASE or RESERVATION_EXPIRED; the logged and recorded
         reason states whether the proof held.
         """
         unproven = sorted(job for job in record["job_ids"] if not self._job_safe_off_proven(job))
-        reason = cause + ("_SAFE_OFF_NOT_PROVEN" if unproven else "_SAFE_OFF_PROVEN")
-        if unproven:
-            self._reservation = self._recovery_record(record, reason, unproven)
-        else:
-            self._reservation = None
+        if not unproven:
+            record["state"] = "RELEASING"
+            self._reservation_claim = record
+            return True
+        reason = cause + "_SAFE_OFF_NOT_PROVEN"
+        self._reservation = self._recovery_record(record, reason, unproven)
         self._persist_reservation(self._reservation)
+        self._log_settled(record, reason, unproven)
+        return False
+
+    def _finish_release(self, record: dict[str, Any], cause: str) -> dict[str, Any] | None:
+        """Delete the file without the lock; only then is the PPU free. A failed
+        delete leaves the record EXPIRED: BUSY, and tried again."""
+        ended = False
+        try:
+            ended = self._write_reservation(None)
+        finally:
+            with self._execution_lock:
+                record["state"] = "EXPIRED"
+                kept = self._end_claim(record, None if ended else record)
+        if kept is None:
+            self._log_settled(record, cause + "_SAFE_OFF_PROVEN", [])
+        return kept
+
+    def _log_settled(self, record: dict[str, Any], reason: str, unproven: list[str]) -> None:
         self.server_log.event(
             "WARNING" if unproven else "INFO",
             "ppu_resource_reservation_recovery_required" if unproven
             else "ppu_resource_reservation_released",
             ppu_id=self.config.ppu.id, owner_id=record.get("owner_id"), reason=reason,
             unproven_job_count=len(unproven))
-        return self._reservation
 
     def _isolate_unreadable_receipts(self) -> None:
         """The same storage holds the Reservation record: no new
@@ -655,7 +701,8 @@ class SiteManager:
                                   error=self.output.unreadable_error)
 
     def _reservation_now(self) -> dict[str, Any] | None:
-        """Only called under _execution_lock; applies TTL without dropping safety."""
+        """Only called under _execution_lock; applies TTL, but settles nothing:
+        STATUS must not wait for that file work."""
         if self.output.unreadable - self._isolated_receipts:
             self._isolate_unreadable_receipts()
         record = self._reservation
@@ -664,8 +711,6 @@ class SiteManager:
         if record["state"] == "ACTIVE" and time.monotonic() >= record["deadline"]:
             # In memory only: a restart isolates an ACTIVE record just the same.
             record["state"] = "EXPIRED"
-        if record["state"] == "EXPIRED" and not self._reserved_jobs_active(record):
-            return self._settle_reservation(record, "RESERVATION_EXPIRED")
         return record
 
     def _require_reserved_identity(self, record: dict[str, Any],
@@ -721,48 +766,11 @@ class SiteManager:
         self._validate_execution_owner(owner_id, "owner_id")
         if type(action) is not str or action not in {"acquire", "check", "release"}:
             raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "invalid reservation action")
+        self.settle_expired_reservation()
         with self._execution_lock:
             current = self._reservation_now()
             if action == "acquire":
-                if current is not None:
-                    raise self._reservation_busy("PPU Resource Reservation is "
-                                                 + current["state"], current)
-                if self._runtime_quiesce.active():
-                    raise PlasmaError(ErrorCode.PPU_BUSY, "PPU Resource Reservation unavailable")
-                # Start Programming = IDLE -> PROGRAMMING, read under this lock.
-                # A deployment publishes DEPLOYMENT before it observes this
-                # lock, so exactly one of the two is admitted.
-                operation_state = self._operation_state()
-                if operation_state != "IDLE":
-                    raise PlasmaError(
-                        ErrorCode.PPU_BUSY, "PPU operation state is " + operation_state,
-                        recoverable=True, context={"operation_state": operation_state})
-                lease = self._execution_lease
-                if lease is not None and (lease.owner_kind, lease.owner_id) != ("rest_client", owner_id):
-                    raise PlasmaError(ErrorCode.PPU_BUSY, "PPU has another execution owner")
-                if type(expected) is not dict or set(expected) != {
-                    "ppu_id", "asset_set_sha256", "generation", "resource_set_sha256"}:
-                    raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "reservation identity is invalid")
-                if (type(expected["ppu_id"]) is not str or not expected["ppu_id"]
-                        or type(expected["generation"]) is not int
-                        or expected["generation"] < 0
-                        or any(type(expected[key]) is not str or
-                               re.fullmatch(r"[0-9a-f]{64}", expected[key]) is None
-                               for key in ("asset_set_sha256", "resource_set_sha256"))):
-                    raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "reservation identity is invalid")
-                identity = self._resolve_active_resources()  # full content verification stays PPU-owned
-                observed = {"ppu_id": self.config.ppu.id,
-                            "asset_set_sha256": identity["asset_set_sha256"],
-                            "generation": identity["generation"],
-                            "resource_set_sha256": identity["resource_set_sha256"]}
-                if observed != expected:
-                    raise PlasmaError(ErrorCode.PPU_BUSY, "reservation Resource identity changed")
-                current = {**observed, "state": "ACTIVE", "owner_id": owner_id,
-                           "token": uuid.uuid4().hex, "epoch": self._runtime_epoch,
-                           "deadline": time.monotonic() + RESERVATION_TTL_S, "job_ids": set()}
-                self._safe_off_settled.clear()
-                self._persist_reservation(current)  # refuses unless durable
-                self._reservation = current
+                claim = self._claim_reservation(current, owner_id, expected)
             else:
                 if (current is None or current["state"] != "ACTIVE"
                         or current["owner_id"] != owner_id
@@ -772,23 +780,97 @@ class SiteManager:
                            if current is not None and current["state"] != "ACTIVE" else
                            PlasmaError(ErrorCode.PPU_BUSY,
                                        "reservation expired or owner/token changed"))
-                if action == "release":
-                    lease = self._execution_lease
-                    if lease is not None and lease.job_ids:
-                        raise PlasmaError(ErrorCode.PPU_BUSY, "active Jobs prevent reservation release")
-                    settled = self._settle_reservation(current, "RELEASE")
-                    if settled is not None:
-                        raise self._reservation_busy("SAFE_OFF not proven; recovery required",
-                                                     settled)
-                    return {"state": "RELEASED", "ppu_id": self.config.ppu.id,
-                            "epoch": self._runtime_epoch}
-                current["deadline"] = time.monotonic() + RESERVATION_TTL_S
-            return {"state": "ACTIVE", "ppu_id": current["ppu_id"],
-                    "owner_id": current["owner_id"], "token": current["token"],
-                    "epoch": current["epoch"], "asset_set_sha256": current["asset_set_sha256"],
-                    "generation": current["generation"],
-                    "resource_set_sha256": current["resource_set_sha256"],
-                    "ttl_s": RESERVATION_TTL_S}
+                if action == "check":
+                    current["deadline"] = time.monotonic() + RESERVATION_TTL_S
+                    return self._reservation_grant(current)
+                lease = self._execution_lease
+                if lease is not None and lease.job_ids:
+                    raise PlasmaError(ErrorCode.PPU_BUSY, "active Jobs prevent reservation release")
+                if not self._begin_release(current, "RELEASE"):
+                    raise self._reservation_busy("SAFE_OFF not proven; recovery required",
+                                                 self._reservation)
+        if action == "acquire":
+            return self._reservation_grant(self._complete_claim(claim, expected))
+        kept = self._finish_release(current, "RELEASE")
+        if kept is not None:
+            raise self._reservation_busy("PPU Resource Reservation could not be ended", kept)
+        return {"state": "RELEASED", "ppu_id": self.config.ppu.id, "epoch": self._runtime_epoch}
+
+    @staticmethod
+    def _reservation_grant(record: dict[str, Any]) -> dict[str, Any]:
+        return {**{key: record[key] for key in (
+            "state", "ppu_id", "owner_id", "token", "epoch", "asset_set_sha256", "generation",
+            "resource_set_sha256")}, "ttl_s": RESERVATION_TTL_S}
+
+    def _claim_reservation(self, current: dict[str, Any] | None, owner_id: str,
+                           expected: dict[str, Any] | None) -> dict[str, Any]:
+        """Only called under _execution_lock: every decision, and the claim."""
+        if current is not None:
+            raise self._reservation_busy("PPU Resource Reservation is "
+                                         + current["state"], current)
+        if self._runtime_quiesce.active():
+            raise PlasmaError(ErrorCode.PPU_BUSY, "PPU Resource Reservation unavailable")
+        # Start Programming = IDLE -> PROGRAMMING, read under this lock.
+        # A deployment publishes DEPLOYMENT before it observes this
+        # lock, so exactly one of the two is admitted.
+        operation_state = self._operation_state()
+        if operation_state != "IDLE":
+            raise PlasmaError(
+                ErrorCode.PPU_BUSY, "PPU operation state is " + operation_state,
+                recoverable=True, context={"operation_state": operation_state})
+        lease = self._execution_lease
+        if lease is not None and (lease.owner_kind, lease.owner_id) != ("rest_client", owner_id):
+            raise PlasmaError(ErrorCode.PPU_BUSY, "PPU has another execution owner")
+        if type(expected) is not dict or set(expected) != {
+            "ppu_id", "asset_set_sha256", "generation", "resource_set_sha256"}:
+            raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "reservation identity is invalid")
+        if (type(expected["ppu_id"]) is not str or not expected["ppu_id"]
+                or type(expected["generation"]) is not int
+                or expected["generation"] < 0
+                or any(type(expected[key]) is not str or
+                       re.fullmatch(r"[0-9a-f]{64}", expected[key]) is None
+                       for key in ("asset_set_sha256", "resource_set_sha256"))):
+            raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "reservation identity is invalid")
+        claim = {"state": "ACQUIRING", "ppu_id": self.config.ppu.id, "owner_id": owner_id,
+                 "epoch": self._runtime_epoch, "job_ids": set()}
+        self._reservation = self._reservation_claim = claim
+        return claim
+
+    def _complete_claim(self, claim: dict[str, Any], expected: dict[str, Any]) -> dict[str, Any]:
+        """Verify and write without the lock; the token exists only once durable."""
+        record = None
+        try:
+            identity = self._resolve_active_resources()  # full content verification stays PPU-owned
+            observed = {"ppu_id": self.config.ppu.id,
+                        "asset_set_sha256": identity["asset_set_sha256"],
+                        "generation": identity["generation"],
+                        "resource_set_sha256": identity["resource_set_sha256"]}
+            if observed != expected:
+                raise PlasmaError(ErrorCode.PPU_BUSY, "reservation Resource identity changed")
+            candidate = {**claim, **observed, "state": "ACTIVE", "token": uuid.uuid4().hex}
+            if not self._write_reservation(candidate):
+                raise PlasmaError(ErrorCode.PPU_BUSY,
+                                  "PPU Resource Reservation could not be made durable")
+            record = candidate
+        finally:
+            with self._execution_lock:
+                if record is not None:
+                    record["deadline"] = time.monotonic() + RESERVATION_TTL_S
+                    self._safe_off_settled.clear()
+                current = self._end_claim(claim, record)
+        if current is not record:
+            raise self._reservation_busy("PPU Resource Reservation is " + current["state"], current)
+        return record
+
+    def _end_claim(self, claim: dict[str, Any], after: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Only called under _execution_lock, by whoever claimed, when its file
+        work has ended. A PPU isolated meanwhile stays so, and gets its file now."""
+        self._reservation_claim = None
+        if self._reservation is claim:
+            self._reservation = after
+        else:
+            self._persist_reservation(self._reservation)
+        return self._reservation
 
     def _operation_state(self) -> str:
         """Only called under _execution_lock. Absent/unreadable is not IDLE."""
@@ -821,7 +903,7 @@ class SiteManager:
                     or type(recovery_id) is not str or recovery_id != record["recovery_id"]):
                 raise PlasmaError(ErrorCode.INVALID_ARGUMENT,
                                   "no matching Resource Reservation recovery")
-            if self._execution_lease is not None:
+            if self._execution_lease is not None or self._reservation_claim is not None:
                 raise PlasmaError(ErrorCode.PPU_BUSY, "PPU execution is active; recovery refused")
             self._reservation = None
             self._persist_reservation(None)
@@ -836,11 +918,11 @@ class SiteManager:
 
     def pre_start_time_sync(self, *, owner_id: str, token: str | None,
                             threshold_ms: int, budget_ms: int) -> dict[str, Any]:
-        """Serialize a bounded clock correction against all PPU admissions.
+        """Exclude all PPU admissions from a bounded clock correction.
 
         A Batch may use only its own Resource Reservation before its first
-        Job. The same lock protects reservation, Job lease and B3 quiesce;
-        holding it through chronyc closes the check-to-adjust race.
+        Job. The Runtime quiesce, taken in the same locked step as the check
+        and held through chronyc, closes the check-to-adjust race.
         """
         started = time.monotonic()
         self._validate_execution_owner(owner_id, "owner_id")
@@ -859,26 +941,10 @@ class SiteManager:
                                 or bool(reservation["job_ids"]))
             elif token is not None:
                 busy = True
-            if not busy and (self._site_worker_status_reader is not None
-                             or any(site.interface != "mock" for site in self._site_configs.values()
-                                    if site.enabled)):
-                # Root admission records and Site sessions are owned by the
-                # separate privileged Worker, not inferred from an idle REST
-                # queue. An unreadable Worker is an unverified owner.
-                try:
-                    worker = (self._site_worker_status_reader()
-                              if self._site_worker_status_reader is not None else None)
-                    busy = (not isinstance(worker, dict)
-                            or not isinstance(worker.get("sessions"), list)
-                            or bool(worker["sessions"])
-                            or not isinstance(worker.get("sealed_sites"), list)
-                            or bool(worker["sealed_sites"])
-                            or not isinstance(worker.get("admission_record_sites"), list)
-                            or bool(worker["admission_record_sites"])
-                            or worker.get("not_ready") is not None)
-                except Exception:  # noqa: BLE001 - unknown Root ownership is busy
-                    busy = True
-            if busy:
+            quiesce = None if busy else self._runtime_quiesce.acquire_held()["token"]
+            self._clock_correction |= not busy
+        try:
+            if busy or not self._site_worker_idle():
                 return {"ppu_id": self.config.ppu.id, "status": "SKIPPED_BUSY",
                         "source": "chronyd", "service": "chrony",
                         "before_offset_ms": None, "after_offset_ms": None,
@@ -889,13 +955,34 @@ class SiteManager:
             result = self._time_sync.execute(ppu_id=self.config.ppu.id,
                                              threshold_ms=threshold_ms,
                                              budget_ms=budget_ms)
-            self.server_log.event(
-                "INFO" if result["status"] in {"SYNCED", "CORRECTED"} else "WARNING",
-                "pre_start_time_sync", ppu_id=self.config.ppu.id,
-                owner_id=owner_id, status=result["status"],
-                warning_code=result["warning_code"],
-                adjustment_performed=result["adjustment_performed"])
-            return result
+        finally:
+            if quiesce is not None:
+                with self._execution_lock:
+                    self._runtime_quiesce.release(quiesce)
+                    self._clock_correction = False
+        self.server_log.event(
+            "INFO" if result["status"] in {"SYNCED", "CORRECTED"} else "WARNING",
+            "pre_start_time_sync", ppu_id=self.config.ppu.id,
+            owner_id=owner_id, status=result["status"],
+            warning_code=result["warning_code"],
+            adjustment_performed=result["adjustment_performed"])
+        return result
+
+    def _site_worker_idle(self) -> bool:
+        """Root admission records and Site sessions are owned by the separate
+        privileged Worker, not inferred from an idle REST queue. An unreadable
+        Worker is an unverified owner."""
+        if self._site_worker_status_reader is None:
+            return all(site.interface == "mock" for site in self._site_configs.values()
+                       if site.enabled)
+        try:
+            worker = self._site_worker_status_reader()
+            return (isinstance(worker, dict)
+                    and all(isinstance(worker.get(key), list) and not worker[key]
+                            for key in ("sessions", "sealed_sites", "admission_record_sites"))
+                    and worker.get("not_ready") is None)
+        except Exception:  # noqa: BLE001 - unknown Root ownership is busy
+            return False
 
     def _release_execution_job(self, job_id: str) -> None:
         released: tuple[str, str] | None = None
@@ -1427,6 +1514,9 @@ class SiteManager:
                     # A finished Job releases its lease before its Site is idle.
                     or any(worker.state is not SiteState.IDLE for worker in self.workers.values())):
                 operation = "BUSY"
+            if self._clock_correction:
+                # BUSY, but no maintenance: the Batch's own Jobs wait for it.
+                activation = {**activation, "active": False}
         return {
             # Observation only: admission reads its own authorities.
             "operation_state": operation,

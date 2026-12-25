@@ -81,16 +81,27 @@ def test_isolation_holds_when_its_record_cannot_be_written(tmp_path, monkeypatch
 
 
 def test_a_failed_release_write_is_a_recovery_after_restart(tmp_path, monkeypatch) -> None:
-    """The memory state is released; the older record on disk only blocks more."""
+    """Not confirmed and never free while the record is on disk; then tried again."""
     manager, _identity, expected = _m3_manager(tmp_path)
     token = acquire(manager, expected)
     # Nothing pruned yet: release unlinks the file.
     with monkeypatch.context() as patch:
         patch.setattr(type(manager._reservation_path), "unlink",
                       lambda *_a, **_k: (_ for _ in ()).throw(OSError(errno.EROFS, "read-only")))
-        assert manager.resource_reservation(
-            "release", owner_id="batch-1", token=token)["state"] == "RELEASED"
+        with pytest.raises(PlasmaError, match="could not be ended") as error:
+            manager.resource_reservation("release", owner_id="batch-1", token=token)
+        assert error.value.code is ErrorCode.PPU_BUSY
+        for _ in range(2):
+            manager.settle_expired_reservation()
+            assert state(manager) == ("EXPIRED", None) and _m3_b3_refused(manager)
+        with pytest.raises(PlasmaError, match="EXPIRED"):
+            acquire(manager, expected, "batch-2")
     assert "OSError:EROFS" in logged(manager)
+    kept = manager._reservation_path.read_text()
+    manager.settle_expired_reservation()  # the disk works again
+    assert state(manager) == ("NONE", None) and not manager._reservation_path.exists()
+    assert not _m3_b3_refused(manager)
+    manager._reservation_path.write_text(kept)  # a restart instead of that retry
     restarted, _, _ = _m3_manager(tmp_path)
     assert state(restarted) == ("RECOVERY_REQUIRED", "RUNTIME_RESTARTED")
 
