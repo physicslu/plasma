@@ -42,13 +42,14 @@ TARGET_UID="$(/usr/bin/id -u "$TARGET_USER")"
 TARGET_HOME="$(/usr/bin/dscl . -read "/Users/$TARGET_USER" NFSHomeDirectory 2>/dev/null | /usr/bin/awk '{ print $2 }')"
 DOMAIN="gui/$TARGET_UID"
 
-for label in com.plasma.console com.plasma.manager; do
+for label in com.plasma.console com.plasma.manager com.plasma.mock; do
   /bin/launchctl bootout "$DOMAIN/$label" >/dev/null 2>&1 || true
 done
 
 rm -f \
   "$TARGET_HOME/Library/LaunchAgents/com.plasma.manager.plist" \
-  "$TARGET_HOME/Library/LaunchAgents/com.plasma.console.plist"
+  "$TARGET_HOME/Library/LaunchAgents/com.plasma.console.plist" \
+  "$TARGET_HOME/Library/LaunchAgents/com.plasma.mock.plist"
 
 rm -rf "$PRODUCT_ROOT/releases" "$PRODUCT_ROOT/current" "$PRODUCT_ROOT/install"
 rmdir "$PRODUCT_ROOT" >/dev/null 2>&1 || true

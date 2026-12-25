@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from plasma_manager import mock_fleet as module
-from plasma_manager.mock_fleet import MockFleet, MockFleetError, SystemdMockProcess
+from plasma_manager.mock_fleet import MockFleet, MockFleetError, LaunchdMockProcess, SystemdMockProcess
 from plasma_manager.registry import PPURegistryStore
 from plasma_manager.server import PPUOperationGate
 
@@ -199,6 +199,7 @@ def test_manager_start_forgets_only_a_mock_that_is_not_running(tmp_path, state, 
 
 def test_an_installation_without_a_mock_is_unsupported_and_untouched(tmp_path, monkeypatch):
     monkeypatch.delenv("PLASMA_MOCK_UNIT", raising=False)
+    monkeypatch.delenv("PLASMA_MOCK_LAUNCH_AGENT", raising=False)
     assert module.installed_mock_process("http://127.0.0.1:18180") is None
     f = Fixture(tmp_path)
     f.fleet.process = None
@@ -239,6 +240,92 @@ def test_systemd_state_is_never_guessed(monkeypatch, shown, expected):
     else:
         assert process.state() == expected
     assert calls[0][:4] == ["systemctl", "--user", "show", "plasma-mock-ppu.service"]
+
+
+class Launchd:
+    """``/bin/launchctl`` for one agent, as printed by macOS 26."""
+
+    def __init__(self, monkeypatch, state="not running", tail="\tlast exit code = (never exited)\n", ignores=()):
+        self.shown, self.tail, self.ignores, self.calls = state, tail, ignores, []
+        monkeypatch.setattr(module.subprocess, "run", self.run)
+        monkeypatch.setattr(module.os, "killpg", self.killpg)
+
+    def run(self, command, **_kwargs):
+        assert command[0] == "/bin/launchctl" and command[-1].endswith("/com.plasma.mock")
+        self.calls.append(command[1:-1])
+        if self.shown is None:
+            return SimpleNamespace(returncode=113, stdout="", stderr="Could not find service")
+        if command[1] == "kickstart":
+            self.shown = "running"
+        if command[1] == "kill" and command[2] not in self.ignores:
+            self.shown = "not running"
+            self.tail = "\tlast terminating signal = Killed: 9\n" if command[2] == "SIGKILL" else "\tlast exit code = 0\n"
+        pid = "\tpid = 4321\n" if self.shown == "running" else ""
+        return SimpleNamespace(returncode=0, stderr="", stdout=(
+            f"gui/501/com.plasma.mock = {{\n\tstate = {self.shown}\n{pid}{self.tail}"
+            "\tspawn type = background\n\tresource coalition = {\n\t\tstate = active\n\t}\n}\n"))
+
+    def killpg(self, pgid, signum):
+        assert (pgid, signum) == (4321, 0)
+        if self.shown != "running":
+            raise ProcessLookupError
+
+
+@pytest.mark.parametrize(("state", "tail", "expected"), [
+    ("running", "", "running"),
+    ("spawn scheduled", "", "running"),
+    ("not running", "\tlast exit code = (never exited)\n", "stopped"),
+    ("not running", "\tlast exit code = 0\n", "stopped"),
+    ("not running", "\tlast exit code = 1\n", "failed"),
+    ("not running", "\tlast terminating signal = Killed: 9\n", "failed"),
+    ("something new", "", None),
+    (None, "", None),
+])
+def test_launchd_state_is_never_guessed(monkeypatch, state, tail, expected):
+    Launchd(monkeypatch, state, tail)
+    process = LaunchdMockProcess("com.plasma.mock")
+    if expected is None:
+        with pytest.raises(OSError):
+            process.state()
+    else:
+        assert process.state() == expected
+
+
+def test_launchd_stop_ends_the_whole_group_and_acknowledges_a_failure(monkeypatch):
+    agent = Launchd(monkeypatch)
+    process = LaunchdMockProcess("com.plasma.mock")
+    process.start()
+    process.stop()
+    assert process.state() == "stopped"
+    assert [c for c in agent.calls if c[0] != "print"] == [["kickstart"], ["kill", "SIGTERM"]]
+    process.start()
+    agent.shown, agent.tail = "not running", "\tlast exit code = 1\n"   # died by itself
+    assert process.state() == "failed"
+    process.stop()
+    assert process.state() == "stopped"
+
+
+def test_launchd_stop_kills_a_mock_that_ignores_it_and_reports_one_it_cannot_end(monkeypatch):
+    clock = iter(range(0, 10_000, 10))
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda _s: None))
+    agent = Launchd(monkeypatch, "running", ignores=("SIGTERM",))
+    process = LaunchdMockProcess("com.plasma.mock")
+    process.stop()
+    assert process.state() == "stopped"
+    agent.shown, agent.ignores = "running", ("SIGTERM", "SIGKILL")
+    with pytest.raises(OSError, match="did not end"):
+        process.stop()
+    assert process.state() == "running"
+
+
+def test_the_macos_manager_owns_the_installed_agent_with_one_ppu(monkeypatch):
+    monkeypatch.setattr(module.sys, "platform", "darwin")
+    monkeypatch.delenv("PLASMA_MOCK_LAUNCH_AGENT", raising=False)
+    assert module.installed_mock_process("http://127.0.0.1:18180") is None
+    monkeypatch.setenv("PLASMA_MOCK_LAUNCH_AGENT", "com.plasma.mock")
+    process = module.installed_mock_process("http://127.0.0.1:18180")
+    assert isinstance(process, LaunchdMockProcess) and process.size() == 1
+    assert list(module.built_in_identities()) == ["mock-ppu-01"]
 
 
 def test_http_surface_accepts_no_arguments_and_reports_refusals(tmp_path):

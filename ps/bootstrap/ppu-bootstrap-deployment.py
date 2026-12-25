@@ -821,6 +821,14 @@ def runtime_admission(socket_path: Path | None, *,
 def _process_start(pid: int) -> str | None:
     if sys.platform == "win32":
         return fcntl.process_start(pid)
+    if sys.platform == "darwin":  # built-in Mock only: macOS has no /proc
+        import ctypes
+        import struct
+        info = ctypes.create_string_buffer(136)  # struct proc_bsdinfo (PROC_PIDTBSDINFO = 3)
+        if ctypes.CDLL("/usr/lib/libproc.dylib").proc_pidinfo(
+                ctypes.c_int(pid), 3, ctypes.c_uint64(0), info, len(info)) != len(info):
+            return None
+        return "%d.%06d" % struct.unpack_from("=QQ", info, 120)  # pbi_start_tvsec, _tvusec
     try:
         stat_line = Path(f"/proc/{pid}/stat").read_text(encoding="ascii", errors="replace")
     except OSError:

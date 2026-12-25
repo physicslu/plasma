@@ -116,6 +116,8 @@ def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Pat
     assert (release / "bin" / "uninstall-pilot.sh").stat().st_mode & 0o111
     assert (release / "launchd" / "com.plasma.manager.plist").is_file()
     assert (release / "launchd" / "com.plasma.console.plist").is_file()
+    assert (release / "launchd" / "com.plasma.mock.plist").is_file()
+    assert (release / "bin" / "run-mock.sh").stat().st_mode & 0o111
     manifest = json.loads((release / "macos-installer.json").read_text(encoding="utf-8"))
     assert manifest["release_id"] == release_id
     assert manifest["package_identifier"] == pkg.package_identifier("a" * 40)

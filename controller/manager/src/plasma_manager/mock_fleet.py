@@ -2,7 +2,8 @@
 
 The Mock is a demo and test tool, so the Control Station does not run it until
 an operator asks. This owner starts and stops the one installed Mock launcher
-(the systemd user unit on Linux, a kill-on-close Job on Windows) and removes
+(the systemd user unit on Linux, a kill-on-close Job on Windows, the launchd
+agent on macOS) and removes
 its registry entries when it is gone. It takes no path, command or argument
 from a request, never restarts the Mock by itself and never resends a Job.
 """
@@ -13,6 +14,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Callable
@@ -70,11 +72,86 @@ class SystemdMockProcess:
             self._systemctl("reset-failed", self.unit)
 
 
+class LaunchdMockProcess:
+    """The Mock agent the macOS package installed: loaded, never run at login.
+
+    launchd ends the agent's whole process group with its launcher, so no
+    role process outlives it, even on abrupt death.
+    """
+
+    def __init__(self, label: str) -> None:
+        self.target = f"gui/{os.getuid()}/{label}"
+        self._cleaned_up = False  # an operator's Stop acknowledged the last exit
+
+    def _launchctl(self, *args: str) -> str:
+        done = subprocess.run(["/bin/launchctl", *args], capture_output=True, text=True, timeout=10.0)
+        if done.returncode != 0:
+            raise OSError(f"launchctl {args[0]} failed: {(done.stderr or done.stdout).strip()[-300:]}")
+        return done.stdout
+
+    def _shown(self) -> dict[str, str]:
+        # Only the agent's own fields: nested sections are indented deeper.
+        return dict(line[1:].split(" = ", 1) for line in self._launchctl("print", self.target).splitlines()
+                    if line.startswith("\t") and not line.startswith("\t\t") and " = " in line)
+
+    def size(self) -> int:
+        return 1
+
+    def state(self) -> str:
+        """``running``, ``stopped`` or ``failed``; raises when it is unknown."""
+        shown = self._shown()
+        state = shown.get("state")
+        if state in ("running", "spawn scheduled"):
+            return RUNNING
+        if state != "not running":
+            raise OSError(f"{self.target} state is unknown: {state}")
+        clean = ("last terminating signal" not in shown
+                 and shown.get("last exit code") in (None, "0", "(never exited)"))
+        return STOPPED if clean or self._cleaned_up else FAILED
+
+    def start(self) -> None:
+        self._launchctl("kickstart", self.target)
+        self._cleaned_up = False
+
+    def stop(self) -> None:
+        # The launcher allows its roles 10 s before it kills them.
+        if self.state() == RUNNING and not self._ended("SIGTERM", 20.0) and not self._ended("SIGKILL", 5.0):
+            raise OSError("the Mock processes did not end")
+        self._cleaned_up = True
+
+    def _ended(self, signal_name: str, timeout_s: float) -> bool:
+        pid = self._shown().get("pid")
+        try:
+            self._launchctl("kill", signal_name, self.target)
+        except OSError:
+            if self.state() == RUNNING:  # else it ended by itself meanwhile
+                raise
+        deadline = time.monotonic() + timeout_s
+        while self.state() == RUNNING or (pid is not None and _group_exists(int(pid))):
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(0.1)
+        return True
+
+
+def _group_exists(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:  # macOS: only ended, not yet reaped processes are left
+        return True
+    return True
+
+
 def installed_mock_process(manager_url: str) -> Any | None:
-    """The launcher this installation ships, or None (macOS, development)."""
+    """The launcher this installation ships, or None (development)."""
     unit = os.environ.get("PLASMA_MOCK_UNIT")
     if sys.platform.startswith("linux") and unit:
         return SystemdMockProcess(unit)
+    agent = os.environ.get("PLASMA_MOCK_LAUNCH_AGENT")
+    if sys.platform == "darwin" and agent:
+        return LaunchdMockProcess(agent)
     root, plane = (os.environ.get(name) for name in (
         "PLASMA_WINDOWS_MOCK_ROOT", "PLASMA_WINDOWS_MOCK_CONTROL_PLANE"))
     if sys.platform == "win32" and root and plane:
@@ -93,7 +170,7 @@ def built_in_identities() -> dict[str, str]:
         root=here / "mock-ppu", control_plane=here, alias=DEFAULT_ALIAS, sites=DEFAULT_SITES,
         host="127.0.0.1" if os.name == "nt" else DEFAULT_HOST,
         gateway_port=DEFAULT_GATEWAY_PORT, server_port=DEFAULT_SERVER_PORT)
-    return {spec.alias: spec.gateway_url for spec in fleet_specs(first, FLEET_LIMIT)}
+    return {spec.alias: spec.gateway_url for spec in fleet_specs(first, 1 if sys.platform == "darwin" else FLEET_LIMIT)}
 
 
 class MockFleet:

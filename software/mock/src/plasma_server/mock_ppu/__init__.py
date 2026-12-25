@@ -41,11 +41,12 @@ DEFAULT_SITES = 8
 # A dedicated loopback address: the Manager reaches a PPU Bootstrap at the
 # fixed ``<gateway host>:18081``, so a Mock PPU never shares a host with a
 # PPU (or the Control Station's own loopback services).
-DEFAULT_HOST = "127.0.80.1"
+# macOS binds only 127.0.0.1 without administrator rights: one PPU there.
+DEFAULT_HOST = "127.0.0.1" if sys.platform == "darwin" else "127.0.80.1"
 DEFAULT_GATEWAY_PORT = 18080
 DEFAULT_SERVER_PORT = 18082
 BOOTSTRAP_PORT = 18081
-_NATIVE_DIRECT_HTTP = build_opener(ProxyHandler({})) if os.name == "nt" else None
+_NATIVE_DIRECT_HTTP = build_opener(ProxyHandler({})) if sys.platform in ("win32", "darwin") else None
 
 # The built-in Mock Programming Route (committed under data/opf/
 # programming-routes). A real ICPN so the Catalog IC selection can name it;
@@ -62,7 +63,7 @@ B3_INSTALL_POLICY = {
     "modes": ["activate", "stage_only"],
     "actions": ["install", "verify"],
 }
-MAX_UNIX_SOCKET_PATH = 107
+MAX_UNIX_SOCKET_PATH = 103 if sys.platform == "darwin" else 107
 ENROLLMENT_LABEL = "built-in-mock-ppu"
 
 
@@ -397,6 +398,19 @@ def register_with_manager(spec: MockPPUSpec, manager_url: str) -> str:
 
 # -- process supervision -----------------------------------------------------
 
+def _end(process: subprocess.Popen[bytes], *, kill: bool = False) -> None:
+    """Signal one live role process, with its process group where it leads one."""
+    if process.poll() is not None:
+        return
+    try:
+        if sys.platform in ("win32", "darwin"):
+            process.kill() if kill else process.terminate()
+        else:
+            os.killpg(process.pid, signal.SIGKILL if kill else signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+
+
 class Stack:
     """The three Mock PPU processes, started in dependency order.
 
@@ -445,7 +459,9 @@ class Stack:
         env = dict(os.environ, PYTHONUNBUFFERED="1")
         process = subprocess.Popen(command, env=env, stdout=output,
                                    stderr=subprocess.STDOUT if output else None,
-                                   start_new_session=True)
+                                   # launchd ends the process group of a dead job, so on
+                                   # macOS the roles stay in the launcher's group.
+                                   start_new_session=sys.platform != "darwin")
         if output is not None:
             output.close()
         self.processes.append((name, process))
@@ -487,26 +503,13 @@ class Stack:
 
     def stop(self, timeout_s: float = 10.0) -> None:
         for _name, process in reversed(self.processes):
-            if process.poll() is None:
-                try:
-                    if os.name == "nt":
-                        process.terminate()
-                    else:
-                        os.killpg(process.pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
+            _end(process)
         deadline = time.monotonic() + timeout_s
         for _name, process in reversed(self.processes):
             while process.poll() is None and time.monotonic() < deadline:
                 time.sleep(0.05)
             if process.poll() is None:
-                try:
-                    if os.name == "nt":
-                        process.kill()
-                    else:
-                        os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                _end(process, kill=True)
                 process.wait()
         self.processes.clear()
         if self._lock_fd is not None:
@@ -635,14 +638,7 @@ def serve(spec: MockPPUSpec, manager_url: str | None, *, log_dir: Path | None = 
         # do not serially spend the systemd stop budget per PPU.
         for stack in stacks:
             for _name, process in stack.processes:
-                if process.poll() is None:
-                    try:
-                        if os.name == "nt":
-                            process.terminate()
-                        else:
-                            os.killpg(process.pid, signal.SIGTERM)
-                    except ProcessLookupError:
-                        pass
+                _end(process)
         # The first Stack owns every shared role child. Wait for them
         # before releasing any other device's root lock.
         for stack in stacks if len(stacks) > 1 else reversed(stacks):

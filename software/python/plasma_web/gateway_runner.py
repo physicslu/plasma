@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import socketserver
+import sys
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -12,6 +14,11 @@ from .ppu_network_settings import PPUNetworkSettingsController
 
 class GatewayHTTPServer(ThreadingHTTPServer):
     request_queue_size = 64  # stdlib 5 overflows under Manager connection bursts (PAL-01)
+
+    if sys.platform == "darwin":
+        # HTTPServer looks up the host name, which nothing uses and which
+        # takes 35 s per server on a Mac without a matching name.
+        server_bind = socketserver.TCPServer.server_bind
 
 
 def serve_handler(
