@@ -173,7 +173,9 @@ def test_damage_during_a_batch_ends_it_in_recovery(tmp_path, kind):
         token = acquire(manager, expected)
         first = await manager.enqueue(_m3_job(identity, 1, token=token))
         assert first.state.value == "success"
-        running = manager.enqueue(_m3_job(identity, 2, token=token))
+        admitted = _m3_job(identity, 2, token=token)
+        running = manager.enqueue(admitted)
+        await asyncio.wait({manager.registry.get(admitted.job_id).admission})
         with unreadable(manager.output.root / first.job_id, kind):
             refused(manager, _m3_job(identity, 1, token=token), "RECOVERY_REQUIRED")
             assert state(manager) == UNREADABLE

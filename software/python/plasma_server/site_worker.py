@@ -225,10 +225,25 @@ class SiteWorker:
             await self._write_terminal(runtime, result, detail)
         self._publish_terminal(runtime, result)
 
+    def _start_checkpoint(self, runtime: JobRuntime) -> asyncio.Task[None]:
+        """Write the state as it is now, after the one before it. A slow disk
+        must not turn a stage's own error into a Job timeout, so the attempt
+        does not wait; whatever comes after the attempt does."""
+        previous, payload = runtime.checkpoint, self._state_payload(runtime)
+
+        async def write() -> None:
+            if previous is not None:
+                await previous
+            await self.output.write_state_off_loop(runtime.request.job_id, payload)
+        runtime.checkpoint = asyncio.create_task(write())
+        return runtime.checkpoint
+
     async def _write_terminal(self, runtime: JobRuntime, result: JobResult,
                               error: ErrorDetail | None) -> None:
         """Make the outcome durable while the Job still counts as running."""
         runtime.outcome_decided = True
+        if runtime.checkpoint is not None:  # an older state must never land after it
+            await asyncio.wait({runtime.checkpoint})
         runtime.updated_at = iso_now()
         await self.output.write_terminal_off_loop(
             {**self._state_payload(runtime, error), "state": result.state.value}, result)
@@ -304,7 +319,10 @@ class SiteWorker:
             runtime.started_at = iso_now()
             runtime.updated_at = runtime.started_at
             self.state = SiteState.RUNNING
-            self.output.write_state(request.job_id, self._state_payload(runtime))
+            await asyncio.shield(self._start_checkpoint(runtime))
+            if runtime.cancel_requested:  # cancelled during the write: nothing has run
+                await self._finish_cancelled(runtime, logger, started=True)
+                return
             logger.event(
                 "job_started",
                 operation=request.operation.value,
@@ -382,7 +400,7 @@ class SiteWorker:
                 # checkpoint and native operation guard survive a crash; keep
                 # failure checkpoints and persist the observed trace at terminal.
                 if event == "failed":
-                    self.output.write_state(request.job_id, self._state_payload(runtime))
+                    self._start_checkpoint(runtime)  # the attempt ends on its own error
                 logger.event(f"stage_{event}", level=level, stage=name, **fields)
 
             # Job-scoped Provider selection; same SiteWorker and PPU lease.
@@ -455,6 +473,14 @@ class SiteWorker:
                     )
                 finally:
                     runtime.active_task = None
+                if final_error is not None:
+                    # A failed stage is durable before a retry or the outcome.
+                    runtime.outcome_decided = not (
+                        final_error.recoverable and attempts <= request.max_retries)
+                    try:
+                        await asyncio.shield(runtime.checkpoint)
+                    except PlasmaError as exc:
+                        final_error = exc
 
                 if final_error is None:
                     runtime.attempt_history.append(
@@ -629,8 +655,10 @@ class SiteWorker:
             )
 
             if state is JobState.SUCCESS and output.read_sections:
+                runtime.outcome_decided = True  # too late to cancel, as in _write_terminal
                 try:
-                    paths = self.output.write_read_sections(
+                    paths = await asyncio.to_thread(
+                        self.output.write_read_sections,
                         request.job_id,
                         request.site_id,
                         output.read_sections,

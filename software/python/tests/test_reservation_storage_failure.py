@@ -111,7 +111,7 @@ def test_an_unreadable_reservation_file_is_kept_until_recovery(tmp_path, monkeyp
     manager, _identity, expected = _m3_manager(tmp_path)
     manager._reservation = manager._recovery_record(
         {"owner_id": "batch-7"}, "RELEASE_SAFE_OFF_NOT_PROVEN", ["job-unproven"])
-    manager._persist_reservation(manager._reservation)
+    manager._write_reservation(manager._reservation)
     path = manager._reservation_path
     if damage != "EIO":
         path.write_bytes({"not-json": b"{not json", "not-utf8": b"\xff\xfe", "not-an-object": b"[]"}[damage])

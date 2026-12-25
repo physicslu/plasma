@@ -138,7 +138,7 @@ def test_site_manager_rejects_legacy_route_before_queue_or_lease(tmp_path: Path)
         await manager.start()
         try:
             with pytest.raises(PlasmaError, match="JOB_BINDING_NOT_QUALIFIED"):
-                manager.enqueue(reserved_request(manager, JobRequest(site_id=2, operation=Operation.PROGRAMMING,
+                await manager.enqueue(reserved_request(manager, JobRequest(site_id=2, operation=Operation.PROGRAMMING,
                                            target="STM32F103C8T6", image=b"TEST", metadata={"job_binding": {"operation": "programming", "operations": ["erase", "program", "verify"]}})))
             assert manager.registry.all() == []
             assert not manager.execution_lease_snapshot()["busy"]

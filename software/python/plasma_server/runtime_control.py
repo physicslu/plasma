@@ -239,6 +239,7 @@ class RuntimeControlServer:
                     # authorities as Gateway status, not a second Runtime state.
                     # The Bootstrap owns the Operation State file: never read here.
                     snapshot = self.manager.admission_snapshot()
+                    self.manager.save_isolation_soon()
                     result = {**snapshot["runtime_activation"],
                               "execution": snapshot["execution"],
                               "resource_reservation": snapshot["resource_reservation"]}
@@ -253,7 +254,8 @@ class RuntimeControlServer:
                     # Resource Reservation. Never exposed over public HTTP.
                     if set(request) != {"operation", "recovery_id"}:
                         raise RuntimeControlError("recovery request fields are invalid")
-                    result = self.manager.recover_resource_reservation(request["recovery_id"])
+                    result = await asyncio.to_thread(
+                        self.manager.recover_resource_reservation, request["recovery_id"])
                 elif operation == "package_action":
                     result = await self._package_action(request, reader, writer)
                 elif operation == "release":

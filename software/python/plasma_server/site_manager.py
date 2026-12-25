@@ -97,6 +97,31 @@ RESERVATION_TTL_S = 90
 #: fields); the Runtime user cannot read the journal. Only the journal file's
 #: own digest is left out: it is not part of the loaded image's identity.
 FPGA_IDENTITY_VOLATILE = frozenset({"journal_sha256"})
+
+
+class _EvidencePage:
+    """Terminal evidence for one Status: 16 per Site, 32 and 512 KiB in all."""
+
+    def __init__(self) -> None:
+        self.items: list[dict[str, Any]] = []
+        self.overflow = self._bytes = 0
+        self._per_site: dict[int, int] = {}
+
+    def add(self, site_id: int, read: Callable[[], dict[str, Any]]) -> None:
+        count = self._per_site.get(site_id, 0)
+        if count >= 16 or len(self.items) >= 32:
+            self.overflow += 1
+            return
+        evidence = read()
+        size = len(json.dumps(evidence, separators=(",", ":")).encode("utf-8"))
+        if self._bytes + size > 512 * 1024:
+            self.overflow += 1
+            return
+        self.items.append(evidence)
+        self._bytes += size
+        self._per_site[site_id] = count + 1
+
+
 class SiteManager:
     """Own the Programming Sites local to exactly one physical PPU."""
 
@@ -140,6 +165,7 @@ class SiteManager:
         # The record whose owner writes or deletes the file without the lock.
         # Until that ends _reservation is never None and nobody else writes.
         self._reservation_claim: dict[str, Any] | None = None
+        self._reservation_unsaved = False  # isolated in memory; the file follows
         self._clock_correction = False  # who holds the Runtime quiesce now
         self._runtime_epoch = uuid.uuid4().hex
         # Batch Resource Reservation: one record, guarded by _execution_lock,
@@ -225,6 +251,8 @@ class SiteManager:
             try:
                 async with self._receipt_end:
                     self.output.maintain_receipts()
+                self.resource_reservation_snapshot()  # isolates on damage just found
+                await asyncio.to_thread(self.save_isolation)
             except (OSError, PlasmaError) as exc:
                 # A full disk can refuse this line too; maintenance must outlive it.
                 with suppress(OSError, PlasmaError):
@@ -249,6 +277,7 @@ class SiteManager:
         await asyncio.gather(*(runtime.admission for runtime in self.registry.all()
                                if not runtime.state.terminal and runtime.admission is not None))
         await asyncio.gather(*(worker.stop() for worker in self.workers.values()))
+        await asyncio.to_thread(self.save_isolation)
         self._started = False
         self.server_log.event(
             "INFO",
@@ -492,7 +521,7 @@ class SiteManager:
             self._storage_event("ppu_resource_reservation_unreadable", exc)
         record = self._recovery_record(raw if isinstance(raw, dict) else {},
                                        reason if type(reason) is str else "RUNTIME_RESTARTED")
-        self._persist_reservation(record)
+        self._write_reservation(record)
         return record
 
     def _recovery_record(self, base: dict[str, Any], reason: str,
@@ -517,10 +546,41 @@ class SiteManager:
             self.server_log.event(level, event, ppu_id=self.config.ppu.id,
                                   error=_storage_error(exc), **fields)
 
-    def _persist_reservation(self, record: dict[str, Any] | None) -> None:
-        """Durable PPU state; a failed write is logged, the memory state still blocks."""
-        if self._reservation_claim is None:  # else its owner writes when it ends
-            self._write_reservation(record)
+    def _isolate(self, record: dict[str, Any]) -> None:
+        """Only called under _execution_lock: no new Job from here. The file
+        follows in ``save_isolation``; until then the one on disk isolates a
+        restart too, or the startup scan finds the same damage again."""
+        self._reservation = record
+        self._reservation_unsaved = True
+
+    def save_isolation(self) -> None:
+        """Called without _execution_lock, which STATUS needs. One writer at a
+        time: a claim's owner calls this again when its own file work ends."""
+        while self._reservation_unsaved:
+            with self._execution_lock:
+                record = self._reservation
+                if not self._reservation_unsaved or self._reservation_claim is not None:
+                    return
+                self._reservation_unsaved = False
+                if record is None:
+                    return
+                self._reservation_claim = record
+            try:
+                self._write_reservation(record)  # a failure is logged; memory still blocks
+            finally:
+                with self._execution_lock:
+                    self._end_claim(record, record)
+
+    def save_isolation_soon(self) -> None:
+        """For STATUS and the FPGA guard, both on the event loop: hands the
+        write to a thread and does not wait for it."""
+        if self._reservation_unsaved and self._reservation_claim is None:
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                self.save_isolation()
+            else:
+                loop.run_in_executor(None, self.save_isolation)
 
     def _write_reservation(self, record: dict[str, Any] | None) -> bool:
         if record is not None and record.get("reason") == "RESERVATION_STATE_UNREADABLE":
@@ -564,11 +624,11 @@ class SiteManager:
                 return
             if observed == pinned:
                 return
-            self._reservation = self._recovery_record(
+            reservation = self._recovery_record(
                 record, "RESERVED_FPGA_IDENTITY_CHANGED",
                 sorted(job for job in record["job_ids"] if not self._job_safe_off_proven(job)))
-            self._persist_reservation(self._reservation)
-            reservation = self._reservation
+            self._isolate(reservation)
+        self.save_isolation_soon()
         self.server_log.event("ERROR", "ppu_reserved_fpga_identity_changed",
                               ppu_id=self.config.ppu.id, job_id=job_id,
                               pinned_image_id=pinned.get("image_id"),
@@ -636,7 +696,10 @@ class SiteManager:
             if (record is None or record["state"] != "EXPIRED"
                     or self._reserved_jobs_active(record)
                     or not self._begin_release(record, "RESERVATION_EXPIRED")):
-                return
+                record = None
+        if record is None:
+            self.save_isolation()
+            return
         self._finish_release(record, "RESERVATION_EXPIRED")
 
     def _begin_release(self, record: dict[str, Any], cause: str) -> bool:
@@ -652,8 +715,7 @@ class SiteManager:
             self._reservation_claim = record
             return True
         reason = cause + "_SAFE_OFF_NOT_PROVEN"
-        self._reservation = self._recovery_record(record, reason, unproven)
-        self._persist_reservation(self._reservation)
+        self._isolate(self._recovery_record(record, reason, unproven))
         self._log_settled(record, reason, unproven)
         return False
 
@@ -667,6 +729,7 @@ class SiteManager:
             with self._execution_lock:
                 record["state"] = "EXPIRED"
                 kept = self._end_claim(record, None if ended else record)
+            self.save_isolation()
         if kept is None:
             self._log_settled(record, cause + "_SAFE_OFF_PROVEN", [])
         return kept
@@ -686,14 +749,13 @@ class SiteManager:
         self._isolated_receipts |= self.output.unreadable
         record = self._reservation or {}
         recovering = record.get("state") == "RECOVERY_REQUIRED"
-        self._reservation = {
+        self._isolate({
             **self._recovery_record(
                 record, record["reason"] if recovering else "RECEIPT_STORAGE_UNREADABLE",
                 None if recovering else [job for job in record.get("job_ids", ())
                                          if not self._job_safe_off_proven(job)]),
             "unreadable_receipts": sorted(self._isolated_receipts)[:64],
-            "unreadable_receipt_count": len(self._isolated_receipts)}
-        self._persist_reservation(self._reservation)
+            "unreadable_receipt_count": len(self._isolated_receipts)})
         with suppress(OSError, PlasmaError):  # isolated either way
             self.server_log.event("ERROR", "ppu_receipt_storage_unreadable",
                                   ppu_id=self.config.ppu.id, count=len(self._isolated_receipts),
@@ -725,12 +787,11 @@ class SiteManager:
         if identity is not None and all(identity[key] == record[key] for key in (
                 "asset_set_sha256", "generation", "resource_set_sha256")):
             return
-        self._reservation = self._recovery_record(
+        self._isolate(self._recovery_record(
             record, "RESERVED_RESOURCE_IDENTITY_CHANGED" if identity
             else "RESERVED_RESOURCE_IDENTITY_UNVERIFIABLE",
             sorted(job for job in record["job_ids"]
-                   if job != admitting and not self._job_safe_off_proven(job)))
-        self._persist_reservation(self._reservation)
+                   if job != admitting and not self._job_safe_off_proven(job))))
         raise self._reservation_busy("reserved Resource identity changed", self._reservation)
 
     def _isolate_unverifiable(self, admitting: str) -> None:
@@ -786,11 +847,13 @@ class SiteManager:
                 lease = self._execution_lease
                 if lease is not None and lease.job_ids:
                     raise PlasmaError(ErrorCode.PPU_BUSY, "active Jobs prevent reservation release")
-                if not self._begin_release(current, "RELEASE"):
-                    raise self._reservation_busy("SAFE_OFF not proven; recovery required",
-                                                 self._reservation)
+                proven = self._begin_release(current, "RELEASE")
+                isolated = self._reservation
         if action == "acquire":
             return self._reservation_grant(self._complete_claim(claim, expected))
+        if not proven:
+            self.save_isolation()
+            raise self._reservation_busy("SAFE_OFF not proven; recovery required", isolated)
         kept = self._finish_release(current, "RELEASE")
         if kept is not None:
             raise self._reservation_busy("PPU Resource Reservation could not be ended", kept)
@@ -858,18 +921,19 @@ class SiteManager:
                     record["deadline"] = time.monotonic() + RESERVATION_TTL_S
                     self._safe_off_settled.clear()
                 current = self._end_claim(claim, record)
+            self.save_isolation()
         if current is not record:
             raise self._reservation_busy("PPU Resource Reservation is " + current["state"], current)
         return record
 
     def _end_claim(self, claim: dict[str, Any], after: dict[str, Any] | None) -> dict[str, Any] | None:
         """Only called under _execution_lock, by whoever claimed, when its file
-        work has ended. A PPU isolated meanwhile stays so, and gets its file now."""
+        work has ended. A PPU isolated meanwhile stays so; ``save_isolation`` is next."""
         self._reservation_claim = None
         if self._reservation is claim:
             self._reservation = after
         else:
-            self._persist_reservation(self._reservation)
+            self._reservation_unsaved = True
         return self._reservation
 
     def _operation_state(self) -> str:
@@ -905,8 +969,14 @@ class SiteManager:
                                   "no matching Resource Reservation recovery")
             if self._execution_lease is not None or self._reservation_claim is not None:
                 raise PlasmaError(ErrorCode.PPU_BUSY, "PPU execution is active; recovery refused")
-            self._reservation = None
-            self._persist_reservation(None)
+            self._reservation_unsaved = False
+            self._reservation_claim = record  # RECOVERY_REQUIRED until the file is gone
+        try:
+            self._write_reservation(None)
+        finally:
+            with self._execution_lock:
+                self._end_claim(record, None)
+            self.save_isolation()
         self.server_log.event("WARNING", "ppu_resource_reservation_recovered",
                               ppu_id=self.config.ppu.id, recovery_id=recovery_id,
                               reason=record["reason"], owner_id=record.get("owner_id"))
@@ -1365,6 +1435,17 @@ class SiteManager:
             owner_kind, owner_id = self._reserve_execution_job(
                 request, root_package_action=trusted_provider is not None)
             lap("reserve")
+        except Exception:
+            self._refuse_admission(request.job_id)
+            raise
+        # The Job owns its Site from here, before the checks let anything else run.
+        self._site_jobs[request.site_id] = request.job_id
+        runtime.release_lease = partial(self._release_execution_job, request.job_id)
+
+        def verify(request: JobRequest) -> tuple[JobRequest, dict[str, Any], dict[str, Any] | None]:
+            """Bundle content, Binding and route, in a thread: under this Job's
+            lease no activation or FPGA reload can change what it reads."""
+            binding = None
             binding_selected = bool(JOB_BINDING_KEYS.intersection(request.metadata))
             # PAL-01 P1: a Binding Job's one Resource derivation already fully
             # verified the Active Set under this lease; pin that same record.
@@ -1397,9 +1478,7 @@ class SiteManager:
                 raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED,
                                   "JOB_IMAGE_SOURCE_NOT_EXCLUSIVE")
             if binding_selected:
-                runtime.job_binding = self._admit_job_binding(request, pinned, _identity=identity)
-                runtime.fpga_identity_guard = partial(
-                    self._guard_reserved_fpga_identity, request.job_id)
+                binding = self._admit_job_binding(request, pinned, _identity=identity)
                 lap("job_binding")
             request = self.execution_routers[request.site_id].admit(
                 request, trusted_provider=trusted_provider)
@@ -1408,21 +1487,19 @@ class SiteManager:
                 if (pinned.get("state") != "ACTIVE"
                         or pinned.get("asset_set_sha256") != trusted_provider.route.asset_set_sha256):
                     raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED, "PROVIDER_ACTIVE_SET_MISMATCH")
-            runtime.request = request
-            runtime.active_asset_set = pinned
-            runtime.trusted_provider = trusted_provider
-            payload = worker._state_payload(runtime)
-        except Exception:
-            self._refuse_admission(request.job_id)
-            raise
-        # The Job owns its Site from here, before the write lets anything else run.
-        self._site_jobs[request.site_id] = request.job_id
-        runtime.release_lease = partial(self._release_execution_job, request.job_id)
+            return request, pinned, binding
 
         async def admit() -> None:
-            """Durable QUEUED first, then the Site queue; a failure runs nothing."""
+            """Checked, durable QUEUED, then the Site queue; a failure runs nothing."""
             try:
-                await self.output.write_state_off_loop(request.job_id, payload)
+                runtime.request, runtime.active_asset_set, runtime.job_binding = (
+                    await asyncio.to_thread(verify, request))
+                if runtime.job_binding is not None:
+                    runtime.fpga_identity_guard = partial(
+                        self._guard_reserved_fpga_identity, request.job_id)
+                runtime.trusted_provider = trusted_provider
+                await self.output.write_state_off_loop(
+                    request.job_id, worker._state_payload(runtime))
                 lap("write_state")
                 runtime.admission_timing_ms = timing
                 self.server_log.event(
@@ -1433,6 +1510,7 @@ class SiteManager:
                     admission_timing_ms=timing)
                 worker.enqueue(runtime)
             except Exception as exc:  # noqa: BLE001 - the submitter gets the refusal
+                await asyncio.to_thread(self.save_isolation)
                 self._refuse_admission(request.job_id)
                 if not runtime.future.done():
                     runtime.future.set_exception(exc)
@@ -1566,6 +1644,47 @@ class SiteManager:
             }
         return None
 
+    def observe_storage(self, site_id: int | None,
+                        protocol_version: str = PROTOCOL_VERSION) -> tuple[Any, ...]:
+        """What a full Status reads from the disk and the Site Worker. The
+        server runs it in a thread: light Status must not wait for it."""
+        started = time.monotonic()
+        site_ids = [site_id] if site_id is not None else sorted(self._site_configs)
+        # Resolve the PPU-wide Active Set once for the whole observation. Each
+        # Site retains its own installed execution capabilities.
+        identity = None
+        if self._active_resource_resolver is not None:
+            try:
+                identity = self._resolve_active_resources()
+            except PlasmaError:
+                pass
+        # PAL-01 P2a: Gateway readiness and node read only PPU identity; they never
+        # claim a Resource state or terminal evidence (None = not observed).
+        resources = self.active_resources_snapshot(_identity=identity) if identity is not None else (
+            {"state": "UNSUPPORTED"} if self._active_resource_resolver is None
+            else {"state": "UNAVAILABLE"})
+        capabilities = {
+            current_id: self._capabilities(current_id, resources["provider"], identity["resource_set"])
+            for current_id in site_ids
+            if resources.get("state") == "VERIFIED" and current_id in self._site_configs
+            and self._site_configs[current_id].enabled}
+        resources_ready = time.monotonic()
+        # The bounded RAM registry is not the owner of pending evidence.
+        # Persisted exact-ID receipts survive eviction/restart and remain pending
+        # until the Manager durably verifies them and writes an identity ACK.
+        stored = _EvidencePage()
+        resident = {runtime.request.job_id for runtime in self.registry.all()}
+        for job_id in self.output.pending_evidence_ids():
+            if job_id in resident:
+                continue  # ``status`` adds it, in one step with the Site states
+            try:
+                evidence = self.output.terminal_receipt(job_id)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue  # incomplete/corrupt receipt remains available for recovery
+            if evidence["site_id"] in site_ids:
+                stored.add(evidence["site_id"], lambda item=evidence: item)
+        return started, resources_ready, time.monotonic(), resources, capabilities, stored
+
     def status(
         self,
         *,
@@ -1573,6 +1692,7 @@ class SiteManager:
         job_id: str | None = None,
         protocol_version: str = PROTOCOL_VERSION,
         resolve_resources: bool = True,
+        observed: tuple[Any, ...] | None = None,
     ) -> dict[str, Any]:
         if protocol_version != PROTOCOL_VERSION:
             raise PlasmaError(
@@ -1586,64 +1706,29 @@ class SiteManager:
         if job_id:
             return {"job": self.registry.get(job_id).snapshot(protocol_version)}
         observe = site_id is None and self._observe_mock_status
-        mock_started = time.monotonic() if observe else 0.0
         site_ids = [site_id] if site_id is not None else sorted(self._site_configs)
-        # Resolve the PPU-wide Active Set once for the whole observation. Each
-        # Site retains its own installed execution capabilities.
-        identity = None
-        if self._active_resource_resolver is not None and resolve_resources:
-            try:
-                identity = self._resolve_active_resources()
-            except PlasmaError:
-                pass
-        # PAL-01 P2a: Gateway readiness and node read only PPU identity; they never
-        # claim a Resource state or terminal evidence (None = not observed).
-        resources = self.active_resources_snapshot(_identity=identity) if identity is not None else (
-            {"state": "UNSUPPORTED"} if self._active_resource_resolver is None
-            else {"state": "UNAVAILABLE"} if resolve_resources else {"state": "NOT_OBSERVED"})
-        resources_ready = time.monotonic() if observe else 0.0
-        terminal_evidence = [] if resolve_resources else None
-        terminal_count_by_site: dict[int, int] = {}
-        terminal_evidence_overflow = 0 if resolve_resources else None
-        evidence_bytes = 0
-        for runtime in reversed(self.registry.all() if resolve_resources else []):
-            current_id = runtime.request.site_id
-            if (current_id in site_ids and runtime.state.terminal and runtime.result is not None
-                    and not runtime.evidence_acknowledged):
-                if terminal_count_by_site.get(current_id, 0) >= 16 or len(terminal_evidence) >= 32:
-                    terminal_evidence_overflow += 1
-                    continue
-                evidence = runtime.verification_snapshot(protocol_version)
-                size = len(json.dumps(evidence, separators=(",", ":")).encode("utf-8"))
-                if evidence_bytes + size <= 512 * 1024:
-                    terminal_evidence.append(evidence)
-                    evidence_bytes += size
-                    terminal_count_by_site[current_id] = terminal_count_by_site.get(current_id, 0) + 1
-                else:
-                    terminal_evidence_overflow += 1
-        # The bounded RAM registry is not the owner of pending evidence.
-        # Persisted exact-ID receipts survive eviction/restart and remain pending
-        # until the Manager durably verifies them and writes an identity ACK.
-        resident = {runtime.request.job_id for runtime in self.registry.all()}
-        for job_id in self.output.pending_evidence_ids() if resolve_resources else ():
-            if job_id in resident:
-                continue
-            try:
-                evidence = self.output.terminal_receipt(job_id)
-            except (OSError, ValueError, KeyError, TypeError):
-                continue  # incomplete/corrupt receipt remains available for recovery
-            current_id = evidence["site_id"]
-            if current_id not in site_ids:
-                continue
-            size = len(json.dumps(evidence, separators=(",", ":")).encode("utf-8"))
-            if (terminal_count_by_site.get(current_id, 0) >= 16
-                    or len(terminal_evidence) >= 32 or evidence_bytes + size > 512 * 1024):
-                terminal_evidence_overflow += 1
-                continue
-            terminal_evidence.append(evidence)
-            evidence_bytes += size
-            terminal_count_by_site[current_id] = terminal_count_by_site.get(current_id, 0) + 1
-        evidence_ready = time.monotonic() if observe else 0.0
+        if resolve_resources and observed is None:
+            observed = self.observe_storage(site_id, protocol_version)
+        (mock_started, resources_ready, evidence_ready, resources, capabilities,
+         stored) = observed if resolve_resources else (
+            *[time.monotonic()] * 3,
+            {"state": "UNSUPPORTED" if self._active_resource_resolver is None
+             else "NOT_OBSERVED"}, {}, None)
+        # With the Site states below and without a break: a Job shown as ended
+        # always has its evidence here, however long the observation took.
+        page = None
+        if stored is not None:
+            page = _EvidencePage()
+            for runtime in reversed(self.registry.all()):
+                if (runtime.request.site_id in site_ids and runtime.state.terminal
+                        and runtime.result is not None and not runtime.evidence_acknowledged):
+                    page.add(runtime.request.site_id,
+                             lambda job=runtime: job.verification_snapshot(protocol_version))
+            shown = {runtime.request.job_id for runtime in self.registry.all()}
+            for evidence in stored.items:
+                if evidence["job_id"] not in shown:
+                    page.add(evidence["site_id"], lambda item=evidence: item)
+            page.overflow += stored.overflow
         sites: list[dict[str, Any]] = []
         for current_id in site_ids:
             config = self._site_configs.get(current_id)
@@ -1667,11 +1752,7 @@ class SiteManager:
                     "current_stage": (worker.current.stage if worker and worker.current else None),
                     "current_progress": (worker.current.progress_percent
                                          if worker and worker.current else None),
-                    "execution_capabilities": (
-                        self._capabilities(current_id, resources["provider"],
-                                           identity["resource_set"])
-                        if resources.get("state") == "VERIFIED" and config.enabled else None
-                    ),
+                    "execution_capabilities": capabilities.get(current_id),
                 }
             )
         ppu = self.ppu_snapshot()
@@ -1697,6 +1778,6 @@ class SiteManager:
         return {
             "ppu": ppu,
             "sites": sites,
-            "terminal_evidence": terminal_evidence,
-            "terminal_evidence_overflow": terminal_evidence_overflow,
+            "terminal_evidence": None if page is None else page.items,
+            "terminal_evidence_overflow": None if page is None else page.overflow,
         }

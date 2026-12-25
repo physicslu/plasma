@@ -29,9 +29,9 @@ def state(manager):
     return snapshot["state"], snapshot.get("reason")
 
 
-def refused(manager, request, match="reserved Resource identity changed"):
+async def refused(manager, request, match="reserved Resource identity changed"):
     with pytest.raises(PlasmaError, match=match) as denied:
-        manager.enqueue(request)
+        await manager.enqueue(request)
     assert denied.value.code is ErrorCode.PPU_BUSY
     assert request.job_id not in manager.registry._jobs
     assert all(worker.queue.empty() for worker in manager.workers.values())
@@ -83,14 +83,14 @@ def test_any_changed_identity_isolates_and_needs_explicit_recovery(tmp_path, mon
             resolve = manager._resolve_active_resources
             monkeypatch.setattr(manager, "_resolve_active_resources",
                                 lambda: {**resolve(), **change})
-            refused(manager, _m3_job(identity, 1, token=token))
+            await refused(manager, _m3_job(identity, 1, token=token))
             monkeypatch.undo()
             assert state(manager) == CHANGED
             assert manager.resource_reservation_snapshot()["unproven_job_ids"] == []
             # The Batch now cannot close cleanly.
             with pytest.raises(PlasmaError, match="RECOVERY_REQUIRED"):
                 manager.resource_reservation("release", owner_id="batch-1", token=token)
-            refused(manager, _m3_job(identity, 2, token=token), "RECOVERY_REQUIRED")
+            await refused(manager, _m3_job(identity, 2, token=token), "RECOVERY_REQUIRED")
             assert _m3_b3_refused(manager)
             manager.recover_resource_reservation(
                 manager.resource_reservation_snapshot()["recovery_id"])
@@ -111,7 +111,7 @@ def test_other_jobs_without_proof_are_named_but_not_the_refused_one(tmp_path, mo
         resolve = manager._resolve_active_resources
         monkeypatch.setattr(manager, "_resolve_active_resources",
                             lambda: {**resolve(), "generation": 9})
-        error = refused(manager, _m3_job(identity, 1, token=token))
+        error = await refused(manager, _m3_job(identity, 1, token=token))
         assert error.context["resource_reservation"]["unproven_job_ids"] == ["job-unproven"]
         await manager.shutdown()
 
@@ -126,6 +126,7 @@ def test_change_while_the_job_is_in_admission_is_still_refused(tmp_path, monkeyp
         await manager.start()
         token = manager.resource_reservation("acquire", owner_id="batch-1", expected=expected)["token"]
         resolve = manager._resolve_active_resources
+        loop = asyncio.get_running_loop()
 
         def during():
             if event == "expired":
@@ -133,11 +134,12 @@ def test_change_while_the_job_is_in_admission_is_still_refused(tmp_path, monkeyp
                 return {**resolve(), "generation": 9}
             monkeypatch.setattr(manager, "_resolve_active_resources",
                                 lambda: {**resolve(), "generation": 9})
-            refused(manager, _m3_job(identity, 2, token=token))
+            asyncio.run_coroutine_threadsafe(  # verification runs in a thread
+                refused(manager, _m3_job(identity, 2, token=token)), loop).result(10)
             return resolve()
 
         monkeypatch.setattr(manager, "_resolve_active_resources", during)
-        refused(manager, _m3_job(identity, 1, token=token),
+        await refused(manager, _m3_job(identity, 1, token=token),
                 "RECOVERY_REQUIRED" if event == "isolated" else "identity changed")
         assert state(manager) == CHANGED
         await manager.shutdown()
