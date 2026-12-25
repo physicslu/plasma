@@ -465,6 +465,182 @@ def test_real_ic_support_baseline_matches_the_electrical_reference(catalog_db, m
         "basis": resolved["programming"]["vdd_programming_v"]["basis"], "min": 2.0, "max": 3.6}
 
 
+# ---------------------------- CDO-01: ordinary reads never load the Catalog
+
+CUSTOMER = {"record": {"vendor": "STMicroelectronics", "identifier": ICPN},
+            "revision": 1, "profile": {"profile_id": "customer-f1"}}
+
+
+def _link(db, vendor, icpn):
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO controller_overlays VALUES ('official_profile_link',?,?,?)", (
+            vendor.casefold(), icpn.casefold(),
+            json.dumps({**CUSTOMER, "record": {"vendor": vendor, "identifier": icpn}})))
+
+
+@pytest.fixture
+def warm_catalog(catalog_db, monkeypatch):
+    """A verified Catalog with one saved Profile and two customer links; the
+    returned list grows by one for every whole-Catalog load after warm-up."""
+    from plasma_web import legacy_device_selector
+
+    monkeypatch.setenv("PLASMA_CATALOG_SQLITE_DB", str(catalog_db))
+    pid = _save(CatalogSqliteShadowRepository(catalog_db),
+                edited(route(), electrical=True))["profile_id"]
+    _link(catalog_db, "STMicroelectronics", ICPN)
+    _link(catalog_db, "Nobody", "NOT-OFFICIAL-1")
+    loads: list[str] = []
+    original = CatalogSqliteShadowRepository._read_revision.__func__
+
+    def counted(cls, conn, revision):
+        loads.append(revision)
+        return original(cls, conn, revision)
+
+    monkeypatch.setattr(CatalogSqliteShadowRepository, "_read_revision", classmethod(counted))
+    legacy_device_selector.warm()
+    assert len(loads) == 1  # verification itself still runs, once
+    loads.clear()
+    return SimpleNamespace(db=catalog_db, pid=pid, loads=loads)
+
+
+def _resolved(view):
+    assert view["electrical"]["manufacturer"]["state"] == "RESOLVED"
+    assert view["electrical"]["manufacturer"]["sha256"] == BASELINE["sha256"]
+
+
+def _check_list(body):
+    _resolved(body["builtin"][0])
+    [saved] = body["profiles"]
+    _resolved(saved)
+    assert saved["status"] == "VALID" and saved["catalog"] == "PRESENT"
+
+
+def _check_one(body):
+    _resolved(body["profile"])
+    assert body["profile"]["status"] == "VALID" and body["profile"]["catalog"] == "PRESENT"
+
+
+def _check_links(body):
+    assert [(e["record"]["identifier"], e["ic_origin"], e["link_status"])
+            for e in body["linked_profiles"]] == [
+        ("NOT-OFFICIAL-1", "CUSTOMER", "PENDING_OFFICIAL"), (ICPN, "OFFICIAL", "ACTIVE")]
+
+
+@pytest.mark.parametrize("path,check", [
+    ("/api/programming/profiles?icpn=" + ICPN, _check_list),
+    ("/api/programming/profiles", _check_list),
+    ("/api/programming/profiles/{pid}", _check_one),
+    ("/api/catalog/management", _check_links),
+    ("/api/catalog/management/search?q=" + ICPN, lambda b: b["official"][0]["identifier"] == ICPN),
+    ("/api/catalog/management/official?vendor=STMicroelectronics&icpn=" + ICPN,
+     lambda b: b["record"]["identifier"] == ICPN),
+    ("/api/devices/search?q=" + ICPN, lambda b: b["results"][0]["icpn"] == ICPN),
+], ids=["profiles-icpn", "profiles-all", "profile", "ic-management", "management-search",
+        "management-official", "selector"])
+def test_ordinary_reads_never_load_the_whole_catalog(manager, warm_catalog, path, check):
+    from plasma_manager.bootstrap_server import BootstrapPlasmaManagerHandler
+
+    call, _workflow, _poller, _batches = manager
+    BootstrapPlasmaManagerHandler.programming_workflow.profiles = ProgrammingProfileService(
+        SimpleNamespace(routes=lambda: (route(),)))
+    for _ in range(2):
+        try:
+            status, body = call("GET", path.format(pid=warm_catalog.pid))
+        finally:  # name the load even when it made the request time out
+            assert warm_catalog.loads == []
+        assert status == 200
+        assert check(body) is not False
+
+
+def test_electrical_lookup_reads_one_row(warm_catalog):
+    from plasma_manager.programming_profiles import _default_electrical
+
+    assert _default_electrical(ICPN)["sha256"] == BASELINE["sha256"]
+    assert warm_catalog.loads == []
+
+
+def test_official_icpn_check_keeps_no_catalog_names(warm_catalog):
+    svc = service(warm_catalog.db)  # electrical injected: only the ICPN check reads
+    assert svc.list(ICPN)["profiles"][0]["catalog"] == "PRESENT"
+    assert warm_catalog.loads == []
+
+
+def test_batch_freeze_does_not_load_the_catalog(warm_catalog):
+    svc = ProgrammingProfileService(SimpleNamespace(routes=lambda: (route(),)))
+    frozen = svc.freeze({"profile_id": warm_catalog.pid, "revision": 1}, icpn=ICPN,
+                        target_finalization="NO_RESET")
+    assert frozen["profile_id"] == warm_catalog.pid
+    assert warm_catalog.loads == []
+
+
+def test_one_listing_resolves_each_icpn_once(warm_catalog, monkeypatch):
+    from plasma_manager import programming_profiles
+    from plasma_web import catalog_sqlite_selector as selector
+
+    repo = CatalogSqliteShadowRepository(warm_catalog.db)
+    for index in range(8):
+        _save(repo, edited(route(), electrical=True), name=f"p{index}")
+    reads = []
+    original = selector._reads.run
+    monkeypatch.setattr(selector._reads, "run",
+                        lambda path, read: reads.append(1) or original(path, read))
+    svc = ProgrammingProfileService(SimpleNamespace(routes=lambda: (route(),)),
+                                    electrical=programming_profiles._default_electrical)
+    assert len(svc.list(ICPN)["profiles"]) == 9
+    assert len(reads) == 2  # the ICPN check and one electrical row, not one per Profile
+
+
+def test_electrical_lookup_needs_exactly_one_catalog_row(catalog_db, monkeypatch):
+    from plasma_manager.programming_profiles import _default_electrical
+    from plasma_web import catalog_sqlite_selector as selector
+
+    monkeypatch.setenv("PLASMA_CATALOG_SQLITE_DB", str(catalog_db))
+    assert _default_electrical("NO-SUCH-ICPN") is None
+    assert _default_electrical(ICPN[:-1]) is None  # exact, never a prefix
+    assert _default_electrical(ICPN.lower()) == _default_electrical(ICPN) is not None
+    with sqlite3.connect(catalog_db) as conn:
+        conn.execute("""INSERT INTO catalog_records
+            SELECT revision_sha256, 1000000, 'another vendor', icpn_key, record_json, qualification_json
+            FROM catalog_records WHERE icpn_key=?""", (ICPN.casefold(),))
+        [revision] = conn.execute("SELECT revision_sha256 FROM active_catalog_revision").fetchone()
+        # Only the row rule is under test: the validator refuses this edit first.
+        with monkeypatch.context() as patch:
+            patch.setattr(selector._reads, "run", lambda _path, read: read(conn, revision, {}))
+            assert _default_electrical(ICPN) is None
+
+
+def test_a_profile_write_never_hides_a_changed_catalog(manager, warm_catalog):
+    """User data shares the database file: saving it must not launder an edit
+    to an Official row, including a row no response shows."""
+    from plasma_manager.bootstrap_server import BootstrapPlasmaManagerHandler
+
+    call, _workflow, _poller, _batches = manager
+    BootstrapPlasmaManagerHandler.programming_workflow.profiles = ProgrammingProfileService(
+        SimpleNamespace(routes=lambda: (route(),)))
+    repo = CatalogSqliteShadowRepository(warm_catalog.db)
+    listing = "/api/programming/profiles?icpn=" + ICPN
+    _save(repo, edited(route(), clock=2_000_000), name="untampered")
+    assert len(call("GET", listing)[1]["profiles"]) == 2
+    assert len(warm_catalog.loads) == 1  # the change was noticed and verified again
+
+    with sqlite3.connect(warm_catalog.db) as conn:
+        [(key, stored)] = conn.execute("SELECT icpn_key, record_json FROM catalog_records "
+                                       "WHERE icpn_key<>? LIMIT 1", (ICPN.casefold(),)).fetchall()
+        conn.execute("UPDATE catalog_records SET record_json=json_set(record_json,'$.family','X') "
+                     "WHERE icpn_key=?", (key,))
+    _save(repo, edited(route(), clock=1_000_000), name="after")
+    body = call("GET", listing)[1]
+    assert body["builtin"][0]["electrical"]["manufacturer"] == {"state": "UNAVAILABLE"}
+    assert {p["catalog"] for p in body["profiles"]} == {"UNAVAILABLE"}
+    assert "INVALID" in {p["status"] for p in body["profiles"]}  # evidence no longer resolvable
+    assert call("GET", "/api/catalog/management")[0] == 400
+    assert call("GET", "/api/devices/search?q=" + ICPN)[0] == 503
+
+    with sqlite3.connect(warm_catalog.db) as conn:
+        conn.execute("UPDATE catalog_records SET record_json=? WHERE icpn_key=?", (stored, key))
+    _resolved(call("GET", listing)[1]["builtin"][0])
+
+
 # ------------------------------------------------------- Batch (fake PPU)
 
 def batch_rig(tmp_path, catalog_db, effective_sha, spawn_batch=None, *, aliases=("z2",),

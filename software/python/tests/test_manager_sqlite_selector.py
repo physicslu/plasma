@@ -629,6 +629,45 @@ def test_sql_selector_one_revision_when_a_wal_publication_commits(
         assert after["catalog_size"] == before["catalog_size"] - 1
 
 
+def test_runtime_lookups_follow_the_active_revision(tmp_path: Path) -> None:
+    from plasma_web import catalog_sqlite_selector as storage
+    from plasma_web.catalog_sqlite_repository import _encoded, _identity
+
+    source = product_snapshot()
+    anchor = source.catalog.resolve("STMicroelectronics", "STM32F103C8T6")
+    added = next(r for r in source.catalog.records if r.vendor == "NXP"
+                 and source.qualifications[_identity(r)]["catalog_level"] == 1)
+    repo = CatalogSqliteShadowRepository(tmp_path / "installed.sqlite3")
+
+    def artifact(name, records):
+        rows = [(*_identity(r), _encoded(asdict(r)), _encoded(source.qualifications[_identity(r)]))
+                for r in records]
+        return tmp_path / name, repo._write_product_artifact(
+            tmp_path / name, repo._metadata(source.catalog), rows, actor="test", action="PRODUCT_EXPORT")
+
+    before, old = artifact("before.sqlite3", (anchor,))
+    after, new = artifact("after.sqlite3", (anchor, added))
+    repo.seed_product_snapshot(before, expected_revision=old, actor="test")
+    with sqlite3.connect(repo.path) as conn:
+        conn.execute("INSERT INTO controller_overlays VALUES ('official_profile_link',?,?,?)",
+                     (*_identity(added), json.dumps({"record": {"vendor": added.vendor,
+                                                                "identifier": added.identifier}})))
+
+    def seen():
+        path = str(repo.path)
+        return (storage.official_icpns(path, [added.identifier, anchor.identifier, "ABSENT"]),
+                len(storage.qualifications_for_icpn(path, added.identifier)),
+                repo.linked_customer_profiles()[0]["link_status"])
+
+    first = frozenset({anchor.identifier.casefold()}), 0, "PENDING_OFFICIAL"
+    second = frozenset({anchor.identifier.casefold(), added.identifier.casefold()}), 1, "ACTIVE"
+    assert seen() == first
+    repo.install_product_revision(after, expected_revision=new, expected_parent=old, actor="test")
+    assert seen() == second
+    repo.rollback(old, actor="test")
+    assert seen() == first
+
+
 def test_product_install_rollback_and_verified_recovery_preserve_local_profiles(
     tmp_path: Path,
 ) -> None:
