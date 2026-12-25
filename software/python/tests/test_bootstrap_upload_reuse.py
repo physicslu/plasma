@@ -122,13 +122,17 @@ def test_only_a_request_for_it_gets_a_reuse(unit):
     assert code == 201 and answer["upload"]["upload_id"] != uid
 
 
-@pytest.mark.parametrize("fields", [{"reuse": False}, {"reuse": 1}, {"reuse": True, "force": True}])
-def test_a_malformed_or_forced_reuse_is_refused(unit, fields):
+@pytest.mark.parametrize("state,fields", [
+    ("IDLE", {"reuse": False}), ("IDLE", {"reuse": 1}), ("RECOVERY", {"reuse": True, "force": True})])
+def test_a_malformed_or_forced_reuse_is_refused(unit, state, fields):
+    """A Force starts from RECOVERY and always brings its own archive."""
     unit.send()
+    if state == "RECOVERY":
+        unit.server.operation_gate.transition("RECOVERY", reason="host test")
     body = json.dumps({"size": len(DATA), "sha256": DIGEST, **fields}).encode()
     status, raw, *_ = _signed(unit.server.server_port, "POST", "/v1/uploads", body)
-    assert status >= 400, raw
-    assert unit.server.operation_gate.read()["operation_state"] == "IDLE"
+    assert status >= 400 and "upload request fields are invalid" in raw.decode(), raw
+    assert unit.server.operation_gate.read()["operation_state"] == state
 
 
 def test_a_ppu_in_recovery_offers_nothing(unit):
