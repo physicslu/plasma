@@ -481,7 +481,8 @@ def _link(db, vendor, icpn):
 @pytest.fixture
 def warm_catalog(catalog_db, monkeypatch):
     """A verified Catalog with one saved Profile and two customer links; the
-    returned list grows by one for every whole-Catalog load after warm-up."""
+    returned list grows by one for every whole-Catalog pass after warm-up,
+    whether it keeps the rows or only verifies them."""
     from plasma_web import legacy_device_selector
 
     monkeypatch.setenv("PLASMA_CATALOG_SQLITE_DB", str(catalog_db))
@@ -490,13 +491,13 @@ def warm_catalog(catalog_db, monkeypatch):
     _link(catalog_db, "STMicroelectronics", ICPN)
     _link(catalog_db, "Nobody", "NOT-OFFICIAL-1")
     loads: list[str] = []
-    original = CatalogSqliteShadowRepository._read_revision.__func__
+    original = CatalogSqliteShadowRepository._verify_rows.__func__
 
-    def counted(cls, conn, revision):
+    def counted(cls, revision, *args):
         loads.append(revision)
-        return original(cls, conn, revision)
+        return original(cls, revision, *args)
 
-    monkeypatch.setattr(CatalogSqliteShadowRepository, "_read_revision", classmethod(counted))
+    monkeypatch.setattr(CatalogSqliteShadowRepository, "_verify_rows", classmethod(counted))
     legacy_device_selector.warm()
     assert len(loads) == 1  # verification itself still runs, once
     loads.clear()
