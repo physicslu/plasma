@@ -203,7 +203,7 @@ def _wait_mock(state: str, deadline_s: float = 90) -> None:
 
 def _mock_action(action: str, state: str, **kwargs: bool) -> None:
     status, payload = _mock_fleet(action, **kwargs)
-    if status != 200:
+    if status != 202:
         raise InstallerAcceptanceError(f"Mock {action} was refused: {status} {payload}")
     _wait_mock(state)
 
