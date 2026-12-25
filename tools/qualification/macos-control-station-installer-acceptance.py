@@ -202,7 +202,15 @@ def _wait_mock(state: str, deadline_s: float = 90) -> None:
 
 
 def _mock_action(action: str, state: str, **kwargs: bool) -> None:
-    status, payload = _mock_fleet(action, **kwargs)
+    # Right after a Batch the PPU still releases its Reservation, and a Stop is
+    # correctly refused as busy until then. No other refusal is waited for.
+    deadline = time.monotonic() + 30
+    while True:
+        status, payload = _mock_fleet(action, **kwargs)
+        code = payload.get("error", {}).get("code") if status == 409 else None
+        if action != "stop" or code != "mock_fleet_busy" or time.monotonic() > deadline:
+            break
+        time.sleep(0.5)
     if status != 202:
         raise InstallerAcceptanceError(f"Mock {action} was refused: {status} {payload}")
     _wait_mock(state)

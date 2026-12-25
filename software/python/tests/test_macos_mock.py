@@ -89,6 +89,13 @@ def test_servers_do_not_look_up_a_host_name_on_macos(monkeypatch, path, server):
         bound.socket.close()
 
 
+@pytest.mark.parametrize(("platform", "queue"), [("linux", 5), ("darwin", 64)])
+def test_bootstrap_takes_a_burst_of_manager_connections_on_macos(monkeypatch, platform, queue):
+    monkeypatch.setattr(sys, "platform", platform)
+    service = _load(SCRIPTS / "ppu-bootstrap-service.py", f"macos_mock_queue_{platform}")
+    assert service.BootstrapHTTPServer.request_queue_size == queue
+
+
 @pytest.mark.parametrize(("platform", "own_group"), [("linux", True), ("darwin", False)])
 def test_roles_share_the_launchd_job_group_only_on_macos(monkeypatch, tmp_path, platform, own_group):
     started, ended = {}, []

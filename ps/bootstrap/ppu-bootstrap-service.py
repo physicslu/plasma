@@ -1639,6 +1639,9 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         # HTTPServer looks up the host name, which nothing uses and which
         # takes 35 s per server on a Mac without a matching name.
         server_bind = socketserver.TCPServer.server_bind
+        # As the Gateway (PAL-01): with the stdlib 5, macOS makes a burst of
+        # Manager connections wait 1 s and more of the Manager's 2 s limit.
+        request_queue_size = 64
 
     def __init__(
         self,
