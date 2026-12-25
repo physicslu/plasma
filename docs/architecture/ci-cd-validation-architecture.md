@@ -343,7 +343,6 @@ extension or the use of SQLite. Current source and artifact boundaries:
 | Product Catalog and customer Profile revisions | `plasma_web/catalog_sqlite_repository.py`, `catalog_sqlite_selector.py`, `plasma_manager/programming_profiles.py`; Manager-owned product SQLite | Controller storage; retain independent ICPN publication and exact revision semantics. Move with Manager package/import closure. |
 | Last-known PPU observations | `plasma_manager/persistence.py`, `observation.py`; optional `observation_db_path` | Controller-local observation cache, never physical Job authority; move with Manager wiring. |
 | PPU registry and Manager programming recovery | `plasma_manager/registry.py`, `programming.py`, `programming_batch.py` | Preserve durable admission and receipt identity; coordinate the source-path migration with PERF-03R. |
-| Gateway Batch durability | `plasma_web/batch_state_store.py` and existing Gateway callers; local durable Batch/Job ledger | Preserve existing execution-role and restart semantics; do not classify as Controller-only solely because SQLite is used. |
 | Console D1 scaffold | `controller/web/db/index.ts`, `schema.ts`; empty default schema | Not the production Catalog or Manager storage; no migration or additional DB infrastructure warranted. |
 | PPU execution | verified Active Bundle, Job binding, local Job state and safety | No Controller Catalog/Manager persistence dependency; retain the existing PPU zipapp exclusions and Catalog-free execution tests. |
 
@@ -470,7 +469,7 @@ The Catalog repository implementation is now at
 `controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py`. The original
 `python -m plasma_web.catalog_sqlite_repository` entrypoint is retained through
 its package-local `__main__.py`; no duplicate implementation or old-path shim.
-The PPU Gateway ledger (`batch_state_store.py`) remains independent. Product Mock remains a
+Product Mock remains a
 shared product capability, not a Demo-only tool: `SiteManager` imports
 `plasma_interfaces.mock`, Server uses `plasma_core.mock_image_store`, and
 Gateway/Manager import runtime settings. Their physical ownership migration

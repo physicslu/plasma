@@ -201,10 +201,11 @@ class ManagerRequest:
             raise RuntimeError("Plasma Manager fleet poller is not configured")
         return self.poller
 
-    def _config(self) -> ManagerConfig:
-        if self.config is None:
+    @classmethod
+    def _config(cls) -> ManagerConfig:
+        if cls.config is None:
             raise RuntimeError("Plasma Manager configuration is not configured")
-        return self.config
+        return cls.config
 
     def _ppu_client(self, alias: str, endpoint: str) -> PPUHttpClient:
         """PPU Gateway client; the Bootstrap-enabled Manager attaches the
@@ -215,8 +216,9 @@ class ManagerRequest:
         """Map a controller-signing failure to a response; False = not handled."""
         return False
 
-    def _operation_gate(self) -> PPUOperationGate:
-        return type(self).operation_gate
+    @classmethod
+    def _operation_gate(cls) -> PPUOperationGate:
+        return cls.operation_gate
 
     def _platform_write_block(self, alias: str) -> tuple[str, str] | None:
         """Subclass hook for durable Platform-deployment admission state."""
