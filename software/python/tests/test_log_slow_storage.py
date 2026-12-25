@@ -106,6 +106,27 @@ def test_a_trail_that_cannot_be_written_never_ends_in_success(tmp_path, monkeypa
     asyncio.run(scenario())
 
 
+def test_one_lost_line_during_the_attempt_never_ends_in_success(tmp_path, monkeypatch):
+    """The disk refuses one append only; everything after it works again."""
+    async def scenario():
+        async with ppu(tmp_path) as unit:
+            token = (await unit.reserve("acquire"))["token"]
+            calls, refused, real = unit.manager.interfaces[1].calls, [], Path.open
+
+            def opened(path, mode="r", *args, **kwargs):
+                if path.name == "events.jsonl" and mode == "a" and calls and not refused:
+                    refused.append(1)
+                    raise OSError(28, "full")
+                return real(path, mode, *args, **kwargs)
+            monkeypatch.setattr(Path, "open", opened)
+            job = _m3_job(unit.identity, 1, token=token)
+            result = await unit.manager.enqueue(job)
+            assert refused and result.state is not JobState.SUCCESS
+            assert result.error.error_code == ErrorCode.OUTPUT_WRITE_FAILED.value
+            assert "log_lines_lost" in [item["event"] for item in trail(unit.manager, job)]
+    asyncio.run(scenario())
+
+
 def test_the_outcome_is_published_after_its_whole_trail(tmp_path, monkeypatch):
     async def scenario():
         async with ppu(tmp_path) as unit:
