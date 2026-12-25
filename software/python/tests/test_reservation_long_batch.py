@@ -147,6 +147,7 @@ def test_long_batch_keeps_ttl_lease_and_clock_rules(tmp_path):
         assert manager.resource_reservation_snapshot()["state"] == "EXPIRED"
         manager.registry.create(request)  # never finished: no proof
         manager._release_execution_job("running")
+        manager.settle_expired_reservation()
         assert manager.resource_reservation_snapshot()["unproven_job_ids"] == ["running"]
         assert _m3_logged_reasons(manager)[-1][1] == "RESERVATION_EXPIRED_SAFE_OFF_NOT_PROVEN"
 

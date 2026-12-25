@@ -205,9 +205,9 @@ def test_time_sync_reuses_execution_lock_reservation_and_quiesce(tmp_path: Path)
                                         token=token)["state"] == "RELEASED"
 
 
-def test_time_sync_holds_admission_lock_through_clock_operation(tmp_path: Path):
+def test_time_sync_excludes_admission_through_clock_operation(tmp_path: Path):
     manager = SiteManager(config(tmp_path))
-    entered, release, acquired = threading.Event(), threading.Event(), threading.Event()
+    entered, release = threading.Event(), threading.Event()
     def clock(**_kwargs):
         entered.set()
         assert release.wait(2)
@@ -216,15 +216,17 @@ def test_time_sync_holds_admission_lock_through_clock_operation(tmp_path: Path):
     manager._time_sync.execute = clock
     first = threading.Thread(target=lambda: manager.pre_start_time_sync(
         owner_id="run-1", token=None, threshold_ms=100, budget_ms=1000))
-    second = threading.Thread(target=lambda: (manager.acquire_runtime_quiesce(2), acquired.set()))
     first.start()
     assert entered.wait(2)
-    second.start()
-    assert not acquired.wait(.02)
+    for _ in range(2):  # refused at once, for as long as the clock may change
+        with pytest.raises(PlasmaError) as denied:
+            manager.acquire_runtime_quiesce(2)
+        assert denied.value.code is ErrorCode.PPU_BUSY
+        assert _m3_b3_refused(manager)
+    assert manager.admission_snapshot()["runtime_activation"]["active"] is True
     release.set()
     first.join(2)
-    second.join(2)
-    assert acquired.is_set()
+    assert manager.acquire_runtime_quiesce(2)["token"]
 
 
 @pytest.mark.parametrize("worker", [
@@ -508,6 +510,8 @@ def test_u7_every_programming_job_needs_the_active_reservation_token_and_owner(t
 
             # Expired: the TTL lapsed with nothing running.
             manager._reservation["deadline"] = time.monotonic() - 1
+            refused(manager, _m3_job(identity, 1, token=token), "Reservation is EXPIRED")
+            manager.settle_expired_reservation()
             refused(manager, _m3_job(identity, 1, token=token), "Reservation expired")
             # Released.
             token = manager.resource_reservation("acquire", owner_id="batch-1",
@@ -568,6 +572,8 @@ def test_ttl_expiry_with_an_active_job_keeps_every_exclusion(tmp_path: Path) -> 
     # The Job ends with SAFE_OFF proven by its own result: expiry settles safely.
     _m3_outcome(manager, "job-run", "pass_safe")
     manager._release_execution_job("job-run")
+    assert _m3_b3_refused(manager)  # until it is settled
+    manager.settle_expired_reservation()
     assert manager.resource_reservation_snapshot()["state"] == "NONE"
     assert _m3_logged_reasons(manager) == [
         ("ppu_resource_reservation_released", "RESERVATION_EXPIRED_SAFE_OFF_PROVEN")]
@@ -583,6 +589,9 @@ def test_ttl_expiry_or_manager_crash_without_safe_off_requires_recovery(tmp_path
     _m3_outcome(manager, "job-safe", "pass_safe")
     _m3_outcome(manager, "job-bad", kind)
     manager._reservation["deadline"] = time.monotonic() - 1
+    assert manager.resource_reservation_snapshot()["state"] == "EXPIRED"
+    assert _m3_b3_refused(manager)
+    manager.settle_expired_reservation()
     snap = manager.resource_reservation_snapshot()
     assert snap["state"] == "RECOVERY_REQUIRED"
     assert snap["reason"] == "RESERVATION_EXPIRED_SAFE_OFF_NOT_PROVEN"

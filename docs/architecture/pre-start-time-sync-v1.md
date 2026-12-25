@@ -56,15 +56,18 @@ Retry, Continue, Job polling, and Direct/Unmanaged PPU Job APIs make no
 additional time-sync call. Direct/Unmanaged callers are not promised automatic
 time sync. A warning cannot change a Job or Batch outcome.
 
-The PPU SiteManager holds its existing `_execution_lock` across the safety
-check and bounded chronyc calls. It refuses correction when there is another
+The PPU SiteManager decides under its existing `_execution_lock` and, in the
+same step, takes the existing Runtime quiesce. That quiesce, not the lock, is
+held through the Site Worker check and the bounded chronyc calls, so Runtime
+STATUS is answered (BUSY) meanwhile. A deployment is refused during this time;
+Reservation and Job requests wait for the end. It refuses correction when there is another
 owner's Reservation, any Job lease or unfinished Job, Runtime Quiesce/B3, or
 an unverified Root Site Worker state. A Batch call must present its own active
 Reservation owner and token, with no reserved Job yet. In production, the
 existing Site Worker control socket reports live Sessions, persisted seals,
 Root Admission Record sites, and adapter readiness; any nonempty or unreadable
-result causes `SKIPPED_BUSY`. This is one admission lock, not a second lock
-manager. External hardware tools outside the PPU Site Worker remain the
+result causes `SKIPPED_BUSY`. This is the existing admission gate, not a second
+lock manager. External hardware tools outside the PPU Site Worker remain the
 operator's separate ownership responsibility.
 
 The Gateway exposes only `POST /api/pre-start-time-sync` with `owner_id`,

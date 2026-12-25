@@ -146,6 +146,8 @@ def test_manager_restart_before_and_after_the_ttl(tmp_path):
             batch.forget()
             batch.refused(old, ErrorCode.DUPLICATE_JOB)
             batch.manager._reservation["deadline"] = time.monotonic() - 1
+            batch.refused(old, ErrorCode.DUPLICATE_JOB)
+            batch.manager.settle_expired_reservation()
             assert batch.manager.resource_reservation_snapshot()["state"] == "NONE"
             batch.refused(old, match="expired")
             # A lost ACK reply: the Manager repeats it and is told to stop.

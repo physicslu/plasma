@@ -44,6 +44,8 @@ from .site_manager import SiteManager
 
 
 class PlasmaServer:
+    _time_sync: asyncio.Task[Any] | None = None
+
     def __init__(self, config: PlasmaConfig, manager: SiteManager | None = None) -> None:
         self.config = config
         self.manager = manager or SiteManager(config)
@@ -268,6 +270,11 @@ class PlasmaServer:
             binary=frame.binary,
         )
 
+    async def _time_sync_ended(self) -> None:
+        """A Batch request behind a clock correction waits; it is not refused."""
+        while self._time_sync is not None and not self._time_sync.done():
+            await asyncio.wait({self._time_sync})
+
     async def _dispatch(self, frame: Frame, peer: Any) -> Frame:
         metadata = frame.metadata
         protocol_version = str(metadata["protocol_version"])
@@ -302,7 +309,9 @@ class PlasmaServer:
                     or set(metadata) != {"protocol_version", "message_type", "action",
                                         "owner_id", "token", "expected"}):
                 raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "reservation request is invalid")
-            return self._success(self.manager.resource_reservation(
+            await self._time_sync_ended()
+            return self._success(await asyncio.to_thread(
+                self.manager.resource_reservation,
                 metadata["action"], owner_id=metadata["owner_id"],
                 token=metadata["token"], expected=metadata["expected"]))
 
@@ -311,10 +320,12 @@ class PlasmaServer:
                     or set(metadata) != {"protocol_version", "message_type", "owner_id",
                                         "token", "threshold_ms", "budget_ms"}):
                 raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "time sync request is invalid")
-            return self._success(self.manager.pre_start_time_sync(
-                owner_id=metadata["owner_id"],
+            await self._time_sync_ended()
+            self._time_sync = asyncio.create_task(asyncio.to_thread(
+                self.manager.pre_start_time_sync, owner_id=metadata["owner_id"],
                 token=metadata["token"], threshold_ms=metadata["threshold_ms"],
                 budget_ms=metadata["budget_ms"]))
+            return self._success(await asyncio.shield(self._time_sync))
 
         if metadata.get("operation") == "jobs":
             jobs = frame.map_data.get("jobs")
@@ -550,6 +561,7 @@ class PlasmaServer:
             target=target,
             metadata={key: value for key, value in metadata.items() if key not in known},
         )
+        await self._time_sync_ended()
         future = self.manager.enqueue(request)
         if not wait_for_completion:
             runtime = self.manager.registry.get(request.job_id)
