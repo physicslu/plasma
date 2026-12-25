@@ -11,9 +11,17 @@ import asyncio
 import json
 from collections.abc import Awaitable, Callable
 import contextlib
+import ctypes as c
+from ctypes import wintypes as w
 import re
 import sys
 from weakref import WeakSet
+
+
+class SecurityAttributes(c.Structure):
+    # One class per process: ctypes keeps every class given to POINTER() forever.
+    _fields_ = [("nLength", w.DWORD), ("lpSecurityDescriptor", c.c_void_p),
+                ("bInheritHandle", w.BOOL)]
 
 
 def native_mock_host(host: str) -> bool:
@@ -38,13 +46,6 @@ def open_server_handle(instance: str, role: str, *, first: bool) -> int:
     address = pipe_address(instance, role)
     if sys.platform != "win32":
         raise OSError("Windows Mock pipes require native Windows")
-
-    import ctypes as c
-    from ctypes import wintypes as w
-
-    class SecurityAttributes(c.Structure):
-        _fields_ = [("nLength", w.DWORD), ("lpSecurityDescriptor", c.c_void_p),
-                    ("bInheritHandle", w.BOOL)]
 
     class TokenUser(c.Structure):
         _fields_ = [("Sid", c.c_void_p), ("Attributes", w.DWORD)]
