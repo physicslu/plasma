@@ -9,20 +9,17 @@ from pathlib import Path
 from threading import Lock
 from typing import Any, TypeVar
 
-from ..catalog_sqlite_repository import CatalogShadowSnapshot, CatalogSqliteShadowRepository
+from ..catalog_sqlite_repository import CatalogSqliteShadowRepository
 from ..device_catalog import MAX_SEARCH_LIMIT, DeviceCatalogIntegrityError, DeviceCatalogRecord
 
 
-def _validated_counts(snapshot: CatalogShadowSnapshot) -> dict[str, int]:
-    qualifications = snapshot.qualifications
-    if len(qualifications) != snapshot.catalog.size:
-        raise DeviceCatalogIntegrityError("SQLite Selector requires a complete qualification snapshot")
+def _validated_counts(rows: Iterable[tuple[DeviceCatalogRecord, dict[str, Any]]]) -> dict[str, int]:
     counts = {str(level): 0 for level in range(4)}
     level_names = ("DISCOVERED", "PROGRAMMING_CANDIDATE", "PROGRAMMABLE", "PLASMA_VERIFIED")
-    for record in snapshot.catalog.records:
-        key = (record.vendor.casefold(), record.identifier.casefold())
-        projection = qualifications.get(key)
-        if not isinstance(projection, dict):
+    for record, projection in rows:
+        # The stored keys are stripped; a padded identity could never be looked up.
+        if (record.vendor != record.vendor.strip() or record.identifier != record.identifier.strip()
+                or not isinstance(projection, dict)):
             raise DeviceCatalogIntegrityError("SQLite Selector qualification identity missing")
         level = projection.get("catalog_level")
         if (type(level) is not int or level not in (0, 1, 2, 3)
@@ -107,12 +104,12 @@ class _VerifiedProductReads:
                     if proof is not None and proof[:3] == key:
                         counts = proof[3]
                     else:
-                        # Reuse the same full validator as other Product readers.
-                        # Only a small level histogram is kept after this call.
+                        # Reuse the same full validator as other Product readers,
+                        # one row at a time. Only a small level histogram is kept.
                         CatalogSqliteShadowRepository._require_product_schema(conn)
                         if conn.execute("PRAGMA integrity_check").fetchone() != ("ok",):
                             raise DeviceCatalogIntegrityError("SQLite Catalog structural integrity failure")
-                        counts = _validated_counts(CatalogSqliteShadowRepository._read_revision(conn, revision))
+                        counts = _validated_counts(CatalogSqliteShadowRepository.verified_rows(conn, revision))
                     result = read(conn, revision, counts)
                     conn.rollback()
                     if (conn.execute("PRAGMA data_version").fetchone()[0] == generation

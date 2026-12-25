@@ -10,6 +10,7 @@ import os
 import tempfile
 import secrets
 import shutil
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import closing
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
@@ -146,7 +147,7 @@ class CatalogSqliteShadowRepository:
     @staticmethod
     def _fingerprint(
         metadata: dict[str, Any],
-        rows: list[tuple[str, str, str, str | None]],
+        rows: Iterable[tuple[str, str, str, str | None]],
     ) -> str:
         # Canonical sorted-key JSON is exactly {"metadata":...,"rows":[...]}.
         # Hash one row at a time to avoid retaining a second full Catalog JSON
@@ -162,30 +163,52 @@ class CatalogSqliteShadowRepository:
         digest.update(b"]}")
         return digest.hexdigest()
 
-    @classmethod
-    def _read_revision(
-        cls,
-        conn: sqlite3.Connection,
-        revision: str,
-    ) -> CatalogShadowSnapshot:
+    @staticmethod
+    def _revision_header(conn: sqlite3.Connection, revision: str) -> tuple[dict[str, Any], int, str]:
         row = conn.execute(
             "SELECT metadata_json, row_count, source_revision_sha256 "
             "FROM catalog_revisions WHERE revision_sha256 = ?", (revision,)
         ).fetchone()
         if row is None:
             raise DeviceCatalogIntegrityError("missing SQLite Catalog revision")
-        metadata = json.loads(row[0])
-        raw = conn.execute(
+        return json.loads(row[0]), row[1], row[2]
+
+    @staticmethod
+    def _revision_rows(conn: sqlite3.Connection, revision: str) -> sqlite3.Cursor:
+        return conn.execute(
             "SELECT vendor_key, icpn_key, record_json, qualification_json "
             "FROM catalog_records WHERE revision_sha256 = ? ORDER BY ordinal",
             (revision,),
-        ).fetchall()
-        if len(raw) != row[1] or cls._fingerprint(metadata, raw) != revision:
+        )
+
+    @classmethod
+    def _verify_rows(
+        cls, revision: str, header: tuple[dict[str, Any], int, str],
+        read_rows: Callable[[], Iterable[tuple[str, str, str, str | None]]],
+    ) -> Iterator[tuple[DeviceCatalogRecord, dict[str, Any]]]:
+        """Yield each checked row. The revision is verified only once exhausted.
+
+        The rows are read twice: nothing is parsed before the digest matches.
+        Both reads must see the same data.
+        """
+        from ..catalog_product_projection import project_product_record, validate_product_qualification
+
+        metadata, row_count, source_revision = header
+        count = 0
+
+        def counted() -> Iterator[tuple[str, str, str, str | None]]:
+            nonlocal count
+            for row in read_rows():
+                count += 1
+                yield row
+
+        digest = cls._fingerprint(metadata, counted())
+        if count != row_count or digest != revision:
             raise DeviceCatalogIntegrityError("SQLite Catalog snapshot digest/row count mismatch")
-        records: list[DeviceCatalogRecord] = []
-        qualifications: dict[tuple[str, str], dict[str, Any]] = {}
         seen: set[tuple[str, str]] = set()
-        for vendor, icpn, record_json, qualification_json in raw:
+        anchors: set[str] = set()
+        family_anchors: set[str] = set()
+        for vendor, icpn, record_json, qualification_json in read_rows():
             data = json.loads(record_json)
             data["cpu_architectures"] = tuple(data["cpu_architectures"])
             record = DeviceCatalogRecord(**data)
@@ -193,33 +216,55 @@ class CatalogSqliteShadowRepository:
             if key != (vendor, icpn) or key in seen or record.icpn != record.identifier:
                 raise DeviceCatalogIntegrityError("SQLite Catalog exact identity drift")
             seen.add(key)
-            records.append(record)
             if qualification_json is None:
                 raise DeviceCatalogIntegrityError("product Catalog qualification missing")
             value = json.loads(qualification_json)
             if value.get("execution_authorized") is not False:
                 raise DeviceCatalogIntegrityError("SQLite Catalog must not authorize execution")
-            from ..catalog_product_projection import project_product_record, validate_product_qualification
             if project_product_record(record) != record:
                 raise DeviceCatalogIntegrityError("engineering provenance in product record")
             validate_product_qualification(record, value)
             if "product_display" not in value:
                 raise DeviceCatalogIntegrityError("product Catalog display metadata missing")
-            qualifications[key] = value
+            anchors.update(cfg["configuration_id"] for cfg in value["verified_configurations"]
+                           if cfg.get("verification_type") == "PPU_SITE")
+            if value.get("family_ready") is not None:
+                family_anchors.add(value["family_ready"]["anchor_configuration_id"])
+            yield record, value
         # A family-derived assertion must refer to a real direct PPU
         # configuration in the same approved immutable revision.
-        anchors = {
-            cfg["configuration_id"]
-            for q in qualifications.values()
-            for cfg in q["verified_configurations"]
-            if cfg.get("verification_type") == "PPU_SITE"
-        }
-        for q in qualifications.values():
-            family = q.get("family_ready")
-            if family is not None and family["anchor_configuration_id"] not in anchors:
-                raise DeviceCatalogIntegrityError("product Family Ready anchor missing")
-        if metadata.get("source_revision_sha256") != row[2]:
+        if not family_anchors <= anchors:
+            raise DeviceCatalogIntegrityError("product Family Ready anchor missing")
+        if metadata.get("source_revision_sha256") != source_revision:
             raise DeviceCatalogIntegrityError("SQLite source revision drift")
+        for name in ("catalog_id", "catalog_version", "status", "source_count"):
+            metadata[name]  # KeyError: incomplete metadata is refused by the caller
+
+    @classmethod
+    def verified_rows(
+        cls, conn: sqlite3.Connection, revision: str,
+    ) -> Iterator[tuple[DeviceCatalogRecord, dict[str, Any]]]:
+        """Fully verify a revision one row at a time, without holding it in memory."""
+        if not conn.in_transaction:
+            raise DeviceCatalogIntegrityError("row verification requires one read transaction")
+        return cls._verify_rows(revision, cls._revision_header(conn, revision),
+                                lambda: cls._revision_rows(conn, revision))
+
+    @classmethod
+    def _read_revision(
+        cls,
+        conn: sqlite3.Connection,
+        revision: str,
+    ) -> CatalogShadowSnapshot:
+        """Verify and return the whole revision, for publication and export."""
+        header = cls._revision_header(conn, revision)
+        raw = cls._revision_rows(conn, revision).fetchall()
+        records: list[DeviceCatalogRecord] = []
+        qualifications: dict[tuple[str, str], dict[str, Any]] = {}
+        for record, qualification in cls._verify_rows(revision, header, lambda: raw):
+            records.append(record)
+            qualifications[_identity(record)] = qualification
+        metadata = header[0]
         catalog = DeviceCatalog(
             records,
             catalog_id=metadata["catalog_id"],
