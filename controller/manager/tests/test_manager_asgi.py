@@ -223,6 +223,8 @@ def _serve(monkeypatch, root, while_running, port=0):
     serve_port = uvicorn.Server.run
 
     def run(server):
+        seen["type"] = server.config.app.state.request_type   # the one holding the state
+
         def body():
             try:
                 _wait(lambda: server.started)

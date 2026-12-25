@@ -26,6 +26,7 @@ from .programming import (
     SHARED_CONTROL_FAILURE, TARGET_NOT_READY, TARGET_STATE_UNAVAILABLE,
     BundleProgrammingWorkflow, ProgrammingError,
 )
+from .mock_fleet import MockFleet, MockFleetError, installed_mock_process
 from .programming_batch import ProgrammingBatchCoordinator
 from .production_log import ProductionLogError
 from .registry import RegistryEntryNotFound
@@ -61,6 +62,7 @@ PRODUCTION_LOG_FILE_RE = re.compile(
     r"^/api/programming/production-log/files/([0-9]{8}_[0-9]{6}(?:_[0-9]{2,})?\.log)$")
 #: Retired in PR-C. A Console tab loaded before the Control Station was
 #: upgraded still holds the old JavaScript and will ask for these.
+MOCK_FLEET = "/api/mock-fleet"
 RETIRED_PROGRAMMING_ACTIONS = (
     re.compile(r"^programming/batches$"),
     re.compile(r"^programming/batches/[0-9a-f]{32}$"),
@@ -86,6 +88,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
     bootstrap_coordinator: ManagerBootstrapCoordinator | None = None
     programming_workflow: BundleProgrammingWorkflow | None = None
     programming_batches: ProgrammingBatchCoordinator | None = None
+    mock_fleet: MockFleet | None = None
     runtime_client_factory = PPUHttpClient
     _bootstrap_init_lock = RLock()
 
@@ -181,6 +184,38 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                     shared_control_gate=cls.shared_control_gate,
                     invalidations=getattr(cls.poller, "invalidations", None))
             return cls.programming_batches
+
+    def _mock_fleet(self) -> MockFleet:
+        cls = type(self)
+        with cls._bootstrap_init_lock:
+            if cls.mock_fleet is None:
+                # Only class-level Manager state is used, never this request.
+                probe, config = object.__new__(cls), self._config()
+                cls.mock_fleet = MockFleet(
+                    installed_mock_process(f"http://{config.host}:{config.port}"),
+                    registry=cls.registry_store, gate=probe._operation_gate(),
+                    coordinator=probe._bootstrap, batches=probe._batches,
+                    fleet_item=probe._fleet_item_for_alias)
+            return cls.mock_fleet
+
+    def _mock_fleet_request(self, path: str) -> bool:
+        """Start, stop or read the built-in Mock fleet; nothing else is accepted."""
+        action = {MOCK_FLEET: "status", MOCK_FLEET + "/start": "start",
+                  MOCK_FLEET + "/stop": "stop"}.get(path)
+        if action is None or (action == "status") != (self.command == "GET"):
+            return False
+        try:
+            if action != "status" and self._read_json_object():
+                raise ValueError("this request takes no arguments")
+            status = getattr(self._mock_fleet(), action)()
+        except MockFleetError as exc:
+            self._json(exc.status, {"ok": False, "error": {"code": exc.code, "message": str(exc)}})
+        except (ValueError, BootstrapManagerError) as exc:
+            self._bootstrap_error(exc)
+        else:
+            self._json(HTTPStatus.OK if action == "status" else HTTPStatus.ACCEPTED,
+                       {"ok": True, "mock_fleet": status})
+        return True
 
     def _programming_call(self, call) -> None:
         try:
@@ -848,7 +883,8 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
 
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
-        if self._profiles_request(parsed) or self._production_log_request(parsed):
+        if (self._profiles_request(parsed) or self._production_log_request(parsed)
+                or self._mock_fleet_request(parsed.path)):
             return
         batch_match = CANONICAL_BATCH_RE.fullmatch(parsed.path)
         if batch_match is not None:
@@ -922,7 +958,8 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
-        if self._profiles_request(parsed) or self._production_log_request(parsed):
+        if (self._profiles_request(parsed) or self._production_log_request(parsed)
+                or self._mock_fleet_request(parsed.path)):
             return
         if self._canonical_programming_post(parsed.path):
             return

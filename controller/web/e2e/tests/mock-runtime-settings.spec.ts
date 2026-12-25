@@ -89,3 +89,52 @@ test("Mock Demo settings apply per-mille error, timing, seed and show server-app
   await expect(applied).toContainText("fixed · 12345");
   await expect(applied).toContainText("1024 KiB");
 });
+
+test("the operator starts and stops the Mock fleet and sees why a stop is refused", async ({ page }) => {
+  const fleet = { state: "stopped", ready_ppus: 0, expected_ppus: 8, error: null as string | null };
+  let busy = true;
+  await page.route("**/api/mock/runtime?scope=mock-fleet", route =>
+    route.fulfill({ json: { ok: true, mock_runtime: initialSettings } }));
+  await page.route("**/api/manager/mock-fleet**", async route => {
+    const request = route.request();
+    if (request.method() === "GET") {
+      if (fleet.state === "starting") Object.assign(fleet, { state: "running", ready_ppus: 8 });
+      return route.fulfill({ json: { ok: true, mock_fleet: fleet } });
+    }
+    expect(request.postDataJSON()).toEqual({});
+    if (request.url().endsWith("/start")) fleet.state = "starting";
+    else if (busy) return route.fulfill({ status: 409, json: { ok: false, error: {
+      code: "mock_fleet_busy", message: "a Batch is still running on the Mock fleet" } } });
+    else Object.assign(fleet, { state: "stopped", ready_ppus: 0 });
+    return route.fulfill({ status: 202, json: { ok: true, mock_fleet: fleet } });
+  });
+
+  await page.goto("/fleet/mock");
+  const control = page.getByRole("region", { name: "Mock fleet control" });
+  const state = control.locator("[data-mock-fleet-state]");
+  const start = control.getByRole("button", { name: "啟動 Mock" });
+  const stop = control.getByRole("button", { name: "停止 Mock" });
+  await expect(state).toHaveText("已停止");
+  await expect(stop).toBeDisabled();
+  await expect(page.getByRole("heading", { name: "Mock 設定", exact: true })).toHaveCount(0);
+
+  await start.click();
+  await expect(state).toHaveText("執行中 · 8/8 PPU");
+  await expect(start).toBeDisabled();
+  await expect(page.getByRole("heading", { name: "Mock 設定", exact: true })).toBeVisible();
+
+  await stop.click();
+  await expect(control.getByRole("alert")).toHaveText("Mock 仍有工作進行中，無法停止。 (a Batch is still running on the Mock fleet)");
+  await expect(state).toHaveText("執行中 · 8/8 PPU");
+  busy = false;
+  await stop.click();
+  await expect(state).toHaveText("已停止");
+  await expect(control.getByRole("alert")).toHaveCount(0);
+
+  Object.assign(fleet, { state: "failed", error: "the Mock launcher exited; see its log" });
+  await expect(state).toHaveText("失敗", { timeout: 10_000 });
+  await expect(start).toBeEnabled();
+  Object.assign(fleet, { state: "unsupported", error: null });
+  await expect(state).toHaveText("此平台不支援 Mock", { timeout: 10_000 });
+  await expect(start).toHaveCount(0);
+});

@@ -57,6 +57,9 @@ _DOCUMENTED_ROUTES = (
     ("/api/devices/search", "GET", "Search qualified Device Catalog"),
 )
 _PROGRAMMING_ROUTES = (
+    ("/api/mock-fleet", "GET", "Built-in Mock fleet state"),
+    ("/api/mock-fleet/start", "POST", "Start the built-in Mock fleet"),
+    ("/api/mock-fleet/stop", "POST", "Stop an idle built-in Mock fleet"),
     ("/api/programming/history", "GET", "Daily Controller production history"),
     ("/api/programming/batches", "POST", "Start managed programming batch"),
     ("/api/programming/batches/{batch_id}", "GET", "Batch status"),
@@ -204,6 +207,9 @@ def create_app(request_type: type[ManagerRequest]) -> FastAPI:
                 raise RuntimeError("Manager request completed without a response")
             return self.response
 
+    # The class whose attributes hold the lazily created Manager state.
+    app.state.request_type = ASGIManagerRequest
+
     async def dispatch(request: Request) -> Response:
         # Preserve the existing bounded body contract. Do not read an unbounded
         # upload into memory or invoke policy on an incomplete request.
@@ -277,16 +283,21 @@ def serve(config: ManagerConfig) -> None:
         bootstrap_coordinator = None
         programming_workflow = None
         programming_batches = None
+        mock_fleet = None
 
     poller = configure_manager_request(config, ConfiguredManagerRequest)
     app = create_app(ConfiguredManagerRequest)
+    # The class that serves the requests holds the lazily created Manager
+    # state; everything below uses that one class.
+    serving = app.state.request_type
+
     class ManagerServer(uvicorn.Server):
         async def startup(self, sockets=None):
             await super().startup(sockets=sockets)
             # Only once the port is ours: a second Manager started by mistake
             # exits above and never opens the event log. In the background:
             # replaying a long log must not delay the first request.
-            Thread(target=ConfiguredManagerRequest.prepare_programming,
+            Thread(target=serving.prepare_programming,
                    name="plasma-programming-start", daemon=True).start()
 
         async def shutdown(self, sockets=None):
@@ -300,6 +311,7 @@ def serve(config: ManagerConfig) -> None:
         app, host=config.host, port=config.port, workers=1,
         proxy_headers=False, ws="none", lifespan="off",
     ))
+    object.__new__(serving)._mock_fleet().forget_stopped()
     poller.start(prime_cache=False)
     try:
         Thread(target=warm_device_selector, name="plasma-device-selector-warm", daemon=True).start()
@@ -311,7 +323,7 @@ def serve(config: ManagerConfig) -> None:
             poller.invalidations.close()
         poller.stop(timeout_s=max(5.0, config.request_timeout_s * 4 + 1.0))
         # CR09: a clean shutdown leaves no pending event-log line behind.
-        workflow = ConfiguredManagerRequest.programming_workflow
+        workflow = serving.programming_workflow
         if workflow is not None:
             workflow.flush_log()
 

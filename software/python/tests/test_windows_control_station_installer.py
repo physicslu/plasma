@@ -40,6 +40,9 @@ def test_failed_browser_batch_stays_failed_and_reports_partial_memory(tmp_path, 
     module = _load_acceptance()
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.setattr(module, "_managed_mock_identity", lambda: [("mock-ppu-01",)])
+    monkeypatch.setattr(module, "_mock_fleet", lambda *_a, **_k: {})
+    monkeypatch.setattr(module, "_assert_mock_not_running",
+                        lambda _release: {"processes": 7, "working_set_bytes": 1, "private_bytes": 1})
     sample = {"working_set_bytes": 42, "role_process_candidates": []}
     monkeypatch.setattr(module, "_runtime_memory_sample", lambda _release: sample)
     monkeypatch.setattr(module, "_shared_role_workers", lambda _release, _roles: [])
@@ -325,6 +328,54 @@ def test_upgrade_requires_actual_durable_registry_and_config(tmp_path):
     registry.write_bytes(b'{"ppus":[{}]}')
     with pytest.raises(acceptance.InstallerAcceptanceError, match="modified preserved"):
         acceptance._verify_upgrade_state(tmp_path, snapshot)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows kernel Job Objects")
+@pytest.mark.parametrize("launcher_dies", [False, True])
+def test_manager_owned_mock_stops_completely_and_its_death_is_only_a_state(tmp_path, monkeypatch, launcher_dies):
+    import subprocess
+    import time
+    from plasma_server.mock_ppu import _windows_job as job
+
+    pids = tmp_path / "pids"
+    script = ("import os, pathlib, subprocess, sys, time\n"
+              "from plasma_server.mock_ppu._windows_job import own_launcher_process_tree\n"
+              "own_launcher_process_tree()\n"
+              "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+              f"p = pathlib.Path({str(pids)!r}); t = p.with_suffix('.tmp')\n"
+              "t.write_text(f'{os.getpid()} {child.pid}'); t.replace(p); time.sleep(60)\n")
+    popen = subprocess.Popen
+    mock = job.WindowsMockProcess(root=tmp_path / "mock-ppu", control_plane=tmp_path,
+                                  manager_url="http://127.0.0.1:18180")
+    assert mock.state() == "stopped"
+    for _ in range(2):          # a second start gets its own Job
+        pids.unlink(missing_ok=True)
+        with monkeypatch.context() as patched:      # only the launcher command is replaced
+            patched.setattr(subprocess, "Popen",
+                            lambda _command, env: popen([sys.executable, "-c", script], env=env))
+            mock.start()
+        try:
+            deadline = time.monotonic() + 20
+            while not pids.is_file():
+                assert time.monotonic() < deadline and mock.state() == "running"
+                time.sleep(0.05)
+            if launcher_dies:
+                mock._child.kill()
+                mock._child.wait(timeout=10)
+                assert mock.state() == "failed"
+        finally:
+            mock.stop()
+        assert mock.state() == "stopped"
+        for pid in pids.read_text().split():
+            listed = subprocess.check_output(["tasklist", "/FI", f"PID eq {pid}", "/NH"], text=True)
+            assert "python" not in listed.lower()
+
+
+def test_installed_manager_entry_never_starts_the_mock_but_always_has_a_catalog():
+    source = (REPO_ROOT / "controller/packaging/tools/control-station-runtime.py").read_text(encoding="utf-8")
+    entry = source.split("def _manager_entrypoint", 1)[1].split("\ndef ", 1)[0]
+    assert "run_with_manager" not in entry and "restrict_installed_credentials" in entry
+    assert entry.index("--seed-catalog', db]") < entry.rindex('"main()')
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires Windows kernel Job Objects")

@@ -181,6 +181,31 @@ test("Mock fleet settings scope ignores a selected physical PPU", async () => {
   }
 });
 
+test("Mock fleet control relays only start, stop and status from the same origin", async () => {
+  const bff = await loadManagerBff();
+  const fetchBefore = globalThis.fetch;
+  const forwarded = [];
+  const call = (action, method, headers = {}) => bff.relayManagerMockFleetRequest(new Request(
+    `http://127.0.0.1:10000/api/manager/mock-fleet/${action}`,
+    { method, headers, ...(method === "POST" ? { body: "{}" } : {}) }), action);
+  try {
+    globalThis.fetch = async (url, init) => {
+      forwarded.push(`${init.method} ${new URL(url).pathname}`);
+      return Response.json({ ok: true, mock_fleet: { state: "stopped" } });
+    };
+    assert.equal((await call("", "GET")).status, 200);
+    assert.equal((await call("start", "POST", { Origin: "http://127.0.0.1:10000" })).status, 200);
+    assert.equal((await call("stop", "POST")).status, 200);
+    assert.equal((await call("start", "POST", { Origin: "http://evil.example" })).status, 403);
+    assert.equal((await call("stop", "POST", { "Sec-Fetch-Site": "cross-site" })).status, 403);
+    assert.equal((await call("start", "GET")).status, 405);
+    assert.equal((await call("restart", "POST")).status, 404);
+    assert.deepEqual(forwarded, ["GET /api/mock-fleet", "POST /api/mock-fleet/start", "POST /api/mock-fleet/stop"]);
+  } finally {
+    globalThis.fetch = fetchBefore;
+  }
+});
+
 test("managed relay forwards bounded request bytes and stops over-limit streams", async (t) => {
   const { relayManagerPpuAliasRequest } = await loadManagerBff();
   const restoreEnvironment = withManagedEnvironment();

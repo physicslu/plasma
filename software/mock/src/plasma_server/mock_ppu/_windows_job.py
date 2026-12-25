@@ -130,59 +130,101 @@ def mock_fleet_size(path) -> tuple[int, int]:
     return counts
 
 
-def run_with_manager(main, *, root, control_plane, config) -> None:
-    """The installed Manager owns its Mock launcher even on abrupt death."""
-    import ctypes as c
-    from ctypes import wintypes as w
-    import ipaddress
-    import subprocess
-    import threading
-    import uuid
+def restrict_installed_credentials(config) -> None:
+    """Before the Manager loads the canonical credential store, narrowly repair
+    the observed inherited installer ACL, never an arbitrary configured path or
+    foreign identity. The MSI preserves ProgramData."""
     from pathlib import Path
     import yaml
+    from plasma_core import windows_state
 
     settings = yaml.safe_load(Path(config).read_text(encoding="utf-8"))["manager"]
-    host, port = settings["host"], settings["port"]
-    if sys.platform != "win32" or not ipaddress.ip_address(host).is_loopback:
-        raise OSError("installed native Mock requires a native loopback Manager")
-    ppu_count, site_count = mock_fleet_size(Path(config).parent / "mock-fleet.yaml")
-    # The MSI preserves ProgramData. Before loading the canonical credential
-    # store, narrowly repair the observed inherited installer ACL, never an
-    # arbitrary configured path or foreign identity.
-    from plasma_core import windows_state
-    product = Path(os.environ["ProgramData"]) / "Plasma"
+    state = Path(os.environ["ProgramData"]) / "Plasma" / "state"
     registry = settings.get("registry_state_path", os.environ.get("PLASMA_MANAGER_REGISTRY_STATE_PATH_FALLBACK"))
-    if (windows_state.current_sid() == "S-1-5-18"
-            and Path(root).absolute() == product / "mock-ppu"
-            and registry is not None
-            and Path(registry) == product / "state" / "manager-registry.json"):
-        if windows_state.restrict_inherited_credential_acl(product / "state" / "bootstrap-credentials.json"):
+    if (windows_state.current_sid() == "S-1-5-18" and registry is not None
+            and Path(registry) == state / "manager-registry.json"):
+        if windows_state.restrict_inherited_credential_acl(state / "bootstrap-credentials.json"):
             print("Windows existing Bootstrap credential DACL restricted; review prior credential exposure", flush=True)
-    job_name = "Local\\plasma-mock-" + uuid.uuid4().hex
-    job = _create_job(job_name)
-    stopped = threading.Event()
-    child = None
-    try:
-        child = subprocess.Popen([
-            sys.executable, "-I", "-B", "-m", "plasma_server.mock_ppu", "serve",
-            "--root", str(root), "--control-plane", str(control_plane),
-            "--host", "127.0.0.1", "--fleet-size", str(ppu_count), "--sites", str(site_count),
-            "--mock-runtime-profile", str(Path(root).parent / "state" / "mock-runtime-profile.yaml"),
-            "--manager-url", f"http://{host}:{port}", "--log-dir", str(Path(root).parent / "mock-logs"),
-        ], env=dict(os.environ, PLASMA_MOCK_PARENT_JOB=job_name, PYTHONUNBUFFERED="1"))
 
-        def observe() -> None:
-            while not stopped.wait(0.5):
-                if child.poll() is not None:
-                    # Returning HTTP-ready with a dead required Mock is never
-                    # accepted. SCM owns restart policy for the whole service.
-                    os._exit(2)
-        threading.Thread(target=observe, name="native-mock-owner", daemon=True).start()
-        main()
-    finally:
-        stopped.set()
-        close = c.WinDLL("kernel32", use_last_error=True).CloseHandle
-        close.argtypes, close.restype = [w.HANDLE], w.BOOL
-        close(job)  # Terminates only this Manager-owned Mock cohort.
-        if child is not None:
-            child.wait(timeout=15)
+
+class WindowsMockProcess:
+    """The installed Mock launcher, started and stopped by its Manager.
+
+    The Manager holds the only handle of a kill-on-close Job, so the Mock never
+    outlives it, even on abrupt death. A dead Mock never stops the Manager.
+    """
+
+    def __init__(self, *, root, control_plane, manager_url: str) -> None:
+        self.root, self.control_plane, self.manager_url = root, control_plane, manager_url
+        self.size_file = root.parent / "config" / "mock-fleet.yaml"
+        self._job: int | None = None
+        self._child = None
+
+    def size(self) -> int:
+        return mock_fleet_size(self.size_file)[0]
+
+    def state(self) -> str:
+        if self._child is None:
+            return "stopped"
+        return "running" if self._child.poll() is None else "failed"
+
+    def start(self) -> None:
+        import ipaddress
+        import subprocess
+        import uuid
+        from urllib.parse import urlsplit
+
+        if sys.platform != "win32" or not ipaddress.ip_address(urlsplit(self.manager_url).hostname).is_loopback:
+            raise OSError("installed native Mock requires a native loopback Manager")
+        ppu_count, site_count = mock_fleet_size(self.size_file)
+        self.stop()  # a launcher that died by itself still owns its Job
+        name = "Local\\plasma-mock-" + uuid.uuid4().hex
+        self._job = _create_job(name)
+        product = self.root.parent
+        try:
+            self._child = subprocess.Popen([
+                sys.executable, "-I", "-B", "-m", "plasma_server.mock_ppu", "serve",
+                "--root", str(self.root), "--control-plane", str(self.control_plane),
+                "--host", "127.0.0.1", "--fleet-size", str(ppu_count), "--sites", str(site_count),
+                "--mock-runtime-profile", str(product / "state" / "mock-runtime-profile.yaml"),
+                "--manager-url", self.manager_url, "--log-dir", str(product / "mock-logs"),
+            ], env=dict(os.environ, PLASMA_MOCK_PARENT_JOB=name, PYTHONUNBUFFERED="1"))
+        except BaseException:
+            self.stop()
+            raise
+
+    def stop(self, timeout_s: float = 15.0) -> None:
+        """End every process of the cohort and prove that none is left."""
+        import ctypes as c
+        from ctypes import wintypes as w
+        import time
+
+        if self._job is None:
+            return
+        kernel = c.WinDLL("kernel32", use_last_error=True)
+        kernel.TerminateJobObject.argtypes = [w.HANDLE, w.UINT]
+        kernel.TerminateJobObject.restype = w.BOOL
+        kernel.QueryInformationJobObject.argtypes = [w.HANDLE, c.c_int, c.c_void_p, w.DWORD, c.c_void_p]
+        kernel.QueryInformationJobObject.restype = w.BOOL
+        kernel.CloseHandle.argtypes, kernel.CloseHandle.restype = [w.HANDLE], w.BOOL
+        # A launcher stopped before it entered the Job has no children yet.
+        if self._child is not None and self._child.poll() is None:
+            self._child.kill()
+        if not kernel.TerminateJobObject(self._job, 1):
+            raise c.WinError(c.get_last_error())
+        # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION: four 64-bit times, then
+        # TotalPageFaultCount, TotalProcesses, ActiveProcesses, TotalTerminated.
+        counts = (c.c_uint32 * 12)()
+        deadline = time.monotonic() + timeout_s
+        while True:
+            if not kernel.QueryInformationJobObject(self._job, 1, counts, c.sizeof(counts), None):
+                raise c.WinError(c.get_last_error())
+            if counts[10] == 0:
+                break
+            if time.monotonic() > deadline:
+                raise OSError(f"{counts[10]} Mock processes did not end")
+            time.sleep(0.05)
+        if self._child is not None:
+            self._child.wait(timeout=timeout_s)
+        kernel.CloseHandle(self._job)
+        self._job = self._child = None

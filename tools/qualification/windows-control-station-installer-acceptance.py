@@ -278,6 +278,41 @@ def _managed_mock_identity(deadline_s: float = 180, *,
     raise InstallerAcceptanceError("clean MSI did not report 8 authenticated ready Mock PPUs x 8 Sites")
 
 
+def _mock_fleet(action: str = "", *, until: str | None = None, deadline_s: float = 90) -> dict:
+    """Use the operator's own Console route; optionally wait for one state."""
+    base = f"http://127.0.0.1:{CONSOLE_PORT}/api/manager/mock-fleet"
+    status, payload = _request_json(base + (f"/{action}" if action else ""), timeout=15,
+                                    **({"method": "POST", "payload": {}} if action else {}))
+    if status != (202 if action else 200):
+        raise InstallerAcceptanceError(f"Mock fleet {action or 'status'} returned {status}: {payload}")
+    deadline = time.monotonic() + deadline_s
+    while until is not None and payload["mock_fleet"]["state"] != until:
+        if time.monotonic() > deadline:
+            raise InstallerAcceptanceError(f"Mock fleet never became {until}: {payload}")
+        time.sleep(0.2)
+        _, payload = _request_json(base, timeout=15)
+    return payload["mock_fleet"]
+
+
+def _assert_mock_not_running(release: Path, *, registry: dict[str, str] | None = None) -> dict:
+    """No Mock process, listener or registry entry; the rest of the product works."""
+    _mock_fleet(until="stopped")
+    sample = _runtime_memory_sample(release)
+    if sample["role_process_candidates"]:
+        raise InstallerAcceptanceError(f"Mock processes run without a request: {sample['role_process_candidates']}")
+    _powershell("if (Get-NetTCPConnection -State Listen -LocalPort 18080,18081,18082 -ErrorAction SilentlyContinue "
+                "| Where-Object { $_.LocalAddress -like '127.*' }) { throw 'a Mock listener is open' }")
+    _, payload = _request_json(f"http://127.0.0.1:{CONSOLE_PORT}/api/manager/registry", timeout=10)
+    entries = {item["alias"] for item in payload.get("registry", payload)["ppus"]}
+    if entries != set(registry or {}):
+        raise InstallerAcceptanceError(f"unexpected registry entries without a Mock: {sorted(entries)}")
+    status, devices = _request_json(
+        f"http://127.0.0.1:{CONSOLE_PORT}/api/manager/devices/search?q=STM32F103&limit=1", timeout=30)
+    if status != 200:
+        raise InstallerAcceptanceError(f"IC Selector is unavailable without the Mock: {status} {devices}")
+    return sample
+
+
 def _shared_role_workers(release: Path, matches: list[dict]) -> list[str]:
     """Count executing Runtime/Bootstrap/Gateway, not their native venv shims.
 
@@ -385,10 +420,16 @@ def _direct_installed_manager(release: Path, sample: dict) -> dict:
 
 
 def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
+    baseline = _assert_mock_not_running(release)
+    print("Windows installed Control Station without Mock: " + json.dumps(
+        {key: baseline[key] for key in ("processes", "working_set_bytes", "private_bytes")}), flush=True)
+    _mock_fleet("start", until="running")
     identities = _managed_mock_identity()
     extras = {}
     if os.environ.get("GITHUB_ACTIONS") == "true":
         extras = _seed_mixed_registry_fixture()
+        _assert_mock_not_running(release, registry=extras)
+        _mock_fleet("start", until="running")
         if _managed_mock_identity(extra_registry=extras) != identities:
             raise InstallerAcceptanceError("mixed registry fixture changed installed Mock enrollment")
         print("Windows installer mixed commissioned HTTPS/offline registry fixture: READY", flush=True)
@@ -481,6 +522,24 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
         "manager_private_bytes_idle_then_after_each_batch": settled_private_bytes,
         "role_workers": expected_roles,
     }), flush=True)
+    # Stop, start and a dead launcher all leave the same Manager running.
+    _mock_fleet("stop")
+    stopped_sample = _assert_mock_not_running(release, registry=extras)
+    _mock_fleet("start", until="running")
+    if _managed_mock_identity(extra_registry=extras) != identities:
+        raise InstallerAcceptanceError("Mock stop/start changed enrollment identity or generation")
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        victims = ",".join(str(int(item["pid"])) for item in _runtime_memory_sample(release)["role_process_candidates"])
+        _powershell(f"Stop-Process -Id {victims} -Force -ErrorAction SilentlyContinue; exit 0")
+        _mock_fleet(until="failed")
+        if _direct_installed_manager(release, _runtime_memory_sample(release))["pid"] != initial_manager["pid"]:
+            raise InstallerAcceptanceError("a dead Mock restarted the Manager")
+        _mock_fleet("start", until="running")
+        if _managed_mock_identity(extra_registry=extras) != identities:
+            raise InstallerAcceptanceError("Mock recovery changed enrollment identity or generation")
+    if _direct_installed_manager(release, stopped_sample)["pid"] != initial_manager["pid"]:
+        raise InstallerAcceptanceError("stopping the Mock restarted the Manager")
+    print("Windows Mock stop, start and dead launcher without a Manager restart: PASS", flush=True)
     if os.environ.get("GITHUB_ACTIONS") == "true":
         # Fault only the identified worker in the disposable installed fixture.
         # Keep Console/SCM out of the action so Job Object closure is exercised.
@@ -505,6 +564,8 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
     if os.environ.get("GITHUB_ACTIONS") == "true":
         _reproduce_inherited_credential_acl(Path(os.environ["ProgramData"]) / "Plasma")
     _start_services()
+    _assert_mock_not_running(release, registry=extras)
+    _mock_fleet("start", until="running")
     if _managed_mock_identity(extra_registry=extras) != identities:
         raise InstallerAcceptanceError("Windows SCM restart changed Mock fleet enrollment identity or generation")
     for batch_id in batch_ids:

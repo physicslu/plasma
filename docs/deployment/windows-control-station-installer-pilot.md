@@ -86,7 +86,7 @@ SCM services are installed by Windows Installer; Task Scheduler is not used.
 Console declares an SCM dependency on Manager. WinSW starts the bundled
 Manager Python and Console Node directly, with no resident PowerShell
 launchers. Node reads the selected alias at start; Manager seeds only a
-missing Product Catalog and retains its native Mock Job Object.
+missing Product Catalog and owns the native Mock Job Object while a Mock runs.
 
 ## Vinext Windows static-asset compatibility boundary
 
@@ -189,13 +189,17 @@ metadata API for both. This avoids comparing CPython's path-stat creation time
 against its descriptor-stat NT change time. Identity, link count, file length,
 timestamps, and missing or replaced HEAD still fail closed.
 
-The Windows MSI starts eight local built-in Mock PPUs with eight Sites each
-alongside its Manager. To change the next service start's topology, set the
+The Windows MSI installs eight local built-in Mock PPUs with eight Sites each
+but does not start them (#1921). An operator starts and stops them on
+`/fleet/mock`; after a service or Windows restart they are stopped. A stop is
+refused while a Batch runs, a result is not confirmed or a state cannot be read;
+if the Mock no longer answers, restart the PlasmaManager service. A Mock that
+exits is shown as failed: the Manager keeps running and nothing restarts it
+automatically. To change the topology of the next Mock start, set the
 administrator-managed `config/mock-fleet.yaml` under the product ProgramData
 root to `ppus: 8` and `sites_per_ppu: 8` (both integers 1–8; absent file means
-8×8). Stop Console then Manager before changing the configuration; start Manager
-then Console. A reduced count stops the omitted devices, but does not erase
-previous registry entries, credentials or records. The first installed PPU
+8×8). Stop the Mock before changing the configuration. A reduced count omits the
+last devices and keeps their credentials and records. The first installed PPU
 keeps its original loopback endpoint; peers have distinct dedicated loopback
 addresses and private named-pipe instance IDs.
 No WSL or manual external launcher is required. The existing Mock launcher
