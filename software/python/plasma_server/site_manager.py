@@ -227,7 +227,7 @@ class SiteManager:
                 async with self._receipt_end:
                     self.output.maintain_receipts()
                 self.resource_reservation_snapshot()  # isolates on damage just found
-                await asyncio.to_thread(self._save_isolation)
+                await asyncio.to_thread(self.save_isolation)
             except (OSError, PlasmaError) as exc:
                 # A full disk can refuse this line too; maintenance must outlive it.
                 with suppress(OSError, PlasmaError):
@@ -252,7 +252,7 @@ class SiteManager:
         await asyncio.gather(*(runtime.admission for runtime in self.registry.all()
                                if not runtime.state.terminal and runtime.admission is not None))
         await asyncio.gather(*(worker.stop() for worker in self.workers.values()))
-        await asyncio.to_thread(self._save_isolation)
+        await asyncio.to_thread(self.save_isolation)
         self._started = False
         self.server_log.event(
             "INFO",
@@ -523,12 +523,12 @@ class SiteManager:
 
     def _isolate(self, record: dict[str, Any]) -> None:
         """Only called under _execution_lock: no new Job from here. The file
-        follows in ``_save_isolation``; until then the one on disk isolates a
+        follows in ``save_isolation``; until then the one on disk isolates a
         restart too, or the startup scan finds the same damage again."""
         self._reservation = record
         self._reservation_unsaved = True
 
-    def _save_isolation(self) -> None:
+    def save_isolation(self) -> None:
         """Called without _execution_lock, which STATUS needs. One writer at a
         time: a claim's owner calls this again when its own file work ends."""
         while self._reservation_unsaved:
@@ -553,9 +553,9 @@ class SiteManager:
             try:
                 loop = asyncio.get_running_loop()
             except RuntimeError:
-                self._save_isolation()
+                self.save_isolation()
             else:
-                loop.run_in_executor(None, self._save_isolation)
+                loop.run_in_executor(None, self.save_isolation)
 
     def _write_reservation(self, record: dict[str, Any] | None) -> bool:
         if record is not None and record.get("reason") == "RESERVATION_STATE_UNREADABLE":
@@ -673,7 +673,7 @@ class SiteManager:
                     or not self._begin_release(record, "RESERVATION_EXPIRED")):
                 record = None
         if record is None:
-            self._save_isolation()
+            self.save_isolation()
             return
         self._finish_release(record, "RESERVATION_EXPIRED")
 
@@ -704,7 +704,7 @@ class SiteManager:
             with self._execution_lock:
                 record["state"] = "EXPIRED"
                 kept = self._end_claim(record, None if ended else record)
-            self._save_isolation()
+            self.save_isolation()
         if kept is None:
             self._log_settled(record, cause + "_SAFE_OFF_PROVEN", [])
         return kept
@@ -827,7 +827,7 @@ class SiteManager:
         if action == "acquire":
             return self._reservation_grant(self._complete_claim(claim, expected))
         if not proven:
-            self._save_isolation()
+            self.save_isolation()
             raise self._reservation_busy("SAFE_OFF not proven; recovery required", isolated)
         kept = self._finish_release(current, "RELEASE")
         if kept is not None:
@@ -896,14 +896,14 @@ class SiteManager:
                     record["deadline"] = time.monotonic() + RESERVATION_TTL_S
                     self._safe_off_settled.clear()
                 current = self._end_claim(claim, record)
-            self._save_isolation()
+            self.save_isolation()
         if current is not record:
             raise self._reservation_busy("PPU Resource Reservation is " + current["state"], current)
         return record
 
     def _end_claim(self, claim: dict[str, Any], after: dict[str, Any] | None) -> dict[str, Any] | None:
         """Only called under _execution_lock, by whoever claimed, when its file
-        work has ended. A PPU isolated meanwhile stays so; ``_save_isolation`` is next."""
+        work has ended. A PPU isolated meanwhile stays so; ``save_isolation`` is next."""
         self._reservation_claim = None
         if self._reservation is claim:
             self._reservation = after
@@ -951,7 +951,7 @@ class SiteManager:
         finally:
             with self._execution_lock:
                 self._end_claim(record, None)
-            self._save_isolation()
+            self.save_isolation()
         self.server_log.event("WARNING", "ppu_resource_reservation_recovered",
                               ppu_id=self.config.ppu.id, recovery_id=recovery_id,
                               reason=record["reason"], owner_id=record.get("owner_id"))
@@ -1485,7 +1485,7 @@ class SiteManager:
                     admission_timing_ms=timing)
                 worker.enqueue(runtime)
             except Exception as exc:  # noqa: BLE001 - the submitter gets the refusal
-                await asyncio.to_thread(self._save_isolation)
+                await asyncio.to_thread(self.save_isolation)
                 self._refuse_admission(request.job_id)
                 if not runtime.future.done():
                     runtime.future.set_exception(exc)

@@ -577,8 +577,9 @@ class PlasmaServer:
         await self._time_sync_ended()
         try:
             future = self.manager.enqueue(request)
-        finally:
-            self.manager.save_isolation_soon()
+        except Exception:  # damage found by this admission: saved before the refusal
+            await asyncio.to_thread(self.manager.save_isolation)
+            raise
         if not wait_for_completion:
             runtime = self.manager.registry.get(request.job_id)
             await asyncio.wait({runtime.admission})  # accepted means durable

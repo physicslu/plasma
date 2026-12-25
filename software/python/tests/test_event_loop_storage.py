@@ -14,7 +14,7 @@ from dataclasses import replace
 
 import pytest
 
-from plasma_core.enums import JobState
+from plasma_core.enums import JobState, Operation
 from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_core.job_logging import OutputManager
 from plasma_core.models import PROTOCOL_VERSION, new_job_id
@@ -236,6 +236,46 @@ def test_a_late_stage_checkpoint_never_replaces_the_outcome(tmp_path, monkeypatc
             saved = job_state(unit.manager, job.job_id)
             assert saved["state"] == result.state.value != "running"
             assert unit.manager.output.terminal_receipt(job.job_id)["state"] == saved["state"]
+    asyncio.run(scenario())
+
+
+def test_a_slow_stage_checkpoint_keeps_the_real_error(tmp_path, monkeypatch):
+    """The write outlasts the Job deadline: still the stage's error, not a timeout."""
+    async def scenario():
+        async with ppu(tmp_path) as unit:
+            token = (await unit.reserve("acquire"))["token"]
+            unit.manager.interfaces[1].failures["program"] = 1
+            slow = Late(monkeypatch, OutputManager, "write_state",
+                        writes("running", stage_state="failed"))
+            job = replace(_m3_job(unit.identity, 1, token=token), timeout_s=DELAY / 2)
+            result = await finished(unit, job)
+            assert slow.done.is_set() and result.state is JobState.FAILED
+            assert "program failure" in result.error.message
+            saved = job_state(unit.manager, job.job_id)
+            assert (saved["state"], saved["stage_state"]) == ("failed", "failed")
+            events = "".join(path.read_text() for path in (
+                unit.manager.output.root / job.job_id).glob("*.jsonl"))
+            assert '"stage_failed"' in events
+    asyncio.run(scenario())
+
+
+def test_a_retry_starts_only_after_the_failed_stage_is_durable(tmp_path, monkeypatch):
+    async def scenario():
+        async with ppu(tmp_path) as unit:
+            token = (await unit.reserve("acquire"))["token"]
+            interface = unit.manager.interfaces[1]
+            interface.failures["erase"] = 1
+            slow = Late(monkeypatch, OutputManager, "write_state",
+                        writes("running", stage_state="failed"))
+            calls = []
+            slow.during = lambda: calls.append(interface.calls["erase"])
+            job = _m3_job(unit.identity, 1, token=token)
+            plain = {key: job.metadata[key] for key in (
+                "execution_owner_kind", "execution_owner_id", "resource_reservation_token")}
+            result = await finished(unit, replace(
+                job, operation=Operation.ERASE, image=b"", max_retries=1, metadata=plain))
+            assert result.state is JobState.SUCCESS and result.attempts == 2
+            assert calls == [1] and interface.calls["erase"] == 2
     asyncio.run(scenario())
 
 

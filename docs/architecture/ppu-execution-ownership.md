@@ -128,6 +128,7 @@ A Batch Resource Reservation (#1521) also pins the **loaded FPGA image** of the 
   * The file is used only to refuse; it never authorizes anything.
   * `RECOVERY_REQUIRED` and released Reservations do not block operator recovery.
   * The Runtime writes the file before it hands out the token and deletes it before the PPU counts as free. Both run without `_execution_lock`; meanwhile the Reservation reads `ACQUIRING` or `RELEASING` and nothing is admitted.
+  * An isolation (`RECOVERY_REQUIRED`) holds in memory at once; its file follows without `_execution_lock`. Until then the `ACTIVE` file, or for unreadable Receipts the startup scan, isolates a restart as well. A recovery reads `RECOVERY_REQUIRED` until the file is gone.
   * If the delete fails, the release is not confirmed: the Reservation reads `EXPIRED`, the PPU stays BUSY and the delete is tried again.
 * **B3.** The B3 FPGA load was already excluded: it needs the Runtime's asset quiesce lease, which a held Reservation refuses.
 * **Residual window.** A Root load between a Job's Worker `status` read and its own `open_job_session` is still caught by the Worker's per-session identity comparison and the Reload Fence. That comparison is not against the Reservation pin.
@@ -141,6 +142,8 @@ Every Programming Job (Erase, Program, Verify, Read Memory and the `programming`
 * the Job's execution owner is `rest_client:<Reservation owner_id>`.
 
 Otherwise it is refused with `E4010 PPU_BUSY` (`PPU Resource Reservation required` / `expired` / `belongs to another execution`). A refused Job leaves no registry entry, queue entry, lease or Reservation membership. Only the Manager Batch Coordinator acquires a Reservation, so it is the only Programming ingress; the Manager itself refuses to submit a Job without its Batch Reservation (`RESOURCE_RESERVATION_MISSING`, BLOCKED).
+
+**Admission runs off the event loop.** The lease, registry entry and Reservation membership are taken first; the Bundle, Binding and route checks and the `QUEUED` write then run in a thread, so STATUS is answered meanwhile. The submitter still gets one answer, after all of them: accepted, or the reason of the refusal with nothing left behind. The same holds for the `RUNNING` and stage-failed states: nothing runs before `RUNNING` is durable, and a retry or the outcome waits for the stage-failed state.
 
 The single exception is the root-only Stage C Package Action: its authority is the `TrustedProviderAction` object created behind the root `SO_PEERCRED` runtime control socket and the owner `asset.execute` authorization, never request metadata. It still cannot enter another owner's Reservation, and while it runs no Reservation can be acquired. No diagnostic, Mock or client label in request metadata bypasses admission.
 
