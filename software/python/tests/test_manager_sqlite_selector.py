@@ -9,6 +9,7 @@ import json
 import sqlite3
 import threading
 import time
+import tracemalloc
 import urllib.error
 import urllib.request
 from dataclasses import asdict
@@ -462,7 +463,8 @@ def test_warm_sql_selector_only_decodes_returned_page(
     def cannot_load(*args, **kwargs):
         raise AssertionError("warm SQL query must not load an entire revision")
 
-    monkeypatch.setattr(CatalogSqliteShadowRepository, "_read_revision", cannot_load)
+    # Every whole-revision read, kept or streamed, goes through this one check.
+    monkeypatch.setattr(CatalogSqliteShadowRepository, "_verify_rows", cannot_load)
     original = storage._row
     decoded = []
 
@@ -740,3 +742,133 @@ def test_product_install_rollback_and_verified_recovery_preserve_local_profiles(
     assert repo.programming_profile(saved["profile_id"]) == saved
     assert repo.get_local_profile("controller-a", keep.vendor, keep.identifier) == local
     assert len(repo.history()["revisions"]) == 2
+
+
+def _small_catalog(source: Path, target: Path) -> Path:
+    """A few real rows, including Family Ready ones and their PPU anchors."""
+    with sqlite3.connect(source) as src, sqlite3.connect(target) as conn:
+        src.backup(conn)
+        conn.execute("""DELETE FROM catalog_records WHERE ordinal > 20 AND ordinal <> 6000
+            AND json_extract(qualification_json, '$.family_ready') IS NULL
+            AND json_extract(qualification_json, '$.catalog_level') < 3""")
+        _resign(conn)
+    return target
+
+
+def _resign(conn: sqlite3.Connection) -> None:
+    """Give edited rows a matching digest, so that only the row checks can object."""
+    [(old, metadata)] = conn.execute("SELECT revision_sha256, metadata_json FROM catalog_revisions").fetchall()
+    rows = conn.execute("SELECT vendor_key, icpn_key, record_json, qualification_json "
+                        "FROM catalog_records ORDER BY ordinal").fetchall()
+    new = CatalogSqliteShadowRepository._fingerprint(json.loads(metadata), rows)
+    conn.execute("UPDATE catalog_revisions SET revision_sha256=?, row_count=?", (new, len(rows)))
+    for table in ("catalog_records", "active_catalog_revision"):
+        conn.execute(f"UPDATE {table} SET revision_sha256=? WHERE revision_sha256=?", (new, old))
+
+
+_DIGEST = "snapshot digest/row count mismatch"
+
+
+@pytest.mark.parametrize("signed,edit,message", [
+    # Nothing may be parsed before the digest matches: these would otherwise
+    # surface as TypeError, AttributeError, JSON or recursion errors.
+    (False, "UPDATE catalog_records SET record_json='[]' WHERE ordinal=5", _DIGEST),
+    (False, "UPDATE catalog_records SET qualification_json='[]' WHERE ordinal=5", _DIGEST),
+    (False, "UPDATE catalog_records SET record_json='{' WHERE ordinal=5", _DIGEST),
+    (False, "UPDATE catalog_records SET record_json=replace(hex(zeroblob(50000)),'0','[') WHERE ordinal=5", _DIGEST),
+    (False, "DELETE FROM catalog_records WHERE ordinal=5", _DIGEST),
+    (False, "UPDATE catalog_revisions SET row_count=row_count+1", _DIGEST),
+    (True, "UPDATE catalog_records SET icpn_key='zzz' WHERE ordinal=5", "exact identity drift"),
+    (True, "UPDATE catalog_records SET record_json=json_set(record_json,'$.identifier',"
+           "json_extract(record_json,'$.identifier')||' ') WHERE ordinal=6000", "qualification identity missing"),
+    (True, "UPDATE catalog_records SET qualification_json=NULL WHERE ordinal=5", "qualification missing"),
+    (True, "UPDATE catalog_records SET qualification_json=json_set(qualification_json,"
+           "'$.execution_authorized',json('true')) WHERE ordinal=5", "must not authorize execution"),
+    (True, "UPDATE catalog_records SET record_json=json_set(record_json,'$.source_reference','/evidence/x.pdf') "
+           "WHERE ordinal=5", "engineering provenance"),
+    (True, "UPDATE catalog_records SET qualification_json=json_remove(qualification_json,'$.product_display') "
+           "WHERE ordinal=5", "display metadata missing"),
+    (True, "UPDATE catalog_records SET qualification_json=json_set(qualification_json,"
+           "'$.family_ready.anchor_configuration_id','missing') "
+           "WHERE json_extract(qualification_json,'$.family_ready') IS NOT NULL", "Family Ready anchor missing"),
+    (True, "UPDATE catalog_revisions SET source_revision_sha256='0'", "source revision drift"),
+    (True, "UPDATE catalog_revisions SET metadata_json=json_remove(metadata_json,'$.catalog_id')",
+     "Selector integrity failure"),
+])
+def test_row_verification_refuses_each_kind_of_edit(
+    source_qualified_database: Path, tmp_path: Path, signed: bool, edit: str, message: str,
+) -> None:
+    from plasma_web import catalog_sqlite_selector as storage
+
+    database = _small_catalog(source_qualified_database, tmp_path / "catalog.sqlite3")
+    reads = storage._VerifiedProductReads()
+    assert reads.run(str(database), lambda _conn, _revision, counts: counts["3"]) > 0
+    with sqlite3.connect(database) as conn:
+        assert conn.execute(edit).rowcount > 0
+        if signed:
+            _resign(conn)
+    with pytest.raises(DeviceCatalogIntegrityError, match=message):
+        reads.run(str(database), lambda *_args: pytest.fail("unverified rows were released"))
+
+
+def test_verification_does_not_hold_the_catalog_in_memory(source_qualified_database: Path) -> None:
+    from plasma_web import catalog_sqlite_selector as storage
+
+    with sqlite3.connect(source_qualified_database) as conn:
+        [stored] = conn.execute("SELECT sum(length(record_json)+length(qualification_json)) "
+                                "FROM catalog_records").fetchone()
+    reads = storage._VerifiedProductReads()
+    tracemalloc.start()
+    try:
+        counts = reads.run(str(source_qualified_database), lambda _conn, _revision, counts: counts)
+        _live, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+        reads._close()
+    assert counts == product_level_counts()
+    assert peak < stored / 4
+
+
+@pytest.mark.parametrize("edit,accepted", [
+    ("INSERT INTO controller_overlays VALUES ('user_catalog','v','i','{}')", True),
+    ("UPDATE catalog_records SET record_json='[]' WHERE ordinal=5", False),
+])
+def test_a_write_between_the_two_passes_never_mixes_revisions(
+    source_qualified_database: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edit: str, accepted: bool,
+) -> None:
+    from plasma_web import catalog_sqlite_selector as storage
+
+    database = _small_catalog(source_qualified_database, tmp_path / "catalog.sqlite3")
+    writer = sqlite3.connect(database)
+    assert writer.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+    original = CatalogSqliteShadowRepository._fingerprint
+    passes = []
+
+    def write_after_first_pass(metadata, rows):
+        digest = original(metadata, rows)
+        passes.append(digest)
+        if len(passes) == 1:
+            writer.execute(edit)
+            writer.commit()
+        return digest
+
+    monkeypatch.setattr(CatalogSqliteShadowRepository, "_fingerprint", staticmethod(write_after_first_pass))
+    reads = storage._VerifiedProductReads()
+    try:
+        if accepted:
+            assert reads.run(str(database), lambda _conn, _revision, counts: counts["3"]) > 0
+            assert passes[0] == passes[1]
+        else:
+            with pytest.raises(DeviceCatalogIntegrityError, match=_DIGEST):
+                reads.run(str(database), lambda _conn, _revision, counts: counts)
+        assert len(passes) == 2  # the write was noticed and everything verified again
+    finally:
+        reads._close()
+        writer.close()
+
+
+def test_row_verification_requires_a_read_transaction(source_qualified_database: Path) -> None:
+    with sqlite3.connect(source_qualified_database) as conn:
+        [revision] = conn.execute("SELECT revision_sha256 FROM active_catalog_revision").fetchone()
+        with pytest.raises(DeviceCatalogIntegrityError, match="one read transaction"):
+            CatalogSqliteShadowRepository.verified_rows(conn, revision)
