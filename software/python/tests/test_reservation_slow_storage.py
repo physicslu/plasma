@@ -36,6 +36,7 @@ class Slow:
 
     def __init__(self, monkeypatch, manager, step, *, fail=None):
         self.started, self.done, self.fail = threading.Event(), threading.Event(), fail
+        self.ended = threading.Event()  # the delayed call itself has returned
         self.during, name = (lambda: None), manager._reservation_path.name
         if step == "check":
             manager._active_resource_resolver = self.wrap(manager._active_resource_resolver)
@@ -63,8 +64,12 @@ class Slow:
                 time.sleep(DELAY)
                 self.during()
                 self.done.set()
-                if self.fail is not None:
-                    raise self.fail
+                try:
+                    if self.fail is not None:
+                        raise self.fail
+                    return real(*args, **kwargs)
+                finally:
+                    self.ended.set()
             return real(*args, **kwargs)
         return call
 

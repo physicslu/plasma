@@ -34,6 +34,7 @@ class Late(Slow):
 
     def __init__(self, monkeypatch, owner, name, when=lambda *_a, **_k: True, *, fail=None):
         self.started, self.done, self.fail = threading.Event(), threading.Event(), fail
+        self.ended = threading.Event()
         self.during, self.on_loop = (lambda: None), []
         real = getattr(owner, name)
         slow = self.wrap(real)
@@ -147,6 +148,7 @@ def test_status_is_answered_during(tmp_path, monkeypatch, step):
             if wanted == "RECOVERY_REQUIRED" or step == "recovery":
                 worst = max(latency for _state, latency in replies)
                 assert replies and worst < DELAY / 2, replies[:4]
+                assert await asyncio.to_thread(slow.ended.wait, 30)  # handed off: not awaited by act
                 assert unit.path.exists() is (step != "recovery")
                 if unit.path.exists():
                     assert json.loads(unit.path.read_text())["state"] == "RECOVERY_REQUIRED"
