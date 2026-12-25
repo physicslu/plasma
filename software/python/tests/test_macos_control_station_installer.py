@@ -3,6 +3,7 @@ from product_catalog_fixture import product_catalog_inputs
 
 import importlib.util
 import json
+import plistlib
 import sys
 from pathlib import Path
 
@@ -117,6 +118,10 @@ def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Pat
     assert (release / "launchd" / "com.plasma.manager.plist").is_file()
     assert (release / "launchd" / "com.plasma.console.plist").is_file()
     assert (release / "launchd" / "com.plasma.mock.plist").is_file()
+    mock_agent = plistlib.loads((release / "launchd" / "com.plasma.mock.plist").read_bytes())
+    assert mock_agent["RunAtLoad"] is mock_agent["KeepAlive"] is False
+    # Background throttles the PPU until the Manager's 2 s status read times out.
+    assert "ProcessType" not in mock_agent
     assert (release / "bin" / "run-mock.sh").stat().st_mode & 0o111
     manifest = json.loads((release / "macos-installer.json").read_text(encoding="utf-8"))
     assert manifest["release_id"] == release_id
