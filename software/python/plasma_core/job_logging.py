@@ -393,7 +393,9 @@ class OutputManager:
 
     def _list_receipts(self) -> tuple[set[str], int]:
         live: set[str] = set()
-        known, self._diagnostics, self._unmigrated = self._diagnostics, {}, []
+        # In place: a Job may measure the store meanwhile and must not see it emptier.
+        kept: set[str] = set()
+        self._unmigrated = []
         loose = migrated = 0
         with os.scandir(self.root) if self.root.exists() else suppress() as entries:
             for entry in list(entries or ()):
@@ -405,12 +407,12 @@ class OutputManager:
                     elif entry.name.startswith(PRUNING_PREFIX):
                         shutil.rmtree(entry.path)
                     elif entry.name.startswith(DIAGNOSTICS_PREFIX):
-                        if entry.name in known:
-                            self._diagnostics[entry.name] = known[entry.name]
-                        else:
+                        kept.add(entry.name)
+                        if entry.name not in self._diagnostics:
                             self._note_diagnostics(Path(entry.path))
                     elif migrated < CLEANUP_PER_SCAN and self._migrate_acknowledged(entry.name):
                         migrated += 1
+                        kept.add(DIAGNOSTICS_PREFIX + entry.name)
                     else:
                         live.add(entry.name)
                         if migrated >= CLEANUP_PER_SCAN:
@@ -422,6 +424,8 @@ class OutputManager:
                     self._note_unreadable(entry.name, exc)
                     if not entry.name.startswith(PRUNING_PREFIX):
                         live.add(entry.name)
+        for name in set(self._diagnostics) - kept:
+            self._diagnostics.pop(name, None)
         return live, loose
 
     def measure_receipts(self) -> ReceiptUse:
@@ -474,16 +478,12 @@ class OutputManager:
     @staticmethod
     def _tree_bytes(directory: Path) -> int:
         used = directory.lstat().st_size
-        with os.scandir(directory) as entries:
-            for entry in entries:
-                try:
-                    if entry.is_dir(follow_symlinks=False):
-                        used += OutputManager._tree_bytes(Path(entry.path))
-                    elif not entry.is_symlink():
-                        used += entry.stat(follow_symlinks=False).st_size
-                except FileNotFoundError:
-                    if not entry.name.endswith(".tmp"):  # a finished write renamed its temporary
-                        raise
+        for path in directory.rglob("*"):
+            try:
+                used += 0 if path.is_symlink() else path.lstat().st_size
+            except FileNotFoundError:
+                if not path.name.endswith(".tmp"):  # a finished write renamed its temporary
+                    raise
         return used
 
     def _live_bytes(self, name: str) -> int:

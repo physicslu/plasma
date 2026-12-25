@@ -179,7 +179,6 @@ class SiteManager:
         # Admitted under the lease, but refused if its Receipt look finds damage:
         # these have run nothing, so an isolation needs no proof for them.
         self._receipts_unchecked: set[str] = set()
-        self._waiting_scan: asyncio.Task[ReceiptUse] | None = None
         self._clock_correction = False  # who holds the Runtime quiesce now
         self._runtime_epoch = uuid.uuid4().hex
         # Batch Resource Reservation: one record, guarded by _execution_lock,
@@ -1545,17 +1544,12 @@ class SiteManager:
 
     def scan_receipts(self) -> ReceiptScan:
         """One look at every open Receipt, off the event loop, for all Jobs of
-        one command. A look that has not begun yet serves later callers too."""
-        if self._waiting_scan is None:
-            async def look() -> ReceiptUse:
-                async with self._receipt_end:
-                    self._waiting_scan = None
-                    return await asyncio.to_thread(self.output.measure_receipts)
-            task = asyncio.create_task(look(), name="ppu-receipt-scan")
-            # Its waiters may all have given up; the next one sees a new error.
-            task.add_done_callback(lambda done: done.cancelled() or done.exception())
-            self._waiting_scan = task
-        return ReceiptScan(self._waiting_scan, time.monotonic() + RECEIPT_WAIT_S)
+        one command. It only reads, so it neither waits for an ACK nor delays one."""
+        task = asyncio.create_task(asyncio.to_thread(self.output.measure_receipts),
+                                   name="ppu-receipt-scan")
+        # Its waiters may all have given up; the next look sees the error anew.
+        task.add_done_callback(lambda done: done.cancelled() or done.exception())
+        return ReceiptScan(task, time.monotonic() + RECEIPT_WAIT_S)
 
     def _receipt_reserve(self, request: JobRequest) -> int:
         """Reserve bounded state/result frames and read-output headroom for every
@@ -1578,17 +1572,15 @@ class SiteManager:
         scan = scan or self.scan_receipts()
         use = await self._receipts_answer(scan.task, min(limit, scan.deadline))
 
-        def settle() -> None:
-            if self.output.has_record(job_id):
+        async def settle() -> None:
+            if await asyncio.to_thread(self.output.has_record, job_id):
                 raise self._duplicate_job(job_id)
             if use.full(admission=True, required_bytes=reserve):
                 # Never refused on an old look: look again and make room.
-                self.output.maintain_receipts(admission=True, required_bytes=reserve)
-
-        async def locked() -> None:
-            async with self._receipt_end:
-                await asyncio.to_thread(settle)
-        await self._receipts_answer(asyncio.create_task(locked()), limit)
+                async with self._receipt_end:
+                    await asyncio.to_thread(self.output.maintain_receipts, admission=True,
+                                            required_bytes=reserve)
+        await self._receipts_answer(asyncio.create_task(settle()), limit)
         with self._execution_lock:
             record = self._reservation_now()  # isolates on damage just found
             self._receipts_unchecked.discard(job_id)

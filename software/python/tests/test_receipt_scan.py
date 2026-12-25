@@ -5,11 +5,13 @@ import asyncio
 from contextlib import suppress
 from dataclasses import replace
 import os
+import shutil
 import threading
 import time
 
 import pytest
 
+from plasma_core import job_logging
 from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_core.job_logging import OutputManager
 from plasma_core.models import PROTOCOL_VERSION, JobState, new_job_id
@@ -78,8 +80,9 @@ def test_a_storage_that_does_not_answer_refuses_in_time_and_runs_nothing(tmp_pat
             assert (reply["accepted"], reply["not_enqueued"]) == (False, True)
             assert reply["error"]["error_code"] == ErrorCode.PPU_BUSY.value
             assert reply["error"]["context"]["receipt_storage_timeout"] is True
-            with pytest.raises(PlasmaError, match="did not answer in time"):
-                await ack(manager, done)  # the Manager keeps it pending and asks again
+            async with manager._receipt_end:  # held by a periodic scan of that storage
+                with pytest.raises(PlasmaError, match="did not answer in time"):
+                    await ack(manager, done)  # the Manager keeps it pending and asks again
             assert manager.output.has_record(done)
             assert manager.execution_lease_snapshot()["busy"] is False
             await asyncio.to_thread(slow.ended.wait, 30)
@@ -199,3 +202,25 @@ def test_a_receipt_begun_while_the_store_is_listed_is_not_forgotten(tmp_path, mo
     scan.join()
     assert output.holds_receipt(new)
     assert new in output.pending_evidence_ids()
+
+
+def test_a_job_that_measures_during_a_listing_still_counts_every_diagnostic(tmp_path, monkeypatch):
+    manager, _identity, _expected = _m3_manager(tmp_path)
+    output = manager.output
+    kept = receipt(manager, new_job_id())
+    kept.rename(kept.with_name(job_logging.DIAGNOSTICS_PREFIX + kept.name))
+    output.maintain_receipts()
+    assert output.measure_receipts().diagnostics == 1
+    seen, real = [], os.scandir
+
+    def listing(path):
+        entries = real(path)
+        if path == output.root and not seen:
+            seen.append(0)
+            seen.append(output.measure_receipts().diagnostics)
+        return entries
+    monkeypatch.setattr(job_logging.os, "scandir", listing)
+    output.maintain_receipts()
+    assert seen[1] == 1
+    shutil.rmtree(kept.with_name(job_logging.DIAGNOSTICS_PREFIX + kept.name))
+    assert output.maintain_receipts() and output.measure_receipts().diagnostics == 0

@@ -424,7 +424,7 @@ def test_a_receipt_lost_without_an_ack_is_never_ignored(tmp_path, monkeypatch, l
                 monkeypatch.setattr(Path, "rglob", listed_then_lost)
             during_measurement(monkeypatch, manager.output, done.job_id, lose)
             with pytest.raises(FileNotFoundError):
-                manager.enqueue(refused)
+                await manager.enqueue(refused)
             with pytest.raises(PlasmaError):
                 manager.registry.get(refused.job_id)
             assert not (manager.output.root / refused.job_id).exists()
