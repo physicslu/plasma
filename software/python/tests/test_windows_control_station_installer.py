@@ -467,6 +467,45 @@ def test_native_mock_pipe_has_only_its_service_sid_and_refuses_first_instance_co
             kernel.LocalFree(descriptor)
 
 
+def test_mock_pipe_connections_retain_no_ctypes_class(monkeypatch):
+    """Every accepted connection opens one handle; none may leave a class behind (#1833)."""
+    import ctypes as c
+    import gc
+    from unittest.mock import MagicMock
+    from plasma_server.mock_ppu._windows_pipe import open_server_handle
+
+    if sys.platform == "win32":
+        from _winapi import CloseHandle as close
+    else:   # the real function and real ctypes; only the Win32 libraries are stand-ins
+        def library(*_args, **_options):
+            def token_information(_token, _kind, info, _length, size):
+                size._obj.value = 64
+                return info is not None
+
+            def sid_string(_sid, out):
+                out._obj.value = "S-1-5-18"
+                return True
+
+            fake = MagicMock()
+            fake.GetTokenInformation.side_effect = token_information
+            fake.ConvertSidToStringSidW.side_effect = sid_string
+            return fake
+
+        monkeypatch.setattr(c, "WinDLL", library, raising=False)
+        monkeypatch.setattr(c, "get_last_error", lambda: 122, raising=False)
+        monkeypatch.setattr(sys, "platform", "win32")
+        close = MagicMock()
+
+    def classes_after(connections):
+        for _ in range(connections):
+            close(open_server_handle("a" * 32, "admission", first=False))
+        gc.collect()   # leaves only classes something still refers to
+        return len(c.Structure.__subclasses__())
+
+    before = classes_after(1)
+    assert classes_after(32) == before
+
+
 def test_windows_mock_runtime_refuses_physical_sites_or_package_actions(tmp_path):
     from types import SimpleNamespace
     from plasma_server.runtime_control import RuntimeControlError, RuntimeControlServer
