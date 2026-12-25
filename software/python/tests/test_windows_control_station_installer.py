@@ -345,14 +345,15 @@ def test_manager_owned_mock_stops_completely_and_its_death_is_only_a_state(tmp_p
               f"p = pathlib.Path({str(pids)!r}); t = p.with_suffix('.tmp')\n"
               "t.write_text(f'{os.getpid()} {child.pid}'); t.replace(p); time.sleep(60)\n")
     popen = subprocess.Popen
-    monkeypatch.setattr(subprocess, "Popen",
-                        lambda _command, env: popen([sys.executable, "-c", script], env=env))
     mock = job.WindowsMockProcess(root=tmp_path / "mock-ppu", control_plane=tmp_path,
                                   manager_url="http://127.0.0.1:18180")
     assert mock.state() == "stopped"
     for _ in range(2):          # a second start gets its own Job
         pids.unlink(missing_ok=True)
-        mock.start()
+        with monkeypatch.context() as patched:      # only the launcher command is replaced
+            patched.setattr(subprocess, "Popen",
+                            lambda _command, env: popen([sys.executable, "-c", script], env=env))
+            mock.start()
         try:
             deadline = time.monotonic() + 20
             while not pids.is_file():
