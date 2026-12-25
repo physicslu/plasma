@@ -377,6 +377,7 @@ def _m3_outcome(manager, job_id, kind, *, active=False):
 
 
 def _m3_logged_reasons(manager) -> list[tuple[str, str]]:
+    manager.server_log.flush()
     import re
     return re.findall(r"(ppu_resource_reservation_\w+) .*?reason='(\w+)'",
                       manager.server_log.path.read_text())
