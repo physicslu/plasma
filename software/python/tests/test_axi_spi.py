@@ -492,7 +492,8 @@ def test_spi_active_bundle_to_real_c3_socket():
                 "firmware_sha256": "a" * 64}
 
     @contextmanager
-    def session(site, *, requested_hz):
+    def session(site, *, requested_hz, confirm_image):
+        confirm_image()
         assert site == 1 and requested_hz == 10_000_000
         calls.append((site, requested_hz))
         def transfer(tx):

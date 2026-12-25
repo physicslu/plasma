@@ -130,7 +130,7 @@ class MockAdapter:
     def startup_sealed_sites(self):
         return set(self.startup)
 
-    def run(self, site, operation, *, deadline, cancel, image=None, operations=None, flash_range=None):
+    def run(self, site, operation, *, deadline, cancel, image=None, expected_identity=None, operations=None, flash_range=None):
         self.calls.append((site, operation))
         self.started.set()
         b = self.behaviour
@@ -571,7 +571,7 @@ def test_unobservable_fpga_identity_after_operation_seals_site(tmp_path):
 
 def test_fpga_reload_during_operation_seals_the_site(tmp_path):
     class ReloadingAdapter(MockAdapter):
-        def run(self, site, operation, *, deadline, cancel, image=None, operations=None, flash_range=None):
+        def run(self, site, operation, *, deadline, cancel, image=None, expected_identity=None, operations=None, flash_range=None):
             self.ident = {"image_id": "reloaded", "session_id": "s2"}
             return super().run(site, operation, deadline=deadline, cancel=cancel)
 
@@ -601,7 +601,7 @@ def test_runtime_restart_keeps_in_flight_site_reserved(tmp_path):
             super().__init__()
             self.release = threading.Event()
 
-        def run(self, site, operation, *, deadline, cancel, image=None, operations=None, flash_range=None):
+        def run(self, site, operation, *, deadline, cancel, image=None, expected_identity=None, operations=None, flash_range=None):
             self.started.set()
             # Simulate an uninterruptible adapter which finishes with proven
             # SAFE_OFF even after the former Runtime loses ownership.
@@ -712,7 +712,7 @@ def test_independent_sites_can_execute_concurrently(tmp_path):
             self.release = threading.Event()
             self.guard = threading.Lock()
 
-        def run(self, site, operation, *, deadline, cancel, image=None, operations=None, flash_range=None):
+        def run(self, site, operation, *, deadline, cancel, image=None, expected_identity=None, operations=None, flash_range=None):
             with self.guard:
                 self.arrivals.add(site)
                 if self.arrivals == {1, 2}:
@@ -755,7 +755,7 @@ def test_cancel_one_site_does_not_cancel_unrelated_site(tmp_path):
             super().__init__()
             self.site1_started = threading.Event()
 
-        def run(self, site, operation, *, deadline, cancel, image=None, operations=None, flash_range=None):
+        def run(self, site, operation, *, deadline, cancel, image=None, expected_identity=None, operations=None, flash_range=None):
             if site == 1:
                 self.site1_started.set()
                 while not cancel.is_set() and time.monotonic() < deadline:

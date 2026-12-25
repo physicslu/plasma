@@ -116,6 +116,28 @@ class TransportDenied(Exception):
         self.code = code
 
 
+class ImageChangedBeforeHardware(TransportDenied):
+    """The FPGA image is no longer the one this session was opened on."""
+
+
+def require_image_unchanged(identity: Callable[[], Mapping[str, Any]],
+                            expected: Mapping[str, Any] | None) -> None:
+    """Call after Root admission and before any hardware access.
+
+    From admission to revoke the admission record refuses every PL load, so
+    an image confirmed here cannot change until the operation has ended.
+    Before admission it can: admission itself waits for a running Root load.
+    """
+    if expected is None:
+        return
+    try:
+        unchanged = dict(identity()) == dict(expected)
+    except Exception:
+        unchanged = False
+    if not unchanged:
+        raise ImageChangedBeforeHardware("FPGA_IDENTITY_CHANGED_BEFORE_HARDWARE")
+
+
 class TransportUnknown(Exception):
     """Hardware outcome cannot be proven safe: the Site must be sealed."""
 
@@ -386,7 +408,8 @@ class SiteTransportAdapter(Protocol):
     def run(self, site: int, operation: str, *, deadline: float,
             cancel: threading.Event, image: FlashImage | None = None,
             flash_range: FlashRange | None = None,
-            operations: tuple[str, ...] | None = None) -> Mapping[str, Any]: ...
+            operations: tuple[str, ...] | None = None,
+            expected_identity: Mapping[str, Any] | None = None) -> Mapping[str, Any]: ...
 
 
 def _safety(session: Any, site: int, operation: str, kind: str, code: str) -> dict[str, Any]:
@@ -975,6 +998,7 @@ class SiteWorkerCore:
                     result = dict(adapter.run(
                         site, op, deadline=s.expires, cancel=s.cancel, image=s.image,
                         flash_range=s.flash_range, operations=steps,
+                        expected_identity=s.identity,
                         **({} if finalization == NO_RESET else {"finalization": finalization}),
                         **({"stage_event": emit_stage} if event_sink is not None
                            and getattr(adapter, "supports_stage_events", False) else {})
@@ -982,11 +1006,12 @@ class SiteWorkerCore:
                 elif op == "read":
                     result = dict(adapter.run(
                         site, op, deadline=s.expires, cancel=s.cancel,
-                        flash_range=s.flash_range
+                        flash_range=s.flash_range, expected_identity=s.identity
                     ))
                 else:
                     result = dict(adapter.run(
-                        site, op, deadline=s.expires, cancel=s.cancel
+                        site, op, deadline=s.expires, cancel=s.cancel,
+                        expected_identity=s.identity
                     ))
             except TransportDenied as exc:
                 # Contract: Adapter refused before hardware was touched.

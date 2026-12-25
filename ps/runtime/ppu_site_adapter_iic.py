@@ -22,7 +22,8 @@ from plasma_interfaces.axi_iic import (
 from plasma_interfaces.eeprom_24c import Eeprom24cProvider, EepromGeometry
 from plasma_interfaces.linux_mmio import LinuxMMIO
 from plasma_interfaces.pin_router import PinRouter
-from ppu_site_worker import MemoryProfile, TransportDenied, TransportUnknown
+from ppu_site_worker import (ImageChangedBeforeHardware, MemoryProfile, TransportDenied,
+                             TransportUnknown, require_image_unchanged)
 
 
 @dataclass
@@ -34,7 +35,8 @@ class IicJobSession:
 
 @contextmanager
 def root_iic_job_session(site: int, *, admit: Callable, revoke: Callable,
-                         router_library: Any, requested_hz: int = DEFAULT_IIC_CLOCK_HZ):
+                         router_library: Any, requested_hz: int = DEFAULT_IIC_CLOCK_HZ,
+                         confirm_image: Callable[[], None] = lambda: None):
     """Reuse existing native ownership, never acquire an unadmitted aperture.
 
     The caller is the trusted Root service, not an uploaded Profile or Package.
@@ -48,6 +50,13 @@ def root_iic_job_session(site: int, *, admit: Callable, revoke: Callable,
     record = ADMISSION_DIR / f"iic-site{site}-admission"
     if os.path.lexists(record):
         raise TransportDenied("SITE_ADMISSION_RECORD_PRESENT")
+    def proven_revoke() -> None:
+        revoked = revoke(site)
+        if (revoked.get("result") != "SITE_ADMISSION_RECORD_REVOKED"
+                or revoked.get("site_id") != site
+                or revoked.get("existed") is not True or os.path.lexists(record)):
+            raise TransportUnknown("IIC_ADMISSION_REVOKE_UNPROVEN")
+
     receipt = admit(site)
     apertures = site_apertures(site)
     resource = (apertures[0].base, apertures[1].base, 0xDC0000)
@@ -58,6 +67,12 @@ def root_iic_job_session(site: int, *, admit: Callable, revoke: Callable,
             or receipt.get("pin_router_base") != f"0x{resource[1]:08X}"
             or receipt.get("iic_route") != f"0x{resource[2]:012X}"):
         raise TransportUnknown("IIC_ADMISSION_RECEIPT_INVALID")
+    try:
+        confirm_image()
+    except ImageChangedBeforeHardware:
+        # No aperture is open yet, so removing our own record is safe.
+        proven_revoke()
+        raise
     with LinuxMMIO(apertures, site_owner=site, site_owner_protocol="iic") as mmio:
         with mmio.claim_site(site, resource[0]) as iic, mmio.claim_site(site, resource[1]) as pins:
             driver = AxiIicTransport(iic.read32, iic.write32, base=resource[0],
@@ -70,11 +85,7 @@ def root_iic_job_session(site: int, *, admit: Callable, revoke: Callable,
             # IicProgrammingSession.__exit__ has verified idle/disabled bus,
             # Router OFF, native lock release and unchanged route generation.
             # Keep the Linux Site/reload locks until the record is revoked.
-            revoked = revoke(site)
-            if (revoked.get("result") != "SITE_ADMISSION_RECORD_REVOKED"
-                    or revoked.get("site_id") != site
-                    or revoked.get("existed") is not True or os.path.lexists(record)):
-                raise TransportUnknown("IIC_ADMISSION_REVOKE_UNPROVEN")
+            proven_revoke()
     session.release_verified = True
 
 
@@ -112,7 +123,8 @@ class IicEepromAdapter:
         return self._startup_sealed_sites()
 
     def run(self, site, operation, *, deadline, cancel, image=None,
-            flash_range=None, operations=None, finalization="NO_RESET", stage_event=None):
+            flash_range=None, operations=None, finalization="NO_RESET", stage_event=None,
+            expected_identity=None):
         if site not in self.supported_sites or finalization != "NO_RESET":
             raise TransportDenied("IIC_ROUTE_UNSUPPORTED")
         bound = image if operation == "programming" else flash_range
@@ -138,12 +150,14 @@ class IicEepromAdapter:
         if cancel.is_set() or self.clock() >= deadline:
             raise TransportDenied("IIC_JOB_EXPIRED")
         try:
+            confirm = {} if expected_identity is None else {
+                "confirm_image": lambda: require_image_unchanged(self._identity, expected_identity)}
             # Legacy profiles and their existing host fixtures keep the
             # default factory call; explicit fast modes must reach the
             # same trusted Site session, never an alternative MMIO path.
-            session_context = (self._session_factory(site)
+            session_context = (self._session_factory(site, **confirm)
                                if requested_hz == DEFAULT_IIC_CLOCK_HZ else
-                               self._session_factory(site, requested_hz=requested_hz))
+                               self._session_factory(site, requested_hz=requested_hz, **confirm))
             with session_context as session:
                 def transfer(messages):
                     if cancel.is_set() or self.clock() >= deadline:
@@ -178,7 +192,7 @@ class IicEepromAdapter:
                 raise TransportUnknown("IIC_RELEASE_UNPROVEN")
             if cancel.is_set() or self.clock() >= deadline:
                 raise TransportUnknown("IIC_JOB_INTERRUPTED")
-        except TransportUnknown:
+        except (TransportUnknown, ImageChangedBeforeHardware):
             raise
         except Exception as exc:
             # Once session admission starts, a generic failure cannot prove

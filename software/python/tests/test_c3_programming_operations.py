@@ -395,7 +395,7 @@ def test_worker_seals_a_write_whose_step_evidence_is_not_the_bound_range(tmp_pat
     class Lying(type(abi5_stub())):
         operations = frozenset({"programming", "read"})
 
-        def run(self, site, operation, *, deadline, cancel, image=None, flash_range=None,
+        def run(self, site, operation, *, deadline, cancel, image=None, expected_identity=None, flash_range=None,
                 operations=None):
             return {"result": "PASS", "safe_off": True, "operations": list(operations),
                     "steps": {"erase": {"erase_address": BASE, "erase_length": 1024},
@@ -692,7 +692,7 @@ def test_two_programming_sites_overlap_and_one_failure_does_not_cancel_the_other
     class Independent(type(abi5_stub())):
         operations = frozenset({"programming"})
 
-        def run(self, site, operation, *, deadline, cancel, image=None,
+        def run(self, site, operation, *, deadline, cancel, image=None, expected_identity=None,
                 flash_range=None, operations=None):
             entered[site].set()
             assert release[site].wait(5)

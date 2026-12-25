@@ -218,8 +218,9 @@ def test_neutral_profile_c3_worker_reuses_job_guard_and_receipt(tmp_path, monkey
     clock_start = time.monotonic()
 
     @contextmanager
-    def session_factory(site):
+    def session_factory(site, confirm_image):
         assert site == 1
+        confirm_image()
         assert (tmp_path / "seals" / "site1.sealed").is_file()
         def transfer(messages):
             if fault == "unknown":
@@ -339,8 +340,9 @@ def test_neutral_runtime_active_bundle_to_real_c3_socket(tmp_path, requested_hz)
                 "firmware_sha256": "a" * 64}
 
     @contextmanager
-    def session(site, *, requested_hz=100_000):
+    def session(site, *, confirm_image, requested_hz=100_000):
         assert site == 1
+        confirm_image()
         assert requested_hz == (route.programming_profile["provider"]["settings"].get("iic_clock_hz", 100_000))
         s = IicJobSession(fake.transfer)
         yield s
@@ -437,8 +439,9 @@ def test_manager_to_ppu_neutral_eeprom_receipt(tmp_path):
     sessions = []
 
     @contextmanager
-    def session(site):
+    def session(site, confirm_image):
         assert site == 2
+        confirm_image()
         sessions.append(site)
         s = IicJobSession(fake.transfer)
         yield s
