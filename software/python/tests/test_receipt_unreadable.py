@@ -177,7 +177,12 @@ def test_damage_during_a_batch_ends_it_in_recovery(tmp_path, kind):
         running = manager.enqueue(admitted)
         await asyncio.wait({manager.registry.get(admitted.job_id).admission})
         with unreadable(manager.output.root / first.job_id, kind):
-            refused(manager, _m3_job(identity, 1, token=token), "RECOVERY_REQUIRED")
+            late = _m3_job(identity, 1, token=token)
+            with pytest.raises(PlasmaError, match="RECOVERY_REQUIRED") as error:
+                await manager.enqueue(late)  # refused by its own look at the Receipts
+            assert error.value.code is ErrorCode.PPU_BUSY
+            assert late.job_id not in {job.request.job_id for job in manager.registry.all()}
+            assert not manager.output.has_record(late.job_id)
             assert state(manager) == UNREADABLE
             waiting = manager.resource_reservation_snapshot()
             assert len(waiting["unproven_job_ids"]) == 1  # still running: not proven yet

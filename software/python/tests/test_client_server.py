@@ -136,14 +136,14 @@ class ClientServerTests(unittest.IsolatedAsyncioTestCase):
         dispatch = self.server._dispatch
         calls = 0
 
-        async def fail_after_first(frame, peer):
+        async def fail_after_first(frame, peer, **shared):
             nonlocal calls
             if frame.metadata.get("operation") == "jobs":
                 return await dispatch(frame, peer)
             calls += 1
             if calls == 2:
                 raise RuntimeError("fault after first Runtime admission")
-            return await dispatch(frame, peer)
+            return await dispatch(frame, peer, **shared)
 
         self.server._dispatch = fail_after_first
         with self.assertRaises(PlasmaError):
@@ -159,8 +159,8 @@ class ClientServerTests(unittest.IsolatedAsyncioTestCase):
                                JobRequest(site_id=1, operation=Operation.ERASE))
         dispatch = self.server._dispatch
 
-        async def fail_after_enqueue(frame, peer):
-            result = await dispatch(frame, peer)
+        async def fail_after_enqueue(frame, peer, **shared):
+            result = await dispatch(frame, peer, **shared)
             if frame.metadata.get("operation") == "erase":
                 raise PlasmaError(ErrorCode.INTERNAL_ERROR, "injected after enqueue")
             return result

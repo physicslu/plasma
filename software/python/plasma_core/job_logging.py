@@ -127,6 +127,21 @@ class JobEventLogger:
 
 
 @dataclass(slots=True)
+class ReceiptUse:
+    """What one look at every open Receipt found; admissions decide on it."""
+
+    names: set[str]  # open Receipts with a Job state
+    used: int
+    diagnostics: int
+    max_receipts: int
+    max_storage_bytes: int
+
+    def full(self, *, admission: bool, required_bytes: int) -> bool:
+        return (len(self.names) + self.diagnostics + int(admission) > self.max_receipts
+                or self.used + required_bytes > self.max_storage_bytes)
+
+
+@dataclass(slots=True)
 class OutputManager:
     root: Path
     abnormal_ttl_days: float = 30
@@ -151,11 +166,22 @@ class OutputManager:
     # Receipts whose entries could not be read (names; never removed here).
     unreadable: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
 
+    # Receipts begun while a thread lists the store: that list may miss them.
+    _begun: set[str] | None = field(default=None, init=False, repr=False, compare=False)
+
     def job_directory(self, job_id: str) -> Path:
+        """Where this Job writes. From here on it holds a Receipt."""
         validate_job_id(job_id)
-        if self._live is not None:
-            self._live.add(job_id)  # a lookup of an absent ID is dropped at maintenance
+        for known in (self._live, self._begun):
+            if known is not None:
+                known.add(job_id)
         return self.root / job_id
+
+    def holds_receipt(self, job_id: str) -> bool:
+        """From memory: complete for everything this Runtime wrote or listed."""
+        if self._live is None:
+            return self.has_record(job_id)
+        return job_id in self._live
 
     def write_state(self, job_id: str, data: dict[str, Any]) -> Path:
         path = self.job_directory(job_id) / "job_state.json"
@@ -196,7 +222,8 @@ class OutputManager:
         return await asyncio.to_thread(self.acknowledge_evidence, ppu_id, site_id, job_id, **ack)
 
     def terminal_receipt(self, job_id: str) -> dict[str, Any]:
-        directory = self.job_directory(job_id)
+        validate_job_id(job_id)
+        directory = self.root / job_id
         state = json.loads((directory / "job_state.json").read_text())
         result = json.loads((directory / "result.json").read_text())
         if (state.get("job_id") != job_id or result.get("job_id") != job_id
@@ -355,6 +382,16 @@ class OutputManager:
         return [name for name in sorted(self._live) if self.has_record(name, "job_state.json")]
 
     def _index_receipts(self) -> None:
+        self._begun = set()
+        try:
+            live, loose = self._list_receipts()
+            live |= self._begun
+            self._live, self._loose_bytes = live, loose
+            live |= self._begun  # begun between the last two steps
+        finally:
+            self._begun = None
+
+    def _list_receipts(self) -> tuple[set[str], int]:
         live: set[str] = set()
         known, self._diagnostics, self._unmigrated = self._diagnostics, {}, []
         loose = migrated = 0
@@ -385,25 +422,31 @@ class OutputManager:
                     self._note_unreadable(entry.name, exc)
                     if not entry.name.startswith(PRUNING_PREFIX):
                         live.add(entry.name)
-        self._live, self._loose_bytes = live, loose
+        return live, loose
+
+    def measure_receipts(self) -> ReceiptUse:
+        """Look at every open Receipt once. One that cannot be read is noted."""
+        self._ensure_receipt_index()
+        # Copies: another Job's write may begin or end in its thread meanwhile.
+        live, diagnostics = list(self._live), list(self._diagnostics.values())
+        names = {name for name in live if self.has_record(name, "job_state.json")}
+        used = ((self.root.stat().st_size if self.root.exists() else 0) + self._loose_bytes
+                + sum(self._live_bytes(name) for name in live)
+                + sum(size for _age, size in diagnostics))
+        return ReceiptUse(names, used, len(diagnostics), self.max_receipts, self.max_storage_bytes)
 
     def maintain_receipts(self, *, admission: bool = False, required_bytes: int = 0,
                           now: float | None = None) -> dict[str, int]:
         """Unacknowledged evidence is never deleted; a full store refuses new
         Jobs only after every kept FAIL diagnostic was given up."""
         now = datetime.now(timezone.utc).timestamp() if now is None else now
-        if not admission or self._live is None:
+        if not admission:
             self._index_receipts()
-        # Copies: another Job's write or ACK may end in its thread meanwhile.
-        live, diagnostics = list(self._live), list(self._diagnostics.values())
-        names = [name for name in live if self.has_record(name, "job_state.json")]
-        used = ((self.root.stat().st_size if self.root.exists() else 0) + self._loose_bytes
-                + sum(self._live_bytes(name) for name in live)
-                + sum(size for _age, size in diagnostics))
+        use = self.measure_receipts()
 
         def full() -> bool:
-            return (len(names) + len(self._diagnostics) + int(admission) > self.max_receipts
-                    or used + required_bytes > self.max_storage_bytes)
+            use.diagnostics = len(self._diagnostics)
+            return use.full(admission=admission, required_bytes=required_bytes)
 
         # An upgraded store may be full of Receipts that need no more ACK: end
         # just enough of them now instead of refusing Jobs until later scans.
@@ -412,32 +455,35 @@ class OutputManager:
             size = self._live_bytes(name)
             try:
                 if name in self._live and self._migrate_acknowledged(name):
-                    if name in names:  # a tombstone counts bytes only
-                        names.remove(name)
-                    used += self._diagnostics.get(DIAGNOSTICS_PREFIX + name, (0.0, 0))[1] - size
+                    use.names.discard(name)  # a tombstone counts bytes only
+                    use.used += self._diagnostics.get(DIAGNOSTICS_PREFIX + name, (0.0, 0))[1] - size
             except OSError as exc:
                 self._note_unreadable(name, exc)
         removed = 0
         for name, (changed, _size) in sorted(self._diagnostics.items(), key=lambda item: item[1]):
             if now - changed < self.abnormal_ttl_days * 86400 and not full():
                 break
-            used -= self._remove_diagnostics(name)
+            use.used -= self._remove_diagnostics(name)
             removed += 1
         if admission and full():
             raise PlasmaError(ErrorCode.PPU_BUSY, "PPU receipt capacity is held by unacknowledged Jobs",
                               recoverable=True, context={"receipt_backpressure": True,
-                                  "storage_bytes": used, "receipt_count": len(names)})
-        return {"receipt_count": len(names), "storage_bytes": used, "retired": removed}
+                                  "storage_bytes": use.used, "receipt_count": len(use.names)})
+        return {"receipt_count": len(use.names), "storage_bytes": use.used, "retired": removed}
 
     @staticmethod
     def _tree_bytes(directory: Path) -> int:
         used = directory.lstat().st_size
-        for path in directory.rglob("*"):
-            try:
-                used += 0 if path.is_symlink() else path.lstat().st_size
-            except FileNotFoundError:
-                if not path.name.endswith(".tmp"):  # a finished write renamed its temporary
-                    raise
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        used += OutputManager._tree_bytes(Path(entry.path))
+                    elif not entry.is_symlink():
+                        used += entry.stat(follow_symlinks=False).st_size
+                except FileNotFoundError:
+                    if not entry.name.endswith(".tmp"):  # a finished write renamed its temporary
+                        raise
         return used
 
     def _live_bytes(self, name: str) -> int:
