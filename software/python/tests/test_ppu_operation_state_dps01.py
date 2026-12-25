@@ -491,6 +491,66 @@ def test_a_crashed_recheck_is_never_kept_as_the_result(fenced, monkeypatch):
     assert fenced.server.last_post["failed"] == ["site_safety"]
 
 
+@pytest.fixture
+def booting(fenced, monkeypatch):
+    """BOOTING behind the real POST: healthy content, services still starting."""
+    fenced.seal.unlink()
+    fenced.up = []
+
+    def check(*_a, **_k):
+        if not fenced.up:
+            raise RuntimeError("starting")
+        return {"g13": "PASS"}
+    monkeypatch.setattr(service, "_readiness_module", lambda: SimpleNamespace(check=check))
+    monkeypatch.setattr(fenced.server.operations, "runtime_admission",
+                        lambda _socket: {"state": "IDLE" if fenced.up else "UNKNOWN"})
+    ppu_operation_state.publish(fenced.paths, "BOOTING")
+    return fenced
+
+
+def test_booting_fails_first_then_recovers_and_leaves_only_by_a_full_post(booting):
+    assert booting.retry(10) == ("BOOTING", 1)             # the same failure is kept
+    assert set(booting.server.last_post["failed"]) <= service.POST_STARTING_CHECKS
+    booting.up.append(1)
+    assert booting.retry() == ("IDLE", 2)                  # released by a full POST
+    post = booting.server.last_post
+    assert post["result"] == "PASS"
+    assert {"software_identity", "control_plane_integrity", "programming_engine",
+            "site_safety", "service_readiness"} <= {item["check"] for item in post["checks"]}
+
+
+def test_content_damaged_while_booting_waits_is_refused_by_the_release_post(booting):
+    assert booting.retry(3) == ("BOOTING", 1)
+    booting.release["integrity"] = "FAILED"
+    booting.up.append(1)
+    assert booting.retry() == ("RECOVERY", 2)
+    booting.release["integrity"] = "VERIFIED"
+    assert booting.retry() == ("IDLE", 3)
+
+
+def test_damaged_content_is_recovery_at_once_even_while_services_start(booting):
+    booting.release["integrity"] = "FAILED"
+    assert booting.retry() == ("RECOVERY", 1)
+
+
+def test_a_changed_booting_failure_is_judged_again(booting):
+    assert booting.retry(2) == ("BOOTING", 1)
+    booting.seal.write_text("SAFE_OFF_UNCONFIRMED\n")
+    assert booting.retry() == ("RECOVERY", 2)
+    assert "site_safety" in booting.server.last_post["failed"]
+
+
+def test_booting_that_never_starts_still_ends_in_recovery_and_can_recover(booting):
+    booting.retry(3)
+    record = json.loads(booting.paths.operation_state.read_text())
+    record["since_epoch_s"] -= service.BOOTING_TIMEOUT_S + 1
+    booting.paths.operation_state.write_text(json.dumps(record))
+    assert booting.retry()[0] == "RECOVERY"
+    booting.up.append(1)
+    before = booting.retry(0)[1]
+    assert booting.retry() == ("IDLE", before + 1)
+
+
 def _worker_guard(seal_dir: Path, site: int = 1) -> Path:
     """The marker exactly as the real Site Worker writes it before Adapter I/O."""
     core = object.__new__(site_worker.SiteWorkerCore)

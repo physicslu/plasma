@@ -267,6 +267,29 @@ def test_platform_inventory_is_deferred_while_a_platform_transaction_runs(ppu, m
     assert calls == [1]
 
 
+@pytest.mark.parametrize("state,served", [("BOOTING", False), ("DEPLOYMENT", False), ("RECOVERY", True)])
+def test_platform_inventory_is_deferred_while_uploading_or_booting(ppu, monkeypatch, state, served):
+    """POLL-01: progress reads never hash content; IDLE and RECOVERY still show it."""
+    server, paths = ppu
+    server.monitor_stop.set()
+    calls = []
+    real = service._platform_inventory
+    monkeypatch.setattr(service, "_platform_inventory",
+                        lambda *a, **k: calls.append(1) or real(*a, **k))
+    if state == "DEPLOYMENT":                              # an open upload, nothing deploying
+        assert _signed(server.server_port, "POST", "/v1/uploads", UPLOAD)[0] == 201
+    else:
+        ppu_operation_state.publish(paths, state)
+    for _ in range(3):
+        status, raw, *_rest = _signed(server.server_port, "GET", "/v1/status", None)
+        payload = json.loads(raw)
+        assert status == 200 and payload["operation"]["operation_state"] == state
+        assert ("components" in payload["inventory"]) is served
+        if not served:
+            assert payload["inventory"]["detail"] == "DEFERRED_PLATFORM_TRANSACTION_IN_FLIGHT"
+    assert len(calls) == (3 if served else 0)
+
+
 def test_status_reports_explicit_interface_contract_versions(ppu):
     """D01-1: contract versions a Manager can check; existing keys unchanged."""
     server, _paths = ppu
