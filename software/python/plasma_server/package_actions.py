@@ -131,8 +131,6 @@ class PackageActionRuntime:
             if isinstance(interface, OpenOCDInterface) and interface.site_worker_ready:
                 interface.opf_flash_executor = partial(
                     reference.execute_runtime_flash, product_root=self.product_root)
-                interface.opf_flash_preflight = partial(
-                    reference.preflight_runtime_flash, product_root=self.product_root)
                 interface.opf_memory_executor = partial(
                     neutral.execute_neutral_memory, product_root=self.product_root)
         # One loaded helper serves both readers (and holds the Verified

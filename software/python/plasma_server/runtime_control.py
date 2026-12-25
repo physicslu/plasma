@@ -235,9 +235,10 @@ class RuntimeControlServer:
                 elif operation == "status":
                     if set(request) != {"operation"}:
                         raise RuntimeControlError("status request fields are invalid")
-                    # Bootstrap POST/admission observation uses the same local
-                    # snapshot as Gateway status, not a second Runtime state.
-                    snapshot = self.manager.ppu_snapshot()
+                    # Bootstrap POST/admission observation uses the same
+                    # authorities as Gateway status, not a second Runtime state.
+                    # The Bootstrap owns the Operation State file: never read here.
+                    snapshot = self.manager.admission_snapshot()
                     result = {**snapshot["runtime_activation"],
                               "execution": snapshot["execution"],
                               "resource_reservation": snapshot["resource_reservation"]}

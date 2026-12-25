@@ -135,6 +135,7 @@ class SiteManager:
         # The last Job admitted to each Site; the next one waits for its proof.
         self._site_jobs: dict[int, str] = {}
         self._execution_lock = threading.RLock()
+        self._receipt_end = asyncio.Lock()  # never held by, or waited for in, STATUS
         self._execution_lease: PPUExecutionLease | None = None
         self._runtime_epoch = uuid.uuid4().hex
         # Batch Resource Reservation: one record, guarded by _execution_lock,
@@ -214,7 +215,8 @@ class SiteManager:
         while True:
             await asyncio.sleep(self.config.server.receipt_maintenance_interval_s)
             try:
-                self.output.maintain_receipts()
+                async with self._receipt_end:
+                    self.output.maintain_receipts()
             except (OSError, PlasmaError) as exc:
                 # A full disk can refuse this line too; maintenance must outlive it.
                 with suppress(OSError, PlasmaError):
@@ -232,6 +234,10 @@ class SiteManager:
                 worker = self.workers.get(runtime.request.site_id)
                 if worker:
                     worker.cancel(runtime)
+        # A Job whose QUEUED write is in flight reaches its Site queue, already
+        # cancelled, before that Site stops.
+        await asyncio.gather(*(runtime.admission for runtime in self.registry.all()
+                               if not runtime.state.terminal and runtime.admission is not None))
         await asyncio.gather(*(worker.stop() for worker in self.workers.values()))
         self._started = False
         self.server_log.event(
@@ -536,8 +542,8 @@ class SiteManager:
                         or not all(type(v) is str and v for v in observed.values())):
                     raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED,
                                       "RESERVED_FPGA_IDENTITY_UNVERIFIABLE")
+                # In memory only: a restart isolates the Reservation, pin or not.
                 record["fpga_identity"] = observed
-                self._persist_reservation(record)
                 return
             if observed == pinned:
                 return
@@ -656,8 +662,8 @@ class SiteManager:
         if record is None or record["state"] == "RECOVERY_REQUIRED":
             return record
         if record["state"] == "ACTIVE" and time.monotonic() >= record["deadline"]:
+            # In memory only: a restart isolates an ACTIVE record just the same.
             record["state"] = "EXPIRED"
-            self._persist_reservation(record)
         if record["state"] == "EXPIRED" and not self._reserved_jobs_active(record):
             return self._settle_reservation(record, "RESERVATION_EXPIRED")
         return record
@@ -1318,36 +1324,55 @@ class SiteManager:
             runtime.request = request
             runtime.active_asset_set = pinned
             runtime.trusted_provider = trusted_provider
-            self.output.write_state(request.job_id, worker._state_payload(runtime))
-            lap("write_state")
-            runtime.admission_timing_ms = timing
-            self.server_log.event(
-                "INFO", "job_queued", ppu_id=self.config.ppu.id,
-                facility_id=self.config.ppu.facility_id, job_id=request.job_id,
-                site_id=request.site_id, operation=request.operation.value,
-                execution_owner_kind=owner_kind, execution_owner_id=owner_id,
-                admission_timing_ms=timing)
-            worker.enqueue(runtime)
-            self._site_jobs[request.site_id] = request.job_id
+            payload = worker._state_payload(runtime)
         except Exception:
-            self.registry.discard(request.job_id)
-            with self._execution_lock:  # refused before enqueue: never ran
-                if self._reservation is not None:
-                    self._reservation["job_ids"].discard(request.job_id)
-            self._release_execution_job(request.job_id)
+            self._refuse_admission(request.job_id)
             raise
-        runtime.future.add_done_callback(
-            lambda _future, job_id=request.job_id: self._release_execution_job(job_id)
-        )
-        if enqueue_started is not None:
-            _m0_timing("ppu_enqueue", job_id=request.job_id,
-                       site_id=request.site_id,
-                       duration_ms=round((time.monotonic() - enqueue_started) * 1000, 3),
-                       admission_timing_ms=timing)
+        # The Job owns its Site from here, before the write lets anything else run.
+        self._site_jobs[request.site_id] = request.job_id
+        runtime.release_lease = partial(self._release_execution_job, request.job_id)
+
+        async def admit() -> None:
+            """Durable QUEUED first, then the Site queue; a failure runs nothing."""
+            try:
+                await self.output.write_state_off_loop(request.job_id, payload)
+                lap("write_state")
+                runtime.admission_timing_ms = timing
+                self.server_log.event(
+                    "INFO", "job_queued", ppu_id=self.config.ppu.id,
+                    facility_id=self.config.ppu.facility_id, job_id=request.job_id,
+                    site_id=request.site_id, operation=request.operation.value,
+                    execution_owner_kind=owner_kind, execution_owner_id=owner_id,
+                    admission_timing_ms=timing)
+                worker.enqueue(runtime)
+            except Exception as exc:  # noqa: BLE001 - the submitter gets the refusal
+                self._refuse_admission(request.job_id)
+                if not runtime.future.done():
+                    runtime.future.set_exception(exc)
+                return
+            if enqueue_started is not None:
+                _m0_timing("ppu_enqueue", job_id=request.job_id,
+                           site_id=request.site_id,
+                           duration_ms=round((time.monotonic() - enqueue_started) * 1000, 3),
+                           admission_timing_ms=timing)
+
+        # A task of its own: a submitter that goes away does not undo the write.
+        runtime.admission = asyncio.create_task(admit(), name=f"{request.job_id}-admission")
         return runtime.future
 
-    def acknowledge_evidence(self, ppu_id: str, site_id: int, job_id: str, **ack: Any) -> str:
-        verdict = self.output.acknowledge_evidence(ppu_id, site_id, job_id, **ack)
+    def _refuse_admission(self, job_id: str) -> None:
+        """Refused before the Site queue: the Job never ran and holds nothing."""
+        self.registry.discard(job_id)
+        with self._execution_lock:
+            if self._reservation is not None:
+                self._reservation["job_ids"].discard(job_id)
+        self._release_execution_job(job_id)
+
+    async def acknowledge_evidence(self, ppu_id: str, site_id: int, job_id: str,
+                                   **ack: Any) -> str:
+        # One at a time, and never during a scan that removes ended Receipts.
+        async with self._receipt_end:
+            verdict = await self.output.acknowledge_off_loop(ppu_id, site_id, job_id, **ack)
         with suppress(PlasmaError):  # no longer resident: only the Receipt counted
             self.registry.get(job_id).evidence_acknowledged = True
         return verdict
@@ -1358,7 +1383,7 @@ class SiteManager:
     def cancel(self, job_id: str) -> dict[str, Any]:
         runtime = self.registry.get(job_id)
         worker = self._resolve_site(runtime.request.site_id)
-        already_terminal = runtime.state.terminal
+        already_terminal = runtime.state.terminal or runtime.outcome_decided
         worker.cancel(runtime)
         runtime.updated_at = iso_now()
         self.registry.changes += 1
@@ -1378,14 +1403,20 @@ class SiteManager:
             "cancel_requested": runtime.cancel_requested,
         }
 
+    def admission_snapshot(self) -> dict[str, Any]:
+        """One observation of the admission authorities, all held in memory."""
+        with self._execution_lock:
+            return {"resource_reservation": self.resource_reservation_snapshot(),
+                    "execution": self.execution_lease_snapshot(),
+                    "runtime_activation": self.runtime_quiesce_snapshot()}
+
     def ppu_snapshot(self) -> dict[str, Any]:
         ppu = self.config.ppu
-        # One observation of the existing admission authorities. In particular,
-        # an idle Job lease is not an idle PPU while a Batch owns the Reservation.
+        # An idle Job lease is not an idle PPU while a Batch owns the Reservation.
         with self._execution_lock:
-            reservation = self.resource_reservation_snapshot()
-            execution = self.execution_lease_snapshot()
-            activation = self.runtime_quiesce_snapshot()
+            observed = self.admission_snapshot()
+            reservation, execution, activation = (observed[key] for key in (
+                "resource_reservation", "execution", "runtime_activation"))
             operation, jobs = self._operation_state(), self.registry.all()
             if operation == "IDLE" and reservation["state"] == "RECOVERY_REQUIRED":
                 operation = "RECOVERY"

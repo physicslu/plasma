@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from plasma_core.enums import JobState
 from plasma_core.errors import ErrorCode, PlasmaError
@@ -47,6 +47,14 @@ class JobRuntime:
     updated_at: str = ""
     # The Manager holds the evidence durably; Status no longer offers it.
     evidence_acknowledged: bool = field(default=False, repr=False)
+    # Ends once the QUEUED state is durable and the Job is in its Site queue,
+    # or the Job is refused and ``future`` carries the reason.
+    admission: asyncio.Task[None] | None = field(default=None, repr=False)
+    # The outcome is being made durable: too late to cancel, not yet published.
+    outcome_decided: bool = field(default=False, repr=False)
+    # Ends this Job's part of the PPU execution lease, in the same step that
+    # publishes the outcome: no one sees a finished Job that still holds it.
+    release_lease: Callable[[], None] | None = field(default=None, repr=False)
     # Observation only: monotonic creation time and enqueue admission timing.
     created_monotonic: float = field(default_factory=time.monotonic, repr=False)
     admission_timing_ms: dict[str, float] | None = field(default=None, repr=False)

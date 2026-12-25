@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import errno
 import json
 import os
@@ -178,6 +179,19 @@ class OutputManager:
                 del state[key]
         self.write_state(result.job_id, state)
         self.write_result(result)
+
+    # The Runtime answers STATUS on its event loop, so a slow disk must not be
+    # waited for there. Each call returns only once its files are durable.
+    async def write_state_off_loop(self, job_id: str, data: dict[str, Any]) -> None:
+        await asyncio.to_thread(self.write_state, job_id, data)
+        self.job_directory(job_id)  # a scan during the write may have missed it
+
+    async def write_terminal_off_loop(self, state: dict[str, Any], result: JobResult) -> None:
+        await asyncio.to_thread(self.write_terminal, state, result)
+
+    async def acknowledge_off_loop(self, ppu_id: str, site_id: int, job_id: str,
+                                   **ack: Any) -> str:
+        return await asyncio.to_thread(self.acknowledge_evidence, ppu_id, site_id, job_id, **ack)
 
     def terminal_receipt(self, job_id: str) -> dict[str, Any]:
         directory = self.job_directory(job_id)
@@ -374,10 +388,12 @@ class OutputManager:
         now = datetime.now(timezone.utc).timestamp() if now is None else now
         if not admission or self._live is None:
             self._index_receipts()
-        names = [name for name in self._live if self.has_record(name, "job_state.json")]
+        # Copies: another Job's write or ACK may end in its thread meanwhile.
+        live, diagnostics = list(self._live), list(self._diagnostics.values())
+        names = [name for name in live if self.has_record(name, "job_state.json")]
         used = ((self.root.stat().st_size if self.root.exists() else 0) + self._loose_bytes
-                + sum(self._live_bytes(name) for name in self._live)
-                + sum(size for _age, size in self._diagnostics.values()))
+                + sum(self._live_bytes(name) for name in live)
+                + sum(size for _age, size in diagnostics))
 
         def full() -> bool:
             return (len(names) + len(self._diagnostics) + int(admission) > self.max_receipts
@@ -409,12 +425,17 @@ class OutputManager:
 
     @staticmethod
     def _tree_bytes(directory: Path) -> int:
-        return directory.lstat().st_size + sum(
-            p.lstat().st_size for p in directory.rglob("*") if not p.is_symlink())
+        used = directory.lstat().st_size
+        for path in directory.rglob("*"):
+            with suppress(FileNotFoundError):  # a finished write renamed its temporary
+                used += 0 if path.is_symlink() else path.lstat().st_size
+        return used
 
     def _live_bytes(self, name: str) -> int:
         try:
             return self._tree_bytes(self.root / name) if (self.root / name).is_dir() else 0
+        except FileNotFoundError:
+            return 0  # acknowledged meanwhile
         except OSError as exc:
             self._note_unreadable(name, exc)
             return 0  # size unknown; still counted as a Receipt

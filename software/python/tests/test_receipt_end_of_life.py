@@ -47,7 +47,7 @@ class Batch:
     async def run(self, request, *, ack="PASS"):
         result = await self.manager.enqueue(request)
         if ack:
-            assert self.ack(request, ack) == "ACKNOWLEDGED"
+            assert await self.ack(request, ack) == "ACKNOWLEDGED"
         return result.state
 
     def ack(self, request, outcome="PASS", **change):
@@ -149,7 +149,7 @@ def test_manager_restart_before_and_after_the_ttl(tmp_path):
             assert batch.manager.resource_reservation_snapshot()["state"] == "NONE"
             batch.refused(old, match="expired")
             # A lost ACK reply: the Manager repeats it and is told to stop.
-            assert batch.ack(old) == "EXPIRED"
+            assert await batch.ack(old) == "EXPIRED"
     asyncio.run(scenario())
 
 
@@ -168,7 +168,7 @@ def test_ppu_restart_and_manual_recovery_refuse_the_old_request(tmp_path, acknow
             batch.refused(old, code)
             batch.acquire()
             batch.refused(old, code)
-            assert batch.ack(old) == ("EXPIRED" if acknowledged else "ACKNOWLEDGED")
+            assert await batch.ack(old) == ("EXPIRED" if acknowledged else "ACKNOWLEDGED")
             batch.refused(old, match="belongs to another execution")
     asyncio.run(scenario())
 
@@ -181,7 +181,7 @@ def test_restored_storage_image_revives_no_old_request(tmp_path):
             shutil.copytree(batch.root, tmp_path / "image")
             late = batch.job()
             await batch.run(late)
-            batch.ack(early)
+            await batch.ack(early)
             batch.release()
             await batch.manager.shutdown()
             shutil.rmtree(batch.root)
@@ -193,7 +193,7 @@ def test_restored_storage_image_revives_no_old_request(tmp_path):
             batch.acquire()
             batch.refused(late, match="belongs to another execution")
             batch.refused(early, ErrorCode.DUPLICATE_JOB)
-            assert batch.ack(early) == "ACKNOWLEDGED"  # its evidence is offered again
+            assert await batch.ack(early) == "ACKNOWLEDGED"  # its evidence is offered again
     asyncio.run(scenario())
 
 
@@ -211,7 +211,7 @@ def test_boundary_a_new_token_is_a_new_authorization(tmp_path):
             renewed = replace(old, metadata={**old.metadata,
                                              "resource_reservation_token": batch.token})
             batch.refused(renewed, ErrorCode.DUPLICATE_JOB)
-            batch.ack(old)
+            await batch.ack(old)
             assert await batch.run(renewed) is JobState.SUCCESS
             batch.refused(renewed, ErrorCode.DUPLICATE_JOB)
     asyncio.run(scenario())
@@ -227,7 +227,7 @@ def test_a_client_without_the_token_cannot_run_or_replay(tmp_path):
             batch.acquire()
             old = batch.job()
             assert (await client.submit(old))["result"]["state"] == "success"
-            batch.ack(old)
+            await batch.ack(old)
             batch.forget()
             for token, code in ((batch.token, ErrorCode.DUPLICATE_JOB), ("0" * 32, ErrorCode.PPU_BUSY),
                                 (None, ErrorCode.PPU_BUSY)):
@@ -253,10 +253,10 @@ def test_an_incomplete_ack_keeps_the_receipt(tmp_path, change):
             request = batch.job()
             await batch.run(request, ack=None)
             with pytest.raises((ValueError, PlasmaError)):
-                batch.ack(request, **change)
+                await batch.ack(request, **change)
             assert batch.manager.output.pending_evidence_ids() == [request.job_id]
             assert [e["job_id"] for e in batch.manager.status()["terminal_evidence"]] == [request.job_id]
-            batch.ack(request)
+            await batch.ack(request)
             assert batch.manager.status()["terminal_evidence"] == []
     asyncio.run(scenario())
 
@@ -274,15 +274,15 @@ def test_an_interrupted_ack_keeps_or_finishes_the_receipt(tmp_path, monkeypatch,
                 patch.setattr({"rename": "os.rename", "delete": "shutil.rmtree",
                                "fsync": "plasma_core.job_logging._fsync_directory"}[step], fail)
                 if step == "delete":
-                    assert batch.ack(request) == "ACKNOWLEDGED"
+                    assert await batch.ack(request) == "ACKNOWLEDGED"
                 else:
                     with pytest.raises(OSError):
-                        batch.ack(request)
+                        await batch.ack(request)
             if step == "rename":  # nothing happened: still offered
                 assert batch.manager.output.pending_evidence_ids() == [request.job_id]
             await batch.restart()
             assert not list(batch.root.glob(".pruned-*"))
-            assert batch.ack(request) == ("ACKNOWLEDGED" if step == "rename" else "EXPIRED")
+            assert await batch.ack(request) == ("ACKNOWLEDGED" if step == "rename" else "EXPIRED")
     asyncio.run(scenario())
 
 

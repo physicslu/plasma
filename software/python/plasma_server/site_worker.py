@@ -221,11 +221,25 @@ class SiteWorker:
             image_sha256=request.image_sha256 if request.has_image else None,
             error=detail,
         )
+        with contextlib.suppress(Exception):
+            await self._write_terminal(runtime, result, detail)
+        self._publish_terminal(runtime, result)
+
+    async def _write_terminal(self, runtime: JobRuntime, result: JobResult,
+                              error: ErrorDetail | None) -> None:
+        """Make the outcome durable while the Job still counts as running."""
+        runtime.outcome_decided = True
+        runtime.updated_at = iso_now()
+        await self.output.write_terminal_off_loop(
+            {**self._state_payload(runtime, error), "state": result.state.value}, result)
+
+    @staticmethod
+    def _publish_terminal(runtime: JobRuntime, result: JobResult) -> None:
         runtime.state = result.state
         runtime.result = result
-        runtime.updated_at = iso_now()
-        with contextlib.suppress(Exception):
-            self.output.write_terminal(self._state_payload(runtime, detail), result)
+        if runtime.release_lease is not None:
+            with contextlib.suppress(PlasmaError):  # only its log line can fail
+                runtime.release_lease()
         if not runtime.future.done():
             runtime.future.set_result(result)
 
@@ -631,10 +645,7 @@ class SiteWorker:
                         operation=request.operation,
                     )
 
-            runtime.state = result.state
-            runtime.result = result
-            runtime.updated_at = iso_now()
-            self.output.write_terminal(self._state_payload(runtime, result.error), result)
+            await self._write_terminal(runtime, result, result.error)
             event, level = _terminal_log_event(result.state)
             logger.event(
                 event,
@@ -647,8 +658,7 @@ class SiteWorker:
                 failure_source=result.error.failure_source if result.error else None,
                 output_files=result.output_files,
             )
-            if not runtime.future.done():
-                runtime.future.set_result(result)
+            self._publish_terminal(runtime, result)
 
     async def _finish_cancelled(
         self,
@@ -682,11 +692,7 @@ class SiteWorker:
             image_sha256=request.image_sha256 if request.has_image else None,
             error=detail,
         )
-        runtime.state = JobState.CANCELLED
-        runtime.result = result
         runtime.stage_state = "cancelled"
-        runtime.updated_at = iso_now()
-        self.output.write_terminal(self._state_payload(runtime, detail), result)
+        await self._write_terminal(runtime, result, detail)
         logger.event("job_cancelled", level="WARNING", state=result.state.value)
-        if not runtime.future.done():
-            runtime.future.set_result(result)
+        self._publish_terminal(runtime, result)

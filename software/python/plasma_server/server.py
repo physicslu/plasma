@@ -288,7 +288,7 @@ class PlasmaServer:
             if metadata["ppu_id"] != self.config.ppu.id:
                 raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "PPU ACK identity mismatch")
             try:
-                ack = self.manager.acknowledge_evidence(
+                ack = await self.manager.acknowledge_evidence(
                     metadata["ppu_id"], metadata["site_id"], metadata["job_id"],
                     verified_outcome=metadata["verified_outcome"],
                     safe_off_verified=metadata["safe_off_verified"],
@@ -553,6 +553,9 @@ class PlasmaServer:
         future = self.manager.enqueue(request)
         if not wait_for_completion:
             runtime = self.manager.registry.get(request.job_id)
+            await asyncio.wait({runtime.admission})  # accepted means durable
+            if future.done():
+                future.result()  # raises the reason of a refused admission
             return self._success({"accepted": True, "job": runtime.snapshot(protocol_version)})
         result = await future
         return self._success({"result": result.to_dict(protocol_version)})
