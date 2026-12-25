@@ -290,6 +290,6 @@ def test_a_vanished_file_is_not_damage(tmp_path, monkeypatch):
     def vanished(_directory):
         raise FileNotFoundError(errno.ENOENT, "gone")
     monkeypatch.setattr(type(manager.output), "_tree_bytes", staticmethod(vanished))
-    # An acknowledgement may end a Receipt while the store is being measured.
-    assert manager.output.maintain_receipts()["receipt_count"] == 1
+    with pytest.raises(FileNotFoundError):
+        manager.output.maintain_receipts()
     assert not manager.output.unreadable

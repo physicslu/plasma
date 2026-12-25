@@ -368,6 +368,88 @@ def test_receipts_are_scanned_and_acknowledged_during_writes(tmp_path, monkeypat
     asyncio.run(scenario())
 
 
+def during_measurement(monkeypatch, output, job_id, act):
+    """Run ``act`` once, when the store scan has begun to measure this Receipt."""
+    real, once = type(output)._tree_bytes, []
+
+    def measured(directory):
+        if directory.name == job_id and not once:
+            once.append(act(directory))
+        return real(directory)
+    monkeypatch.setattr(type(output), "_tree_bytes", staticmethod(measured))
+    return once
+
+
+def test_a_receipt_ended_by_its_ack_while_it_is_measured_is_normal(tmp_path, monkeypatch):
+    async def scenario():
+        async with batch(tmp_path) as (manager, job, _token, _acquire):
+            done, answers = job(), []
+            await manager.enqueue(done)
+            slow = SlowSync(monkeypatch, "ack")  # renamed, but the ACK has not returned
+            ack = threading.Thread(target=lambda: answers.append(manager.output.acknowledge_evidence(
+                manager.config.ppu.id, 1, done.job_id, **ACK)))
+
+            def act(_directory):
+                ack.start()
+                assert slow.started.wait(10)
+            assert not (seen := during_measurement(monkeypatch, manager.output, done.job_id, act))
+            assert (await manager.enqueue(job(2))).state is JobState.SUCCESS
+            assert seen and not slow.done.is_set()
+            await asyncio.to_thread(ack.join)
+            assert answers == ["ACKNOWLEDGED"] and not manager.output.unreadable
+            assert refusal(lambda: manager.enqueue(done)).code is ErrorCode.DUPLICATE_JOB
+            assert manager.registry.get(done.job_id).state is JobState.SUCCESS
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("lost", ["receipt", "result.json"])
+def test_a_receipt_lost_without_an_ack_is_never_ignored(tmp_path, monkeypatch, lost):
+    """Admission refuses and runs nothing; the periodic scan reports it."""
+    async def scenario():
+        async with batch(tmp_path) as (manager, job, _token, _acquire):
+            done, refused = job(), job(2)
+            await manager.enqueue(done)
+            real = Path.rglob
+
+            def lose(directory):
+                if lost == "receipt":
+                    os.rename(directory, tmp_path / "taken")
+                    return
+
+                def listed_then_lost(self, pattern):
+                    names = list(real(self, pattern))
+                    if self == directory:
+                        (self / lost).unlink(missing_ok=True)
+                    return iter(names)
+                monkeypatch.setattr(Path, "rglob", listed_then_lost)
+            during_measurement(monkeypatch, manager.output, done.job_id, lose)
+            with pytest.raises(FileNotFoundError):
+                manager.enqueue(refused)
+            with pytest.raises(PlasmaError):
+                manager.registry.get(refused.job_id)
+            assert not (manager.output.root / refused.job_id).exists()
+            assert manager._execution_lease is None
+    asyncio.run(scenario())
+
+
+def test_only_a_finished_writes_temporary_file_may_disappear(tmp_path, monkeypatch):
+    async def scenario():
+        async with batch(tmp_path) as (manager, job, _token, _acquire):
+            done, real = job(), Path.rglob
+            await manager.enqueue(done)
+            temporary = manager.output.root / done.job_id / ".job_state.json.1.tmp"
+            temporary.write_text("{}")
+
+            def listed_then_renamed(self, pattern):
+                names = list(real(self, pattern))
+                temporary.unlink(missing_ok=True)
+                return iter(names)
+            monkeypatch.setattr(Path, "rglob", listed_then_renamed)
+            assert manager.output.maintain_receipts()["receipt_count"] == 1
+            assert not temporary.exists()
+    asyncio.run(scenario())
+
+
 # --------------------------------------------------- what STATUS may not touch
 
 def test_control_status_never_reads_the_operation_state_file(tmp_path, monkeypatch):

@@ -530,6 +530,48 @@ def test_an_active_fpga_set_runs_only_on_its_own_loaded_image(monkeypatch, loade
         assert "open_job_session" not in env["worker_calls"]
 
 
+def _staged(env):
+    return env["product_root"] / "assets/staged" / env["asset_set_sha256"]
+
+
+@pytest.mark.parametrize("damage,code", [
+    # Another Set than the one pinned for this Job, whatever is Active now.
+    (lambda env: env["active_asset_set"].update(asset_set_sha256="f" * 64), "ACTIVE_SET_MISMATCH"),
+    (lambda env: env["active_asset_set"].update(state="NONE"), "OPF_ACTIVE_SET_REQUIRED"),
+    (lambda env: (env["product_root"] / "assets/active.json").write_text("{}"), "ACTIVE_SET_"),
+    (lambda env: (env["product_root"] / "assets/active.json").unlink(), "ACTIVE_SET_"),
+    (lambda env: (_staged(env) / "manifest.json").write_bytes(b"{}"), "ACTIVE_SET_UNTRUSTED"),
+    (lambda env: next(_staged(env).rglob(reference.PROFILE_FILE)).write_bytes(b"{}"),
+     "ACTIVE_SET_UNTRUSTED"),
+], ids=["another-set", "not-active", "active-damaged", "active-missing",
+        "manifest-damaged", "profile-damaged"])
+def test_a_bundle_that_fails_verification_never_reaches_a_site(monkeypatch, damage, code):
+    with installed_bundle(with_control_socket=False, with_fpga=False,
+                          platform_provider=True) as env:
+        env["active_asset_set"] = dict(env["active_asset_set"])
+        for path in env["product_root"].rglob("*"):
+            path.chmod(path.stat().st_mode | 0o200)
+        damage(env)
+        with pytest.raises(PlasmaError, match=code):
+            _runtime_execute(env, monkeypatch)
+        assert env["sim"].argvs == [] and not env["core"]._sessions
+        assert "open_job_session" not in env["worker_calls"]
+
+
+def test_a_bundle_damaged_after_one_run_is_refused_on_the_next(monkeypatch):
+    """Each attempt verifies the Set itself; no earlier result is trusted."""
+    with installed_bundle(with_control_socket=False, with_fpga=False,
+                          platform_provider=True) as env:
+        assert _runtime_execute(env, monkeypatch)["result"] == "PASS"
+        env["worker_calls"].clear()
+        profile = next(_staged(env).rglob(reference.PROFILE_FILE))
+        profile.chmod(0o600)
+        profile.write_bytes(b"{}")
+        with pytest.raises(PlasmaError, match="ACTIVE_SET_UNTRUSTED"):
+            _runtime_execute(env, monkeypatch)
+        assert len(env["sim"].argvs) == 1 and "open_job_session" not in env["worker_calls"]
+
+
 def test_profile_provider_only_runtime_flash_uses_installed_platform(monkeypatch):
     with installed_bundle(with_control_socket=False, with_fpga=False,
                           platform_provider=True) as env:

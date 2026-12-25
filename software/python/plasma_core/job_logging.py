@@ -144,6 +144,8 @@ class OutputManager:
     on_diagnostics_error: Callable[[str, OSError], None] | None = field(
         default=None, repr=False, compare=False)
     _reported: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
+    # The Receipt an ACK is ending in its thread; leaves only after _live has.
+    _ending: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
     _loose_bytes: int = field(default=0, init=False, repr=False, compare=False)
     unreadable_error: str | None = field(default=None, init=False, repr=False, compare=False)
     # Receipts whose entries could not be read (names; never removed here).
@@ -272,16 +274,20 @@ class OutputManager:
             target = self.root / (PRUNING_PREFIX + job_id)
             with suppress(OSError):
                 shutil.rmtree(target)
-        if os.name == "nt":
-            from .windows_state import replace
+        self._ending.add(job_id)
+        try:
+            if os.name == "nt":
+                from .windows_state import replace
 
-            replace(source, target, replace_existing=False)
-        else:
-            os.rename(source, target)
-            if sync:
-                _fsync_directory(self.root)
-        if self._live is not None:
-            self._live.discard(job_id)
+                replace(source, target, replace_existing=False)
+            else:
+                os.rename(source, target)
+                if sync:
+                    _fsync_directory(self.root)
+            if self._live is not None:
+                self._live.discard(job_id)
+        finally:
+            self._ending.discard(job_id)
         if keep_diagnostics:
             self._note_diagnostics(target)
         else:
@@ -427,15 +433,21 @@ class OutputManager:
     def _tree_bytes(directory: Path) -> int:
         used = directory.lstat().st_size
         for path in directory.rglob("*"):
-            with suppress(FileNotFoundError):  # a finished write renamed its temporary
+            try:
                 used += 0 if path.is_symlink() else path.lstat().st_size
+            except FileNotFoundError:
+                if not path.name.endswith(".tmp"):  # a finished write renamed its temporary
+                    raise
         return used
 
     def _live_bytes(self, name: str) -> int:
         try:
             return self._tree_bytes(self.root / name) if (self.root / name).is_dir() else 0
         except FileNotFoundError:
-            return 0  # acknowledged meanwhile
+            # Normal only for a Receipt its own ACK is ending or has ended.
+            if name in self._ending or name not in (self._live or ()):
+                return 0
+            raise
         except OSError as exc:
             self._note_unreadable(name, exc)
             return 0  # size unknown; still counted as a Receipt
