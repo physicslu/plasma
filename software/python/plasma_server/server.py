@@ -271,7 +271,9 @@ class PlasmaServer:
         )
 
     async def _time_sync_ended(self) -> None:
-        """A Batch request behind a clock correction waits; it is not refused."""
+        """A Batch request behind a clock correction waits; it is not refused.
+        So does a question about one Job, or its cancel: that Job may be
+        waiting here, not yet registered, and "not found" would be untrue."""
         while self._time_sync is not None and not self._time_sync.done():
             await asyncio.wait({self._time_sync})
 
@@ -395,6 +397,8 @@ class PlasmaServer:
 
         if operation is Operation.STATUS:
             site_id = self._site_id_from_wire(metadata, required=False)
+            if metadata.get("target_job_id") is not None:
+                await self._time_sync_ended()
             result = self.manager.status(
                 site_id=site_id,
                 job_id=metadata.get("target_job_id"),
@@ -412,6 +416,7 @@ class PlasmaServer:
             target_job_id = metadata.get("target_job_id")
             if not target_job_id:
                 raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "cancel requires target_job_id")
+            await self._time_sync_ended()
             return self._success(self.manager.cancel(str(target_job_id)))
 
         site_id = self._site_id_from_wire(metadata, required=True)

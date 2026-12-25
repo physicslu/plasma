@@ -82,6 +82,35 @@ def test_all_pass_batch_names_the_ppu_that_did_not_close(tmp_path, answer, reaso
     assert "WARN" in json.dumps(end)
 
 
+@pytest.mark.parametrize("state", ["ACQUIRING", "RELEASING", "EXPIRED"])
+def test_a_passing_refusal_blocks_one_ppu_of_one_batch(tmp_path, state):
+    """#1902: the PPU answers at once while its Reservation changes hands."""
+    h = Harness(tmp_path, (1, 2), aliases=("busy", "free"))
+    refusals = [json.dumps({"ok": False, "error": {
+        "error_code": "E4001", "error_type": "PPU_BUSY", "recoverable": True,
+        "message": f"PPU Resource Reservation is {state}"}}).encode()]
+    client = h.workflow.gateway_client_factory(h.workflow.registry.record_by_alias("busy").endpoint, 1)
+    real = client.relay
+
+    def relay(method, path, **kwargs):
+        if path == "/api/resource-reservations" and refusals:
+            return 409, {}, refusals.pop()
+        return real(method, path, **kwargs)
+    client.relay = relay
+    h.start([one("busy", 1, 2), one("free", 1, 2)])
+    batch = h.finish()
+    by_ppu = {alias: [u for u in batch["units"] if u["ppu_alias"] == alias] for alias in ("busy", "free")}
+    assert {u["outcome"] for u in by_ppu["free"]} == {"PASS"}
+    # Not started, and said so: no Job, no FAIL, no UNKNOWN, no recovery.
+    assert {(u["outcome"], u["reason"]) for u in by_ppu["busy"]} == {
+        ("BLOCKED", "ADMISSION_RESOURCE_RESERVATION_REFUSED")}
+    assert not h.gateways["busy"].posts and not any(u.get("attempts") for u in by_ppu["busy"])
+    assert h.workflow._unknown_latched("busy") is None and h.workflow._control_failure is None
+    assert "busy" not in batch.get("resource_release", {})  # nothing was held
+    h.start([one("busy", 1, 2)])  # the next Batch simply runs
+    assert h.finish()["outcome"] == "PASS"
+
+
 def test_confirmed_release_reads_as_before(tmp_path):
     h = Harness(tmp_path, (1,))
     h.start([one("z2", 1)])

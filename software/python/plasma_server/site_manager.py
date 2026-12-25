@@ -140,6 +140,7 @@ class SiteManager:
         # The record whose owner writes or deletes the file without the lock.
         # Until that ends _reservation is never None and nobody else writes.
         self._reservation_claim: dict[str, Any] | None = None
+        self._clock_correction = False  # who holds the Runtime quiesce now
         self._runtime_epoch = uuid.uuid4().hex
         # Batch Resource Reservation: one record, guarded by _execution_lock,
         # persisted so a Runtime restart cannot forget an unproven Batch.
@@ -941,6 +942,7 @@ class SiteManager:
             elif token is not None:
                 busy = True
             quiesce = None if busy else self._runtime_quiesce.acquire_held()["token"]
+            self._clock_correction |= not busy
         try:
             if busy or not self._site_worker_idle():
                 return {"ppu_id": self.config.ppu.id, "status": "SKIPPED_BUSY",
@@ -957,6 +959,7 @@ class SiteManager:
             if quiesce is not None:
                 with self._execution_lock:
                     self._runtime_quiesce.release(quiesce)
+                    self._clock_correction = False
         self.server_log.event(
             "INFO" if result["status"] in {"SYNCED", "CORRECTED"} else "WARNING",
             "pre_start_time_sync", ppu_id=self.config.ppu.id,
@@ -1511,6 +1514,9 @@ class SiteManager:
                     # A finished Job releases its lease before its Site is idle.
                     or any(worker.state is not SiteState.IDLE for worker in self.workers.values())):
                 operation = "BUSY"
+            if self._clock_correction:
+                # BUSY, but no maintenance: the Batch's own Jobs wait for it.
+                activation = {**activation, "active": False}
         return {
             # Observation only: admission reads its own authorities.
             "operation_state": operation,

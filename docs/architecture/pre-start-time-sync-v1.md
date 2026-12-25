@@ -60,7 +60,9 @@ The PPU SiteManager decides under its existing `_execution_lock` and, in the
 same step, takes the existing Runtime quiesce. That quiesce, not the lock, is
 held through the Site Worker check and the bounded chronyc calls, so Runtime
 STATUS is answered (BUSY) meanwhile. A deployment is refused during this time;
-Reservation and Job requests wait for the end. It refuses correction when there is another
+Reservation and Job requests wait for the end. The PPU then
+reads BUSY but not as Runtime maintenance, so a Controller whose request timed
+out goes on with its Batch instead of blocking it. It refuses correction when there is another
 owner's Reservation, any Job lease or unfinished Job, Runtime Quiesce/B3, or
 an unverified Root Site Worker state. A Batch call must present its own active
 Reservation owner and token, with no reserved Job yet. In production, the

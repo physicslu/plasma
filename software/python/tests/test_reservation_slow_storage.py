@@ -10,6 +10,7 @@ import json
 import threading
 import time
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,6 +18,7 @@ from pl.hil import fpga_image_root as root
 from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_core.models import PROTOCOL_VERSION, new_job_id
 from plasma_core.protocol import Frame
+from plasma_manager.programming import BundleProgrammingWorkflow
 from plasma_server import site_manager
 from plasma_server.server import PlasmaServer
 
@@ -77,6 +79,12 @@ class Ppu:
         reply = await self.server._dispatch(Frame(metadata={
             "protocol_version": PROTOCOL_VERSION, "message_type": message, **fields}), "test")
         return reply.metadata
+
+    async def submit(self, request):
+        return await self.server._dispatch(Frame(metadata={
+            **request.metadata, "protocol_version": PROTOCOL_VERSION, "message_type": "request",
+            "operation": request.operation.value, "job_id": request.job_id, "site_id": 1,
+            "target": request.target, "wait_for_completion": False}, binary=request.image), "test")
 
     def reserve(self, action, owner="batch-1", token=None):
         return self.ask("resource_reservation", action=action, owner_id=owner, token=token,
@@ -158,13 +166,82 @@ def test_a_job_behind_a_slow_clock_correction_waits_and_runs(tmp_path, monkeypat
             await started(slow)
             sync.cancel()
             request = _m3_job(unit.identity, 1, token=token)
-            answer = await unit.server._dispatch(Frame(metadata={
-                **request.metadata, "protocol_version": PROTOCOL_VERSION, "message_type": "request",
-                "operation": request.operation.value, "job_id": request.job_id, "site_id": 1,
-                "target": request.target, "wait_for_completion": False}, binary=request.image), "test")
+            answer = await unit.submit(request)
             assert slow.done.is_set() and answer.metadata["accepted"] is True
             assert (await unit.manager.registry.get(request.job_id).future).state.value == "success"
             assert unit.manager.runtime_quiesce_snapshot()["active"] is False
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("step", ["worker", "clock"])
+def test_the_controller_does_not_take_a_clock_correction_for_maintenance(tmp_path, monkeypatch, step):
+    """It gives up after 1.2 s and reads STATUS; a maintenance verdict would end its Batch."""
+    async def scenario():
+        async with ppu(tmp_path) as unit:
+            grant = await unit.reserve("acquire")
+            slow = Slow(monkeypatch, unit.manager, step)
+            controller = SimpleNamespace(_batch_session=lambda *_a: {"reservation": grant})
+
+            async def verdict():
+                status = {"ok": True, **await unit.ask("request", operation="status")}
+                assert status["ppu"]["operation_state"] == "BUSY"
+                return BundleProgrammingWorkflow._site_ready(
+                    controller, status, 1, "mock", "batch-1", "z2")
+            sync = asyncio.create_task(unit.sync(grant["token"]))
+            await started(slow)
+            assert await verdict()
+            unit.nothing_is_admitted()
+            assert not slow.done.is_set()
+            await sync
+            # Real maintenance still reads as such.
+            unit.manager._runtime_quiesce.acquire(2)
+            with pytest.raises(Exception, match="PPU_RUNTIME_QUIESCED"):
+                await verdict()
+    asyncio.run(scenario())
+
+
+def test_requests_about_a_job_behind_the_clock_keep_their_order(tmp_path, monkeypatch):
+    """Not registered yet is not unknown: repeat, question and cancel all find it."""
+    async def scenario():
+        async with ppu(tmp_path) as unit:
+            token = (await unit.reserve("acquire"))["token"]
+            slow = Slow(monkeypatch, unit.manager, "clock")
+            sync = asyncio.create_task(unit.sync(token))
+            await started(slow)
+            request = _m3_job(unit.identity, 1, token=token)
+            about = dict(target_job_id=request.job_id)
+            work = [asyncio.create_task(item) for item in (
+                unit.submit(request), unit.submit(request),
+                unit.ask("request", operation="status", **about),
+                unit.ask("request", operation="cancel", **about))]
+            await asyncio.sleep(0.05)
+            assert not slow.done.is_set() and not any(task.done() for task in work)
+            first, again, seen, cancel = await asyncio.gather(*work, return_exceptions=True)
+            await sync
+            assert first.metadata["accepted"] is True
+            assert isinstance(again, PlasmaError) and again.code is ErrorCode.DUPLICATE_JOB
+            assert seen["job"]["job_id"] == request.job_id
+            assert (cancel["accepted"], cancel["cancel_requested"]) == (True, True)
+            result = await unit.manager.registry.get(request.job_id).future
+            assert result.state.value == "cancelled"
+    asyncio.run(scenario())
+
+
+def test_a_clock_that_always_fails_holds_nothing_and_stops_no_job(tmp_path, monkeypatch):
+    async def scenario():
+        async with ppu(tmp_path) as unit:
+            token = (await unit.reserve("acquire"))["token"]
+
+            def broken(**_kwargs):
+                raise RuntimeError("clock")
+            monkeypatch.setattr(unit.manager._time_sync, "execute", broken)
+            for _ in range(3):
+                with pytest.raises(RuntimeError):
+                    await unit.sync(token)
+                assert unit.manager.runtime_quiesce_snapshot()["active"] is False
+                assert unit.manager._clock_correction is False
+            result = await unit.manager.enqueue(_m3_job(unit.identity, 1, token=token))
+            assert result.state.value == "success"
     asyncio.run(scenario())
 
 
