@@ -13,14 +13,19 @@ procedure is the ONLY way back, and only when every precondition is proven:
 
 FPGA Image lifecycle is owned by the PPU Loader, never by Site recovery.
 
-Every attempt writes a root-private evidence record. On success the marker is
-MOVED into the evidence directory (never deleted); on any failure the Site
-stays sealed. ``diagnose`` runs checks 1-5 only and changes nothing.
+Evidence before state transition: the SAFE_OFF proof and a copy of the marker
+are durable in the evidence directory before the marker is removed, which is the
+last step. On any failure, crash or power loss before that the Site stays sealed;
+a removal that cannot be made durable puts the marker back. One recovery runs at
+a time. Every attempt writes a root-private evidence record. ``diagnose`` runs
+checks 1-5 only and changes nothing.
 
 usage: ppu_site_recovery.py diagnose <site> | recover <site> --operator <name>
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -71,21 +76,37 @@ def checks(site: int, *, adapter, seal_dir: Path, worker_active: Callable[[], bo
     return out
 
 
-def _write_evidence(evidence_dir: Path, site: int, outcome: str, payload: Mapping[str, Any]) -> Path:
-    evidence_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    path = evidence_dir / f"{stamp}-site{site}-{outcome}.json"
+def _fsync(path: Path, flags: int = os.O_DIRECTORY) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | flags)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _new_name(evidence_dir: Path, site: int, suffix: str, create: Callable[[Path], Any]) -> tuple[Path, Any]:
+    """``create`` an evidence name that never replaces an existing one."""
+    stem = f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-site{site}"
     n = 0
-    while os.path.lexists(path):
-        n += 1
-        path = evidence_dir / f"{stamp}-site{site}-{outcome}-{n}.json"
+    while True:
+        path = evidence_dir / f"{stem}{f'-{n}' if n else ''}{suffix}"
+        try:
+            return path, create(path)
+        except FileExistsError:
+            n += 1
+
+
+def _write_evidence(evidence_dir: Path, site: int, outcome: str, payload: Mapping[str, Any]) -> Path:
+    """Durable on return: content and name."""
     raw = json.dumps({"schema": EVIDENCE_SCHEMA, "outcome": outcome, **payload},
                      sort_keys=True, indent=1).encode()
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    path, fd = _new_name(evidence_dir, site, f"-{outcome}.json", lambda name: os.open(
+        name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
     with os.fdopen(fd, "wb") as stream:
         stream.write(raw)
         stream.flush()
         os.fsync(stream.fileno())
+    _fsync(evidence_dir)
     return path
 
 
@@ -94,35 +115,81 @@ def recover(site: int, *, operator: str, adapter, seal_dir: Path, evidence_dir: 
             timeout_s: float = 60.0) -> dict[str, Any]:
     if not re.fullmatch(r"[A-Za-z0-9_.@-]{1,64}", operator or ""):
         raise SystemExit("OPERATOR_NAME_REQUIRED")
-    pre = checks(site, adapter=adapter, seal_dir=seal_dir, worker_active=worker_active,
-                 runtime_lease=runtime_lease)
+    evidence_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _fsync(evidence_dir.parent)
+    lock = os.open(evidence_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        return _recover(site, operator, adapter, seal_dir, evidence_dir, worker_active,
+                        runtime_lease, timeout_s, lock)
+    finally:
+        os.close(lock)
+
+
+def _recover(site: int, operator: str, adapter, seal_dir: Path, evidence_dir: Path,
+             worker_active: Callable[[], bool | None], runtime_lease: Callable[[], str],
+             timeout_s: float, lock: int) -> dict[str, Any]:
+    def check() -> dict[str, Any]:
+        return checks(site, adapter=adapter, seal_dir=seal_dir, worker_active=worker_active,
+                      runtime_lease=runtime_lease)
+
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        locked = True
+    except OSError:
+        locked = False
+    pre = check()
     record: dict[str, Any] = {"operator": operator, "time": time.time(), "checks": pre}
-    if pre["preconditions"] != "PASS":
-        record["result"] = "DENIED_STILL_SEALED"
-        record["evidence"] = str(_write_evidence(evidence_dir, site, "denied", record))
+
+    def denied(result: str = "DENIED_STILL_SEALED", **detail: Any) -> dict[str, Any]:
+        record.update(result=result, **detail)
+        try:
+            record["evidence"] = str(_write_evidence(evidence_dir, site, "denied", record))
+        except OSError as exc:
+            record.update(evidence=None, evidence_error=type(exc).__name__)
         return record
+
+    if not locked:
+        return denied(error="RECOVERY_IN_PROGRESS")
+    if pre["preconditions"] != "PASS":
+        return denied()
     try:
         verify = dict(adapter.verify_safe_off(site, deadline=time.monotonic() + timeout_s))
     except Exception as exc:  # TransportDenied / TransportUnknown / anything: stay sealed
-        record.update(result="DENIED_STILL_SEALED", safe_off="FAIL",
-                      error=getattr(exc, "code", type(exc).__name__))
-        record["evidence"] = str(_write_evidence(evidence_dir, site, "denied", record))
-        return record
+        return denied(safe_off="FAIL", error=getattr(exc, "code", type(exc).__name__))
     # Re-check after the hardware step: nothing may have changed meanwhile.
-    post = checks(site, adapter=adapter, seal_dir=seal_dir, worker_active=worker_active,
-                  runtime_lease=runtime_lease)
+    post = check()
     record.update(safe_off=verify, post_checks=post)
     if post["preconditions"] != "PASS":
-        record["result"] = "DENIED_STILL_SEALED"
-        record["evidence"] = str(_write_evidence(evidence_dir, site, "denied", record))
-        return record
-    marker_path = Path(pre["marker_path"])
-    marker_sha = hashlib.sha256(marker_path.read_bytes()).hexdigest()
-    archived = evidence_dir / f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-site{site}.sealed"
-    evidence_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.rename(marker_path, archived)      # moved, never deleted
-    record.update(result="RECOVERED", marker_sha256=marker_sha, archived_marker=str(archived))
-    record["evidence"] = str(_write_evidence(evidence_dir, site, "recovered", record))
+        return denied()
+    if post["marker"] != pre["marker"]:
+        return denied(error="SEAL_CHANGED_DURING_RECOVERY")
+    marker = Path(pre["marker_path"])
+    try:
+        archived, _ = _new_name(evidence_dir, site, ".sealed", lambda name: os.link(
+            marker, name, follow_symlinks=False))
+        _fsync(archived, 0)
+        record.update(marker_sha256=hashlib.sha256(archived.read_bytes()).hexdigest(),
+                      archived_marker=str(archived), result="SEAL_REMOVAL_AUTHORIZED")
+        record["evidence"] = str(_write_evidence(evidence_dir, site, "authorized", record))
+    except OSError as exc:
+        return denied(error="EVIDENCE_NOT_DURABLE:" + type(exc).__name__)
+    try:
+        marker.unlink()
+        _fsync(seal_dir)
+    except OSError as exc:
+        error = "SEAL_REMOVAL_NOT_DURABLE:" + type(exc).__name__
+        try:
+            with contextlib.suppress(FileExistsError):
+                os.link(archived, marker, follow_symlinks=False)
+        except OSError:
+            return denied("RECOVERY_INCOMPLETE", error=error)   # never reported as recovered
+        with contextlib.suppress(OSError):
+            _fsync(seal_dir)
+        return denied(error=error)
+    # The seal is gone and its proof is durable. This last record only confirms it.
+    record["result"] = "RECOVERED"
+    with contextlib.suppress(OSError):
+        record["evidence"] = str(_write_evidence(evidence_dir, site, "recovered", record))
     return record
 
 
