@@ -87,7 +87,14 @@ class FakeCoordinator:
     def create_upload(self, alias, body):
         self.calls.append("B1_create")
         self.upload_sha = body["sha256"]
+        self.upload_body = dict(body)
+        if self.kept_upload is not None:
+            return 200, {"upload": {"upload_id": "a" * 32, "state": "committed",
+                                    "size": body["size"], "sha256": self.kept_upload or body["sha256"]}}
         return 201, {"upload": {"upload_id": "a" * 32, "state": "open"}}
+
+    #: None: nothing kept; "": this archive is kept; other: another digest.
+    kept_upload = None
 
     def append_chunk(self, alias, upload_id, body):
         self.calls.append("B1_chunk")

@@ -863,6 +863,8 @@ class ManagerBootstrapCoordinator:
                          or contracts["runtime_deploy_authorization"] != 1))):
             return 409, {"ok": False, "error": {"code": "PPU_INTERFACE_CONTRACT_INCOMPATIBLE",
                                                "message": "PPU Bootstrap deployment contract is incompatible"}}
+        if contracts.get("upload_reuse") != 1:  # that PPU takes every archive anew
+            body = {key: value for key, value in body.items() if key != "reuse"}
         return client.create_upload(token, device_id, body)
 
     def append_chunk(self, alias: str, upload_id: str, body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:

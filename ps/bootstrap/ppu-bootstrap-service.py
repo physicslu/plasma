@@ -68,6 +68,7 @@ INTERFACE_CONTRACTS = {
     "bootstrap_api": int(API_VERSION),
     "job_fpga_resolution": 1,
     "runtime_deploy_authorization": 1,
+    "upload_reuse": 1,
 }
 DEFAULT_PORT = 18081
 # Package target platform of the built-in Mock PPU (plasma_server.mock_ppu).
@@ -1024,6 +1025,27 @@ def create_upload(paths: ServicePaths, *, size: object, sha256: object) -> dict[
     }
     _atomic_json(upload.meta, payload)
     return payload
+
+
+def find_committed_upload(paths: ServicePaths, *, size: object, sha256: object) -> dict[str, Any] | None:
+    """A committed upload that still holds exactly these bytes, hashed again now.
+
+    Anything else (absent, pruned, damaged, not a plain file) is None and the
+    caller uploads. Every admission and install check still follows.
+    """
+    for meta_path in sorted(paths.uploads_root.glob("*.json")):
+        try:
+            meta = _read_json(meta_path)
+            if (meta.get("state"), meta.get("size"), meta.get("sha256"), meta.get("upload_id")) != (
+                    "committed", size, sha256, meta_path.stem):
+                continue
+            archive = _upload_paths(paths, meta_path.stem).committed
+            info = archive.lstat()
+            if stat.S_ISREG(info.st_mode) and info.st_size == size and _sha256(archive) == sha256:
+                return meta
+        except (OSError, BootstrapServiceError):
+            continue
+    return None
 
 
 def append_chunk(
@@ -3478,22 +3500,24 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                 return
             with self.owner.mutation_lock:
                 if path == "/v1/uploads":
-                    if set(body) - {"size", "sha256", "force"} or body.get("force", True) is not True:
+                    if (set(body) - {"size", "sha256", "force", "reuse"}
+                            or body.get("force", True) is not True
+                            or body.get("reuse", True) is not True or {"force", "reuse"} <= set(body)):
                         raise BootstrapServiceError("upload request fields are invalid")
                     # DPS-01: the upload starts the DEPLOYMENT operation.
                     owner = self.owner.admit_operation(force=body.get("force") is True)
                     try:
                         self.owner.prune_stale_uploads()
-                        upload = create_upload(
-                            self.owner.bootstrap_paths,
-                            size=body.get("size"),
-                            sha256=body.get("sha256"),
-                        )
+                        wanted = {"size": body.get("size"), "sha256": body.get("sha256")}
+                        kept = (find_committed_upload(self.owner.bootstrap_paths, **wanted)
+                                if "reuse" in body else None)
+                        upload = kept or create_upload(self.owner.bootstrap_paths, **wanted)
                     except BaseException:
                         self.owner.operation_gate.release(owner["id"])
                         raise
                     self.owner.operation_gate.bind(owner["id"], upload_id=upload["upload_id"])
-                    self._json(HTTPStatus.CREATED, {"ok": True, "upload": upload})
+                    self._json(HTTPStatus.OK if kept else HTTPStatus.CREATED,
+                               {"ok": True, "upload": upload})
                     return
                 match = re.fullmatch(r"/v1/uploads/([0-9a-f]{32})/(chunks|commit)", path)
                 if match:

@@ -2322,12 +2322,14 @@ class BundleProgrammingWorkflow:
             began()
             try:
                 status, created = self.coordinator.create_upload(
-                    alias, {"size": len(archive), "sha256": digest})
+                    alias, {"size": len(archive), "sha256": digest, "reuse": True})
                 upload = created.get("upload") if isinstance(created, dict) else None
                 upload_id = upload.get("upload_id") if isinstance(upload, dict) else None
                 if status not in (200, 201) or type(upload_id) is not str:
                     raise _StepFailure("B1_UPLOAD_REJECTED")
-                for offset in range(0, len(archive), UPLOAD_CHUNK_BYTES):
+                # The PPU still holds these bytes and has just hashed them.
+                reused = upload.get("state") == "committed" and upload.get("sha256") == digest
+                for offset in range(0, 0 if reused else len(archive), UPLOAD_CHUNK_BYTES):
                     part = archive[offset:offset + UPLOAD_CHUNK_BYTES]
                     status, receipt = self.coordinator.append_chunk(alias, upload_id, {
                         "offset": offset, "data_base64": base64.b64encode(part).decode("ascii"),
@@ -2335,12 +2337,13 @@ class BundleProgrammingWorkflow:
                     got = receipt.get("upload") if isinstance(receipt, dict) else None
                     if status != 200 or not isinstance(got, dict) or got.get("received_bytes") != offset + len(part):
                         raise _StepFailure("B1_CHUNK_REJECTED")
-                status, committed = self.coordinator.commit_upload(alias, upload_id)
-                got = committed.get("upload") if isinstance(committed, dict) else None
+                if not reused:
+                    status, created = self.coordinator.commit_upload(alias, upload_id)
+                got = created.get("upload") if isinstance(created, dict) else None
                 if status != 200 or not isinstance(got, dict) or got.get("state") != "committed" \
                         or got.get("sha256") != digest:
                     raise _StepFailure("B1_COMMIT_REJECTED")
-                step("B1_UPLOAD", "PASS", upload_id=upload_id, size=len(archive))
+                step("B1_UPLOAD", "PASS", upload_id=upload_id, size=len(archive), reused=reused)
                 status, admitted = self.coordinator.start_deployment(
                     alias, {"kind": "bundle", "upload_id": upload_id, "archive_sha256": digest})
                 b2 = admitted.get("deployment") if isinstance(admitted, dict) else None

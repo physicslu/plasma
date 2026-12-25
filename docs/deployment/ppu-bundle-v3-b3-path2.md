@@ -23,7 +23,10 @@ backup, Runtime service restart, FPGA load or DUT operations.
    The ZIP is built deterministically as a CI artifact and included in
    `SHA256SUMS`. This factory policy is NOT writable through HTTP.
 2. The same device `POST /v1/uploads` accepts the ZIP, checks chunk and
-   complete SHA256, and commits the archive (B1).
+   complete SHA256, and commits the archive (B1). A request with `"reuse":true`
+   gets a committed upload of the same size and SHA256 back instead, if the
+   Bootstrap still keeps one (1 h after its commit) and its bytes hash to that
+   SHA256 now. Admission, owner authorization and install checks do not change.
 3. The existing `POST /v1/deployments` with `kind=bundle` returns a
    **data-only** canonical v3 Admission Receipt; it is not an install grant (B2).
 4. **Only after matching B2 Admission** does an explicit
