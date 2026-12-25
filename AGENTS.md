@@ -47,12 +47,12 @@ Read [Common](docs/development/plasma-development-common.md) for shared executio
 
 **GOS test host (`ssh gos`).** GitHub is the source of truth and SWPC the development host; GOS runs non-hardware tests only and neither edits nor commits product code. All sessions share one clone, `/data/plasma`, updated by `git fetch`; each test uses its own worktree in `/data/plasma-worktrees`, and evidence is staged in `/data/plasma-evidence`, then copied to SWPC with SHA-256.
 - Before any test, `findmnt /data` must show the data disk; otherwise stop, so nothing large lands on the system disk. Confirm the full commit SHA. For uncommitted code keep the complete diff, the untracked files and their SHA-256.
-- Give every worktree its own Python environment: an editable install is bound to one worktree. Share only the interpreter and tools in `/data/plasma-worktrees/.env` and the download cache. Never change `/data/plasma-os`, `/data/yocto`, `/data/toolchains`, `/data/artifacts`, `/data/logs` or `/data/lost+found`, and keep Z2 and other hardware credentials off GOS.
+- `/data/plasma-worktrees/.env` holds the interpreter and tools as a read-only base for creating each worktree's own environment; never install packages into it. Never change `/data/plasma-os`, `/data/yocto`, `/data/toolchains`, `/data/artifacts`, `/data/logs` or `/data/lost+found`, and keep Z2 and other hardware credentials off GOS.
 
 **Choosing SWPC or GOS.** Every session shares both hosts; no session or PR is tied to one. Use no scheduler, queue, registry or background service for this.
 - Before a large test, check on both hosts: CPU use, load against core count, available RAM, swap, I/O wait, free disk and `/tmp` space, running tests and benchmarks, and Yocto builds. Prefer a host that is already running and has room; decide again at each test stage, but never move or interrupt a valid running test.
 - Functional and regression tests may run in parallel within capacity. A formal RAM, CPU, latency or file I/O measurement runs alone, with every compared version on the same host; other large tests then use the other host.
-- Each session uses its own worktree, Python environment, temporary directory and evidence directory. Record host, Git SHA, runtime environment, storage medium and load with every test.
+- Each session uses its own temporary and evidence directory. Record host, Git SHA, runtime environment, storage medium and load with every test.
 - Stop the GOS VM only when no work is left, evidence is synced, and no other session or Yocto build uses it. Z2 is only for hardware acceptance the Owner authorized.
 
 ## Verification and evidence
