@@ -1963,11 +1963,12 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         ``_finish_deployment`` (the journal still holds its in-flight copy).
         """
         gate = self.operation_gate.read() or {}
-        since = gate.get("since_epoch_s") if gate.get("operation_state") == "RECOVERY" else None
+        since = (gate.get("since_epoch_s")
+                 if gate.get("operation_state") in {"RECOVERY", "BOOTING"} else None)
         if since is not None and self._recovery_basis is not None:
-            # In one RECOVERY, the same failed observations already prove the
-            # same FAIL: keep it without repeating the inventory (hashes,
-            # systemctl). Leaving RECOVERY always needs the full POST below.
+            # In one RECOVERY or BOOTING, the same failed observations already
+            # prove the same FAIL: keep it without repeating the inventory
+            # (hashes, systemctl). Leaving either always needs the full POST below.
             now: list[dict[str, Any]] = []
             self._post_transactions(now, finished)
             self._post_live_state(now)
@@ -3385,7 +3386,8 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                 # record above is the progress view; Inventory is deferred.
                 deploying = ((payload["deployment"] or {}).get("state") in {"queued", "running"}
                              or (self.owner.deployment_thread is not None
-                                 and self.owner.deployment_thread.is_alive()))
+                                 and self.owner.deployment_thread.is_alive())
+                             or payload["operation"]["operation_state"] in {"DEPLOYMENT", "BOOTING"})
                 payload["inventory"] = (
                     None if self._auth_context is None
                     else {"schema": "plasma.ppu.platform-inventory.v1", "state": "UNAVAILABLE",
