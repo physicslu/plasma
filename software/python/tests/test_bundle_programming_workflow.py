@@ -2129,7 +2129,8 @@ def test_unverifiable_evidence_keeps_identity_and_never_acks_or_releases(tmp_pat
     """D5 recovery safety: a definite FAIL with SAFE_OFF verified whose ACK is
     still pending, its evidence altered on disk, then a restart. Identity,
     ownership and the lane hold stay; Retry is refused; every ACK retry
-    re-verifies, logs RUN.EVIDENCE_INVALID and sends nothing."""
+    re-verifies and sends nothing. RUN.EVIDENCE_INVALID is durable and logged
+    once per failure (FIO-01 N3): another failure is logged again."""
     workflow, coord, gateway = make(tmp_path, gateway=FakeGateway(image=image(), job_final="failed"))
     relay = gateway.relay
 
@@ -2163,11 +2164,25 @@ def test_unverifiable_evidence_keeps_identity_and_never_acks_or_releases(tmp_pat
     assert loaded.plan["execution_owner_id"] == TEST_BATCH
     assert loaded.lane_held and "job_id" not in loaded.receipt
     assert retry_eligibility(loaded.as_dict()) == (False, "NO_TRUSTED_TERMINAL_JOB_STATE")
-    for _ in range(3):
-        restarted.retry_terminal_evidence_acks(restarted._record(ALIAS).endpoint)
-    invalid = [item for item in lines(restarted.journal_path)
-               if item["event"] == "RUN.EVIDENCE_INVALID"]
-    assert sent == [] and len(invalid) == 3
+    log = restarted.production_log
+
+    read_record, reads = log.read_record, []
+    log.read_record = lambda *args: (reads.append(1), read_record(*args))[1]
+
+    def retries(count):
+        before = len(reads)
+        for _ in range(count):
+            restarted.retry_terminal_evidence_acks(restarted._record(ALIAS).endpoint)
+        assert len(reads) == before + count                     # verified every time
+        return [item["data"]["reason"] for item in lines(restarted.journal_path)
+                if item["event"] == "RUN.EVIDENCE_INVALID"]
+    syncs = log.stats["fsync_calls"]
+    assert len(retries(3)) == 1 and log.stats["fsync_calls"] == syncs + 1
+    path.rename(path.with_name("moved"))
+    reasons = retries(2)
+    assert len(reasons) == 2 and reasons[0] != reasons[1]
+    path.with_name("moved").rename(path)
+    assert len(retries(2)) == 3 and sent == []
     assert loaded.receipt["evidence_ack_pending"] is True
 
 

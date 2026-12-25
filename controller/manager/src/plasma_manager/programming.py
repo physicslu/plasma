@@ -411,6 +411,8 @@ class _Run:
     closed: bool = False
     #: When an ACK replay last left this Run's ACK pending (memory only).
     ack_tried_at: float = 0.0
+    #: The evidence failure RUN.EVIDENCE_INVALID last logged (memory only).
+    evidence_invalid: str | None = None
     #: The exact Receipt that ended this Job, until RUN.EVIDENCE (memory only).
     exact_receipt: dict[str, Any] | None = None
 
@@ -3322,7 +3324,8 @@ class BundleProgrammingWorkflow:
     def _verify_evidence(self, run: _Run) -> None:
         """Read the Run's evidence line and check its identity and digest
         (R-EV3). No result is cached: a changed file is seen at once. On any
-        mismatch no ACK is sent and RUN.EVIDENCE_INVALID is logged (R-EV4)."""
+        mismatch no ACK is sent and RUN.EVIDENCE_INVALID is logged, once for
+        the same failure (R-EV4)."""
         ref = run.evidence_ref or {}
         receipt = run.receipt or {}
         try:
@@ -3339,14 +3342,18 @@ class BundleProgrammingWorkflow:
                     or production_log.record_digest(evidence) != ref["sha256"]):
                 raise ValueError("evidence identity or digest mismatch")
         except (KeyError, TypeError, ValueError, production_log.ProductionLogError) as exc:
+            reason = str(exc)[:200]
             with self._lock:
                 try:
-                    self._emit_locked([production_log.event(
-                        "RUN.EVIDENCE_INVALID",
-                        f"RUN {run.run_id} PPU {run.alias} SITE {run.site} evidence not "
-                        f"verifiable; no ACK", category="DAT", severity="ERROR",
-                        run_id=run.run_id, evidence_ref=ref, reason=str(exc)[:200])],
-                        barrier=True)
+                    if run.evidence_invalid != reason:
+                        self._emit_locked([production_log.event(
+                            "RUN.EVIDENCE_INVALID",
+                            f"RUN {run.run_id} PPU {run.alias} SITE {run.site} evidence not "
+                            f"verifiable; no ACK", category="DAT", severity="ERROR",
+                            run_id=run.run_id, evidence_ref=ref, reason=reason)],
+                            barrier=True)
+                        run.evidence_invalid = reason
                 except Exception:
                     pass
             raise _EvidenceInvalid(str(exc)) from exc
+        run.evidence_invalid = None

@@ -140,7 +140,8 @@ no ACK).
   (`read_record`: one seek + read) and checks `seq`, run / PPU / Site / Job
   identity and the digest. No verification result is cached.
 - A missing, unreadable or altered evidence line is never ACKed:
-  `RUN.EVIDENCE_INVALID` (ERROR, barrier) is logged, the Run stays
+  `RUN.EVIDENCE_INVALID` (ERROR, barrier) is logged, once per Run for the
+  same failure in one Manager process, the Run stays
   ACK-pending and the PPU keeps its Receipt.
 - An ACKed Run's evidence is never read again.
 
