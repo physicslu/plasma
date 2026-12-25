@@ -417,6 +417,23 @@ export async function relayManagerCatalogManagementRequest(request: Request, act
   return await relayManagerRequest(request, `/api/catalog/management${action ? `/${action}` : ""}${incoming.search}`, write, true, "passthrough", false, write);
 }
 
+/** Start, stop or read the built-in Mock fleet; writes are same-origin only. */
+export async function relayManagerMockFleetRequest(request: Request, action = ""): Promise<Response> {
+  if (action !== "" && action !== "start" && action !== "stop") {
+    return json(404, { ok: false, error: { message: "unknown Mock fleet action" } });
+  }
+  const write = action !== "";
+  if (request.method !== (write ? "POST" : "GET")) {
+    return json(405, { ok: false, error: { message: "Mock fleet method is not allowed" } });
+  }
+  const origin = request.headers.get("Origin");
+  if (write && ((origin && origin !== new URL(request.url).origin)
+      || request.headers.get("Sec-Fetch-Site") === "cross-site")) {
+    return json(403, { ok: false, error: { message: "Mock fleet control requires same-origin Console access" } });
+  }
+  return await relayManagerRequest(request, `/api/mock-fleet${write ? `/${action}` : ""}`, write, true);
+}
+
 export async function relayManagerRegistryRequest(request: Request, alias?: string): Promise<Response> {
   if (!["GET", "POST", "PATCH", "DELETE"].includes(request.method)) {
     return json(405, {

@@ -1,0 +1,251 @@
+"""The built-in Mock fleet runs only while an operator wants it (#1921)."""
+
+from __future__ import annotations
+
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from plasma_manager import mock_fleet as module
+from plasma_manager.mock_fleet import MockFleet, MockFleetError, SystemdMockProcess
+from plasma_manager.registry import PPURegistryStore
+from plasma_manager.server import PPUOperationGate
+
+OWN = {f"mock-ppu-{n:02d}": f"http://127.0.80.{n}:18080" for n in range(1, 9)}
+
+
+class Process:
+    def __init__(self, state="stopped"):
+        self.current, self.starts, self.stops, self.fail_stop = state, 0, 0, False
+        self.release = threading.Event()
+        self.release.set()
+
+    def size(self):
+        return 8
+
+    def state(self):
+        if isinstance(self.current, Exception):
+            raise self.current
+        return self.current
+
+    def start(self):
+        self.starts += 1
+        self.current = "running"
+
+    def stop(self):
+        self.stops += 1
+        self.release.wait(5)
+        if self.fail_stop:
+            raise OSError("access denied")
+        self.current = "stopped"
+
+
+class Fixture:
+    def __init__(self, tmp_path, state="running", registered=True):
+        self.registry = PPURegistryStore((), tmp_path / "registry.json")
+        self.process, self.gate = Process(state), PPUOperationGate()
+        self.classes = dict.fromkeys(OWN, "mock")
+        self.operation = dict.fromkeys(OWN, "IDLE")
+        self.open_work: set[str] = set()
+        self.batches = SimpleNamespace(
+            _lock=threading.RLock(), _batches={},
+            workflow=SimpleNamespace(has_open_work=lambda endpoint: endpoint in self.open_work))
+        if registered:
+            for alias, endpoint in OWN.items():
+                self.add(alias, endpoint)
+        self.fleet = MockFleet(
+            self.process, registry=self.registry, gate=self.gate, coordinator=lambda: self,
+            batches=lambda: self.batches, identities=lambda: OWN,
+            fleet_item=lambda alias: {"observation": {"state": "current"}, "gateway_live": True})
+        self.credentials = SimpleNamespace(ppu_class=lambda alias: self.classes.get(alias, "unknown"))
+
+    def add(self, alias, endpoint):
+        self.registry.add(alias=alias, endpoint=endpoint)
+        self.registry.set_lifecycle(alias, "commissioned")
+
+    def status(self, alias):
+        if self.operation[alias] is None:
+            raise OSError("no answer")
+        return {"pairing": {"device_authenticated": True},
+                "bootstrap": {"operation": {"operation_state": self.operation[alias]}}}
+
+    def lifecycles(self):
+        return {r.alias: r.lifecycle for r in self.registry.records()}
+
+    def settle(self):
+        deadline = time.monotonic() + 5
+        while self.fleet._stopping:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+
+
+def test_the_fleet_is_stopped_until_started_and_a_second_start_adds_nothing(tmp_path):
+    f = Fixture(tmp_path, "stopped", registered=False)
+    assert f.fleet.status()["state"] == "stopped"
+    assert f.fleet.start()["state"] == "starting"      # running, nothing registered yet
+    f.fleet.start()
+    assert f.process.starts == 1
+    for alias, endpoint in OWN.items():
+        f.add(alias, endpoint)
+    assert f.fleet.status() == {"state": "running", "ready_ppus": 8, "expected_ppus": 8, "error": None}
+
+
+def test_stop_ends_the_processes_then_removes_only_the_built_in_entries(tmp_path):
+    f = Fixture(tmp_path)
+    f.add("z2", "http://192.168.1.10:18080")
+    f.add("other-mock", "http://10.0.0.5:18080")
+    f.classes.update({"z2": "physical", "other-mock": "mock"})
+    f.fleet.stop()
+    f.settle()
+    assert f.process.current == "stopped"
+    assert set(f.lifecycles()) == {"z2", "other-mock"}
+    assert f.fleet.status()["state"] == "stopped" and f.fleet.status()["error"] is None
+    assert f.gate.try_begin_managed_write("mock-ppu-01")
+
+
+@pytest.mark.parametrize("change", [
+    lambda f: f.classes.update({"mock-ppu-01": "physical"}),
+    lambda f: f.registry.compare_and_swap_endpoint(
+        "mock-ppu-01", expected_endpoint=OWN["mock-ppu-01"], new_endpoint="http://192.168.1.9:18080")])
+def test_a_mock_alias_that_is_another_device_is_never_removed(tmp_path, change):
+    f = Fixture(tmp_path)
+    change(f)
+    f.fleet.stop()
+    f.settle()
+    assert f.lifecycles() == {"mock-ppu-01": "commissioned"}
+
+
+def _active_batch(f):
+    f.batches._batches["b"] = {"outcome": None, "targets": [{"ppu_alias": "mock-ppu-08"}]}
+
+
+@pytest.mark.parametrize(("arrange", "code"), [
+    (_active_batch, "mock_fleet_busy"),
+    (lambda f: f.open_work.add(OWN["mock-ppu-08"]), "mock_fleet_open_work"),
+    (lambda f: f.operation.update({"mock-ppu-08": "PROGRAMMING"}), "mock_fleet_busy"),
+    (lambda f: f.operation.update({"mock-ppu-08": "DEPLOYMENT"}), "mock_fleet_busy"),
+    (lambda f: f.operation.update({"mock-ppu-08": None}), "mock_fleet_state_unknown"),
+    (lambda f: f.gate.try_begin_managed_write("mock-ppu-08"), "mock_fleet_busy"),
+    (lambda f: setattr(f.process, "current", OSError("no bus")), "mock_fleet_state_unknown"),
+])
+def test_stop_is_refused_and_changes_nothing_while_work_is_open_or_unknown(tmp_path, arrange, code):
+    f = Fixture(tmp_path)
+    arrange(f)
+    with pytest.raises(MockFleetError) as refused:
+        f.fleet.stop()
+    assert refused.value.code == code and refused.value.status == 409
+    assert f.process.stops == 0
+    assert f.lifecycles() == dict.fromkeys(OWN, "commissioned")
+    assert f.gate.try_begin_platform_launch("mock-ppu-01")      # nothing stays held
+
+
+def test_no_batch_or_registry_write_is_admitted_while_stopping(tmp_path):
+    f = Fixture(tmp_path)
+    f.process.release.clear()
+    assert f.fleet.stop()["state"] == "stopping"
+    assert f.lifecycles() == dict.fromkeys(OWN, "disabled")
+    assert not f.gate.try_begin_managed_write("mock-ppu-01")
+    with pytest.raises(MockFleetError, match="still stopping"):
+        f.fleet.start()
+    f.fleet.stop()
+    f.process.release.set()
+    f.settle()
+    assert (f.process.starts, f.process.stops, f.lifecycles()) == (0, 1, {})
+
+
+def test_a_failed_stop_is_reported_and_the_fleet_stays_usable(tmp_path):
+    f = Fixture(tmp_path)
+    f.process.fail_stop = True
+    f.fleet.stop()
+    f.settle()
+    assert "access denied" in f.fleet.status()["error"]
+    assert f.lifecycles() == dict.fromkeys(OWN, "commissioned")
+
+
+def test_a_dead_mock_is_failed_not_restarted_and_can_be_cleaned_up(tmp_path):
+    f = Fixture(tmp_path, "failed")
+    assert f.fleet.status()["state"] == "failed" and f.fleet.status()["error"]
+    assert f.process.starts == 0
+    f.fleet.stop()
+    f.settle()
+    assert f.lifecycles() == {}
+
+
+@pytest.mark.parametrize(("state", "left"), [("stopped", 0), ("failed", 0), ("running", 8)])
+def test_manager_start_forgets_only_a_mock_that_is_not_running(tmp_path, state, left):
+    f = Fixture(tmp_path, state)
+    f.fleet.forget_stopped()
+    assert len(f.lifecycles()) == left
+
+
+def test_an_installation_without_a_mock_is_unsupported_and_untouched(tmp_path, monkeypatch):
+    monkeypatch.delenv("PLASMA_MOCK_UNIT", raising=False)
+    assert module.installed_mock_process("http://127.0.0.1:18180") is None
+    f = Fixture(tmp_path)
+    f.fleet.process = None
+    f.fleet.forget_stopped()
+    assert f.fleet.status()["state"] == "unsupported" and len(f.lifecycles()) == 8
+    for action in (f.fleet.start, f.fleet.stop):
+        with pytest.raises(MockFleetError) as refused:
+            action()
+        assert refused.value.code == "mock_fleet_unsupported"
+
+
+def test_built_in_identities_are_the_launcher_s_own(tmp_path):
+    own = module.built_in_identities()
+    assert list(own) == list(OWN) and len(set(own.values())) == 8
+    assert all(url.startswith("http://127.0.") for url in own.values())
+
+
+@pytest.mark.parametrize(("shown", "expected"), [
+    ("LoadState=loaded\nActiveState=active\n", "running"),
+    ("LoadState=loaded\nActiveState=deactivating\n", "running"),
+    ("LoadState=loaded\nActiveState=inactive\n", "stopped"),
+    ("LoadState=loaded\nActiveState=failed\n", "failed"),
+    ("LoadState=not-found\nActiveState=inactive\n", None),
+    ("", None),
+])
+def test_systemd_state_is_never_guessed(monkeypatch, shown, expected):
+    calls = []
+
+    def run(command, **_kwargs):
+        calls.append(command)
+        return SimpleNamespace(returncode=0, stdout=shown, stderr="")
+
+    monkeypatch.setattr(module.subprocess, "run", run)
+    process = SystemdMockProcess("plasma-mock-ppu.service")
+    if expected is None:
+        with pytest.raises(OSError):
+            process.state()
+    else:
+        assert process.state() == expected
+    assert calls[0][:4] == ["systemctl", "--user", "show", "plasma-mock-ppu.service"]
+
+
+def test_http_surface_accepts_no_arguments_and_reports_refusals(tmp_path):
+    from plasma_manager.bootstrap_server import BootstrapManagerRequest
+
+    f = Fixture(tmp_path)
+    _active_batch(f)
+
+    class Request(BootstrapManagerRequest):
+        mock_fleet = f.fleet
+
+    def call(method, path, body=b"{}"):
+        request, sent = object.__new__(Request), []
+        request.command, request.path = method, path
+        request._read_raw_body = lambda: body
+        request._raw_response = lambda status, headers, payload: sent.append((int(status), payload))
+        assert request._mock_fleet_request(path) is True
+        return sent[0]
+
+    assert call("GET", "/api/mock-fleet")[0] == 200
+    assert call("POST", "/api/mock-fleet/start")[0] == 202
+    status, payload = call("POST", "/api/mock-fleet/stop")
+    assert status == 409 and b"mock_fleet_busy" in payload
+    assert call("POST", "/api/mock-fleet/start", b'{"path":"/bin/sh"}')[0] == 400
+    request = object.__new__(Request)
+    request.command = "GET"
+    assert request._mock_fleet_request("/api/mock-fleet/stop") is False

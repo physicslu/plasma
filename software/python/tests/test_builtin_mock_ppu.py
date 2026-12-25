@@ -3,7 +3,7 @@
 M1: the product launcher (plasma_server.mock_ppu) and the Bootstrap CLI paths
 it needs. M2: Mock/Physical classification from the enrolled device's MACed
 status, the mixed-Batch refusal, class-scoped Route resolution and the Fleet
-label. M3: the Linux user-systemd unit and the --no-mock-ppu opt-out. The
+label. M3: the Linux user-systemd unit, installed but not started by default. The
 live three-process stack is exercised by demo/tools/mock-cd.py; nothing here is
 physical HIL.
 """
@@ -350,7 +350,7 @@ console_unit="$unit_dir/plasma-control-station.service"
 mock_ppu_unit="$unit_dir/plasma-mock-ppu.service"
 state_dir="$root/state"; mock_ppu_root="$state_dir/mock-ppu"
 current_link="$root/current"
-mock_ppu="${MOCK:-1}"
+mock_autostart="${MOCK:-$mock_autostart}"
 require_command() { :; }
 node() { :; }
 systemctl() { printf 'SYSTEMCTL %s\n' "$*" >> "$root/events"; return "${SYSTEMCTL_RC:-0}"; }
@@ -359,7 +359,7 @@ apply_mock_ppu_enablement
 """
 
 
-def _units(tmp_path: Path, mock: str, *, preexisting: bool = False):
+def _units(tmp_path: Path, mock: str, *, preexisting: bool = False, former: str = ""):
     if preexisting:
         (tmp_path / "units").mkdir(parents=True, exist_ok=True)
         (tmp_path / "units/plasma-mock-ppu.service").write_text(
@@ -367,13 +367,14 @@ def _units(tmp_path: Path, mock: str, *, preexisting: bool = False):
     result = subprocess.run(
         ["bash", "-c", UNIT_HARNESS, "units", str(BACKEND), str(tmp_path)],
         capture_output=True, text=True, timeout=30, check=False,
-        env={"MOCK": mock, "PATH": "/usr/bin:/bin", "HOME": str(tmp_path)})
+        env={"MOCK": mock, "PATH": "/usr/bin:/bin", "HOME": str(tmp_path),
+             "PLASMA_LOCAL_CONTROL_STATION_MOCK_PPU": former})
     assert result.returncode == 0, result.stdout + result.stderr
     events = (tmp_path / "events").read_text() if (tmp_path / "events").exists() else ""
     return tmp_path / "units/plasma-mock-ppu.service", events
 
 
-def test_default_install_writes_and_enables_the_mock_ppu_unit(tmp_path: Path) -> None:
+def test_mock_ppu_option_writes_the_unit_and_starts_it_at_boot(tmp_path: Path) -> None:
     unit, events = _units(tmp_path, "1")
     text = unit.read_text()
     assert text.startswith("# Managed by Plasma local-control-station profile\n")
@@ -382,7 +383,7 @@ def test_default_install_writes_and_enables_the_mock_ppu_unit(tmp_path: Path) ->
             f"--control-plane {tmp_path}/current/ppu-control-plane "
             "--alias mock-ppu-01 --sites 8 --manager-url http://127.0.0.1:18280") in text
     assert "--fleet-size 8 --mock-runtime-profile" in text
-    assert "After=plasma-local-manager.service" in text and "Restart=on-failure" in text
+    assert "After=plasma-local-manager.service" in text and "Restart=" not in text
     assert "KillMode=mixed" in text
     # The fleet roles inherit the launcher environment (G1-F arena bound).
     assert "Environment=MALLOC_ARENA_MAX=2" in text
@@ -390,11 +391,14 @@ def test_default_install_writes_and_enables_the_mock_ppu_unit(tmp_path: Path) ->
     assert "SYSTEMCTL --user enable plasma-mock-ppu.service" in events
 
 
-def test_no_mock_ppu_removes_the_owned_unit_and_disables_it(tmp_path: Path) -> None:
-    unit, events = _units(tmp_path, "0", preexisting=True)
-    assert not unit.exists()
+def test_default_install_writes_the_unit_but_never_starts_it(tmp_path: Path) -> None:
+    # An upgrade too: the former setting, on by default, is not read any more.
+    unit, events = _units(tmp_path, "", preexisting=True, former="1")
+    assert "plasma_server.mock_ppu serve" in unit.read_text()
     assert "SYSTEMCTL --user disable --now plasma-mock-ppu.service" in events
     assert "enable plasma-mock-ppu.service" not in events.replace("disable", "")
+    manager = (tmp_path / "units/plasma-local-manager.service").read_text()
+    assert "\nEnvironment=PLASMA_MOCK_UNIT=plasma-mock-ppu.service\n" in manager
 
 
 RELEASE_HARNESS = r"""
@@ -450,9 +454,9 @@ def test_the_control_plane_is_required_where_a_release_is_activated_or_the_mock_
 
 def test_backend_options_and_reserved_alias() -> None:
     script = BACKEND.read_text()
-    assert "--no-mock-ppu)\n        mock_ppu=0; shift ;;" in script
-    assert "PLASMA_LOCAL_CONTROL_STATION_MOCK_PPU=%q" in script
-    assert 'mock_ppu="${PLASMA_LOCAL_CONTROL_STATION_MOCK_PPU:-1}"' in script
+    assert "--no-mock-ppu)\n        mock_autostart=0; shift ;;" in script
+    assert "PLASMA_LOCAL_CONTROL_STATION_MOCK_AUTOSTART=%q" in script
+    assert "PLASMA_LOCAL_CONTROL_STATION_MOCK_PPU" not in script
     result = subprocess.run(
         ["bash", "-c", 'source "$1" help >/dev/null; ppu_alias=mock-ppu-01; '
          'ppu_endpoint=http://127.0.0.1:18080; base_python=python3; validate_settings',

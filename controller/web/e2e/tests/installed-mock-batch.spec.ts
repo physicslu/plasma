@@ -125,6 +125,12 @@ test("Control Station executes a real managed Mock Site Batch and writes durable
   await expect.poll(() => traffic.batches.map(batch => batch.batchId), { timeout: 30_000 })
     .toEqual([expect.stringMatching(/^[a-f0-9]{32}$/)]);
   const [{ batchId, body }] = traffic.batches;
+  if (installed) {
+    // The operator cannot stop the Mock under a Batch or an unconfirmed result.
+    const refused = await request.post("/api/manager/mock-fleet/stop", { data: {} });
+    expect(refused.status()).toBe(409);
+    expect((await refused.json()).error.code).toMatch(/^mock_fleet_(busy|open_work)$/);
+  }
   expect(body.targets).toEqual(targets);
   expect(body.operations).toEqual(operations);
   expect(body.retry_limit).toBe(0);

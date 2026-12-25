@@ -57,6 +57,9 @@ _DOCUMENTED_ROUTES = (
     ("/api/devices/search", "GET", "Search qualified Device Catalog"),
 )
 _PROGRAMMING_ROUTES = (
+    ("/api/mock-fleet", "GET", "Built-in Mock fleet state"),
+    ("/api/mock-fleet/start", "POST", "Start the built-in Mock fleet"),
+    ("/api/mock-fleet/stop", "POST", "Stop an idle built-in Mock fleet"),
     ("/api/programming/history", "GET", "Daily Controller production history"),
     ("/api/programming/batches", "POST", "Start managed programming batch"),
     ("/api/programming/batches/{batch_id}", "GET", "Batch status"),
@@ -277,6 +280,7 @@ def serve(config: ManagerConfig) -> None:
         bootstrap_coordinator = None
         programming_workflow = None
         programming_batches = None
+        mock_fleet = None
 
     poller = configure_manager_request(config, ConfiguredManagerRequest)
     app = create_app(ConfiguredManagerRequest)
@@ -292,6 +296,7 @@ def serve(config: ManagerConfig) -> None:
         app, host=config.host, port=config.port, workers=1,
         proxy_headers=False, ws="none", lifespan="off",
     ))
+    object.__new__(ConfiguredManagerRequest)._mock_fleet().forget_stopped()
     poller.start(prime_cache=False)
     try:
         Thread(target=warm_device_selector, name="plasma-device-selector-warm", daemon=True).start()

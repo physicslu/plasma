@@ -505,11 +505,10 @@ def _manager_entrypoint(*, legacy_fixture: bool = False) -> str:
             "    if not Path(db).exists():\n"
             "        import subprocess\n"
             "        subprocess.run([sys.executable, '-I', '-B', __file__, '--seed-catalog', db], check=True)\n"
-            "    from plasma_server.mock_ppu._windows_job import run_with_manager\n"
-            "    run_with_manager(main, root=Path(os.environ['PLASMA_WINDOWS_MOCK_ROOT']), "
-            "control_plane=Path(__file__).resolve().parent / 'mock-control-plane', "
-            "config=sys.argv[sys.argv.index('--config') + 1])\n"
-            "else:\n    main()\n")
+            "    from plasma_server.mock_ppu._windows_job import restrict_installed_credentials\n"
+            "    restrict_installed_credentials(sys.argv[sys.argv.index('--config') + 1])\n"
+            "    os.environ['PLASMA_WINDOWS_MOCK_CONTROL_PLANE'] = str(Path(__file__).resolve().parent / 'mock-control-plane')\n"
+            "main()\n")
     )
 
 

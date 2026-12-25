@@ -16,7 +16,7 @@ Control Station Console/BFF  127.0.0.1:18190
 Plasma Manager               127.0.0.1:18280
   |                    \
   v                     v
-Configured PPU          Built-in Mock PPU mock-ppu-01 (default on)
+Configured PPU          Built-in Mock fleet (off until started)
 Plasma Gateway          127.0.80.1: Gateway 18080, Bootstrap 18081, Runtime 18082
 ```
 
@@ -25,8 +25,10 @@ physical PPU runtime, FPGA/PL runtime or Engineering Mock Provider.
 
 ## Built-in Mock PPU
 
-Owner Product Decision 2026-11-28, Gate 1 D1-D7. The profile installs
-`plasma-mock-ppu.service` (user systemd, enabled and started by default):
+Owner Product Decision 2026-11-28, Gate 1 D1-D7; D7 (default on) replaced
+2026-12-25 (#1921). The profile installs `plasma-mock-ppu.service` (user
+systemd) but neither enables nor starts it. An operator starts and stops the
+fleet on `/fleet/mock`:
 
 ```text
 plasma-mock-ppu.service
@@ -59,15 +61,27 @@ plasma-mock-ppu.service
   or reserved, resolves `data/opf/programming-routes/mock-site-simulated.json`
   only for Mock Batches, and records `ppu_class` on every Batch. The Console
   shows `MOCK` on the PPU, the KPIs (`MOCK YIELD`, ...) and `[STATISTICS]` lines.
-- **Opt-out (D7).** `plasmactl install|deploy local-control-station --no-mock-ppu`
-  removes and disables the unit; `--mock-ppu` re-enables it. The choice is
-  persisted in `profile.env` (`PLASMA_LOCAL_CONTROL_STATION_MOCK_PPU`).
+- **Start on demand (#1921).** The Manager (`plasma_manager.mock_fleet`) starts
+  and stops only this one unit: `GET /api/mock-fleet`, `POST
+  /api/mock-fleet/start|stop`, no arguments. A stop is refused while a Batch
+  runs, a result is not confirmed, a PPU is not `IDLE`, or any state cannot be
+  read. It first refuses new Batches, ends the processes, then removes the
+  Mock's registry entries, so a stopped Mock never degrades the fleet. Identity,
+  credentials and Batch history stay. A Mock that exits is shown as failed and
+  is never restarted automatically.
+- **Unreachable Mock.** If a stop is refused because the Mock no longer answers,
+  run `systemctl --user stop plasma-mock-ppu.service`, then press Stop.
+- **Start at boot.** `plasmactl install|deploy local-control-station --mock-ppu`
+  enables the unit; `--no-mock-ppu` returns to the default. Persisted in
+  `profile.env` (`PLASMA_LOCAL_CONTROL_STATION_MOCK_AUTOSTART`). The former
+  `..._MOCK_PPU` setting is not read, so the first deploy of this version stops
+  a running Mock. A deploy without `--mock-ppu` always leaves it stopped.
 - **No repository at runtime.** The Mock runs from the release venv and the
   release's `ppu-control-plane/` (built with the same `_build_control_plane`
   as the PPU Runtime release); it needs no Git, Playwright or CI fixture.
-- **Platform.** Linux only. Its Runtime control socket and G13 admission rely on
-  Linux Unix-socket peer credentials (`SO_PEERCRED`) and 0600 socket files;
-  macOS/Windows are deferred (TODO register).
+- **Platform.** This unit is Linux only. Windows has its own launcher (see the
+  Windows installer document); the macOS package has no Mock and shows it as
+  not supported.
 
 ## Why this profile exists
 
