@@ -31,7 +31,7 @@ class Adapter:
     def startup_sealed_sites(self):
         return set()
 
-    def run(self, site, operation, *, deadline, cancel, image=None):
+    def run(self, site, operation, *, deadline, cancel, image=None, expected_identity=None):
         return {"result": "PASS", "safe_off": self.safe}
 
 
@@ -179,7 +179,7 @@ def test_in_band_worker_engine_identity_is_checked_before_site_grant(tmp_path):
 
 def test_safe_failure_cancellation_and_runtime_restart(tmp_path):
     class SafeFailure(Adapter):
-        def run(self, site, operation, *, deadline, cancel, image=None):
+        def run(self, site, operation, *, deadline, cancel, image=None, expected_identity=None):
             raise worker.TransportFailed("OPENOCD_FLASH_FAILED")
 
     pid = [os.getpid()]

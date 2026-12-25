@@ -87,7 +87,9 @@ try:
     finally:
         # Trusted revoke is the only supported way to remove an admission record.
         # If no record exists after a denied admission, no mutation is needed.
-        if record.exists():
+        # Only our own admission: a denied attempt may have met the Site Worker's
+        # record, which is what keeps an FPGA load out while a Job starts.
+        if out["result"]=="ADMITTED" and record.exists():
             try:
                 revoke=call("revoke")
                 out["revoke"]="PASS" if revoke.returncode==0 and not record.exists() else "FAIL"
