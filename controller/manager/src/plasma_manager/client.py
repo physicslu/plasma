@@ -257,7 +257,7 @@ class PPUHttpClient:
         return self._get("/api/health/ready", frozenset({200, 503}))
 
     def node(self, *, headers: dict[str, str] | None = None) -> tuple[int, dict[str, Any]]:
-        return self._get("/api/node", frozenset({200}), headers=headers)
+        return self._get("/api/node", frozenset({200, 503}), headers=headers)
 
     def status(self) -> tuple[int, dict[str, Any]]:
         return self._get("/api/status", frozenset({200}))
