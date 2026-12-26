@@ -234,6 +234,8 @@
 - **Current** · `Handoff` · `2026-11-14` — [PR-C H1 Site 2 HIL 驗收](development/handoff/2026-11-14-prc-h1-site2-hil.md)：真實 Z2 與 Blue Pill 兩輪實機驗收皆 PASS，涵蓋 canonical 入口的 activation（gen 19→20）與 Resource Reuse 兩條路徑；單一 Job、無重試、Job Binding 與 Resource Set 相符、readback 等於預期 Image、SAFE_OFF 已驗證；退場的 alias 路由回 410（經 BFF 為 404）；多 Site 仍為 NOT_RUN（此 PPU 僅一個實機 Site），BFF per-Target capability 在此站的 mutable registry 政策下未執行，reset 序列未入 receipt。
 - **Reference** · `Site 2` · `PR #1304 Draft` · `Host-only` — [Site 2 REST Flash 失敗診斷（2026-11-05）](development/site2-rest-flash-diagnosis-20261105.md)：既有失敗 Job 的 C3 Adapter／OpenOCD／SAFE_OFF 證據缺口與存取限制；不代表真實故障根因已確認或 Z2 實機 Flash PASS。
 
+- **Gate 1 / Host-only Research, L2 BLOCKED** — [NXP MCXN236VKLT ROM ISP/blhost Compatibility PoC](development/nxp-mcxn236-blhost-l2-compat-poc-gate1.md)：固定 MCXN23x／SEC 26.06／SPSDK 3.10.0 來源與 Mock-only 燒錄契約，未註冊 Provider、不提升 L1/L2、不操作硬體。
+
 ## Deployment
 
 - **Current** · `Host-only` · `#1817 P1` — [PPU Root FPGA code: one update path](deployment/ppu-root-code-unified-update.md)：唯一的 Root code tree `/opt/plasma/privileged/fpga-root` 由一般 Runtime 更新在同一 Coordinator 交易中安裝、驗證、Snapshot 與回復；退役獨立的 Root 升級工具；Engine 與 Catalog 不變；未部署 Z2。
