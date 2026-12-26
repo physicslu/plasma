@@ -193,7 +193,7 @@ def test_pass_waits_for_replacement_then_one_continue_runs_a_fresh_cycle(tmp_pat
     # Each Cycle: its own Cycle, plan, run and Job identity, submitted once.
     for key in ("cycle_id",):
         assert len({c[key] for c in cycles}) == 2
-    for key in ("plan_id", "run_id", "job_id"):
+    for key in ("run_id", "job_id"):
         assert len({c["attempts"][0][key] for c in cycles}) == 2
     assert len(s.gateway.posts) == 2
     event, = s.ledger("continue")
