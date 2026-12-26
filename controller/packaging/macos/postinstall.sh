@@ -101,7 +101,7 @@ INSTALL_HOME="$(user_home "$INSTALL_USER")"
 [ -n "$INSTALL_HOME" ] && [ -d "$INSTALL_HOME" ] || fail "cannot determine home for $INSTALL_USER"
 
 PYTHON_PATH="$(resolve_python "$INSTALL_HOME" || true)"
-[ -n "$PYTHON_PATH" ] || fail "Python >= 3.11 with matching wheel ABI and offline ensurepip not found in stable local locations"
+[ -n "$PYTHON_PATH" ] || fail "Python 3.12 with offline ensurepip not found as python3 in stable Homebrew/system/pyenv locations"
 NODE_PATH="$(resolve_node "$INSTALL_HOME" || true)"
 [ -n "$NODE_PATH" ] || fail "Node.js >= 22.13 not found in stable Homebrew/system/nvm locations"
 

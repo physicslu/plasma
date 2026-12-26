@@ -95,9 +95,11 @@ Acceptance verifies the system application root, activation symlink, runtime pay
 The pilot currently requires:
 
 ```text
-Python >= 3.11
+Python 3.12
 Node.js >= 22.13
 ```
+
+Python must be exactly 3.12 (any patch release): the package carries wheels built for that version, so a newer Python alone is refused. The installer looks for `python3` in `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and `~/.pyenv/versions/*/bin`. Homebrew's `python@3.12` provides only `python3.12` there and is not found; the python.org 3.12 installer provides `/usr/local/bin/python3`. Other versions may stay installed.
 
 The target does not run `pip install`, `npm install`, Git, Vite, Vinext CLI, or Wrangler.
 
@@ -186,7 +188,7 @@ sudo installer \
 
 After LaunchAgents are healthy, Console is local at `http://127.0.0.1:18000/`.
 
-The installer fails if it cannot resolve Python >=3.11 or Node.js >=22.13 for the operator account.
+The installer fails if it cannot resolve Python 3.12 or Node.js >=22.13 for the operator account.
 
 ## 7. Basic uninstall
 
