@@ -11,7 +11,9 @@ from .event_log_fixture import crash_after, event, log_dir
 from .test_acknowledged_unknown_batches import (
     ACK, latched, open_batches, preflight, restarted, unknown,
 )
+from .test_bundle_programming_workflow import ALIAS, CONFIRM_TOKEN, ops_body, ops_workflow
 from .test_production_history import forget_recovery, same_text
+from .test_programming_batch_lanes import one
 from .test_programming_batch_repeat import Session, restart
 
 
@@ -130,3 +132,57 @@ def test_an_unacknowledged_unknown_stays_blocked_without_old_files(tmp_path):
     forget_recovery(tmp_path / "x.json")
     assert len(open_batches(tmp_path)) == 1
     assert latched(restarted(tmp_path))
+
+
+# --------------------- what #1956 proves about a Job, and what an UNKNOWN blocks
+@pytest.mark.parametrize("state", ["cancelled", "timeout"])
+@pytest.mark.parametrize("mode, change, shown, kind", [
+    ("failed_safe", {}, "VERIFIED", "FAILED_SAFE_OFF_VERIFIED"),
+    ("denied", {}, "NOT_TOUCHED", "PRE_HARDWARE_DENIED"),
+    ("failed_safe", {"safety": None}, "NOT_VERIFIED", None)])
+def test_the_safety_proof_of_an_ended_job_is_kept(tmp_path, state, mode, change, shown, kind):
+    workflow, _c, _g = ops_workflow(tmp_path, job_final=state,
+                                    worker_refusal={"mode": mode, **change})
+    plan = workflow.plan(ALIAS, ops_body(["erase", "program", "verify"]))["plan"]
+    run = workflow.start(ALIAS, {"plan_id": plan["plan_id"], "confirm": CONFIRM_TOKEN})["run"]
+    run = workflow.run_status(ALIAS, run["run_id"])["run"]
+    workflow.production_log.flush_pending()
+    result, = [data["result"] for _, text, data in same_text(tmp_path) if b" RUN.RESULT " in text]
+    assert (result["outcome"], result["reason"]) == (run["outcome"], run["reason"])
+    assert result["outcome"] == "FAIL"
+    assert result["safe_off_state"] == run["receipt"]["safe_off_state"] == shown
+    assert (result["site_safety"] or {}).get("class") == kind
+
+
+def test_a_batch_beside_an_unknown_site_is_kept_and_counted_once(tmp_path):
+    h, batch, runs = unknown(tmp_path, sites=(1, 2, 3), unknown_sites=(1,))
+    h.gateways["z2"].unknown.clear()
+    h.done.clear()
+    h.start([one("z2", 1, 2, 3)])
+    again = h.finish()
+    held = again["units"][0]
+    assert (held["outcome"], held["reason"]) == (
+        "BLOCKED", "ADMISSION_OUTCOME_UNKNOWN_UNRESOLVED")
+    ids = [batch["batch_id"], again["batch_id"]]
+
+    def cycles(batches):
+        pages = [batches.cycle_records(i) for i in ids]
+        assert all((p["missing_records"], p["missing_files"]) == (0, []) for p in pages)
+        # A Batch read from history also lists the Site that was held (no Cycle).
+        return [[r for r in p["records"] if r["type"] == "cycle"] for p in pages]
+    before = cycles(h.batches)
+    h.workflow.production_log.rotate("manual")
+    same_text(tmp_path / "x.json")
+    assert forget_recovery(tmp_path / "x.json")
+
+    new = restarted(tmp_path)
+    assert cycles(new) == before
+    passed = [r["cycle_id"] for page in before for r in page if r["outcome"] == "PASS"]
+    assert len(passed) == len(set(passed)) == 4
+    # Without the old files: still only the Site of the unknown is held.
+    asks = new.workflow._unknown_latched
+    assert asks("z2", 1, "new").run_id == runs["z2", 1]
+    assert asks("z2", 2, "new") is None
+    assert asks("z2", 2) is not None and asks("z2", 2, ids[0]) is not None
+    new.acknowledge("z2", runs["z2", 1], ACK)
+    assert asks("z2", 1, "new") is None
