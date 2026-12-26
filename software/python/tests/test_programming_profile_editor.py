@@ -647,7 +647,7 @@ def test_a_profile_write_never_hides_a_changed_catalog(manager, warm_catalog):
 def batch_rig(tmp_path, catalog_db, effective_sha, spawn_batch=None, *, aliases=("z2",),
               gateways=None, per_alias=None):
     """``gateways`` (dict) receives one fake PPU per alias when given."""
-    from .test_bundle_programming_workflow import EXTRA_RESOURCES  # noqa: F401
+    from .test_bundle_programming_workflow import CLOCK, EXTRA_RESOURCES  # noqa: F401
     from .test_programming_batch_targets import (
         ACTIVE_SHA, Coordinators, FakeCoordinator, MultiplexGateway, Registry, image)
 
@@ -669,7 +669,8 @@ def batch_rig(tmp_path, catalog_db, effective_sha, spawn_batch=None, *, aliases=
         gateway_client_factory=lambda endpoint, timeout: by_endpoint[endpoint],
         gate=PPUOperationGate(), request_timeout_s=5.0, routes_root=root,
         journal_path=tmp_path / "runs.json",
-        sleep=lambda _s: None, spawn=lambda target: target(), poll_interval_s=0.0)
+        sleep=lambda _s: None, spawn=lambda target: target(), poll_interval_s=0.0,
+        monotonic=CLOCK)
     workflow.profiles = ProgrammingProfileService(
         workflow, repository_path=lambda: catalog_db, electrical=lambda _i: None)
     batches = ProgrammingBatchCoordinator(

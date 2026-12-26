@@ -32,6 +32,7 @@ from plasma_manager.server import PPUOperationGate
 from plasma_opf import bundle_v3
 
 from .test_bundle_programming_workflow import (
+    CLOCK,
     ICPN, ROUTES, FakeCoordinator, FakeGateway, image,
 )
 from .event_log_fixture import log_snapshot, stored_journal
@@ -105,7 +106,10 @@ class MultiplexGateway(FakeGateway):
 
     def relay(self, method, path, **kwargs):
         if method == "GET" and path.endswith("/receipt"):
-            child = self.jobs[path.split("/")[3]]
+            child = self.jobs.get(path.split("/")[3])
+            if child is None:
+                CLOCK.expire()
+                return self._resp(404, {"ok": False})
             return child.relay(method, path, **kwargs)
         with self.job_lock:
             if method == 'POST' and path == '/api/pre-start-time-sync':
@@ -143,6 +147,8 @@ class MultiplexGateway(FakeGateway):
                         if key != 'token'}
                 if not getattr(self, '_status_jobs_managed', False):
                     for job_id, child in list(self.jobs.items())[-32:]:
+                        if child.never_found:
+                            continue
                         _, _, job_raw = child.relay('GET', '/api/status?job=' + job_id, **kwargs)
                         job = json.loads(job_raw)['job']
                         if job['state'] in ('queued', 'running'):
@@ -207,7 +213,8 @@ def rig(tmp_path, *, aliases=("z2",), sites=(2, 3), spawn_batch=None, per_alias=
         gateway_client_factory=lambda endpoint, timeout: by_endpoint[endpoint],
         gate=PPUOperationGate(), request_timeout_s=5.0, routes_root=root,
         journal_path=tmp_path / "runs.json",
-        sleep=lambda _s: None, spawn=lambda target: target(), poll_interval_s=0.0)
+        sleep=lambda _s: None, spawn=lambda target: target(), poll_interval_s=0.0,
+        monotonic=CLOCK)
     batches = ProgrammingBatchCoordinator(
         workflow, journal_path=tmp_path / "batches.json", platform_gate=platform_gate,
         platform_gate_evidence=platform_gate_evidence,
@@ -457,9 +464,12 @@ def test_untrusted_admission_keeps_job_unknown_and_never_resubmits(tmp_path, fau
 
 
 @pytest.mark.parametrize("fault, partial", [
-    ("http_400", True), ("http_500", True), ("response_loss", True),
+    ("http_400", True), ("http_500", True), ("http_500", False), ("response_loss", True),
     ("response_loss", False), ("timeout", False)])
-def test_post_admission_response_fault_keeps_all_possible_jobs_unknown(tmp_path, fault, partial):
+def test_post_admission_response_fault_never_resends_a_possible_job(tmp_path, fault, partial):
+    """An unusable answer leaves every Job UNKNOWN. With no answer at all
+    (#1918) the Jobs the PPU holds are found; one it does not show stays UNKNOWN."""
+    found = fault in ("response_loss", "timeout") and not partial
     batches, workflow, gateways, _ = rig(tmp_path)
     gateway = gateways["z2"]
     if partial:
@@ -480,8 +490,10 @@ def test_post_admission_response_fault_keeps_all_possible_jobs_unknown(tmp_path,
     gateway.relay = fail_after_admission
     started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)]))
     batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
-    assert batch["outcome"] == "OUTCOME_UNKNOWN"
+    assert batch["outcome"] == ("PASS" if found else "OUTCOME_UNKNOWN")
     assert len(gateway.jobs) == len(gateway.posts) == (1 if partial else 2)
+    if found:
+        return
     again = batches.start_batch(with_start(workflow, [one("z2", 2)]))["batch"]
     assert again["outcome"] == "BLOCKED" and len(gateway.posts) == (1 if partial else 2)
 

@@ -168,6 +168,19 @@ class _OutcomeUnknown(Exception):
         self.reason = reason
 
 
+class _SubmissionUnanswered(_OutcomeUnknown):
+    """The one Job POST got no answer: the PPU may hold the Job or not.
+
+    ``started`` is when the POST began; the Job deadline counts from it.
+    """
+
+    def __init__(self, started: float, elapsed_s: float, cause: Exception) -> None:
+        super().__init__("JOB_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT")
+        self.started = started
+        self.elapsed_ms = round(elapsed_s * 1000)
+        self.cause = type(cause).__name__
+
+
 def default_routes_root() -> Path | None:
     """Explicit route root, else the shared Runtime Evidence Root contract.
 
@@ -2279,8 +2292,13 @@ class BundleProgrammingWorkflow:
                        asset_set_sha256=expected_set,
                        resource_set_sha256=plan.resource_set_sha256,
                        generation=report.get("generation"))
-            job_id = self._submit_once(run, plan, client)
-            job = self._poll_job(run, client, job_id)
+            try:
+                job_id, unanswered = self._submit_once(run, plan, client), None
+            except _SubmissionUnanswered as exc:
+                # Never sent again: only the recorded Job ID is looked up.
+                job_id, unanswered = run.job["job_id"], exc
+                self._record_unanswered(run, plan, exc)
+            job = self._poll_job(run, client, job_id, unanswered)
             self._verify(run, plan, job, client)
         except _OutcomeUnknown as exc:
             self._update(run, state="finished", outcome="OUTCOME_UNKNOWN", reason=exc.reason)
@@ -2629,6 +2647,8 @@ class BundleProgrammingWorkflow:
                     headers={"Accept": "application/json", "Content-Type": "application/json"},
                     body=json.dumps(command, sort_keys=True).encode("utf-8"),
                     timeout_s=max(self.request_timeout_s, 18.0), max_response_bytes=65536)
+            except (PPUHTTPError, TimeoutError, ConnectionError) as exc:
+                raise _SubmissionUnanswered(started, self.monotonic() - started, exc) from exc
             except Exception as exc:
                 raise _OutcomeUnknown("JOB_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT") from exc
             finally:
@@ -2729,8 +2749,41 @@ class BundleProgrammingWorkflow:
                     severity="INFO") for run, _, job_id, state in acknowledged])
         return results
 
-    def _poll_job(self, run: _Run, client: Any, job_id: str) -> dict[str, Any]:
-        deadline = self.monotonic() + self.job_deadline_s
+    def _record_unanswered(self, run: _Run, plan: _Plan, lost: _SubmissionUnanswered) -> None:
+        """Keep the lost answer on the Run, whatever its result will be."""
+        with self._lock:
+            run.steps.append({"step": f"{plan.operation.upper()}_SUBMIT",
+                              "result": "UNANSWERED", "at": _now(),
+                              "job_id": run.job["job_id"], "error": lost.cause,
+                              "elapsed_ms": lost.elapsed_ms})
+            run.updated_at = _now()
+            self._emit_locked([self._run_event(
+                run, "RUN.SUBMIT_UNANSWERED",
+                f"JOB {run.job['job_id']} {lost.cause} after {lost.elapsed_ms} ms; "
+                f"looking up the same Job", fields=("steps",), severity="WARN")])
+
+    def _record_found(self, run: _Run, job: Mapping[str, Any]) -> None:
+        """The PPU holds the Job whose POST got no answer."""
+        with self._lock:
+            run.state = "running"
+            run.job = {"job_id": job["job_id"], "state": job.get("state")}
+            run.steps.append({"step": f"{run.plan['operation'].upper()}_SUBMIT",
+                              "result": "FOUND", "at": _now(), "job_id": job["job_id"]})
+            run.updated_at = _now()
+            self._emit_locked([self._run_event(
+                run, "RUN.SUBMITTED", f"JOB {job['job_id']} {job.get('state')} found by Job ID",
+                fields=("state", "job", "steps"), severity="INFO")])
+
+    def _poll_job(self, run: _Run, client: Any, job_id: str,
+                  unanswered: _SubmissionUnanswered | None = None) -> dict[str, Any]:
+        """Observe one submitted Job, read-only, until it is terminal.
+
+        ``unanswered``: its POST got no answer. Until the PPU shows the Job,
+        a missing or unreadable Job proves neither that it runs nor that it
+        does not, so the lookup goes on up to the same Job deadline.
+        """
+        deadline = (self.monotonic() if unanswered is None else unanswered.started
+                    ) + self.job_deadline_s
         admitted_at = time.monotonic()
         endpoint = getattr(client, "endpoint", None)
         observer = self.status_observer if isinstance(endpoint, str) else None
@@ -2786,6 +2839,8 @@ class BundleProgrammingWorkflow:
                     try:  # /api/node: Site rows, no terminal evidence
                         job = observed(status, [])
                     except Exception:
+                        if unanswered is not None:
+                            raise  # not found yet: no full Status per lookup
                         # A Job ends in Runtime memory before its Receipt is
                         # durable, so an unreadable Receipt proves nothing:
                         # the full Status holds that terminal evidence.
@@ -2800,9 +2855,18 @@ class BundleProgrammingWorkflow:
                             continue
                         job = observed(status, status.get("terminal_evidence"))
             except Exception as exc:
+                if unanswered is not None and isinstance(
+                        exc, (_StepFailure, _OutcomeUnknown, PPUHTTPError)):
+                    if self.monotonic() >= deadline:
+                        raise unanswered from exc
+                    self.sleep(self.job_poll_interval_s)
+                    continue
                 raise _OutcomeUnknown("JOB_STATUS_UNKNOWN_DO_NOT_RESUBMIT") from exc
             if not isinstance(job, dict) or job.get("job_id") != job_id:
                 raise _OutcomeUnknown("JOB_STATUS_IDENTITY_UNKNOWN")
+            if unanswered is not None:
+                self._record_found(run, job)
+                unanswered = None
             progress = {k: job.get(k) for k in ("job_id", "state", "stage", "stage_state", "stage_states", "stage_events", "attempt", "progress_percent",
                                                 "bytes_done", "bytes_total")}
             # Progress and stage are volatile. Preserve the accepted Job ID in
