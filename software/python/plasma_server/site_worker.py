@@ -86,6 +86,8 @@ class SiteWorker:
     def cancel(self, runtime: JobRuntime) -> None:
         if runtime.state.terminal:
             return
+        if not runtime.cancel_requested:
+            runtime.cancelled_at = time.monotonic()
         runtime.cancel_requested = True
         runtime.cancel_event.set()
         if runtime.active_task and not runtime.active_task.done():
@@ -458,7 +460,13 @@ class SiteWorker:
                         runtime.active_task, timeout=max(0.0, job_deadline - time.monotonic()))
                     final_error = None
                 except TimeoutError as exc:
+                    # A cancel accepted in time stays one, however long the clean-up took.
+                    cancelled = (runtime.cancelled_at is not None
+                                 and runtime.cancelled_at < job_deadline)
                     final_error = PlasmaError(
+                        ErrorCode.OPERATION_CANCELLED, "job was cancelled",
+                        original_exception=exc,
+                    ) if cancelled else PlasmaError(
                         ErrorCode.OPERATION_TIMEOUT,
                         f"operation exceeded {request.timeout_s:.3f} seconds",
                         recoverable=True,
