@@ -43,10 +43,17 @@ class FakePPUClient:
             "ok": True,
             "gateway": "alive",
             "execution": "ready",
-            "ppu_id": self.scenario.get("readiness_ppu_id", self.scenario["ppu_id"]),
+            "ppu_id": self.scenario["ppu_id"],
         }
 
     def node(self):
+        # As the Gateway: one Runtime snapshot answers readiness and node.
+        if self.scenario.get("offline"):
+            raise PPUTransportError("simulated PPU offline")
+        if self.scenario.get("bad_live"):
+            raise PPUHTTPError("/api/node returned invalid JSON")
+        if self.scenario.get("unready"):
+            return self.readiness()
         site_count = self.scenario["site_count"]
         enabled_site_count = self.scenario.get("enabled_site_count", site_count)
         return 200, {
@@ -377,7 +384,7 @@ class FleetAggregatorTests(unittest.TestCase):
         self.assertFalse(item["gateway_live"])
         self.assertEqual(item["transport_state"], "reachable")
         self.assertEqual(item["execution_state"], "unknown")
-        self.assertIn("liveness payload", item["errors"][0])
+        self.assertIn("invalid JSON", item["errors"][0])
 
     def test_duplicate_ppu_identity_is_excluded_from_trusted_topology_totals(self):
         FakePPUClient.scenarios["http://duplicate"] = {
@@ -399,30 +406,18 @@ class FleetAggregatorTests(unittest.TestCase):
         self.assertTrue(snapshot["ppus"][0]["identity_conflict"])
         self.assertTrue(snapshot["ppus"][1]["identity_conflict"])
 
-    def test_readiness_node_and_status_identity_must_agree(self):
-        FakePPUClient.scenarios["http://ready-mismatch"] = {
-            "ppu_id": "ppu-real",
-            "readiness_ppu_id": "ppu-other",
-            "site_count": 2,
-        }
+    def test_node_and_status_identity_must_agree(self):
         FakePPUClient.scenarios["http://status-mismatch"] = {
             "ppu_id": "ppu-status-real",
             "status_ppu_id": "ppu-status-other",
             "site_count": 2,
         }
 
-        ready_mismatch = FleetAggregator(
-            self.config(["http://ready-mismatch"]),
-            FakePPUClient,
-        ).fleet_snapshot()
         status_mismatch = FleetAggregator(
             self.config(["http://status-mismatch"]),
             FakePPUClient,
         ).fleet_snapshot()
 
-        self.assertTrue(ready_mismatch["degraded"])
-        self.assertEqual(ready_mismatch["summary"]["identified_ppus"], 0)
-        self.assertIn("disagree on ppu_id", ready_mismatch["ppus"][0]["errors"][0])
         self.assertTrue(status_mismatch["degraded"])
         self.assertEqual(status_mismatch["summary"]["identified_ppus"], 0)
         self.assertIn("disagree on ppu.ppu_id", status_mismatch["ppus"][0]["errors"][0])

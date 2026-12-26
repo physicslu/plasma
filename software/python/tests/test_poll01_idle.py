@@ -40,6 +40,7 @@ class Client:
 
     down = None
     alter = None   # rewrites one readiness answer
+    alter_node = None
 
     def get(self, path):
         self.paths.append(path)
@@ -49,8 +50,11 @@ class Client:
             raise PPUTransportError("down") from self.down
         if path == "/api/health/ready" and self.alter is not None:
             status, body = self.alter(status, body)
-        if path == "/api/health/ready" and self.old_ppu:
-            body.pop("operation_state", None), body.pop("revision", None)
+        if path == "/api/node" and self.alter_node is not None:
+            status, body = self.alter_node(status, body)
+        if path in ("/api/health/ready", "/api/node") and self.old_ppu:
+            row = body.get("ppu", body)
+            row.pop("operation_state", None), row.pop("revision", None)
         return status, body
 
     def liveness(self):
@@ -105,9 +109,9 @@ async def finish(stack, job_id):
 
 
 
-READY, FULL = ["/api/health/ready"], ["/api/health/live", "/api/health/ready", "/api/node"]
-#: The full round reuses the readiness answer that ended the IDLE rounds.
-CHANGED = ["/api/health/ready", "/api/health/live", "/api/node"]
+READY, FULL = ["/api/health/ready"], ["/api/node"]
+#: The readiness answer that ended the IDLE rounds, then the node round.
+CHANGED = READY + FULL
 
 
 def release(stack):
@@ -362,26 +366,48 @@ def test_one_failed_ppu_changes_nothing_for_an_idle_peer():
     ("ppu_id missing", lambda c, b: (c, {k: v for k, v in b.items() if k != "ppu_id"})),
     ("ppu_id empty", lambda c, b: (c, {**b, "ppu_id": ""})),
     ("another ppu_id", lambda c, b: (c, {**b, "ppu_id": "another"}))])
-def test_an_idle_round_accepts_no_answer_the_full_round_refuses(name, alter):
+def test_an_odd_idle_answer_is_never_reused_and_the_node_decides(name, alter):
     """IDLE, revision and all other fields stay valid; only one check fails."""
     async def body(s):
         await s.round()
         assert (await s.round())[1] == READY
         s.client.alter = alter
-        fast, seen = await s.round()
-        assert seen[:2] == CHANGED[:2]            # judged by the full round, same answer
-        assert fast["errors"] and fast["sites"] == [] and fast["ppu"] is None
-        full, seen = await s.round()              # no known round: the full round alone
-        assert seen[:2] == FULL[:2]
-        assert fast == full
+        item, seen = await s.round()
+        assert seen == CHANGED                    # not served from the known round
+        _, fresh = await s.stack.api("GET", "/api/node")
+        assert item["errors"] == [] and item["ppu"] == fresh["ppu"] and item["sites"] == fresh["sites"]
         s.client.alter = None
+        assert (await s.round())[1] == READY
+    scenario(body)
+
+
+@pytest.mark.parametrize("name,alter,live", [
+    ("not ok", lambda c, b: (c, {**b, "ok": False}), True),
+    ("ok is not a boolean", lambda c, b: (c, {**b, "ok": 1}), True),
+    ("ok missing", lambda c, b: (c, {k: v for k, v in b.items() if k != "ok"}), True),
+    ("503", lambda c, b: (503, {"ok": False, "error": {"message": "down"}}), False),
+    ("ppu missing", lambda c, b: (c, {k: v for k, v in b.items() if k != "ppu"}), True),
+    ("ppu_id empty", lambda c, b: (c, {**b, "ppu": {**b["ppu"], "ppu_id": ""}}), True),
+    ("contract version", lambda c, b: (c, {**b, "contract_version": "2"}), True),
+    ("not a PPU", lambda c, b: (c, {**b, "node_role": "manager"}), True)])
+def test_a_bad_node_answer_is_refused_and_leaves_no_idle_round(name, alter, live):
+    async def body(s):
+        s.client.alter_node = alter
+        for _ in range(2):
+            item, seen = await s.round()
+            # 503 names the Runtime by itself; anything else is diagnosed.
+            assert seen == (FULL + ["/api/health/live", "/api/health/ready"] if live else FULL)
+            assert item["errors"] and item["sites"] == [] and item["ppu"] is None
+            assert item["contract_compatible"] is False and item["gateway_live"] is True
+            assert item["execution_ready"] is live
+        s.client.alter_node = None
         assert (await s.round())[1] == FULL
         assert (await s.round())[1] == READY
     scenario(body)
 
 
 def test_an_idle_round_needs_an_alive_gateway():
-    """Liveness is its own request in the full round, so that round decides."""
+    """Any other Gateway answer is judged by the node round."""
     async def body(s):
         await s.round()
         assert (await s.round())[1] == READY

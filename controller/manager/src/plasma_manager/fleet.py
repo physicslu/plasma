@@ -252,46 +252,23 @@ class FleetAggregator:
                         operation_state="IDLE", ppu=dict(known[1]), sites=list(known[2]))
                     return result
 
+            started_at = monotonic()
             try:
-                _, live = client.liveness()
-            except PPUTransportError as exc:
-                result["transport_state"] = "unreachable"
-                result["errors"].append(str(exc))
-                return result
+                node_status, node = client.node()
+                if node_status != 503:
+                    self._validate_node(node)
             except PPUHTTPError as exc:
-                # The client received an HTTP response but could not satisfy the
-                # liveness contract (status/payload/JSON). Transport therefore worked.
-                result["transport_state"] = "reachable"
-                result["errors"].append(str(exc))
-                return result
-
-            # Reaching an HTTP response is distinct from satisfying the fleet contract.
-            # Contract/payload errors must not be reported as network outages.
+                self._diagnose(client, result, exc)
+                raise
             result["transport_state"] = "reachable"
-            if live.get("ok") is not True or live.get("gateway") != "alive":
-                raise PPUHTTPError("liveness payload does not declare an alive Gateway")
             result["gateway_live"] = True
-
-            readiness_status, readiness = answer or client.readiness()
-            if readiness_status == 503 or readiness.get("execution") != "ready":
+            if node_status == 503:
                 result["execution_state"] = "unavailable"
-                error = readiness.get("error")
+                error = node.get("error")
                 message = error.get("message") if isinstance(error, dict) else None
-                result["errors"].append(str(message or "local PPU execution is unavailable"))
-                return result
-            if readiness.get("ok") is not True:
-                raise PPUHTTPError("readiness payload is invalid")
-            readiness_ppu_id = readiness.get("ppu_id")
-            if not isinstance(readiness_ppu_id, str) or not readiness_ppu_id:
-                raise PPUHTTPError("readiness payload is missing ppu_id")
+                raise PPUHTTPError(str(message or "local PPU execution is unavailable"))
             result["execution_ready"] = True
             result["execution_state"] = "ready"
-
-            started_at = monotonic()
-            _, node = client.node()
-            self._validate_node(node)
-            if readiness_ppu_id != node["ppu"]["ppu_id"]:
-                raise PPUHTTPError("/api/health/ready and /api/node disagree on ppu_id")
             result["contract_compatible"] = True
 
             if isinstance(node.get("sites"), list):
@@ -306,8 +283,8 @@ class FleetAggregator:
             result["ppu"] = dict(node["ppu"])
             result["sites"] = list(status["sites"])
             result["operation_state"] = status["ppu"].get("operation_state")
-            key = self._idle_key(readiness)
-            if key is not None and key == self._idle_key(node["ppu"]) == self._idle_key(status["ppu"]):
+            key = self._idle_key(node["ppu"])
+            if key is not None and key == self._idle_key(status["ppu"]):
                 # A reused row never repeats the Resource verdict of an earlier round.
                 self._idle_rounds[entry.endpoint] = (key, result["ppu"], [
                     {**site, "execution_capabilities": None} for site in result["sites"]])
@@ -315,6 +292,29 @@ class FleetAggregator:
         except Exception as exc:
             result["errors"].append(str(exc))
             return result
+
+    @staticmethod
+    def _diagnose(client: Any, result: dict[str, Any], exc: PPUHTTPError) -> None:
+        """Only after a failed node read: is it the network, the Gateway or the Runtime?"""
+        if isinstance(exc, PPUTransportError) and isinstance(exc.__cause__, URLError):
+            result["transport_state"] = "unreachable"
+            return
+        try:
+            _, live = client.liveness()
+        except PPUTransportError:
+            result["transport_state"] = "unreachable"
+            return
+        except PPUHTTPError:
+            live = {}
+        result["transport_state"] = "reachable"
+        result["gateway_live"] = live.get("ok") is True and live.get("gateway") == "alive"
+        if isinstance(exc, PPUTransportError) or not result["gateway_live"]:
+            return
+        status, ready = client.readiness()
+        if status == 503 or ready.get("execution") != "ready":
+            result["execution_state"] = "unavailable"
+        elif ready.get("ok") is True:
+            result["execution_ready"], result["execution_state"] = True, "ready"
 
     @staticmethod
     def _validate_node(node: dict[str, Any]) -> None:
