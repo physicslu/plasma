@@ -106,7 +106,7 @@ This section specifies PPU Host authority and safety invariants, **not** OPF Cor
 
 - Consolidate **Ownership / Lease / Lock** behind one atomic Site Session grant and one fencing generation/token. This is a *target state*, not a claim that today’s runtime has already been migrated.
 - AVAILABLE → ACTIVE after resource admission. On normal completion, release only after verified safe termination. Timeout or cancellation triggers bounded cleanup and SAFE_OFF/owner verification; proven safe failures return to PPU Job policy. A stale owner or unverifiable SAFE_OFF denies new hardware admission and enters RECOVERY / SEALED as appropriate.
-- `site<N>.sealed` is persistent safety evidence, not an expiring lease. It must not be deleted or ignored merely because the single Job deadline elapsed. Recovery uses the existing authorized operator procedure and independently verifies SAFE_OFF.
+- `site<N>.sealed` is persistent safety evidence, not an expiring lease. It must not be deleted or ignored merely because the single Job deadline elapsed. Recovery (`ps/runtime/ppu_site_recovery.py`) independently verifies SAFE_OFF; the Site Worker runs it by itself, at most 3 times per seal, or an operator does ([rules](site-safety-evidence-v1.md#a-sealed-site-1956-pr-c)).
 - PPU-wide image/reload guard remains separate in **scope**, but belongs to the same Resource/Safety authority; do not hand FPGA configuration authority to a Provider.
 
 ## Original OPF-1 through OPF-5 migration plan — historical PPU integration scope

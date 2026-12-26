@@ -157,6 +157,8 @@ class PackageActionRuntime:
                 and hasattr(site_manager, "_site_worker_status_reader")):
             site_manager._site_worker_status_reader = lambda timeout_s: site_worker.call(
                 "status", _socket_timeout_s=timeout_s)
+            site_manager._site_worker_verifier = lambda site, timeout_s: site_worker.call(
+                "verify_site", site=site, _socket_timeout_s=timeout_s)
         for interface in getattr(site_manager, "provider_interfaces", {}).values():
             interface.wire_runtime(self._run_programming_package)
 

@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Stage C Seal Operator Recovery (root CLI on the PPU; NOT an IPC operation).
+"""Site seal recovery: the one way back from ``<state>/seals/site<N>.sealed``.
 
-A Site seal (``<state>/seals/site<N>.sealed``) is never cleared by a Worker
-restart, a session end or any Package request. This explicit, operator-run
-procedure is the ONLY way back, and only when every precondition is proven:
+A seal is never cleared by a Worker restart, a session end or any Package
+request. The Site Worker runs this procedure by itself (``ownership`` given: it
+holds the Site), at most ``MAX_ATTEMPTS`` times per seal. The root CLI below is
+the operator's way, with the Worker stopped. Every precondition must be proven:
 
   1. the seal marker exists and is well-formed;
-  2. the Site Worker service is NOT running (no in-memory owner of the seal);
+  2. the Site Worker service is NOT running (no in-memory owner of the seal),
+     or it is the caller and holds the Site's lock;
   3. the Runtime reports no active execution lease (or the Runtime is down);
+     for the Worker: no Session owns the Site;
   4. no OpenOCD process and no Site admission record (single owner absent);
   5. the Hardware Adapter re-verifies SAFE_OFF for that Site.
 
@@ -36,6 +39,8 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 EVIDENCE_SCHEMA = "plasma.ppu.site-seal-recovery.v1"
+#: Automatic verifications per seal: each one briefly drives SWD.
+MAX_ATTEMPTS = 3
 
 
 def _marker(seal_dir: Path, site: int) -> tuple[Path, dict | None]:
@@ -49,14 +54,22 @@ def _marker(seal_dir: Path, site: int) -> tuple[Path, dict | None]:
     return path, data if isinstance(data, dict) else {"unparseable": True}
 
 
-def checks(site: int, *, adapter, seal_dir: Path, worker_active: Callable[[], bool | None],
-           runtime_lease: Callable[[], str]) -> dict[str, Any]:
+def checks(site: int, *, adapter, seal_dir: Path,
+           worker_active: Callable[[], bool | None] | None = None,
+           runtime_lease: Callable[[], str] | None = None,
+           ownership: Callable[[], Mapping[str, str]] | None = None) -> dict[str, Any]:
     """Read-only precondition matrix. Values: PASS / FAIL / UNKNOWN."""
     path, marker = _marker(seal_dir, site)
     out: dict[str, Any] = {"site": site, "marker_path": str(path), "marker": marker}
     out["seal_present"] = ("PASS" if marker and not marker.get("unparseable") and marker.get("site") == site
                            else "FAIL")
     out["site_supported"] = "PASS" if site in adapter.supported_sites else "FAIL"
+    if ownership is not None:
+        owned = dict(ownership())
+        out.update(owned)
+        out["preconditions"] = "PASS" if all(value == "PASS" for value in (
+            out["seal_present"], out["site_supported"], *owned.values())) else "BLOCKED"
+        return out
     active = worker_active()
     out["worker_stopped"] = "PASS" if active is False else "FAIL" if active else "UNKNOWN"
     lease = runtime_lease()
@@ -110,8 +123,24 @@ def _write_evidence(evidence_dir: Path, site: int, outcome: str, payload: Mappin
     return path
 
 
+def _seal_evidence(evidence_dir: Path, kind: str, seal: str) -> list[Path]:
+    """This seal's records of one kind, oldest first. Raises if unreadable."""
+    return sorted((evidence_dir / name for name in os.listdir(evidence_dir)
+                   if name.endswith(f"-{kind}-{seal}.json")),
+                  key=lambda path: path.lstat().st_mtime_ns)
+
+
+def _last_error(evidence_dir: Path, seal: str) -> str:
+    try:
+        return str(json.loads(_seal_evidence(evidence_dir, "denied", seal)[-1].read_text())["error"])
+    except (OSError, ValueError, LookupError, TypeError):
+        return "VERIFICATION_INTERRUPTED"
+
+
 def recover(site: int, *, operator: str, adapter, seal_dir: Path, evidence_dir: Path,
-            worker_active: Callable[[], bool | None], runtime_lease: Callable[[], str],
+            worker_active: Callable[[], bool | None] | None = None,
+            runtime_lease: Callable[[], str] | None = None,
+            ownership: Callable[[], Mapping[str, str]] | None = None,
             timeout_s: float = 60.0) -> dict[str, Any]:
     if not re.fullmatch(r"[A-Za-z0-9_.@-]{1,64}", operator or ""):
         raise SystemExit("OPERATOR_NAME_REQUIRED")
@@ -120,17 +149,19 @@ def recover(site: int, *, operator: str, adapter, seal_dir: Path, evidence_dir: 
     lock = os.open(evidence_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         return _recover(site, operator, adapter, seal_dir, evidence_dir, worker_active,
-                        runtime_lease, timeout_s, lock)
+                        runtime_lease, ownership, timeout_s, lock)
     finally:
         os.close(lock)
 
 
 def _recover(site: int, operator: str, adapter, seal_dir: Path, evidence_dir: Path,
-             worker_active: Callable[[], bool | None], runtime_lease: Callable[[], str],
+             worker_active: Callable[[], bool | None] | None,
+             runtime_lease: Callable[[], str] | None,
+             ownership: Callable[[], Mapping[str, str]] | None,
              timeout_s: float, lock: int) -> dict[str, Any]:
     def check() -> dict[str, Any]:
         return checks(site, adapter=adapter, seal_dir=seal_dir, worker_active=worker_active,
-                      runtime_lease=runtime_lease)
+                      runtime_lease=runtime_lease, ownership=ownership)
 
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -139,11 +170,15 @@ def _recover(site: int, operator: str, adapter, seal_dir: Path, evidence_dir: Pa
         locked = False
     pre = check()
     record: dict[str, Any] = {"operator": operator, "time": time.time(), "checks": pre}
+    attempt: Path | None = None
+    kind = "denied"
 
     def denied(result: str = "DENIED_STILL_SEALED", **detail: Any) -> dict[str, Any]:
         record.update(result=result, **detail)
+        if ownership is not None and attempt is None:
+            return record  # asked again every minute, hardware untouched: no file
         try:
-            record["evidence"] = str(_write_evidence(evidence_dir, site, "denied", record))
+            record["evidence"] = str(_write_evidence(evidence_dir, site, kind, record))
         except OSError as exc:
             record.update(evidence=None, evidence_error=type(exc).__name__)
         return record
@@ -151,10 +186,28 @@ def _recover(site: int, operator: str, adapter, seal_dir: Path, evidence_dir: Pa
     if not locked:
         return denied(error="RECOVERY_IN_PROGRESS")
     if pre["preconditions"] != "PASS":
-        return denied()
+        return denied(**({} if ownership is None else {"error": "SITE_OWNER_PRESENT"
+                         if pre["seal_present"] == "PASS" else "SEAL_UNREADABLE"}))
+    if ownership is not None:
+        # Counted per seal and durable before the hardware is touched, so that
+        # neither a restart nor a crash during a verification adds one.
+        seal = hashlib.sha256(json.dumps(pre["marker"], sort_keys=True).encode()).hexdigest()[:16]
+        try:
+            used = len(_seal_evidence(evidence_dir, "attempt", seal))
+            if used >= MAX_ATTEMPTS:
+                return denied(error="SAFE_OFF_ATTEMPTS_USED:" + _last_error(evidence_dir, seal))
+            record["attempt"] = used + 1
+            attempt = _write_evidence(evidence_dir, site, f"attempt-{seal}", record)
+        except OSError as exc:
+            return denied(error="EVIDENCE_NOT_DURABLE:" + type(exc).__name__)
+        kind = f"denied-{seal}"
     try:
         verify = dict(adapter.verify_safe_off(site, deadline=time.monotonic() + timeout_s))
     except Exception as exc:  # TransportDenied / TransportUnknown / anything: stay sealed
+        if attempt is not None and getattr(exc, "before_hardware", False):
+            with contextlib.suppress(OSError):  # still there: it counts
+                attempt.unlink()
+            attempt = None
         return denied(safe_off="FAIL", error=getattr(exc, "code", type(exc).__name__))
     # Re-check after the hardware step: nothing may have changed meanwhile.
     post = check()
