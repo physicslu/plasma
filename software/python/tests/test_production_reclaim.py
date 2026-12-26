@@ -328,7 +328,8 @@ def test_a_crash_at_any_step_of_the_rotation_loses_nothing(tmp_path, monkeypatch
 
     def gone(self, *args, **kwargs):
         unlink(self, *args, **kwargs)
-        raise Crash
+        if self.name == target:                                     # Windows also unlinks temporary files
+            raise Crash
     with monkeypatch.context() as patch:
         if step == "unlink":
             patch.setattr(pl.Path, "unlink", gone)
