@@ -95,7 +95,7 @@ def test_the_worker_states_at_the_close_only_what_it_proved(tmp_path, monkeypatc
         monkeypatch.setattr(worker.SiteWorkerCore, "_clear_operation_guard",
                             lambda self, site, session: self._seal(site, "X", session))
     if end == "marker not written":
-        def not_durable(self, site):
+        def not_durable(self, site, _session):
             adapter.started.set()
             self._seal(site, "OPERATION_GUARD_NOT_DURABLE")
             raise worker.SiteWorkerDenied("OPERATION_GUARD_NOT_DURABLE")

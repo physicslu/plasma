@@ -92,6 +92,9 @@ RESERVATION_FILE = "ppu-resource-reservation.json"
 # Written by earlier releases to isolate a rollback; it is no Reservation.
 REPLAY_FLOOR_GUARD_REASON = "REPLAY_FLOOR_RUNTIME_REQUIRED"
 RESERVATION_TTL_S = 90
+#: A verification takes about 2 s. A longer one goes on in the Worker, and the
+#: next round reads its outcome from the Worker's status.
+SITE_VERIFY_TIMEOUT_S = 10.0
 SITE_PROOF_TIMEOUT_S = 1.0  # the Worker's status; within the Manager's 2 s wait for a release
 #: U8: a Batch Reservation pins the loaded-image identity the root Site Worker
 #: reports from the Root journal (status, image, session, boot and image digest
@@ -196,6 +199,8 @@ class SiteManager:
         self._time_sync = ChronyTimeSync()
         # Production Stage C wiring supplies the root Site Worker status.
         self._site_worker_status_reader: Callable[[float], dict[str, Any]] | None = None
+        self._site_worker_verifier: Callable[[int, float], Any] | None = None
+        self._site_faults: dict[int, str] = {}  # sealed Site -> why it is still sealed
         self._started = False
         self._retention_task: asyncio.Task | None = None
 
@@ -257,6 +262,7 @@ class SiteManager:
 
     async def _maintain_receipts(self) -> None:
         while True:
+            await asyncio.to_thread(self.verify_sealed_sites)
             try:  # on its own: neither step may stop the other; first at start-up
                 await asyncio.to_thread(self.settle_expired_reservation)
             except Exception as exc:  # noqa: BLE001 - still BUSY; the next round retries
@@ -718,6 +724,37 @@ class SiteManager:
         else:
             self._finish_release(record, "RESERVATION_EXPIRED")
         self._release_proven_safe()
+
+    def verify_sealed_sites(self) -> None:
+        """Have the Site Worker verify each sealed Site while the PPU is at rest.
+
+        The Worker alone judges, counts its attempts and opens the Site. An
+        error, a late answer or an older Worker changes nothing here."""
+        with self._execution_lock:
+            record = self._reservation_now()
+            if (self._site_worker_status_reader is None or self._site_worker_verifier is None
+                    or self._execution_lease is not None or self._reservation_claim is not None
+                    or self._runtime_quiesce.active()
+                    or record is not None and record["state"] != "RECOVERY_REQUIRED"):
+                return
+        faults: dict[int, str] = {}
+        try:
+            sealed = sorted(self._site_worker_status_reader(SITE_PROOF_TIMEOUT_S)["sealed_sites"])
+        except Exception:  # noqa: BLE001 - unknown is not "none": keep the last answer
+            return
+        for site in sealed:
+            try:
+                self._site_worker_verifier(site, SITE_VERIFY_TIMEOUT_S)
+                code = "SAFE_OFF_VERIFIED"
+            except Exception as exc:  # noqa: BLE001 - still sealed
+                code = faults[site] = str(getattr(exc, "code", "")) or type(exc).__name__
+            if code != self._site_faults.get(site):
+                with suppress(OSError, PlasmaError):
+                    self.server_log.event(
+                        "ERROR" if site in faults else "WARNING", "ppu_site_seal_verified"
+                        if site not in faults else "ppu_site_seal_kept",
+                        ppu_id=self.config.ppu.id, site_id=site, code=code)
+        self._site_faults = faults
 
     def _release_proven_safe(self) -> bool:
         """End an isolation once the Site Worker proves the hardware safe.
@@ -1749,6 +1786,8 @@ class SiteManager:
             "enabled_site_count": self.config.enabled_site_count,
             "execution": execution,
             "resource_reservation": reservation,
+            # Sites the Site Worker keeps sealed, with its exact reason.
+            "sealed_sites": {str(site): code for site, code in self._site_faults.items()},
             "runtime_activation": activation,
             "capabilities": {
                 "max_supported_sites": self.config.server.max_supported_sites,

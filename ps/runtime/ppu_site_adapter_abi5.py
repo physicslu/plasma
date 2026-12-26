@@ -42,6 +42,7 @@ The OpenOCD install is the deployment-selected engine (see
 from __future__ import annotations
 
 import base64
+import fcntl
 import hashlib
 import json
 import os
@@ -222,6 +223,7 @@ class Abi5OpenocdAdapter:
                  popen: Callable[..., Any] = subprocess.Popen,
                  openocd_running: Callable[[], bool] | None = None,
                  poll_s: float = 0.05,
+                 reload_fence: Path = Path("/run/lock/plasma-mmio.lock"),
                  evidence_dir: Path | None = None) -> None:
         self.openocd_root = Path(openocd_root)
         self.python = Path(python)
@@ -249,6 +251,7 @@ class Abi5OpenocdAdapter:
         self._popen = popen
         self._openocd_running = openocd_running or self._pgrep_openocd
         self.poll_s = poll_s
+        self.reload_fence = Path(reload_fence)
         # systemd StateDirectory is root-owned and writable despite ProtectSystem=strict.
         state_root = Path(os.environ.get("STATE_DIRECTORY") or "/var/lib/plasma-site-worker")
         self.evidence_dir = Path(evidence_dir) if evidence_dir is not None else state_root / "openocd-evidence"
@@ -600,6 +603,24 @@ class Abi5OpenocdAdapter:
             return False
         return r.returncode == 0 and not os.path.lexists(self._record(site))
 
+    def revoke_leftover(self, site: int) -> bool:
+        """Drop the record of a session that a crash ended. Only this Site's own
+        SWD record, and only while no OpenOCD runs and nobody holds the native
+        Site lock (``fpga_image_guard.site_lock_path``)."""
+        if self._openocd_running():
+            return False
+        try:
+            fd = os.open(f"{self.reload_fence}.site-{site}", os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            return self._revoke(site)  # never locked in this boot
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return self._revoke(site)
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(fd)
+
     def _save_openocd_evidence(self, site: int, raw: bytes, rc: int | None,
                                safe_off: SafeOff) -> None:
         """Persist raw child output before any unknown-outcome error is raised.
@@ -681,7 +702,7 @@ class Abi5OpenocdAdapter:
 
     def verify_safe_off(self, site: int, *, deadline: float,
                         expected_identity: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
-        """Operator recovery evidence: one admitted OpenOCD session (read-only
+        """Seal recovery evidence: one admitted OpenOCD session (read-only
         ``dap init``) that ends with the ps_owner SAFE_OFF verification.
         Raises TransportDenied / TransportUnknown exactly like ``run``."""
         if site not in self.supported_sites:
