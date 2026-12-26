@@ -10,6 +10,8 @@ import base64
 import hashlib
 import json
 import sys
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -190,6 +192,22 @@ def installed_capabilities(resource) -> profile_v2.Snapshot:
     return profile_v2.installed_capabilities(provider, profile_v2.SINGLE_SESSION_PROCEDURES)
 
 
+class LookupClock:
+    """The Manager clock; a Job that is never found uses up its own lane's deadline."""
+
+    def __init__(self):
+        self.lane = threading.local()
+
+    def __call__(self):
+        return time.monotonic() + getattr(self.lane, "skipped", 0.0)
+
+    def expire(self):
+        self.lane.skipped = getattr(self.lane, "skipped", 0.0) + 1000.0
+
+
+CLOCK = LookupClock()
+
+
 class FakeGateway:
     """PPU Gateway fake. ``coordinator`` is the PPU's Active Set; the fake PPU
     reports the Resource identity it would derive (``resource_for``) and echoes
@@ -212,6 +230,8 @@ class FakeGateway:
         self.readback_ok = readback_ok
         self.post_status = post_status
         self.post_raises = post_raises
+        #: The last POST got no answer and the PPU never shows its Job.
+        self.never_found = False
         self.post_rejection_pre_dispatch = post_rejection_pre_dispatch
         self.busy = busy
         self.job_final = job_final
@@ -252,6 +272,9 @@ class FakeGateway:
         return status, {"Content-Type": "application/json"}, json.dumps(payload).encode()
 
     def relay(self, method, path, *, headers, body, timeout_s, max_response_bytes):
+        if method == "GET" and path.endswith("/receipt") and self.never_found:
+            CLOCK.expire()
+            return self._resp(404, {"ok": False})
         if method == "GET" and path.endswith("/receipt"):
             status, response_headers, raw = self.relay("GET", "/api/status?job=" + self._job_id(),
                 headers=headers, body=None, timeout_s=timeout_s, max_response_bytes=max_response_bytes)
@@ -299,7 +322,7 @@ class FakeGateway:
                 response["ppu"]["resource_reservation"] = {
                     key: value for key, value in self.resource_reservation.items() if key != "token"}
             response["terminal_evidence"] = []
-            if self.posts and type(self) is FakeGateway:
+            if self.posts and type(self) is FakeGateway and not self.never_found:
                 _, _, raw = self.relay("GET", "/api/status?job=" + self._job_id(),
                                        headers={}, body=None, timeout_s=1,
                                        max_response_bytes=1 << 20)
@@ -319,6 +342,7 @@ class FakeGateway:
                                   if key in command}})
             if "job_id" in self.posts[-1]:
                 self._job_id = lambda: self.posts[-1]["job_id"]
+            self.never_found = self.post_raises
             if self.post_raises:
                 raise TimeoutError("job POST response lost")
             if self.post_rejection_pre_dispatch:
@@ -533,7 +557,8 @@ def make(tmp_path, *, coordinator=None, gateway=None, registry=None, journal=Tru
         gateway_client_factory=lambda endpoint, timeout: gateway,
         gate=PPUOperationGate(), request_timeout_s=5.0, routes_root=ROUTES,
         journal_path=(tmp_path / "runs.json") if journal else None,
-        sleep=lambda _s: None, spawn=lambda target: target(), poll_interval_s=0.0)
+        sleep=lambda _s: None, spawn=lambda target: target(), poll_interval_s=0.0,
+        monotonic=CLOCK)
     workflow.start = _batch_owned_start(workflow)
     return workflow, coordinator, gateway
 

@@ -199,6 +199,7 @@ class EventGateway(MultiplexGateway):
                     child._job_id = lambda job_id=job_id: job_id
                     single = {**command, "jobs": [job]}
                     child.relay(method, path, **{**kw, "body": json.dumps(single).encode()})
+                    child.never_found = site in self.unknown
                     self.jobs[job_id] = child
                     self.posts.append(post)
                     self.active[site] = owner
@@ -238,6 +239,12 @@ class EventGateway(MultiplexGateway):
                     row["state"] = "sealed"
             for job_id, child in list(self.jobs.items())[-32:]:
                 site = child.posts[0]["site_id"]
+                if child.never_found:
+                    if self.release[site].is_set():
+                        with self.lock:
+                            self.active.pop(site, None)
+                            self.observed[site].set()
+                    continue
                 child.polls = 1 if self.release[site].is_set() else 0
                 _, _, raw = child.relay("GET", "/api/status?job=" + job_id, **kw)
                 job = json.loads(raw)["job"]

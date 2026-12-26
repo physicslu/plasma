@@ -105,6 +105,17 @@ Tail rules (CR10):
 Nothing is ever resubmitted after a restart (R-CY5). Real power-loss
 qualification (FI-4) is not claimed.
 
+### Job POST without an answer (#1918)
+
+A Job POST is sent once. When it gets no answer, `RUN.SUBMIT_UNANSWERED` (WARN)
+records the cause and the time waited, and the Manager looks up the same Job ID
+with read-only requests until the Job deadline, counted from the start of that
+POST. A Job that is found is judged by the same checks as an answered one; its
+Run keeps the `UNANSWERED` step even when it ends PASS. A Job that is not found
+is `OUTCOME_UNKNOWN`: "not found" never means "did not run". An answer that
+arrived but is unusable (HTTP 5xx, malformed admissions) stays
+`OUTCOME_UNKNOWN` without a lookup.
+
 ## 4. Cycle settlement (CR07)
 
 Only `CYCLE.SETTLED` changes a Site's Cycle counters; `RUN.RESULT` is one
