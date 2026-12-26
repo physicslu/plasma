@@ -419,7 +419,7 @@ class FakeGateway:
             error, details = None, {kind: evidence}
             if self.worker_failure and state in ("failed", "error"):
                 error, details = self._worker_error(post, kind, binding), {}
-            if self.worker_refusal and state in ("failed", "error"):
+            if self.worker_refusal and state in ("failed", "error", "cancelled", "timeout"):
                 error, details = self._refusal_error(post, kind, binding), {}
             return self._resp(200, {"job": {
                 "job_id": self._job_id(), "state": state,

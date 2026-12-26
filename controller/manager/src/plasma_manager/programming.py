@@ -514,6 +514,19 @@ SAFE_OFF_NOT_VERIFIED = "NOT_VERIFIED"
 
 
 
+def unknown_blocks(unknown_site: int, unknown_owner: str | None,
+                   site: int | None, owner_id: str | None) -> bool:
+    """Whether an unacknowledged OUTCOME_UNKNOWN blocks new work on ``site``.
+
+    Its own Site: always, the operator has to deal with that DUT. The rest of
+    the PPU: until another Batch asks. That Batch runs only under a new
+    Reservation, which the PPU grants only after it proved its hardware safe.
+    Work without a Batch has no such proof.
+    """
+    return (site is None or site == unknown_site or unknown_owner is None
+            or owner_id is None or owner_id == unknown_owner)
+
+
 def _job_site_safety(run: _Run, plan: _Plan, job: Mapping[str, Any],
                      result: Mapping[str, Any], binding_confirmed: bool) -> str | None:
     """The trusted safety class of ONE refused Job of this Run, or None.
@@ -527,7 +540,7 @@ def _job_site_safety(run: _Run, plan: _Plan, job: Mapping[str, Any],
     job_id = job.get("job_id")
     if not (isinstance(error, dict) and isinstance(context, dict)
             and binding_confirmed
-            and job.get("state") in ("failed", "error")
+            and job.get("state") in ("failed", "error", "cancelled", "timeout")
             and result.get("state") == job.get("state")
             and type(result.get("attempts")) is int and result.get("attempts") == 1
             and type(job_id) is str and error.get("job_id") == job_id
@@ -1097,9 +1110,13 @@ class BundleProgrammingWorkflow:
         return {"ppu_id": ppu.get("ppu_id"), "site_id": site, "state": "idle",
                 "target": row.get("target"), "active_resources": resources}
 
-    def _unknown_latched(self, alias: str) -> _Run | None:
+    def _unknown_latched(self, alias: str, site: int | None = None,
+                         owner_id: str | None = None) -> _Run | None:
+        """The unacknowledged UNKNOWN Run that blocks this Site, or None."""
         for run in self._runs.values():
-            if run.alias == alias and run.outcome == "OUTCOME_UNKNOWN" and not run.acknowledged:
+            if (run.alias == alias and run.outcome == "OUTCOME_UNKNOWN" and not run.acknowledged
+                    and unknown_blocks(run.site, run.plan.get("execution_owner_id"),
+                                       site, owner_id)):
                 return run
         return None
 
@@ -1149,7 +1166,7 @@ class BundleProgrammingWorkflow:
         return reservation
 
     def activate_batch_resource(self, alias: str, prepared: _Prepared, site: int, *,
-                                step: Callable[..., None],
+                                step: Callable[..., None], owner_id: str | None = None,
                                 platform_block: Callable[[], tuple[str, str] | None]
                                 = lambda: None) -> tuple | None:
         """Make this Batch's Programming Resources Active BEFORE its Reservation (U1).
@@ -1186,7 +1203,7 @@ class BundleProgrammingWorkflow:
         if self._active_run(alias) is not None:
             raise _StepFailure("RUN_IN_PROGRESS", outcome="BLOCKED")
         # The existing gates, asked only when a Platform mutation is needed.
-        blocked = platform_block() or self.target_block(alias, site)
+        blocked = platform_block() or self.target_block(alias, site, latch_owner_id=owner_id)
         if blocked is not None:
             raise _StepFailure(blocked[1], outcome="BLOCKED", failure_domain=blocked[0])
         try:
@@ -1334,6 +1351,7 @@ class BundleProgrammingWorkflow:
 
     def target_block(self, alias: str, site: int, *,
                      execution_owner_id: str | None = None,
+                     latch_owner_id: str | None = None,
                      evidence: dict[str, Any] | None = None) -> tuple[str, str] | None:
         """Why this Target may not be operated now, and WHOSE failure it is.
 
@@ -1349,11 +1367,13 @@ class BundleProgrammingWorkflow:
         ``evidence``, when given, is cleared and, only if nothing blocks,
         filled with the Active Set and Site readiness this call read, so the
         plan made immediately afterwards need not read them again.
+        ``latch_owner_id`` names the asking Batch to ``unknown_blocks`` only:
+        everything else is then read afresh, not from its Reservation.
         """
         if evidence is not None:
             evidence.clear()
         with self._lock:
-            if self._unknown_latched(alias) is not None:
+            if self._unknown_latched(alias, site, execution_owner_id or latch_owner_id):
                 return TARGET_NOT_READY, "OUTCOME_UNKNOWN_UNRESOLVED"
             active = [r for r in self._runs.values() if r.alias == alias and r.outcome is None]
             if any(r.site == site
@@ -1393,9 +1413,9 @@ class BundleProgrammingWorkflow:
                 evidence["platform_reservation"] = (reservation["token"], reservation["epoch"])
         return None
 
-    def retry_block(self, alias: str, site: int) -> str | None:
+    def retry_block(self, alias: str, site: int, owner_id: str | None = None) -> str | None:
         """``target_block`` as a bare reason (None: nothing blocks a retry)."""
-        verdict = self.target_block(alias, site)
+        verdict = self.target_block(alias, site, latch_owner_id=owner_id)
         return None if verdict is None else verdict[1]
 
     # --------------------------------------------------------------------- API
@@ -1901,7 +1921,7 @@ class BundleProgrammingWorkflow:
                     or self.monotonic() - plan.created_monotonic > PLAN_TTL_S):
                 raise ProgrammingError(404, "programming_plan_not_found",
                                        "programming plan (Bundle) is missing or expired; prepare again")
-            latched = self._unknown_latched(alias)
+            latched = self._unknown_latched(alias, plan.site, execution_owner_id)
             if latched is not None:
                 raise ProgrammingError(409, "programming_outcome_unknown_unresolved",
                                        f"run {latched.run_id} ended OUTCOME_UNKNOWN; reconcile and acknowledge first")
@@ -2491,6 +2511,8 @@ class BundleProgrammingWorkflow:
         step("FPGA_RESOLVE", "PLANNED", decision="switch", image_id=plan.get("image_id"),
              asset_set_sha256=digest, transaction_id=plan_tx)
         # The same gates as a B3 activation, asked only because the PL changes.
+        # Without a Batch owner: a load reaches the pins of every Site, so an
+        # unacknowledged OUTCOME_UNKNOWN on any of them still blocks it.
         if self._active_run(alias) is not None:
             raise _StepFailure("RUN_IN_PROGRESS", outcome="BLOCKED")
         blocked = platform_block() or self.target_block(alias, site_ids[0])
@@ -2604,7 +2626,8 @@ class BundleProgrammingWorkflow:
         try:
             with self._lock:
                 self._check_shared_control()
-                if self._unknown_latched(alias) is not None:
+                if any(self._unknown_latched(alias, run.site, run.plan.get("execution_owner_id"))
+                       for run, _, _, _ in entries):
                     raise _StepFailure("OUTCOME_UNKNOWN_UNRESOLVED", outcome="BLOCKED")
                 sites = [run.site for run, _, _, _ in entries]
                 job_ids = [payload.get("job_id") for _, _, payload, _ in entries]
@@ -3170,7 +3193,7 @@ class BundleProgrammingWorkflow:
                          if plan.image is not None else not result.get("image_size")))
         # SAFE_OFF first so an unsafe end state is always the reported reason.
         checks = [
-            (safe_off is True, "SAFE_OFF_NOT_VERIFIED"),
+            (safe_off is True or safety == PRE_HARDWARE_DENIED, "SAFE_OFF_NOT_VERIFIED"),
             # A requested finalization that failed after the Flash steps is its
             # own reason: never a PASS and never a blind retry (Batch).
             (executed != "FAILED", "FINALIZATION_FAILED"),
@@ -3202,7 +3225,7 @@ class BundleProgrammingWorkflow:
             ]
         failed = [reason for ok, reason in checks if not ok]
         outcome = "PASS" if not failed else "FAIL"
-        if safety == PRE_HARDWARE_DENIED:
+        if safety == PRE_HARDWARE_DENIED and job.get("state") in ("failed", "error"):
             # Nothing was executed on the Site: not a programming FAIL and no
             # Cycle result. The Batch pauses it for the operator (no resend).
             outcome, failed = "BLOCKED", [SITE_DENIED_BEFORE_HARDWARE]

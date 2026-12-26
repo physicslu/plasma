@@ -413,7 +413,8 @@ class SiteTransportAdapter(Protocol):
 
 
 def _safety(session: Any, site: int, operation: str, kind: str, code: str) -> dict[str, Any]:
-    """The Worker's own statement of why a refused ``run`` left the Site safe.
+    """The Worker's own statement of why a refused ``run`` left the Site safe,
+    kept on the Session: a cancelled or timed-out Job reads it from the close.
 
     Issued ONLY on the two Adapter contracts that prove it: ``TransportDenied``
     (refused before any SWD/MMIO/OpenOCD hardware access) and
@@ -422,10 +423,11 @@ def _safety(session: Any, site: int, operation: str, kind: str, code: str) -> di
     other refusal carries no safety statement and stays unproven.
     """
     touched = kind != PRE_HARDWARE_DENIED
-    return {"schema": SAFETY_SCHEMA, "class": kind, "job_id": session.job_id,
+    session.safety[site] = {"schema": SAFETY_SCHEMA, "class": kind, "job_id": session.job_id,
             "session_id": session.session_id, "site": site, "operation": operation,
             "stage": "run", "code": code, "hardware_touched": touched,
             "safe_off": True if touched else None}
+    return session.safety[site]
 
 
 def _require(ok: bool, code: str) -> None:
@@ -448,6 +450,8 @@ class _Session:
     closed: bool = False
     used: bool = False  # an operation was started: only a close may end it
     sealed_during: set[int] = field(default_factory=set)
+    # Site -> ``_safety`` of its last operation; None: started, nothing proven.
+    safety: dict[int, dict[str, Any] | None] = field(default_factory=dict)
     image: FlashImage | None = None
     flash_range: FlashRange | None = None
     profile: FlashProfile | MemoryProfile | None = None
@@ -805,8 +809,16 @@ class SiteWorkerCore:
                     for site in s.sites:
                         if self._site_owners.get(site) == s.session_id:
                             del self._site_owners[site]
-            return {"session_id": s.session_id, "closed": True,
-                    "sealed_sites": sorted(s.sealed_during)}
+                # A closed Session starts nothing: a Site without an entry was
+                # never touched. (A Package Action names no planned operation.)
+                for site in s.sites if s.provider_route is not None else ():
+                    if site not in s.safety:
+                        _safety(s, site, s.provider_route["operation"],
+                                PRE_HARDWARE_DENIED, "SESSION_CLOSED")
+                return {"session_id": s.session_id, "closed": True,
+                        "sealed_sites": sorted(s.sealed_during),
+                        "safety": [s.safety[site] for site in sorted(s.safety)
+                                   if s.safety[site] and site not in s.sealed_during]}
         # open_session (Package Action peer) / open_job_session (Runtime REST Job)
         package = op == "open_session"
         fields = {"protocol", "op", "job_id", "sites", "max_runtime_s"}
@@ -997,6 +1009,7 @@ class SiteWorkerCore:
             _require(not s.cancel.is_set(), "SESSION_CLOSED")
             # Crash consistency: the persisted marker MUST exist and be
             # fsynced before native admission, SWD, MMIO or OpenOCD can start.
+            s.safety[site] = None
             self._begin_operation_guard(site)
             try:
                 sequence = 0
@@ -1079,6 +1092,7 @@ class SiteWorkerCore:
             # Safe release and exact readback are proven before clearing the
             # durable operation marker, even if a close/cancel raced.
             safe_to_clear_guard = True
+            _safety(s, site, op, FAILED_SAFE_OFF_VERIFIED, "SESSION_CLOSED")
             if unproven is not None:
                 # verify-only / read never write: SAFE_OFF is proven, the result is not.
                 raise SiteWorkerDenied("OPERATION_FAILED_SAFE:" + unproven, _safety(

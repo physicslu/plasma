@@ -75,11 +75,16 @@ class OpenOCDInterface(BaseInterface):
         self._context = context
         if self._site_worker is not None:
             self._site_worker.session_requested = False
+            self._site_worker.closed_context = {}
 
     @property
     def hardware_requested(self) -> bool:
         """The Site Worker is this interface's only way to the hardware."""
         return self._site_worker is not None and self._site_worker.session_requested
+
+    @property
+    def closed_context(self) -> dict[str, Any]:
+        return {} if self._site_worker is None else dict(self._site_worker.closed_context)
 
     def wire_site_worker(self, socket_path: Path) -> None:
         """Use the trusted platform configuration, not per-Site operator YAML."""

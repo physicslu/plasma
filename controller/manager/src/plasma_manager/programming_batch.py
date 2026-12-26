@@ -97,7 +97,7 @@ from .programming import (
     MAX_SITES_PER_BATCH, SHARED_CONTROL_FAILURE,
     TARGET_NOT_READY, TARGET_STATE_UNAVAILABLE,
     TARGET_TRANSACTION_UNKNOWN, BatchPreparation, BundleProgrammingWorkflow, JOB_TERMINAL,
-    PROGRAMMING, SITE_DENIED_BEFORE_HARDWARE, ProgrammingError, _Run, _m0_timing,
+    PROGRAMMING, SITE_DENIED_BEFORE_HARDWARE, ProgrammingError, _Run, _m0_timing, unknown_blocks,
 )
 from .bootstrap import (PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN,
                         BootstrapManagerError)
@@ -423,18 +423,31 @@ def retry_eligibility(run: Mapping[str, Any]) -> tuple[bool, str]:
         # Every Flash step already ran; a new attempt would erase, program and
         # reset the target again. The operator decides, never the Batch.
         return False, "FINALIZATION_FAILED_NOT_RETRYABLE"
+    if _ended_early(run):
+        return False, f"JOB_{run['receipt']['job_state'].upper()}_NOT_RETRYABLE"
     trusted, why = terminal_evidence(run)
     return (True, "DEFINITE_FAIL_SAFE_OFF_VERIFIED") if trusted else (False, why)
+
+
+def _hardware_untouched(run: Mapping[str, Any]) -> bool:
+    receipt = run.get("receipt") if isinstance(run.get("receipt"), dict) else {}
+    return (receipt.get("safe_off_state") == "NOT_TOUCHED"
+            and isinstance(receipt.get("site_safety"), dict)
+            and receipt["site_safety"].get("class") == "PRE_HARDWARE_DENIED")
 
 
 def _denied_before_hardware(run: Mapping[str, Any]) -> bool:
     """The Manager's own trusted verdict that this Run's Job touched nothing
     (``programming._job_site_safety``): the Site is left as it was."""
-    receipt = run.get("receipt") if isinstance(run.get("receipt"), dict) else {}
     return (run.get("outcome") == "BLOCKED" and run.get("reason") == SITE_DENIED_BEFORE_HARDWARE
-            and receipt.get("safe_off_state") == "NOT_TOUCHED"
-            and isinstance(receipt.get("site_safety"), dict)
-            and receipt["site_safety"].get("class") == "PRE_HARDWARE_DENIED")
+            and _hardware_untouched(run))
+
+
+def _ended_early(run: Mapping[str, Any]) -> bool:
+    """A cancelled or timed-out Job: a proven SAFE_OFF makes its Site safe,
+    never the Job repeatable."""
+    receipt = run.get("receipt") if isinstance(run.get("receipt"), dict) else {}
+    return run.get("outcome") == "FAIL" and receipt.get("job_state") in ("cancelled", "timeout")
 
 
 def terminal_evidence(run: Mapping[str, Any] | None) -> tuple[bool, str]:
@@ -452,7 +465,8 @@ def terminal_evidence(run: Mapping[str, Any] | None) -> tuple[bool, str]:
         return False, "JOB_SUBMISSION_NOT_EXACTLY_ONE"
     if type(receipt.get("job_id")) is not str or receipt.get("job_state") not in JOB_TERMINAL:
         return False, "NO_TRUSTED_TERMINAL_JOB_STATE"
-    if receipt.get("safe_off") is not True and not _denied_before_hardware(run):
+    if (receipt.get("safe_off") is not True and not _denied_before_hardware(run)
+            and not (_ended_early(run) and _hardware_untouched(run))):
         return False, "SAFE_OFF_NOT_VERIFIED"
     if (receipt.get("observed_job_binding_sha256") != receipt.get("expected_job_binding_sha256")
             or receipt.get("observed_resource_set_sha256")
@@ -1496,21 +1510,22 @@ class ProgrammingBatchCoordinator:
         if evidence is not None:
             evidence.clear()
         with self._lock:
-            for batch in self._batches.values():
-                for unit in batch["units"]:
-                    if unit["ppu_alias"] != alias or not _unknown_unacknowledged(unit):
-                        continue
-                    attempts = unit.get("attempts") or []
-                    run = self._run_of(alias, attempts[-1] if attempts else None)
-                    # An absent Run answer cannot clear a durable Batch unknown.
-                    if run is None or not run.get("acknowledged"):
-                        return TARGET_NOT_READY, "OUTCOME_UNKNOWN_UNRESOLVED"
             # This coordinator admits at most one active Batch per PPU.
             # Carry its exact owner across readiness I/O: a healthy peer may
             # acquire the lease while this Site's HTTP response is delayed.
             owner = next((batch["batch_id"] for batch in self._batches.values()
                           if batch["outcome"] is None and any(
                               t["ppu_alias"] == alias for t in batch["targets"])), None)
+            for batch in self._batches.values():
+                for unit in batch["units"]:
+                    if (unit["ppu_alias"] != alias or not _unknown_unacknowledged(unit)
+                            or not unknown_blocks(unit["site_id"], batch["batch_id"], site, owner)):
+                        continue
+                    attempts = unit.get("attempts") or []
+                    run = self._run_of(alias, attempts[-1] if attempts else None)
+                    # An absent Run answer cannot clear a durable Batch unknown.
+                    if run is None or not run.get("acknowledged"):
+                        return TARGET_NOT_READY, "OUTCOME_UNKNOWN_UNRESOLVED"
         try:
             return self.workflow.target_block(alias, site, execution_owner_id=owner,
                                               evidence=evidence)
@@ -1966,7 +1981,9 @@ class ProgrammingBatchCoordinator:
         # any Reservation, so no Reservation waits on another PPU's B3.
         for target in batch["targets"]:
             alias = target["ppu_alias"]
-            if self.workflow._unknown_latched(alias) is not None:
+            site = next((site for site in target["site_ids"] if self.workflow._unknown_latched(
+                alias, site, owner_id) is None), None)
+            if site is None:
                 blocks[alias] = (TARGET_NOT_READY, "OUTCOME_UNKNOWN_UNRESOLVED")
                 continue
             if batch["stop_requested"]:
@@ -1981,7 +1998,7 @@ class ProgrammingBatchCoordinator:
             fpga_load = False
             try:
                 activated = self.workflow.activate_batch_resource(
-                    alias, prepared, target["site_ids"][0], step=record_step,
+                    alias, prepared, site, step=record_step, owner_id=owner_id,
                     platform_block=lambda alias=alias: self._platform_block(alias))
                 if not mock:
                     # ADR-0004: the loaded FPGA Image must fit this Batch's
@@ -2480,7 +2497,7 @@ class ProgrammingBatchCoordinator:
             elif batch["stop_requested"]:
                 final = "STOP_REQUESTED_NO_FURTHER_ATTEMPT"
             else:
-                blocked = self.workflow.retry_block(alias, site)
+                blocked = self.workflow.retry_block(alias, site, batch["batch_id"])
                 if blocked is not None:
                     decision.update(eligible=False, reason=f"PPU_NOT_RELEASED_{blocked}")
                     final = f"RETRY_NOT_ELIGIBLE_PPU_NOT_RELEASED_{blocked}"

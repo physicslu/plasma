@@ -494,8 +494,16 @@ def test_post_admission_response_fault_never_resends_a_possible_job(tmp_path, fa
     assert len(gateway.jobs) == len(gateway.posts) == (1 if partial else 2)
     if found:
         return
+    sent = len(gateway.posts)
+    gateway.relay = relay
+    # A Site whose own result is unknown waits for the operator.
+    again = batches.start_batch(with_start(workflow, [one("z2", 3)]))["batch"]
+    assert again["outcome"] == "BLOCKED" and len(gateway.posts) == sent
+    # #1956 D2: Site 2 waits too, unless its own Job was found (only 3 is unknown).
     again = batches.start_batch(with_start(workflow, [one("z2", 2)]))["batch"]
-    assert again["outcome"] == "BLOCKED" and len(gateway.posts) == (1 if partial else 2)
+    known = fault == "response_loss"
+    assert again["outcome"] == ("PASS" if known else "BLOCKED")
+    assert len(gateway.posts) == sent + known
 
 
 @pytest.mark.parametrize("fail_persist", [False, True])

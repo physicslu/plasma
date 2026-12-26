@@ -38,6 +38,17 @@ unclassified Adapter exceptions) carries a statement. `site_worker_c3`
 forwards it as `error.context.site_worker_safety` (never when
 `outcome_unknown`).
 
+A Job that a cancel or its time limit ended never reads the `run` answer
+(#1956). `close_session` therefore returns `safety`: the last statement of
+every Site of that Session, made after the operation and its SAFE_OFF check
+ended. A Site on which nothing was started is `PRE_HARDWARE_DENIED` with code
+`SESSION_CLOSED`; an operation that ended by itself with SAFE_OFF verified is
+`FAILED_SAFE_OFF_VERIFIED` with the same code. A sealed Site, an unproven one
+and an older Worker give no statement. The Runtime judges it with the function
+below and puts it into the same context fields of the `cancelled` / `timeout`
+error. The state of the Job does not change. SAFE_OFF says nothing about the
+power or the content of the DUT.
+
 ## Judgment (one shared function)
 
 `plasma_opf.site_safety.site_safety_class` is the one judgment (U9, 2026-11-23);
@@ -55,7 +66,7 @@ contract table through both callers:
 
 The Manager additionally requires (`_job_site_safety`): the PPU echoed the
 planned Job Binding (sha, Resource Set, Image asset, operations, range, Site,
-PPU), Job state `failed|error` equal in Job and result, exactly one attempt,
+PPU), Job state `failed|error|cancelled|timeout` equal in Job and result, exactly one attempt,
 and Job/Site/operation agreement across Job, result and error. The PPU checks
 the Job's own terminal result identity.
 
@@ -65,12 +76,26 @@ the Job's own terminal result identity.
 |---|---|---|---|---|---|
 | Trusted `PRE_HARDWARE_DENIED` | **BLOCKED** `SITE_DENIED_BEFORE_HARDWARE` | `null` / `NOT_TOUCHED` | not settled, not FAIL; attempt archived (`blocked_dispatch` with receipt) | proven | Site pauses (`wait_reason=SITE_DENIED_BEFORE_HARDWARE`, any Cycle, both modes); operator Continue re-runs admission with a new plan/Run/Job; never automatic |
 | Trusted `FAILED_SAFE_OFF_VERIFIED` | **FAIL** (`JOB_NOT_SUCCESS`) | `true` / `VERIFIED` | FAIL Cycle | proven | existing FAIL policy (retry if eligible, FAIL_REVIEW) |
+| Trusted statement, Job `cancelled` or `timeout` | **FAIL** (`JOB_NOT_SUCCESS`) | as its class | FAIL Cycle | proven | **never an automatic retry** (`JOB_CANCELLED_NOT_RETRYABLE`, `JOB_TIMEOUT_NOT_RETRYABLE`) |
 | `site_worker_result` with `safe_off: true` | FAIL | `true` / `VERIFIED` | FAIL Cycle | proven | unchanged |
 | Code text only, any identity/stage/Binding mismatch, class/code mismatch | FAIL `SAFE_OFF_NOT_VERIFIED` | `null` / `NOT_VERIFIED` | `CYCLE_NOT_RELEASED_SAFE_OFF_NOT_VERIFIED` | **not proven** → `RECOVERY_REQUIRED` | unchanged (conservative) |
 | `outcome_unknown` / Site sealed | unchanged | `NOT_VERIFIED` | unchanged | not proven | unchanged; no resend |
 
 Mixed versions fail closed: a new Manager with an old PPU sees no statement
 (row 4); an old Manager ignores the extra context field.
+
+## What an unacknowledged OUTCOME_UNKNOWN blocks (#1956, D2)
+
+`programming.unknown_blocks` is the one rule. The Run stays `OUTCOME_UNKNOWN`,
+is never sent again and stays visible until the operator acknowledges it.
+
+| New work | Blocked |
+|---|---|
+| On the Site of that Run | yes, until acknowledged: the operator has to deal with that DUT |
+| Another Site, same Batch | yes |
+| Another Site, another Batch | no. The Batch needs a new Reservation, which the PPU grants only after it proved that its hardware is safe |
+| Another Site, without a Batch, or the unknown Job had none | yes, there is no such proof |
+| An FPGA Image switch | yes, it reaches the pins of every Site |
 
 ## Console
 
