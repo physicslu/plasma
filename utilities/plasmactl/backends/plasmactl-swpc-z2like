@@ -448,6 +448,8 @@ install_profile() {
     fi
     exit "$rc"
   }
+  # Without this, a second signal ends bash 5.2 before its EXIT trap has run.
+  trap 'exit 143' TERM INT HUP
   trap on_install_exit EXIT
 
   say "installing current committed source as SWPC Z2-like P3-capable PS surrogate"
@@ -564,6 +566,8 @@ deploy_profile() {
     rm -rf "$snapshot"
     exit "$rc"
   }
+  # Without this, a second signal ends bash 5.2 before its EXIT trap has run.
+  trap 'exit 143' TERM INT HUP
   trap on_exit EXIT
 
   say "upgrading SWPC Z2-like surrogate: ${installed_sha:0:12} -> ${current_sha:0:12}"

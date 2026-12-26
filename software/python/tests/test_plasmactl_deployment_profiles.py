@@ -585,7 +585,7 @@ def test_retired_z2like_demo_profile_is_rejected() -> None:
 STUBS = """
 for name in require_root require_linux_user_runtime require_command resolve_base_python validate_settings \\
     validate_identity require_clean_source require_owned_installation require_managed_installation \\
-    lock_profile_maintenance run_deployment_preflight check_development_ppu_idle ensure_nvm_node22_path \\
+    run_deployment_preflight check_development_ppu_idle ensure_nvm_node22_path \\
     seed_release_catalog apply_mock_ppu_enablement wait_for_http verify_profile chown; do
   eval "$name() { :; }"
 done
@@ -597,7 +597,8 @@ resolve_plasma_python() { echo python; }
 break_here() {
   [[ ! -e "$T/broken" ]] || return 0
   touch "$T/broken"
-  case "$HOW" in term) kill -TERM $$ ;; die) die injected ;; *) return 1 ;; esac
+  # sudo and a terminal can both deliver the signal: send it more than once.
+  case "$HOW" in term) bash -c 'for i in 1 2 3 4 5 6; do kill -TERM "$0"; done' $$; sleep 1 ;; die) die injected ;; *) return 1 ;; esac
 }
 """
 
@@ -628,10 +629,10 @@ def test_local_failed_build_leaves_no_release_and_keeps_the_others(tmp_path: Pat
     tools.mkdir()
     for name, body in (("node", "echo 22"), ("npm", ":"),
                        ("python", f'mkdir -p "{releases}/newsha/wheelhouse"\n'
-                                  + ("kill -TERM $PPID" if how == "term" else "exit 1"))):
+                                  + ("for i in 1 2 3 4 5 6; do kill -TERM $PPID; done" if how == "term" else "exit 1"))):
         (tools / name).write_text(f"#!/bin/bash\n{body}\n")
         (tools / name).chmod(0o755)
-    script = f'PATH="{tools}:$PATH"; base_python="{tools}/python"; prepare_release newsha'
+    script = f'PATH="{tools}:$PATH"; base_python="{tools}/python"; lock_profile_maintenance; prepare_release newsha'
     result = run_profile(LOCAL_CONTROL_STATION, tmp_path, script, how)
     assert result.returncode != 0
     assert "unbound variable" not in result.stderr

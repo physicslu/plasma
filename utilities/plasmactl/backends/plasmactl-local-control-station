@@ -782,6 +782,8 @@ lock_profile_maintenance() {
   # use the same stable directory inode.
   exec {profile_maintenance_fd}<"$state_home/plasma"
   flock -n "$profile_maintenance_fd" || die "another Control Station maintenance operation owns the profile"
+  # Without this, a second signal ends bash 5.2 before its EXIT trap has run.
+  trap 'exit 143' TERM INT HUP
 }
 
 require_clean_first_install_boundary() {
