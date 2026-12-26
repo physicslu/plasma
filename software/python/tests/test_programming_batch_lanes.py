@@ -1162,6 +1162,8 @@ def test_lane_hold_never_retires_unknown_or_unacknowledged_runs(tmp_path, monkey
     h.workflow._ack_terminal_evidence_once = (
         lambda run, client: None if (run.alias, run.site) == ("z2", 2) else original(run, client))
     h.start([one("z2", 1, 2), one("peer", 1)], retry_limit=3)
+    # The ACK z2 keeps pending fills the whole capacity: a later peer is refused.
+    assert h.gateways["peer"].submitted[1].wait(WAIT)
     batch = h.finish()
     assert [u["outcome"] for u in batch["units"]] == ["PASS", "PASS", "OUTCOME_UNKNOWN"]
     assert batch.get("failure_domain") is None
