@@ -313,8 +313,15 @@ ensure_nvm_node22_path() {
 }
 
 prepare_release() {
-  local sha="$1" release staging npm_bin node_bin
+  local sha="$1" release npm_bin node_bin
   release="$(release_dir_for_sha "$sha")"
+  # release.json is written last: without it an earlier build was cut off. The
+  # maintenance lock is held, so no other build owns this directory.
+  if [[ -d "$release" && ! -L "$release" && ! -e "$release/release.json" &&
+        "$(readlink -f "$current_link")" != "$(readlink -f "$release")" ]]; then
+    say "removing the incomplete release of an interrupted build: $release"
+    rm -rf --one-file-system "$release"
+  fi
   if [[ -e "$release" ]]; then
     validate_release "$release" "$sha" || die "existing release is incomplete or belongs to another revision: $release"
     [[ "$(json_field "$release/release.json" schema_version)" == "2" ]] || die "new activation requires offline ASGI release schema v2"
@@ -340,15 +347,10 @@ prepare_release() {
   mkdir -p "$release_root"
   # The venv is created at its final version path and is never relocated.
   # The current link remains unchanged until the entire release passes validation.
+  # Not local: bash 5.2 drops function locals before the EXIT trap runs.
   staging="$release"
   mkdir "$staging"
-  cleanup_staging_on_exit() {
-    local rc=$?
-    trap - EXIT
-    (( rc == 0 )) || rm -rf --one-file-system "$staging"
-    exit "$rc"
-  }
-  trap cleanup_staging_on_exit EXIT
+  trap 'rm -rf --one-file-system "$staging"' EXIT
 
   say "building immutable local Control Station release ${sha:0:12}"
   # Source-reference deployment builds locally in the connected publisher phase.
@@ -789,6 +791,19 @@ require_clean_first_install_boundary() {
   done
 }
 
+# Removes only what require_clean_first_install_boundary proved absent. The
+# finished release, configuration and state stay and are used by the next install.
+undo_first_install() {
+  local unit
+  trap '' TERM INT HUP
+  say "first install failed; removing its activation link, units and evidence"
+  for unit in "$manager_unit" "$console_unit" "$mock_ppu_unit"; do
+    [[ ! -e "$unit" ]] || systemctl --user disable "$(basename "$unit")" >/dev/null 2>&1 || :
+  done
+  rm -f -- "$current_link" "$evidence" "$manager_unit" "$console_unit" "$mock_ppu_unit"
+  systemctl --user daemon-reload || :
+}
+
 install_profile() {
   require_linux_user_runtime
   require_command git
@@ -802,6 +817,7 @@ install_profile() {
   sha="$(current_sha)"
   prepare_release "$sha"
   release="$prepared_release"
+  trap undo_first_install EXIT
   seed_release_catalog "$release"
   write_profile_config
   write_manager_config
@@ -812,6 +828,7 @@ install_profile() {
   systemctl --user daemon-reload
   systemctl --user enable plasma-local-manager.service plasma-control-station.service >/dev/null
   apply_mock_ppu_enablement
+  trap - EXIT
   say "installed Linux reference profile at ${sha:0:12}; services remain stopped until deploy activation"
   say "Console is loopback-only by design: http://$console_host:$console_port"
 }
@@ -1001,7 +1018,11 @@ deploy_profile() {
 
   rollback() {
     local rc=$?
-    trap - ERR
+    trap - ERR EXIT
+    # A failed command substitution inherits the ERR trap: only the script restores.
+    (( BASH_SUBSHELL == 0 )) || exit "$rc"
+    trap '' TERM INT HUP
+    (( rc )) || rc=1
     if (( legacy )); then
       # Even an uncertain first start may already have written v2 history or
       # admitted programming. Never start the v1 release in this transaction.
@@ -1010,7 +1031,7 @@ deploy_profile() {
     fi
     say "activation failed; restoring previous local Control Station release/configuration"
     set +e
-    if (( dev_archived )); then
+    if (( dev_archived )) && [[ -e "$dev_archive_dir" ]]; then
       # Stop any new Manager instance before restoring its previous state.
       systemctl --user stop plasma-control-station.service
       systemctl --user stop plasma-local-manager.service
@@ -1046,7 +1067,8 @@ deploy_profile() {
     set -e
     exit "$rc"
   }
-  trap rollback ERR
+  # `die` ends with exit and a signal is no failed command: ERR sees neither.
+  trap rollback ERR EXIT TERM INT HUP
 
   if (( legacy )); then
     # Existing profile contract requires exclusive owner-managed maintenance
@@ -1090,8 +1112,8 @@ deploy_profile() {
       { say "BLOCKED: dev-fresh archive destination exists"; false; }
     [[ ! -e "$dev_failed_dir" && ! -L "$dev_failed_dir" ]] ||
       { say "BLOCKED: dev-fresh recovery destination exists"; false; }
-    mv "$state_dir" "$dev_archive_dir"
     dev_archived=1
+    mv "$state_dir" "$dev_archive_dir"
     mkdir -m 700 "$state_dir"
     local pairing_file
     for pairing_file in registry.json bootstrap-credentials.json; do
@@ -1150,7 +1172,7 @@ deploy_profile() {
   if ! (trap - ERR; verify_profile); then
     false
   fi
-  trap - ERR
+  trap - ERR EXIT TERM INT HUP
   rm -rf --one-file-system "$backup_dir"
   say "deployment complete: ${sha:0:12}"
   if (( dev_fresh_state )); then
