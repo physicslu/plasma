@@ -46,6 +46,7 @@ import os
 import re
 import secrets
 import shutil
+import sys
 import threading
 import time
 import weakref
@@ -590,7 +591,11 @@ class ProductionLog:
 
     def __init__(self, directory: Path, *, clock: Callable[[], datetime] = _utcnow,
                  free_bytes: Callable[[Path], int] | None = None,
-                 monotonic: Callable[[], float] = time.monotonic) -> None:
+                 monotonic: Callable[[], float] = time.monotonic,
+                 established: bool = False, start_new: int | None = None) -> None:
+        """``established``: this Controller was used before, so a missing log
+        is a loss (#1950). It is then refused, never replaced by an empty one.
+        ``start_new``: begin a new one after this sequence number (start_new_log)."""
         self.directory = Path(directory)
         self.clock = clock
         self.monotonic = monotonic
@@ -640,6 +645,15 @@ class ProductionLog:
             self.max_file_bytes = settings["max_file_bytes"]
             self.min_free_bytes = settings["min_free_bytes"]
             recovered = _recover(self.directory)
+            # The permanent record exists only after a HEAD did.
+            kept = _log_files(self.history) if self.history is not None else []
+            if start_new is not None:
+                recovered.last_seq = start_new
+            elif recovered.fresh and (established or kept):
+                raise ProductionLogError(
+                    "PRODUCTION_LOG_MISSING",
+                    f"this Controller was used before, but {self.directory / HEAD_NAME} is "
+                    "missing: unfinished and UNKNOWN results cannot be listed")
             self._open, self._first_file = recovered.state, recovered.first_files
             self._seq = self._durable_seq = recovered.last_seq
             self.recovered_from = recovered.file
@@ -654,8 +668,8 @@ class ProductionLog:
             for record in recovered.records:
                 self._console_add(record)
             del recovered
-            self._complete_history()
-            self.rotate("startup")
+            self._complete_history(start_new is not None)
+            self.rotate("startup" if start_new is None else "started_new")
         except BaseException:
             self.close()
             raise
@@ -716,7 +730,7 @@ class ProductionLog:
                 self._kept_fd = None
 
     # ----------------------------------------------------- permanent record
-    def _complete_history(self) -> None:
+    def _complete_history(self, start_new: bool = False) -> None:
         """Start-up: add what a crash left out of the permanent record. Only
         its newest file can be short (rotation syncs it before the next one
         exists); files an older Manager wrote after it have none yet."""
@@ -725,7 +739,7 @@ class ProductionLog:
         try:
             self.history.mkdir(exist_ok=True, mode=0o700)
             kept, own = _log_files(self.history), _log_files(self.directory)
-            if kept and (not own or file_order(kept[-1]) > file_order(own[-1])):
+            if kept and not start_new and (not own or file_order(kept[-1]) > file_order(own[-1])):
                 raise ProductionLogError("PRODUCTION_HISTORY_AHEAD",
                                          f"{kept[-1]} has no production-log file")
             first = kept[-1] if kept else self.recovered_from
@@ -1453,6 +1467,93 @@ def day_files(day: str) -> list[str]:
     return [start.strftime("%Y%m%d"), (start + timedelta(days=1)).strftime("%Y%m%d")]
 
 
+def open_items(directory: Path) -> list[str]:
+    """What the log still holds open: work that runs, an UNKNOWN without an
+    acknowledgement, an evidence ACK that was not sent. Read-only."""
+    state = _recover(directory).state
+    units = state.get("unit", {})
+    batches = [{**batch, "units": [unit for key, unit in units.items()
+                                   if key.startswith(f"{batch_id}#")]}
+               for batch_id, batch in state.get("batch", {}).items()]
+    settled = acknowledged_unknown_batches(directory, batches)
+    items = [f"Batch {batch['batch_id']}: {batch.get('outcome') or 'not finished'}"
+             for batch in batches if batch.get("outcome") in (None, "OUTCOME_UNKNOWN")
+             and not any(batch is item for item in settled)]
+    for run in state.get("run", {}).values():
+        if run.get("outcome") is None:
+            items.append(f"Run {run['run_id']}: not finished")
+        elif run["outcome"] == "OUTCOME_UNKNOWN" and run.get("acknowledged") is not True:
+            items.append(f"Run {run['run_id']}: OUTCOME_UNKNOWN, not acknowledged")
+        elif ((run.get("receipt") or {}).get("evidence_ack_pending") is True
+                and not run.get("evidence_ack")):
+            items.append(f"Run {run['run_id']}: evidence ACK pending")
+    return items
+
+
+def refuse_open_items(directory: Path) -> bool:
+    """Refuse a new log while a readable one holds open work. False: the log
+    is lost or damaged, so nobody can say what was open."""
+    try:
+        if not (directory / HEAD_NAME).exists():
+            return False
+        items = open_items(directory)
+    except (ProductionLogError, OSError, KeyError, TypeError, ValueError):
+        return False
+    if items:
+        raise ProductionLogError("PRODUCTION_LOG_OPEN_ITEMS", "settle these first: "
+                                 + "; ".join(items[:10]) + ("; ..." if len(items) > 10 else ""))
+    return True
+
+
+def _last_seq(directory: Path) -> int:
+    """The highest sequence number of a directory (its newest file with one)."""
+    for name in reversed(_log_files(directory)):
+        last = max((record["seq"] for _o, _n, record in iter_lines(directory / name)), default=0)
+        if last:
+            return last
+    return 0
+
+
+def start_new_log(state_dir: Path, archive: Path) -> None:
+    """The explicit operator decision to begin a new log (#1950). What is left
+    of the old one was moved to ``archive`` first and is only read here. The
+    permanent record stays, gets what it still lacks, and no sequence number
+    or file name is used twice."""
+    directory, archived = Path(state_dir) / DIRECTORY_NAME, Path(archive) / DIRECTORY_NAME
+    if not Path(archive).is_dir():
+        raise ProductionLogError("PRODUCTION_LOG_ARCHIVE_MISSING", f"{archive} is not a directory")
+    if os.path.lexists(directory / HEAD_NAME) or _log_files(directory):
+        raise ProductionLogError("PRODUCTION_LOG_EXISTS",
+                                 f"{directory} still holds a log; archive it first")
+    readable = refuse_open_items(archived)
+    history = directory.with_name(HISTORY_DIRECTORY_NAME)
+    if not history.exists():
+        # The whole state directory was archived. An interrupted copy is not used.
+        copy = history.with_name(f"{HISTORY_DIRECTORY_NAME}.copy")
+        shutil.rmtree(copy, ignore_errors=True)
+        if archived.with_name(HISTORY_DIRECTORY_NAME).is_dir():
+            shutil.copytree(archived.with_name(HISTORY_DIRECTORY_NAME), copy)
+        else:
+            copy.mkdir(mode=0o700)
+        os.replace(copy, history)
+    for name in _log_files(archived):
+        path = history / name
+        have = path.read_bytes() if path.exists() else b""
+        lines = b"".join(kept_line(record["line"].encode("ascii"), record["event"], record["data"])
+                         for _offset, _length, record in iter_lines(archived / name))
+        # Only add: a damaged log never shortens or changes the permanent record.
+        if len(lines) > len(have) and lines.startswith(have):
+            _atomic_write(path, lines)
+    log = ProductionLog(directory, start_new=max(_last_seq(history), _last_seq(archived)))
+    try:
+        log.append([event("LOG.STARTED_NEW", f"previous log archived as {Path(archive).name}"
+                          + ("" if readable else "; it is lost or damaged: its last events and "
+                             "open results are unknown"),
+                          severity="WARN")], barrier=True)
+    finally:
+        log.close()
+
+
 def refuse_legacy_state(state_dir: Path, *journal_paths: Path) -> None:
     """Fail closed on Controller state this Manager does not read."""
     names = set(LEGACY_STATE) | {Path(path).name for path in journal_paths}
@@ -1469,3 +1570,14 @@ def refuse_legacy_state(state_dir: Path, *journal_paths: Path) -> None:
             f"legacy Controller state in {state_dir}: {', '.join(found)}; it is not "
             "migrated - reconcile it with the Manager that wrote it, then move it "
             "out of the state directory")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "check-open":
+        if not refuse_open_items(Path(sys.argv[2]) / DIRECTORY_NAME):
+            print("WARNING: no readable production log; open results cannot be listed")
+    elif len(sys.argv) == 4 and sys.argv[1] == "start-new":
+        start_new_log(Path(sys.argv[2]), Path(sys.argv[3]))
+    else:
+        sys.exit("usage: python -m plasma_manager.production_log "
+                 "check-open STATE_DIR | start-new STATE_DIR ARCHIVE_DIR")

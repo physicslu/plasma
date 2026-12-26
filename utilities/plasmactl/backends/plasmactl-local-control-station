@@ -265,6 +265,18 @@ seed_release_catalog() {
     --seed-product "$catalog/$catalog_artifact_file" --expected-product-revision "$revision" --actor local-control-station-installer
 }
 
+# Never archive open work or an unacknowledged UNKNOWN out of sight (#1950).
+check_no_open_transactions() {
+  "$1/venv/bin/python" -I -B -m plasma_manager.production_log check-open "$state_dir" ||
+    die "dev-fresh blocked by open transactions"
+}
+
+# The pairing is kept, so the Manager would call an empty state a lost log. The
+# permanent production history is carried over; this checks open work again.
+start_new_production_log() {
+  "$1/venv/bin/python" -I -B -m plasma_manager.production_log start-new "$state_dir" "$2"
+}
+
 require_release_control_plane() {
   [[ -f "$1/$release_control_plane_dir/ppu-bootstrap-service.py" ]] || \
     die "release lacks the built-in Mock PPU control plane: $1"
@@ -992,6 +1004,7 @@ deploy_profile() {
   release="$prepared_release"
   if (( dev_fresh_state )); then
     check_development_ppu_idle
+    check_no_open_transactions "$release"
   elif (( ! legacy )); then
     run_deployment_preflight
     if [[ -e "$archive/activated.json" ]]; then
@@ -1129,6 +1142,7 @@ deploy_profile() {
     done
     say "dev-fresh: archived previous state at $dev_archive_dir (no journal migration)"
     seed_release_catalog "$release"
+    start_new_production_log "$release" "$dev_archive_dir"
   fi
   [[ -f "$catalog_sqlite" ]] || die "Product Catalog missing; explicit seed or recovery required"
 

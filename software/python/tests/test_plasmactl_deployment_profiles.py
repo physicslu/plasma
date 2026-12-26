@@ -507,7 +507,7 @@ def test_retired_z2like_profiles_are_rejected_and_stay_deleted() -> None:
 STUBS = """
 for name in require_root require_linux_user_runtime require_command resolve_base_python validate_settings \\
     validate_identity require_clean_source require_owned_installation require_managed_installation \\
-    run_deployment_preflight check_development_ppu_idle ensure_nvm_node22_path \\
+    run_deployment_preflight check_development_ppu_idle check_no_open_transactions ensure_nvm_node22_path \\
     seed_release_catalog apply_mock_ppu_enablement wait_for_http verify_profile chown; do
   eval "$name() { :; }"
 done

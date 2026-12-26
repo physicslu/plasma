@@ -602,7 +602,10 @@ class BundleProgrammingWorkflow:
         poll_interval_s: float = 1.0,
         job_poll_interval_s: float | None = 1.0,
         status_observer: Any | None = None,
+        established: bool = False,
     ) -> None:
+        #: This Controller was used before: a missing log is a loss (#1950).
+        self.established = established
         self.coordinator = coordinator
         self.registry = registry
         self.gateway_client_factory = gateway_client_factory
@@ -676,7 +679,8 @@ class BundleProgrammingWorkflow:
             raise RuntimeError(f"Refusing to start: {exc}") from exc
         try:
             log = production_log.ProductionLog(
-                self.journal_path.parent / production_log.DIRECTORY_NAME)
+                self.journal_path.parent / production_log.DIRECTORY_NAME,
+                established=self.established)
         except production_log.ProductionLogError as exc:
             raise RuntimeError(f"Production log is unrecoverable; refusing to start: {exc}") from exc
         self.production_log = log
