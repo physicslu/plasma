@@ -29,7 +29,7 @@ Tables: [STATISTICS.md](STATISTICS.md). Full report with every Batch, in Traditi
 
 ### Product errors
 
-1. **Batch 30, `OUTCOME_UNKNOWN` (#1918).** While `apt-daily` ran on the Z2, the SD card was saturated. The state writes of both Jobs took 16.7 s and 18.4 s; the Controller waits 10 s. On the PPU both Jobs ended `success`, with readback equal and SAFE_OFF verified. **The outcome is not changed to PASS**, and no Job was sent again. The times match closely, but the cause was not reproduced on purpose.
+1. **Batch 30, `OUTCOME_UNKNOWN` (#1918).** While `apt-daily` ran on the Z2, the SD card was saturated. The state writes of both Jobs took 16.7 s and 18.4 s; the Controller waited 18 s for the answer to its Job submission ([corrected](CORRECTIONS.md), first written as 10 s). On the PPU both Jobs ended `success`, with readback equal and SAFE_OFF verified. **The outcome is not changed to PASS**, and no Job was sent again. The times match closely, but the cause was not reproduced on purpose.
 2. **Batch 63, `BLOCKED` (#1942).** After 64 newer Runs the Manager had lost the acknowledgement of Batch 30 and refused the PPU. No Job was submitted. The same root cause blocks Controller deployments (#1943). `e4c36f0ac` has the same code; #1928 did not cause it.
 
 ## #1928 function
@@ -93,6 +93,7 @@ This archive closes nothing. #1942 and #1943 (P1) and #1939 have Gate 1 plans th
 | `data/jobs.csv` | One row per Job and Site |
 | `STATISTICS.md`, `make_statistics.py` | Every statistic and its calculation |
 | `raw-evidence.tar.xz` | 835 files: submissions, results, samples, logs, idle windows, test tools and the offline reproduction of #1942 and #1943 |
+| `CORRECTIONS.md`, `original/` | What was corrected after the merge, and the first version of each file |
 | `SHA256SUMS` | Hashes of this folder |
 
 Z2 package: SHA-256 `2e5a80eff7277c41ea757338c936c678c0d30c46031802116961da993161a834`.
