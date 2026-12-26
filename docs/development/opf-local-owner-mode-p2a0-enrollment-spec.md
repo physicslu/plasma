@@ -140,7 +140,7 @@ ARMED --5 bad proofs--> LOCKED_OUT ; ARMED --900 s or reboot--> EXPIRED
 | `CONTROLLER_STATE_ROLLBACK` | Controller record older than the ledger high-water mark |
 | `RECOVERY_BLOCKED` | Recovery completion preconditions not met |
 | `RECOVERY_ACTION_NOT_REQUESTED` | Recovery action without explicit request |
-| `RESERVATION_RECOVERY_MOCK_ONLY` | `reservation.recover` on a PPU that is not proven to be a Mock |
+| `RESERVATION_RECOVERY_MOCK_ONLY` | Reservation recovery on a PPU that is not proven to be a Mock |
 | `RESERVATION_RECOVERY_REFUSED` | The Runtime refused the unlock, or was not reached; nothing changed |
 | `RESERVATION_RECOVERY_UNCONFIRMED` | The Runtime's answer was lost; the unlock may have happened |
 | `ENROLLMENT_BUTTON_DISABLED` | Button entry not enabled by the board profile |
