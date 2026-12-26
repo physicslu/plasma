@@ -32,6 +32,10 @@ class InstallerAcceptanceError(RuntimeError):
     pass
 
 
+# Longer than a failed health wait plus the rollback, so the installer always reports itself.
+INSTALL_TIMEOUT_S = 600
+
+
 def _run(args: Sequence[str], *, check: bool = True, timeout: float = 60) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(list(args), check=check, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
@@ -272,7 +276,7 @@ def _mock_acceptance(pkg: Path) -> None:
         raise InstallerAcceptanceError("the Manager restarted during the Mock acceptance")
     print("macOS built-in Mock killed launcher: no process left, failed, startable again: PASS", flush=True)
     # The same package again, while the Mock runs: an update never leaves it behind.
-    _run(["sudo", "installer", "-pkg", str(pkg), "-target", "/"], timeout=180)
+    _run(["sudo", "installer", "-pkg", str(pkg), "-target", "/"], timeout=INSTALL_TIMEOUT_S)
     _wait_manager()
     _wait_console()
     _wait_mock("stopped", 10)
@@ -299,7 +303,7 @@ def run_acceptance(pkg: Path) -> None:
     if uninstall.is_file():
         _run(["sudo", str(uninstall), "--user", user], check=False)
 
-    install = _run(["sudo", "installer", "-pkg", str(pkg), "-target", "/"], check=False, timeout=120)
+    install = _run(["sudo", "installer", "-pkg", str(pkg), "-target", "/"], check=False, timeout=INSTALL_TIMEOUT_S)
     if install.returncode != 0:
         raise InstallerAcceptanceError(f"installer failed:\n{install.stdout}")
 
@@ -474,7 +478,7 @@ def run_upgrade_acceptance(pkg: Path, previous: Path, candidate_sha: str, failur
     text = config.read_text(encoding="utf-8")
     config.write_text(text.replace("ppus:\n", f"  registry_state_path: {mutable / 'state/manager-registry.json'}\nppus:\n"),
                       encoding="utf-8")
-    _run(["sudo", "installer", "-pkg", str(previous), "-target", "/"], timeout=180)
+    _run(["sudo", "installer", "-pkg", str(previous), "-target", "/"], timeout=INSTALL_TIMEOUT_S)
     old = current.resolve(strict=True)
     _assert_release_source(old, "macos-installer.json", LEGACY_BASELINE_SHA)
     if not (old / "runtime/manager/manager.pyz").is_file():
@@ -507,7 +511,7 @@ def run_upgrade_acceptance(pkg: Path, previous: Path, candidate_sha: str, failur
         _verify_upgrade_state(mutable, preserved)
         _browser_fetch(Path((PRODUCT_ROOT / "install/node-path").read_text(encoding="utf-8").strip()))
         print("macOS injected activation failure -> automatic legacy rollback: PASS", flush=True)
-    _run(["sudo", "installer", "-pkg", str(pkg), "-target", "/"], timeout=180)
+    _run(["sudo", "installer", "-pkg", str(pkg), "-target", "/"], timeout=INSTALL_TIMEOUT_S)
     new = current.resolve(strict=True)
     _assert_release_source(new, "macos-installer.json", candidate_sha)
     if new == old or not old.is_dir():

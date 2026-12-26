@@ -289,7 +289,7 @@ def test_upgrade_requires_actual_durable_registry_and_config(tmp_path):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell")
-@pytest.mark.parametrize("failures, healthy", [(3, True), (99, False)])
+@pytest.mark.parametrize("failures, healthy", [(3, True), (40, True), (99, False)])
 def test_health_wait_records_what_a_failed_start_would_otherwise_lose(tmp_path, failures, healthy):
     import re
     import subprocess
@@ -313,11 +313,11 @@ def test_health_wait_records_what_a_failed_start_would_otherwise_lose(tmp_path, 
     assert (result.returncode == 0) is healthy
     calls = len((tmp_path / "calls").read_text(encoding="utf-8").splitlines())
     if healthy:
-        assert calls == 4
-        assert re.search(r"com\.plasma\.console healthy after \d+ s, failed attempts: 3$", result.stderr.strip())
+        assert calls == failures + 1
+        assert re.search(rf"com\.plasma\.console healthy after \d+ s, failed attempts: {failures}$", result.stderr.strip())
     else:
-        assert calls == 30  # the limit itself is unchanged
-        assert re.search(r"com\.plasma\.console not healthy after \d+ s, failed attempts: 30, last: refused", result.stderr)
+        assert calls == 90  # still bounded: a dead service fails the install
+        assert re.search(r"com\.plasma\.console not healthy after \d+ s, failed attempts: 90, last: refused", result.stderr)
         assert "launchd: \tstate = running" in result.stderr and "runs = 1" in result.stderr
         assert "other = 1" not in result.stderr
         assert "process: 42 1 S" in result.stderr

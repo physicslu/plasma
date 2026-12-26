@@ -211,7 +211,9 @@ wait_health() {
   label="$2"
   attempt=0
   began="$(date +%s)"
-  while [ "$attempt" -lt 30 ]; do
+  # The first start seeds the Catalog before the Manager listens. That alone
+  # took 29 s on a slow host, so the limit leaves room for it.
+  while [ "$attempt" -lt 90 ]; do
     if error="$(/usr/bin/curl --noproxy '*' -fsS --max-time 2 "$url" 2>&1 >/dev/null)"; then
       note "$label healthy after $(($(date +%s) - began)) s, failed attempts: $attempt"
       return 0
