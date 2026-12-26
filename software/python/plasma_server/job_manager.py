@@ -21,6 +21,7 @@ class JobRuntime:
     deadline_monotonic: float | None = None
     active_task: asyncio.Task[Any] | None = None
     cancel_requested: bool = False
+    cancelled_at: float | None = None  # monotonic, first accepted cancel
     cancel_event: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
     result: JobResult | None = None
     stage: str | None = None

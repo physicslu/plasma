@@ -9,6 +9,7 @@ import os
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import replace
 
 import pytest
 
@@ -18,6 +19,7 @@ from plasma_interfaces.site_worker_c3 import (
 
 from .test_c3_rest_flash_cycle import short_tmp
 from .test_opf_3b_session_integration import Adapter as BaseAdapter, worker
+from .test_runtime_activation import _m3_job, _m3_manager
 
 ME = (os.getpid(), os.getuid(), os.getgid())
 
@@ -266,6 +268,45 @@ def test_unconfirmed_close_after_a_cancel_is_unknown(bench):
     error = after_cancel(bench, gone)
     assert isinstance(error, PlasmaError) and error.context["outcome_unknown"] is True
     assert error.context["site_worker_stage"] == "close"
+
+
+@pytest.mark.parametrize("cancel_at, want", [(None, "timeout"), (0.05, "cancelled"), (0.3, "timeout")])
+def test_result_names_what_came_first_when_the_clean_up_outlasts_the_job_limit(
+        tmp_path, cancel_at, want):
+    """The wait for the open can end after the Job limit of 0.2 s."""
+    async def scenario():
+        manager, identity, expected = _m3_manager(tmp_path, sites=(1,))
+
+        async def execute(_request, _stage):
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                until_ = asyncio.get_running_loop().time() + 0.5
+                while (left := until_ - asyncio.get_running_loop().time()) > 0:
+                    try:
+                        await asyncio.sleep(left)
+                    except asyncio.CancelledError:
+                        pass
+                raise
+        manager.workers[1].handler.execute = execute
+        await manager.start()
+        try:
+            token = manager.resource_reservation(
+                "acquire", owner_id="batch-1", expected=expected)["token"]
+            job = replace(_m3_job(identity, 1, token=token), timeout_s=0.2)
+            waiting = manager.enqueue(job)
+            if cancel_at is not None:
+                await asyncio.sleep(cancel_at)
+                assert manager.cancel(job.job_id)["accepted"] is True
+            result = await asyncio.wait_for(waiting, 10)
+            assert result.state.value == want
+            assert result.error.code == {"timeout": "OPERATION_TIMEOUT",
+                                         "cancelled": "OPERATION_CANCELLED"}[want]
+            assert manager.output.terminal_receipt(job.job_id)["state"] == want
+        finally:
+            await manager.shutdown()
+
+    asyncio.run(scenario())
 
 
 # --- B: the Site Worker gives an expired, unused Session back ------------------------
