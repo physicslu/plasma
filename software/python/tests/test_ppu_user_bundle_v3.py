@@ -182,6 +182,31 @@ class UserBundleTests(unittest.TestCase):
         staged = self.paths.product_root / "assets/staged" / self.digest
         self.assertIsNone(json.loads((staged / "b3-install.json").read_text())["source_commit"])
 
+    def test_a_kept_archive_is_admitted_and_authorized_again_for_every_install(self):
+        """R1: reuse saves the transfer only. The install authorization of the
+        first time is refused, and an archive damaged since is denied."""
+        size = self.archive.stat().st_size
+        first = self.admit()
+        body = install_body(self.paths, first, mode="stage_only", fpga_load=False)
+        self.server.start_deployment(body)
+        self.assertEqual(self.finish()["state"], "succeeded")
+        kept = bootstrap.find_committed_upload(self.paths, size=size, sha256=self.digest)
+        self.assertEqual(kept["upload_id"], first["upload_id"])
+        second = self.server.start_deployment(admit_body(self.paths, "bundle", kept["upload_id"]))
+        self.assertNotEqual(second["transaction_id"], first["transaction_id"])
+        with self.assertRaisesRegex(bootstrap.BootstrapServiceError, "TRANSACTION_MISMATCH"):
+            self.server.start_deployment(body)
+        again = install_body(self.paths, second, mode="stage_only", fpga_load=False)
+        archive = bootstrap._upload_paths(self.paths, kept["upload_id"]).committed
+        archive.chmod(0o600)
+        good = archive.read_bytes()
+        archive.write_bytes(good[:-1] + bytes([good[-1] ^ 1]))
+        with self.assertRaisesRegex(bootstrap.BootstrapServiceError, "B3_UPLOADED_ARCHIVE_CHANGED"):
+            self.server.start_deployment(again)
+        archive.write_bytes(good)
+        self.server.start_deployment(again)
+        self.assertEqual(self.finish()["state"], "succeeded")
+
     def test_optional_unknown_git_commit_is_provenance_only(self):
         self.rewrite(lambda m: m.update(source_commit="f" * 40))
         b2 = self.admit()

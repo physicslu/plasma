@@ -299,6 +299,7 @@ def test_status_reports_explicit_interface_contract_versions(ppu):
         capabilities = json.loads(raw)["capabilities"]
         assert capabilities["contracts"] == {
             "bootstrap_api": 1, "job_fpga_resolution": 1, "runtime_deploy_authorization": 1,
+            "upload_reuse": 1,
         }
         assert all(type(v) is int for v in capabilities["contracts"].values())
         assert {"runtime_deployment", "identity_update", "fpga_update",
