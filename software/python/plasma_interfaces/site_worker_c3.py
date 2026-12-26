@@ -33,6 +33,7 @@ from typing import Any, Awaitable, Callable, Mapping
 from plasma_core import job_timing
 from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_opf.bundle_v3 import COMPLETION_POLICIES
+from plasma_opf.site_safety import closed_session_context
 
 PROTOCOL = "plasma.ppu.site-worker.v3"
 DEFAULT_IMAGE_ROOT = Path("/run/plasma-server/normalized-images")
@@ -53,6 +54,8 @@ class SiteWorkerControlClient:
         self.timeout_s = timeout_s
         # Set before any operation other than the read-only ``status`` is sent.
         self.session_requested = False
+        # What the Worker proved when it closed the last Job's Session.
+        self.closed_context: dict[str, Any] = {}
 
     def call(self, op: str, *, timeout_s: float | None = None,
              stage_event: Callable[[dict[str, Any]], None] | None = None,
@@ -436,6 +439,8 @@ async def run_job_operations(
                         context={**context, "site_worker_stage": "close",
                                  "outcome_unknown": True},
                     )
+                client.closed_context = closed_session_context(
+                    closed, job_id=job_id, site_id=site_id, operation=operation)
         finally:
             if staged is not None:
                 try:

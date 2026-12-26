@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING
+from collections.abc import Awaitable, Callable, Mapping
+from typing import TYPE_CHECKING, Any
 
 from plasma_core.errors import ErrorCode, PlasmaError
 
@@ -25,6 +25,9 @@ class BaseInterface(ABC):
     # Did the bound attempt ask for hardware access? An interface that cannot
     # tell keeps True: only an observed False proves "hardware never touched".
     hardware_requested = True
+    # Error context that proves the end state of the bound attempt's Session,
+    # for a Job that a cancel or its time limit ended; empty: nothing proven.
+    closed_context: Mapping[str, Any] = {}
 
     def prepare_request(self, request: "JobRequest") -> None:
         """Prepare one handler attempt for a Job.

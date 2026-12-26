@@ -205,6 +205,16 @@ class MockFleet:
                       and item.get("gateway_live") is True and not item.get("errors"))
         return ready
 
+    def _locked(self) -> str | None:
+        """Which Mock PPUs report that they admit no work, and why."""
+        rows = []
+        for record in self._records():
+            ppu = (self._fleet_item(record.alias) or {}).get("ppu") or {}
+            if ppu.get("operation_state") == "RECOVERY":
+                reason = (ppu.get("resource_reservation") or {}).get("reason")
+                rows.append(f"{record.alias}: {reason or 'RECOVERY'}")
+        return "not ready, in recovery: " + "; ".join(rows) if rows else None
+
     def status(self) -> dict[str, Any]:
         if self.process is None:
             return {"state": UNSUPPORTED, "ready_ppus": 0, "expected_ppus": 0, "error": None}
@@ -217,7 +227,8 @@ class MockFleet:
             state = STOPPING
         elif state == RUNNING and ready < expected:
             state = STARTING
-        error = self._error or ("the Mock launcher exited; see its log" if state == FAILED else None)
+        error = self._error or ("the Mock launcher exited; see its log" if state == FAILED
+                                else self._locked() if state == STARTING else None)
         return {"state": state, "ready_ppus": ready, "expected_ppus": expected, "error": error}
 
     # -- control -------------------------------------------------------------

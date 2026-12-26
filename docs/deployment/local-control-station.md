@@ -284,6 +284,13 @@ These are intentional `local-control-station` profile defaults, not replacements
 
 `install` builds an immutable release, writes profile configuration and user-systemd units, and enables the units. It does not start them.
 
+A failed or interrupted `install` or `deploy` can simply be run again. An
+incomplete release is removed: at once, or by the next run after a `SIGKILL` or
+a power loss. A failed first `install` also removes its activation link, units
+and evidence. A failed `deploy` restores the previous release, configuration
+and services. Complete releases, configuration of a first install, and the
+Production Log are never removed.
+
 ## Engineering deploy preflight (SWPC)
 
 Before constructing a release, and **again immediately before changing the active

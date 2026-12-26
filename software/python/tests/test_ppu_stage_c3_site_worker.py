@@ -233,8 +233,11 @@ def test_authorized_package_probe_succeeds(rig):
     assert reply == {"ok": True, "result": {"adapter": "mock-swd", "dpidr": "0x1ba01477",
                                             "operation": "probe", "result": "PASS",
                                             "safe_off": True, "site": 2}}
-    assert rig.client.close_session(s["session_id"]) == {
-        "closed": True, "session_id": s["session_id"], "sealed_sites": []}
+    closed = rig.client.close_session(s["session_id"])
+    [safety] = closed.pop("safety")
+    assert closed == {"closed": True, "session_id": s["session_id"], "sealed_sites": []}
+    assert (safety["class"], safety["site"], safety["safe_off"]) == (
+        "FAILED_SAFE_OFF_VERIFIED", 2, True)
     assert not (rig.seals / "site2.sealed").exists()
 
 

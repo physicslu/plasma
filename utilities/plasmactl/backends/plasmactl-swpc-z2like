@@ -420,8 +420,10 @@ install_profile() {
   [[ ! -f "$evidence" ]] || die "SWPC Z2-like is already installed; use 'plasmactl deploy swpc-z2like'"
   require_clean_first_install_boundary
 
-  local plasma_python current_sha target_release install_complete=0
-  local config_root_existed=0 config_root_mode="" config_root_uid="" config_root_gid=""
+  local plasma_python current_sha
+  # Not local: bash 5.2 drops function locals before the EXIT trap runs.
+  install_complete=0 target_release=""
+  config_root_existed=0 config_root_mode="" config_root_uid="" config_root_gid=""
   if [[ -e "$config_root" || -L "$config_root" ]]; then
     [[ -d "$config_root" && ! -L "$config_root" ]] || die "managed config root must be a regular directory: $config_root"
     config_root_existed=1
@@ -439,11 +441,15 @@ install_profile() {
   on_install_exit() {
     local rc=$?
     trap - EXIT
-    if (( rc != 0 && ! install_complete )); then
+    trap '' TERM INT HUP
+    # A signal can arrive with status 0: the flag alone decides.
+    if (( ! install_complete )); then
       cleanup_failed_first_install "$target_release" "$config_root_existed" "$config_root_mode" "$config_root_uid" "$config_root_gid"
     fi
     exit "$rc"
   }
+  # Without this, a second signal ends bash 5.2 before its EXIT trap has run.
+  trap 'exit 143' TERM INT HUP
   trap on_install_exit EXIT
 
   say "installing current committed source as SWPC Z2-like P3-capable PS surrogate"
@@ -478,8 +484,9 @@ deploy_profile() {
   # Accept previously qualified surrogate evidence here; the post-activation verify
   # additionally enforces that the retired host :18081 ingress remains absent.
   require_managed_installation
-  local current_sha installed_sha plasma_python previous_current target_release snapshot rollback_required=0
-  local helper_existed=0
+  local current_sha installed_sha plasma_python helper_existed=0
+  # Not local: bash 5.2 drops function locals before the EXIT trap runs.
+  previous_current="" target_release="" snapshot="" rollback_required=0
   current_sha="$(git -C "$repo_root" rev-parse HEAD)"
   installed_sha="$(json_field "$evidence" git_sha)"
   if [[ "$current_sha" == "$installed_sha" ]]; then
@@ -516,8 +523,8 @@ deploy_profile() {
     say "deployment failed; restoring previous qualified SWPC Z2-like activation"
     set +e
     systemctl stop plasma-web.service plasma-runtime-activation.service plasma-server.service >/dev/null 2>&1
-    ln -sfn "$previous_current" /opt/plasma/current.rollback
-    mv -Tf /opt/plasma/current.rollback "$current_link" || rollback_failed=1
+    ln -sfn "$previous_current" "$current_link.rollback"
+    mv -Tf "$current_link.rollback" "$current_link" || rollback_failed=1
     restore_file "$snapshot/plasma-server.service" "$server_unit" || rollback_failed=1
     restore_file "$snapshot/plasma-web.service" "$gateway_unit" || rollback_failed=1
     previous_helper="$(cat "$snapshot/helper-existed")"
@@ -549,7 +556,9 @@ deploy_profile() {
   on_exit() {
     local rc=$?
     trap - EXIT
-    if (( rc != 0 && rollback_required )); then
+    trap '' TERM INT HUP
+    # A signal can arrive with status 0: the flag alone decides.
+    if (( rollback_required )); then
       if ! rollback; then
         rc=2
       fi
@@ -557,6 +566,8 @@ deploy_profile() {
     rm -rf "$snapshot"
     exit "$rc"
   }
+  # Without this, a second signal ends bash 5.2 before its EXIT trap has run.
+  trap 'exit 143' TERM INT HUP
   trap on_exit EXIT
 
   say "upgrading SWPC Z2-like surrogate: ${installed_sha:0:12} -> ${current_sha:0:12}"
