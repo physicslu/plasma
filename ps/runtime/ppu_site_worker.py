@@ -57,7 +57,7 @@ MAX_REQUEST = 4096
 # and Package Action Jobs share it; a test keeps the two in lockstep).
 JOB_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 SESSION_ID = re.compile(r"[0-9a-f]{32}\Z")
-CONTROL_OPS = frozenset({"open_session", "open_job_session", "close_session", "status",
+CONTROL_OPS = frozenset({"open_session", "open_job_session", "close_session", "status", "verify_site",
                          "bind_image", "bind_range", "run"})
 # Flash operations of one bound Profile. ``programming`` runs the session's
 # ordered ``operations`` list (erase -> program -> verify) as ONE operation;
@@ -110,6 +110,7 @@ class SiteWorkerDenied(Exception):
 
 class TransportDenied(Exception):
     """Adapter refused BEFORE touching hardware (Site stays usable)."""
+    before_hardware = True
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -512,7 +513,7 @@ class SiteWorkerCore:
         # An ownership record from any installed protocol blocks all adapters.
         return set().union(*(a.startup_sealed_sites() for a in self._adapters))
 
-    # --- seals (persisted markers; cleared only by an operator recovery) ---------
+    # --- seals (persisted markers; cleared only by ppu_site_recovery) ------------
     def _persisted_seals(self) -> list[int]:
         out = []
         for path in self.seal_dir.glob("site*.sealed"):
@@ -521,13 +522,19 @@ class SiteWorkerCore:
                 out.append(int(match.group(1)))
         return out
 
-    def _persist_seal(self, site: int, code: str) -> None:
+    def _persist_seal(self, site: int, code: str, session: _Session | None = None) -> None:
         path = self.seal_dir / f"site{site}.sealed"
         if path.exists():
             return
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "w") as stream:
-            json.dump({"site": site, "code": code, "epoch": self.epoch, "time": time.time()}, stream)
+            json.dump(self._marker(site, code, session), stream)
+
+    def _marker(self, site: int, code: str, session: _Session | None) -> dict[str, Any]:
+        # Only the adapter that drove the pins can say that they are released.
+        return {"site": site, "code": code, "epoch": self.epoch, "time": time.time(),
+                **({"adapter": session.adapter.name}
+                   if session is not None and session.adapter is not None else {})}
 
     def _seal(self, site: int, code: str, session: _Session | None = None) -> None:
         with self._lock:
@@ -536,9 +543,9 @@ class SiteWorkerCore:
                 # Recorded on the session that ran the operation, even if the
                 # Runtime already closed it (cancel race).
                 session.sealed_during.add(site)
-        self._persist_seal(site, code)
+        self._persist_seal(site, code, session)
 
-    def _begin_operation_guard(self, site: int) -> None:
+    def _begin_operation_guard(self, site: int, session: _Session | None = None) -> None:
         """Persist a fail-closed *in-flight* Site marker before Adapter I/O.
 
         An unexpected Worker crash or lost hardware outcome must be visible
@@ -553,8 +560,7 @@ class SiteWorkerCore:
             staged.unlink(missing_ok=True)
             fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, "w") as stream:
-                json.dump({"site": site, "code": "OPERATION_IN_PROGRESS",
-                           "epoch": self.epoch, "time": time.time()}, stream)
+                json.dump(self._marker(site, "OPERATION_IN_PROGRESS", session), stream)
                 stream.flush()
                 os.fsync(stream.fileno())
             os.link(staged, path)
@@ -570,7 +576,7 @@ class SiteWorkerCore:
             with contextlib.suppress(OSError):
                 staged.unlink(missing_ok=True)
             with contextlib.suppress(OSError):
-                self._seal(site, "OPERATION_GUARD_NOT_DURABLE")
+                self._seal(site, "OPERATION_GUARD_NOT_DURABLE", session)
             raise SiteWorkerDenied("OPERATION_GUARD_NOT_DURABLE") from None
 
     def _clear_operation_guard(self, site: int, session: _Session) -> None:
@@ -588,6 +594,65 @@ class SiteWorkerCore:
             # unowned Site. Keep the marker/lease failure visible.
             self._seal(site, "OPERATION_GUARD_RELEASE_FAILED", session)
             raise SiteWorkerDenied("OPERATION_GUARD_RELEASE_FAILED") from None
+
+    def _verify_site(self, site: int) -> dict[str, Any]:
+        """Verify SAFE_OFF of a sealed Site and open it again.
+
+        The Site stays sealed, for every other request too, until the proof is
+        durable and the marker is gone. It says nothing about the Job that
+        sealed the Site, nor about the target's power or content.
+        """
+        import ppu_site_recovery as recovery  # the Runtime loads this file as a client only
+        lock = self._site_locks.get(site)
+        _require(lock is not None, "SITE_NOT_SUPPORTED")
+        _require(lock.acquire(blocking=False), "SITE_BUSY")
+        try:
+            with self._lock:
+                _require(site in self._sealed, "SITE_NOT_SEALED")
+            _require(not getattr(self.adapter, "not_ready", None), "ENGINE_NOT_READY")
+            _, marker = recovery._marker(self.seal_dir, site)
+            adapter = next((a for a in self._adapters if site in a.supported_sites
+                            and a.name == (marker or {}).get("adapter")), None)
+            _require(adapter is not None, "SEAL_ADAPTER_UNKNOWN")
+            _require(callable(getattr(adapter, "verify_safe_off", None)),
+                     "SAFE_OFF_VERIFY_NOT_SUPPORTED")
+            verified = False
+
+            def ownership() -> dict[str, str]:
+                with self._lock:
+                    session = site in self._site_owners
+                # Afterwards another Site's Job may run its own OpenOCD.
+                external = site in self._external_owner_sites() or (
+                    not verified and adapter._openocd_running())
+                return {"no_site_session": "FAIL" if session else "PASS",
+                        "no_external_owner": "FAIL" if external else "PASS"}
+
+            class Verifier:
+                supported_sites = adapter.supported_sites
+
+                @staticmethod
+                def verify_safe_off(site: int, *, deadline: float) -> Mapping[str, Any]:
+                    nonlocal verified
+                    result = adapter.verify_safe_off(site, deadline=deadline)
+                    verified = True
+                    return result
+
+            try:
+                if site in adapter.startup_sealed_sites() and site not in self._site_owners:
+                    adapter.revoke_leftover(site)
+                out = recovery.recover(
+                    site, operator="site-worker", adapter=Verifier, seal_dir=self.seal_dir,
+                    evidence_dir=self.seal_dir.parent / "recovery", ownership=ownership)
+            except SiteWorkerDenied:
+                raise
+            except Exception as exc:  # nothing proven: still sealed
+                raise SiteWorkerDenied("SITE_VERIFY_FAILED:" + type(exc).__name__) from None
+            _require(out["result"] == "RECOVERED", str(out.get("error") or out["result"]))
+            with self._lock:
+                self._sealed.discard(site)
+            return {"site": site, "result": "SAFE_OFF_VERIFIED", "attempt": out["attempt"]}
+        finally:
+            lock.release()
 
     # --- dispatch ------------------------------------------------------------------
     def _drop_if_runtime_restarted(self, current: int | None, closing: object = None) -> None:
@@ -675,6 +740,10 @@ class SiteWorkerCore:
                         "identity": dict(self.adapter.identity()),
                         "sessions": sessions,
                         "session": sessions[0] if sessions else None}
+        if op == "verify_site":
+            _require(set(request) == {"protocol", "op", "site"}
+                     and type(request["site"]) is int, "REQUEST_INVALID")
+            return self._verify_site(request["site"])
         if op == "bind_image":
             _require(set(request) == {
                 "protocol", "op", "session_id", "image_sha256", "image_size", "load_address"
@@ -1010,7 +1079,7 @@ class SiteWorkerCore:
             # Crash consistency: the persisted marker MUST exist and be
             # fsynced before native admission, SWD, MMIO or OpenOCD can start.
             s.safety[site] = None
-            self._begin_operation_guard(site)
+            self._begin_operation_guard(site, s)
             try:
                 sequence = 0
                 def emit_stage(stage: str, state: str) -> None:

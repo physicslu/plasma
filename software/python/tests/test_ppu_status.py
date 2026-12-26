@@ -92,6 +92,7 @@ class PPUStatusTests(unittest.TestCase):
                         "epoch": status["ppu"]["resource_reservation"]["epoch"],
                         "ppu_id": "ppu-42",
                     },
+                    "sealed_sites": {},
                     "capabilities": {
                         "max_supported_sites": 8,
                         "operations": ["erase", "program", "verify", "read"],

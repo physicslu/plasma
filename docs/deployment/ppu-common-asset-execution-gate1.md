@@ -256,7 +256,8 @@ root (Site admission + PS-local OpenOCD need root; the Worker maps no MMIO).
   OpenOCD / admission record, Root journal `IMAGE` of the expected Image, then
   adapter `verify_safe_off` and an unchanged re-check. Every attempt writes a
   0600 evidence record; success MOVES the marker into evidence; any failure
-  leaves the Site sealed.
+  leaves the Site sealed. Since #1956 the Worker runs the same procedure by
+  itself (`docs/architecture/site-safety-evidence-v1.md`, "A sealed Site").
 
 NOT_QUALIFIED until Z2: `plasma-package` account, unit-control helper,
 systemd sandbox and cgroup behaviour, Runtime control socket DAC against the

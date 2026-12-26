@@ -51,7 +51,9 @@ SAFE_OFF failure is returned to PPU Job policy for bounded retry.
 The root Site Worker unit grants only `/dev/mem rw` for the native MMIO path;
 its other systemd isolation and native Owner checks remain in force.
 
-For a pre-existing seal, first run the read-only `ppu_site_recovery.py
+The Site Worker verifies a sealed Site by itself, at most 3 times (#1956). Only
+if `sealed_sites` in the PPU status still names a reason, do it by hand. For a
+pre-existing seal, first run the read-only `ppu_site_recovery.py
 diagnose <site>` and inspect the marker and owner state. At a separately
 authorized maintenance execution, stop the Worker, prove no Runtime lease,
 OpenOCD process or admission record, run `recover <site> --operator <name>`
