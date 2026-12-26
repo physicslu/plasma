@@ -716,7 +716,8 @@ class ProgrammingBatchCoordinator:
         log = self.workflow.production_log
         if log is None or log.directory != directory or log.superseded:
             try:
-                log = production_log.ProductionLog(directory)
+                log = production_log.ProductionLog(
+                    directory, established=self.workflow.established)
             except production_log.ProductionLogError as exc:
                 raise RuntimeError(
                     f"Production log is unrecoverable; refusing to start: {exc}") from exc

@@ -1149,6 +1149,10 @@ def _build_observation_store(
 
 def configure_manager_request(config: ManagerConfig, request_type: type[ManagerRequest]) -> FleetPoller:
     """Configure the single Manager owner and its observation lifecycle."""
+    # Before the registry seeds its own file: a first start has neither (#1950).
+    state = config.registry_state_path
+    request_type.controller_established = state is not None and any(
+        os.path.lexists(path) for path in (state, state.with_name("bootstrap-credentials.json")))
     registry = PPURegistryStore(config.ppus, config.registry_state_path)
     commissioning_store = NetworkCommissioningStore(
         NetworkCommissioningCoordinator.state_path_for_registry(config.registry_state_path)

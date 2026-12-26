@@ -46,6 +46,7 @@ import os
 import re
 import secrets
 import shutil
+import sys
 import threading
 import time
 import weakref
@@ -590,7 +591,11 @@ class ProductionLog:
 
     def __init__(self, directory: Path, *, clock: Callable[[], datetime] = _utcnow,
                  free_bytes: Callable[[Path], int] | None = None,
-                 monotonic: Callable[[], float] = time.monotonic) -> None:
+                 monotonic: Callable[[], float] = time.monotonic,
+                 established: bool = False, start_new: bool = False) -> None:
+        """``established``: this Controller was used before, so a missing log
+        is a loss (#1950). It is then refused, never replaced by an empty one.
+        ``start_new``: the operator's decision to begin a new one after a loss."""
         self.directory = Path(directory)
         self.clock = clock
         self.monotonic = monotonic
@@ -640,6 +645,18 @@ class ProductionLog:
             self.max_file_bytes = settings["max_file_bytes"]
             self.min_free_bytes = settings["min_free_bytes"]
             recovered = _recover(self.directory)
+            # The permanent record exists only after a HEAD did.
+            kept = _log_files(self.history) if self.history is not None else []
+            if start_new:
+                # Sequence numbers go on after the permanent record.
+                recovered.last_seq = next((last for last in (
+                    max((record["seq"] for _o, _n, record in iter_lines(self.history / name)),
+                        default=0) for name in reversed(kept)) if last), 0)
+            elif recovered.fresh and (established or kept):
+                raise ProductionLogError(
+                    "PRODUCTION_LOG_MISSING",
+                    f"this Controller was used before, but {self.directory / HEAD_NAME} is "
+                    "missing: unfinished and UNKNOWN results cannot be listed")
             self._open, self._first_file = recovered.state, recovered.first_files
             self._seq = self._durable_seq = recovered.last_seq
             self.recovered_from = recovered.file
@@ -654,7 +671,7 @@ class ProductionLog:
             for record in recovered.records:
                 self._console_add(record)
             del recovered
-            self._complete_history()
+            self._complete_history(start_new)
             self.rotate("startup")
         except BaseException:
             self.close()
@@ -716,7 +733,7 @@ class ProductionLog:
                 self._kept_fd = None
 
     # ----------------------------------------------------- permanent record
-    def _complete_history(self) -> None:
+    def _complete_history(self, start_new: bool = False) -> None:
         """Start-up: add what a crash left out of the permanent record. Only
         its newest file can be short (rotation syncs it before the next one
         exists); files an older Manager wrote after it have none yet."""
@@ -725,7 +742,7 @@ class ProductionLog:
         try:
             self.history.mkdir(exist_ok=True, mode=0o700)
             kept, own = _log_files(self.history), _log_files(self.directory)
-            if kept and (not own or file_order(kept[-1]) > file_order(own[-1])):
+            if kept and not start_new and (not own or file_order(kept[-1]) > file_order(own[-1])):
                 raise ProductionLogError("PRODUCTION_HISTORY_AHEAD",
                                          f"{kept[-1]} has no production-log file")
             first = kept[-1] if kept else self.recovered_from
@@ -1453,6 +1470,20 @@ def day_files(day: str) -> list[str]:
     return [start.strftime("%Y%m%d"), (start + timedelta(days=1)).strftime("%Y%m%d")]
 
 
+def start_new_log(state_dir: Path, reason: str) -> None:
+    """The explicit operator decision to begin a new log (#1950). What is left
+    of the old one must have been moved away first; the permanent record stays."""
+    directory = Path(state_dir) / DIRECTORY_NAME
+    if os.path.lexists(directory / HEAD_NAME) or _log_files(directory):
+        raise ProductionLogError("PRODUCTION_LOG_EXISTS",
+                                 f"{directory} still holds a log; archive it first")
+    log = ProductionLog(directory, start_new=True)
+    try:
+        log.append([event("LOG.STARTED_NEW", reason, severity="WARN")], barrier=True)
+    finally:
+        log.close()
+
+
 def refuse_legacy_state(state_dir: Path, *journal_paths: Path) -> None:
     """Fail closed on Controller state this Manager does not read."""
     names = set(LEGACY_STATE) | {Path(path).name for path in journal_paths}
@@ -1469,3 +1500,9 @@ def refuse_legacy_state(state_dir: Path, *journal_paths: Path) -> None:
             f"legacy Controller state in {state_dir}: {', '.join(found)}; it is not "
             "migrated - reconcile it with the Manager that wrote it, then move it "
             "out of the state directory")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4 or sys.argv[1] != "start-new":
+        sys.exit("usage: python -m plasma_manager.production_log start-new STATE_DIR REASON")
+    start_new_log(Path(sys.argv[2]), sys.argv[3])

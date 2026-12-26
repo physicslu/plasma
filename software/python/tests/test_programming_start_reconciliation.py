@@ -214,7 +214,7 @@ def test_missing_journal_or_unrecorded_start_is_unknown_never_not_accepted(tmp_p
     workflow.production_log.close()
     shutil.rmtree(tmp_path / "production-log")
     # The permanent record proves that a log existed: never a fresh start.
-    with pytest.raises(RuntimeError, match="PRODUCTION_HISTORY_AHEAD"):
+    with pytest.raises(RuntimeError, match="PRODUCTION_LOG_MISSING"):
         make(tmp_path, coordinator=coord, gateway=gateway)
     shutil.rmtree(tmp_path / "production-history")
     restarted, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)

@@ -236,6 +236,11 @@ def test_an_interrupted_first_startup_is_still_fresh(tmp_path):
     log = opened(tmp_path)
     log.close()
     (tmp_path / "production-log" / pl.HEAD_NAME).unlink()
+    # The permanent record is written after HEAD: with one this is a loss.
+    with pytest.raises(pl.ProductionLogError, match="PRODUCTION_LOG_MISSING"):
+        opened(tmp_path)
+    for path in (tmp_path / pl.HISTORY_DIRECTORY_NAME).iterdir():
+        path.unlink()
     assert opened(tmp_path).fresh
 
 

@@ -62,6 +62,7 @@ seed_release_catalog() {
   fi
   printf 'NEW_PRODUCT_CATALOG\n' > "$catalog_sqlite"
 }
+start_new_production_log() { printf 'NEW_LOG %s\n' "$2" >> "$root/events"; }
 require_linux_user_runtime() { :; }
 require_command() { :; }
 resolve_base_python() { :; }
@@ -130,7 +131,8 @@ def test_development_fresh_state_archives_and_activates_without_journal_migratio
     assert events.count("PPU_IDLE_CHECK") == 3
     assert events.index("SYSTEMCTL --user stop plasma-control-station.service") < (
         events.index("SYSTEMCTL --user stop plasma-local-manager.service"))
-    assert "SYSTEMCTL --user restart plasma-local-manager.service" in events
+    assert events.index(f"NEW_LOG {archive[0]}") < events.index(
+        "SYSTEMCTL --user restart plasma-local-manager.service")
     assert "SYSTEMCTL --user restart plasma-control-station.service" in events
     assert "PREFLIGHT_CHECK" not in events
     assert "VERIFY_OK" in events

@@ -171,7 +171,8 @@ def test_a_recovery_log_that_lost_durable_events_is_refused(tmp_path, lost):
     before = {p.name: p.read_bytes() for p in log_files(tmp_path / pl.HISTORY_DIRECTORY_NAME)}
     with pytest.raises(pl.ProductionLogError) as caught:
         opened(tmp_path, Clock("2026-12-15T10:01:00+00:00"))
-    assert caught.value.code == "PRODUCTION_HISTORY_AHEAD"
+    assert caught.value.code == ("PRODUCTION_LOG_MISSING" if lost == "whole log"
+                                 else "PRODUCTION_HISTORY_AHEAD")
     assert before == {p.name: p.read_bytes()
                       for p in log_files(tmp_path / pl.HISTORY_DIRECTORY_NAME)}
 

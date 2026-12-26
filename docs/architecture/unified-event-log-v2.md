@@ -106,6 +106,31 @@ Tail rules (CR10):
 Nothing is ever resubmitted after a restart (R-CY5). Real power-loss
 qualification (FI-4) is not claimed.
 
+### A log that cannot be used (#1950)
+
+"Refuses to start" here means programming, not the Manager process. The
+Manager still serves the page, STATUS, diagnosis and PPU recovery. Every
+programming request answers 503 with the code of the log (for example
+`production_log_corrupt`) and no Job is sent. The records are not changed.
+
+`PRODUCTION_LOG_MISSING`: HEAD is missing although this Controller was used
+before, that is, the registry file or the PPU pairing file existed when the
+Manager started, or `production-history/` holds a file. A first start has none
+of them. The Manager never replaces a lost log with an empty one, because
+unfinished and UNKNOWN results could then no longer be seen.
+
+- If the original files can be restored, put them back. The next programming
+  request opens them.
+- Otherwise stop the Manager, move `production-log/` to an archive and start a
+  new log: `python -m plasma_manager.production_log start-new STATE_DIR REASON`.
+  It refuses while a log is still there and deletes nothing.
+  `production-history/` stays: the new log goes on with the next sequence
+  number and records `LOG.STARTED_NEW` permanently. It proves nothing about earlier
+  results: check those parts by hand.
+
+A Manager stopped during its very first start, before the log existed, looks
+the same and needs the same step.
+
 ### Job POST without an answer (#1918)
 
 A Job POST is sent once. When it gets no answer, `RUN.SUBMIT_UNANSWERED` (WARN)
