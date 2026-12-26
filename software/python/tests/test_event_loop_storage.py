@@ -11,6 +11,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -66,7 +67,7 @@ async def finished(unit, request):
 # ------------------------------------------------------------ STATUS is answered
 
 @pytest.mark.parametrize("step", [
-    "running", "stage_failed", "read_output", "admission_bundle", "status_bundle",
+    "running", "read_output", "admission_bundle", "status_bundle",
     "status_receipts", "isolated_at_admission", "isolated_by_fpga", "unproven_release", "recovery"])
 def test_status_is_answered_during(tmp_path, monkeypatch, step):
     async def scenario():
@@ -80,11 +81,6 @@ def test_status_is_answered_during(tmp_path, monkeypatch, step):
                 return (await finished(unit, job)).state
             if step == "running":
                 slow = Late(monkeypatch, OutputManager, "write_state", writes("running"))
-            elif step == "stage_failed":
-                manager.interfaces[1].failures["program"] = 1
-                slow = Late(monkeypatch, OutputManager, "write_state",
-                            writes("running", stage_state="failed"))
-                wanted = JobState.FAILED
             elif step == "read_output":
                 job = read(unit, token)
                 slow = Late(monkeypatch, OutputManager, "write_read_sections")
@@ -214,15 +210,13 @@ def test_a_failed_running_write_runs_nothing(tmp_path, monkeypatch):
     asyncio.run(scenario())
 
 
-def test_a_late_stage_checkpoint_never_replaces_the_outcome(tmp_path, monkeypatch):
-    """The attempt is cancelled while its stage-failed state is being written."""
+def test_a_late_running_state_never_replaces_the_outcome(tmp_path, monkeypatch):
+    """The Job is cancelled while its RUNNING state is being written."""
     async def scenario():
         async with ppu(tmp_path) as unit:
             token = (await unit.reserve("acquire"))["token"]
-            unit.manager.interfaces[1].failures["program"] = 1
             order, terminal = [], OutputManager.write_terminal
-            slow = Late(monkeypatch, OutputManager, "write_state",
-                        writes("running", stage_state="failed"))
+            slow = Late(monkeypatch, OutputManager, "write_state", writes("running"))
             late = OutputManager.write_state
             monkeypatch.setattr(OutputManager, "write_state", lambda *a: (
                 late(*a), order.append(a[2]["state"]))[0])
@@ -234,6 +228,7 @@ def test_a_late_stage_checkpoint_never_replaces_the_outcome(tmp_path, monkeypatc
             unit.manager.cancel(job.job_id)
             result = await waiting
             assert order.count("terminal") == 1
+            assert order.index("running") < order.index("terminal")
             assert "running" not in order[order.index("terminal"):]
             saved = job_state(unit.manager, job.job_id)
             assert saved["state"] == result.state.value != "running"
@@ -241,7 +236,12 @@ def test_a_late_stage_checkpoint_never_replaces_the_outcome(tmp_path, monkeypatc
     asyncio.run(scenario())
 
 
-def test_a_stage_checkpoint_of_a_job_that_still_ends_well_lands_before_it(tmp_path, monkeypatch):
+def stage_events(unit, job):
+    path = unit.manager.output.root / job.job_id / "events.jsonl"
+    return [json.loads(line)["event"] for line in path.read_text().splitlines()]
+
+
+def test_a_failed_stage_of_a_job_that_still_ends_well_is_in_its_trail(tmp_path, monkeypatch):
     """A Provider may report a failed stage and still finish the Job."""
     async def scenario():
         async with ppu(tmp_path) as unit:
@@ -254,51 +254,102 @@ def test_a_stage_checkpoint_of_a_job_that_still_ends_well_lands_before_it(tmp_pa
                 await stage_callback("verify", "failed", {})
                 return output
             monkeypatch.setattr(handler, "execute", recovered)
-            Late(monkeypatch, OutputManager, "write_state", writes("running", stage_state="failed"))
             job = _m3_job(unit.identity, 1, token=token)
             assert (await unit.manager.enqueue(job)).state is JobState.SUCCESS
-            await asyncio.wait({unit.manager.registry.get(job.job_id).checkpoint})
             assert unit.manager.output.terminal_receipt(job.job_id)["state"] == "success"
+            events = stage_events(unit, job)
+            assert events.index("stage_failed") < events.index("job_completed")
     asyncio.run(scenario())
 
 
-def test_a_slow_stage_checkpoint_keeps_the_real_error(tmp_path, monkeypatch):
-    """The write outlasts the Job deadline: still the stage's error, not a timeout."""
+def test_a_failed_stage_keeps_its_error_and_writes_no_state_of_its_own(tmp_path, monkeypatch):
+    """The trail outlasts the Job deadline: still the stage's error, not a timeout."""
     async def scenario():
         async with ppu(tmp_path) as unit:
             token = (await unit.reserve("acquire"))["token"]
             unit.manager.interfaces[1].failures["program"] = 1
-            slow = Late(monkeypatch, OutputManager, "write_state",
-                        writes("running", stage_state="failed"))
+            states, real, slow = [], OutputManager.write_state, []
+            monkeypatch.setattr(OutputManager, "write_state", lambda *a: (
+                states.append(a[2]["state"]), real(*a))[1])
+            append = Path.open
+
+            def opened(path, mode="r", *args, **kwargs):
+                if (path.name == "events.jsonl" and mode == "a" and not slow
+                        and unit.manager.interfaces[1].calls):
+                    slow.append(1)
+                    time.sleep(DELAY)
+                return append(path, mode, *args, **kwargs)
+            monkeypatch.setattr(Path, "open", opened)
             job = replace(_m3_job(unit.identity, 1, token=token), timeout_s=DELAY / 2)
             result = await finished(unit, job)
-            assert slow.done.is_set() and result.state is JobState.FAILED
+            assert slow and result.state is JobState.FAILED
             assert "program failure" in result.error.message
+            assert states == ["queued", "running", "failed"]
             saved = job_state(unit.manager, job.job_id)
             assert (saved["state"], saved["stage_state"]) == ("failed", "failed")
-            events = "".join(path.read_text() for path in (
-                unit.manager.output.root / job.job_id).glob("*.jsonl"))
-            assert '"stage_failed"' in events
+            assert "stage_failed" in stage_events(unit, job)
     asyncio.run(scenario())
 
 
-def test_a_retry_starts_only_after_the_failed_stage_is_durable(tmp_path, monkeypatch):
+def retrying(unit, token):
+    job = _m3_job(unit.identity, 1, token=token)
+    plain = {key: job.metadata[key] for key in (
+        "execution_owner_kind", "execution_owner_id", "resource_reservation_token")}
+    return replace(job, operation=Operation.ERASE, image=b"", max_retries=1, metadata=plain)
+
+
+@pytest.mark.parametrize("fail", [None, OSError(28, "full")])
+def test_a_retry_starts_only_after_the_trail_of_the_failed_attempt(tmp_path, monkeypatch, fail):
+    """A trail that cannot be written stops the retry and keeps the real error."""
     async def scenario():
         async with ppu(tmp_path) as unit:
             token = (await unit.reserve("acquire"))["token"]
             interface = unit.manager.interfaces[1]
             interface.failures["erase"] = 1
-            slow = Late(monkeypatch, OutputManager, "write_state",
-                        writes("running", stage_state="failed"))
-            calls = []
-            slow.during = lambda: calls.append(interface.calls["erase"])
+            calls, real = [], Path.open
+
+            def opened(path, mode="r", *args, **kwargs):
+                if path.name == "events.jsonl" and mode == "a" and interface.calls and not calls:
+                    time.sleep(DELAY)
+                    calls.append(interface.calls["erase"])
+                    if fail is not None:
+                        raise fail
+                return real(path, mode, *args, **kwargs)
+            monkeypatch.setattr(Path, "open", opened)
+            result = await finished(unit, retrying(unit, token))
+            assert calls == [1]
+            if fail is None:
+                assert result.state is JobState.SUCCESS and result.attempts == 2
+                assert interface.calls["erase"] == 2
+                return
+            assert result.state is JobState.FAILED and result.attempts == 1
+            assert interface.calls["erase"] == 1
+            assert "erase failure" in result.error.message
+            assert result.error.context["retry_stopped_by"] == ErrorCode.OUTPUT_WRITE_FAILED.value
+            assert not result.attempt_history[0].retry_scheduled
+    asyncio.run(scenario())
+
+
+def test_a_restart_judges_a_job_alike_with_and_without_a_failed_stage(tmp_path):
+    """Why the stage-failed state write could go: a crash after RUNNING, or after
+    a stage failed, ends the Job the same way."""
+    async def scenario():
+        async with ppu(tmp_path) as unit:
+            token = (await unit.reserve("acquire"))["token"]
             job = _m3_job(unit.identity, 1, token=token)
-            plain = {key: job.metadata[key] for key in (
-                "execution_owner_kind", "execution_owner_id", "resource_reservation_token")}
-            result = await finished(unit, replace(
-                job, operation=Operation.ERASE, image=b"", max_retries=1, metadata=plain))
-            assert result.state is JobState.SUCCESS and result.attempts == 2
-            assert calls == [1] and interface.calls["erase"] == 2
+            assert (await finished(unit, job)).state is JobState.SUCCESS
+            output, verdicts = unit.manager.output, []
+            saved = job_state(unit.manager, job.job_id)
+            for stage in ({"stage": None, "stage_state": None, "stage_states": {}},
+                          {"stage": "program", "stage_state": "failed",
+                           "stage_states": {"erase": "completed", "program": "failed"}}):
+                output.write_state(job.job_id, {**saved, **stage, "state": "running"})
+                assert output.recover_incomplete() == [job.job_id]
+                receipt_ = output.terminal_receipt(job.job_id)
+                verdicts.append((receipt_["state"], receipt_["result"]["error"]["error_code"],
+                                 job_state(unit.manager, job.job_id)["state"]))
+            assert verdicts[0] == verdicts[1]
+            assert verdicts[0] == ("aborted", ErrorCode.JOB_ABORTED.value, "aborted")
     asyncio.run(scenario())
 
 
