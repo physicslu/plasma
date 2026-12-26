@@ -267,8 +267,7 @@ seed_release_catalog() {
 
 # The pairing is kept, so the Manager would call an empty state a lost log (#1950).
 start_new_production_log() {
-  "$1/venv/bin/python" -I -B -m plasma_manager.production_log start-new "$state_dir" \
-    "archived as $(basename "$2")"
+  "$1/venv/bin/python" -I -B -m plasma_manager.production_log start-new "$state_dir" "$2"
 }
 
 require_release_control_plane() {

@@ -592,10 +592,10 @@ class ProductionLog:
     def __init__(self, directory: Path, *, clock: Callable[[], datetime] = _utcnow,
                  free_bytes: Callable[[Path], int] | None = None,
                  monotonic: Callable[[], float] = time.monotonic,
-                 established: bool = False, start_new: bool = False) -> None:
+                 established: bool = False, start_new: int | None = None) -> None:
         """``established``: this Controller was used before, so a missing log
         is a loss (#1950). It is then refused, never replaced by an empty one.
-        ``start_new``: the operator's decision to begin a new one after a loss."""
+        ``start_new``: begin a new one after this sequence number (start_new_log)."""
         self.directory = Path(directory)
         self.clock = clock
         self.monotonic = monotonic
@@ -647,11 +647,8 @@ class ProductionLog:
             recovered = _recover(self.directory)
             # The permanent record exists only after a HEAD did.
             kept = _log_files(self.history) if self.history is not None else []
-            if start_new:
-                # Sequence numbers go on after the permanent record.
-                recovered.last_seq = next((last for last in (
-                    max((record["seq"] for _o, _n, record in iter_lines(self.history / name)),
-                        default=0) for name in reversed(kept)) if last), 0)
+            if start_new is not None:
+                recovered.last_seq = start_new
             elif recovered.fresh and (established or kept):
                 raise ProductionLogError(
                     "PRODUCTION_LOG_MISSING",
@@ -671,8 +668,8 @@ class ProductionLog:
             for record in recovered.records:
                 self._console_add(record)
             del recovered
-            self._complete_history(start_new)
-            self.rotate("startup")
+            self._complete_history(start_new is not None)
+            self.rotate("startup" if start_new is None else "started_new")
         except BaseException:
             self.close()
             raise
@@ -1470,16 +1467,48 @@ def day_files(day: str) -> list[str]:
     return [start.strftime("%Y%m%d"), (start + timedelta(days=1)).strftime("%Y%m%d")]
 
 
-def start_new_log(state_dir: Path, reason: str) -> None:
+def _last_seq(directory: Path) -> int:
+    """The highest sequence number of a directory (its newest file with one)."""
+    for name in reversed(_log_files(directory)):
+        last = max((record["seq"] for _o, _n, record in iter_lines(directory / name)), default=0)
+        if last:
+            return last
+    return 0
+
+
+def start_new_log(state_dir: Path, archive: Path) -> None:
     """The explicit operator decision to begin a new log (#1950). What is left
-    of the old one must have been moved away first; the permanent record stays."""
-    directory = Path(state_dir) / DIRECTORY_NAME
+    of the old one was moved to ``archive`` first and is only read here. The
+    permanent record stays, gets what it still lacks, and no sequence number
+    or file name is used twice."""
+    directory, archived = Path(state_dir) / DIRECTORY_NAME, Path(archive) / DIRECTORY_NAME
+    if not Path(archive).is_dir():
+        raise ProductionLogError("PRODUCTION_LOG_ARCHIVE_MISSING", f"{archive} is not a directory")
     if os.path.lexists(directory / HEAD_NAME) or _log_files(directory):
         raise ProductionLogError("PRODUCTION_LOG_EXISTS",
                                  f"{directory} still holds a log; archive it first")
-    log = ProductionLog(directory, start_new=True)
+    history = directory.with_name(HISTORY_DIRECTORY_NAME)
+    if not history.exists():
+        # The whole state directory was archived. An interrupted copy is not used.
+        copy = history.with_name(f"{HISTORY_DIRECTORY_NAME}.copy")
+        shutil.rmtree(copy, ignore_errors=True)
+        if archived.with_name(HISTORY_DIRECTORY_NAME).is_dir():
+            shutil.copytree(archived.with_name(HISTORY_DIRECTORY_NAME), copy)
+        else:
+            copy.mkdir(mode=0o700)
+        os.replace(copy, history)
+    for name in _log_files(archived):
+        path = history / name
+        have = path.read_bytes() if path.exists() else b""
+        lines = b"".join(kept_line(record["line"].encode("ascii"), record["event"], record["data"])
+                         for _offset, _length, record in iter_lines(archived / name))
+        # Only add: a damaged log never shortens or changes the permanent record.
+        if len(lines) > len(have) and lines.startswith(have):
+            _atomic_write(path, lines)
+    log = ProductionLog(directory, start_new=max(_last_seq(history), _last_seq(archived)))
     try:
-        log.append([event("LOG.STARTED_NEW", reason, severity="WARN")], barrier=True)
+        log.append([event("LOG.STARTED_NEW", f"previous log archived as {Path(archive).name}",
+                          severity="WARN")], barrier=True)
     finally:
         log.close()
 
@@ -1504,5 +1533,5 @@ def refuse_legacy_state(state_dir: Path, *journal_paths: Path) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) != 4 or sys.argv[1] != "start-new":
-        sys.exit("usage: python -m plasma_manager.production_log start-new STATE_DIR REASON")
-    start_new_log(Path(sys.argv[2]), sys.argv[3])
+        sys.exit("usage: python -m plasma_manager.production_log start-new STATE_DIR ARCHIVE_DIR")
+    start_new_log(Path(sys.argv[2]), Path(sys.argv[3]))

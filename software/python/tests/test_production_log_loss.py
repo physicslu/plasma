@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from http import HTTPStatus
-import json
 from pathlib import Path
 import subprocess
 import sys
@@ -145,27 +144,102 @@ def test_mock_fleet_stop_reports_the_log_reason(tmp_path):
     assert request.answer[1]["error"]["code"] == "production_log_missing"
 
 
-def test_a_new_log_is_only_started_explicitly_and_leaves_a_permanent_entry(tmp_path):
-    def command():
-        return subprocess.run([sys.executable, "-m", "plasma_manager.production_log", "start-new",
-                               str(tmp_path), "archived as state.archive.1"],
-                              capture_output=True, text=True)
-    used(tmp_path)
-    refused = command()
-    assert refused.returncode != 0 and "PRODUCTION_LOG_EXISTS" in refused.stderr
-    kept = tmp_path / pl.HISTORY_DIRECTORY_NAME
-    old = tree(kept)
-    last = max(r["seq"] for name in old for _o, _n, r in pl.iter_lines(kept / name))
-    (tmp_path / pl.DIRECTORY_NAME).rename(tmp_path / "archive")
-    done = command()
-    assert done.returncode == 0, done.stderr
-    assert {name: tree(kept)[name] for name in old} == old      # the permanent record stays
-    new = [r["seq"] for name in tree(kept).keys() - old.keys()
-           for _o, _n, r in pl.iter_lines(kept / name)]
-    assert min(new) == last + 1
-    assert any("LOG.STARTED_NEW" in p.read_text() and "state.archive.1" in p.read_text()
-               for p in kept.glob("*.log"))
-    request = start(tmp_path)
-    assert ask(request)[0] == HTTPStatus.BAD_REQUEST
-    assert json.loads((tmp_path / "registry.json").read_text())["ppus"]
+def start_new(root: Path, archive: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, "-m", "plasma_manager.production_log", "start-new",
+                           str(root), str(archive)], capture_output=True, text=True)
+
+
+def results(root: Path) -> Path:
+    """A used Controller with one PASS and one UNKNOWN Cycle in two files."""
+    log = pl.ProductionLog(root / pl.DIRECTORY_NAME)
+    for n, outcome in enumerate(("PASS", "OUTCOME_UNKNOWN")):
+        log.append([
+            pl.event("RUN.RESULT", outcome, category="DAT",
+                     **{"set": {"outcome": outcome, "reason": "TEST"}}),
+            pl.event("CYCLE.SETTLED", outcome, category="DAT",
+                     record={"type": "probe", "batch_id": "b1", "n": n, "outcome": outcome})],
+            barrier=True)
+        log.rotate("manual")
+    log.close()
+    return root / pl.HISTORY_DIRECTORY_NAME
+
+
+def counted(root: Path) -> list[str]:
+    """What Production History counts, through the running Manager."""
+    request = start(root)
+    batches = object.__new__(request)._batches()
+    found = [line["data"]["record"]["outcome"]
+             for line in batches.production_log.scan(events=("CYCLE.SETTLED",))]
     stop(request)
+    return found
+
+
+def sequence(directory: Path) -> list[int]:
+    return [record["seq"] for name in pl._log_files(directory)
+            for _offset, _length, record in pl.iter_lines(directory / name)]
+
+
+@pytest.mark.parametrize("case", ["log lost", "log damaged", "all state archived",
+                                  "history short", "history from an older Manager missing"])
+def test_a_new_log_keeps_history_and_unknowns_and_repeats_nothing(tmp_path, case):
+    state, archive = tmp_path / "state", tmp_path / "state.archive.1"
+    state.mkdir()
+    history = results(state)
+    full = tree(history)
+    refused = start_new(state, tmp_path)
+    assert refused.returncode != 0 and "PRODUCTION_LOG_EXISTS" in refused.stderr
+    assert tree(history) == full
+    names = pl._log_files(history)
+    if case == "all state archived":
+        state.rename(archive)
+        state.mkdir()
+    else:
+        archive.mkdir()
+        if case == "log lost":
+            for path in (state / pl.DIRECTORY_NAME).iterdir():
+                path.unlink()
+        else:
+            (state / pl.DIRECTORY_NAME).rename(archive / pl.DIRECTORY_NAME)
+    if case == "log damaged":        # the permanent record knows more than the log
+        path = archive / pl.DIRECTORY_NAME / names[1]
+        path.write_bytes(b"garbage\n" + b"".join(path.read_bytes().splitlines(True)[2:]))
+    if case == "history short":      # a crash before the last lines reached it
+        path = history / names[-2]
+        for name in names[-1:]:
+            (history / name).unlink()
+        path.write_bytes(path.read_bytes()[:-30])
+    if case == "history from an older Manager missing":
+        for name in names[:-1]:
+            (history / name).unlink()
+    before = tree(archive)
+    done = start_new(state, archive)
+    assert done.returncode == 0, done.stderr
+    assert tree(archive) == before                                 # only read
+    assert {name: tree(history)[name] for name in names} == full   # complete again
+    seqs = sequence(history)
+    assert seqs == list(range(1, len(seqs) + 1))                   # nothing twice, no gap
+    new = tree(history)[pl._log_files(history)[len(names)]].decode()
+    assert "STARTED_NEW" in new.splitlines()[0]
+    assert "previous log archived as state.archive.1" in new
+    for _restart in range(2):
+        assert counted(state) == ["PASS", "OUTCOME_UNKNOWN"]       # each counted once
+    seqs = sequence(history)
+    assert len(seqs) == len(set(seqs))
+
+
+def test_an_interrupted_new_start_is_marked_and_leaves_nothing_half_done(tmp_path, monkeypatch):
+    state, archive = tmp_path / "state", tmp_path / "archive"
+    state.mkdir()
+    full = tree(results(state))
+    state.rename(archive)
+    state.mkdir()
+    (state / f"{pl.HISTORY_DIRECTORY_NAME}.copy").mkdir()          # died in the copy
+    monkeypatch.setattr(pl.ProductionLog, "append",
+                        lambda *a, **k: (_ for _ in ()).throw(OSError("died")))
+    with pytest.raises(OSError):
+        pl.start_new_log(state, archive)
+    monkeypatch.undo()
+    history = state / pl.HISTORY_DIRECTORY_NAME
+    assert full.items() <= tree(history).items()
+    assert any("STARTED_NEW" in path.read_text() for path in history.glob("*.log"))
+    assert counted(state) == ["PASS", "OUTCOME_UNKNOWN"]

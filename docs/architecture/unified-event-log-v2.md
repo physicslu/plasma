@@ -121,11 +121,14 @@ unfinished and UNKNOWN results could then no longer be seen.
 
 - If the original files can be restored, put them back. The next programming
   request opens them.
-- Otherwise stop the Manager, move `production-log/` to an archive and start a
-  new log: `python -m plasma_manager.production_log start-new STATE_DIR REASON`.
-  It refuses while a log is still there and deletes nothing.
-  `production-history/` stays: the new log goes on with the next sequence
-  number and records `LOG.STARTED_NEW` permanently. It proves nothing about earlier
+- Otherwise stop the Manager, move `production-log/` into an archive directory
+  and start a new log:
+  `python -m plasma_manager.production_log start-new STATE_DIR ARCHIVE_DIR`.
+  It refuses while a log is still there. It only reads the archive.
+  `production-history/` stays complete, UNKNOWN results included; events that
+  only the archived log holds are added to it. The new log uses later file
+  names and goes on after the highest sequence number of both, so nothing is
+  numbered or counted twice. Its first line says `STARTED_NEW` permanently. It proves nothing about earlier
   results: check those parts by hand.
 
 A Manager stopped during its very first start, before the log existed, looks
