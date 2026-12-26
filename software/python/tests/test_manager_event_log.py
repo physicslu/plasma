@@ -19,7 +19,7 @@ import pytest
 
 from plasma_manager import production_log as pl
 
-from .event_log_fixture import log_files
+from .event_log_fixture import crash_history, log_files
 
 
 class Clock:
@@ -168,6 +168,7 @@ def test_an_incomplete_group_is_never_half_applied(tmp_path):
     log.close()
     lines = path.read_bytes().split(b"\n")
     path.write_bytes(b"\n".join(lines[:-2]) + b"\n")               # first line of the group
+    crash_history(path.parent)
     again = opened(tmp_path)
     assert again.tail_uncertain
     assert again.entities("run") == {"r1": again.entities("run")["r1"]}
@@ -522,7 +523,10 @@ def test_history_is_read_on_demand_and_missing_files_are_reported(tmp_path):
     assert len(list(log.scan(events=("CYCLE.SETTLED",)))) == 1   # durable lines only
     log.flush_pending()
     assert len(list(log.scan(events=("CYCLE.SETTLED",)))) == 2
-    (log.directory / first).unlink()                              # the user removed it
+    (log.directory / first).unlink()                              # the user removed it:
+    assert len(list(log.scan(events=("CYCLE.SETTLED",)))) == 2   # still in the permanent record
+    assert log.missing_files(first) == []
+    (log.history / first).unlink()                                # removed there as well
     assert len(list(log.scan(events=("CYCLE.SETTLED",)))) == 1
     assert log.missing_files(first) == [first]
 

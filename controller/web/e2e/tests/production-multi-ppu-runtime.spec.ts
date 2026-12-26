@@ -229,8 +229,7 @@ test("real Production Mock ABORT is whole-Batch STOP QUEUING: started Jobs compl
       site_id: number; cycle_index: number; cycle_id: string;
       outcome?: string; reason?: string;
       attempts?: Array<{ outcome: string; reason: string; run_id: string | null;
-        job_id: string | null; state: string; job_key: { batch_id: string;
-          ppu_alias: string; site_id: number; cycle: number } }>;
+        job_id: string | null; cycle_index: number }>;
       receipt?: { run_id: string; job_id: string; outcome: string; safe_off: boolean };
     }> = [];
     let offset = 0;
@@ -262,9 +261,8 @@ test("real Production Mock ABORT is whole-Batch STOP QUEUING: started Jobs compl
       expect(record.outcome).toBe("PASS");
       expect(record.attempts).toHaveLength(1);
       const attempt = record.attempts![0];
-      expect(attempt).toMatchObject({ outcome: "PASS", state: "finished",
-        job_key: { batch_id: sent.batchId, ppu_alias: record.ppu_alias,
-          site_id: record.site_id, cycle: record.cycle_index } });
+      // The record names the Batch, PPU and Site; the history keeps no job_key (#1957).
+      expect(attempt).toMatchObject({ outcome: "PASS", cycle_index: record.cycle_index });
       expect(attempt.run_id).toBeTruthy();
       expect(attempt.job_id).toBeTruthy();
       expect(record.receipt).toMatchObject({ run_id: attempt.run_id,
@@ -283,7 +281,7 @@ test("real Production Mock ABORT is whole-Batch STOP QUEUING: started Jobs compl
     ]) {
       if (attempt.outcome === "BLOCKED") {
         expect(attempt).toMatchObject({ reason: "STOP_REQUESTED_NOTHING_SUBMITTED",
-          run_id: null, job_id: null, state: "finished" });
+          run_id: null, job_id: null });
       } else {
         expect(attempt.outcome).toBe("PASS");
         expect(attempt.run_id).toBeTruthy();

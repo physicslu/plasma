@@ -93,6 +93,10 @@ jobs:
           python -m pytest -q
           software/python/tests/test_macos_control_station_installer.py
           software/python/tests/test_control_station_runtime.py
+          software/python/tests/test_manager_event_log.py
+          software/python/tests/test_manager_event_log_faults.py
+          software/python/tests/test_production_history.py
+          software/python/tests/test_production_history_batch.py
       - name: Build and verify Common Release Format input
         run: |
           ARCH="$(uname -m)"

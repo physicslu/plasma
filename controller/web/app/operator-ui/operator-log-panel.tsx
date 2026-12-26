@@ -22,6 +22,8 @@ export type OperatorLogEntry = {
   line?: string;
   /** PENDING: not fsynced yet; LOST: not in the log after a restart (CR06). */
   durability?: "PENDING" | "LOST";
+  /** History: only the permanent record is left; the full JSON is gone. */
+  permanentOnly?: boolean;
 };
 
 export const OPERATOR_LOG_CATEGORIES: OperatorLogCategory[] = [
@@ -187,7 +189,11 @@ export function OperatorLogPanel({
               data-durability={log.durability}
             >
               {log.durability ? `[${log.durability}] ` : ""}{log.text}
-              {log.detail ? <details><summary>JSON</summary>{log.detail}</details> : null}
+              {log.detail ? <details>
+                <summary>JSON</summary>
+                {log.permanentOnly ? <em>{zh ? "其餘詳細資料為暫存，未永久保存。" : "Other detail was temporary and is not kept."} </em> : null}
+                {log.detail}
+              </details> : null}
             </span>
           ))
           : history && !loadedDay ? (zh ? "選擇日期以讀取歷史紀錄。" : "Select a date to load history.") : emptyText}

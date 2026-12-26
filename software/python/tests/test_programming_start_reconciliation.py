@@ -213,6 +213,10 @@ def test_missing_journal_or_unrecorded_start_is_unknown_never_not_accepted(tmp_p
     # The whole production log is lost (no migration marker says it existed).
     workflow.production_log.close()
     shutil.rmtree(tmp_path / "production-log")
+    # The permanent record proves that a log existed: never a fresh start.
+    with pytest.raises(RuntimeError, match="PRODUCTION_HISTORY_AHEAD"):
+        make(tmp_path, coordinator=coord, gateway=gateway)
+    shutil.rmtree(tmp_path / "production-history")
     restarted, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)
     for start_id in (planned["plan_id"], UNRECORDED):
         view = rec(restarted, start_id)

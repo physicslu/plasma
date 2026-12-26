@@ -153,6 +153,9 @@ function receiptTarget(batch: ProgrammingBatch, unit: ProgrammingBatchUnit) {
 }
 
 function receiptQueryError(error: unknown) {
+  if (error instanceof BootstrapApiError && error.code === "programming_batch_detail_unavailable") {
+    return "programming.receiptDetailUnavailable" as const;
+  }
   return error instanceof BootstrapApiError && (error.status === 401 || error.status === 403)
     ? "programming.receiptPermissionDenied" as const : "programming.receiptQueryFailed" as const;
 }

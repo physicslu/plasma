@@ -88,6 +88,21 @@ def log_snapshot(root: Path) -> dict[str, bytes]:
     return {path.name: path.read_bytes() for path in log_files(log_dir(root))}
 
 
+def crash_history(root: Path) -> None:
+    """After a test cut the log: a permanent record never holds an event the
+    log does not (it is written after the log's fsync)."""
+    directory = log_dir(root)
+    for path in log_files(directory.with_name(pl.HISTORY_DIRECTORY_NAME)):
+        own = directory / path.name
+        known = {record["seq"] for _, _, record in pl.iter_lines(own)} if own.exists() else set()
+        kept = [line for line in path.read_bytes().splitlines(keepends=True)
+                if pl.parse_line(line[:-1])["seq"] in known]
+        if kept:
+            path.write_bytes(b"".join(kept))
+        else:
+            path.unlink()
+
+
 def crash_after(root: Path, predicate: Callable[[Mapping[str, Any]], bool]) -> None:
     """Cut the log right after the LAST line matching ``predicate``; later
     files are removed and HEAD names the file that was cut. That is exactly
@@ -105,6 +120,7 @@ def crash_after(root: Path, predicate: Callable[[Mapping[str, Any]], bool]) -> N
     state = json.loads(head.read_text())
     state["file"] = last["file"]
     head.write_text(json.dumps(state))
+    crash_history(directory)
 
 
 def crash_before(root: Path, predicate: Callable[[Mapping[str, Any]], bool]) -> None:

@@ -369,7 +369,11 @@ remove production records. There is no total size cap and PLASMA never deletes a
 file (D10a): the Console lists and downloads files through
 `/api/programming/production-log/files` (state ACTIVE / IN_USE / HISTORY) and
 the user manages old files on the Control Station file system. There is no
-delete route. Clear Console only hides what the view shows. Below `min_free_bytes` (256 MiB default),
+delete route. Beside it, `production-history/` (#1957) keeps the text of every
+event and the JSON that Production History needs; `/history` and `/cycles`
+answer from it, and `/cycles` reports `missing_records` and `missing_files`. A
+finished Batch whose log files are gone answers 404
+`programming_batch_detail_unavailable`. Clear Console only hides what the view shows. Below `min_free_bytes` (256 MiB default),
 new Starts and Batches are refused with 507
 `production_log_storage_unavailable`, and in-flight evidence is still written.
 Page limits bound responses; log files legitimately accumulate production

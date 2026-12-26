@@ -16,7 +16,7 @@ import pytest
 from plasma_manager import production_log as pl
 from plasma_manager.poller import FleetPoller
 
-from .event_log_fixture import crash_after, event, lines, log_dir
+from .event_log_fixture import crash_after, crash_history, event, lines, log_dir
 from .test_bundle_programming_workflow import ALIAS, FakeGateway, image, make, run_once
 
 
@@ -193,6 +193,7 @@ def _restart_after(tmp_path, predicate, torn_bytes=0):
         name = json.loads((directory / pl.HEAD_NAME).read_text())["file"]
         with open(directory / name, "r+b") as stream:
             stream.truncate(stream.seek(0, 2) - torn_bytes)
+        crash_history(directory)
     posts = len(gateway.posts)
     sent = _acks(gateway, [])
     restarted, _, _ = make(tmp_path, gateway=gateway)
