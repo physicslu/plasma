@@ -24,6 +24,8 @@ Hardware acceptance
     -> real IC EPVR
 ```
 
+The levels and workloads of hardware acceptance are in the [Hardware Validation Policy](hardware-validation.md).
+
 A Runtime Acceptance PASS with the Mock provider does **not** prove FPGA I/O, electrical behavior, socket behavior, or real IC programming.
 
 ## Entry point
