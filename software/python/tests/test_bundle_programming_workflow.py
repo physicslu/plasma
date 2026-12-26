@@ -2111,6 +2111,70 @@ def test_a_restart_folds_the_same_run_the_manager_held(tmp_path, job_final, ack_
         k: v for k, v in held.items() if k != "updated_at"}
 
 
+def _with_stage_events(gateway, status_events, receipt_events):
+    """The PPU reports stage events in its Status and in its exact Receipt."""
+    relay = gateway.relay
+
+    def reported(method, path, **kwargs):
+        status, headers, raw = relay(method, path, **kwargs)
+        if method == "GET" and (path == "/api/status" or path.endswith("/receipt")):
+            payload = json.loads(raw)
+            if path == "/api/status":
+                for job in payload["terminal_evidence"]:
+                    job["stage_events"] = status_events
+            else:
+                payload["job"]["stage_events"] = receipt_events
+            raw = json.dumps(payload).encode()
+        return status, headers, raw
+    gateway.relay = reported
+
+
+STAGE_EVENTS = [{"sequence": 1, "stage": "erase", "state": "started"},
+                {"sequence": 2, "stage": "erase", "state": "completed"}]
+
+
+@pytest.mark.parametrize("status_events,once", [(STAGE_EVENTS, True), (STAGE_EVENTS[:1], False)])
+@pytest.mark.parametrize("job_final", ["success", "failed"])
+def test_result_logs_the_job_once_and_a_restart_rebuilds_it(tmp_path, job_final,
+                                                            status_events, once):
+    """The PPU's stage events are logged once, in RUN.EVIDENCE. A Job that
+    differs from the evidence is logged whole. Either way a restart, also
+    after a rotation, folds the Job the Manager held."""
+    workflow, coord, gateway = make(tmp_path, gateway=FakeGateway(image=image(), job_final=job_final))
+    _with_stage_events(gateway, status_events, STAGE_EVENTS)
+    relay = gateway.relay
+
+    def ack_lost(method, path, **kwargs):  # the Run stays open for the restart
+        if method == "POST" and path.endswith("/evidence-ack"):
+            raise TimeoutError("ACK response lost")
+        return relay(method, path, **kwargs)
+    gateway.relay = ack_lost
+    _planned, run = run_once(workflow)
+    held = dict(workflow._runs[run["run_id"]].job)
+    assert held["stage_events"] == status_events
+    logged = next(item for item in lines(workflow.journal_path)
+                  if item["event"] == "RUN.RESULT")["data"]["set"]
+    assert logged["receipt"][FROM_EVIDENCE] is True
+    assert logged["job"] == ({"job_id": held["job_id"], "state": job_final} if once else held)
+    workflow.production_log.rotate()
+    restarted, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)
+    assert restarted._runs[run["run_id"]].job == held
+
+
+def test_unverifiable_evidence_rebuilds_no_job(tmp_path):
+    workflow, coord, gateway = make(tmp_path)
+    _with_stage_events(gateway, STAGE_EVENTS, STAGE_EVENTS)
+    _planned, run = run_once(workflow)
+    _logged, evidence = _result_and_evidence(workflow.journal_path)
+    path = workflow.journal_path.parent / production_log.DIRECTORY_NAME / evidence["file"]
+    data = bytearray(path.read_bytes())
+    data[data.index(b'"sequence":1', evidence["offset"]) + len(b'"sequence":')] ^= 1
+    path.write_bytes(bytes(data))
+    restarted, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)
+    loaded = restarted._runs[run["run_id"]]
+    assert set(loaded.job) == {"job_id", "state"} and "job_id" not in loaded.receipt
+
+
 def test_a_receipt_the_evidence_cannot_rebuild_is_logged_whole(tmp_path):
     workflow, _coord, _gateway = make(tmp_path)
     _planned, run = run_once(workflow)

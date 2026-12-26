@@ -320,6 +320,10 @@ STEP_FIELDS = {"erase": ("erase_address", "erase_length"),
 #: rest is the PPU's own Job record, rebuilt from the same group's
 #: RUN.EVIDENCE line.
 FROM_EVIDENCE = "from_evidence"
+#: What ``Run.job`` holds of the PPU's Job. With a verdict Receipt RUN.RESULT
+#: logs only its ID and state when RUN.EVIDENCE holds exactly the same values.
+JOB_PROGRESS = ("job_id", "state", "stage", "stage_state", "stage_states", "stage_events",
+                "attempt", "progress_percent", "bytes_done", "bytes_total")
 
 
 def _receipt_from_job(verdict: Mapping[str, Any], job: Mapping[str, Any]) -> dict[str, Any]:
@@ -683,6 +687,8 @@ class BundleProgrammingWorkflow:
                     or production_log.record_digest(evidence) != ref["sha256"]):
                 raise ValueError("evidence identity or digest mismatch")
             run.receipt = _receipt_from_job(receipt, evidence["job"])
+            if set(run.job or ()) == {"job_id", "state"}:
+                run.job = {k: evidence["job"].get(k) for k in JOB_PROGRESS}
         except (AttributeError, KeyError, TypeError, ValueError,
                 production_log.ProductionLogError):
             return
@@ -894,8 +900,11 @@ class BundleProgrammingWorkflow:
                 change = events[0]["data"].get("set") or {}
                 if evidence and isinstance(change.get("receipt"), dict):
                     # D5: the evidence in this group holds the PPU's record.
-                    change["receipt"] = _receipt_verdict(
-                        change["receipt"], evidence["data"]["evidence"]["job"])
+                    exact = evidence["data"]["evidence"]["job"]
+                    change["receipt"] = _receipt_verdict(change["receipt"], exact)
+                    if (change["receipt"].get(FROM_EVIDENCE)
+                            and change["job"] == {k: exact.get(k) for k in JOB_PROGRESS}):
+                        change["job"] = {k: exact[k] for k in ("job_id", "state")}
                 written = self._emit_locked(events + ([evidence] if evidence else []),
                                             barrier="outcome" in changes)
                 if evidence:
@@ -2867,8 +2876,7 @@ class BundleProgrammingWorkflow:
             if unanswered is not None:
                 self._record_found(run, job)
                 unanswered = None
-            progress = {k: job.get(k) for k in ("job_id", "state", "stage", "stage_state", "stage_states", "stage_events", "attempt", "progress_percent",
-                                                "bytes_done", "bytes_total")}
+            progress = {k: job.get(k) for k in JOB_PROGRESS}
             # Progress and stage are volatile. Preserve the accepted Job ID in
             # the journal; terminal evidence still crosses the durable barrier.
             with self._lock:

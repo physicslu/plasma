@@ -140,10 +140,12 @@ The Receipt's Job identity, observed values and the expected values the PPU
 proved it ran are rebuilt from the evidence Job (`_receipt_from_job`). The
 verdict form is logged only when that rebuild gives back the exact Receipt;
 otherwise (or when the evidence is not in the group) the whole Receipt is
-logged. A restart reads and verifies the evidence line of each loaded Run that
+logged. With a verdict, `job` holds only `job_id` and `state` when the evidence
+Job has exactly the same progress and stage events; otherwise it is logged
+whole. A restart reads and verifies the evidence line of each loaded Run that
 has a verdict; evidence that is missing or does not verify rebuilds nothing,
 so that Receipt has no Job identity and is never trusted (no Retry release,
-no ACK).
+no ACK), and `job` keeps only its ID and state.
 
 - The first ACK right after that group commit sends the evidence it just
   wrote; it is not re-read.
