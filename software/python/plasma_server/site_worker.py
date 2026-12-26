@@ -466,11 +466,13 @@ class SiteWorker:
                     final_error = PlasmaError(
                         ErrorCode.OPERATION_CANCELLED, "job was cancelled",
                         original_exception=exc,
+                        context=dict(selected_interface.closed_context),
                     ) if cancelled else PlasmaError(
                         ErrorCode.OPERATION_TIMEOUT,
                         f"operation exceeded {request.timeout_s:.3f} seconds",
                         recoverable=True,
                         original_exception=exc,
+                        context=dict(selected_interface.closed_context),
                     )
                 except asyncio.CancelledError:
                     cancelled = True
@@ -478,6 +480,7 @@ class SiteWorker:
                         ErrorCode.OPERATION_CANCELLED,
                         "job was cancelled",
                         original_exception="asyncio.CancelledError",
+                        context=dict(selected_interface.closed_context),
                     )
                 except PlasmaError as exc:
                     final_error = exc
@@ -583,6 +586,7 @@ class SiteWorker:
                         final_error = PlasmaError(
                             ErrorCode.OPERATION_CANCELLED,
                             "job was cancelled during retry backoff",
+                            context=dict(selected_interface.closed_context),
                         )
                         break
                     continue
@@ -594,6 +598,7 @@ class SiteWorker:
                         f"operation exceeded {request.timeout_s:.3f} seconds",
                         recoverable=True,
                         original_exception=final_error,
+                        context=dict(selected_interface.closed_context),
                     )
                 runtime.retry_exhausted = bool(
                     final_error.recoverable and attempts > request.max_retries

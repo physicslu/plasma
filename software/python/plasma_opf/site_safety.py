@@ -17,6 +17,23 @@ _SITE_SAFETY_PREFIX = {PRE_HARDWARE_DENIED: "TRANSPORT_DENIED:",
                        FAILED_SAFE_OFF_VERIFIED: "OPERATION_FAILED_SAFE:"}
 
 
+def closed_session_context(closed: Any, *, job_id: str, site_id: int,
+                           operation: str) -> dict[str, Any]:
+    """Error context of a Job that ended before its ``run`` answered (cancel,
+    timeout), from the Worker's close reply; ``{}`` if that proves nothing."""
+    statements = closed.get("safety") if isinstance(closed, dict) else None
+    for safety in statements if isinstance(statements, list) else ():
+        kind = safety.get("class") if isinstance(safety, dict) else None
+        if type(kind) is str and kind in _SITE_SAFETY_PREFIX:
+            context = {"job_id": job_id, "site_id": site_id, "operation": operation,
+                       "outcome_unknown": False, "site_worker_stage": "run",
+                       "site_worker_code": _SITE_SAFETY_PREFIX[kind] + str(safety.get("code")),
+                       "site_worker_safety": safety}
+            if site_safety_class(context, job_id=job_id, site_id=site_id, operation=operation):
+                return context
+    return {}
+
+
 def site_safety_class(context: Any, *, job_id: Any, site_id: Any,
                       operation: Any) -> str | None:
     """PRE_HARDWARE_DENIED / FAILED_SAFE_OFF_VERIFIED, or None (unproven).
