@@ -20,6 +20,8 @@ export type ProductionLogEvent = {
   line: string;
   /** False until the line is fsynced: shown PENDING (CR06). */
   durable: boolean;
+  /** History: read from the permanent record; the full JSON is gone (#1957). */
+  permanent_only?: boolean;
 };
 
 export type ProductionLogEvents = {
@@ -144,6 +146,7 @@ export function productionLogEntry(event: ProductionLogEvent): OperatorLogEntry 
     text: shownSummary(tab < 0 ? event.line : event.line.slice(0, tab)),
     detail: tab < 0 ? undefined : event.line.slice(tab + 1),
     line: event.line,
+    permanentOnly: event.permanent_only,
     durability: event.durable ? undefined : "PENDING",
     level: LEVEL[event.severity] ?? "info",
     category: event.category,
