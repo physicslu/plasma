@@ -13,7 +13,7 @@ from dataclasses import replace
 
 import pytest
 
-from plasma_core.errors import PlasmaError
+from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_interfaces.site_worker_c3 import (
     SiteWorkerControlClient, SiteWorkerRefused, run_job_operations)
 
@@ -300,8 +300,8 @@ def test_result_names_what_came_first_when_the_clean_up_outlasts_the_job_limit(
                 assert manager.cancel(job.job_id)["accepted"] is True
             result = await asyncio.wait_for(waiting, 10)
             assert result.state.value == want
-            assert result.error.code == {"timeout": "OPERATION_TIMEOUT",
-                                         "cancelled": "OPERATION_CANCELLED"}[want]
+            assert result.error.error_code == {"timeout": ErrorCode.OPERATION_TIMEOUT.value,
+                                               "cancelled": ErrorCode.OPERATION_CANCELLED.value}[want]
             assert manager.output.terminal_receipt(job.job_id)["state"] == want
         finally:
             await manager.shutdown()
