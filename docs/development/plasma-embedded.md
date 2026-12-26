@@ -35,6 +35,7 @@ Before standardizing a Z2 Python environment, verify compatibility with PYNQ/XRT
 ## Hardware validation evidence boundary
 
 Mock/software validation does not prove Z2/FPGA/OpenOCD/real-target behavior.
+How many Batches a change needs, the fixed workloads, gates, stop conditions and required records are in the [Hardware Validation Policy](../testing/hardware-validation.md).
 
 ## SWD operation outcomes
 
