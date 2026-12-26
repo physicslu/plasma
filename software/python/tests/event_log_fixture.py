@@ -69,15 +69,18 @@ def stored_journal(path: Path, *, open_only: bool = False) -> dict[str, Any]:
 
 
 def _with_receipt(path: Path, run: dict[str, Any]) -> dict[str, Any]:
-    """A Run whose logged Receipt is a verdict, with the Receipt the Manager
-    rebuilds from its RUN.EVIDENCE line on load (D5)."""
+    """A Run whose logged Receipt is a verdict, with the Receipt and the Job
+    the Manager rebuilds from its RUN.EVIDENCE line on load (D5)."""
     receipt = run.get("receipt")
     if not isinstance(receipt, dict) or not receipt.get(pm.FROM_EVIDENCE):
         return run
     ref = run["evidence_ref"]
     evidence = next(item for item in lines(path) if item["file"] == ref["file"]
                     and item["offset"] == ref["offset"])["data"]["evidence"]
-    return {**run, "receipt": pm._receipt_from_job(receipt, evidence["job"])}
+    job = run["job"]
+    if set(job) == {"job_id", "state"}:
+        job = {key: evidence["job"].get(key) for key in pm.JOB_PROGRESS}
+    return {**run, "job": job, "receipt": pm._receipt_from_job(receipt, evidence["job"])}
 
 
 def log_snapshot(root: Path) -> dict[str, bytes]:
