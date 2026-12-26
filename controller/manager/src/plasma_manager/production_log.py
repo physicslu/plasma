@@ -451,6 +451,51 @@ def read_open_state(directory: Path) -> dict[str, dict[str, Any]]:
     return _recover(directory).state
 
 
+def _unacknowledged_runs(units: Iterable[Mapping[str, Any]]) -> set[str] | None:
+    """The unknown Runs of a finished Batch that carry no acknowledgement
+    mark, or None if one of its Sites cannot be judged."""
+    runs: set[str] = set()
+    for unit in units:
+        if unit.get("outcome") != "OUTCOME_UNKNOWN":
+            if (unit.get("outcome") not in ("PASS", "FAIL", "PARTIAL", "BLOCKED")
+                    and unit.get("status") != "SKIPPED"):
+                return None
+            continue
+        attempts = unit.get("attempts") or [{}]
+        if attempts[-1].get("acknowledged") is True:
+            continue
+        if not isinstance(attempts[-1].get("run_id"), str):
+            return None
+        runs.add(attempts[-1]["run_id"])
+    return runs
+
+
+def acknowledged_unknown_batches(directory: Path, batches: Iterable[dict[str, Any]]
+                                 ) -> list[dict[str, Any]]:
+    """The finished OUTCOME_UNKNOWN Batches whose every unknown Site was
+    acknowledged: marked on its attempt, or a RUN.UNKNOWN_ACKNOWLEDGED line
+    for exactly that Run (all that a log written before the mark holds).
+    Read-only, one rule for the Manager's start-up and the deployment
+    preflight. A Batch without that proof is not returned."""
+    pending = []
+    for batch in batches:
+        if batch.get("state") == "finished" and batch.get("outcome") == "OUTCOME_UNKNOWN":
+            runs = _unacknowledged_runs(batch["units"])
+            if runs is not None:
+                pending.append((batch, runs))
+    wanted = {run for _, runs in pending for run in runs}
+    found: set[str] = set()
+    if wanted:
+        for name in _log_files(directory):
+            for _, _, record in iter_lines(directory / name, contains=b"RUN.UNKNOWN_ACKNOWLEDGED"):
+                data = record["data"]
+                if (record["event"] == "RUN.UNKNOWN_ACKNOWLEDGED" and data.get("entity") == "run"
+                        and data.get("key") in wanted
+                        and (data.get("set") or {}).get("acknowledged") is True):
+                    found.add(data["key"])
+    return [batch for batch, runs in pending if runs <= found]
+
+
 # ------------------------------------------------------------------ the log
 _OPEN: "weakref.WeakValueDictionary[str, ProductionLog]" = weakref.WeakValueDictionary()
 _OPEN_LOCK = threading.Lock()

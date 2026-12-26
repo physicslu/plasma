@@ -700,7 +700,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             if ack_match is not None:
                 run_id = ack_match.group(1)
                 self._programming_call(
-                    lambda: (HTTPStatus.OK, self._programming().acknowledge(alias, run_id, body)))
+                    lambda: (HTTPStatus.OK, self._batches().acknowledge(alias, run_id, body)))
                 return
             if action == "ps-loopback":
                 self._platform_ps_loopback(alias, body)

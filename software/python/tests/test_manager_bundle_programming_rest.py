@@ -51,10 +51,6 @@ class StubWorkflow:
             raise ProgrammingError(409, "read_output_unavailable", "no output")
         return b"\x00\x01READ", {"filename": "read-IC-0x08000000-6.bin", "sha256": "a" * 64}
 
-    def acknowledge(self, alias, run_id, body):
-        self.calls.append(("ack", alias, run_id, dict(body)))
-        return {"ok": True, "run": {"run_id": run_id, "acknowledged": True}}
-
     def issue_batch_start(self, body):
         self.calls.append(("issue", dict(body)))
         return {"ok": True, "start": {"start_id": RUN_ID, "kind": "batch",
@@ -74,6 +70,10 @@ class StubBatches:
     def reconcile_start(self, start_id):
         self.calls.append(("reconcile", start_id))
         return {"ok": True, "reconciliation": {"start_id": start_id, "state": "OUTCOME_UNKNOWN"}}
+
+    def acknowledge(self, alias, run_id, body):
+        self.calls.append(("ack", alias, run_id, dict(body)))
+        return {"ok": True, "run": {"run_id": run_id, "acknowledged": True}}
 
     # The canonical resource: no alias, because the Batch is not owned by a PPU.
     def start_batch(self, body):
@@ -150,12 +150,14 @@ BASE = "/api/registry/z2/bootstrap/programming"
 
 
 def test_routes_status_and_ack_are_wired(manager):
-    call, workflow, _poller, _batches = manager
+    call, workflow, _poller, batches = manager
     assert call("GET", f"{BASE}/routes")[0] == 200
     assert call("GET", f"{BASE}/runs/{RUN_ID}")[0] == 200
     status, _ = call("POST", f"{BASE}/runs/{RUN_ID}/acknowledge", {"acknowledge": "OUTCOME_UNKNOWN_RECONCILED"})
     assert status == 200
-    assert [c[0] for c in workflow.calls] == ["routes", "run", "ack"]
+    assert [c[0] for c in workflow.calls] == ["routes", "run"]
+    # The Batch keeps the acknowledgement, so it goes through the Batch owner.
+    assert [c[:3] for c in batches.calls] == [("ack", "z2", RUN_ID)]
 
 
 @pytest.mark.parametrize("method, path, body", [
