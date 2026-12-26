@@ -29,7 +29,6 @@ Port numbers are profile defaults, not one global topology. A port is meaningful
 | `integration` | development runtime, normally `5173` | optional `127.0.0.1:18180` | `:18080` | none by default | SWPC development/integration ownership |
 | packaged macOS / Windows Control Station | package Console default `:18000` | `127.0.0.1:18180` | configured remote PPU | none | platform packaging default; product contract remains shared |
 | `local-control-station` | `127.0.0.1:18190` | `127.0.0.1:18280` | configured PPU endpoint | none | Linux user-systemd reference; loopback-only local services |
-| `swpc-z2like` PPU | separate Control Station | separate Control Station | `127.0.0.1:18080` full local Gateway | none | x86_64 engineering surrogate only; host `18081` retired |
 | `z2-ps` | separate Control Station | separate Control Station | `<Z2-LAN-IP>:18080` | `<Z2-LAN-IP>:18081` Bootstrap/recovery | real ARMv7 PS profile; Bootstrap stays independently reachable when Product Runtime is absent/broken |
 
 ## Routing invariants
@@ -44,15 +43,6 @@ Browser
 ```
 
 The Browser must not receive Manager service credentials, Bootstrap pairing credentials, or Cloudflare Access service-token credentials.
-
-For the SWPC x86 engineering lane:
-
-```text
-host 18080 = full local Plasma Gateway
-host 18081 = retired; no diagnostics/public listener may be recreated
-```
-
-Managed operator access must use the maintained Control Station path. Host `18081` must not be repurposed as Programming or Bootstrap for the x86 surrogate.
 
 For real `z2-ps`:
 
