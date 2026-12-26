@@ -35,6 +35,7 @@ class SharedImageStore:
             raise PlasmaError(ErrorCode.CONFIG_INVALID, "max_blob_bytes must be a positive integer")
         self.max_blob_bytes = max_blob_bytes
         self.root.mkdir(parents=True, exist_ok=True)
+        self._publish = Lock()
 
     @staticmethod
     def _validate_sha256(value: str) -> str:
@@ -61,7 +62,9 @@ class SharedImageStore:
             )
         digest = hashlib.sha256(data).hexdigest()
         destination = self.path_for(digest)
-        if destination.is_file():
+        with self._publish:  # not while another Site is publishing it
+            published = destination.is_file()
+        if published:
             self._validate_existing(destination, digest, len(data))
             return SharedImageRef(digest, len(data), destination)
 
@@ -72,9 +75,11 @@ class SharedImageStore:
                 handle.write(data)
                 handle.flush()
                 os.fsync(handle.fileno())
-            # Atomic on one filesystem. Concurrent writers of the same digest
-            # can safely race because the destination content is identical.
-            os.replace(temporary, destination)
+            # Published once, then never replaced: Windows refuses to replace
+            # a file that another Site is replacing or has open.
+            with self._publish:
+                if not destination.is_file():
+                    os.replace(temporary, destination)
         finally:
             if temporary.exists():
                 temporary.unlink()

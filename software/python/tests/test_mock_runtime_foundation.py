@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import random
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_core.mock_flash import MockFlashState
@@ -74,6 +78,58 @@ class MockProfileTests(unittest.TestCase):
 
 
 class SharedImageStoreTests(unittest.TestCase):
+    def test_a_published_blob_is_never_replaced(self) -> None:
+        """Every writer finds the store empty before the first one publishes;
+        one more comes while it publishes. Windows refuses to replace a blob
+        that is being replaced or is open, and to open one that is being
+        replaced (#1924), so both fail here on every system."""
+        writers = 8
+        ready, visible = threading.Barrier(writers), threading.Event()
+        real_replace, real_fsync = os.replace, os.fsync
+        guard, replacing = threading.Lock(), []
+
+        def fsync(descriptor):
+            real_fsync(descriptor)
+            ready.wait(10)  # all have passed the first look at the store
+
+        def replace(source, destination):
+            with guard:
+                if replacing or Path(destination).exists():
+                    raise PermissionError(13, "Access is denied", str(destination))
+                replacing.append(destination)
+            try:
+                real_replace(source, destination)
+                visible.set()
+                threading.Event().wait(0.05)
+            finally:
+                with guard:
+                    replacing.remove(destination)
+
+        def validate(path, *args):
+            with guard:
+                if path in replacing:
+                    raise PermissionError(13, "Permission denied", str(path))
+            real_validate(path, *args)
+
+        def late_writer():
+            self.assertTrue(visible.wait(10))
+            return store.put(data)
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = SharedImageStore(directory)
+            real_validate, store._validate_existing = store._validate_existing, validate
+            data = bytes(range(256)) * 256
+            with (mock.patch("plasma_core.mock_image_store.os.fsync", fsync),
+                  mock.patch("plasma_core.mock_image_store.os.replace", replace),
+                  ThreadPoolExecutor(max_workers=writers + 1) as executor):
+                late = executor.submit(late_writer)
+                refs = list(executor.map(lambda _: store.put(data), range(writers)))
+                refs.append(late.result())
+            self.assertEqual({ref.path for ref in refs}, {store.path_for(refs[0].sha256)})
+            self.assertEqual([path.name for path in Path(directory).iterdir()],
+                             [refs[0].path.name])  # one blob, no temporary file
+            self.assertEqual(refs[0].path.read_bytes(), data)
+
     def test_same_content_resolves_to_one_blob(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             store = SharedImageStore(directory)
