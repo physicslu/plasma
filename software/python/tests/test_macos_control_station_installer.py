@@ -206,7 +206,7 @@ def test_launch_wrappers_use_recorded_absolute_runtime_paths_not_shell_path() ->
     assert 'exec "$NODE_PATH"' in console
     assert ".nvm/versions/node/*/bin/node" in postinstall
     assert ".pyenv/versions/*/bin/python3" in postinstall
-    assert "Python >= 3.11" in postinstall
+    assert "Python 3.12" in postinstall
     assert "Node.js >= 22.13" in postinstall
     assert 'RELEASE_ID="__PLASMA_RELEASE_ID__"' in postinstall
     assert 'RELEASE_ROOT="$PRODUCT_ROOT/releases/$RELEASE_ID"' in postinstall
