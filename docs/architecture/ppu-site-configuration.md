@@ -213,7 +213,7 @@ plasma-web.service    ReadWritePaths -> state + log + /etc/plasma
 
 This is the smallest write boundary compatible with the existing single-directory canonical path and same-filesystem atomic replacement. It does not make `/etc` writable, does not grant the Plasma Server configuration-write capability, and does not create a privileged generic configuration service.
 
-The Z2 installer snapshots pre-existing configuration-directory metadata before migration. If service activation/readiness fails, rollback restores the previous release, configuration, units, and the previous configuration-directory mode/ownership. The SWPC Z2-like deployment surrogate carries the same operational contract and snapshots/restores its configuration-directory metadata during failed upgrade rollback.
+The Z2 installer snapshots pre-existing configuration-directory metadata before migration. If service activation/readiness fails, rollback restores the previous release, configuration, units, and the previous configuration-directory mode/ownership.
 
 The SWPC restricted Nginx ingress deliberately continues to return 404 for `/api/settings/sites`; P2 does not expose a new public configuration-write surface. Manager-to-PPU Site settings must use an explicitly registered/reachable Plasma Gateway path appropriate to the deployment security model.
 
@@ -379,7 +379,6 @@ Software/deployment-contract acceptance must cover at least:
 21. packaged Gateway has the bounded config-directory write path required for atomic persistence while Server does not;
 22. canonical file mode survives Site Desired atomic replacement;
 23. failed Z2 activation restores prior config-directory metadata in addition to prior release/config/units;
-24. SWPC Z2-like install/deploy uses the same config-path and permission model and restores directory metadata on failed upgrade;
-25. restricted SWPC ingress remains closed to Site settings.
+24. restricted SWPC ingress remains closed to Site settings.
 
 Passing these software and deployment-contract checks does not prove physical Z2 networking, PS↔PL integration, FPGA timing/isolation, socket/electrical behavior, or real IC programming.

@@ -61,12 +61,6 @@ def test_phase2_parser_retains_canonical_runtime_options() -> None:
     assert args.engineering_mock is True
 
 
-def test_phase3_provider_modes_are_parser_mutually_exclusive() -> None:
-    parser = gateway_phase3._parser()
-    with pytest.raises(SystemExit):
-        parser.parse_args(["--engineering-mock", "--engineering-configured-mock"])
-
-
 def test_explicit_gateway_runner_owns_handler_selection() -> None:
     source = (ROOT / "software/python/plasma_web/gateway_runner.py").read_text(encoding="utf-8")
     assert "GatewayHTTPServer((host, port), handler_class)" in source

@@ -9,7 +9,6 @@ from urllib.parse import urlparse
 
 from . import gateway as canonical_gateway
 from . import gateway_phase2 as phase2
-from .configured_mock_provider import ConfiguredMockEngineeringPPUProvider
 from .controller_admission import ControllerWriteAdmissionMixin
 from .engineering_targets import EngineeringPPUProvider
 from .gateway_runner import serve_handler
@@ -224,16 +223,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--ppu-config", type=Path, default=Path("config/plasma.yaml"),
                         action=phase2.ExplicitPpuConfig)
 
-    provider = parser.add_mutually_exclusive_group()
-    provider.add_argument(
+    parser.add_argument(
         "--engineering-mock",
         action="store_true",
         help="Enable the server-side Engineering mock Facility/PPU provider",
-    )
-    provider.add_argument(
-        "--engineering-configured-mock",
-        action="store_true",
-        help="Expose the canonical configured local PPU as the Engineering Mock Programming provider",
     )
     parser.add_argument(
         "--engineering-mock-root",
@@ -289,17 +282,6 @@ def _configure_handler(handler: type[Phase3PlasmaWebHandler], args: argparse.Nam
 
 
 def _build_provider(args: argparse.Namespace) -> EngineeringPPUProvider | None:
-    if args.engineering_configured_mock:
-        provider = ConfiguredMockEngineeringPPUProvider(args.ppu_config)
-        provider.start()
-        catalog = provider.catalog()
-        print(
-            "Configured Engineering mock PPU provider ready: "
-            f"{catalog['facility_count']} facility / {catalog['ppu_count']} PPU / "
-            f"{catalog['site_count']} Sites"
-        )
-        return provider
-
     if args.engineering_mock:
         profile_path = args.engineering_mock_profile or (args.engineering_mock_root / "mock-runtime.yaml")
         provider = SharedImageMockEngineeringPPUProvider(
@@ -345,7 +327,7 @@ def main(
                 or not native_mock_host(args.host) or args.plasma_host != args.host
                 or not getattr(args, "ppu_config_explicit", False) or args.network_activation_socket is not None
                 or args.runtime_activation_socket is not None or args.gateway_settings is not None
-                or args.engineering_mock or args.engineering_configured_mock):
+                or args.engineering_mock):
             parser.error("Windows Mock G13 requires native Windows and the canonical loopback Mock Runtime")
         config = load_config(args.ppu_config)
         if not config.sites or any(site.interface != "mock" for site in config.sites):
@@ -364,7 +346,7 @@ def main(
         config = load_config(args.ppu_config)
         if not config.sites or any(site.interface != "mock" for site in config.sites):
             parser.error("--managed-mock-profile requires an all-Mock PPU")
-        if args.engineering_mock or args.engineering_configured_mock:
+        if args.engineering_mock:
             parser.error("--managed-mock-profile cannot create a second settings owner")
         handler_class.managed_mock_settings = MockRuntimeSettingsController(args.managed_mock_profile)
     provider: EngineeringPPUProvider | None = None

@@ -47,7 +47,6 @@ packages = [
   "plasma_web.catalog_sqlite_selector",
   "plasma_web.catalog_sqlite_repository",
   "plasma_web.mock_runtime_settings",
-  "plasma_web.configured_mock_provider",
   "plasma_web.shared_image_mock_provider",
   "plasma_manager",
 ]
@@ -61,7 +60,6 @@ packages = [
 "plasma_core.mock_image_store" = "../../software/mock/src/plasma_core/mock_image_store"
 "plasma_core.mock_profile" = "../../software/mock/src/plasma_core/mock_profile"
 "plasma_core.mock_profile_io" = "../../software/mock/src/plasma_core/mock_profile_io"
-"plasma_web.configured_mock_provider" = "../../software/mock/src/plasma_web/configured_mock_provider"
 "plasma_web.shared_image_mock_provider" = "../../software/mock/src/plasma_web/shared_image_mock_provider"
 "plasma_web.mock_runtime_settings" = "../../software/mock/src/plasma_web/mock_runtime_settings"
 "plasma_web.catalog_sqlite_repository" = "../../controller/storage/src/plasma_web/catalog_sqlite_repository"

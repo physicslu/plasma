@@ -15,15 +15,12 @@ import os
 import subprocess
 from pathlib import Path
 
-PROFILES = ("integration", "local-control-station", "swpc-z2like", "z2-ps")
+PROFILES = ("integration", "local-control-station", "z2-ps")
 # Overrides keep the existing test/operator hooks of the former Bash router.
 _BACKENDS = {
     "integration": ("PLASMACTL_INTEGRATION_BACKEND", "plasmactl-integration"),
     "local-control-station": ("PLASMA_LOCAL_CONTROL_STATION_BACKEND",
                               "plasmactl-local-control-station"),
-    "swpc-z2like": ("PLASMA_SWPC_Z2LIKE_BACKEND", "plasmactl-swpc-z2like-orchestrator"),
-    "swpc-z2like-bootstrap": ("PLASMA_SWPC_Z2LIKE_BOOTSTRAP_BACKEND",
-                              "plasmactl-swpc-z2like-bootstrap-sites"),
     "z2-ps": ("PLASMA_Z2_PS_BACKEND", "plasmactl-z2-ps"),
     "integration-verify": ("PLASMACTL_VERIFY_BACKEND", "plasmactl-verify"),
 }
@@ -102,14 +99,6 @@ def run_profile(command: str, profile: str, args: list[str]) -> int:
 def integration(function: str, args: list[str] | None = None) -> int:
     return _run(["bash", "-c", _INTEGRATION_SHIM, str(backend("integration")),
                  function, *(args or [])])
-
-
-def bootstrap_sites(profile: str, args: list[str]) -> int:
-    if profile != "swpc-z2like":
-        raise OperationError("bootstrap-sites currently supports swpc-z2like only")
-    if args:
-        raise OperationError("bootstrap-sites swpc-z2like accepts no additional arguments")
-    return _run(["bash", str(backend("swpc-z2like-bootstrap"))])
 
 
 HIL_HARNESS = "tools/engineering/diagnostics/plasma_engineering_hil.py"
