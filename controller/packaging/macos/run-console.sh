@@ -38,5 +38,6 @@ export PLASMA_CONTROL_STATION_MODE="managed"
 export PLASMA_MANAGER_API_URL="http://127.0.0.1:18180"
 export PLASMA_MANAGER_PPU_ALIAS="$SELECTED_ALIAS"
 
+echo "$(date -u +%FT%TZ) run-console: started" >>"$LOG_PATH"
 cd "$CURRENT_ROOT/runtime/console"
 exec "$NODE_PATH" "$CURRENT_ROOT/runtime/console/server.js" >>"$LOG_PATH" 2>&1

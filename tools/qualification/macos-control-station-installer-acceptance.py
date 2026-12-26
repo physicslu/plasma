@@ -531,6 +531,14 @@ def run_upgrade_acceptance(pkg: Path, previous: Path, candidate_sha: str, failur
     print("macOS post-upgrade uninstall state preservation: PASS", flush=True)
 
 
+def _print_installer_log() -> None:
+    """What every postinstall of this host recorded, passed or failed."""
+    result = _run(["sudo", "/usr/bin/grep", "-aE",
+                   r"\./postinstall: Plasma Control Station|PackageKit: (Executing script|Install Failed).*plasma",
+                   "/var/log/install.log"], check=False)
+    print("--- installer log ---\n" + "\n".join(result.stdout.splitlines()[-200:]), file=sys.stderr, flush=True)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Accept the Plasma macOS Control Station installer pilot")
     parser.add_argument("--pkg", required=True, type=Path)
@@ -549,12 +557,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             run_acceptance(args.pkg)
     except InstallerAcceptanceError as exc:
         print(f"macos-control-station-installer-acceptance: {exc}", file=sys.stderr)
+        _print_installer_log()
         for name in ("manager.log", "console.log", "mock.log"):
             path = Path.home() / "Library" / "Logs" / "Plasma" / name
             if path.is_file():
                 print(f"--- {name} ---", file=sys.stderr)
                 print(path.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
         return 2
+    _print_installer_log()
     print("macOS Control Station Installer Pilot: PASS")
     return 0
 
