@@ -1424,9 +1424,10 @@ class ProductionLog:
         """``iter_lines``, led by whether it is the permanent record: that one
         is read when ``path`` was reclaimed after the caller listed it."""
         for source in dict.fromkeys((path, (self.history or path.parent) / path.name)):
+            permanent = source.parent != self.directory
             try:
                 for item in iter_lines(source, **options):  # opens it once, before the first line
-                    yield (source.parent != self.directory, *item)
+                    yield (permanent, *item)
                 return
             except FileNotFoundError:
                 continue
