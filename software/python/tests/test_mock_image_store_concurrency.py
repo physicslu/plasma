@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 from plasma_core.mock_image_store import SharedImageStore
 
@@ -20,6 +21,30 @@ class SharedImageStoreConcurrencyTests(unittest.TestCase):
             self.assertEqual(len(list(Path(directory).glob("*.bin"))), 1)
             resolved = store.resolve(refs[0].sha256, expected_size=len(data))
             self.assertEqual(resolved.size_bytes, len(data))
+
+    def test_sites_that_first_store_the_same_image_together_all_succeed(self) -> None:
+        # #1924: after a Mock restart the store is empty and 8 Sites of one
+        # Runtime store the image at once. Windows refuses to replace a blob
+        # that another Site holds open; POSIX allows it, so only Windows can fail.
+        data = bytes(range(256)) * 256
+        failures: list[str] = []
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            for _ in range(200):
+                with tempfile.TemporaryDirectory() as directory:
+                    store = SharedImageStore(directory)
+                    together = Barrier(8)
+
+                    def put(_: int) -> str | None:
+                        together.wait()
+                        try:
+                            store.put(data)
+                        except OSError as exc:
+                            return f"{type(exc).__name__}: {exc}"
+                        return None
+
+                    failures += [error for error in executor.map(put, range(8)) if error]
+                    self.assertEqual([path.suffix for path in Path(directory).iterdir()], [".bin"])
+        self.assertEqual(failures, [], f"{len(failures)} of 1600 writes failed")
 
 
 if __name__ == "__main__":
