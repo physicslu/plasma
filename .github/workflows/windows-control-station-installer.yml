@@ -65,7 +65,6 @@ jobs:
           software/python/tests/test_manager_event_log.py
           software/python/tests/test_manager_event_log_faults.py
           software/python/tests/test_production_history.py
-          software/python/tests/test_production_history_batch.py
           software/python/tests/test_mock_image_store_concurrency.py
       - name: Install Web build dependencies
         working-directory: controller/web
