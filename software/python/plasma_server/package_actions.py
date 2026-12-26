@@ -155,8 +155,8 @@ class PackageActionRuntime:
         self.site_worker = site_worker
         if (site_worker is not None and callable(getattr(site_worker, "call", None))
                 and hasattr(site_manager, "_site_worker_status_reader")):
-            site_manager._site_worker_status_reader = lambda: site_worker.call(
-                "status", _socket_timeout_s=0.15)
+            site_manager._site_worker_status_reader = lambda timeout_s: site_worker.call(
+                "status", _socket_timeout_s=timeout_s)
         for interface in getattr(site_manager, "provider_interfaces", {}).values():
             interface.wire_runtime(self._run_programming_package)
 
