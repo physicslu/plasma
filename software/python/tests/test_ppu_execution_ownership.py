@@ -88,13 +88,10 @@ class PPUExecutionOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(released["ppu"]["execution"]["active_job_count"], 0)
 
         # owner-a's Batch ends; its Reservation settles (Mock ERASE proves no
-        # SAFE_OFF, so through the explicit local recovery), then owner-b reserves.
-        with self.assertRaises(PlasmaError):
-            self.manager.resource_reservation(
-                "release", owner_id="owner-a",
-                token=first.metadata["resource_reservation_token"])
-        self.manager.recover_resource_reservation(
-            self.manager.resource_reservation_snapshot()["recovery_id"])
+        # SAFE_OFF, the all-Mock PPU has no Site hardware), then owner-b reserves.
+        self.assertEqual(self.manager.resource_reservation(
+            "release", owner_id="owner-a",
+            token=first.metadata["resource_reservation_token"])["state"], "RELEASED")
         third = self.owned_request(1, "owner-b-after-release", "owner-b")
         await client.start(third)
         await client.wait_for_job(third.job_id)

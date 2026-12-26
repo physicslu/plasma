@@ -387,10 +387,11 @@ def test_m3_next_job_catches_same_size_mtime_tamper_and_isolates(staged, verific
     manager._active_resource_resolver = partial(assets.read_active_resource_identity, root)
     manager._active_asset_set_reader = partial(assets.read_active, root)
     identity = assets.read_active_resource_identity(root)
-    token = manager.resource_reservation("acquire", owner_id="batch-1", expected={
+    expected = {
         "ppu_id": manager.config.ppu.id, "asset_set_sha256": identity["asset_set_sha256"],
         "generation": identity["generation"],
-        "resource_set_sha256": identity["resource_set_sha256"]})["token"]
+        "resource_set_sha256": identity["resource_set_sha256"]}
+    token = manager.resource_reservation("acquire", owner_id="batch-1", expected=expected)["token"]
     manager.resource_reservation("check", owner_id="batch-1", token=token)  # Snapshot hit
     stage = root / "assets/staged" / built.archive_sha256
     victim = next(p for p in (stage / "payload/packages").rglob("*.json"))
@@ -403,6 +404,7 @@ def test_m3_next_job_catches_same_size_mtime_tamper_and_isolates(staged, verific
     assert manager.resource_reservation(
         "check", owner_id="batch-1", token=token)["state"] == "ACTIVE"
     assert verifications == []
+    manager._site_worker_status_reader = lambda _timeout_s: None  # no proof (#1956)
 
     async def next_job():
         await manager.start()
@@ -419,6 +421,13 @@ def test_m3_next_job_catches_same_size_mtime_tamper_and_isolates(staged, verific
         "RECOVERY_REQUIRED", "RESERVED_RESOURCE_IDENTITY_UNVERIFIABLE")
     with pytest.raises(PlasmaError):
         manager.acquire_asset_set_quiesce()
+    # Safe hardware ends the isolation, not the damage: no Batch takes this Set.
+    manager._site_worker_status_reader = None
+    manager.settle_expired_reservation()
+    assert manager.resource_reservation_snapshot()["state"] == "NONE"
+    with pytest.raises(PlasmaError):
+        manager.resource_reservation("acquire", owner_id="batch-2", expected=expected)
+    assert manager.resource_reservation_snapshot()["state"] == "NONE"
 
 
 @pytest.mark.parametrize("target", ["file", "staged_dir"])

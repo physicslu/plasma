@@ -181,6 +181,7 @@ def test_untrusted_chrony_source_never_steps(observation):
 
 def test_time_sync_reuses_execution_lock_reservation_and_quiesce(tmp_path: Path):
     manager, _identity, expected = _m3_manager(tmp_path)
+    manager._site_worker_status_reader = None  # an all-Mock PPU
     calls = []
     manager._time_sync.execute = lambda **kwargs: calls.append(kwargs) or {
         "ppu_id": "ppu-a", "status": "SYNCED", "warning_code": None,
@@ -238,7 +239,7 @@ def test_time_sync_excludes_admission_through_clock_operation(tmp_path: Path):
 ])
 def test_root_site_worker_ownership_prevents_clock_step(tmp_path: Path, worker):
     manager = SiteManager(config(tmp_path))
-    manager._site_worker_status_reader = lambda: worker
+    manager._site_worker_status_reader = lambda _timeout_s: worker
     manager._time_sync.execute = lambda **_kwargs: pytest.fail("clock adjusted while Root unverified")
     result = manager.pre_start_time_sync(owner_id="run-1", token=None,
                                          threshold_ms=100, budget_ms=1000)
@@ -248,8 +249,8 @@ def test_root_site_worker_ownership_prevents_clock_step(tmp_path: Path, worker):
 
 def test_idle_root_site_worker_allows_bounded_clock_check(tmp_path: Path):
     manager = SiteManager(config(tmp_path))
-    manager._site_worker_status_reader = lambda: {
-        "sessions": [], "sealed_sites": [], "admission_record_sites": [],
+    manager._site_worker_status_reader = lambda _timeout_s: {
+        "epoch": "e1", "supported_sites": [1, 2], "sessions": [], "sealed_sites": [], "admission_record_sites": [],
         "not_ready": None}
     manager._time_sync.execute = lambda **_kwargs: {
         "status": "SYNCED", "warning_code": None, "adjustment_performed": False}
@@ -290,6 +291,8 @@ def _m3_manager(tmp_path: Path, sites=(1, 2), root: str = "out"):
     cfg = mock_config(tmp_path, site_ids=sites)
     cfg.server.output_root = tmp_path / root
     manager = SiteManager(cfg)
+    # No Site Worker proof (#1956) unless a test supplies one.
+    manager._site_worker_status_reader = lambda _timeout_s: None
     identity = mock_resources.install_mock_resources(manager)
     expected = {"ppu_id": manager.config.ppu.id,
                 "asset_set_sha256": identity["asset_set_sha256"],
@@ -830,14 +833,13 @@ def test_p4_ppu_fence_covers_other_site_queue_and_cancellation(tmp_path):
             await asyncio.gather(*futures)
             await asyncio.sleep(0)
             # The Batch ends: these bare READs carry no SAFE_OFF proof, so the
-            # Reservation settles as RECOVERY_REQUIRED and needs the explicit
-            # local recovery before B3 may quiesce.
-            with pytest.raises(PlasmaError, match="recovery required"):
-                manager.resource_reservation(
-                    "release", owner_id="p4",
-                    token=requests[0].metadata["resource_reservation_token"])
-            manager.recover_resource_reservation(
-                manager.resource_reservation_snapshot()["recovery_id"])
+            # Reservation isolates the PPU; the proof that its Sites are safe now
+            # (#1956: an all-Mock PPU has no Site hardware) ends that again.
+            assert manager.resource_reservation(
+                "release", owner_id="p4",
+                token=requests[0].metadata["resource_reservation_token"])["state"] == "RELEASED"
+            manager.server_log.flush()
+            assert "RELEASE_SAFE_OFF_NOT_PROVEN" in manager.server_log.path.read_text()
             lease = manager.acquire_asset_set_quiesce()
             manager.release_runtime_quiesce(lease["token"])
         finally:
