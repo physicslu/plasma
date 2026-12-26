@@ -92,6 +92,7 @@ RESERVATION_FILE = "ppu-resource-reservation.json"
 # Written by earlier releases to isolate a rollback; it is no Reservation.
 REPLAY_FLOOR_GUARD_REASON = "REPLAY_FLOOR_RUNTIME_REQUIRED"
 RESERVATION_TTL_S = 90
+SITE_PROOF_TIMEOUT_S = 1.0  # the Worker's status; within the Manager's 2 s wait for a release
 #: U8: a Batch Reservation pins the loaded-image identity the root Site Worker
 #: reports from the Root journal (status, image, session, boot and image digest
 #: fields); the Runtime user cannot read the journal. Only the journal file's
@@ -194,7 +195,7 @@ class SiteManager:
         self.operation_state_path: Path | None = None
         self._time_sync = ChronyTimeSync()
         # Production Stage C wiring supplies the root Site Worker status.
-        self._site_worker_status_reader: Callable[[], dict[str, Any]] | None = None
+        self._site_worker_status_reader: Callable[[float], dict[str, Any]] | None = None
         self._started = False
         self._retention_task: asyncio.Task | None = None
 
@@ -256,11 +257,11 @@ class SiteManager:
 
     async def _maintain_receipts(self) -> None:
         while True:
-            await asyncio.sleep(self.config.server.receipt_maintenance_interval_s)
-            try:  # on its own: neither step may stop the other
+            try:  # on its own: neither step may stop the other; first at start-up
                 await asyncio.to_thread(self.settle_expired_reservation)
             except Exception as exc:  # noqa: BLE001 - still BUSY; the next round retries
                 self._storage_event("ppu_resource_reservation_settle_failed", exc)
+            await asyncio.sleep(self.config.server.receipt_maintenance_interval_s)
             try:
                 async with self._receipt_end:
                     await asyncio.to_thread(self.output.maintain_receipts)
@@ -516,7 +517,8 @@ class SiteManager:
     #   until ``settle_expired_reservation`` succeeds.
     # RECOVERY_REQUIRED: SAFE_OFF of a reserved Job is not proven by this
     #   PPU's own Job results, the reserved identity changed, or the Runtime
-    #   restarted with a record on disk. Persisted; cleared only by
+    #   restarted with a record on disk. Persisted. Ends when the Site Worker
+    #   proves every Site safe now (``_release_proven_safe``), or by an operator's
     #   ``recover_resource_reservation`` on the local Runtime control socket.
     # Safe release (owner Release, or TTL with nothing active) requires that
     # proof for every reserved Job: TTL and an empty lease are never SAFE_OFF.
@@ -713,8 +715,34 @@ class SiteManager:
                 record = None
         if record is None:
             self.save_isolation()
-            return
-        self._finish_release(record, "RESERVATION_EXPIRED")
+        else:
+            self._finish_release(record, "RESERVATION_EXPIRED")
+        self._release_proven_safe()
+
+    def _release_proven_safe(self) -> bool:
+        """End an isolation once the Site Worker proves the hardware safe.
+
+        What a Job reported and whether its Site is safe now are two questions.
+        The Worker's durable marker answers the second one, also after a
+        restart. Nothing is admitted while the PPU is isolated, so an answer
+        asked for after the last lease ended stays true until the record is
+        gone; a new isolation has a new ``recovery_id`` and is not ended by it.
+        No Job result changes, and nothing is sent again.
+        """
+        with self._execution_lock:
+            record = self._reservation_now()
+            if (record is None or record["state"] != "RECOVERY_REQUIRED"
+                    or record.get("unreadable_receipts")  # storage, not hardware
+                    or self._execution_lease is not None or self._reservation_claim is not None):
+                return False
+        proof = self._site_worker_proof(SITE_PROOF_TIMEOUT_S)
+        if proof is None:
+            return False
+        try:
+            self.recover_resource_reservation(record["recovery_id"], proof=proof)
+        except PlasmaError:
+            return False  # changed meanwhile, or not durable: still isolated
+        return True
 
     def _begin_release(self, record: dict[str, Any], cause: str) -> bool:
         """Only called under _execution_lock with no reserved Job active: a safe
@@ -868,6 +896,9 @@ class SiteManager:
             return self._reservation_grant(self._complete_claim(claim, expected))
         if not proven:
             self.save_isolation()
+            if self._release_proven_safe():
+                return {"state": "RELEASED", "ppu_id": self.config.ppu.id,
+                        "epoch": self._runtime_epoch}
             raise self._reservation_busy("SAFE_OFF not proven; recovery required", isolated)
         kept = self._finish_release(current, "RELEASE")
         if kept is not None:
@@ -969,12 +1000,14 @@ class SiteManager:
         state = record.get("operation_state") if isinstance(record, dict) else None
         return state if state in {"BOOTING", "IDLE", "DEPLOYMENT", "RECOVERY"} else "BOOTING"
 
-    def recover_resource_reservation(self, recovery_id: str) -> dict[str, Any]:
-        """Explicit local recovery (Runtime control socket only, never HTTP).
+    def recover_resource_reservation(self, recovery_id: str, *,
+                                     proof: str = "OPERATOR") -> dict[str, Any]:
+        """End an isolation: ``proof`` is the Site Worker's, or an operator's
+        explicit local recovery (Runtime control socket only, never HTTP).
 
-        The operator confirms the reserved Sites are physically safe; the PPU
-        only checks that nothing is executing and that the recovery_id is the
-        current one, so a stale or blind request cannot clear a newer record.
+        Here the PPU only checks that nothing is executing and that the
+        recovery_id is the current one, so a stale or blind request cannot
+        clear a newer record.
         """
         with self._execution_lock:
             record = self._reservation_now()
@@ -986,15 +1019,20 @@ class SiteManager:
                 raise PlasmaError(ErrorCode.PPU_BUSY, "PPU execution is active; recovery refused")
             self._reservation_unsaved = False
             self._reservation_claim = record  # RECOVERY_REQUIRED until the file is gone
+        ended = False
         try:
-            self._write_reservation(None)
+            ended = self._write_reservation(None)
         finally:
             with self._execution_lock:
-                self._end_claim(record, None)
+                self._end_claim(record, None if ended else record)
+                self._reservation_unsaved |= not ended
             self.save_isolation()
+        if not ended:
+            raise self._reservation_busy("PPU Resource Reservation could not be ended", record)
         self.server_log.event("WARNING", "ppu_resource_reservation_recovered",
                               ppu_id=self.config.ppu.id, recovery_id=recovery_id,
-                              reason=record["reason"], owner_id=record.get("owner_id"))
+                              reason=record["reason"], owner_id=record.get("owner_id"),
+                              proof=proof, unproven_job_ids=record.get("unproven_job_ids", []))
         self.server_log.flush()  # in a thread; this line is the only record of a recovery
         return self.resource_reservation_snapshot()
 
@@ -1030,7 +1068,7 @@ class SiteManager:
             quiesce = None if busy else self._runtime_quiesce.acquire_held()["token"]
             self._clock_correction |= not busy
         try:
-            if busy or not self._site_worker_idle():
+            if busy or self._site_worker_proof(0.15) is None:
                 return {"ppu_id": self.config.ppu.id, "status": "SKIPPED_BUSY",
                         "source": "chronyd", "service": "chrony",
                         "before_offset_ms": None, "after_offset_ms": None,
@@ -1054,21 +1092,37 @@ class SiteManager:
             adjustment_performed=result["adjustment_performed"])
         return result
 
-    def _site_worker_idle(self) -> bool:
-        """Root admission records and Site sessions are owned by the separate
-        privileged Worker, not inferred from an idle REST queue. An unreadable
-        Worker is an unverified owner."""
+    def _site_worker_proof(self, timeout_s: float) -> str | None:
+        """Who proves that no Site of this PPU is owned, sealed or unverified
+        now; None: not proven.
+
+        Root admission records and Site sessions are owned by the separate
+        privileged Worker, not inferred from an idle REST queue. It answers only
+        the current Runtime process, and clears a Site's durable marker only if
+        the hardware was not touched or SAFE_OFF was verified. An unreadable
+        Worker, or one that does not serve every Site, is an unverified owner.
+        SAFE_OFF says nothing about the target's power or content.
+        """
+        sites = {site.id: site.interface for site in self._site_configs.values() if site.enabled}
+        if any(getattr(self.interfaces[site], "safe_off_fails", False) for site in sites):
+            return None  # a Mock Site that simulates a failed SAFE_OFF
+        physical = {site for site, interface in sites.items() if interface != "mock"}
         if self._site_worker_status_reader is None:
-            return all(site.interface == "mock" for site in self._site_configs.values()
-                       if site.enabled)
+            return None if physical else "MOCK"
         try:
-            worker = self._site_worker_status_reader()
-            return (isinstance(worker, dict)
-                    and all(isinstance(worker.get(key), list) and not worker[key]
-                            for key in ("sessions", "sealed_sites", "admission_record_sites"))
-                    and worker.get("not_ready") is None)
+            worker = self._site_worker_status_reader(timeout_s)
+            served = set(worker["supported_sites"]).union(
+                *(row["supported_sites"] for row in worker.get("provider_adapters", ())))
+            if (all(isinstance(worker.get(key), list) and not worker[key]
+                    for key in ("sessions", "sealed_sites", "admission_record_sites"))
+                    and "not_ready" in worker and worker["not_ready"] is None
+                    and type(worker["epoch"]) is str and worker["epoch"]
+                    and physical <= served
+                    and all(sites[site] == "openocd" for site in physical)):
+                return "SITE_WORKER:" + worker["epoch"]
         except Exception:  # noqa: BLE001 - unknown Root ownership is busy
-            return False
+            pass
+        return None
 
     def _release_execution_job(self, job_id: str) -> None:
         released: tuple[str, str] | None = None

@@ -463,8 +463,9 @@ reason. It is found by the existing startup, periodic and admission scans. An
 unreadable output root still fails closed: the Runtime does not start.
 
 A `ppu-resource-reservation.json` that cannot be read or parsed isolates the PPU
-as `RESERVATION_STATE_UNREADABLE` and is kept unchanged as evidence until
-`recover_resource_reservation`, so every restart isolates again. A Reservation
+as `RESERVATION_STATE_UNREADABLE` and is kept unchanged as evidence until the
+Site Worker proves every Site safe or `recover_resource_reservation`, so every
+restart isolates again. A Reservation
 that cannot be made durable is refused with `PPU_BUSY`; any other failed write of
 that file is logged and the state in memory still blocks. Storage errors are
 logged with their errno name.

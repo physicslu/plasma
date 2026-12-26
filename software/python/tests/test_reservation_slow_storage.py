@@ -51,11 +51,13 @@ class Slow:
             monkeypatch.setattr(kind, "unlink", lambda path, *a, **k: (
                 slow if path.name == name else gone)(path, *a, **k))
         elif step == "worker":
-            manager._site_worker_status_reader = self.wrap(lambda: {
-                "sessions": [], "sealed_sites": [], "admission_record_sites": [], "not_ready": None})
+            manager._site_worker_status_reader = self.wrap(lambda _timeout_s: {
+                "epoch": "e1", "supported_sites": [1, 2], "sessions": [], "sealed_sites": [], "admission_record_sites": [], "not_ready": None})
         if step in ("worker", "clock"):
             clock = lambda **_kwargs: dict(SYNCED)  # noqa: E731
             manager._time_sync.execute = self.wrap(clock) if step == "clock" else clock
+        if step == "clock":
+            manager._site_worker_status_reader = None  # an all-Mock PPU
 
     def wrap(self, real):
         def call(*args, **kwargs):
@@ -240,6 +242,7 @@ def test_a_clock_that_always_fails_holds_nothing_and_stops_no_job(tmp_path, monk
             def broken(**_kwargs):
                 raise RuntimeError("clock")
             monkeypatch.setattr(unit.manager._time_sync, "execute", broken)
+            unit.manager._site_worker_status_reader = None  # an all-Mock PPU
             for _ in range(3):
                 with pytest.raises(RuntimeError):
                     await unit.sync(token)
