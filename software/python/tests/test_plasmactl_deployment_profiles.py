@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PLASMACTL = REPO_ROOT / "scripts" / "plasmactl"
@@ -574,3 +576,205 @@ def test_retired_z2like_demo_profile_is_rejected() -> None:
     for command in ("install", "deploy", "verify", "status", "update"):
         result = run(command, "z2like-demo")
         assert result.returncode != 0
+
+
+# --- #1951: a failed or interrupted installation leaves nothing incomplete ----
+# The real profile functions run; only system commands and the build are stubbed.
+# bash 5.1 and 5.2 differ here: 5.2 drops function locals before the EXIT trap.
+
+STUBS = """
+for name in require_root require_linux_user_runtime require_command resolve_base_python validate_settings \\
+    validate_identity require_clean_source require_owned_installation require_managed_installation \\
+    run_deployment_preflight check_development_ppu_idle ensure_nvm_node22_path \\
+    seed_release_catalog apply_mock_ppu_enablement wait_for_http verify_profile chown; do
+  eval "$name() { :; }"
+done
+systemctl() { echo "$*" >> "$T/calls"; }
+git() { echo newsha; }
+current_sha() { echo newsha; }
+resolve_plasma_python() { echo python; }
+# The first call fails in the requested way; later calls (the recovery) work.
+break_here() {
+  [[ ! -e "$T/broken" ]] || return 0
+  touch "$T/broken"
+  # sudo and a terminal can both deliver the signal: send it more than once.
+  case "$HOW" in term) bash -c 'for i in 1 2 3 4 5 6; do kill -TERM "$0"; done' $$; sleep 1 ;; die) die injected ;; *) return 1 ;; esac
+}
+"""
+
+
+def run_profile(backend: Path, tmp_path: Path, script: str, how: str) -> subprocess.CompletedProcess[str]:
+    library = tmp_path / "repo/utilities/plasmactl/backends" / backend.name
+    library.parent.mkdir(parents=True, exist_ok=True)
+    library.write_text(backend.read_text(encoding="utf-8").split('\ncommand="${1:-help}"', 1)[0] + "\n",
+                       encoding="utf-8")
+    main = tmp_path / "main.sh"
+    main.write_text(f'source "{library}"\n{STUBS}\n{script}\n', encoding="utf-8")
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("PLASMA", "XDG_"))}
+    env.update(HOME=str(tmp_path / "home"), T=str(tmp_path), HOW=how)
+    return subprocess.run(["bash", str(main)], env=env, text=True, capture_output=True,
+                          check=False, timeout=30)
+
+
+def calls(tmp_path: Path) -> list[str]:
+    return (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize("how", ["fail", "term"])
+def test_local_failed_build_leaves_no_release_and_keeps_the_others(tmp_path: Path, how: str) -> None:
+    releases = tmp_path / "home/.local/share/plasma/local-control-station/releases"
+    (releases / "active").mkdir(parents=True)
+    (releases / "active/release.json").write_text("{}")
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for name, body in (("node", "echo 22"), ("npm", ":"),
+                       ("python", f'mkdir -p "{releases}/newsha/wheelhouse"\n'
+                                  + ("for i in 1 2 3 4 5 6; do kill -TERM $PPID; done" if how == "term" else "exit 1"))):
+        (tools / name).write_text(f"#!/bin/bash\n{body}\n")
+        (tools / name).chmod(0o755)
+    script = f'PATH="{tools}:$PATH"; base_python="{tools}/python"; lock_profile_maintenance; prepare_release newsha'
+    result = run_profile(LOCAL_CONTROL_STATION, tmp_path, script, how)
+    assert result.returncode != 0
+    assert "unbound variable" not in result.stderr
+    assert [path.name for path in releases.iterdir()] == ["active"]
+
+
+def test_local_build_removes_only_an_inactive_release_without_its_final_record(tmp_path: Path) -> None:
+    product = tmp_path / "home/.local/share/plasma/local-control-station"
+    build = 'ensure_nvm_node22_path() { echo BUILD; exit 7; }; prepare_release newsha'
+    target = product / "releases/newsha"
+    (target / "wheelhouse").mkdir(parents=True)
+    result = run_profile(LOCAL_CONTROL_STATION, tmp_path, build, "fail")
+    assert result.returncode == 7 and not target.exists()
+
+    # A complete release of another revision is refused, never removed.
+    target.mkdir()
+    (target / "release.json").write_text('{"schema_version": 2, "git_sha": "other"}')
+    result = run_profile(LOCAL_CONTROL_STATION, tmp_path, build, "fail")
+    assert "existing release is incomplete or belongs to another revision" in result.stderr
+    assert (target / "release.json").exists()
+
+    # Neither is the active release, even when its record is missing.
+    (target / "release.json").unlink()
+    (product / "current").symlink_to(target)
+    result = run_profile(LOCAL_CONTROL_STATION, tmp_path, build, "fail")
+    assert "existing release is incomplete or belongs to another revision" in result.stderr
+    assert target.is_dir()
+
+
+@pytest.mark.parametrize("how", ["fail", "die", "term"])
+def test_local_late_install_failure_allows_a_plain_reinstall(tmp_path: Path, how: str) -> None:
+    script = """
+prepare_release() { mkdir -p "$release_root/newsha"; prepared_release="$release_root/newsha"; }
+write_profile_config() { mkdir -p "$config_dir"; echo '# profile' > "$config_file"; }
+write_manager_config() { :; }
+write_units() { mkdir -p "$unit_dir"; touch "$manager_unit" "$console_unit" "$mock_ppu_unit"; }
+write_evidence() { mkdir -p "$state_dir"; echo '{}' > "$evidence"; }
+systemctl() { echo "$*" >> "$T/calls"; [[ "$2" != enable ]] || break_here; }
+install_profile
+"""
+    home = tmp_path / "home"
+    state = home / ".local/state/plasma/local-control-station"
+    state.mkdir(parents=True)
+    (state / "catalog.sqlite3").write_text("catalog")
+    result = run_profile(LOCAL_CONTROL_STATION, tmp_path, script, how)
+    assert result.returncode != 0
+    product = home / ".local/share/plasma/local-control-station"
+    assert not (product / "current").is_symlink()
+    assert sorted(path.name for path in state.iterdir()) == ["catalog.sqlite3"]
+    assert list((home / ".config/systemd/user").iterdir()) == []
+    assert (product / "releases/newsha").is_dir()
+    assert (home / ".config/plasma/local-control-station/profile.env").exists()
+
+    result = run_profile(LOCAL_CONTROL_STATION, tmp_path, script, how)
+    assert result.returncode == 0, result.stderr
+    assert (product / "current").is_symlink() and (state / "install.json").exists()
+
+
+LOCAL_DEPLOY = """
+prepare_release() { mkdir -p "$release_root/newsha"; prepared_release="$release_root/newsha"; }
+write_profile_config() { echo new > "$config_file"; }
+write_manager_config() { echo new > "$manager_config"; }
+write_units() { echo new > "$manager_unit"; echo new > "$console_unit"; }
+write_evidence() { echo new > "$evidence"; }
+json_field() { :; }
+mkdir -p "$release_root/old" "$config_dir" "$unit_dir" "$state_dir/production-log"
+ln -s "$release_root/old" "$current_link"
+for file in "$config_file" "$manager_config" "$manager_unit" "$console_unit" "$evidence" "$catalog_sqlite" \\
+    "$state_dir/production-log/HEAD.json"; do echo old > "$file"; done
+"""
+
+
+def assert_local_restored(tmp_path: Path, result: subprocess.CompletedProcess[str]) -> None:
+    home = tmp_path / "home"
+    state = home / ".local/state/plasma/local-control-station"
+    assert result.returncode != 0
+    assert "restoring previous local Control Station" in result.stdout
+    assert (home / ".local/share/plasma/local-control-station/current").readlink().name == "old"
+    for path in (home / ".config/plasma/local-control-station/profile.env",
+                 home / ".config/plasma/local-control-station/manager.yaml",
+                 home / ".config/systemd/user/plasma-local-manager.service",
+                 home / ".config/systemd/user/plasma-control-station.service",
+                 state / "install.json", state / "production-log/HEAD.json"):
+        assert path.read_text() == "old\n", path
+    assert calls(tmp_path)[-3:] == ["--user daemon-reload", "--user restart plasma-local-manager.service",
+                                    "--user restart plasma-control-station.service"]
+    assert not list(state.parent.glob("local-control-station-deploy-backup.*"))
+
+
+@pytest.mark.parametrize("how", ["fail", "die", "term"])
+def test_local_failed_deploy_restores_release_configuration_and_services(tmp_path: Path, how: str) -> None:
+    script = LOCAL_DEPLOY + "wait_for_http() { break_here; }\ndeploy_profile"
+    assert_local_restored(tmp_path, run_profile(LOCAL_CONTROL_STATION, tmp_path, script, how))
+
+
+def test_local_dev_fresh_interrupted_at_the_archive_restores_the_state(tmp_path: Path) -> None:
+    script = LOCAL_DEPLOY + 'mv() { command mv "$@"; break_here; }\ndev_fresh_state=1\ndeploy_profile'
+    assert_local_restored(tmp_path, run_profile(LOCAL_CONTROL_STATION, tmp_path, script, "term"))
+
+
+Z2LIKE = """
+evidence="$T/z/install.json" config_root="$T/z/etc" current_link="$T/z/current" release_root="$T/z/releases"
+server_unit="$T/z/server" gateway_unit="$T/z/gateway" activation_unit="$T/z/activation" ppu_config="$config_root/ppu.yaml"
+json_field() { echo old; }
+release_dir_for_sha() { echo "$release_root/newsha"; }
+run_installer() {
+  mkdir -p "$release_root/newsha" "$config_root"
+  for file in "$server_unit" "$gateway_unit" "$activation_unit" "$ppu_config" "$evidence"; do echo new > "$file"; done
+  ln -sfn "$release_root/newsha" "$current_link"
+  break_here
+}
+mkdir -p "$release_root/other"
+"""
+
+
+@pytest.mark.parametrize("how", ["fail", "die", "term"])
+def test_swpc_z2like_failed_deploy_rolls_back_and_starts_the_services(tmp_path: Path, how: str) -> None:
+    script = Z2LIKE + """
+mkdir -p "$release_root/old" "$config_root"
+ln -s "$release_root/old" "$current_link"
+for file in "$server_unit" "$gateway_unit" "$activation_unit" "$ppu_config" "$evidence"; do echo old > "$file"; done
+deploy_profile
+"""
+    result = run_profile(SWPC_Z2LIKE, tmp_path, script, how)
+    root = tmp_path / "z"
+    assert result.returncode != 0
+    assert "rollback restored" in result.stdout, result.stderr
+    assert (root / "current").readlink().name == "old"
+    for name in ("server", "gateway", "activation", "etc/ppu.yaml", "install.json"):
+        assert (root / name).read_text() == "old\n", name
+    assert sorted(path.name for path in (root / "releases").iterdir()) == ["old", "other"]
+    assert calls(tmp_path)[-1] == "start plasma-server.service plasma-web.service"
+
+
+@pytest.mark.parametrize("how", ["fail", "die", "term"])
+def test_swpc_z2like_failed_first_install_is_removed_and_can_be_repeated(tmp_path: Path, how: str) -> None:
+    script = Z2LIKE + "install_profile"
+    result = run_profile(SWPC_Z2LIKE, tmp_path, script, how)
+    root = tmp_path / "z"
+    assert result.returncode != 0
+    assert sorted(path.name for path in root.iterdir()) == ["releases"], result.stderr
+    assert [path.name for path in (root / "releases").iterdir()] == ["other"]
+    result = run_profile(SWPC_Z2LIKE, tmp_path, script, how)
+    assert result.returncode == 0, result.stderr
+    assert (root / "current").readlink().name == "newsha"
