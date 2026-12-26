@@ -304,6 +304,7 @@
 
 - **Current** — [Plasma Console Operator Guide](operator/plasma-console-guide.md)：PMode／EMode、Batch Summary、操作與異常復原。
 - **Current** — [Runtime Acceptance](testing/runtime-acceptance.md)
+- **Current** · `L1–L4` — [Hardware Validation Policy](testing/hardware-validation.md)：實機驗收等級、固定 Workload（L3 為 20 單 Site＋80 雙 Site，共 180 Jobs）、門檻、停止條件、必要紀錄與 `e4c36f0ac` Baseline；不構成部署或實機授權。
 
 ## IC catalog, IC support and OpenOCD qualification
 
