@@ -360,10 +360,7 @@ STM32F103 OpenOCD qualification: [v7](architecture/openocd-software-qualificatio
 ## Evidence records
 
 - **Reference** · `Z2 HIL` · `Site 1/2` · `PASS` — [2026-12-26 520-Batch Hardware Validation Baseline（e4c36f0ac）](evidence/hw-validation-520-batch-2026-12-26/README.md)、[統計](evidence/hw-validation-520-batch-2026-12-26/STATISTICS.md)、[總報告](evidence/hw-validation-520-batch-2026-12-26/reports/Total-Report.md)、[Stage 1](evidence/hw-validation-520-batch-2026-12-26/reports/Stage-1-Report.md)／[2](evidence/hw-validation-520-batch-2026-12-26/reports/Stage-2-Report.md)／[3](evidence/hw-validation-520-batch-2026-12-26/reports/Stage-3-Report.md)：20／100／400 批共 920 Job 首次全數 PASS、每批數據、Before／After 與去識別化原始資料；Retry／Recovery／Site Isolation 未觸發，STATUS Timeout 未宣告解決。
-- [L3 hardware validation of daa002aa4 (#1928 PASS, L3 NOT PASSED)](evidence/hw-validation-l3-daa002aa4-2026-12-26/README.md)
-- [L3 of daa002aa4: statistics](evidence/hw-validation-l3-daa002aa4-2026-12-26/STATISTICS.md)
-- [L3 of daa002aa4: validation report with every Batch](evidence/hw-validation-l3-daa002aa4-2026-12-26/reports/Validation-Report.md)
-- [L3 of daa002aa4: two-Site stage report](evidence/hw-validation-l3-daa002aa4-2026-12-26/reports/Two-Site-Stage-Report.md)
+- **Reference** · `Z2 HIL` · `Site 1/2` · `NOT PASSED` — [2026-12-26 L3 Hardware Validation（daa002aa4，#1928）](evidence/hw-validation-l3-daa002aa4-2026-12-26/README.md)、[統計](evidence/hw-validation-l3-daa002aa4-2026-12-26/STATISTICS.md)、[驗證報告](evidence/hw-validation-l3-daa002aa4-2026-12-26/reports/Validation-Report.md)、[雙 Site 階段報告](evidence/hw-validation-l3-daa002aa4-2026-12-26/reports/Two-Site-Stage-Report.md)：#1928 上傳重用功能 PASS；L3 100 批只執行 83 批，第 30 批 OUTCOME_UNKNOWN（#1918）、第 63 批 BLOCKED（#1942），修正後須重跑完整 L3。
 - **Current** · `CEO-01 OPT-03` · `Host-only` — [Execution and resource evidence](evidence/ceo-01-opt03/README.md)：0.15 Core／512 MiB Mock 連續 Batch 的 CPU、RSS/PSS、Thread 與記憶體歸因；無產品程式變更。
 
 - **Reference** · `Operator-reported physical HIL` · `PR #1219 admission only` — [SWPC → PYNQ-Z2 Package Admission, 2026-10-30](evidence/ppu-package-admission-2026-10-30/README.md)：實際乙太網路 ZIP Upload／Commit、SHA256、Manifest Admission 與 Receipt；`admitted` 不代表安裝／啟用，TLS、Publisher／Source Trust 和 FPGA／DUT 資格仍未驗收。後續 Factory Bundle 相依檔修復見 PR #1221（已合併）。
