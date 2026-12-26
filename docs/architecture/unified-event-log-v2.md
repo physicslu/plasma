@@ -124,7 +124,10 @@ unfinished and UNKNOWN results could then no longer be seen.
 - Otherwise stop the Manager, move `production-log/` into an archive directory
   and start a new log:
   `python -m plasma_manager.production_log start-new STATE_DIR ARCHIVE_DIR`.
-  It refuses while a log is still there. It only reads the archive.
+  It refuses while a log is still there, and while a readable archived log
+  holds unfinished work, an unacknowledged UNKNOWN or a pending evidence ACK.
+  It only reads the archive. `plasmactl deploy --dev-fresh-state` uses the same
+  step, and checks for open work before it stops a service.
   `production-history/` stays complete, UNKNOWN results included; events that
   only the archived log holds are added to it. The new log uses later file
   names and goes on after the highest sequence number of both, so nothing is

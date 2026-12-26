@@ -1467,6 +1467,44 @@ def day_files(day: str) -> list[str]:
     return [start.strftime("%Y%m%d"), (start + timedelta(days=1)).strftime("%Y%m%d")]
 
 
+def open_items(directory: Path) -> list[str]:
+    """What the log still holds open: work that runs, an UNKNOWN without an
+    acknowledgement, an evidence ACK that was not sent. Read-only."""
+    state = _recover(directory).state
+    units = state.get("unit", {})
+    batches = [{**batch, "units": [unit for key, unit in units.items()
+                                   if key.startswith(f"{batch_id}#")]}
+               for batch_id, batch in state.get("batch", {}).items()]
+    settled = acknowledged_unknown_batches(directory, batches)
+    items = [f"Batch {batch['batch_id']}: {batch.get('outcome') or 'not finished'}"
+             for batch in batches if batch.get("outcome") in (None, "OUTCOME_UNKNOWN")
+             and not any(batch is item for item in settled)]
+    for run in state.get("run", {}).values():
+        if run.get("outcome") is None:
+            items.append(f"Run {run['run_id']}: not finished")
+        elif run["outcome"] == "OUTCOME_UNKNOWN" and run.get("acknowledged") is not True:
+            items.append(f"Run {run['run_id']}: OUTCOME_UNKNOWN, not acknowledged")
+        elif ((run.get("receipt") or {}).get("evidence_ack_pending") is True
+                and not run.get("evidence_ack")):
+            items.append(f"Run {run['run_id']}: evidence ACK pending")
+    return items
+
+
+def refuse_open_items(directory: Path) -> bool:
+    """Refuse a new log while a readable one holds open work. False: the log
+    is lost or damaged, so nobody can say what was open."""
+    try:
+        if not (directory / HEAD_NAME).exists():
+            return False
+        items = open_items(directory)
+    except (ProductionLogError, OSError, KeyError, TypeError, ValueError):
+        return False
+    if items:
+        raise ProductionLogError("PRODUCTION_LOG_OPEN_ITEMS", "settle these first: "
+                                 + "; ".join(items[:10]) + ("; ..." if len(items) > 10 else ""))
+    return True
+
+
 def _last_seq(directory: Path) -> int:
     """The highest sequence number of a directory (its newest file with one)."""
     for name in reversed(_log_files(directory)):
@@ -1487,6 +1525,7 @@ def start_new_log(state_dir: Path, archive: Path) -> None:
     if os.path.lexists(directory / HEAD_NAME) or _log_files(directory):
         raise ProductionLogError("PRODUCTION_LOG_EXISTS",
                                  f"{directory} still holds a log; archive it first")
+    readable = refuse_open_items(archived)
     history = directory.with_name(HISTORY_DIRECTORY_NAME)
     if not history.exists():
         # The whole state directory was archived. An interrupted copy is not used.
@@ -1507,7 +1546,9 @@ def start_new_log(state_dir: Path, archive: Path) -> None:
             _atomic_write(path, lines)
     log = ProductionLog(directory, start_new=max(_last_seq(history), _last_seq(archived)))
     try:
-        log.append([event("LOG.STARTED_NEW", f"previous log archived as {Path(archive).name}",
+        log.append([event("LOG.STARTED_NEW", f"previous log archived as {Path(archive).name}"
+                          + ("" if readable else "; it is lost or damaged: its last events and "
+                             "open results are unknown"),
                           severity="WARN")], barrier=True)
     finally:
         log.close()
@@ -1532,6 +1573,11 @@ def refuse_legacy_state(state_dir: Path, *journal_paths: Path) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4 or sys.argv[1] != "start-new":
-        sys.exit("usage: python -m plasma_manager.production_log start-new STATE_DIR ARCHIVE_DIR")
-    start_new_log(Path(sys.argv[2]), Path(sys.argv[3]))
+    if len(sys.argv) == 3 and sys.argv[1] == "check-open":
+        if not refuse_open_items(Path(sys.argv[2]) / DIRECTORY_NAME):
+            print("WARNING: no readable production log; open results cannot be listed")
+    elif len(sys.argv) == 4 and sys.argv[1] == "start-new":
+        start_new_log(Path(sys.argv[2]), Path(sys.argv[3]))
+    else:
+        sys.exit("usage: python -m plasma_manager.production_log "
+                 "check-open STATE_DIR | start-new STATE_DIR ARCHIVE_DIR")

@@ -265,7 +265,14 @@ seed_release_catalog() {
     --seed-product "$catalog/$catalog_artifact_file" --expected-product-revision "$revision" --actor local-control-station-installer
 }
 
-# The pairing is kept, so the Manager would call an empty state a lost log (#1950).
+# Never archive open work or an unacknowledged UNKNOWN out of sight (#1950).
+check_no_open_transactions() {
+  "$1/venv/bin/python" -I -B -m plasma_manager.production_log check-open "$state_dir" ||
+    die "dev-fresh blocked by open transactions"
+}
+
+# The pairing is kept, so the Manager would call an empty state a lost log. The
+# permanent production history is carried over; this checks open work again.
 start_new_production_log() {
   "$1/venv/bin/python" -I -B -m plasma_manager.production_log start-new "$state_dir" "$2"
 }
@@ -997,6 +1004,7 @@ deploy_profile() {
   release="$prepared_release"
   if (( dev_fresh_state )); then
     check_development_ppu_idle
+    check_no_open_transactions "$release"
   elif (( ! legacy )); then
     run_deployment_preflight
     if [[ -e "$archive/activated.json" ]]; then

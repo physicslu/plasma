@@ -13,6 +13,9 @@ from plasma_manager.bootstrap_server import BootstrapManagerRequest
 from plasma_manager.config import ManagerConfig, PPURegistryEntry
 from plasma_manager.server import configure_manager_request
 
+from .test_bundle_programming_workflow import (
+    ACK_TOKEN, ALIAS, CONFIRM_TOKEN, FakeGateway, image, make, plan_body, run_once)
+
 
 def start(root: Path):
     """One Manager start: the same configuration step the service runs."""
@@ -227,6 +230,19 @@ def test_a_new_log_keeps_history_and_unknowns_and_repeats_nothing(tmp_path, case
     assert len(seqs) == len(set(seqs))
 
 
+def test_the_old_log_cannot_come_back_after_a_new_start(tmp_path):
+    """Its next sequence numbers would be used twice."""
+    state, archive = tmp_path / "state", tmp_path / "archive"
+    state.mkdir()
+    results(state)
+    archive.mkdir()
+    (state / pl.DIRECTORY_NAME).rename(archive / pl.DIRECTORY_NAME)
+    pl.start_new_log(state, archive)
+    (state / pl.DIRECTORY_NAME).rename(tmp_path / "new")
+    (archive / pl.DIRECTORY_NAME).rename(state / pl.DIRECTORY_NAME)
+    assert ask(start(state))[1]["error"]["code"] == "production_history_ahead"
+
+
 def test_an_interrupted_new_start_is_marked_and_leaves_nothing_half_done(tmp_path, monkeypatch):
     state, archive = tmp_path / "state", tmp_path / "archive"
     state.mkdir()
@@ -243,3 +259,49 @@ def test_an_interrupted_new_start_is_marked_and_leaves_nothing_half_done(tmp_pat
     assert full.items() <= tree(history).items()
     assert any("STARTED_NEW" in path.read_text() for path in history.glob("*.log"))
     assert counted(state) == ["PASS", "OUTCOME_UNKNOWN"]
+
+
+def test_real_runs_count_as_open_until_they_are_settled(tmp_path):
+    """The Manager's own records, not hand-written events."""
+    directory = tmp_path / pl.DIRECTORY_NAME
+    gateway = FakeGateway(image=image(), post_raises=True)
+    workflow, _coordinator, _gateway = make(tmp_path, gateway=gateway)
+    _planned, run = run_once(workflow)
+    assert run["outcome"] == "OUTCOME_UNKNOWN"
+    assert pl.open_items(directory) == [f"Run {run['run_id']}: OUTCOME_UNKNOWN, not acknowledged"]
+    with pytest.raises(pl.ProductionLogError, match="PRODUCTION_LOG_OPEN_ITEMS"):
+        pl.refuse_open_items(directory)
+    workflow.acknowledge(ALIAS, run["run_id"], {"acknowledge": ACK_TOKEN})
+    assert pl.open_items(directory) == []
+    # A Run that is accepted and still executes.
+    gateway.post_raises, pending = False, []
+    workflow.spawn = pending.append
+    planned = workflow.plan(ALIAS, plan_body())["plan"]
+    workflow.start(ALIAS, {"plan_id": planned["plan_id"], "confirm": CONFIRM_TOKEN})
+    assert [item.split(": ")[1] for item in pl.open_items(directory)] == ["not finished"]
+    pending[0]()
+    held = [r for r in workflow._runs.values()
+            if isinstance(r.receipt, dict) and r.receipt.get("evidence_ack_pending") is True]
+    assert len(pl.open_items(directory)) == len(held)
+    assert len(gateway.posts) == 2
+
+
+def test_a_real_unknown_batch_and_a_pending_ack_are_open_items(tmp_path):
+    from .test_programming_batch_lanes import Harness
+    from .test_programming_batch_targets import one
+    h = Harness(tmp_path, (1, 2), aliases=("z2", "peer"))
+    h.gateways["peer"].unknown.add(1)
+    original = h.workflow._ack_terminal_evidence_once
+    h.workflow._ack_terminal_evidence_once = (
+        lambda run, client: None if (run.alias, run.site) == ("z2", 2) else original(run, client))
+    h.start([one("z2", 1, 2), one("peer", 1)])
+    batch = h.finish()
+    assert batch["outcome"] == "OUTCOME_UNKNOWN"
+    runs = {(run.alias, run.site): run.run_id for run in h.workflow._runs.values()}
+    directory = h.workflow.production_log.directory
+    assert sorted(pl.open_items(directory)) == sorted([
+        f"Batch {batch['batch_id']}: OUTCOME_UNKNOWN",
+        f"Run {runs[('peer', 1)]}: OUTCOME_UNKNOWN, not acknowledged",
+        f"Run {runs[('z2', 2)]}: evidence ACK pending"])
+    h.batches.acknowledge("peer", runs[("peer", 1)], {"acknowledge": ACK_TOKEN})
+    assert pl.open_items(directory) == [f"Run {runs[('z2', 2)]}: evidence ACK pending"]
