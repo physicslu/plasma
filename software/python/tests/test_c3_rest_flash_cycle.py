@@ -513,7 +513,14 @@ class Stack:
                     raise SiteWorkerRefused(reply["error"])
                 return reply["result"]
 
+            async def worker_wait(op, *, stage_event=None, **fields):
+                def relay(event):
+                    asyncio.run_coroutine_threadsafe(stage_event(event), loop).result()
+                return await asyncio.to_thread(
+                    worker_call, op, stage_event=stage_event and relay, **fields)
+
             self.manager.interfaces[2]._site_worker.call = worker_call
+            self.manager.interfaces[2]._site_worker.wait = worker_wait
         else:
             host, port = self.server.address
             Gateway.client_factory = staticmethod(lambda: PlasmaClient(host, port))

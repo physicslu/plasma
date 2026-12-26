@@ -25,6 +25,7 @@ import hashlib
 import json
 import os
 import socket
+import sys
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping
 
@@ -83,6 +84,46 @@ class SiteWorkerControlClient:
                             reply = item
         except (OSError, ValueError, UnicodeDecodeError) as exc:
             raise SiteWorkerRefused("SITE_WORKER_UNREACHABLE:" + type(exc).__name__) from exc
+        return self._result(reply)
+
+    async def wait(self, op: str, *, timeout_s: float | None = None,
+                   stage_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+                   **fields: Any) -> dict[str, Any]:
+        """``call`` for the long operations: waits on the event loop, so a
+        running Job holds no thread that a cancel or STATUS needs."""
+        self.session_requested = True
+        limit_s = self.timeout_s if timeout_s is None else timeout_s
+        reply = writer = None
+        try:
+            async with asyncio.timeout(limit_s):
+                # No line limit, as in ``call``: a read returns its bytes in one line.
+                reader, writer = await asyncio.open_unix_connection(
+                    str(self.socket_path), limit=sys.maxsize // 2)
+                writer.write((json.dumps({"protocol": PROTOCOL, "op": op, **fields}) + "\n").encode())
+                await writer.drain()
+            while reply is None:
+                async with asyncio.timeout(limit_s):
+                    line = await reader.readline()
+                if not line.endswith(b"\n"):
+                    break
+                item = json.loads(line.decode("utf-8"))
+                event = item.get("stage_event") if isinstance(item, dict) else None
+                if event is None:
+                    reply = item
+                elif stage_event is not None and isinstance(event, dict):
+                    try:
+                        await stage_event(event)
+                    except Exception:
+                        pass  # Observation never changes the run result.
+        except (OSError, ValueError, UnicodeDecodeError) as exc:
+            raise SiteWorkerRefused("SITE_WORKER_UNREACHABLE:" + type(exc).__name__) from exc
+        finally:
+            if writer is not None:
+                writer.close()
+        return self._result(reply)
+
+    @staticmethod
+    def _result(reply: Any) -> dict[str, Any]:
         if not isinstance(reply, dict):
             raise SiteWorkerRefused("SITE_WORKER_REPLY_INVALID")
         if not reply.get("ok"):
@@ -145,9 +186,10 @@ def _refusal(stage: str, exc: SiteWorkerRefused, **context: Any) -> PlasmaError:
 
 
 
-def _close_quietly(client: SiteWorkerControlClient, session_id: str) -> Mapping[str, Any] | None:
+async def _close_quietly(client: SiteWorkerControlClient,
+                         session_id: str) -> Mapping[str, Any] | None:
     try:
-        return client.call("close_session", session_id=session_id)
+        return await client.wait("close_session", session_id=session_id)
     except SiteWorkerRefused:
         return None
 
@@ -270,9 +312,8 @@ async def run_job_operations(
                     context={**context, "site_worker_stage": "bind",
                              "site_worker_bind": dict(bound)},
                 )
-            loop = asyncio.get_running_loop()
             last_sequence = 0
-            def relay(event: dict[str, Any]) -> None:
+            async def relay(event: dict[str, Any]) -> None:
                 nonlocal last_sequence
                 if stage_event is None:
                     return
@@ -287,17 +328,14 @@ async def run_job_operations(
                 fields = {"job_id": job_id, "site_id": site_id,
                           "session_id": session_id, "attempt": attempt,
                           "sequence": sequence}
-                try:
-                    asyncio.run_coroutine_threadsafe(
-                        stage_event(event["stage"], event["state"], fields), loop).result()
-                except Exception:
-                    pass  # Observation must not change the Flash outcome.
-            result = await job_timing.in_thread(
-                "worker_run", client.call, "run", timeout_s=max_runtime_s + 30.0,
-                **({"stage_event": relay, "observe_stages": True}
-                   if stage_event is not None and opened.get("stage_events") is True else {}),
-                session_id=session_id, site=site_id, operation=operation,
-                **({"finalization": finalization} if operation == PROGRAMMING else {}))
+                await stage_event(event["stage"], event["state"], fields)
+            with job_timing.span("worker_run"):
+                result = await client.wait(
+                    "run", timeout_s=max_runtime_s + 30.0,
+                    **({"stage_event": relay, "observe_stages": True}
+                       if stage_event is not None and opened.get("stage_events") is True else {}),
+                    session_id=session_id, site=site_id, operation=operation,
+                    **({"finalization": finalization} if operation == PROGRAMMING else {}))
             if isinstance(result.get("timing_ms"), dict):
                 # Site Worker admission / OpenOCD / revoke timing for this run.
                 job_timing.mark("site_worker", **result["timing_ms"])
@@ -351,8 +389,7 @@ async def run_job_operations(
     finally:
         try:
             if session_id is not None:
-                closed = await asyncio.shield(asyncio.to_thread(
-                    _close_quietly, client, session_id))
+                closed = await asyncio.shield(_close_quietly(client, session_id))
                 if closed is None or not closed.get("closed") or closed.get("sealed_sites"):
                     raise PlasmaError(
                         ErrorCode.INTERFACE_FAILURE,
