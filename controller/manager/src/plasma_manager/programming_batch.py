@@ -48,7 +48,9 @@ Retry (never automatic for an unknown outcome):
 
 * ``OUTCOME_UNKNOWN`` (lost submission, timeout, HTTP 5xx, disconnected,
   incomplete evidence, Manager restart) is never retried and stays latched in
-  the workflow until an operator reconciles and acknowledges it.
+  the workflow until an operator reconciles and acknowledges it. The
+  acknowledgement is recorded on the Batch, which closes once every unknown
+  Site has one; its outcome stays ``OUTCOME_UNKNOWN``.
 * ``BLOCKED`` (nothing was submitted) ends the Batch for that Target; it is
   not a FAIL.
 * Only a definite ``FAIL`` is eligible, and only when ALL of these hold:
@@ -267,6 +269,13 @@ def _assemble_batches(heads: Mapping[str, Any], units: Mapping[str, Any]) -> lis
                            for index in range(int(head["unit_count"]))]
         batches.append(record)
     return batches
+
+
+def _unknown_unacknowledged(unit: Mapping[str, Any]) -> bool:
+    """Whether the Site ended OUTCOME_UNKNOWN and nobody acknowledged it."""
+    attempts = unit.get("attempts") or [{}]
+    return (unit.get("outcome") == "OUTCOME_UNKNOWN"
+            and attempts[-1].get("acknowledged") is not True)
 
 
 class _SharedControlFailure(RuntimeError):
@@ -732,6 +741,14 @@ class ProgrammingBatchCoordinator:
                                                     _batch_detail(record)))
             self._staged = []
             self._emit_locked(events, barrier=True)
+            # An acknowledgement whose Batch was not closed with it: a crash
+            # in between, or a log from before Batches recorded it.
+            events = []
+            for record in production_log.acknowledged_unknown_batches(
+                    directory, self._batches.values()):
+                events += self._acknowledge_units(record, filter(
+                    _unknown_unacknowledged, record["units"]), "restart")
+            self._emit_locked(events, barrier=True)
             # Interrupted Batches were just closed from their held Runs and
             # logged; a Run whose Batch is no longer active is consumed.
             self.workflow.release_lane_runs(active_owners={
@@ -803,8 +820,8 @@ class ProgrammingBatchCoordinator:
     def _batch_event(self, batch: dict[str, Any], name: str, detail: str, *,
                      new: bool = False, severity: str | None = None,
                      category: str = "USR", **extra: Any) -> dict[str, Any]:
-        """One Batch head event. A finished Batch (not OUTCOME_UNKNOWN)
-        closes with it, and with it its Site units."""
+        """One Batch head event. A finished Batch closes with it, and with it
+        its Site units - an OUTCOME_UNKNOWN one only once acknowledged."""
         data: dict[str, Any] = dict(extra)
         if batch["batch_id"] not in self._closed:
             data.update(entity="batch", key=batch["batch_id"])
@@ -816,8 +833,8 @@ class ProgrammingBatchCoordinator:
                 log, key = self.production_log, batch["batch_id"]
                 data["set"] = {k: v for k, v in batch.items() if k not in BATCH_FIXED
                                and (log is None or not log.unchanged("batch", key, k, v))}
-                if batch.get("state") == "finished" and batch.get("outcome") not in (
-                        None, "OUTCOME_UNKNOWN"):
+                if (batch.get("state") == "finished" and batch.get("outcome") is not None
+                        and not any(map(_unknown_unacknowledged, batch["units"]))):
                     data["close"] = True
                     self._closed.add(batch["batch_id"])
         return production_log.event(
@@ -1121,6 +1138,8 @@ class ProgrammingBatchCoordinator:
             job_id=receipt.get("job_id") or job.get("job_id"),
             safe_off=receipt.get("safe_off"), safe_off_state=receipt.get("safe_off_state"),
             finished_at=run.get("updated_at"))
+        if run.get("acknowledged"):
+            attempt["acknowledged"] = True
 
     def _unit_progress(self, unit: Mapping[str, Any]) -> dict[str, Any] | None:
         """Read-only PPU progress of this Site's latest attempt.
@@ -1413,6 +1432,36 @@ class ProgrammingBatchCoordinator:
         self.spawn(lambda: self._execute(batch, plan_body))
         return self.status_batch(batch["batch_id"])
 
+    def _acknowledge_units(self, batch: dict[str, Any], units: Iterable[dict[str, Any]],
+                           detail: str) -> list[dict[str, Any]]:
+        """Mark these Sites' last attempts acknowledged; the last one closes a
+        finished Batch (the caller appends the events, lock held)."""
+        events = []
+        for unit in units:
+            if unit["attempts"][-1].get("acknowledged") is not True:
+                unit["attempts"][-1]["acknowledged"] = True
+                events.append(self._unit_event(batch, unit, "SITE.UNKNOWN_ACKNOWLEDGED", detail,
+                                               fields=("attempts",)))
+        if batch.get("state") == "finished" and not any(
+                map(_unknown_unacknowledged, batch["units"])):
+            events.append(self._batch_event(batch, "BATCH.UNKNOWN_ACKNOWLEDGED",
+                                            _batch_detail(batch)))
+        return events
+
+    def acknowledge(self, alias: str, run_id: str, body: Mapping[str, Any]) -> dict[str, Any]:
+        """The operator's acknowledgement of an OUTCOME_UNKNOWN Run, kept on
+        its Batch too: the Run may leave bounded memory at any time after."""
+        with self._lock:
+            answer = self.workflow.acknowledge(alias, run_id, body)
+            events = []
+            for batch in self._batches.values():
+                owned = [unit for unit in batch["units"] if unit["ppu_alias"] == alias
+                         and (unit.get("attempts") or [{}])[-1].get("run_id") == run_id]
+                if owned and batch["batch_id"] not in self._closed:
+                    events += self._acknowledge_units(batch, owned, f"RUN {run_id}")
+            self._emit_locked(events, barrier=True)
+            return answer
+
     def _shared_block(self):
         from .shared_control import shared_control_reason
         return shared_control_reason(self.shared_control_gate)
@@ -1449,7 +1498,7 @@ class ProgrammingBatchCoordinator:
         with self._lock:
             for batch in self._batches.values():
                 for unit in batch["units"]:
-                    if unit["ppu_alias"] != alias or unit.get("outcome") != "OUTCOME_UNKNOWN":
+                    if unit["ppu_alias"] != alias or not _unknown_unacknowledged(unit):
                         continue
                     attempts = unit.get("attempts") or []
                     run = self._run_of(alias, attempts[-1] if attempts else None)

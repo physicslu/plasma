@@ -95,6 +95,11 @@ def production_log_view(state_dir: Path) -> tuple[dict, dict]:
                     "units": [units[f"{batch_id}#{index}"]
                               for index in range(int(head["unit_count"]))]}
                    for batch_id, head in state.get("batch", {}).items()]
+        # An unknown Batch leaves the open set once every unknown Site is
+        # acknowledged. An older Manager did not record that; the log proves it.
+        settled = production_log.acknowledged_unknown_batches(
+            state_dir / production_log.DIRECTORY_NAME, batches)
+        batches = [batch for batch in batches if not any(batch is item for item in settled)]
         return ({"runs": list(state.get("run", {}).values()),
                  "starts": list(state.get("start", {}).values())}, {"batches": batches})
     except Exception as exc:  # noqa: BLE001 - unreadable evidence blocks
