@@ -1,0 +1,10 @@
+6c2e4d274e62d8caf3aa7a922e55799801b7b3bd9277d5d63b1427274252dea7  ./README.md
+0d9a20c0c34a8a0bdac2ae395882657907774ddee8a7a4dbd25af53417df9d2d  ./STATISTICS.md
+a6772b82ce8e39c964ce69a311775b331e649fc3834b513c1c2c31f99ca8bbbc  ./data/batches-520.csv
+c9de8917c8e87dd1facd4f56eb3ae9364c24ad8d11e72bcf3718df12df35dcce  ./data/jobs-920.csv
+fde8cc3075fe9c871622a8dde607857982f6555709d040c2f7143b58d45e7214  ./make_statistics.py
+a52ee02f9147ef928cb4097017d5d5f96f3f213bc6cb71ca9dfe4e75036d3249  ./raw-evidence.tar.xz
+d77ffe642a8808f4e0cae10bedfd1e0c473e27e3c0a185b8c59b59abb3ceb38e  ./reports/Stage-1-Report.md
+8389dd5414a2f47c9191df06b1ca918f303314e5b878ac4d9a1f75bffa0c7db9  ./reports/Stage-2-Report.md
+cc01272c5e58459d507ea5e0a474d601111dd07578e25905ce32cd045dea2c7e  ./reports/Stage-3-Report.md
+c3b2af372de1bb4274965e872e072b8dd20e669027382e946144ba573c9dc5c0  ./reports/Total-Report.md
