@@ -3,7 +3,7 @@
 
 Fail-closed wiring of the C-3 core: two sockets (control for the Runtime
 group, transport for the Package group), trusted Runtime = plasma-server
-MainPID, Job lease = C-1 ``execution_lease``, seals under the StateDirectory.
+MainPID, Job lease = C-1 ``execution_lease``, seals under ``/run/plasma-z2-swd05``.
 Exits non-zero (systemd restarts it) if any prerequisite is missing; while it
 is down the Runtime cannot open Site sessions, so Site Packages fail closed.
 
@@ -44,7 +44,9 @@ from ppu_site_engine import (  # noqa: E402,F401  (re-exported for callers)
 from ppu_site_adapter_abi5 import Abi5OpenocdAdapter  # noqa: E402
 
 RUN = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/plasma-site-worker"))
-STATE = Path(os.environ.get("STATE_DIRECTORY", "/var/lib/plasma-site-worker"))
+#: Seals and their verifications: RAM. They outlive the Worker, not Linux: after a
+#: boot Root admits no Site before the FPGA was loaded again (``_confirm_current``).
+STATE = Path("/run/plasma-z2-swd05")
 RUNTIME_CONTROL = Path("/run/plasma-server/control.sock")
 PYTHON = Path(sys.executable)
 

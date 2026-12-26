@@ -11,6 +11,7 @@ from plasma_core.protocol import PROTOCOL_VERSION
 
 from .runtime_control import RuntimeControlServer
 from .server import PlasmaServer
+from .site_manager import RESERVATION_FILE
 
 
 async def _run(config_path: Path, control_socket: Path | None,
@@ -30,6 +31,8 @@ async def _run(config_path: Path, control_socket: Path | None,
     # DPS-01: the Bootstrap-published PPU Operation State admits a new Batch
     # Reservation only while IDLE (fail closed when absent or unreadable).
     server.manager.operation_state_path = operation_state
+    if control_socket is not None:  # /run/plasma-server on a PPU: gone after a reboot
+        server.manager.reservation_path = control_socket.parent / RESERVATION_FILE
     package_actions = None
     if mock_asset_set is not None:
         if (control_socket is None and mock_windows_instance is None) or package_actions_config is not None:

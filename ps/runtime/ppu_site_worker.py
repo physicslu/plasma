@@ -513,7 +513,7 @@ class SiteWorkerCore:
         # An ownership record from any installed protocol blocks all adapters.
         return set().union(*(a.startup_sealed_sites() for a in self._adapters))
 
-    # --- seals (persisted markers; cleared only by ppu_site_recovery) ------------
+    # --- seals (markers in RAM; cleared only by ppu_site_recovery or a reboot) ----
     def _persisted_seals(self) -> list[int]:
         out = []
         for path in self.seal_dir.glob("site*.sealed"):
@@ -549,30 +549,23 @@ class SiteWorkerCore:
         """Persist a fail-closed *in-flight* Site marker before Adapter I/O.
 
         An unexpected Worker crash or lost hardware outcome must be visible
-        across restarts. Root/native admission is still the hardware owner:
-        this is a durable software hazard marker, not a second Site lock.
+        to the next Worker. Root/native admission is still the hardware owner:
+        this is a software hazard marker, not a second Site lock.
         """
         path = self.seal_dir / f"site{site}.sealed"
         staged = self.seal_dir / f".site{site}.sealed.tmp"
         try:
             # The monitor reads markers at any time: publish the name only with
-            # its complete, fsynced content. link() never replaces a seal.
+            # its complete content. link() never replaces a seal.
             staged.unlink(missing_ok=True)
             fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, "w") as stream:
                 json.dump(self._marker(site, "OPERATION_IN_PROGRESS", session), stream)
-                stream.flush()
-                os.fsync(stream.fileno())
             os.link(staged, path)
             staged.unlink()
-            dir_fd = os.open(self.seal_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                os.fsync(dir_fd)
-            finally:
-                os.close(dir_fd)
         except (OSError, ValueError):
-            # Never execute hardware when durable hazard recording cannot be
-            # proven. The Site stays sealed for Recovery, also after a restart.
+            # Never execute hardware without its hazard marker. The Site stays
+            # sealed for Recovery.
             with contextlib.suppress(OSError):
                 staged.unlink(missing_ok=True)
             with contextlib.suppress(OSError):
@@ -584,11 +577,6 @@ class SiteWorkerCore:
         path = self.seal_dir / f"site{site}.sealed"
         try:
             path.unlink()
-            dir_fd = os.open(self.seal_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                os.fsync(dir_fd)
-            finally:
-                os.close(dir_fd)
         except OSError:
             # Failure to clear even a known-safe attempt must not leak an
             # unowned Site. Keep the marker/lease failure visible.
@@ -599,7 +587,7 @@ class SiteWorkerCore:
         """Verify SAFE_OFF of a sealed Site and open it again.
 
         The Site stays sealed, for every other request too, until the proof is
-        durable and the marker is gone. It says nothing about the Job that
+        recorded and the marker is gone. It says nothing about the Job that
         sealed the Site, nor about the target's power or content.
         """
         import ppu_site_recovery as recovery  # the Runtime loads this file as a client only

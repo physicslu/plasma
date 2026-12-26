@@ -6,7 +6,6 @@ real ones. ``RT_IO_DELAY_S=7`` repeats the original event at full length.
 from __future__ import annotations
 
 import asyncio
-import json
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -37,7 +36,7 @@ class Slow:
     def __init__(self, monkeypatch, manager, step, *, fail=None):
         self.started, self.done, self.fail = threading.Event(), threading.Event(), fail
         self.ended = threading.Event()  # the delayed call itself has returned
-        self.during, name = (lambda: None), manager._reservation_path.name
+        self.during, name = (lambda: None), manager.reservation_path.name
         if step == "check":
             manager._active_resource_resolver = self.wrap(manager._active_resource_resolver)
         elif step == "write":
@@ -46,7 +45,7 @@ class Slow:
             monkeypatch.setattr(site_manager, "atomic_write_json", lambda path, *a, **k: (
                 slow if path.name == name else real)(path, *a, **k))
         elif step == "delete":
-            kind, gone = type(manager._reservation_path), type(manager._reservation_path).unlink
+            kind, gone = type(manager.reservation_path), type(manager.reservation_path).unlink
             slow = self.wrap(gone)
             monkeypatch.setattr(kind, "unlink", lambda path, *a, **k: (
                 slow if path.name == name else gone)(path, *a, **k))
@@ -79,7 +78,7 @@ class Slow:
 class Ppu:
     def __init__(self, tmp_path, root_name="out"):
         self.manager, self.identity, self.expected = _m3_manager(tmp_path, root=root_name)
-        self.path = self.manager._reservation_path
+        self.path = self.manager.reservation_path
         self.server = PlasmaServer(self.manager.config, self.manager)
 
     async def ask(self, message, **fields):
@@ -276,7 +275,7 @@ def test_a_failed_clock_correction_ends_its_exclusion(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("step", ["check", "write", "delete"])
-def test_isolation_during_the_file_work_wins_and_is_durable(tmp_path, monkeypatch, step):
+def test_isolation_during_the_file_work_wins(tmp_path, monkeypatch, step):
     unit = Ppu(tmp_path)
     manager = unit.manager
     acquire = lambda: manager.resource_reservation(  # noqa: E731
@@ -286,12 +285,9 @@ def test_isolation_during_the_file_work_wins_and_is_durable(tmp_path, monkeypatc
     slow, seen = Slow(monkeypatch, manager, step), []
 
     def isolate():
-        before = unit.path.read_text() if unit.path.exists() else None
         with unreadable(damaged):
             manager.output.maintain_receipts()
         seen.append(manager.resource_reservation_snapshot())
-        # Never a second writer beside the running file work.
-        assert (unit.path.read_text() if unit.path.exists() else None) == before
         # An operator may not free the PPU while the file is being changed.
         assert refusal(lambda: manager.recover_resource_reservation(
             seen[0]["recovery_id"])).code is ErrorCode.PPU_BUSY
@@ -301,16 +297,15 @@ def test_isolation_during_the_file_work_wins_and_is_durable(tmp_path, monkeypatc
     assert denied.code is ErrorCode.PPU_BUSY and seen[0]["state"] == "RECOVERY_REQUIRED"
     now = manager.resource_reservation_snapshot()
     assert (now["state"], now["recovery_id"]) == ("RECOVERY_REQUIRED", seen[0]["recovery_id"])
-    assert json.loads(unit.path.read_text())["recovery_id"] == now["recovery_id"]
+    assert not unit.path.exists()  # also when the slow write came after the isolation
     assert _m3_b3_refused(manager)
     manager.recover_resource_reservation(now["recovery_id"])
     assert (unit.state(), unit.path.exists()) == ("NONE", False)
 
 
-@pytest.mark.parametrize("step,after_restart", [("check", "NONE"), ("write", "NONE"),
-                                                ("delete", "RECOVERY_REQUIRED")])
-def test_a_crash_during_the_file_work(tmp_path, monkeypatch, step, after_restart):
-    """The next Runtime reads the file exactly as the killed one left it."""
+@pytest.mark.parametrize("step", ["check", "write", "delete"])
+def test_a_crash_during_the_file_work(tmp_path, monkeypatch, step):
+    """The next Runtime removes the file exactly as the killed one left it."""
     unit = Ppu(tmp_path)
     call = lambda action, token=None: unit.manager.resource_reservation(  # noqa: E731
         action, owner_id="batch-1", token=token, expected=unit.expected)
@@ -319,12 +314,20 @@ def test_a_crash_during_the_file_work(tmp_path, monkeypatch, step, after_restart
     slow.during = lambda: left.append(unit.path.read_text() if unit.path.exists() else None)
     call("release", token) if token else call("acquire")
     monkeypatch.undo()
+    assert (left[0] is not None) is (step == "delete")
     (tmp_path / "crashed").mkdir()
     if left[0] is not None:
         (tmp_path / "crashed" / unit.path.name).write_text(left[0])
-    restarted = Ppu(tmp_path, "crashed")
-    assert restarted.state() == after_restart
-    assert _m3_b3_refused(restarted.manager) is (after_restart != "NONE")
+
+    async def scenario():
+        restarted = Ppu(tmp_path, "crashed")
+        await restarted.manager.start()
+        try:
+            assert restarted.state() == "NONE" and not restarted.path.exists()
+            assert not _m3_b3_refused(restarted.manager)
+        finally:
+            await restarted.manager.shutdown()
+    asyncio.run(scenario())
 
 
 def test_two_batches_at_once_get_one_token(tmp_path, monkeypatch):
@@ -369,8 +372,8 @@ def test_maintenance_settles_after_the_owner_vanished(tmp_path, monkeypatch, fai
                 failed.append(unit.state())
                 raise OSError(30, "read-only")
             return real(path, *args, **kwargs)
-        monkeypatch.setattr(type(unit.path), "unlink", unlink)
         await unit.manager.start()
+        monkeypatch.setattr(type(unit.path), "unlink", unlink)
         await unit.reserve("acquire")
         unit.manager._reservation["deadline"], begun = 0, time.monotonic()
         while unit.state() != "NONE":

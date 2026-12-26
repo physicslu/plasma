@@ -31,7 +31,7 @@ RECOVERY=P("/opt/plasma/bootstrap/ppu_site_recovery.py")
 # The protected G5 Admission requires the native ARMv7 CPython 3.12.13.
 # Recovery invokes the Adapter's child admission with sys.executable.
 NATIVE=P("/opt/plasma/python/3.12.13/bin/python3")
-SEAL=P("/var/lib/plasma-site-worker/seals/site2.sealed")
+SEAL=P("/run/plasma-z2-swd05/seals/site2.sealed")
 def command(args,timeout=20):
     try:
         return subprocess.run(args,capture_output=True,text=True,

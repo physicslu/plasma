@@ -239,7 +239,6 @@ class RuntimeControlServer:
                     # authorities as Gateway status, not a second Runtime state.
                     # The Bootstrap owns the Operation State file: never read here.
                     snapshot = self.manager.admission_snapshot()
-                    self.manager.save_isolation_soon()
                     result = {**snapshot["runtime_activation"],
                               "execution": snapshot["execution"],
                               "resource_reservation": snapshot["resource_reservation"]}

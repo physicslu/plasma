@@ -54,8 +54,8 @@ def test_generation_edit_of_the_real_active_set_is_refused_before_hardware():
                 assert "reserved Resource identity changed" in json.dumps(answer), answer
                 assert stack.sim.argvs == []
                 assert state(manager) == CHANGED
-                saved = json.loads(manager._reservation_path.read_text())
-                assert (saved["state"], saved["reason"], saved["unproven_job_ids"]) == (*CHANGED, [])
+                assert manager.resource_reservation_snapshot()["unproven_job_ids"] == []
+                assert not manager.reservation_path.exists()
                 assert manager.execution_lease_snapshot()["busy"] is False
                 # Restoring the pointer does not lift the isolation by itself.
                 pointer.write_text(original)
@@ -226,7 +226,7 @@ def test_a_renewal_still_proves_owner_token_ttl_and_runtime(tmp_path):
         with pytest.raises(PlasmaError, match="expired or owner/token changed"):
             check(owner, token)
     restarted, *_ = _m3_manager(tmp_path)
-    with pytest.raises(PlasmaError, match="RECOVERY_REQUIRED"):
+    with pytest.raises(PlasmaError, match="expired or owner/token changed"):
         restarted.resource_reservation("check", owner_id="batch-1", token=held["token"])
     manager._reservation["deadline"] = time.monotonic() - 1
     with pytest.raises(PlasmaError):

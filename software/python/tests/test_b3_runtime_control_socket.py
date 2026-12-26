@@ -9,6 +9,7 @@ Host-only: no Runtime, no hardware, the subprocess is never executed.
 """
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import json
 import subprocess
@@ -16,6 +17,10 @@ import sys
 from pathlib import Path
 
 import pytest
+from plasma_core.config import PlasmaConfig, PPUConfig, ServerConfig, SiteConfig
+from plasma_server import runtime_server
+from plasma_server.site_manager import RESERVATION_FILE
+
 from .ppu_control_plane_fixture import control_plane_or_script, staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -172,3 +177,38 @@ def test_injected_host_lease_still_wins(tmp_path) -> None:
     co = _coordinator(tmp_path, quiescence_lease=sentinel,
                       runtime_control_socket=tmp_path / "control.sock")
     assert co._runtime_asset_lease(co._asset_helper()) is sentinel
+
+
+def test_every_reader_names_the_same_places_in_run(monkeypatch, tmp_path) -> None:
+    """Four programs share two places in /run; a wrong one would refuse nothing."""
+    monkeypatch.setenv("STATE_DIRECTORY", str(tmp_path))  # the unit still sets it
+    monkeypatch.syspath_prepend(str(ROOT / "ps/runtime"))
+    import ppu_site_worker_service as worker
+    from pl.hil import fpga_image_root as loader
+    seals = Path("/run/plasma-z2-swd05/seals")
+    assert (seals == worker.STATE / "seals" == loader.SITE_SEAL_DIR == engine.SITE_SEAL_DIR
+            == service.ServicePaths().seal_dir)
+    assert loader.RUNTIME_RESERVATION == PRODUCTION_SOCKET.parent / RESERVATION_FILE
+
+
+@pytest.mark.parametrize("socket", [True, False])
+def test_the_runtime_keeps_its_reservation_file_beside_the_control_socket(
+        monkeypatch, tmp_path, socket) -> None:
+    config = PlasmaConfig(
+        ppu=PPUConfig(id="p", facility_id="f", model="m", display_name="d"),
+        server=ServerConfig(host="127.0.0.1", port=0, max_supported_sites=8, max_concurrent_jobs=1,
+                            max_queue_depth_per_site=1, output_root=tmp_path / "out",
+                            log_root=tmp_path / "log"),
+        sites=[SiteConfig(id=1, enabled=True, interface="mock", target="STM32F103C8T6")])
+    seen = []
+
+    class Server(runtime_server.PlasmaServer):
+        async def start(self):
+            seen.append(self.manager.reservation_path)
+            raise RuntimeError("seen")
+    monkeypatch.setattr(runtime_server, "load_config", lambda _path: config)
+    monkeypatch.setattr(runtime_server, "PlasmaServer", Server)
+    control = tmp_path / "run" / "control.sock" if socket else None
+    with pytest.raises(RuntimeError, match="seen"):
+        asyncio.run(runtime_server._run(tmp_path / "unused.yaml", control))
+    assert seen == [(tmp_path / ("run" if socket else "out")) / RESERVATION_FILE]

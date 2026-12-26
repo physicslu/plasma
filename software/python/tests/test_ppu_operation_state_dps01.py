@@ -664,9 +664,9 @@ def test_monitor_step_at_every_point_of_the_marker_write_sees_no_seal(tmp_path, 
             return result
         monkeypatch.setattr(owner, name, call)
     interleaved(site_worker.json, "dump")
-    interleaved(site_worker.os, "fsync")
+    interleaved(site_worker.os, "link")
     marker = _worker_guard(paths.seal_dir)
-    assert {name for _, name, _ in points} == {"dump", "fsync"}
+    assert {name for _, name, _ in points} == {"dump", "link"}
     assert {state for _, _, state in points} == {"IDLE"}, points
     assert json.loads(marker.read_text())["code"] == "OPERATION_IN_PROGRESS"
     assert [entry.name for entry in paths.seal_dir.iterdir()] == ["site1.sealed"]
