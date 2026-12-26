@@ -235,6 +235,15 @@ export function enrollManagerPpuBootstrap(
   });
 }
 
+/** Operator unlock of ONE Mock PPU after an interrupted Batch (#1954). Sent
+ * once with the ``recovery_id`` that was shown; a Physical PPU refuses it. */
+export function recoverMockPpuReservation(alias: string, recoveryId: string): Promise<{ ok: true }> {
+  return jsonRequest<{ ok: true }>(`${root(alias)}/recovery`, {
+    method: "POST",
+    body: JSON.stringify({ action: "reservation.recover", recovery_id: recoveryId, explicit_request: true }),
+  });
+}
+
 export function runManagerPpuPlatformPsLoopback(alias: string): Promise<PlatformPsLoopbackPayload> {
   const sequence = Date.now();
   return jsonRequest<PlatformPsLoopbackPayload>(`${root(alias)}/ps-loopback`, {

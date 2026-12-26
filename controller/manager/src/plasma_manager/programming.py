@@ -1094,6 +1094,16 @@ class BundleProgrammingWorkflow:
                 return run
         return None
 
+    def unresolved_unknown_runs(self, aliases: Iterable[str]) -> list[dict[str, Any]]:
+        """Read-only: the Runs that block these PPUs until they are acknowledged."""
+        wanted = set(aliases)
+        with self._lock:
+            return [{"run_id": run.run_id, "ppu_alias": run.alias, "site_id": run.site,
+                     "job_id": (run.job or {}).get("job_id"),
+                     "batch_id": run.plan.get("execution_owner_id"), "created_at": run.created_at}
+                    for run in self._runs.values()
+                    if run.alias in wanted and run.outcome == "OUTCOME_UNKNOWN" and not run.acknowledged]
+
     def _active_run(self, alias: str) -> _Run | None:
         for run in self._runs.values():
             if run.alias == alias and run.outcome is None:

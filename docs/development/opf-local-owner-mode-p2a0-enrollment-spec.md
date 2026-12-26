@@ -87,7 +87,7 @@ The Gateway (`:18080`) classifies every `POST` route into an operation class; an
 
 ## 7. RECOVERY_ONLY → NORMAL
 
-- Allowed in `RECOVERY_ONLY` (explicit request each time): status/diagnostics, `site.diagnose`, `site.recover` (existing Embedded seal procedure; archives the marker with evidence), `outcome.reconcile` (appends a decision `CONFIRMED_NOT_EXECUTED` / `CONFIRMED_EXECUTED_VERIFIED` / `CONFIRMED_FAILED` with evidence; the original outcome stays `OUTCOME_UNKNOWN`, never PASS), `recovery.complete`. Without an explicit request: `RECOVERY_ACTION_NOT_REQUESTED`.
+- Allowed in `RECOVERY_ONLY` (explicit request each time): status/diagnostics, `site.diagnose`, `site.recover` (existing Embedded seal procedure; archives the marker with evidence), `outcome.reconcile` (appends a decision `CONFIRMED_NOT_EXECUTED` / `CONFIRMED_EXECUTED_VERIFIED` / `CONFIRMED_FAILED` with evidence; the original outcome stays `OUTCOME_UNKNOWN`, never PASS), `recovery.complete`, and on a Mock PPU only `reservation.recover`. Without an explicit request: `RECOVERY_ACTION_NOT_REQUESTED`.
 - Denied in `RECOVERY_ONLY`: every normal write → `CONTROLLER_RECOVERY_ONLY`.
 - `recovery.complete` re-evaluates: no active operation, no seal, every `OUTCOME_UNKNOWN` reconciled, Active Set not `RECOVERY_REQUIRED`, observed `device_id` equals the enrolled one. Any blocker → `RECOVERY_BLOCKED` with the list. Success changes `mode` to `NORMAL` atomically; generation unchanged. Never automatic.
 
@@ -116,6 +116,7 @@ ARMED --5 bad proofs--> LOCKED_OUT ; ARMED --900 s or reboot--> EXPIRED
 - Normal writes (denied in RECOVERY_ONLY): `bundle.upload`, `bundle.admit`, `bundle.install`, `runtime.deploy`, `fpga.load`, `site.job.submit`, `site.settings.write`, `site.activation`, and the Gateway classes `site.job.cancel`, `ppu.settings.write`, `engineering.write`.
 - Recovery actions (allowed in both modes, explicit request): `status.read`, `site.diagnose`, `site.recover`, `outcome.reconcile`, `recovery.complete`.
 - Bootstrap deployment reconciliation (P0, recovery action, explicit request): `deployment.reconcile` closes one `coordinator_result_unreconciled` Runtime deployment only after the PPU re-verifies the Coordinator receipt, the active release and a fresh G13-admitted PS loopback; see [the P0 recovery report](opf-local-owner-mode-p2a2-p0-runtime-reconcile-20261110.md).
+- Mock Reservation recovery (#1954, recovery action, explicit request): `reservation.recover` forwards one operator request, with the exact `recovery_id` that was shown, to the Runtime's `recover_resource_reservation`. Only a PPU whose own package target platform is `mock` admits it; every other PPU answers `RESERVATION_RECOVERY_MOCK_ONLY`. The Runtime decides (`RESERVATION_RECOVERY_REFUSED`); a lost answer is `RESERVATION_RECOVERY_UNCONFIRMED` and is never sent again. It never claims SAFE_OFF and never runs automatically.
 - Force Deployment (DPS-01, recovery action, explicit request): `runtime.force_deploy` is one authorized Runtime deployment through the same Bootstrap Coordinator, admitted only while the PPU Operation State is RECOVERY and the Runtime holds no execution, Reservation or quiesce. It is not a mode: every other Normal write stays denied in RECOVERY_ONLY.
 
 ## Error codes
@@ -139,6 +140,9 @@ ARMED --5 bad proofs--> LOCKED_OUT ; ARMED --900 s or reboot--> EXPIRED
 | `CONTROLLER_STATE_ROLLBACK` | Controller record older than the ledger high-water mark |
 | `RECOVERY_BLOCKED` | Recovery completion preconditions not met |
 | `RECOVERY_ACTION_NOT_REQUESTED` | Recovery action without explicit request |
+| `RESERVATION_RECOVERY_MOCK_ONLY` | `reservation.recover` on a PPU that is not proven to be a Mock |
+| `RESERVATION_RECOVERY_REFUSED` | The Runtime refused the unlock, or was not reached; nothing changed |
+| `RESERVATION_RECOVERY_UNCONFIRMED` | The Runtime's answer was lost; the unlock may have happened |
 | `ENROLLMENT_BUTTON_DISABLED` | Button entry not enabled by the board profile |
 | `ENROLLMENT_CONTENDED` | More than one station requested in the button window; nothing arms |
 | `ENROLLMENT_BUSY` | A window is already armed |

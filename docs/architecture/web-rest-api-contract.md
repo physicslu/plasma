@@ -458,7 +458,9 @@ quiesce; Status, other Receipts and ACKs still work. The Reservation snapshot
 lists the first 64 names in `unreadable_receipts` and the total in
 `unreadable_receipt_count`. `recover_resource_reservation` accepts the damage
 known at that moment until the next restart; newly found damage isolates again
-under a new `recovery_id`. A PPU that is already `RECOVERY_REQUIRED` keeps its
+under a new `recovery_id`. On a Physical PPU this is a local operation only; on
+a Mock the operator may also ask for it through the authenticated Bootstrap
+(`reservation.recover`, #1954). A PPU that is already `RECOVERY_REQUIRED` keeps its
 reason. It is found by the existing startup, periodic and admission scans. An
 unreadable output root still fails closed: the Runtime does not start.
 

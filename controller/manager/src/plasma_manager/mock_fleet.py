@@ -6,6 +6,7 @@ an operator asks. This owner starts and stops the one installed Mock launcher
 agent on macOS) and removes
 its registry entries when it is gone. It takes no path, command or argument
 from a request, never restarts the Mock by itself and never resends a Job.
+It shows a Mock PPU that is locked after an interrupted Batch; it never unlocks one.
 """
 
 from __future__ import annotations
@@ -22,8 +23,8 @@ from typing import Any, Callable
 from .bootstrap import PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL
 from .registry import RegistryEntryNotFound
 
-STOPPED, STARTING, RUNNING, STOPPING, FAILED, UNSUPPORTED = (
-    "stopped", "starting", "running", "stopping", "failed", "unsupported")
+STOPPED, STARTING, RUNNING, STOPPING, FAILED, UNSUPPORTED, RECOVERY_REQUIRED = (
+    "stopped", "starting", "running", "stopping", "failed", "unsupported", "recovery_required")
 FLEET_LIMIT = 8
 
 
@@ -194,18 +195,54 @@ class MockFleet:
                 if record.alias in own and record.endpoint == own[record.alias]
                 and credentials.ppu_class(record.alias) != PPU_CLASS_PHYSICAL]
 
-    def _ready(self) -> int:
+    def _ready(self, locked: frozenset[str] = frozenset()) -> int:
         credentials = self._coordinator().credentials
         ready = 0
         for record in self._records():
             item = self._fleet_item(record.alias) or {}
-            ready += (record.lifecycle == "commissioned"
+            ready += (record.alias not in locked and record.lifecycle == "commissioned"
                       and credentials.ppu_class(record.alias) == PPU_CLASS_MOCK
                       and (item.get("observation") or {}).get("state") == "current"
                       and item.get("gateway_live") is True and not item.get("errors"))
         return ready
 
+    def _locked(self) -> list[dict[str, Any]]:
+        """Mock PPUs that admit no work until an operator recovers them, as the
+        PPU itself reported. Without a ``recovery_id`` there is nothing to unlock."""
+        locked = []
+        for record in self._records():
+            ppu = (self._fleet_item(record.alias) or {}).get("ppu") or {}
+            reservation = ppu.get("resource_reservation") or {}
+            held = reservation.get("state") == "RECOVERY_REQUIRED"
+            if held or ppu.get("operation_state") == "RECOVERY":
+                locked.append({"ppu_alias": record.alias, "operation_state": ppu.get("operation_state"),
+                               "reason": reservation.get("reason") if held else None,
+                               "recovery_id": reservation.get("recovery_id") if held else None,
+                               "batch_id": reservation.get("owner_id") if held else None})
+        return locked
+
+    def _unknown_runs(self) -> list[dict[str, Any]] | None:
+        """Unconfirmed results of the built-in Mock, also while it is stopped;
+        None when they cannot be read."""
+        elsewhere = {r.alias for r in self.registry.records()} - {r.alias for r in self._records()}
+        credentials = self._coordinator().credentials
+        own = [alias for alias in self._identities()
+               if alias not in elsewhere and credentials.ppu_class(alias) != PPU_CLASS_PHYSICAL]
+        try:
+            return self._batches().workflow.unresolved_unknown_runs(own)
+        except Exception:  # noqa: BLE001 - the Mock state is still reported
+            return None
+
     def status(self) -> dict[str, Any]:
+        status = self._process_status()
+        locked = self._locked() if status["state"] in (STARTING, RUNNING) else []
+        if locked:
+            status["state"] = RECOVERY_REQUIRED
+            status["ready_ppus"] = self._ready(frozenset(ppu["ppu_alias"] for ppu in locked))
+        unknown = [] if status["state"] == UNSUPPORTED else self._unknown_runs()
+        return {**status, "recovery": {"ppus": locked, "unknown_runs": unknown}}
+
+    def _process_status(self) -> dict[str, Any]:
         if self.process is None:
             return {"state": UNSUPPORTED, "ready_ppus": 0, "expected_ppus": 0, "error": None}
         try:

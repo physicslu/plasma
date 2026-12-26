@@ -970,7 +970,8 @@ class SiteManager:
         return state if state in {"BOOTING", "IDLE", "DEPLOYMENT", "RECOVERY"} else "BOOTING"
 
     def recover_resource_reservation(self, recovery_id: str) -> dict[str, Any]:
-        """Explicit local recovery (Runtime control socket only, never HTTP).
+        """Explicit local recovery (Runtime control socket only, never HTTP;
+        only a Mock's own Bootstrap forwards an operator's request, #1954).
 
         The operator confirms the reserved Sites are physically safe; the PPU
         only checks that nothing is executing and that the recovery_id is the

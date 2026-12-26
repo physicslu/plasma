@@ -3235,7 +3235,8 @@ class BootstrapHandler(BaseHTTPRequestHandler):
             return "deployment.reconcile"
         if path == "/v1/controller/recovery":
             action = self._body(raw or b"").get("action")
-            if action in {"site.diagnose", "site.recover", "outcome.reconcile", "recovery.complete"}:
+            if action in {"site.diagnose", "site.recover", "outcome.reconcile", "recovery.complete",
+                          "reservation.recover"}:
                 return action
         return "unclassified"
 
@@ -3288,6 +3289,8 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                 result = engine.reconcile(
                     credential, str(body.get("transaction")), str(body.get("decision")),
                     body.get("evidence"), explicit_request=explicit)
+            elif action == "reservation.recover":
+                result = self._recover_mock_reservation(credential, body)
             else:
                 result = {"mode": engine.recovery_complete(
                     credential, observed_device_id=str(body.get("observed_device_id")))}
@@ -3297,6 +3300,46 @@ class BootstrapHandler(BaseHTTPRequestHandler):
         except ValueError as exc:
             raise BootstrapServiceError(str(exc)) from exc
         self._json(HTTPStatus.OK, {"ok": True, "action": action, "result": result})
+
+    def _recover_mock_reservation(self, credential: str, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Operator unlock of a Mock PPU's RECOVERY_REQUIRED Reservation (#1954).
+
+        Mock only: a Physical PPU keeps the local procedure, in which a person
+        at the PPU confirms the Sites are safe. The Runtime decides, by the
+        exact ``recovery_id``; the request is sent once and claims no SAFE_OFF.
+        """
+        error = self.owner.controller_module.ControllerError
+        engine, paths = self.owner.engine, self.owner.bootstrap_paths
+        deployment = _operation_module()
+        if body.get("explicit_request") is not True:
+            raise error("RECOVERY_ACTION_NOT_REQUESTED")
+        recovery_id = body.get("recovery_id")
+        if type(recovery_id) is not str or not re.fullmatch(r"[0-9a-f]{32}", recovery_id):
+            raise ValueError("reservation recovery needs the recovery_id that was shown")
+        try:
+            mock = _trusted_package_target(paths).get("platform") == MOCK_PLATFORM
+        except (BootstrapServiceError, OSError, ValueError):
+            mock = False
+        if not mock:
+            raise error("RESERVATION_RECOVERY_MOCK_ONLY")
+        with engine.fence.shared():
+            engine.authorize(credential, "reservation.recover")
+            try:
+                reply = deployment._runtime_control_call(
+                    paths.runtime_control_socket,
+                    {"operation": "recover_resource_reservation", "recovery_id": recovery_id},
+                    mock_windows_instance=paths.mock_windows_instance)
+            except (FileNotFoundError, ConnectionRefusedError, deployment._RuntimeQuiesceDenied) as exc:
+                raise error("RESERVATION_RECOVERY_REFUSED", type(exc).__name__) from exc  # never sent
+            except (OSError, ValueError) as exc:
+                # It may have been applied: the caller reads the state again.
+                raise error("RESERVATION_RECOVERY_UNCONFIRMED", type(exc).__name__) from exc
+        if not isinstance(reply, dict) or reply.get("ok") is not True:
+            detail = reply.get("error") if isinstance(reply, dict) else None
+            raise error("RESERVATION_RECOVERY_REFUSED",
+                        detail.get("message") if isinstance(detail, dict) else None)
+        result = reply.get("result")
+        return {"reservation": result.get("state") if isinstance(result, dict) else None}
 
     def do_GET(self) -> None:  # noqa: N802
         self._auth_context = self._auth_credential = None

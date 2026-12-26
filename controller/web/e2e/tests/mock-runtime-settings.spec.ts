@@ -138,3 +138,66 @@ test("the operator starts and stops the Mock fleet and sees why a stop is refuse
   await expect(state).toHaveText("此平台不支援 Mock", { timeout: 10_000 });
   await expect(start).toHaveCount(0);
 });
+
+test("a locked Mock is recovered in two explicit steps, once per item", async ({ page }) => {
+  const id = (n: number) => String(n).repeat(32);
+  const ppu = (n: number) => ({ ppu_alias: `mock-ppu-0${n}`, operation_state: "BOOTING", reason: "RUNTIME_RESTARTED", recovery_id: id(n), batch_id: id(9) });
+  const fleet = {
+    state: "recovery_required", ready_ppus: 6, expected_ppus: 8, error: null,
+    recovery: { ppus: [ppu(1), ppu(2)], unknown_runs: [2, 1].map(n => ({ run_id: id(n), ppu_alias: "mock-ppu-01", site_id: n, job_id: `job-${n}`, batch_id: id(9) })) },
+  };
+  const sent: unknown[] = [];
+  let refuse = true;
+  await page.route("**/api/mock/runtime?scope=mock-fleet", route =>
+    route.fulfill({ json: { ok: true, mock_runtime: initialSettings } }));
+  await page.route("**/api/manager/mock-fleet**", route => route.fulfill({ json: { ok: true, mock_fleet: fleet } }));
+  await page.route("**/api/manager/registry/*/bootstrap/**", async route => {
+    const alias = route.request().url().split("/registry/")[1].split("/")[0];
+    const body = route.request().postDataJSON();
+    sent.push([alias, body]);
+    if (body.action === "reservation.recover") {
+      if (alias === "mock-ppu-02" && refuse) return route.fulfill({ status: 409, json: { ok: false, error: { code: "RESERVATION_RECOVERY_REFUSED", message: "no matching recovery" } } });
+      fleet.recovery.ppus = fleet.recovery.ppus.filter(item => item.ppu_alias !== alias);
+      if (!fleet.recovery.ppus.length) Object.assign(fleet, { state: "running", ready_ppus: 8 });
+    } else fleet.recovery.unknown_runs = fleet.recovery.unknown_runs.filter(run => !route.request().url().includes(run.run_id));
+    return route.fulfill({ json: { ok: true } });
+  });
+
+  await page.goto("/fleet/mock");
+  const control = page.getByRole("region", { name: "Mock fleet control" });
+  const unlock = control.locator('[data-mock-recovery-step="unlock"]');
+  const acknowledge = control.locator('[data-mock-recovery-step="acknowledge"]');
+  await expect(control.locator("[data-mock-fleet-state]")).toHaveText("需要復原 · 6/8 PPU");
+  await expect(unlock.locator("li")).toHaveCount(2);
+  await expect(unlock.locator("li").first()).toContainText("mock-ppu-01 · RUNTIME_RESTARTED");
+  await expect(unlock.getByRole("button")).toBeDisabled();
+
+  // A confirmation is for the list that was shown: a changed list needs a new one.
+  await unlock.getByRole("checkbox").check();
+  fleet.recovery.ppus = [{ ...ppu(1), recovery_id: id(7) }, ppu(2)];
+  await expect(unlock.getByRole("checkbox")).not.toBeChecked();
+  await expect(unlock.getByRole("button")).toBeDisabled();
+  expect(sent).toEqual([]);                             // nothing is sent by showing or polling
+
+  await unlock.getByRole("checkbox").check();
+  await unlock.getByRole("button").click();
+  await expect(unlock.getByRole("alert")).toContainText("mock-ppu-02");
+  await expect(unlock.getByRole("alert")).toContainText("PPU 拒絕解鎖");
+  await expect(unlock.locator("li")).toHaveCount(1);
+  const recover = (n: number, recovery_id: string) =>
+    [`mock-ppu-0${n}`, { action: "reservation.recover", recovery_id, explicit_request: true }];
+  await page.waitForTimeout(2_500);                     // a refusal is never repeated by itself
+  expect(sent).toEqual([recover(1, id(7)), recover(2, id(2))]);
+
+  refuse = false;
+  await unlock.getByRole("checkbox").check();
+  await unlock.getByRole("button").click();
+  await expect(unlock).toHaveCount(0);
+  await expect(acknowledge.locator("li")).toHaveText([/SITE 1 · job-1/, /SITE 2 · job-2/]);
+  expect(sent).toHaveLength(3);                         // an unlock acknowledges nothing
+
+  await acknowledge.getByRole("checkbox").check();
+  await acknowledge.getByRole("button").click();
+  await expect(acknowledge).toHaveCount(0);
+  expect(sent.slice(3)).toEqual([1, 2].map(() => ["mock-ppu-01", { acknowledge: "OUTCOME_UNKNOWN_RECONCILED" }]));
+});

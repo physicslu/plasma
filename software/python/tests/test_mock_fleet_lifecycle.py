@@ -51,14 +51,18 @@ class Fixture:
         self.open_work: set[str] = set()
         self.batches = SimpleNamespace(
             _lock=threading.RLock(), _batches={},
-            workflow=SimpleNamespace(has_open_work=lambda endpoint: endpoint in self.open_work))
+            workflow=SimpleNamespace(has_open_work=lambda endpoint: endpoint in self.open_work,
+                                     unresolved_unknown_runs=self.unresolved))
+        self.unknown: list[dict] = []
+        self.reports: dict[str, dict] = {}
         if registered:
             for alias, endpoint in OWN.items():
                 self.add(alias, endpoint)
         self.fleet = MockFleet(
             self.process, registry=self.registry, gate=self.gate, coordinator=lambda: self,
             batches=lambda: self.batches, identities=lambda: OWN,
-            fleet_item=lambda alias: {"observation": {"state": "current"}, "gateway_live": True})
+            fleet_item=lambda alias: {"observation": {"state": "current"}, "gateway_live": True,
+                                      "ppu": self.reports.get(alias)})
         self.credentials = SimpleNamespace(ppu_class=lambda alias: self.classes.get(alias, "unknown"))
 
     def add(self, alias, endpoint):
@@ -70,6 +74,16 @@ class Fixture:
             raise OSError("no answer")
         return {"pairing": {"device_authenticated": True},
                 "bootstrap": {"operation": {"operation_state": self.operation[alias]}}}
+
+    def unresolved(self, aliases):
+        aliases = set(aliases)
+        return [run for run in self.unknown if run["ppu_alias"] in aliases]
+
+    def lock(self, alias, operation="BOOTING"):
+        """As a PPU reports itself after its Runtime was killed inside a Batch."""
+        self.reports[alias] = {"operation_state": operation, "resource_reservation": {
+            "state": "RECOVERY_REQUIRED", "reason": "RUNTIME_RESTARTED",
+            "recovery_id": alias[-2:] * 16, "owner_id": "b" * 32}}
 
     def lifecycles(self):
         return {r.alias: r.lifecycle for r in self.registry.records()}
@@ -89,7 +103,72 @@ def test_the_fleet_is_stopped_until_started_and_a_second_start_adds_nothing(tmp_
     assert f.process.starts == 1
     for alias, endpoint in OWN.items():
         f.add(alias, endpoint)
-    assert f.fleet.status() == {"state": "running", "ready_ppus": 8, "expected_ppus": 8, "error": None}
+    assert f.fleet.status() == {"state": "running", "ready_ppus": 8, "expected_ppus": 8, "error": None,
+                                "recovery": {"ppus": [], "unknown_runs": []}}
+
+
+@pytest.mark.parametrize("operation", ["BOOTING", "RECOVERY"])
+@pytest.mark.parametrize("count", [1, 8])
+def test_a_locked_mock_is_shown_as_recovery_required_not_as_starting(tmp_path, count, operation):
+    """#1954: it said "starting" without an end and without a reason."""
+    f = Fixture(tmp_path)
+    for alias in list(OWN)[:count]:
+        f.lock(alias, operation)
+    status = f.fleet.status()
+    assert (status["state"], status["ready_ppus"]) == ("recovery_required", 8 - count)
+    assert [ppu["ppu_alias"] for ppu in status["recovery"]["ppus"]] == list(OWN)[:count]
+    assert status["recovery"]["ppus"][0] == {
+        "ppu_alias": "mock-ppu-01", "operation_state": operation, "reason": "RUNTIME_RESTARTED",
+        "recovery_id": "01" * 16, "batch_id": "b" * 32}
+
+
+def test_recovery_without_a_locked_reservation_offers_nothing_to_unlock(tmp_path):
+    f = Fixture(tmp_path)
+    f.reports["mock-ppu-02"] = {"operation_state": "RECOVERY", "resource_reservation": {"state": "NONE"}}
+    status = f.fleet.status()
+    assert status["state"] == "recovery_required"
+    assert status["recovery"]["ppus"][0]["recovery_id"] is None
+
+
+def test_a_mock_that_really_starts_or_is_stopped_is_not_recovery_required(tmp_path):
+    f = Fixture(tmp_path)
+    f.registry.set_lifecycle("mock-ppu-01", "disabled")
+    f.reports["mock-ppu-01"] = {"operation_state": "BOOTING", "resource_reservation": {"state": "NONE"}}
+    assert f.fleet.status()["state"] == "starting"
+    f.lock("mock-ppu-01")
+    f.process.current = "stopped"
+    assert f.fleet.status()["state"] == "stopped" and f.fleet.status()["recovery"]["ppus"] == []
+
+
+def test_unknown_results_are_listed_for_the_built_in_mock_only(tmp_path):
+    f = Fixture(tmp_path)
+    f.unknown = [{"run_id": n * 32, "ppu_alias": alias} for n, alias in
+                 (("1", "mock-ppu-01"), ("2", "mock-ppu-02"), ("3", "mock-ppu-03"), ("4", "z2"))]
+    f.classes["mock-ppu-02"] = "physical"
+    f.registry.compare_and_swap_endpoint(
+        "mock-ppu-03", expected_endpoint=OWN["mock-ppu-03"], new_endpoint="http://192.168.1.9:18080")
+    f.lock("mock-ppu-02")
+    status = f.fleet.status()
+    assert [run["ppu_alias"] for run in status["recovery"]["unknown_runs"]] == ["mock-ppu-01"]
+    assert status["recovery"]["ppus"] == []            # a Physical PPU is never offered here
+    f.batches.workflow.unresolved_unknown_runs = lambda aliases: 1 / 0
+    assert f.fleet.status()["recovery"]["unknown_runs"] is None     # unreadable is not "none"
+
+
+def test_nothing_in_the_mock_owner_ever_unlocks_a_ppu(tmp_path):
+    """Start, stop, polling and Manager start only observe a locked Mock."""
+    f = Fixture(tmp_path)
+    f.lock("mock-ppu-01")
+    asked = []
+    f.recovery_action = lambda *args: asked.append(args)
+    f.fleet.start()
+    f.operation["mock-ppu-02"] = "BOOTING"
+    with pytest.raises(MockFleetError):
+        f.fleet.stop()
+    for _ in range(3):
+        f.fleet.status()
+    f.fleet.forget_stopped()
+    assert asked == [] and f.fleet.status()["state"] == "recovery_required"
 
 
 def test_stop_ends_the_processes_then_removes_only_the_built_in_entries(tmp_path):

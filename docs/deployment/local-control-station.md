@@ -69,6 +69,14 @@ plasma-mock-ppu.service
   Mock's registry entries, so a stopped Mock never degrades the fleet. Identity,
   credentials and Batch history stay. A Mock that exits is shown as failed and
   is never restarted automatically.
+- **Locked after a crash (#1954).** If the host or the Mock stops inside a
+  Batch, the Mock PPUs stay locked after the next start and `GET
+  /api/mock-fleet` reports `recovery_required`, with `recovery.ppus` (reason,
+  `recovery_id`, Batch) and `recovery.unknown_runs` (null: could not be read).
+  On the Mock page the operator unlocks the listed PPUs (step 1), then confirms
+  the unknown results (step 2). Both are explicit, sent once per PPU or Run and
+  never automatic; the results stay `OUTCOME_UNKNOWN` and no Job is sent again.
+  A Physical PPU cannot be unlocked this way.
 - **Unreachable Mock.** If a stop is refused because the Mock no longer answers,
   run `systemctl --user stop plasma-mock-ppu.service`, then press Stop.
 - **Start at boot.** `plasmactl install|deploy local-control-station --mock-ppu`
