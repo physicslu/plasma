@@ -37,8 +37,7 @@ export type ProductionLogEvents = {
   failure: string | null;
 };
 
-/** IN_USE: still needed by an open transaction or Batch (do not remove). */
-export type ProductionLogFileState = "ACTIVE" | "IN_USE" | "HISTORY";
+export type ProductionLogFileState = "ACTIVE" | "HISTORY";
 export type ProductionLogFile = {
   name: string;
   size: number;
@@ -115,9 +114,15 @@ export async function startNewProductionLogFile(alias: string): Promise<string> 
 export async function downloadProductionLogFile(name: string): Promise<Blob> {
   const parts: string[] = [];
   let offset = 0;
+  let source: string | null = null;
   for (;;) {
-    const chunk = await call<{ data: string; next_offset: number; eof: boolean }>(
+    const chunk = await call<{ data: string; next_offset: number; eof: boolean; file_id: string }>(
       `files/${encodeURIComponent(name)}?offset=${offset}&limit=${CHUNK_BYTES}`);
+    // Never join parts of two different files.
+    if (source !== null && chunk.file_id !== source) {
+      throw new Error(`${name} changed during the download; download it again`);
+    }
+    source = chunk.file_id;
     parts.push(chunk.data);
     if (chunk.eof || chunk.next_offset <= offset) break;
     offset = chunk.next_offset;

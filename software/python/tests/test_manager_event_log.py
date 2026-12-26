@@ -409,11 +409,11 @@ def test_rotation_carries_the_open_set_and_never_splits_a_record(tmp_path):
     log.rotate("manual")
     assert all(path.stat().st_size <= pl.MIN_MAX_FILE_BYTES for path in log_files(log.directory))
     reasons = set()
-    for path in log_files(log.directory):
+    for path in log_files(log.directory) + log_files(log.history):
         for line in path.read_bytes().splitlines():
             record = pl.parse_line(line)                          # every line is whole
             if record["event"] == "LOG.OPEN":
-                reasons.add(record["data"]["reason"])
+                reasons.add(record["summary"].split(" ")[1].lower())
     assert {"date", "size", "manual", "startup"} <= reasons
     log.close()
     # Earlier files are history: recovery reads only HEAD's file.
@@ -422,9 +422,8 @@ def test_rotation_carries_the_open_set_and_never_splits_a_record(tmp_path):
     assert opened(tmp_path, clock).entities("run")["r1"]["blob"] == big + "3"
 
 
-def test_files_are_active_in_use_or_history_and_never_deleted(tmp_path):
-    """D10: PLASMA never deletes a log file; IN_USE marks the files an open
-    entity still needs (from its first file on)."""
+def test_files_are_active_or_history_and_no_call_deletes_one(tmp_path):
+    """The only deletion is rotation's own (test_production_reclaim.py)."""
     clock = Clock()
     log = opened(tmp_path, clock)
     clock.advance(seconds=1)
@@ -433,12 +432,9 @@ def test_files_are_active_in_use_or_history_and_never_deleted(tmp_path):
     clock.advance(seconds=1)
     log.rotate()
     states = [(f["name"], f["state"]) for f in log.files()]
-    assert [state for _name, state in states] == ["HISTORY", "IN_USE", "ACTIVE"]
+    assert [state for _name, state in states] == ["HISTORY", "HISTORY", "ACTIVE"]
     assert log.first_file("run", "r1") == states[1][0]
-    log.append([set_run("r1", "RUN.RESULT", close=True, outcome="PASS")], barrier=True)
-    assert [f["state"] for f in log.files()] == ["HISTORY", "HISTORY", "ACTIVE"]
     assert not hasattr(log, "delete_file")
-    assert len(log_files(log.directory)) == 3
 
 
 def test_settings_are_validated_and_persisted(tmp_path):
@@ -486,9 +482,10 @@ def test_download_stops_at_the_durable_size_and_reproduces_the_file(tmp_path):
     name = log._file
     chunk = log.read_chunk(name, 0, 1 << 20)
     assert chunk["eof"] and chunk["data"].endswith("\n")
-    assert chunk["data"].encode() == active(log).read_bytes()[: log._durable_size]
+    assert chunk["data"].encode() == (log.history / name).read_bytes()  # durable lines only
     log.flush_pending()
-    assert log.read_chunk(name, 0, 1 << 20)["data"].encode() == active(log).read_bytes()
+    longer = log.read_chunk(name, 0, 1 << 20)["data"]
+    assert longer.encode() == (log.history / name).read_bytes() and len(longer) > len(chunk["data"])
 
 
 def test_read_record_reads_one_line_and_fails_closed_on_loss(tmp_path):
