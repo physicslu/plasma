@@ -166,6 +166,10 @@ def installed_bundle(*, profile_change=None, descriptor_change=None,
                     raise SiteWorkerRefused(reply["error"])
                 return reply["result"]
             client.call = local_call
+
+            async def local_wait(op, **fields):
+                return await asyncio.to_thread(client.call, op, **fields)
+            client.wait = local_wait
         try:
             yield {
                 "product_root": co.paths.product_root, "asset_set_sha256": digest,
