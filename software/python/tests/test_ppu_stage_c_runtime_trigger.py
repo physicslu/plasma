@@ -216,7 +216,9 @@ def test_operator_disconnect_cancels_the_action(tmp_path, device, monkeypatch):
         call(path, control, close_after_send=True)
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
-            if journal.exists() and json.loads(journal.read_text())["state"] != "running":
+            # The journal is final a moment before the lease is released.
+            if (journal.exists() and json.loads(journal.read_text())["state"] != "running"
+                    and not manager.execution_lease_snapshot()["busy"]):
                 break
             time.sleep(0.1)
         return json.loads(journal.read_text())["state"], manager.execution_lease_snapshot()["busy"]
