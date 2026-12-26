@@ -97,6 +97,34 @@ is never sent again and stays visible until the operator acknowledges it.
 | Another Site, without a Batch, or the unknown Job had none | yes, there is no such proof |
 | An FPGA Image switch | yes, it reaches the pins of every Site |
 
+## A sealed Site (#1956, PR C)
+
+The Site Worker verifies a sealed Site by itself. The Runtime asks for it
+(`verify_site`, control socket only) in its maintenance round, at start and
+every 60 s, while no Job lease, no Batch Reservation and no Runtime quiesce
+exists. The Worker alone decides, under the Site's own lock, with the procedure
+of `ppu_site_recovery.py`:
+
+1. The marker is readable and names the adapter that drove the Site. Only that
+   adapter can say that its pins are released.
+2. No Session owns the Site, no OpenOCD runs, no Root admission record exists.
+   A record that a crash left is revoked first, only if no OpenOCD runs and the
+   native Site lock is free.
+3. The attempt is on disk, then the adapter verifies SAFE_OFF.
+4. Proof and marker copy are durable before the marker goes. Then the Site opens.
+
+| Outcome | Site | Reason in `sealed_sites` of the PPU status |
+|---|---|---|
+| SAFE_OFF verified | open | none |
+| Refused before the hardware, for example no FPGA Image loaded | sealed, asked again next round, no attempt used | that code |
+| Verification failed | sealed, at most 3 attempts per seal, also across restarts | that code |
+| 3 attempts used | **sealed, no further hardware access** | `SAFE_OFF_ATTEMPTS_USED:<last code>` |
+| Seal of an IIC or SPI operation | sealed: these adapters have no verification of their own | `SAFE_OFF_VERIFY_NOT_SUPPORTED` |
+| Seal of an older Worker, or unreadable | sealed | `SEAL_ADAPTER_UNKNOWN` |
+
+Opening the Site changes no Job result, sends nothing again and says nothing
+about the target's content or power. The operator CLI remains.
+
 ## Console
 
 All Logs and views print SAFE_OFF through `batch-statistics.safeOffLabel`
