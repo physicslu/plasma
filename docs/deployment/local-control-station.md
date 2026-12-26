@@ -297,7 +297,9 @@ release**, `plasmactl deploy local-control-station` runs the read-only
   the production log lives under that state directory;
 - requires the production-log HEAD and readable Batch/Run/Start transaction
   evidence. Missing evidence is not definite idle or proof of a new installation;
-- blocks an active, unresolved or `OUTCOME_UNKNOWN` attempt or Run;
+- blocks an active, unresolved or `OUTCOME_UNKNOWN` attempt or Run. An unknown
+  Batch counts as closed only when the log holds the operator's acknowledgement
+  for the exact Run of every unknown Site;
 - validates known terminal outcomes, execution states, transaction identities,
   and duplicates; a Run with unknown outcome requires
   an explicit boolean acknowledgement;
