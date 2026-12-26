@@ -79,9 +79,8 @@ plasma-mock-ppu.service
 - **No repository at runtime.** The Mock runs from the release venv and the
   release's `ppu-control-plane/` (built with the same `_build_control_plane`
   as the PPU Runtime release); it needs no Git, Playwright or CI fixture.
-- **Platform.** This unit is Linux only. Windows has its own launcher (see the
-  Windows installer document); the macOS package has no Mock and shows it as
-  not supported.
+- **Platform.** This unit is Linux only. Windows and macOS have their own
+  launchers (see their installer documents).
 
 ## Why this profile exists
 

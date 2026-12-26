@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import getpass
 import hashlib
 import json
 import os
 import shutil
+import signal
 import socket
 import stat
 import subprocess
@@ -166,6 +168,117 @@ def _assert_user_owned(path: Path, user_id: int) -> None:
         raise InstallerAcceptanceError(f"mutable user path has wrong owner: {path} uid={info.st_uid} expected={user_id}")
 
 
+MOCK_ROLES = ("plasma_server.mock_ppu serve", "plasma_server.runtime_server",
+              "ppu-bootstrap-service.py", "plasma_web.gateway_phase3")
+MOCK_CYCLES = 20
+
+
+def _mock_processes() -> dict[str, int]:
+    """Command role to pid of every Mock process on this Mac."""
+    found = {}
+    for line in _run(["/bin/ps", "-axo", "pid=,command="]).stdout.splitlines():
+        pid, _, command = line.strip().partition(" ")
+        for role in MOCK_ROLES:
+            if role in command:
+                found[role] = int(pid)
+    return found
+
+
+def _mock_fleet(action: str = "", *, through_console: bool = False) -> tuple[int, dict[str, object]]:
+    url = (f"http://127.0.0.1:{CONSOLE_PORT}/api/manager/mock-fleet" if through_console
+           else f"http://127.0.0.1:{MANAGER_PORT}/api/mock-fleet") + (f"/{action}" if action else "")
+    return _request_json(url, method="POST" if action else "GET", payload={} if action else None, timeout=60)
+
+
+def _wait_mock(state: str, deadline_s: float = 90) -> None:
+    deadline, shown = time.monotonic() + deadline_s, None
+    while time.monotonic() < deadline:
+        shown = _mock_fleet()[1].get("mock_fleet")
+        if isinstance(shown, dict) and shown.get("state") == state:
+            if (state == "running") == bool(_mock_processes()):
+                return
+        time.sleep(0.25)
+    raise InstallerAcceptanceError(f"Mock did not become {state}: {shown} processes={_mock_processes()}")
+
+
+def _mock_action(action: str, state: str, **kwargs: bool) -> None:
+    # Right after a Batch the PPU still releases its Reservation, and a Stop is
+    # correctly refused as busy until then. No other refusal is waited for.
+    deadline = time.monotonic() + 30
+    while True:
+        status, payload = _mock_fleet(action, **kwargs)
+        code = payload.get("error", {}).get("code") if status == 409 else None
+        if action != "stop" or code != "mock_fleet_busy" or time.monotonic() > deadline:
+            break
+        time.sleep(0.5)
+    if status != 202:
+        raise InstallerAcceptanceError(f"Mock {action} was refused: {status} {payload}")
+    _wait_mock(state)
+
+
+def _mock_batch() -> None:
+    """8 Sites x MOCK_CYCLES of Erase/Program/Verify; a Stop meanwhile is refused."""
+    api = f"http://127.0.0.1:{MANAGER_PORT}/api/programming"
+    issued = _request_json(f"{api}/starts", method="POST", payload={"kind": "batch"}, timeout=30)[1]
+    status, accepted = _request_json(f"{api}/batches", method="POST", timeout=120, payload={
+        "start_id": issued["start"]["start_id"], "icpn": "STM32F103C8T6",
+        "targets": [{"ppu_alias": "mock-ppu-01", "site_ids": list(range(1, 9))}],
+        "operations": ["erase", "program", "verify"], "repeat": MOCK_CYCLES,
+        "replace_ic_before_next_cycle": False, "image_filename": "macos-acceptance.bin",
+        "image_base64": base64.b64encode(bytes(range(256)) * 16).decode("ascii")})
+    if status != 202:
+        raise InstallerAcceptanceError(f"Mock Batch was not accepted: {status} {accepted}")
+    refused, reason = _mock_fleet("stop")
+    if refused != 409 or reason.get("error", {}).get("code") != "mock_fleet_busy":
+        raise InstallerAcceptanceError(f"a Stop during a Batch was not refused: {refused} {reason}")
+    url, deadline = f"{api}/batches/{accepted['batch']['batch_id']}", time.monotonic() + 300
+    while time.monotonic() < deadline:
+        batch = _request_json(url, timeout=10)[1].get("batch") or {}
+        if batch.get("state") == "finished":
+            break
+        time.sleep(0.5)
+    records = _request_json(f"{url}/cycles?limit={MOCK_CYCLES}", timeout=30)[1]
+    if batch.get("outcome") != "PASS" or any(u.get("outcome") != "PASS" for u in batch["units"]):
+        raise InstallerAcceptanceError(f"Mock Batch did not pass: {json.dumps(batch)[:3000]}")
+    print(f"macOS built-in Mock Batch 8 Sites x {MOCK_CYCLES} Cycles, Stop refused meanwhile: PASS "
+          f"{json.dumps({k: v for k, v in records.items() if not isinstance(v, (list, dict))})}", flush=True)
+
+
+def _mock_acceptance(pkg: Path) -> None:
+    """The installed built-in Mock: off by default, then only as asked."""
+    def manager_pid() -> str:
+        shown = _run(["/bin/launchctl", "print", f"gui/{os.getuid()}/com.plasma.manager"]).stdout
+        return next(line for line in shown.splitlines() if line.startswith("\tpid = "))
+
+    _wait_mock("stopped", 10)
+    print("macOS built-in Mock is loaded and not running after installation: PASS", flush=True)
+    manager = manager_pid()
+    _mock_action("start", "running", through_console=True)
+    fleet = _mock_fleet()[1]["mock_fleet"]
+    if (fleet["ready_ppus"], fleet["expected_ppus"]) != (1, 1) or set(_mock_processes()) != set(MOCK_ROLES):
+        raise InstallerAcceptanceError(f"Mock started incompletely: {fleet} {_mock_processes()}")
+    _mock_batch()
+    _mock_action("stop", "stopped", through_console=True)
+    for _ in range(9):
+        _mock_action("start", "running")
+        _mock_action("stop", "stopped")
+    print("macOS built-in Mock 10 start/stop cycles, no process left: PASS", flush=True)
+    _mock_action("start", "running")
+    os.kill(_mock_processes()[MOCK_ROLES[0]], signal.SIGKILL)
+    _wait_mock("failed", 15)
+    _mock_action("stop", "stopped")
+    _mock_action("start", "running")
+    if manager_pid() != manager:
+        raise InstallerAcceptanceError("the Manager restarted during the Mock acceptance")
+    print("macOS built-in Mock killed launcher: no process left, failed, startable again: PASS", flush=True)
+    # The same package again, while the Mock runs: an update never leaves it behind.
+    _run(["sudo", "installer", "-pkg", str(pkg), "-target", "/"], timeout=180)
+    _wait_manager()
+    _wait_console()
+    _wait_mock("stopped", 10)
+    print("macOS reinstall ends a running Mock: PASS", flush=True)
+
+
 def run_acceptance(pkg: Path) -> None:
     if sys.platform != "darwin":
         raise InstallerAcceptanceError("macOS installer acceptance requires Darwin")
@@ -204,6 +317,7 @@ def run_acceptance(pkg: Path) -> None:
     user_paths = (
         launch_root / "com.plasma.manager.plist",
         launch_root / "com.plasma.console.plist",
+        launch_root / "com.plasma.mock.plist",
         mutable_root / "config" / "manager.yaml",
         mutable_root / "config" / "selected-ppu-alias",
     )
@@ -237,6 +351,7 @@ def run_acceptance(pkg: Path) -> None:
     _wait_manager()
     _wait_console()
     print("macOS installer initial launch: PASS", flush=True)
+    _mock_acceptance(pkg)
 
     _write_smoke_config(home)
     service_control = current / "bin" / "service-control.sh"
@@ -252,9 +367,17 @@ def run_acceptance(pkg: Path) -> None:
     _browser_fetch(node_path)
     print("macOS installer launchd restart persistence: PASS", flush=True)
 
-    _run([str(service_control), "stop"], timeout=30)
+    _mock_fleet("start")
+    deadline = time.monotonic() + 30
+    while set(_mock_processes()) != set(MOCK_ROLES):
+        if time.monotonic() > deadline:
+            raise InstallerAcceptanceError(f"Mock did not start before the service stop: {_mock_processes()}")
+        time.sleep(0.25)
+    _run([str(service_control), "stop"], timeout=60)
     time.sleep(0.5)
-    for label in ("com.plasma.manager", "com.plasma.console"):
+    if _mock_processes():
+        raise InstallerAcceptanceError(f"stop left Mock processes: {_mock_processes()}")
+    for label in ("com.plasma.manager", "com.plasma.console", "com.plasma.mock"):
         result = _run(["/bin/launchctl", "print", f"gui/{user_id}/{label}"], check=False)
         if result.returncode == 0:
             raise InstallerAcceptanceError(f"stop did not unload {label}")
@@ -269,8 +392,8 @@ def run_acceptance(pkg: Path) -> None:
         raise InstallerAcceptanceError(f"uninstall failed:\n{result.stdout}")
     if PRODUCT_ROOT.joinpath("current").exists() or PRODUCT_ROOT.joinpath("current").is_symlink():
         raise InstallerAcceptanceError("uninstall left the current runtime activation link")
-    if (launch_root / "com.plasma.manager.plist").exists() or (launch_root / "com.plasma.console.plist").exists():
-        raise InstallerAcceptanceError("uninstall left LaunchAgent definitions")
+    if list(launch_root.glob("com.plasma.*.plist")) or _mock_processes():
+        raise InstallerAcceptanceError("uninstall left LaunchAgent definitions or Mock processes")
     receipt = _run(["/usr/sbin/pkgutil", "--pkg-info", PACKAGE_ID], check=False)
     if receipt.returncode == 0:
         raise InstallerAcceptanceError("uninstall left the package receipt registered")
@@ -426,7 +549,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             run_acceptance(args.pkg)
     except InstallerAcceptanceError as exc:
         print(f"macos-control-station-installer-acceptance: {exc}", file=sys.stderr)
-        for name in ("manager.log", "console.log"):
+        for name in ("manager.log", "console.log", "mock.log"):
             path = Path.home() / "Library" / "Logs" / "Plasma" / name
             if path.is_file():
                 print(f"--- {name} ---", file=sys.stderr)

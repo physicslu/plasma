@@ -76,11 +76,14 @@ Per-user mutable data remains separate:
 
 ~/Library/Logs/Plasma/
 ├── manager.log
-└── console.log
+├── console.log
+├── mock.log
+└── mock/                  # one log per Mock role
 
 ~/Library/LaunchAgents/
 ├── com.plasma.manager.plist
-└── com.plasma.console.plist
+├── com.plasma.console.plist
+└── com.plasma.mock.plist        # loaded, never run at login
 ```
 
 The `.pkg` does not guess a user's home while laying down immutable payload. Postinstall identifies the operator account and creates only per-user mutable/service state.
@@ -113,7 +116,18 @@ Console  127.0.0.1:18000
 
 The Console wrapper keeps the Manager URL loopback-only. The installer creates an empty selected PPU alias and empty runtime registry by default; it never invents a command target.
 
-The service helper remains `/Library/Application Support/Plasma/current/bin/service-control.sh` and supports start/stop/restart/status.
+The service helper remains `/Library/Application Support/Plasma/current/bin/service-control.sh` and supports start/stop/restart/status. Each of them except `status` ends a running Mock.
+
+### Built-in Mock PPU (#1925)
+
+The package ships one simulated PPU with eight Sites (`mock-ppu-01`, Virtual Flash) and does not run it. An operator starts and stops it on `/fleet/mock`; the contract is the one in [Local Control Station](local-control-station.md#built-in-mock-ppu).
+
+- **Owner.** The LaunchAgent `com.plasma.mock` (`RunAtLoad` and `KeepAlive` false) runs `bin/run-mock.sh`. The Manager only calls `launchctl kickstart` and `launchctl kill` on it. The role processes stay in the agent's process group, so `launchd` ends them all when the launcher dies, even abruptly. A Mock that exits is shown as failed and is never restarted automatically.
+- **One PPU.** Every PPU needs its own host address (Bootstrap port 18081), and macOS binds only `127.0.0.1` without administrator rights. The package adds no privileged component. Use Linux or Windows for 64 Mock Sites.
+- **Ports.** `127.0.0.1` 18080 (Gateway), 18081 (Bootstrap) and 18082 (Runtime), only while the Mock runs.
+- **State.** `~/Library/Application Support/Plasma/state/mock-ppu`. It keeps the device identity and enrollment and survives an uninstall like the other user state.
+- **Updates.** Installing, updating or uninstalling the package ends a running Mock.
+- **Unreachable Mock.** If a stop is refused because the Mock no longer answers, run `launchctl kill SIGTERM gui/$(id -u)/com.plasma.mock`, then press Stop.
 
 ## 5. Build
 
@@ -186,7 +200,7 @@ Uninstall removes LaunchAgent jobs/definitions, immutable releases/current/insta
 
 ## 8. CI acceptance
 
-`.github/workflows/macos-control-station-installer.yml` performs build, Common Release Format verification, `.pkg` construction, installation, ownership checks, absolute runtime binding checks, LaunchAgent lifecycle, Manager/Console readiness, Browser-style Console/BFF→Manager smoke, restart, stop/start, and uninstall.
+`.github/workflows/macos-control-station-installer.yml` performs build, Common Release Format verification, `.pkg` construction, installation, ownership checks, absolute runtime binding checks, LaunchAgent lifecycle, Manager/Console readiness, Browser-style Console/BFF→Manager smoke, restart, stop/start, and uninstall. It also starts the installed Mock, programs 8 Sites x 20 Cycles, repeats start/stop ten times, kills the launcher, and reinstalls while the Mock runs.
 
 The downloadable GitHub Actions artifact itself is also identity-qualified:
 

@@ -676,6 +676,13 @@ def boot_id(mock_windows_instance: str | None = None) -> str:
     if sys.platform == "win32":
         pipe_address(mock_windows_instance, "runtime")
         return mock_windows_instance  # A fresh supervisor epoch invalidates pending tickets.
+    if sys.platform == "darwin":  # built-in Mock only: macOS has no /proc
+        import ctypes
+        value, size = ctypes.create_string_buffer(64), ctypes.c_size_t(64)
+        if ctypes.CDLL(None).sysctlbyname(b"kern.bootsessionuuid", value, ctypes.byref(size),
+                                          None, ctypes.c_size_t(0)) or not value.value:
+            raise ControllerError("CONTROLLER_STATE_INVALID", "boot id unavailable")
+        return value.value.decode("ascii")
     try:
         value = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     except OSError as exc:

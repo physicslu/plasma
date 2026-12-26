@@ -156,7 +156,7 @@ BACKUP="$(mktemp -d "$PRODUCT_ROOT/.activation.XXXXXX")"
 for name in python-path node-path user; do
   [ ! -f "$INSTALL_ROOT/$name" ] || cp -p "$INSTALL_ROOT/$name" "$BACKUP/$name"
 done
-for label in com.plasma.manager com.plasma.console; do
+for label in com.plasma.mock com.plasma.manager com.plasma.console; do
   [ ! -f "$USER_LAUNCH_ROOT/$label.plist" ] || cp -p "$USER_LAUNCH_ROOT/$label.plist" "$BACKUP/$label.plist"
   if /bin/launchctl print "$DOMAIN/$label" >/dev/null 2>&1; then
     : > "$BACKUP/$label.loaded"
@@ -180,7 +180,7 @@ PY
 }
 
 stop_services() {
-  for label in com.plasma.console com.plasma.manager; do
+  for label in com.plasma.console com.plasma.manager com.plasma.mock; do
     if /bin/launchctl print "$DOMAIN/$label" >/dev/null 2>&1; then
       /bin/launchctl bootout "$DOMAIN/$label" || return 1
       attempt=0
@@ -234,7 +234,7 @@ rollback_activation() {
         rm -f "$INSTALL_ROOT/$name" || restored=0
       fi
     done
-    for label in com.plasma.manager com.plasma.console; do
+    for label in com.plasma.mock com.plasma.manager com.plasma.console; do
       if [ -f "$BACKUP/$label.plist" ]; then
         cp -p "$BACKUP/$label.plist" "$USER_LAUNCH_ROOT/$label.plist" &&
         chown "$INSTALL_USER:$INSTALL_GROUP" "$USER_LAUNCH_ROOT/$label.plist" || restored=0
@@ -267,13 +267,15 @@ printf '%s\n' "$PYTHON_PATH" > "$INSTALL_ROOT/python-path"
 printf '%s\n' "$NODE_PATH" > "$INSTALL_ROOT/node-path"
 printf '%s\n' "$INSTALL_USER" > "$INSTALL_ROOT/user"
 chmod 0644 "$INSTALL_ROOT/python-path" "$INSTALL_ROOT/node-path" "$INSTALL_ROOT/user"
-for label in com.plasma.manager com.plasma.console; do
+for label in com.plasma.mock com.plasma.manager com.plasma.console; do
   cp "$RELEASE_ROOT/launchd/$label.plist" "$USER_LAUNCH_ROOT/$label.plist"
   chown "$INSTALL_USER:$INSTALL_GROUP" "$USER_LAUNCH_ROOT/$label.plist"
   chmod 0644 "$USER_LAUNCH_ROOT/$label.plist"
 done
 
 set_current "$RELEASE_ROOT"
+# Loaded only: the built-in Mock runs when an operator starts it.
+start_service com.plasma.mock || fail "cannot load Mock LaunchAgent"
 start_service com.plasma.manager || fail "cannot start Manager LaunchAgent"
 wait_health "http://127.0.0.1:18180/api/health/live" || fail "Manager health verification failed"
 start_service com.plasma.console || fail "cannot start Console LaunchAgent"

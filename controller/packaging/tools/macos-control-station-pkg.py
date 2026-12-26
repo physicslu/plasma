@@ -128,7 +128,7 @@ def stage_payload(
     bin_target.mkdir()
     launchd_target.mkdir()
 
-    for name in ("run-manager.sh", "run-console.sh", "service-control.sh", "uninstall-pilot.sh"):
+    for name in ("run-manager.sh", "run-console.sh", "run-mock.sh", "service-control.sh", "uninstall-pilot.sh"):
         source = repo_root / "controller" / "packaging" / "macos" / name
         if not source.is_file():
             raise MacOSInstallerError(f"missing macOS packaging file: {source}")
@@ -136,7 +136,7 @@ def stage_payload(
         shutil.copy2(source, target)
         target.chmod(0o755)
 
-    for name in ("com.plasma.manager.plist", "com.plasma.console.plist"):
+    for name in ("com.plasma.manager.plist", "com.plasma.console.plist", "com.plasma.mock.plist"):
         source = repo_root / "controller" / "packaging" / "macos" / name
         if not source.is_file():
             raise MacOSInstallerError(f"missing macOS packaging file: {source}")
@@ -162,6 +162,7 @@ def stage_payload(
         "service_manager": "launchd-launchagent",
         "console": {"host": "127.0.0.1", "port": 18000},
         "manager": {"host": "127.0.0.1", "port": 18180},
+        "built_in_mock": {"ppus": 1, "sites": 8, "starts_by_itself": False},
         "external_prerequisites": {"node": ">=22.13", "python": ">=3.11"},
         "source_release": source_summary,
         "signed": False,

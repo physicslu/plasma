@@ -35,6 +35,7 @@ fi
 
 MANAGER_PLIST="$HOME_DIR/Library/LaunchAgents/com.plasma.manager.plist"
 CONSOLE_PLIST="$HOME_DIR/Library/LaunchAgents/com.plasma.console.plist"
+MOCK_PLIST="$HOME_DIR/Library/LaunchAgents/com.plasma.mock.plist"
 DOMAIN="gui/$USER_ID"
 
 bootout_label() {
@@ -64,8 +65,9 @@ bootstrap_plist() {
   fi
   echo "Starting $DOMAIN/$label from $plist" >&2
   /bin/launchctl enable "$DOMAIN/$label"
-  # Both installed agents declare RunAtLoad and KeepAlive. Bootstrap is
-  # sufficient; do not immediately kill the newly started process.
+  # Manager and Console declare RunAtLoad and KeepAlive. Bootstrap is
+  # sufficient; do not immediately kill the newly started process. The Mock
+  # is only loaded: it runs when an operator starts it.
   /bin/launchctl bootstrap "$DOMAIN" "$plist"
   /bin/launchctl print "$DOMAIN/$label" >/dev/null
 }
@@ -76,22 +78,28 @@ case "${1:-}" in
   start)
     bootout_label com.plasma.console
     bootout_label com.plasma.manager
+    bootout_label com.plasma.mock
+    bootstrap_plist "$MOCK_PLIST" com.plasma.mock
     bootstrap_plist "$MANAGER_PLIST" com.plasma.manager
     bootstrap_plist "$CONSOLE_PLIST" com.plasma.console
     ;;
   stop)
     bootout_label com.plasma.console
     bootout_label com.plasma.manager
+    bootout_label com.plasma.mock
     ;;
   restart)
     bootout_label com.plasma.console
     bootout_label com.plasma.manager
+    bootout_label com.plasma.mock
+    bootstrap_plist "$MOCK_PLIST" com.plasma.mock
     bootstrap_plist "$MANAGER_PLIST" com.plasma.manager
     bootstrap_plist "$CONSOLE_PLIST" com.plasma.console
     ;;
   status)
     /bin/launchctl print "$DOMAIN/com.plasma.manager"
     /bin/launchctl print "$DOMAIN/com.plasma.console"
+    /bin/launchctl print "$DOMAIN/com.plasma.mock"
     ;;
   *)
     echo "Usage: $0 {start|stop|restart|status}" >&2

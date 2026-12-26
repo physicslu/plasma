@@ -30,6 +30,8 @@ mkdir -p "$USER_DATA_ROOT/state" "$LOG_ROOT"
 # Missing/unqualified data produces Selector HTTP 503; no Manifest fallback.
 : "${PLASMA_CATALOG_SQLITE_DB:=$USER_DATA_ROOT/state/catalog.sqlite3}"
 export PLASMA_CATALOG_SQLITE_DB
+# The built-in Mock agent the Manager starts and stops for an operator.
+export PLASMA_MOCK_LAUNCH_AGENT=com.plasma.mock
 if [ ! -e "$PLASMA_CATALOG_SQLITE_DB" ]; then
   "$PYTHON_PATH" -I "$MANAGER_ENTRY" --seed-catalog "$PLASMA_CATALOG_SQLITE_DB" >>"$LOG_PATH" 2>&1
 fi
