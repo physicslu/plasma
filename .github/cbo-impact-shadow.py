@@ -200,7 +200,7 @@ def direct(path, ownership, bound):
             labels.add("CATALOG_SCHEMA")
         if name.startswith(("backend_","catalog_engineering","catalog_promotion","family_ready","programming_qualification","route_evidence","openocd_","stm32","nxp_","microchip_","physical_compatibility","h5_","c5_")):
             labels.add("CATALOG_ADMISSION")
-        if name.startswith(("runtime_","site_","controller_admission","gateway","configured_mock","shared_image")):
+        if name.startswith(("runtime_","site_","controller_admission","gateway","shared_image")):
             labels.add("RUNTIME")
     if path.startswith("catalog/") and not path.startswith("catalog/tools/"):
         # CIDA-B Research / Qualification / Engineering Publisher root: a

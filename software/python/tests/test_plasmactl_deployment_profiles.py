@@ -14,7 +14,6 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 PLASMACTL = REPO_ROOT / "scripts" / "plasmactl"
 INTEGRATION = REPO_ROOT / "utilities" / "plasmactl" / "backends" / "plasmactl-integration"
 LOCAL_CONTROL_STATION = REPO_ROOT / "utilities" / "plasmactl" / "backends" / "plasmactl-local-control-station"
-SWPC_Z2LIKE = REPO_ROOT / "utilities" / "plasmactl" / "backends" / "plasmactl-swpc-z2like"
 Z2_PS = REPO_ROOT / "utilities" / "plasmactl" / "backends" / "plasmactl-z2-ps"
 CLI_MAIN = REPO_ROOT / "utilities" / "plasmactl" / "src" / "plasma_cli" / "main.py"
 CLI_OPERATIONS = REPO_ROOT / "utilities" / "plasmactl" / "src" / "plasma_cli" / "operations.py"
@@ -38,7 +37,6 @@ def test_profile_scripts_are_valid_bash() -> None:
         PLASMACTL,
         INTEGRATION,
         LOCAL_CONTROL_STATION,
-        SWPC_Z2LIKE,
         Z2_PS,
     ):
         result = subprocess.run(
@@ -288,34 +286,7 @@ def test_local_control_station_linux_reference_does_not_claim_cross_platform_ins
     assert "platform-native" in source
 
 
-def test_swpc_z2like_profile_delegates_to_backend_without_browser_selected_target(tmp_path: Path) -> None:
-    log = tmp_path / "backend.log"
-    fake = tmp_path / "fake-backend.sh"
-    fake.write_text(
-        "#!/usr/bin/env bash\n"
-        "set -Eeuo pipefail\n"
-        f"printf '%s\\n' \"$*\" >> {log!s}\n",
-        encoding="utf-8",
-    )
-    env = {"PLASMA_SWPC_Z2LIKE_BACKEND": str(fake)}
-
-    cases = (
-        (("install", "swpc-z2like", "--ppu-id", "lab-ppu"), "install --ppu-id lab-ppu"),
-        (("deploy", "swpc-z2like", "--facility-id", "lab"), "deploy --facility-id lab"),
-        (("verify", "swpc-z2like"), "verify"),
-        (("status", "swpc-z2like"), "status"),
-    )
-    for args, _ in cases:
-        result = run(*args, env=env)
-        assert result.returncode == 0, result.stderr
-
-    assert log.read_text(encoding="utf-8").splitlines() == [expected for _, expected in cases]
-    source = PLASMACTL.read_text(encoding="utf-8")
-    assert "ppu-lab.open4th.com" not in source
-    assert "target_url" not in source
-
-
-def test_z2_ps_profile_delegates_without_aliasing_swpc_surrogate(tmp_path: Path) -> None:
+def test_z2_ps_profile_delegates_to_its_backend(tmp_path: Path) -> None:
     log = tmp_path / "z2-backend.log"
     fake = tmp_path / "fake-z2-backend.sh"
     fake.write_text(
@@ -338,7 +309,6 @@ def test_z2_ps_profile_delegates_without_aliasing_swpc_surrogate(tmp_path: Path)
     assert "Real PYNQ-Z2 ARMv7 PS-only" in run("help").stdout
     source = CLI_OPERATIONS.read_text(encoding="utf-8")
     assert '"z2-ps": ("PLASMA_Z2_PS_BACKEND", "plasmactl-z2-ps")' in source
-    assert '"z2-ps": ("PLASMA_SWPC_Z2LIKE_BACKEND"' not in source
 
 
 def test_z2_ps_backend_keeps_pynq_python_and_hardware_boundary_closed() -> None:
@@ -389,65 +359,12 @@ def test_update_and_restart_remains_integration_only(tmp_path: Path) -> None:
     )
     result = run(
         "update-and-restart",
-        "swpc-z2like",
-        env={"PLASMA_SWPC_Z2LIKE_BACKEND": str(fake)},
+        "z2-ps",
+        env={"PLASMA_Z2_PS_BACKEND": str(fake)},
     )
     assert result.returncode != 0
     assert "integration-only alias" in result.stderr
     assert not log.exists()
-
-
-def test_swpc_backend_keeps_system_profile_separate_from_integration_user_services() -> None:
-    source = SWPC_Z2LIKE.read_text(encoding="utf-8")
-    assert "/opt/plasma/install/last-swpc-z2like-install.json" in source
-    assert "/etc/systemd/system/plasma-server.service" in source
-    assert "/etc/systemd/system/plasma-web.service" in source
-    assert "systemctl --user stop" not in source
-    assert "integration-host user services are never stopped implicitly" in source
-    assert '"z2_equivalent": False' in source
-    assert '"hardware_boundary": "closed"' in source
-    assert '"configured_site_count": 0' in source
-    assert '"max_supported_sites": 8' in source
-
-
-def test_swpc_backend_verifies_host_18081_retirement_and_ps_only_boundary() -> None:
-    source = SWPC_Z2LIKE.read_text(encoding="utf-8")
-    assert "/api/settings/sites" in source
-    assert "verify_legacy_ingress_retired" in source
-    assert 'legacy_host_port="18081"' in source
-    assert "retired SWPC host ingress is still listening" in source
-    assert "/api/engineering/diagnostics/loopback" in source
-    assert 'loopback.get("endpoint") != "ps"' in source
-    assert 'loopback.get("source") != "ps"' in source
-    assert "no Z2/ARMv7/PL/FPGA/Site/IC claim" in source
-
-
-def test_swpc_activation_requires_evidence_current_and_system_ownership_consistency() -> None:
-    source = SWPC_Z2LIKE.read_text(encoding="utf-8")
-    assert "PPU configuration is missing" in source
-    assert "install evidence/current release mismatch" in source
-    assert "plasma-server.service is not owned by the Plasma system runtime" in source
-    assert "retired SWPC Nginx ingress config still exists" in source
-
-
-def test_swpc_deploy_has_explicit_rollback_retry_cleanup_and_does_not_mutate_git() -> None:
-    source = SWPC_Z2LIKE.read_text(encoding="utf-8")
-    assert "repository must be clean" in source
-    assert "deployment failed; restoring previous qualified SWPC Z2-like activation" in source
-    assert "rollback restored" in source
-    assert "stale unqualified target exists from a prior failed activation" in source
-    assert "removing unqualified inactive release" in source
-    assert "rm -rf --one-file-system" in source
-    assert "git -C \"$repo_root\" rev-parse HEAD" in source
-    for forbidden in ("git pull", "git merge", "git reset", "git checkout"):
-        assert forbidden not in source
-
-
-def test_swpc_first_install_is_fail_closed_and_cleans_only_a_prechecked_clean_boundary() -> None:
-    source = SWPC_Z2LIKE.read_text(encoding="utf-8")
-    assert "first install found unmanaged/pre-existing appliance artifact without install evidence" in source
-    assert "first install failed; removing only artifacts created inside the clean SWPC Z2-like boundary" in source
-    assert "require_clean_first_install_boundary" in source
 
 
 def test_local_control_station_manager_is_bootstrap_capable_with_release_catalog() -> None:
@@ -572,10 +489,15 @@ def test_unified_readonly_dispatch_does_not_replace_existing_deploy_or_test() ->
     # The retired split read-only entry is not kept as a second name.
     assert run("test", "receipt").returncode != 0
 
-def test_retired_z2like_demo_profile_is_rejected() -> None:
-    for command in ("install", "deploy", "verify", "status", "update"):
-        result = run(command, "z2like-demo")
-        assert result.returncode != 0
+def test_retired_z2like_profiles_are_rejected_and_stay_deleted() -> None:
+    for profile in ("z2like-demo", "swpc-z2like"):
+        for command in ("install", "deploy", "verify", "status", "update"):
+            assert run(command, profile).returncode != 0
+        assert "unknown deployment profile" in run("deploy", profile).stderr
+    assert not list((REPO_ROOT / "utilities/plasmactl/backends").glob("*z2like*"))
+    assert not list((REPO_ROOT / "scripts").glob("*z2like*"))
+    gateway = (REPO_ROOT / "software/python/plasma_web/gateway_phase3.py").read_text(encoding="utf-8")
+    assert "configured_mock" not in gateway
 
 
 # --- #1951: a failed or interrupted installation leaves nothing incomplete ----
@@ -731,50 +653,3 @@ def test_local_failed_deploy_restores_release_configuration_and_services(tmp_pat
 def test_local_dev_fresh_interrupted_at_the_archive_restores_the_state(tmp_path: Path) -> None:
     script = LOCAL_DEPLOY + 'mv() { command mv "$@"; break_here; }\ndev_fresh_state=1\ndeploy_profile'
     assert_local_restored(tmp_path, run_profile(LOCAL_CONTROL_STATION, tmp_path, script, "term"))
-
-
-Z2LIKE = """
-evidence="$T/z/install.json" config_root="$T/z/etc" current_link="$T/z/current" release_root="$T/z/releases"
-server_unit="$T/z/server" gateway_unit="$T/z/gateway" activation_unit="$T/z/activation" ppu_config="$config_root/ppu.yaml"
-json_field() { echo old; }
-release_dir_for_sha() { echo "$release_root/newsha"; }
-run_installer() {
-  mkdir -p "$release_root/newsha" "$config_root"
-  for file in "$server_unit" "$gateway_unit" "$activation_unit" "$ppu_config" "$evidence"; do echo new > "$file"; done
-  ln -sfn "$release_root/newsha" "$current_link"
-  break_here
-}
-mkdir -p "$release_root/other"
-"""
-
-
-@pytest.mark.parametrize("how", ["fail", "die", "term"])
-def test_swpc_z2like_failed_deploy_rolls_back_and_starts_the_services(tmp_path: Path, how: str) -> None:
-    script = Z2LIKE + """
-mkdir -p "$release_root/old" "$config_root"
-ln -s "$release_root/old" "$current_link"
-for file in "$server_unit" "$gateway_unit" "$activation_unit" "$ppu_config" "$evidence"; do echo old > "$file"; done
-deploy_profile
-"""
-    result = run_profile(SWPC_Z2LIKE, tmp_path, script, how)
-    root = tmp_path / "z"
-    assert result.returncode != 0
-    assert "rollback restored" in result.stdout, result.stderr
-    assert (root / "current").readlink().name == "old"
-    for name in ("server", "gateway", "activation", "etc/ppu.yaml", "install.json"):
-        assert (root / name).read_text() == "old\n", name
-    assert sorted(path.name for path in (root / "releases").iterdir()) == ["old", "other"]
-    assert calls(tmp_path)[-1] == "start plasma-server.service plasma-web.service"
-
-
-@pytest.mark.parametrize("how", ["fail", "die", "term"])
-def test_swpc_z2like_failed_first_install_is_removed_and_can_be_repeated(tmp_path: Path, how: str) -> None:
-    script = Z2LIKE + "install_profile"
-    result = run_profile(SWPC_Z2LIKE, tmp_path, script, how)
-    root = tmp_path / "z"
-    assert result.returncode != 0
-    assert sorted(path.name for path in root.iterdir()) == ["releases"], result.stderr
-    assert [path.name for path in (root / "releases").iterdir()] == ["other"]
-    result = run_profile(SWPC_Z2LIKE, tmp_path, script, how)
-    assert result.returncode == 0, result.stderr
-    assert (root / "current").readlink().name == "newsha"

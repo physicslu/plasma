@@ -50,7 +50,6 @@ PPU_PACKAGES = (
 # list specifies the PPU's logical package membership.
 PPU_SHARED_PACKAGES = (
     "plasma_web.mock_runtime_settings",
-    "plasma_web.configured_mock_provider",
     "plasma_web.shared_image_mock_provider",
     "plasma_core.mock_flash",
     "plasma_core.mock_image_store",

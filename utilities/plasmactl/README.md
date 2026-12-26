@@ -36,9 +36,8 @@ scripts/plasmactl help                           # checkout: also deployment pro
 | `program continue --batch-id ID [--site PPU:SITE …] [--seq N]` | Manual Repeat: the operator's Continue for each named waiting Site (IC replaced); `--site` optional only for a one-Site Batch | one `POST …/continue` per named waiting Site |
 | `program stop --batch-id ID` | existing `STOP_QUEUING`; running Jobs finish, nothing is cancelled | one stop POST |
 | `deploy status --ppu A [--ppu B]` | Manager Bootstrap pairing/deployment/runtime state | none |
-| `install\|deploy\|verify\|status\|logs\|restart PROFILE` | existing backend of `integration`, `local-control-station`, `swpc-z2like`, `z2-ps` | backend-owned |
+| `install\|deploy\|verify\|status\|logs\|restart PROFILE` | existing backend of `integration`, `local-control-station`, `z2-ps` | backend-owned |
 | `update\|test\|web-restart\|start\|stop\|ports\|update-and-restart` | integration-host maintenance | backend-owned |
-| `bootstrap-sites swpc-z2like` | retained engineering backend | backend-owned |
 | `hil programming …` | retained SWPC Blue Pill A/B + USB CDC harness `tools/engineering/diagnostics/plasma_engineering_hil.py` (checkout tool next to the launcher, not a backend) | Manager Batch only with `--execute` |
 
 While waiting, the CLI reads Batch `?view=observation` for current Site/Job
@@ -128,7 +127,7 @@ plasmactl program status --batch-id B --wait
 All nine platform and verification shell backends live in
 `utilities/plasmactl/backends/`. This is source organization, **not** a new
 privilege layer: integration/local Control Station keep user-systemd ownership;
-surrogate PPU/Z2 PS keep the existing Root/Coordinator authority. `operations.py`
+Z2 PS keeps the existing Root/Coordinator authority. `operations.py`
 routes by profile and delegates unchanged args and exit codes. The old
 former repository `scripts/plasmactl-*` paths are removed. Internal callers
 use the canonical backend directory or the Operator launcher.

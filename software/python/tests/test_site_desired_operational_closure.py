@@ -14,8 +14,6 @@ ROOT = Path(__file__).resolve().parents[3]
 Z2_INSTALLER = staged_control_plane() / "ppu-z2-installer.py"
 Z2_CONTROL = ROOT / "utilities" / "plasmactl" / "backends" / "plasmactl-z2-ps"
 PPU_RUNTIME = ROOT / "scripts" / "ppu-runtime.py"
-SWPC_INSTALLER = ROOT / "scripts" / "swpc-z2like-ppu-install.sh"
-SWPC_CONTROL = ROOT / "utilities" / "plasmactl" / "backends" / "plasmactl-swpc-z2like"
 
 
 def _load(name: str, path: Path):
@@ -119,25 +117,3 @@ def test_real_z2_verify_checks_p3_service_evidence_and_socket_boundaries() -> No
     assert "controlled activation behavior requires explicit Real Z2 acceptance" in source
     assert "Runtime apply is not claimed" not in source
     assert "install evidence must keep Site Desired Runtime apply unsupported" not in source
-
-
-def test_swpc_surrogate_matches_bounded_site_config_contract_and_rolls_permissions_back() -> None:
-    installer_source = SWPC_INSTALLER.read_text(encoding="utf-8")
-    control_source = SWPC_CONTROL.read_text(encoding="utf-8")
-
-    assert 'install -d -m 0770 -o root -g plasma "$config_root"' in installer_source
-    assert 'chmod 0640 "$config_path"' in installer_source
-    assert 'chown plasma:plasma "$config_path"' in installer_source
-    assert 'preserving existing canonical Desired configuration' in installer_source
-    assert 'module.render_systemd_units(' in installer_source
-    assert '"runtime_apply_supported": true' in installer_source
-    assert '"upgrade_preserves_existing_config": true' in installer_source
-
-    assert 'stat -c \'%a %u %g\' "$config_root" >"$snapshot/config-root.stat"' in control_source
-    assert 'restore_config_root_metadata "$mode" "$uid" "$gid"' in control_source
-    assert "verify_site_desired_operational_contract" in control_source
-    assert "verify_p3_activation_operational_contract" in control_source
-    assert "local Site Desired API is not operational" in control_source
-    assert "verify_legacy_ingress_retired" in control_source
-    assert "retired SWPC Nginx ingress config still exists" in control_source
-    assert "retired SWPC host ingress is still listening" in control_source

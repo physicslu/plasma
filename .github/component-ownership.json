@@ -363,8 +363,6 @@
     {"source": "tools/qualification/static-ipv4-fault-injection-lab.py", "component": "tools.qualification"},
     {"source": "tools/qualification/static-ipv4-fault-injection-repeatability.py", "component": "tools.qualification"},
     {"source": "scripts/swd_abi5_path2_readonly_preflight.py", "component": "tools.qualification"},
-    {"source": "scripts/swpc-site-topology-bootstrap.py", "component": "tools.deployment"},
-    {"source": "scripts/swpc-z2like-ppu-install.sh", "component": "tools.deployment"},
     {"source": "scripts/tests/test-adr0002-cross-vendor-discovery.py", "component": "tests"},
     {"source": "scripts/tests/test-armv7-barrier-hil-a.py", "component": "tests"},
     {"source": "scripts/tests/test-canonical-terminology-guard.py", "component": "tests"},

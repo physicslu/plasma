@@ -28,8 +28,7 @@ from .owner_authorization import (
     issue_bundle_operation,
 )
 
-# Profile-scoped contract: real z2-ps owns Bootstrap on :18081. SWPC z2-like
-# already uses :18081 for restricted diagnostics and is not a Bootstrap target.
+# Profile-scoped contract: real z2-ps owns Bootstrap on :18081.
 BOOTSTRAP_PORT = 18081
 REQUIRED_BOOTSTRAP_CONTRACTS = {
     "bootstrap_api": 1,

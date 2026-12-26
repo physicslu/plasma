@@ -242,7 +242,7 @@ The value must identify the **full Plasma Gateway root used for managed control*
 Examples:
 
 ```text
-SWPC co-resident Z2-like full local Gateway
+Gateway on the same host
 http://127.0.0.1:18080
 
 Real Z2 on a trusted local network
@@ -573,4 +573,4 @@ z2-full    future PS + PL + Site/Programming qualification
 z2         intentionally unavailable until z2-full is qualified
 ```
 
-`z2-ps` being implemented does not mean the current revision is qualified on a real board; real-board install/readiness/PS-loopback evidence remains a separate acceptance step. `swpc-z2like` must never be silently aliased to any Real Z2 profile.
+`z2-ps` being implemented does not mean the current revision is qualified on a real board; real-board install/readiness/PS-loopback evidence remains a separate acceptance step.
