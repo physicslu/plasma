@@ -408,6 +408,13 @@ def test_journal_records_observed_monotonic_phase_duration(tmp_path, monkeypatch
     assert journal.phase_durations_ms == {"received": 125.0, "verifying": 250.0}
     assert "phase_durations_ms" not in json.loads(journal.path.read_text())
 
+def timer_output(load="loaded", unit="disabled", active="inactive"):
+    return f"LoadState={load}\nActiveState={active}\nUnitFileState={unit}\n"
+
+
+APT_OFF = {timer: "off" for timer in deployment.APT_TIMERS}
+
+
 def test_os_provisioning_uses_only_missing_kit_packages(tmp_path, monkeypatch):
     packages = tmp_path / "os-dependencies"
     packages.mkdir()
@@ -430,12 +437,13 @@ def test_os_provisioning_uses_only_missing_kit_packages(tmp_path, monkeypatch):
             return SimpleNamespace(returncode=0, stdout="Remv systemd-timesyncd\nInst chrony\n", stderr="")
         if argv[0] == "apt-get":
             installed.add("chrony")
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
+        return SimpleNamespace(returncode=0, stdout=timer_output() if argv[1] == "show" else "", stderr="")
 
     monkeypatch.setattr(deployment, "_chrony_ready", lambda: "chrony" in installed)
     result = deployment._provision_os_dependencies(packages, runner=runner)
     assert result == {"action": "installed", "packages": {"chrony": "1.0"},
-                      "chrony": {"service": "active", "chronyc": "available", "synchronization": "NOT_VERIFIED"}}
+                      "chrony": {"service": "active", "chronyc": "available", "synchronization": "NOT_VERIFIED"},
+                      "automatic_apt": APT_OFF}
     apt = [cmd for cmd in calls if cmd[0] == "apt-get"]
     assert len(apt) == 2
     assert all("Dir::Etc::sourcelist=/dev/null" in cmd and "Dir::Etc::sourceparts=-" in cmd
@@ -443,7 +451,91 @@ def test_os_provisioning_uses_only_missing_kit_packages(tmp_path, monkeypatch):
                and str(packages / "libedit2.deb") not in cmd for cmd in apt)
     calls.clear()
     assert deployment._provision_os_dependencies(packages, runner=runner)["action"] == "reused"
-    assert not any(cmd[0] in {"apt-get", "systemctl"} for cmd in calls)
+    assert not any(cmd[0] == "apt-get" or cmd[:2] == ["systemctl", "disable"] for cmd in calls)
+
+
+class TimerHost:
+    """Chrony is ready; the two APT timers are as given."""
+
+    def __init__(self, monkeypatch, *states, disable=0, works=True, show=0):
+        self.units = dict(zip(deployment.APT_TIMERS, states))
+        self.disable, self.works, self.show, self.calls = disable, works, show, []
+        monkeypatch.setattr(deployment, "_chrony_ready", lambda: True)
+
+    def __call__(self, argv, **_kwargs):
+        self.calls.append(argv)
+        code, output = 0, ""
+        if argv[0] == "dpkg-query":
+            output = "chrony\tinstalled\t1.0\n"
+        elif argv[:2] == ["systemctl", "show"]:
+            code, output = self.show, timer_output(*self.units[argv[-1]])
+        elif argv[:2] == ["systemctl", "disable"]:
+            code = self.disable
+            if not code and self.works:
+                self.units.update({timer: ("loaded", "disabled", "inactive") for timer in argv[3:]})
+        return SimpleNamespace(returncode=code, stdout=output, stderr="failure" if code else "")
+
+    @property
+    def changes(self):
+        return [c for c in self.calls if c[0] != "dpkg-query" and c[:2] != ["systemctl", "show"]]
+
+
+ON, OFF = ("loaded", "enabled", "active"), ("loaded", "disabled", "inactive")
+ABSENT = ("not-found", "", "inactive")
+DAILY, UPGRADE = deployment.APT_TIMERS
+
+
+@pytest.mark.parametrize("states, stopped, evidence", [
+    ((ON, ON), [DAILY, UPGRADE], ["off", "off"]),
+    ((OFF, ON), [UPGRADE], ["off", "off"]),
+    ((ABSENT, ON), [UPGRADE], ["absent", "off"]),
+    ((("loaded", "enabled", "inactive"), OFF), [DAILY], ["off", "off"]),    # returns at next boot
+    ((("loaded", "disabled", "active"), OFF), [DAILY], ["off", "off"]),     # still running now
+    ((OFF, OFF), [], ["off", "off"]),
+    ((ABSENT, ABSENT), [], ["absent", "absent"]),
+    ((("masked", "masked", "inactive"), OFF), [], ["off", "off"]),
+])
+def test_os_provisioning_turns_off_automatic_apt_updates(tmp_path, monkeypatch, states, stopped, evidence):
+    host = TimerHost(monkeypatch, *states)
+    journal = []
+    for expected in ("configured" if stopped else "reused", "reused"):
+        result = deployment._provision_os_dependencies(
+            tmp_path, runner=host, before_mutation=lambda: journal.append(len(host.changes)))
+        assert result["action"] == expected
+        assert result["automatic_apt"] == dict(zip(deployment.APT_TIMERS, evidence))
+    # Only the timers are touched, once, and the journal is written first.
+    # No service is stopped or killed: a running APT job ends by itself.
+    assert host.changes == ([["systemctl", "disable", "--now", *stopped]] if stopped else [])
+    assert journal == ([0] if stopped else [])
+
+
+@pytest.mark.parametrize("fault", [{"disable": 1}, {"works": False}, {"show": 1}])
+def test_automatic_apt_that_cannot_be_proved_off_fails(tmp_path, monkeypatch, fault):
+    host = TimerHost(monkeypatch, ON, ON, **fault)
+    with pytest.raises(deployment.DeploymentError) as error:
+        deployment._provision_os_dependencies(tmp_path, runner=host)
+    assert not isinstance(error.value, deployment.OSProvisioningRefused)
+    with pytest.raises(deployment.DeploymentError):
+        deployment._os_dependency_evidence(host)
+
+
+def test_an_update_turns_off_automatic_apt_on_a_ready_ppu(tmp_path, monkeypatch):
+    """Chrony is there already (every installed PPU): the step still runs."""
+    host = TimerHost(monkeypatch, ON, ON)
+    monkeypatch.setattr(deployment.subprocess, "run", host)
+
+    class Fresh(FakeInstaller):
+        def _previous_current(self, current):
+            return None
+
+    c = _coordinator(tmp_path, Fresh())
+    first = c.provision_os(tmp_path, api_transaction_id="f" * 32)
+    assert (first["action"], first["automatic_apt"]) == ("configured", APT_OFF)
+    record = c.journal.read()
+    assert (record.state, record.module) == ("verified", "os-provisioning")
+    with c._deployment_lock(resume_os=("f" * 32, str(tmp_path.resolve()))):
+        pass
+    assert len(host.changes) == 1
 
 
 @pytest.mark.parametrize("missing_package", [False, True])

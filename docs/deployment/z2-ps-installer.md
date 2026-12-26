@@ -382,6 +382,18 @@ PPU. Existing NTP configuration is preserved. OS provisioning is independent
 of Runtime rollback; activation records Chrony readiness in the existing
 install evidence.
 
+The same step turns off automatic APT updates on the PPU (#1939): it disables
+and stops `apt-daily.timer` and `apt-daily-upgrade.timer`, reads the state back,
+and records it as `os_dependencies.automatic_apt` in the install evidence. It
+runs on every install and update, changes nothing when both are already off or
+absent, and fails if they cannot be proved off. A running APT job is not killed.
+Development hosts are not touched: only the PPU install reaches this step.
+
+Security updates are therefore manual. The Owner checks for them once a month
+and for urgent notices, with no Batch running: `sudo apt-get update`, then
+`sudo apt-get upgrade`. An older PLASMA release does not turn the timers on
+again; `sudo systemctl enable --now apt-daily.timer apt-daily-upgrade.timer` does.
+
 Hosted CI tests the exact assembled, hash-verified kit in a fresh ARMv7
 Ubuntu 22.04 container with networking disabled, with the pre-existing
 runtime library prerequisites but without Chrony or Plasma artifacts. It

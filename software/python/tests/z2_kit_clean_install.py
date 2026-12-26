@@ -57,11 +57,18 @@ def main():
             "port 0\ncmdport 323\nbindcmdaddress 127.0.0.1\n"
             "pidfile /run/chrony/chronyd.pid\n"
         )
+        # The two APT timers start enabled, as on a fresh Ubuntu PPU (#1939).
+        timers_off = root / "apt-timers-off"
         systemctl = root / "systemctl"
         systemctl.write_text(
             "#!/bin/sh\n"
             "printf 'CI systemctl fixture: %s\\n' \"$*\" >&2\n"
             "case \"$*\" in\n"
+            "  'show -p LoadState,UnitFileState,ActiveState apt-daily'*.timer)\n"
+            f"    if [ -e '{timers_off}' ]; then unit=disabled active=inactive; else unit=enabled active=active; fi\n"
+            "    printf 'LoadState=loaded\\nActiveState=%s\\nUnitFileState=%s\\n' \"$active\" \"$unit\"; exit 0 ;;\n"
+            "  'disable --now apt-daily.timer apt-daily-upgrade.timer')\n"
+            f"    touch '{timers_off}'; exit 0 ;;\n"
             "  'is-active --quiet chrony.service')\n"
             "    chronyc -h 127.0.0.1 -n tracking >/dev/null 2>&1; exit $? ;;\n"
             "  'enable --no-reload plasma-bootstrap.service plasma-enroll-boot.service')\n"
@@ -180,6 +187,8 @@ def main():
         evidence = result["install_evidence"]
         assert result["result"] == "PASS" and evidence["release_id"] == kit.release_id
         assert evidence["os_dependencies"]["packages"]["chrony"]
+        assert evidence["os_dependencies"]["automatic_apt"] == {
+            "apt-daily.timer": "off", "apt-daily-upgrade.timer": "off"}
         journal = json.loads(Path("/var/lib/plasma-bootstrap/deployment.json").read_text())
         assert journal["api_transaction_id"] == api_tx and journal["state"] == "runtime_active"
         assert journal["module"] is None
