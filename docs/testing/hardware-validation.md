@@ -54,11 +54,44 @@ Before Stage 1, one Batch on both Sites leaves Bundle A active. Before the first
 ## Procedure
 
 1. Lock one Git SHA for the Controller and the PPU. A change of version, FPGA images, Bundles or system packages during the run makes it a new run.
-2. Record an idle window of 10 minutes before the deployment, after it and after the last stage, and 5 minutes before and after each stage.
+2. Record the idle windows before and after the deployment as set in [Idle measurement](#idle-measurement), one of the same length after the last stage, and 5 minutes before and after each stage.
 3. Run the stages in order with the product's own retry limit: 0 for the 20 Batches, 2 for every later stage.
 4. Report each stage before the next one starts.
 
 Reuse the tools, checks and report format of the 520-Batch run. They are in the folder `h/` of its [`raw-evidence.tar.xz`](../evidence/hw-validation-520-batch-2026-12-26/raw-evidence.tar.xz); `gate.py` takes the number of Batches, the Sites, the order and the starting Bundle as arguments. Paths and the version need to be set for the new run.
+
+## Idle measurement
+
+| Test | Before the deployment | After the deployment |
+|---|---|---|
+| L1 | None | None |
+| L2, L3 | 180 s | 180 s |
+| L4 | 600 s | 600 s |
+| Any test of CPU, RAM, storage or other resource use | 600 s | 600 s |
+
+- Start only when every service has finished starting and the PPU is in a stable `IDLE`. Record the startup time apart; it is not part of the window.
+- Both windows use the same length, sampling rate, statistics, tools and conditions: the same number of PPUs and Mock PPUs, open consoles and other load. Name every difference in the report.
+- The gates and stop conditions below also apply to the idle windows.
+
+### Background work and the 180 s window
+
+- **Product:** the regular loops of the PPU and the Manager run every few seconds, so 180 s covers them. Expired upload archives are removed at the next upload, not by a timer, so no idle window shows that cleanup. Check this again when a change adds or slows down a loop.
+- **Linux:** package, manual page and log rotation timers run hourly to weekly, so neither length covers them. Record `systemctl list-timers` with each window, and repeat a window in which such a job ran; keep the first record.
+- **Log storage:** journald writes ordinary messages to disk at most every 5 minutes by default. A 180 s window can miss that write, so use 600 s to compare idle SD card writes.
+
+In the 600 s windows of the 520-Batch run and of the version before it, every 180 s part gave the same RAM within 0.7 MiB. The CPU differed by up to 0.3 percentage points on the Z2 and 0.4 on the Controller. Treat a smaller CPU difference between two 180 s windows as noise.
+
+### Extension
+
+Extend the window, and keep the complete record, when:
+
+- the CPU load has not settled;
+- RAM keeps growing;
+- SD card I/O is abnormal;
+- Receipt cleanup has not finished;
+- a background service, the network or STATUS is abnormal.
+
+Extend the other window to the same length, or compare only equal lengths. If the abnormal state continues, the result is not `PASS`; a longer window alone never makes it one. Report the cause, or that it is unknown.
 
 ## Acceptance
 
