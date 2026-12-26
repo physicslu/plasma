@@ -4,9 +4,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 import pytest
 
+from plasma_manager import production_log as pl
 from plasma_manager.bootstrap import BootstrapCredentialStore
 from plasma_manager.registry import PPURegistryStore
 
@@ -62,6 +64,10 @@ seed_release_catalog() {
   fi
   printf 'NEW_PRODUCT_CATALOG\n' > "$catalog_sqlite"
 }
+if [[ "${REAL_LOG:-0}" != 1 ]]; then
+  check_no_open_transactions() { printf 'OPEN_CHECK\n' >> "$root/events"; }
+  start_new_production_log() { printf 'NEW_LOG %s\n' "$2" >> "$root/events"; }
+fi
 require_linux_user_runtime() { :; }
 require_command() { :; }
 resolve_base_python() { :; }
@@ -96,12 +102,13 @@ deploy_profile
 """
 
 
-def invoke(tmp_path: Path, mode: str, *, paired: bool = False, fresh: bool = True) -> subprocess.CompletedProcess[str]:
+def invoke(tmp_path: Path, mode: str, *, paired: bool = False, fresh: bool = True,
+           real_log: bool = False) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["bash", "-c", HARNESS, "test-fresh", str(BACKEND), str(tmp_path)],
         capture_output=True, text=True, timeout=30,
         env={"MODE": mode, "PAIRING": "1" if paired else "0", "FRESH": "1" if fresh else "0",
-             "PATH": "/usr/bin:/bin", "HOME": str(tmp_path)},
+             "REAL_LOG": "1" if real_log else "0", "PATH": "/usr/bin:/bin", "HOME": str(tmp_path)},
         check=False,
     )
 
@@ -130,7 +137,9 @@ def test_development_fresh_state_archives_and_activates_without_journal_migratio
     assert events.count("PPU_IDLE_CHECK") == 3
     assert events.index("SYSTEMCTL --user stop plasma-control-station.service") < (
         events.index("SYSTEMCTL --user stop plasma-local-manager.service"))
-    assert "SYSTEMCTL --user restart plasma-local-manager.service" in events
+    assert events.index("OPEN_CHECK") < events.index("SYSTEMCTL --user stop")
+    assert events.index(f"NEW_LOG {archive[0]}") < events.index(
+        "SYSTEMCTL --user restart plasma-local-manager.service")
     assert "SYSTEMCTL --user restart plasma-control-station.service" in events
     assert "PREFLIGHT_CHECK" not in events
     assert "VERIFY_OK" in events
@@ -155,6 +164,100 @@ def test_development_fresh_state_preserves_pairing_identity(tmp_path: Path) -> N
         "ppu-device-z2-0001", "a" * 32, 7, "controller-1")
     assert (state / "bootstrap-credentials.json").stat().st_mode & 0o777 == 0o600
     assert not (state / "old-journal.json").exists()
+
+
+def real_log_state(tmp_path: Path, *events: dict) -> Path:
+    """A used Controller: real log and history, and the release's real Python."""
+    state = tmp_path / "statehome/plasma/local-control-station"
+    log = pl.ProductionLog(state / pl.DIRECTORY_NAME)
+    log.append([pl.event("CYCLE.SETTLED", outcome, category="DAT", record={
+        "type": "probe", "batch_id": "b1", "n": n, "outcome": outcome})
+        for n, outcome in enumerate(("PASS", "OUTCOME_UNKNOWN"))], barrier=True)
+    for item in events:
+        log.append([item], barrier=True)
+    log.close()
+    python = tmp_path / "releases/new/venv/bin/python"
+    python.parent.mkdir(parents=True)
+    path = ":".join(entry for entry in sys.path if entry)
+    python.write_text(f'#!/bin/bash\n[[ "$1 $2" == "-I -B" ]] || exit 9\n'
+                      f'PYTHONPATH="{path}" exec "{sys.executable}" -B "${{@:3}}"\n')
+    python.chmod(0o755)
+    return state
+
+
+def tree(root: Path) -> dict[str, bytes]:
+    return {str(path.relative_to(root)): path.read_bytes() for path in sorted(root.rglob("*"))
+            if path.is_file() and path.name != pl.LOCK_NAME}
+
+
+def test_development_fresh_state_keeps_pairing_and_history_and_starts_a_real_log(tmp_path: Path) -> None:
+    state = real_log_state(tmp_path)
+    old = tree(state / pl.HISTORY_DIRECTORY_NAME)
+    for turn in (1, 2):                                   # and again on the result
+        result = invoke(tmp_path, "success", paired=True, real_log=True)
+        assert result.returncode == 0, result.stdout + result.stderr
+        history = tree(state / pl.HISTORY_DIRECTORY_NAME)
+        assert old.items() <= history.items() and len(history) == len(old) + 1
+        old = history
+        assert PPURegistryStore((), state / "registry.json").record_by_alias("z2") is not None
+        assert BootstrapCredentialStore(state / "bootstrap-credentials.json").paired("z2")
+        # The Manager's own start on it: used before, and not a lost log.
+        log = pl.ProductionLog(state / pl.DIRECTORY_NAME, established=True)
+        assert log.fresh is False and not any(log.entities(kind) for kind in pl.ENTITY_KINDS)
+        assert [line["data"]["record"]["outcome"] for line in log.scan(events=("CYCLE.SETTLED",))] == [
+            "PASS", "OUTCOME_UNKNOWN"]
+        log.close()
+        seqs = [r["seq"] for name in pl._log_files(state / pl.HISTORY_DIRECTORY_NAME)
+                for _o, _n, r in pl.iter_lines(state / pl.HISTORY_DIRECTORY_NAME / name)]
+        assert seqs == list(range(1, len(seqs) + 1))
+        old = tree(state / pl.HISTORY_DIRECTORY_NAME)
+        assert len(list(state.parent.glob("local-control-station.archive.*"))) == turn
+
+
+OPEN = {
+    "running": {"outcome": None},
+    "unknown": {"outcome": "OUTCOME_UNKNOWN", "acknowledged": False},
+    "ack pending": {"outcome": "PASS", "receipt": {"evidence_ack_pending": True}},
+}
+
+
+def run_event(**fields) -> dict:
+    return pl.event("RUN.ACCEPTED", "r1", entity="run", key="r1", new={"run_id": "r1", **fields})
+
+
+@pytest.mark.parametrize("kind", OPEN)
+def test_development_fresh_state_refuses_open_work_before_any_change(tmp_path: Path, kind: str) -> None:
+    state = real_log_state(tmp_path, run_event(**OPEN[kind]))
+    before = {name: data for name, data in tree(state).items() if name.startswith("production-")}
+    result = invoke(tmp_path, "success", paired=True, real_log=True)
+    assert result.returncode != 0
+    assert "PRODUCTION_LOG_OPEN_ITEMS" in result.stderr and "Run r1" in result.stderr
+    assert {name: data for name, data in tree(state).items() if name.startswith("production-")} == before
+    assert "SYSTEMCTL --user stop" not in (tmp_path / "events").read_text()
+    assert not list(state.parent.glob("local-control-station.archive.*"))
+
+
+def test_work_accepted_after_the_first_check_restores_the_old_state(tmp_path: Path) -> None:
+    state = real_log_state(tmp_path, run_event(**OPEN["unknown"]))
+    before = {name: data for name, data in tree(state).items() if name.startswith("production-")}
+    python = tmp_path / "releases/new/venv/bin/python"     # the first check saw nothing yet
+    python.write_text(python.read_text().replace(
+        "exit 9\n", 'exit 9\n[[ "$5" != check-open ]] || exit 0\n'))
+    result = invoke(tmp_path, "success", paired=True, real_log=True)
+    assert result.returncode != 0 and "PRODUCTION_LOG_OPEN_ITEMS" in result.stderr
+    assert {name: data for name, data in tree(state).items() if name.startswith("production-")} == before
+    assert (tmp_path / "current").resolve() == tmp_path / "releases/old"
+    assert "SYSTEMCTL --user restart plasma-local-manager.service" in (tmp_path / "events").read_text()
+
+
+def test_development_fresh_state_is_the_way_out_of_a_damaged_log(tmp_path: Path) -> None:
+    state = real_log_state(tmp_path, run_event(**OPEN["unknown"]))
+    (state / pl.DIRECTORY_NAME / pl.HEAD_NAME).write_text("{")
+    result = invoke(tmp_path, "success", paired=True, real_log=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "open results cannot be listed" in result.stdout
+    history = "".join(path.read_text() for path in (state / pl.HISTORY_DIRECTORY_NAME).glob("*.log"))
+    assert "open results are unknown" in history and "OUTCOME_UNKNOWN" in history
 
 
 def test_ordinary_deploy_keeps_existing_state_and_preflight(tmp_path: Path) -> None:

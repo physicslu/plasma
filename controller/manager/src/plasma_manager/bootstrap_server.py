@@ -89,6 +89,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
     programming_workflow: BundleProgrammingWorkflow | None = None
     programming_batches: ProgrammingBatchCoordinator | None = None
     mock_fleet: MockFleet | None = None
+    controller_established = False
     runtime_client_factory = PPUHttpClient
     _bootstrap_init_lock = RLock()
 
@@ -125,6 +126,21 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 cls.network_commissioning.write_signer_for = cls.bootstrap_coordinator.gateway_signer
             return cls.bootstrap_coordinator
 
+    @staticmethod
+    def _open_records(build):
+        """Production records that cannot be used block programming only, with
+        the exact reason; status, diagnosis and recovery go on (#1950)."""
+        try:
+            return build()
+        except BootstrapManagerError:
+            raise
+        except (RuntimeError, OSError) as exc:
+            cause = exc if isinstance(exc, ProductionLogError) else exc.__cause__
+            code = cause.code if isinstance(cause, ProductionLogError) else "PRODUCTION_LOG_UNUSABLE"
+            raise ProgrammingError(
+                HTTPStatus.SERVICE_UNAVAILABLE, code.lower(),
+                f"Programming is blocked until the production records are restored: {exc}") from exc
+
     @classmethod
     def _programming(cls) -> BundleProgrammingWorkflow:
         if cls.programming_workflow is not None:
@@ -134,7 +150,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 config = cls._config()
                 journal = (config.registry_state_path.with_name("bundle-programming-runs.json")
                            if config.registry_state_path is not None else None)
-                cls.programming_workflow = BundleProgrammingWorkflow(
+                cls.programming_workflow = cls._open_records(lambda: BundleProgrammingWorkflow(
                     coordinator=cls._bootstrap(),
                     registry=cls.registry_store,
                     gateway_client_factory=cls.runtime_client_factory,
@@ -142,7 +158,8 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                     request_timeout_s=config.request_timeout_s,
                     journal_path=journal,
                     status_observer=cls.aggregator,
-                )
+                    established=cls.controller_established,
+                ))
                 if cls.aggregator is not None:
                     cls.aggregator.on_status_observed = cls.programming_workflow.retry_terminal_evidence_acks
                     cls.aggregator.open_work = cls.programming_workflow.has_open_work
@@ -177,12 +194,12 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 config = self._config()
                 journal = (config.registry_state_path.with_name("programming-batches.json")
                            if config.registry_state_path is not None else None)
-                cls.programming_batches = ProgrammingBatchCoordinator(
+                cls.programming_batches = cls._open_records(lambda: ProgrammingBatchCoordinator(
                     workflow, journal_path=journal,
                     platform_gate=cls.platform_gate_reason,
                     platform_gate_evidence=cls.platform_gate_reason,
                     shared_control_gate=cls.shared_control_gate,
-                    invalidations=getattr(cls.poller, "invalidations", None))
+                    invalidations=getattr(cls.poller, "invalidations", None)))
             return cls.programming_batches
 
     def _mock_fleet(self) -> MockFleet:
@@ -208,7 +225,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             if action != "status" and self._read_json_object():
                 raise ValueError("this request takes no arguments")
             status = getattr(self._mock_fleet(), action)()
-        except MockFleetError as exc:
+        except (MockFleetError, ProgrammingError) as exc:
             self._json(exc.status, {"ok": False, "error": {"code": exc.code, "message": str(exc)}})
         except (ValueError, BootstrapManagerError) as exc:
             self._bootstrap_error(exc)
