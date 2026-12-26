@@ -365,12 +365,14 @@ independent of Batch working-set pruning and PPU Receipt retention. The Log
 Window can load historical dates from `GET /api/programming/history?date=YYYY-MM-DD&offset=0&limit=200`;
 existing per-Batch `/cycles` queries fall back to history after the Batch
 leaves the working set. Restart, PPU replacement and PPU receipt cleanup never
-remove production records. There is no total size cap and PLASMA never deletes a
-file (D10a): the Console lists and downloads files through
-`/api/programming/production-log/files` (state ACTIVE / IN_USE / HISTORY) and
-the user manages old files on the Control Station file system. There is no
-delete route. Beside it, `production-history/` (#1957) keeps the text of every
-event and the JSON that Production History needs; `/history` and `/cycles`
+remove production records. `production-history/` (#1957) keeps the text of every
+event and the JSON that Production History needs. It has no total size cap and
+PLASMA never deletes a file of it: the Console lists and downloads these files
+through `/api/programming/production-log/files` (state ACTIVE / HISTORY; every
+chunk has a `file_id`, and chunks with different ones must not be joined), and
+the user manages old ones on the Control Station file system. There is no delete
+route. Files of `production-log/` that no open work needs are deleted at
+rotation. `/history` and `/cycles`
 answer from it, and `/cycles` reports `missing_records` and `missing_files`. A
 finished Batch whose log files are gone answers 404
 `programming_batch_detail_unavailable`. Clear Console only hides what the view shows. Below `min_free_bytes` (256 MiB default),

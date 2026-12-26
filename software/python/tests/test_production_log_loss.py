@@ -152,9 +152,11 @@ def start_new(root: Path, archive: Path) -> subprocess.CompletedProcess[str]:
                            str(root), str(archive)], capture_output=True, text=True)
 
 
-def results(root: Path) -> Path:
+def results(root: Path, older: bool = False) -> Path:
     """A used Controller with one PASS and one UNKNOWN Cycle in two files."""
     log = pl.ProductionLog(root / pl.DIRECTORY_NAME)
+    if older:                       # it never deletes a log file (#1957)
+        log._reclaim = lambda: None
     for n, outcome in enumerate(("PASS", "OUTCOME_UNKNOWN")):
         log.append([
             pl.event("RUN.RESULT", outcome, category="DAT",
@@ -187,7 +189,7 @@ def sequence(directory: Path) -> list[int]:
 def test_a_new_log_keeps_history_and_unknowns_and_repeats_nothing(tmp_path, case):
     state, archive = tmp_path / "state", tmp_path / "state.archive.1"
     state.mkdir()
-    history = results(state)
+    history = results(state, older="older Manager" in case)
     full = tree(history)
     refused = start_new(state, tmp_path)
     assert refused.returncode != 0 and "PRODUCTION_LOG_EXISTS" in refused.stderr

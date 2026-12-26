@@ -80,7 +80,7 @@ MAX_RECORD_BYTES = 256 * 1024 * 1024
 #: Free space kept back for in-flight transactions (new work is refused below).
 DEFAULT_MIN_FREE_BYTES = 256 * 1024 * 1024
 CONSOLE_CAPACITY = 2000
-#: Most files one rotation compares before deleting them (bounds the pause).
+#: Most files one rotation deletes (bounds its pause).
 RECLAIM_FILES = 2
 #: An append fsyncs when the oldest unsynced byte is at least this old.
 FLUSH_MAX_AGE_S = 1.0
@@ -627,8 +627,9 @@ class ProductionLog:
         self._console: collections.deque[dict[str, Any]] = collections.deque(maxlen=CONSOLE_CAPACITY)
         self._open: dict[str, dict[str, Any]] = {}
         self._first_file: dict[str, dict[str, str]] = {}
-        #: Result of ``_proof`` per older log file.
-        self._proofs: dict[str, tuple[int, ...] | bool] = {}
+        #: Identity of each closed file and of its permanent copy, once the
+        #: copy is known to be complete and on disk (``_reclaim``).
+        self._pairs: dict[str, tuple[tuple[int, ...], ...]] = {}
         #: Process epoch: a Console line is ``(epoch, seq)``.
         self.epoch = secrets.token_hex(8)
         self.stats: collections.Counter[str] = collections.Counter()
@@ -749,24 +750,33 @@ class ProductionLog:
                                          f"{kept[-1]} has no production-log file")
             first = kept[-1] if kept else self.recovered_from
             for name in own:
-                if first is not None and file_order(name) >= file_order(first):
-                    self._complete_history_file(name)
+                self._complete_history_file(
+                    name, first is not None and file_order(name) >= file_order(first))
             if os.name != "nt":
                 _fsync_directory(self.history)
         except OSError as exc:
             raise ProductionLogError("PRODUCTION_HISTORY_UNAVAILABLE", str(exc)) from exc
 
-    def _complete_history_file(self, name: str) -> None:
+    def _complete_history_file(self, name: str, add: bool) -> None:
+        """``add`` what the permanent file lacks. An older file is only
+        compared, and only if it could be reclaimed."""
         path = self.history / name
+        with (self.directory / name).open("rb") as stream:
+            marked = b'"reclaimable":true' in stream.readline().rpartition(b"\t")[2]
+        if not add and not (marked and path.exists()):
+            return
         have = path.read_bytes() if path.exists() else b""
-        same, missing, last = 0, bytearray(), 0
-        for _offset, _length, record in iter_lines(self.directory / name):
+        same, missing, last, whole = 0, bytearray(), 0, 0
+        for _offset, length, record in iter_lines(self.directory / name):
+            whole += length
             line = kept_line(record["line"].encode("ascii"), record["event"], record["data"])
             last = record["seq"]
             if not missing and have.startswith(line, same):
                 same += len(line)
             else:
                 missing += line
+        if not add and (missing or same != len(have)):
+            return
         for line in have[same:].split(b"\n")[:-1]:
             try:
                 ahead = parse_line(line)["seq"] > last
@@ -776,16 +786,23 @@ class ProductionLog:
                 # Recovery lost durable events: never decide without them.
                 raise ProductionLogError("PRODUCTION_HISTORY_AHEAD",
                                          f"{name} holds events the production log lost")
-        if last == 0 or (same == len(have) and not missing):
+        if last == 0:
             return
         if not path.exists():
             _create_log_file(path)
         with path.open("r+b") as stream:
-            stream.truncate(same)
-            stream.seek(same)
-            stream.write(missing)
-            stream.flush()
+            if missing or same != len(have):
+                stream.truncate(same)
+                stream.seek(same)
+                stream.write(missing)
+                stream.flush()
             os.fsync(stream.fileno())
+        if marked and whole == (self.directory / name).stat().st_size:  # no torn or damaged line
+            self._pairs[name] = self._pair(name)
+
+    def _pair(self, name: str) -> tuple[tuple[int, ...], ...]:
+        return tuple(self._file_stamp(_stat_named_file(directory / name))
+                     for directory in (self.directory, self.history))
 
     def _check_history(self) -> None:
         if self._kept_fd is None:
@@ -1226,6 +1243,8 @@ class ProductionLog:
             self._opening_bytes = 0
             self._active_stamp = self._check_active(0, unchanged=False)
             try:
+                if previous is not None and self.history is not None:
+                    self._pairs[previous] = self._pair(previous)  # written, checked, synced here
                 line = self._open_line(name, reason, previous=previous)
                 if len(line) > self.max_file_bytes:
                     self._failure = "PRODUCTION_LOG_FILE_LIMIT"
@@ -1253,7 +1272,7 @@ class ProductionLog:
                 raise ProductionLogError(self._failure, str(exc)) from exc
             self._console_add(record)
             self.stats["rotations"] += 1
-            if reason != "startup":  # there, open work is not judged yet
+            if previous is not None:  # not at start-up: open work is not judged yet
                 self._reclaim()
             return name
 
@@ -1265,62 +1284,36 @@ class ProductionLog:
         held, the new file and HEAD are durable). Open Batches and Starts are
         whole in LOG.OPEN; an open Run (no ACK yet, UNKNOWN not acknowledged)
         also keeps the files of its first line and its evidence. The active
-        file and the one before it always stay. Any doubt keeps the file."""
+        file and the one before it always stay. Any doubt keeps the file. No
+        content is read here: ``_pairs`` says which copies are complete."""
         names, runs = _log_files(self.directory), self._open.get("run", {})
         first = [self._first_file.get("run", {}).get(key) for key in runs]
-        if self.history is None or names[-1] != self._file or None in first:
+        if names[-1] != self._file or None in first:
             return
         needed = {*first, *((run.get("evidence_ref") or {}).get("file") for run in runs.values())}
-        kept = set(_log_files(self.history))
-        compared, gone, size, stay = 0, [], 0, []
+        gone, size, stay = [], 0, []
         for name in names[:-2]:
-            if name in needed or name not in kept or compared >= RECLAIM_FILES:
+            if name in needed or name not in self._pairs or len(gone) >= RECLAIM_FILES:
                 continue
-            own = self.directory / name
             try:
-                if name not in self._proofs:
-                    self._proofs[name] = proof = self._proof(name)
-                    compared += proof is not False
-                    if proof is True:
-                        stay.append(f"{name} differs from the permanent record")
-                if isinstance(self._proofs[name], bool):
-                    continue
-                if self._proofs[name] != self._file_stamp(_stat_named_file(self.history / name)):
-                    del self._proofs[name]  # changed since: compare it again
-                    continue
-                length = own.stat().st_size
-                own.unlink()
+                if self._pair(name) != self._pairs[name]:
+                    raise FileNotFoundError("changed")
+                (self.directory / name).unlink()
             except OSError as exc:  # for example open in another program: next time
                 stay.append(f"{name} {type(exc).__name__}")
-                continue
-            del self._proofs[name]
-            gone.append(name)
-            size += length
+                if not isinstance(exc, FileNotFoundError):
+                    continue
+                stay[-1] = f"{name} it or its permanent copy was changed or removed"
+            else:
+                gone.append(name)
+                size += self._pairs[name][0][2]
+            del self._pairs[name]
         if gone or stay:
             self.stats["reclaimed_files"] += len(gone)
             self.append([event(
                 "LOG.RECLAIMED", f"{len(gone)} files {size} B: {' '.join(gone) or 'none'}"
                 + (f"; kept: {', '.join(stay)}" if stay else ""),
                 severity="WARN" if stay else "INFO", files=gone, bytes=size, kept=stay)])
-
-    def _proof(self, name: str) -> tuple[int, ...] | bool:
-        """The identity of the permanent file, once it is on disk with every
-        line of ``name``. False: not marked, so an older Manager wrote it.
-        True: not the same, or ``name`` ends torn."""
-        with (self.directory / name).open("rb") as own, (self.history / name).open("r+b") as kept:
-            for number, line in enumerate(own):
-                try:
-                    record = parse_line(line[:-1] if line.endswith(b"\n") else b"")
-                except (ValueError, UnicodeDecodeError):
-                    return True
-                if number == 0 and record["data"].get("reclaimable") is not True:
-                    return False
-                if kept.readline() != kept_line(line, record["event"], record["data"]):
-                    return True
-            if kept.read(1):
-                return True
-            os.fsync(kept.fileno())  # start-up does not sync a file it finds complete
-            return self._file_stamp(os.fstat(kept.fileno()))
 
     # ---------------------------------------------------------- file access
     def files(self) -> list[dict[str, Any]]:

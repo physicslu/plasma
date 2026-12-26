@@ -186,19 +186,28 @@ def other_text(path):
     path.write_bytes(data.replace(b" RUN.RESULT ", b" RUN.RESULX ", 1))
 
 
+@pytest.mark.parametrize("restart", [False, True])
 @pytest.mark.parametrize("damage", [cut, longer, other_json, other_text, os.unlink])
-def test_a_file_whose_permanent_record_differs_stays(tmp_path, monkeypatch, damage):
+def test_a_file_whose_permanent_record_differs_stays(tmp_path, monkeypatch, damage, restart):
+    """Seen by its identity while the Manager runs, by its content at start-up."""
     with monkeypatch.context() as patch:
         no_reclaim(patch)
         log = fill(tmp_path)
     target = names(log)[1]
+    if restart:
+        log.close()
     damage(log.history / target)
+    left = (log.history / target).read_bytes() if damage is not os.unlink else None
+    if restart:
+        log = opened(tmp_path, Clock())
+        if left is not None:
+            assert (log.history / target).read_bytes() == left       # never repaired silently
     for _ in range(3):
         log.rotate("manual")
     assert target in names(log) and len(names(log)) == 3
     notes = [entry for entry in reclaimed(log) if target in entry["line"].split("; kept")[-1]
              and "; kept" in entry["line"]]
-    assert len(notes) == (0 if damage is os.unlink else 1)           # said once
+    assert len(notes) == (0 if restart else 1)                       # said once
     assert all(entry["severity"] == "WARN" for entry in notes)
 
 
@@ -216,37 +225,37 @@ def test_a_file_with_a_torn_end_stays(tmp_path):
     assert names(log)[0] == torn and len(names(log)) == 3
 
 
-def test_a_permanent_record_that_changes_after_the_comparison_is_compared_again(tmp_path, monkeypatch):
+def test_a_restart_compares_what_it_did_not_write_and_a_rotation_reads_nothing(tmp_path, monkeypatch):
     with monkeypatch.context() as patch:
         no_reclaim(patch)
-        log = fill(tmp_path)
-    target = names(log)[0]
-    real = pl.ProductionLog._proof
-
-    def replaced(self, name):
-        proof = real(self, name)
-        if name == target:
-            cut(self.history / name)
-        return proof
-    with monkeypatch.context() as patch:
-        patch.setattr(pl.ProductionLog, "_proof", replaced)
-        log.rotate("manual")
-    assert target in names(log)
+        log = fill(tmp_path, files=4)
+        log.close()
+    log = opened(tmp_path, Clock())
+    assert set(log._pairs) == set(names(log)[:-1])
+    monkeypatch.setattr(pl.Path, "read_bytes", lambda self: pytest.fail(f"read {self}"))
+    have = names(log)
     log.rotate("manual")
-    assert target in names(log)                                     # now it differs
+    log.rotate("manual")
+    log.rotate("manual")
+    assert not set(have[:-1]) & set(names(log))
 
 
-def test_the_permanent_record_is_on_disk_before_the_log_file_goes(tmp_path, monkeypatch):
-    with monkeypatch.context() as patch:
-        no_reclaim(patch)
-        log = fill(tmp_path)
-    target, order = names(log)[0], []
-    kept = os.stat(log.history / target).st_ino
+@pytest.mark.parametrize("restart", [False, True])
+def test_the_permanent_record_is_on_disk_before_the_log_file_goes(tmp_path, monkeypatch, restart):
+    log, order = opened(tmp_path, Clock()), []
     fsync, unlink = os.fsync, pl.Path.unlink
+    closed_run(log, "r")
+    target = log._file
+    if restart:                                                     # lines written, never synced
+        log._supersede()
+    kept = os.stat(log.history / target).st_ino
     monkeypatch.setattr(os, "fsync", lambda fd: (order.append(("sync", os.fstat(fd).st_ino)),
                                                  fsync(fd))[1])
     monkeypatch.setattr(pl.Path, "unlink", lambda self, *a, **k: (
         order.append(("unlink", self.name)), unlink(self, *a, **k))[1])
+    if restart:
+        log = opened(tmp_path, Clock())
+    log.rotate("manual")
     log.rotate("manual")
     assert order.index(("sync", kept)) < order.index(("unlink", target))
 
@@ -257,14 +266,12 @@ def test_a_file_that_cannot_be_deleted_is_tried_again(tmp_path, monkeypatch):
         no_reclaim(patch)
         log = fill(tmp_path, files=6)
     stuck = names(log)[0]
-    unlink, proofs, real = pl.Path.unlink, [], pl.ProductionLog._proof
+    unlink = pl.Path.unlink
 
     def busy(self, *args, **kwargs):
         if self.name == stuck and self.parent == log.directory:
             raise PermissionError(13, "in use")
         return unlink(self, *args, **kwargs)
-    monkeypatch.setattr(pl.ProductionLog, "_proof",
-                        lambda self, name: (proofs.append(name), real(self, name))[1])
     with monkeypatch.context() as patch:
         patch.setattr(pl.Path, "unlink", busy)
         for _ in range(5):
@@ -273,7 +280,7 @@ def test_a_file_that_cannot_be_deleted_is_tried_again(tmp_path, monkeypatch):
         assert log.failure() is None
         closed_run(log, "after")                                     # production goes on
     log.rotate("manual")
-    assert stuck not in names(log) and proofs.count(stuck) == 1
+    assert stuck not in names(log)
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows refuses to delete an open file")
@@ -298,12 +305,12 @@ def test_one_rotation_compares_a_bounded_number_of_files(tmp_path, monkeypatch):
     while left > 2:
         log.rotate("manual")
         now = len(names(log))
-        assert now >= left + 1 - pl.RECLAIM_FILES
+        assert now == max(2, left + 1 - pl.RECLAIM_FILES)
         left = now
         assert log.stats["rotations"] < 40
 
 
-@pytest.mark.parametrize("step", ["_reclaim", "_proof", "unlink", "append"])
+@pytest.mark.parametrize("step", ["_reclaim", "_pair", "unlink", "append"])
 def test_a_crash_at_any_step_of_the_rotation_loses_nothing(tmp_path, monkeypatch, step):
     class Crash(BaseException):
         pass
@@ -332,7 +339,7 @@ def test_a_crash_at_any_step_of_the_rotation_loses_nothing(tmp_path, monkeypatch
             patch.setattr(pl.ProductionLog, step, crash)
         with pytest.raises(Crash):
             log.rotate("manual")
-    assert (target in names(log)) == (step in ("_reclaim", "_proof"))
+    assert (target in names(log)) == (step in ("_reclaim", "_pair"))
     log._supersede()                                                # the process is gone
     again = opened(tmp_path, Clock())
     assert set(again.entities("run")) == {"open"}
@@ -465,6 +472,30 @@ def test_the_mark_is_the_only_change_of_the_format(tmp_path):
     assert first["data"]["reclaimable"] is True
     assert json.loads((log.history / log._file).read_bytes().splitlines()[0].split(b"\t")[1]) == {
         "schema": pl.SCHEMA, "previous_file": None}
+
+
+def test_a_new_log_after_an_archive_deletes_nothing_and_keeps_all_history(tmp_path):
+    """#1950 start-new after a reclaim: permanent files have no log file."""
+    log = fill(tmp_path, files=5)
+    log.close()
+    text = [line for _, line, _ in parts(log.history)]
+    assert len(kept_names(log)) == 6 and len(names(log)) == 2
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    os.replace(log.directory, archive / log.directory.name)
+    before = {path.name: path.read_bytes() for path in log_files(archive / log.directory.name)}
+    pl.start_new_log(tmp_path, archive)
+    log = opened(tmp_path, Clock())
+    for index in range(4):
+        closed_run(log, f"n{index}")
+        log.rotate("manual")
+    now = [line for _, line, _ in parts(log.history)]
+    assert now[:len(text)] == text and len(names(log)) == 2
+    seqs = [int(line.split(b" ")[1]) for line in now]
+    assert seqs == sorted(set(seqs))
+    assert len(list(log.scan(events=["RUN.RESULT"]))) == 9           # each Run once
+    assert before == {path.name: path.read_bytes()
+                      for path in log_files(archive / log.directory.name)}
 
 
 def test_a_staged_log_without_a_permanent_record_deletes_nothing(tmp_path):

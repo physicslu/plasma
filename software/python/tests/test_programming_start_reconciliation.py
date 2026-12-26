@@ -602,6 +602,7 @@ def test_start_records_stay_bounded_at_the_retention_cap(tmp_path, monkeypatch):
     cap = 8
     monkeypatch.setattr(programming, "MAX_STARTS_RETAINED", cap)
     workflow, coord, gateway = ops_workflow(tmp_path)
+    workflow.production_log._reclaim = lambda: None     # every LOG.OPEN is read below
     issued, sizes = [], []
     for round_ in range(4):
         issued += [issue(workflow) for _ in range(cap)]
