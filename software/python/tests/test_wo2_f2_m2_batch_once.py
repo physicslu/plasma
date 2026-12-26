@@ -26,6 +26,7 @@ import pytest
 from plasma_manager import programming as wf
 from plasma_opf import bundle_v3
 
+from .event_log_fixture import lines
 from .test_ofe1b_resource_reuse_job_image import (
     FW_A, FW_B, assets, c3_route, job_body, route, route_stack, stage_bundle, submit,
 )
@@ -105,8 +106,11 @@ def test_immutable_preparation_runs_once_per_batch_not_per_cycle(tmp_path, repea
     # ...while every Cycle keeps its own plan, start, run, Binding and Job.
     attempts = b.cycles()
     assert len(attempts) == repeat
-    for key in ("plan_id", "run_id", "job_id"):
+    for key in ("run_id", "job_id"):
         assert len({a[key] for a in attempts}) == repeat
+    # The plan is recovery data: the history does not keep its ID (#1957).
+    assert len({line["data"]["new"]["plan"]["plan_id"] for line in lines(tmp_path)
+                if line["event"] == "RUN.ACCEPTED"}) == repeat
     assert len(b.gateway.posts) == repeat
     assert all(p["job_binding"]["site_id"] == 1 for p in b.gateway.posts)
 

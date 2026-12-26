@@ -1940,7 +1940,8 @@ class BundleProgrammingWorkflow:
             self._runs[run.run_id] = run
             # Admission is journalled together with the run, before anything
             # is spawned and before the answer (which may be lost) is sent.
-            events = [self._run_event(run, "RUN.ACCEPTED", "ACCEPTED", new=True)]
+            events = [self._run_event(run, "RUN.ACCEPTED", "ACCEPTED", new=True,
+                                      image_sha256=(plan.payload.get("image_asset") or {}).get("sha256"))]
             known = plan.plan_id in self._starts
             if execution_owner_id is None or known:
                 # An external (issued) start is consumed durably (B0) before

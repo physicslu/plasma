@@ -15,7 +15,7 @@ import pytest
 
 from plasma_manager import production_log as pl
 
-from .event_log_fixture import crash_after, crash_before, event, lines, log_dir
+from .event_log_fixture import crash_after, crash_before, crash_history, event, lines, log_dir
 from .test_programming_batch_repeat import Session, restart
 
 
@@ -30,6 +30,7 @@ def _torn(path, predicate, missing=7):
     name = json.loads((directory / pl.HEAD_NAME).read_text())["file"]
     with open(directory / name, "r+b") as stream:
         stream.truncate(stream.seek(0, 2) - missing)
+    crash_history(directory)
 
 
 def _of_run(run_id, name):

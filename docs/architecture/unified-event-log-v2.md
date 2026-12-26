@@ -8,6 +8,7 @@ are removed. v1 log files are refused, never migrated.
 Source: `controller/manager/src/plasma_manager/production_log.py` (writer,
 parser, fold, recovery), `programming.py` / `programming_batch.py` (events),
 `poller.py` (idle flush). Tests: `software/python/tests/test_manager_event_log*.py`,
+`test_production_history*.py`,
 `test_programming_cycle_settlement_recovery.py`.
 
 ## 1. One log, one line per event
@@ -173,6 +174,54 @@ as missing by history reads, and removed evidence blocks its ACK (CR08).
 Low free space refuses new work while evidence and terminal lines are still
 written.
 
+### Permanent production history (#1957)
+
+```
+<manager state>/production-history/
+  20261215_010203.log        same name, same events, same text as in production-log/
+```
+
+- **Same line, less JSON.** The part before the TAB is the Console text byte
+  for byte, for every event. After it is only what `kept_data` keeps; most
+  events keep `{}`. No JSON is kept elsewhere, and `parse_line` reads both.
+
+| Event | Kept JSON |
+|---|---|
+| `CYCLE.SETTLED`, `BATCH.CONTINUE`, `BATCH.BLOCKED_DISPATCH`, `SITE.TERMINAL` | `record`: the history record. Attempts hold `KEPT_ATTEMPT`; the receipt summary has `image_sha256` (the programmed image's content) |
+| `BATCH.ACCEPTED` | `batch`: identity, ICPN, operations, policy, Profile, targets |
+| `RUN.ACCEPTED` | `image_sha256`: also for a Run that ends without a Receipt |
+| `RUN.RESULT`, not PASS | `result`: outcome, reason, Job, SAFE_OFF verdict and source, Site safety code, flash result, PPU error |
+| `RUN.EVIDENCE` with a PPU error | `error`: code, type, message, source, operation |
+| `RUN.UNKNOWN_ACKNOWLEDGED` | the Run and its acknowledgement |
+| `LOG.OPEN` | `schema`, `previous_file` |
+
+- **It never leads.** Lines are written to it once, right after the fsync that
+  made them durable, without an fsync of its own. Rotation fsyncs it before
+  the next file exists, so only its newest file can be short. Recovery never
+  reads it: an outcome is never decided from it.
+- **Start-up completes it** from `production-log/`: it compares the newest
+  file with what the log gives, cuts a torn end and adds what is missing. A
+  permanent file that holds events the log lost is
+  `PRODUCTION_HISTORY_AHEAD`: the Manager refuses to start, because one of
+  those events may be a submission.
+- A failed write, or a changed, removed or replaced file, latches the log
+  (`PRODUCTION_HISTORY_*`) like any other log failure: no new work and no ACK,
+  and the PPU keeps its Receipt. A restart completes the record.
+- **Readers.** Cycle History and Production History use the permanent file,
+  or the log's own file where there is no permanent one. Console history,
+  Batch detail and the UNKNOWN acknowledgement check use the log's file, then
+  the permanent one. A finished Batch whose log files are gone answers 404
+  `programming_batch_detail_unavailable`; its Cycle History is still served.
+- **Nothing in `production-log/` is deleted** by this change.
+- **Upgrade and downgrade.** The format of `production-log/` is unchanged. At
+  the first start only the file named by HEAD gets a permanent copy; older
+  files stay where they are and are still read. An older Manager ignores
+  `production-history/` and reads its history from `production-log/`; the next
+  newer Manager then adds permanent copies of what it wrote. An older Manager
+  cannot show history whose `production-log/` files the user removed.
+- Moving `production-log/` away by hand means moving `production-history/`
+  with it.
+
 ## 7. API
 
 | Method | Path | Purpose |
@@ -193,5 +242,6 @@ There is no delete route (Manager, ASGI and BFF). The BFF relays only the
 EMode and PMode share one panel. A Manager restart is a new `epoch`; a line
 past `durable_seq` is shown `PENDING`, and after a restart a pending line
 beyond `recovered_last_seq` is shown `LOST` (CR06). Each line can expand to
-its JSON. Download writes the exact file lines; Clear Console only hides
+its JSON; a history line read from the permanent record says that the rest of
+its detail was temporary (`permanent_only`). Download writes the exact file lines; Clear Console only hides
 what the view shows (non-ASCII is shown decoded, kept escaped in the file).

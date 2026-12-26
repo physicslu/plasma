@@ -145,18 +145,6 @@ AWAITING_CONTINUE = "AWAITING_CONTINUE"
 
 
 #: A Site unit's state fields, logged with every unit event.
-def _history_record(data: Mapping[str, Any]) -> dict[str, Any] | None:
-    """A history line's record. A Cycle record takes its attempts and receipt
-    summary from the same line's Site change (CYCLE.SETTLED holds one copy)."""
-    record = data.get("record")
-    if not isinstance(record, dict) or record.get("type") != "cycle" or "attempts" in record:
-        return record
-    change = data.get("set") or {}
-    last = change.get("cycle_last") or {}
-    return {**record, "attempts": change.get("attempts") or [],
-            "receipt": last.get("receipt")}
-
-
 UNIT_STATE = ("status", "outcome", "reason", "failure_domain")
 #: Batch head fields fixed at admission: logged once, in BATCH.ACCEPTED.
 BATCH_FIXED = frozenset({"schema", "batch_id", "start_id", "targets", "operations",
@@ -567,6 +555,7 @@ def _receipt_summary(run: Mapping[str, Any] | None) -> dict[str, Any] | None:
         "resource_set_sha256": receipt.get("observed_resource_set_sha256"),
         "profile_snapshot_sha256": receipt.get("observed_profile_snapshot_sha256"),
         "execution_plan_sha256": receipt.get("observed_execution_plan_sha256"),
+        "image_sha256": receipt.get("observed_image_sha256"),
         "readback_sha256": receipt.get("readback_sha256"),
         "bytes_verified": receipt.get("bytes_verified"),
         "elapsed_ms": receipt.get("elapsed_ms"),
@@ -776,8 +765,7 @@ class ProgrammingBatchCoordinator:
             history = True
             batch_id = str(record.get("batch_id"))
             if batch_id in self._history_lines:
-                self._history_lines[batch_id].append(
-                    (item["file"], item["offset"], item["length"]))
+                self._history_lines[batch_id].append(item["kept"])
         self._retain_locked()
         if self.invalidations is not None:
             self.invalidations.publish("batch")
@@ -870,7 +858,7 @@ class ProgrammingBatchCoordinator:
         days = production_log.day_files(day) if day is not None else None
         result = []
         for line in self.production_log.scan(events=HISTORY_EVENTS, days=days):
-            record = _history_record(line["data"])
+            record = production_log.history_record(line["data"])
             if isinstance(record, dict) and predicate(record, line["at"]):
                 result.append(record)
         return result
@@ -922,6 +910,8 @@ class ProgrammingBatchCoordinator:
             return 0, []  # no state directory: nothing is recorded (D6)
         with self._lock:
             index = list(self._history_index(batch_id))
+            # The permanent record holds durable lines only.
+            self.production_log.flush_pending()
         wanted = list(range(offset, min(len(index), offset + limit)))
         lines: dict[int, dict[str, Any] | None] = {}
         for name in dict.fromkeys(index[seq][0] for seq in wanted):
@@ -931,7 +921,7 @@ class ProgrammingBatchCoordinator:
                 lines[seq] = line
         page = []
         for seq in wanted:
-            record = _history_record((lines.get(seq) or {}).get("data") or {})
+            record = production_log.history_record((lines.get(seq) or {}).get("data") or {})
             # None: the user removed that file (reported, never invented).
             page.append((seq, record if isinstance(record, dict) else None))
         return len(index), page
@@ -1261,12 +1251,21 @@ class ProgrammingBatchCoordinator:
                 or not re.fullmatch(r"[0-9a-f]{32}", batch_id)):
             return None
         state: dict[str, dict[str, Any]] = {}
-        for line in self.production_log.scan(events=None, contains=batch_id):
-            data = line["data"]
-            kind, key = data.get("entity"), str(data.get("key"))
-            if kind in ("batch", "unit") and (key == batch_id or key.startswith(f"{batch_id}#")):
-                production_log.apply(state, {**line, "data": {
-                    k: v for k, v in data.items() if k != "close"}})
+        try:
+            for line in self.production_log.scan(events=None, contains=batch_id, full=True):
+                data = line["data"]
+                kind, key = data.get("entity"), str(data.get("key"))
+                if kind in ("batch", "unit") and (key == batch_id
+                                                  or key.startswith(f"{batch_id}#")):
+                    production_log.apply(state, {**line, "data": {
+                        k: v for k, v in data.items() if k != "close"}})
+        except production_log.ProductionLogError as exc:
+            if exc.code != "PRODUCTION_LOG_DETAIL_UNAVAILABLE":
+                raise
+            raise ProgrammingError(
+                404, "programming_batch_detail_unavailable",
+                "the detail of this finished Batch is no longer kept; its Cycle History "
+                "and results are still available") from exc
         if batch_id not in state.get("batch", {}):
             return None
         try:
@@ -1683,16 +1682,18 @@ class ProgrammingBatchCoordinator:
             total = len(history)
             page = [(seq, record) for seq, record in enumerate(history)
                     if offset <= seq < offset + limit]
-            batch = batch or {}
+            batch, missing = batch or {}, self._missing_files(None)
         else:
-            total, page = self._ledger_page(batch_id, offset, limit)
+            (total, page), missing = self._ledger_page(batch_id, offset, limit), []
         # planned_cycles serves Production History; the page omits it.
         records = [{**{key: value for key, value in record.items() if key != "planned_cycles"},
                     "seq": seq} for seq, record in page if record is not None]
         return {"ok": True, "batch_id": batch_id,
                 "ppu_class": batch.get("ppu_class") or PPU_CLASS_UNKNOWN,
                 "total": total, "offset": offset,
-                "next_offset": offset + len(page), "records": records}
+                "next_offset": offset + len(page), "records": records,
+                # Never a silent gap: a record or a file that is gone.
+                "missing_records": len(page) - len(records), "missing_files": missing}
 
     # ---------------------------------------------------------------- execution
     def _execute(self, batch: dict[str, Any], plan_body: Mapping[str, Any]) -> None:
