@@ -24,8 +24,6 @@ ENV_FOR = {
     "integration": "PLASMACTL_INTEGRATION_BACKEND",
     "integration-verify": "PLASMACTL_VERIFY_BACKEND",
     "local-control-station": "PLASMA_LOCAL_CONTROL_STATION_BACKEND",
-    "swpc-z2like": "PLASMA_SWPC_Z2LIKE_BACKEND",
-    "swpc-z2like-bootstrap": "PLASMA_SWPC_Z2LIKE_BOOTSTRAP_BACKEND",
     "z2-ps": "PLASMA_Z2_PS_BACKEND",
 }
 
@@ -72,8 +70,6 @@ def backends(tmp_path, monkeypatch):
     (["verify", "z2-ps"], ["z2-ps", "verify"]),
     (["status", "z2-ps"], ["z2-ps", "status"]),
     (["logs", "z2-ps"], ["z2-ps", "logs"]),
-    (["verify", "swpc-z2like"], ["swpc-z2like", "verify"]),
-    (["bootstrap-sites", "swpc-z2like"], ["swpc-z2like-bootstrap"]),
     (["install"], ["integration", "install_services"]),
     (["deploy"], ["integration", "deploy"]),
     (["status"], ["integration", "show_status"]),
@@ -94,17 +90,23 @@ def test_profile_commands_delegate_to_existing_backend(backends, argv, expected)
 
 @pytest.mark.parametrize("argv", [
     ["restart", "z2-ps"],             # Coordinator-owned: no out-of-band restart
-    ["restart", "swpc-z2like"],
-    ["logs", "swpc-z2like"],
+    ["install", "swpc-z2like"],       # retired
+    ["deploy", "swpc-z2like"],
+    ["status", "swpc-z2like"],
     ["install", "z2like-demo"],       # retired by #1481
     ["deploy", "z2"],                 # reserved, never an alias
     ["status", "z2-ps", "--extra"],
     ["install", "integration", "--x"],
-    ["bootstrap-sites", "z2-ps"],
     ["update", "integration"],
 ])
 def test_unsupported_or_unsafe_operations_fail_closed_without_backend(backends, argv):
     assert main(argv) == 1
+    assert backends() == []
+
+
+def test_retired_bootstrap_sites_command_does_not_exist(backends):
+    with pytest.raises(SystemExit):
+        main(["bootstrap-sites", "swpc-z2like"])
     assert backends() == []
 
 
@@ -174,15 +176,10 @@ def test_bootstrap_transport_remains_execution_path_neutral():
     assert "path2" not in neutral.lower() and "GITHUB_" not in neutral
 
 
-# Source ownership: nine canonical backends and zero legacy entry paths.
+# Source ownership: four canonical backends and zero legacy entry paths.
 @pytest.mark.parametrize("name", [
     "plasmactl-integration",
     "plasmactl-local-control-station",
-    "plasmactl-swpc-z2like",
-    "plasmactl-swpc-z2like-bootstrap-sites",
-    "plasmactl-swpc-z2like-managed-ingress",
-    "plasmactl-swpc-z2like-orchestrator",
-    "plasmactl-swpc-z2like-programming",
     "plasmactl-verify",
     "plasmactl-z2-ps",
 ])

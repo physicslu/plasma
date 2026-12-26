@@ -13,14 +13,10 @@ Machine output is one JSON object on stdout; errors are JSON on stderr.
 Deployment profiles (executed by the existing platform backends):
   integration            SWPC development/integration host (default; user systemd)
   local-control-station  Linux reference Control Station: Console/BFF + Manager only
-  swpc-z2like            x86_64 PS-only PPU surrogate; root/system systemd
   z2-ps                  Real PYNQ-Z2 ARMv7 PS-only PPU runtime; no PL/Site/IC claim
 
   plasmactl install local-control-station --ppu-endpoint URL [--ppu-alias ALIAS]
   plasmactl deploy|verify|status|logs|restart local-control-station
-  sudo plasmactl install|deploy swpc-z2like [--ppu-id ID] [--facility-id ID]
-  sudo plasmactl verify swpc-z2like     root-read-only surrogate readiness
-  sudo plasmactl bootstrap-sites swpc-z2like
   sudo plasmactl install|deploy z2-ps --release-artifact PATH --gateway-host IPv4 ...
   plasmactl verify|status|logs z2-ps    (restart stays with the Deployment Coordinator)
   plasmactl update|test|restart|web-restart|start|stop|ports|logs [TARGET]
@@ -36,8 +32,7 @@ Programming (Manager Batch API only; never a direct PPU write):
   plasmactl program reconcile (--journal FILE | --start-id ID)
 
 Safety boundary: z2-full remains reserved for PS + PL + Site/Programming
-qualification; `z2` is intentionally not accepted and neither aliases
-swpc-z2like. No profile alone proves PL, FPGA, Site electrical, real-IC
+qualification; `z2` is intentionally not accepted. No profile alone proves PL, FPGA, Site electrical, real-IC
 programming, eight-Site concurrency or production readiness. A program PASS is
 the Manager-reported Batch outcome, not an independent electrical qualification.
 """
@@ -290,9 +285,6 @@ def build_parser() -> argparse.ArgumentParser:
             cmd = subs.add_parser(name, help="integration-host maintenance",
                                   aliases=["restart-web"] if name == "web-restart" else [])
             cmd.add_argument("args", nargs=argparse.REMAINDER)
-    sites = subs.add_parser("bootstrap-sites", help="one-time swpc-z2like Site bootstrap")
-    sites.add_argument("target")
-    sites.add_argument("args", nargs=argparse.REMAINDER)
     hil = subs.add_parser("hil", help="SWPC engineering Blue Pill A/B + CDC harness")
     hil.add_argument("hil_command", choices=("programming",))
     hil.add_argument("args", nargs=argparse.REMAINDER)
@@ -399,8 +391,6 @@ def _maintenance(args: argparse.Namespace) -> int:
             raise operations.OperationError(
                 f"{command} is integration-only and accepts no profile argument")
         return operations.integration(operations.INTEGRATION_ONLY[command])
-    if command == "bootstrap-sites":
-        return operations.bootstrap_sites(args.target, args.args)
     if command == "hil":
         return operations.hil_programming(args.args)
     target, rest = args.target, list(args.args)

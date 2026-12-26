@@ -83,12 +83,11 @@ def test_shared_mock_settings_keeps_module_identity_after_move():
     assert tool.module_name(before) == tool.module_name(after) == name
 
 
-def test_mock_providers_keep_module_identity_after_move():
-    for child in ("configured_mock_provider", "shared_image_mock_provider"):
-        before = f"software/python/plasma_web/{child}.py"
-        after = f"software/mock/src/plasma_web/{child}/__init__.py"
-        name = "plasma_web." + child
-        assert tool.module_name(before) == tool.module_name(after) == name
+def test_mock_provider_keeps_module_identity_after_move():
+    before = "software/python/plasma_web/shared_image_mock_provider.py"
+    after = "software/mock/src/plasma_web/shared_image_mock_provider/__init__.py"
+    name = "plasma_web.shared_image_mock_provider"
+    assert tool.module_name(before) == tool.module_name(after) == name
 
 
 def test_shared_mock_core_keeps_module_identity_after_move():
