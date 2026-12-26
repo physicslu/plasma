@@ -1037,6 +1037,9 @@ def runtime_down_hardware_blockers() -> list[str]:
 # Provision only Chrony and its resolved dependencies. Existing Python and
 # OpenOCD installers retain their own runtime compatibility probes.
 OS_REQUIRED_PACKAGES = ("chrony",)
+# Unattended APT work writes to the SD card during production (#1939). Only
+# the schedule is turned off: manual updates still work.
+APT_TIMERS = ("apt-daily.timer", "apt-daily-upgrade.timer")
 
 
 def _installed_os_packages(runner=None) -> dict[str, str]:
@@ -1060,14 +1063,42 @@ def _chrony_ready() -> bool:
                                check=False).returncode == 0)
 
 
+def _apt_timer_states(runner=None) -> dict[str, str]:
+    """``absent``, ``off``, or the systemd state of a timer that can still run."""
+    states = {}
+    for timer in APT_TIMERS:
+        result = (runner or subprocess.run)(
+            ["systemctl", "show", "-p", "LoadState,UnitFileState,ActiveState", timer],
+            capture_output=True, text=True, check=False)
+        shown = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+        load, unit, active = (shown.get(key) for key in ("LoadState", "UnitFileState", "ActiveState"))
+        if result.returncode or not load or not active:
+            raise DeploymentError(f"cannot read the state of {timer}")
+        if load == "not-found" and active == "inactive":
+            states[timer] = "absent"
+        elif unit in {"disabled", "masked"} and active == "inactive":
+            states[timer] = "off"
+        else:
+            states[timer] = f"{unit or load}/{active}"
+    return states
+
+
+def _timers_on(states: Mapping[str, str]) -> list[str]:
+    return [timer for timer, state in states.items() if state not in {"absent", "off"}]
+
+
 def _os_dependency_evidence(runner=None) -> dict[str, Any]:
     installed = _installed_os_packages(runner)
     missing = sorted(set(OS_REQUIRED_PACKAGES) - installed.keys())
     if missing or not _chrony_ready():
         raise DeploymentError("OS dependencies not ready: " + ", ".join(missing or ["chrony.service"]))
+    timers = _apt_timer_states(runner)
+    if _timers_on(timers):
+        raise DeploymentError(f"automatic APT updates are still on: {timers}")
     return {"packages": {name: installed[name] for name in OS_REQUIRED_PACKAGES},
             "chrony": {"service": "active", "chronyc": "available",
-                       "synchronization": "NOT_VERIFIED"}}
+                       "synchronization": "NOT_VERIFIED"},
+            "automatic_apt": timers}
 
 
 class OSProvisioningRefused(DeploymentError):
@@ -1143,6 +1174,13 @@ def _provision_os_dependencies(packages: Path, *, runner=None,
     # is not a new OS-version or general product admission requirement.
     if action != "reused" and run("dpkg", "--audit").stdout.strip():
         raise DeploymentError("OS dependency provisioning left dpkg audit findings")
+    timers = _timers_on(_apt_timer_states(runner))
+    if timers:
+        before_mutation()
+        # Stops the schedule only. An APT job that already runs is not killed.
+        run("systemctl", "disable", "--now", *timers)
+        if action == "reused":
+            action = "configured"
     return {"action": action, **_os_dependency_evidence(runner)}
 
 
