@@ -463,7 +463,7 @@ def test_controller_product_staging_excludes_source_qualification(tmp_path: Path
                      "plasma_manager/programming_batch.py", "plasma_manager/registry.py"):
         package, filename = relative.split("/", 1)
         assert (source / relative).read_bytes() == (sources[package] / filename).read_bytes()
-    for package in ("plasma_web.mock_runtime_settings", "plasma_web.configured_mock_provider",
+    for package in ("plasma_web.mock_runtime_settings",
                     "plasma_web.shared_image_mock_provider", "plasma_core.mock_flash",
                     "plasma_core.mock_image_store", "plasma_core.mock_profile", "plasma_core.mock_profile_io",
                     "plasma_interfaces.mock", "plasma_server.mock_ppu",
@@ -610,7 +610,7 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     assert "controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py" in inputs["files"]
     assert "controller/storage/src/plasma_web/catalog_sqlite_repository/__main__.py" in inputs["files"]
     assert "software/python/plasma_web/catalog_sqlite_repository.py" not in inputs["files"]
-    for child in ("mock_runtime_settings", "configured_mock_provider", "shared_image_mock_provider"):
+    for child in ("mock_runtime_settings", "shared_image_mock_provider"):
         assert f"software/mock/src/plasma_web/{child}/__init__.py" in inputs["files"]
         assert f"software/python/plasma_web/{child}.py" not in inputs["files"]
     for child in ("mock_flash", "mock_image_store", "mock_profile", "mock_profile_io"):

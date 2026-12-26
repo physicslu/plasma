@@ -6,7 +6,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 LOCAL_CONTROL_STATION = ROOT / "utilities" / "plasmactl" / "backends" / "plasmactl-local-control-station"
 LOCAL_CONTROL_STATION_DOC = ROOT / "docs" / "deployment" / "local-control-station.md"
-SWPC_INSTALLER = ROOT / "scripts" / "swpc-z2like-ppu-install.sh"
 
 
 def test_local_control_station_reachable_target_requires_managed_site_surface() -> None:
@@ -28,15 +27,3 @@ def test_swpc_co_resident_control_station_example_uses_full_gateway() -> None:
     assert "127.0.0.1:18081" in document
     assert "retired by Issue #549" in document
     assert "must remain unused" in document
-
-
-def test_swpc_legacy_host_18081_ingress_is_not_recreated() -> None:
-    installer = SWPC_INSTALLER.read_text(encoding="utf-8")
-
-    assert 'legacy_nginx_conf="/etc/nginx/conf.d/plasma-swpc-z2like-ppu.conf"' in installer
-    assert "retire_legacy_restricted_ingress" in installer
-    assert "listen 127.0.0.1:$proxy_port" not in installer
-    assert "location = /api/health/live" not in installer
-    assert "location = /api/status" not in installer
-    assert "location = /api/settings/sites" not in installer
-    assert '"legacy_restricted_ingress_retired": true' in installer

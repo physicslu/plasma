@@ -355,8 +355,6 @@ def validate_component_build_boundaries() -> None:
         "controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py",
         "controller/storage/src/plasma_web/catalog_sqlite_repository/__main__.py",
         "controller/manager/config/manager.example.yaml",
-        "utilities/plasmactl/backends/plasmactl-swpc-z2like",
-        "utilities/plasmactl/backends/plasmactl-swpc-z2like-orchestrator",
         "utilities/plasmactl/backends/plasmactl-local-control-station",
         "scripts/codex-cloud-worker.sh",
         "demo/tools/mock-cd.py",
@@ -492,7 +490,6 @@ def validate_component_build_boundaries() -> None:
                             "software/mock/src/plasma_server/mock_ppu/__main__.py",
                             "software/mock/src/plasma_server/mock_fleet_role/__main__.py",
                             "software/mock/src/plasma_web/mock_runtime_settings/__init__.py",
-                            "software/mock/src/plasma_web/configured_mock_provider/__init__.py",
                             "software/mock/src/plasma_web/shared_image_mock_provider/__init__.py"):
             for workflow in ("z2-ps-release.yml", "python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml"):
                 assert routes(paths_for(read(workflow), event), mock_source), (workflow, event, mock_source)
@@ -684,7 +681,6 @@ def validate_component_job_scope() -> None:
             ("software/mock/src/plasma_server/mock_ppu/__main__.py", True, False),
             ("software/mock/src/plasma_server/mock_fleet_role/__main__.py", True, False),
             ("software/mock/src/plasma_web/mock_runtime_settings/__init__.py", True, False),
-            ("software/mock/src/plasma_web/configured_mock_provider/__init__.py", True, False),
             ("software/mock/src/plasma_web/shared_image_mock_provider/__init__.py", True, False),
             ("controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py", True, False),
             ("controller/storage/src/plasma_web/catalog_sqlite_repository/__main__.py", True, False),

@@ -6,13 +6,13 @@
 
 **Current deployment control-plane contract.**
 
-`plasmactl` is the one operator entry point for Plasma deployment/runtime lifecycle, diagnosis and Manager Batch programming. Its canonical implementation is the path-neutral Python package [`utilities/plasmactl/`](../../utilities/plasmactl/README.md); `scripts/plasmactl` is only the repository launcher that points it at this checkout's platform backends (and ships in the Z2 PS kit). A deployment **profile** selects a host role and its backend; it does not collapse development-host, Control Station, surrogate-PPU, and real-appliance ownership into one implementation, and the CLI core never calls systemd, sudo or SSH itself.
+`plasmactl` is the one operator entry point for Plasma deployment/runtime lifecycle, diagnosis and Manager Batch programming. Its canonical implementation is the path-neutral Python package [`utilities/plasmactl/`](../../utilities/plasmactl/README.md); `scripts/plasmactl` is only the repository launcher that points it at this checkout's platform backends (and ships in the Z2 PS kit). A deployment **profile** selects a host role and its backend; it does not collapse development-host, Control Station, and real-appliance ownership into one implementation, and the CLI core never calls systemd, sudo or SSH itself.
 
-| Command | integration | local-control-station | swpc-z2like | z2-ps |
-|---|---|---|---|---|
-| `install` / `deploy` / `verify` / `status` | yes | yes | yes | yes |
-| `logs` | yes | yes (user journal, read-only) | no | yes (system journal, read-only) |
-| `restart` | yes | yes (installed release, then verify) | no | no: Deployment Coordinator owns quiescence and Root Guard |
+| Command | integration | local-control-station | z2-ps |
+|---|---|---|---|
+| `install` / `deploy` / `verify` / `status` | yes | yes | yes |
+| `logs` | yes | yes (user journal, read-only) | yes (system journal, read-only) |
+| `restart` | yes | yes (installed release, then verify) | no: Deployment Coordinator owns quiescence and Root Guard |
 
 Current profiles:
 
@@ -20,10 +20,9 @@ Current profiles:
 |---|---|---|---|---|
 | `integration` | SWPC development/integration host | user systemd | repository/runtime environment | none |
 | `local-control-station` | Linux reference Control Station: Console/BFF + Manager + built-in managed Mock fleet (8 PPUs × 8 Sites; started from `/fleet/mock`; `--mock-ppu` starts it at boot) | user systemd | immutable user-local release | none (Mock PPU is simulated) |
-| `swpc-z2like` | x86_64 PS-only PPU surrogate | system systemd | immutable `/opt/plasma/releases/<release-id>` | PS-surrogate software only |
 | `z2-ps` | Real PYNQ-Z2 ARMv7 PS-only PPU | system systemd | GitHub-built Python runtime + immutable PPU release | PS runtime/local diagnostic only |
 
-`z2-full` remains future work and requires PS + PL + Site/Programming qualification. The shorthand `z2` remains unavailable until that full boundary is qualified. Neither is an alias of `swpc-z2like`.
+`z2-full` remains future work and requires PS + PL + Site/Programming qualification. The shorthand `z2` remains unavailable until that full boundary is qualified.
 
 ## First-principles ownership
 
@@ -43,23 +42,20 @@ plasmactl  (utilities/plasmactl/src/plasma_cli/operations.py)
 │   └── utilities/plasmactl/backends/plasmactl-integration
 ├── local-control-station
 │   └── utilities/plasmactl/backends/plasmactl-local-control-station
-├── swpc-z2like
-│   └── utilities/plasmactl/backends/plasmactl-swpc-z2like-orchestrator
-│       └── scripts/swpc-z2like-ppu-install.sh
 └── z2-ps
     └── utilities/plasmactl/backends/plasmactl-z2-ps
         ├── scripts/z2-python-runtime.py
         ├── ps/utilities/install/ppu-z2-installer.py
 ```
 
-All nine backend/verification implementations live in `utilities/plasmactl/backends/`.
-The nine repository backends have no legacy `scripts/plasmactl-*` aliases:
+All four backend/verification implementations live in `utilities/plasmactl/backends/`.
+The repository backends have no legacy `scripts/plasmactl-*` aliases:
 internal callers and tests use `utilities/plasmactl/backends/`, and operators use
 `scripts/plasmactl`. The standalone Z2 release kit intentionally materializes
 its Z2 backend under kit-local `scripts/`; this is not a repository alias.
 This changes neither runtime privilege nor deployment ownership. The local Control Station backend owns only Console/BFF + Manager lifecycle. It never starts a local Plasma Server or Plasma Gateway.
 
-The SWPC backend remains a surrogate-only host adapter. The Z2 backend is distinct: it accepts only a real ARMv7 target at runtime and reuses the canonical PPU release plus the existing Z2 installer instead of reimplementing those internals. The Z2 installer uses one canonical `ppu-z2-installer.py` containing the verified release core and runtime-activation integration.
+The Z2 backend accepts only a real ARMv7 target at runtime and reuses the canonical PPU release plus the existing Z2 installer instead of reimplementing those internals. The Z2 installer uses one canonical `ppu-z2-installer.py` containing the verified release core and runtime-activation integration.
 
 ## Backward compatibility
 
@@ -108,7 +104,7 @@ The Linux reference profile is documented in detail at `docs/deployment/local-co
   --ppu-endpoint http://127.0.0.1:18080
 ```
 
-The PPU endpoint is mandatory on first install and is deployment configuration, not Browser-owned state. HTTP and HTTPS **full Plasma Gateway roots** are accepted; credentials, query strings, fragments and nested paths are rejected. For the co-resident SWPC Z2-like surrogate, `127.0.0.1:18080` is the managed-control Gateway. The former SWPC host `127.0.0.1:18081` diagnostics ingress was retired by Issue #549 and is not a valid Control Station endpoint.
+The PPU endpoint is mandatory on first install and is deployment configuration, not Browser-owned state. HTTP and HTTPS **full Plasma Gateway roots** are accepted; credentials, query strings, fragments and nested paths are rejected. The former SWPC host `127.0.0.1:18081` diagnostics ingress was retired by Issue #549 and is not a valid Control Station endpoint.
 
 Default local bindings:
 
@@ -139,7 +135,7 @@ at the active release.
 ./scripts/plasmactl deploy local-control-station
 ```
 
-Like `swpc-z2like`, this profile activates the repository's current **clean committed HEAD** and does not mutate Git history or fetch/merge source. Source acquisition and runtime activation remain separate responsibilities.
+This profile activates the repository's current **clean committed HEAD** and does not mutate Git history or fetch/merge source. Source acquisition and runtime activation remain separate responsibilities.
 
 Deployment updates the local Manager target, switches the immutable release, restarts only:
 
@@ -169,116 +165,6 @@ This verifies the local runtime/evidence contract, managed-mode BFF wiring, the 
 ### Cross-platform boundary
 
 `local-control-station` is currently the **Linux user-systemd reference deployment**. macOS and Windows package the same Control Station product/runtime contract through platform-native installation/service mechanisms rather than duplicate Programming or Manager functionality.
-
-## SWPC Z2-like operator flow
-
-### First install
-
-```bash
-sudo ./scripts/plasmactl install swpc-z2like
-```
-
-Defaults:
-
-```text
-PPU ID             swpc-z2like-01
-Facility           lab
-Local Gateway      127.0.0.1:18080
-Legacy host 18081  retired; no listener is created
-Plasma Python      reuse qualified evidence, or auto-select exactly one
-                   /opt/plasma/python/*/bin/python3
-```
-
-Operator overrides are explicit:
-
-```bash
-sudo ./scripts/plasmactl install swpc-z2like \
-  --plasma-python /opt/plasma/python/3.12.13/bin/python3 \
-  --ppu-id swpc-z2like-01 \
-  --facility-id lab
-```
-
-There is no `--proxy-port` option after Issue #549. The profile must not recreate the former SWPC host `127.0.0.1:18081` restricted diagnostics ingress.
-
-If zero or multiple Plasma-owned Python runtimes are available and no already-qualified evidence resolves the interpreter, installation fails closed rather than guessing.
-
-A first install is accepted only when no prior SWPC Z2-like install evidence or appliance-owned `/opt/plasma/current`, `/etc/plasma/ppu.yaml`, or system units already exist. A stale Plasma-owned legacy Nginx configuration at `/etc/nginx/conf.d/plasma-swpc-z2like-ppu.conf` is removed transactionally after ownership verification; an unowned file at that path fails closed. This prevents a missing evidence file from being interpreted as permission to overwrite an unknown installation.
-
-If first-install activation fails after that clean boundary is proven, the profile stops/removes only artifacts created inside that prechecked boundary and removes the unqualified target release. Persistent state/log directories are not treated as qualification evidence and are not used to claim installation success.
-
-The SWPC surrogate uses the same P3 privilege boundary as the Z2 PS runtime: Plasma Server owns the authoritative local quiesce socket, Plasma Gateway can reach only the bounded activation-helper socket, and `plasma-runtime-activation.service` can restart exactly `plasma-server.service`. The surrogate remains x86_64 software evidence only.
-
-### Deploy an updated committed source revision
-
-```bash
-sudo ./scripts/plasmactl deploy swpc-z2like
-```
-
-The privileged SWPC profile does **not** fetch or merge Git. It activates the repository's current **clean committed HEAD**. Source control update and privileged host activation are separate responsibilities.
-
-Before any mutation, deployment requires the install evidence, `/opt/plasma/current`, PPU configuration and system units to agree. An evidence/current-release mismatch fails closed. An existing canonical `/etc/plasma/ppu.yaml` is preserved across the upgrade; deployment must not regenerate `sites: []` over saved Desired state. Historical evidence may still contain the former `restricted_ingress` field, but it no longer creates or authorizes a host listener.
-
-Deployment behavior:
-
-```text
-validate existing Plasma-owned installation
-        |
-        v
-prove evidence <-> /opt/plasma/current ownership consistency
-        |
-        v
-compare current Git SHA with install evidence
-        |
-        +-- same SHA -> verify only / idempotent no-op
-        |
-        v
-remove only an inactive, unqualified target from a prior failed retry
-        |
-        v
-snapshot active symlink + owned config/unit/evidence
-        |
-        v
-stop only Plasma system PPU services
-        |
-        v
-run hardened SWPC Z2-like installer
-        |
-        v
-preserve canonical Site Desired + install P3 helper/quiesce wiring
-        |
-        v
-verify readiness + local Site Desired + bounded activation helper
-        |
-        v
-verify host 18081 remains retired + local PS loopback through 18080
-        |
-        +-- PASS -> keep new activation
-        |
-        +-- FAIL -> restore previous activation/config/evidence,
-                    remove unqualified target release, restart old activation
-```
-
-The backend never implicitly stops integration-host **user** systemd services. Port/service ownership conflicts remain fail-closed; the operator must resolve a conflicting integration runtime explicitly.
-
-### Verification
-
-```bash
-sudo ./scripts/plasmactl verify swpc-z2like
-```
-
-This is a local, read-only qualification check of the already installed surrogate. It verifies install evidence/current identity, Plasma-owned canonical config, Server/Gateway/runtime-activation system units, active services, direct local Site Desired API, PS diagnostic loopback through the local Gateway, and absence of the retired host `18081` listener/config. Dynamic canonical Site configuration is accepted within the one-based `id` and `max_supported_sites <= 8` contract.
-
-Managed access is a separate deployment role: Local Control Station uses the full configured Gateway. The x86 surrogate has no public restricted ingress.
-
-It does **not** prove the separately deployed Manager path, ARMv7/PYNQ behavior, PL/FPGA, Site electrical behavior, or real IC programming.
-
-### Status
-
-```bash
-./scripts/plasmactl status swpc-z2like
-```
-
-Status reports installed evidence and service state, including bounded runtime-activation capability and the retired `18081` state; it does not manufacture a PASS claim.
 
 ## Real Z2 PS operator flow
 
@@ -394,20 +280,6 @@ Status reports release ID, source SHA, isolated Plasma Python path, Gateway endp
 
 ## Qualification boundaries
 
-### `swpc-z2like`
-
-```text
-x86_64 SWPC
-+ Plasma Server/Gateway
-+ canonical Site Desired persistence
-+ bounded P3 runtime-activation helper/quiesce wiring
-+ PS diagnostic behavior through local Gateway
-+ host 18081 retirement invariant
-+ production-like filesystem/service ownership
-```
-
-This is not Real Z2 qualification. The retired SWPC host `18081` ingress must not be recreated.
-
 ### `z2-ps`
 
 ```text
@@ -430,7 +302,7 @@ The existing command remains unchanged:
 plasmactl verify fleet
 ```
 
-It validates Manager/Fleet observation. It is not a substitute for `verify local-control-station`, `verify swpc-z2like`, `verify z2-ps`, or Managed PS Loopback, and none of these is a substitute for PL/Site/real-IC acceptance.
+It validates Manager/Fleet observation. It is not a substitute for `verify local-control-station`, `verify z2-ps`, or Managed PS Loopback, and none of these is a substitute for PL/Site/real-IC acceptance.
 
 ### Managed Mock fleet
 

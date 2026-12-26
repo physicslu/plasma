@@ -157,7 +157,6 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
         "plasma_server/mock_ppu/__init__.py",
         "plasma_server/mock_fleet_role/__init__.py",
         "plasma_server/mock_resources/__init__.py",
-        "plasma_web/configured_mock_provider/__init__.py",
         "plasma_web/mock_runtime_settings/__init__.py",
         "plasma_web/shared_image_mock_provider/__init__.py",
     }
