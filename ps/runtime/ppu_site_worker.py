@@ -446,6 +446,7 @@ class _Session:
     runtime_pid: int = 0
     cancel: threading.Event = field(default_factory=threading.Event)
     closed: bool = False
+    used: bool = False  # an operation was started: only a close may end it
     sealed_during: set[int] = field(default_factory=set)
     image: FlashImage | None = None
     flash_range: FlashRange | None = None
@@ -889,6 +890,17 @@ class SiteWorkerCore:
             _require(not (set(sites) & self._sealed), "SITE_SEALED")
             _require(not (set(sites) & self._external_owner_sites()),
                      "EXTERNAL_SITE_OWNER_PRESENT")
+            for owner in {self._site_owners[x] for x in sites if x in self._site_owners}:
+                # The Runtime never got this Session's ID, so it cannot close it.
+                lost = self._sessions[owner]
+                if (lost.owner_kind == OWNER_REST_JOB and not lost.used
+                        and self.clock() >= lost.expires
+                        and not any(self._site_locks[x].locked() for x in lost.sites)):
+                    lost.closed = True
+                    lost.cancel.set()
+                    for site in lost.sites:
+                        del self._site_owners[site]
+                    del self._sessions[owner]
             _require(not (set(sites) & self._site_owners.keys()), "SITE_BUSY")
             if route is not None:
                 _require(not any(other.job_id == job for other in self._sessions.values()),
@@ -970,6 +982,7 @@ class SiteWorkerCore:
             elif op == "read":
                 _require(s.flash_range is not None and s.flash_range.operation == "read",
                          "RANGE_NOT_BOUND")
+            s.used = True
         _require(self.lease_verifier(s.job_id, s.owner_kind), "JOB_LEASE_NOT_HELD")
         if dict(adapter.identity()) != s.identity:
             with self._lock:

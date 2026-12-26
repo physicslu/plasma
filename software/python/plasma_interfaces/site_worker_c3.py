@@ -26,6 +26,7 @@ import json
 import os
 import socket
 import sys
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping
 
@@ -186,6 +187,42 @@ def _refusal(stage: str, exc: SiteWorkerRefused, **context: Any) -> PlasmaError:
 
 
 
+async def _open_session(session_factory: Callable[[], Mapping[str, Any]], context: Mapping[str, Any],
+                        ) -> tuple[Mapping[str, Any], asyncio.CancelledError | None]:
+    """A cancel or the Job limit never loses a Session: the open that a thread has
+    begun is waited for, and the caller closes the Session before it raises the cancel."""
+    started = ended = False
+
+    def open_session() -> Mapping[str, Any]:
+        nonlocal started
+        started = True
+        if ended:
+            raise SiteWorkerRefused("JOB_ENDED_BEFORE_OPEN")
+        return session_factory()
+
+    opening = asyncio.ensure_future(job_timing.in_thread("open_session", open_session))
+    try:
+        return await asyncio.shield(opening), None
+    except asyncio.CancelledError as cancel:
+        ended = True
+        if not started:  # no thread was free: nothing is sent any more
+            opening.cancel()
+        while not opening.done():
+            with suppress(asyncio.CancelledError):
+                await asyncio.wait({opening})
+        error = None if opening.cancelled() else opening.exception()
+        if isinstance(error, SiteWorkerRefused) and error.code.startswith("SITE_WORKER_"):
+            # No valid answer: the Session may exist.
+            raise PlasmaError(
+                ErrorCode.INTERFACE_FAILURE,
+                "C-3 Site Worker open was not confirmed after the Job ended",
+                context={**context, "site_worker_stage": "open", "site_worker_code": error.code,
+                         "outcome_unknown": True}) from None
+        if opening.cancelled() or error is not None:
+            raise
+        return opening.result(), cancel
+
+
 async def _close_quietly(client: SiteWorkerControlClient,
                          session_id: str) -> Mapping[str, Any] | None:
     try:
@@ -287,8 +324,10 @@ async def run_job_operations(
     session_id: str | None = None
     try:
         try:
-            opened = await job_timing.in_thread("open_session", session_factory)
+            opened, cancel = await _open_session(session_factory, context)
             session_id = str(opened["session_id"])
+            if cancel is not None:
+                raise cancel
             if image_operation:
                 bound = await job_timing.in_thread(
                     "bind_image", client.call, "bind_image", session_id=session_id,
