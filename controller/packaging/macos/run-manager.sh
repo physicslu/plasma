@@ -32,8 +32,10 @@ mkdir -p "$USER_DATA_ROOT/state" "$LOG_ROOT"
 export PLASMA_CATALOG_SQLITE_DB
 # The built-in Mock agent the Manager starts and stops for an operator.
 export PLASMA_MOCK_LAUNCH_AGENT=com.plasma.mock
+echo "$(date -u +%FT%TZ) run-manager: started" >>"$LOG_PATH"
 if [ ! -e "$PLASMA_CATALOG_SQLITE_DB" ]; then
   "$PYTHON_PATH" -I "$MANAGER_ENTRY" --seed-catalog "$PLASMA_CATALOG_SQLITE_DB" >>"$LOG_PATH" 2>&1
+  echo "$(date -u +%FT%TZ) run-manager: Catalog seeded" >>"$LOG_PATH"
 fi
 exec "$PYTHON_PATH" -I "$MANAGER_ENTRY" \
   --config "$CONFIG_PATH" >>"$LOG_PATH" 2>&1

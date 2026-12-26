@@ -200,14 +200,34 @@ start_service() {
   /bin/launchctl print "$DOMAIN/$label" >/dev/null
 }
 
+note() {
+  echo "Plasma Control Station installer: $*" >&2
+}
+
+# The installer log is the only record of a failed start once the previous
+# release is restored: say how long a start took, or what launchd saw.
 wait_health() {
   url="$1"
+  label="$2"
   attempt=0
-  while [ "$attempt" -lt 30 ]; do
-    /usr/bin/curl --noproxy '*' -fsS --max-time 2 "$url" >/dev/null 2>&1 && return 0
+  began="$(date +%s)"
+  # The first start seeds the Catalog before the Manager listens. That alone
+  # took 29 s on a slow host, so the limit leaves room for it.
+  while [ "$attempt" -lt 90 ]; do
+    if error="$(/usr/bin/curl --noproxy '*' -fsS --max-time 2 "$url" 2>&1 >/dev/null)"; then
+      note "$label healthy after $(($(date +%s) - began)) s, failed attempts: $attempt"
+      return 0
+    fi
     attempt=$((attempt + 1))
     sleep 1
   done
+  note "$label not healthy after $(($(date +%s) - began)) s, failed attempts: $attempt, last: $error"
+  /bin/launchctl print "$DOMAIN/$label" 2>&1 |
+    /usr/bin/awk '/^\t(state|pid|runs|last exit code|last terminating signal) = /' |
+    while IFS= read -r line; do note "$label launchd: $line"; done
+  /bin/ps -axo pid,ppid,stat,etime,time,command 2>/dev/null |
+    /usr/bin/awk '/Application Support\/Plasma/ && !/awk/' |
+    while IFS= read -r line; do note "process: $line"; done
   return 1
 }
 
@@ -246,10 +266,10 @@ rollback_activation() {
       fi
     done
     if [ "$restored" -eq 1 ] && [ -f "$BACKUP/com.plasma.manager.loaded" ]; then
-      wait_health "http://127.0.0.1:18180/api/health/live" || restored=0
+      wait_health "http://127.0.0.1:18180/api/health/live" com.plasma.manager || restored=0
     fi
     if [ "$restored" -eq 1 ] && [ -f "$BACKUP/com.plasma.console.loaded" ]; then
-      wait_health "http://127.0.0.1:18000/" || restored=0
+      wait_health "http://127.0.0.1:18000/" com.plasma.console || restored=0
     fi
     if [ "$restored" -ne 1 ]; then
       echo "Plasma Control Station installer: manual recovery required; activation backup retained at $BACKUP" >&2
@@ -262,7 +282,9 @@ rollback_activation() {
 }
 trap rollback_activation EXIT
 
+note "release prepared; stopping services"
 stop_services || fail "cannot stop existing LaunchAgents"
+note "services stopped"
 printf '%s\n' "$PYTHON_PATH" > "$INSTALL_ROOT/python-path"
 printf '%s\n' "$NODE_PATH" > "$INSTALL_ROOT/node-path"
 printf '%s\n' "$INSTALL_USER" > "$INSTALL_ROOT/user"
@@ -277,9 +299,9 @@ set_current "$RELEASE_ROOT"
 # Loaded only: the built-in Mock runs when an operator starts it.
 start_service com.plasma.mock || fail "cannot load Mock LaunchAgent"
 start_service com.plasma.manager || fail "cannot start Manager LaunchAgent"
-wait_health "http://127.0.0.1:18180/api/health/live" || fail "Manager health verification failed"
+wait_health "http://127.0.0.1:18180/api/health/live" com.plasma.manager || fail "Manager health verification failed"
 start_service com.plasma.console || fail "cannot start Console LaunchAgent"
-wait_health "http://127.0.0.1:18000/" || fail "Console health verification failed"
+wait_health "http://127.0.0.1:18000/" com.plasma.console || fail "Console health verification failed"
 
 echo "Plasma Control Station $VERSION ($RELEASE_ID) installed for $INSTALL_USER"
 echo "Python: $PYTHON_PATH"

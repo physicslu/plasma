@@ -286,3 +286,38 @@ def test_upgrade_requires_actual_durable_registry_and_config(tmp_path):
     registry.write_bytes(b'{"ppus":[{}]}')
     with pytest.raises(acceptance.InstallerAcceptanceError, match="modified preserved"):
         acceptance._verify_upgrade_state(tmp_path, snapshot)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell")
+@pytest.mark.parametrize("failures, healthy", [(3, True), (40, True), (99, False)])
+def test_health_wait_records_what_a_failed_start_would_otherwise_lose(tmp_path, failures, healthy):
+    import re
+    import subprocess
+    source = (REPO_ROOT / "controller/packaging/macos/postinstall.sh").read_text(encoding="utf-8")
+    functions = "\n".join(re.findall(r"^(?:note|wait_health)\(\) \{\n.*?^\}\n", source, re.M | re.S))
+    stubs = {
+        "curl": f'echo x >> "{tmp_path}/calls"\n'
+                f'[ "$(wc -l < "{tmp_path}/calls")" -gt {failures} ] || {{ echo "refused" >&2; exit 7; }}',
+        "launchctl": "printf '\\tstate = running\\n\\tpid = 42\\n\\truns = 1\\n\\tother = 1\\n'",
+        "ps": "echo '42 1 S 00:31 0:02.10 /Library/Application Support/Plasma/current/bin/run-console.sh'",
+        "sleep": ":",
+    }
+    for name, body in stubs.items():
+        (tmp_path / name).write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        (tmp_path / name).chmod(0o755)
+        functions = re.sub(rf"/(?:usr/)?bin/{name}\b", str(tmp_path / name), functions)
+    result = subprocess.run(
+        ["sh", "-c", f'set -eu\nPATH="{tmp_path}:$PATH"\nDOMAIN=gui/501\n{functions}\n'
+                     'wait_health http://127.0.0.1:18000/ com.plasma.console || exit 1'],
+        text=True, capture_output=True, timeout=60)
+    assert (result.returncode == 0) is healthy
+    calls = len((tmp_path / "calls").read_text(encoding="utf-8").splitlines())
+    if healthy:
+        assert calls == failures + 1
+        assert re.search(rf"com\.plasma\.console healthy after \d+ s, failed attempts: {failures}$", result.stderr.strip())
+    else:
+        assert calls == 90  # still bounded: a dead service fails the install
+        assert re.search(r"com\.plasma\.console not healthy after \d+ s, failed attempts: 90, last: refused", result.stderr)
+        assert "launchd: \tstate = running" in result.stderr and "runs = 1" in result.stderr
+        assert "other = 1" not in result.stderr
+        assert "process: 42 1 S" in result.stderr
