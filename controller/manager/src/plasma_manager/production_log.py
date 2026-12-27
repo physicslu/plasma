@@ -26,8 +26,9 @@ the oldest unsynced byte older than ``FLUSH_MAX_AGE_S``, on the periodic
 Every file begins with ``LOG.OPEN``: the open entities (the minimal
 recovery set). Recovery reads ``HEAD.json`` and that file only. Files rotate
 at start-up, at the UTC date boundary, at the configured size (default
-64 MiB) and on request. Nothing is ever deleted by the Manager: the user
-manages old files on the Control Station file system.
+64 MiB) and on request. Rotation deletes whole older files of this log that
+nothing depends on any more (``_reclaim``); the permanent record is never
+deleted by the Manager.
 
 Permanent record (#1957): ``production-history/`` holds, under the same file
 name, the same line of every event with its text byte for byte and only the
@@ -79,6 +80,8 @@ MAX_RECORD_BYTES = 256 * 1024 * 1024
 #: Free space kept back for in-flight transactions (new work is refused below).
 DEFAULT_MIN_FREE_BYTES = 256 * 1024 * 1024
 CONSOLE_CAPACITY = 2000
+#: Most files one rotation deletes (bounds its pause).
+RECLAIM_FILES = 2
 #: An append fsyncs when the oldest unsynced byte is at least this old.
 FLUSH_MAX_AGE_S = 1.0
 CATEGORIES = ("USR", "NET", "DAT", "PPU", "SYS")
@@ -624,6 +627,9 @@ class ProductionLog:
         self._console: collections.deque[dict[str, Any]] = collections.deque(maxlen=CONSOLE_CAPACITY)
         self._open: dict[str, dict[str, Any]] = {}
         self._first_file: dict[str, dict[str, str]] = {}
+        #: Identity of each closed file and of its permanent copy, once the
+        #: copy is known to be complete and on disk (``_reclaim``).
+        self._pairs: dict[str, tuple[tuple[int, ...], ...]] = {}
         #: Process epoch: a Console line is ``(epoch, seq)``.
         self.epoch = secrets.token_hex(8)
         self.stats: collections.Counter[str] = collections.Counter()
@@ -744,24 +750,33 @@ class ProductionLog:
                                          f"{kept[-1]} has no production-log file")
             first = kept[-1] if kept else self.recovered_from
             for name in own:
-                if first is not None and file_order(name) >= file_order(first):
-                    self._complete_history_file(name)
+                self._complete_history_file(
+                    name, first is not None and file_order(name) >= file_order(first))
             if os.name != "nt":
                 _fsync_directory(self.history)
         except OSError as exc:
             raise ProductionLogError("PRODUCTION_HISTORY_UNAVAILABLE", str(exc)) from exc
 
-    def _complete_history_file(self, name: str) -> None:
+    def _complete_history_file(self, name: str, add: bool) -> None:
+        """``add`` what the permanent file lacks. An older file is only
+        compared, and only if it could be reclaimed."""
         path = self.history / name
+        with (self.directory / name).open("rb") as stream:
+            marked = b'"reclaimable":true' in stream.readline().rpartition(b"\t")[2]
+        if not add and not (marked and path.exists()):
+            return
         have = path.read_bytes() if path.exists() else b""
-        same, missing, last = 0, bytearray(), 0
-        for _offset, _length, record in iter_lines(self.directory / name):
+        same, missing, last, whole = 0, bytearray(), 0, 0
+        for _offset, length, record in iter_lines(self.directory / name):
+            whole += length
             line = kept_line(record["line"].encode("ascii"), record["event"], record["data"])
             last = record["seq"]
             if not missing and have.startswith(line, same):
                 same += len(line)
             else:
                 missing += line
+        if not add and (missing or same != len(have)):
+            return
         for line in have[same:].split(b"\n")[:-1]:
             try:
                 ahead = parse_line(line)["seq"] > last
@@ -771,16 +786,23 @@ class ProductionLog:
                 # Recovery lost durable events: never decide without them.
                 raise ProductionLogError("PRODUCTION_HISTORY_AHEAD",
                                          f"{name} holds events the production log lost")
-        if last == 0 or (same == len(have) and not missing):
+        if last == 0:
             return
         if not path.exists():
             _create_log_file(path)
         with path.open("r+b") as stream:
-            stream.truncate(same)
-            stream.seek(same)
-            stream.write(missing)
-            stream.flush()
+            if missing or same != len(have):
+                stream.truncate(same)
+                stream.seek(same)
+                stream.write(missing)
+                stream.flush()
             os.fsync(stream.fileno())
+        if marked and whole == (self.directory / name).stat().st_size:  # no torn or damaged line
+            self._pairs[name] = self._pair(name)
+
+    def _pair(self, name: str) -> tuple[tuple[int, ...], ...]:
+        return tuple(self._file_stamp(_stat_named_file(directory / name))
+                     for directory in (self.directory, self.history))
 
     def _check_history(self) -> None:
         if self._kept_fd is None:
@@ -1183,6 +1205,8 @@ class ProductionLog:
             "schema": SCHEMA, "reason": reason, "previous_file": previous,
             "epoch": self.epoch, "open": self._open, "first_file": self._first_file,
             "max_file_bytes": self.max_file_bytes if max_file_bytes is None else max_file_bytes}
+        if self.history is not None:
+            data["reclaimable"] = True  # an older Manager never wrote this mark
         if reason == "startup":
             data.update(recovered_from=self.recovered_from, recovered_last_seq=self._seq,
                         tail_bytes_not_applied=self.tail_bytes,
@@ -1219,6 +1243,8 @@ class ProductionLog:
             self._opening_bytes = 0
             self._active_stamp = self._check_active(0, unchanged=False)
             try:
+                if previous is not None and self.history is not None:
+                    self._pairs[previous] = self._pair(previous)  # written, checked, synced here
                 line = self._open_line(name, reason, previous=previous)
                 if len(line) > self.max_file_bytes:
                     self._failure = "PRODUCTION_LOG_FILE_LIMIT"
@@ -1246,32 +1272,68 @@ class ProductionLog:
                 raise ProductionLogError(self._failure, str(exc)) from exc
             self._console_add(record)
             self.stats["rotations"] += 1
+            if previous is not None:  # not at start-up: open work is not judged yet
+                self._reclaim()
             return name
 
     _opening_bytes = 0
 
+    # -------------------------------------------------------------- reclaim
+    def _reclaim(self) -> None:
+        """Delete older files of this log that nothing depends on (#1957; lock
+        held, the new file and HEAD are durable). Open Batches and Starts are
+        whole in LOG.OPEN; an open Run (no ACK yet, UNKNOWN not acknowledged)
+        also keeps the files of its first line and its evidence. The active
+        file and the one before it always stay. Any doubt keeps the file. No
+        content is read here: ``_pairs`` says which copies are complete."""
+        names, runs = _log_files(self.directory), self._open.get("run", {})
+        first = [self._first_file.get("run", {}).get(key) for key in runs]
+        if names[-1] != self._file or None in first:
+            return
+        needed = {*first, *((run.get("evidence_ref") or {}).get("file") for run in runs.values())}
+        gone, size, stay = [], 0, []
+        for name in names[:-2]:
+            if name in needed or name not in self._pairs or len(gone) >= RECLAIM_FILES:
+                continue
+            try:
+                if self._pair(name) != self._pairs[name]:
+                    raise FileNotFoundError("changed")
+                (self.directory / name).unlink()
+            except OSError as exc:  # for example open in another program: next time
+                stay.append(f"{name} {type(exc).__name__}")
+                if not isinstance(exc, FileNotFoundError):
+                    continue
+                stay[-1] = f"{name} it or its permanent copy was changed or removed"
+            else:
+                gone.append(name)
+                size += self._pairs[name][0][2]
+            del self._pairs[name]
+        if gone or stay:
+            self.stats["reclaimed_files"] += len(gone)
+            self.append([event(
+                "LOG.RECLAIMED", f"{len(gone)} files {size} B: {' '.join(gone) or 'none'}"
+                + (f"; kept: {', '.join(stay)}" if stay else ""),
+                severity="WARN" if stay else "INFO", files=gone, bytes=size, kept=stay)])
+
     # ---------------------------------------------------------- file access
     def files(self) -> list[dict[str, Any]]:
-        """Every log file; ACTIVE, IN_USE (needed by an open transaction or
-        Batch: from the oldest open entity's file to ACTIVE) or HISTORY."""
+        """Every file of the history (``history_paths``), ACTIVE or HISTORY."""
         with self._lock:
-            starts = [name for table in self._first_file.values() for name in table.values()]
-            oldest = min(starts, key=file_order) if starts else self._file
             result = []
-            for name in _log_files(self.directory):
+            for name, path in history_paths(self.directory).items():
                 try:
-                    size = self._durable_size if name == self._file else (
-                        self.directory / name).stat().st_size
+                    size = self._readable_size(name, path)
                 except FileNotFoundError:
                     continue
-                if name == self._file:
-                    state = "ACTIVE"
-                elif oldest is not None and file_order(name) >= file_order(oldest):
-                    state = "IN_USE"
-                else:
-                    state = "HISTORY"
-                result.append({"name": name, "size": size, "state": state})
+                result.append({"name": name, "size": size,
+                               "state": "ACTIVE" if name == self._file else "HISTORY"})
             return result
+
+    def _readable_size(self, name: str, path: Path) -> int:
+        """The active file is offered only up to its durable end (CR06)."""
+        if name != self._file:
+            return path.stat().st_size
+        return self._durable_size if self.history is None else self._kept_size
 
     def _checked_name(self, name: str) -> Path:
         if not isinstance(name, str) or not FILE_RE.fullmatch(name):
@@ -1282,17 +1344,20 @@ class ProductionLog:
         return path
 
     def read_chunk(self, name: str, offset: int, limit: int) -> dict[str, Any]:
-        """A byte range of one file, for download. The ACTIVE file is offered
-        only up to its durable end (CR06)."""
+        """A byte range of one file of ``files``, for download. ``file_id`` names
+        the very file it was read from: parts with another one do not belong
+        together."""
         if type(offset) is not int or type(limit) is not int or offset < 0 or not 1 <= limit <= 8 * 1024 * 1024:
             raise ProductionLogError("PRODUCTION_LOG_RANGE_INVALID", "offset >= 0, limit 1..8 MiB")
         with self._lock:
-            path = self._checked_name(name)
-            size = self._durable_size if name == self._file else path.stat().st_size
+            path = history_paths(self.directory).get(name) or self._checked_name(name)
+            size = self._readable_size(name, path)
         with path.open("rb") as stream:
+            info = os.fstat(stream.fileno())
             stream.seek(offset)
             data = stream.read(max(0, min(limit, size - offset)))
         return {"name": name, "offset": offset, "size": size,
+                "file_id": f"{path.parent.name}-{info.st_dev:x}-{info.st_ino:x}",
                 "next_offset": offset + len(data), "eof": offset + len(data) >= size,
                 "data": data.decode("ascii", errors="replace")}
 
@@ -1354,6 +1419,19 @@ class ProductionLog:
                     "next_after": events[-1]["seq"] if events else max(after, 0),
                     "active_file": self._file, "failure": self._failure}
 
+    def _lines(self, path: Path, **options: Any
+               ) -> Iterator[tuple[bool, int, int, dict[str, Any]]]:
+        """``iter_lines``, led by whether it is the permanent record: that one
+        is read when ``path`` was reclaimed after the caller listed it."""
+        for source in dict.fromkeys((path, (self.history or path.parent) / path.name)):
+            permanent = source.parent != self.directory
+            try:
+                for item in iter_lines(source, **options):  # opens it once, before the first line
+                    yield (permanent, *item)
+                return
+            except FileNotFoundError:
+                continue
+
     def console_history(self, day: str, before: int = 0, limit: int = 500) -> dict[str, Any]:
         """Bounded UTC-day pages of persisted lines, newest first, read on demand."""
         if not isinstance(day, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
@@ -1370,20 +1448,17 @@ class ProductionLog:
         newest: list[dict[str, Any]] = []
         for name in reversed(paths):
             page: collections.deque[dict[str, Any]] = collections.deque(maxlen=limit + 1)
-            try:
-                for _offset, _length, record in iter_lines(
-                        paths[name], limit=durable_size if name == active else None):
-                    if (record["seq"] > last_seq or (before and record["seq"] >= before)
-                            or record["at"][:10] != day):
-                        continue
-                    page.append({"seq": record["seq"], "at": record["at"],
-                                 "category": record["category"], "severity": record["severity"],
-                                 "event": record["event"], "line": record["line"],
-                                 "durable": True,
-                                 # The rest of its JSON is no longer kept.
-                                 "permanent_only": paths[name].parent != self.directory})
-            except FileNotFoundError:
-                continue
+            for permanent, _offset, _length, record in self._lines(
+                    paths[name], limit=durable_size if name == active else None):
+                if (record["seq"] > last_seq or (before and record["seq"] >= before)
+                        or record["at"][:10] != day):
+                    continue
+                page.append({"seq": record["seq"], "at": record["at"],
+                             "category": record["category"], "severity": record["severity"],
+                             "event": record["event"], "line": record["line"],
+                             "durable": True,
+                             # The rest of its JSON is no longer kept.
+                             "permanent_only": permanent})
             newest.extend(reversed(page))
             if len(newest) > limit:
                 break
@@ -1414,20 +1489,17 @@ class ProductionLog:
             keep = set(days)
             names = [name for name in names if name[:8] in keep]
         for name in names:
-            try:
-                for offset, length, record in iter_lines(
-                        paths[name], limit=end if name == active else None, contains=needle):
-                    if (wanted is None or record["event"] in wanted) and (
-                            needle is None or needle in record["line"].encode("ascii")):
-                        if full and paths[name].parent != self.directory:
-                            raise ProductionLogError(
-                                "PRODUCTION_LOG_DETAIL_UNAVAILABLE",
-                                f"{name} is no longer in {DIRECTORY_NAME}; only the permanent "
-                                "record of these events is left")
-                        record.update(file=name, offset=offset, length=length)
-                        yield record
-            except FileNotFoundError:
-                continue
+            for permanent, offset, length, record in self._lines(
+                    paths[name], limit=end if name == active else None, contains=needle):
+                if (wanted is None or record["event"] in wanted) and (
+                        needle is None or needle in record["line"].encode("ascii")):
+                    if full and permanent:
+                        raise ProductionLogError(
+                            "PRODUCTION_LOG_DETAIL_UNAVAILABLE",
+                            f"{name} is no longer in {DIRECTORY_NAME}; only the permanent "
+                            "record of these events is left")
+                    record.update(file=name, offset=offset, length=length)
+                    yield record
 
     def missing_files(self, start_file: str | None) -> list[str]:
         """Files of the ``previous_file`` chain from ``start_file`` (or the

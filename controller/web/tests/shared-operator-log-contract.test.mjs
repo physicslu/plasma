@@ -75,7 +75,7 @@ test("mode-local Operator Log styles are placement-only and legacy style sheets 
   await assert.rejects(fs.access(new URL("../app/fleet/production-log.css", import.meta.url)));
 });
 
-test("EMode and PMode share the Controller production log; PLASMA never deletes a log file", async () => {
+test("EMode and PMode share the Controller production log; the user cannot delete a log file", async () => {
   const [shared, production, engineering, hook, api, files, factory, workspace] = await Promise.all([
     source("../app/operator-ui/operator-log-panel.tsx"),
     source("../app/fleet/production-log-panel.tsx"),
@@ -101,6 +101,8 @@ test("EMode and PMode share the Controller production log; PLASMA never deletes 
   for (const surface of [files, api]) {
     assert.doesNotMatch(surface, /method: "DELETE"|deleteProductionLogFile|deletable|window\.confirm/);
   }
+  // A download never joins parts of two different files.
+  assert.match(api, /if \(source !== null && chunk\.file_id !== source\) \{\s*throw new Error/);
   assert.match(factory, /alias=\{batchTargets\[0\]\?\.target\.ppu_id \?\? null\}/);
   assert.match(workspace, /<EngineeringLogPanel logs=\{logs\}/);
   for (const screen of [factory, workspace]) {
