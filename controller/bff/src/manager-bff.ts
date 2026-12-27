@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 const DEFAULT_MANAGER_API_URL = "http://127.0.0.1:18180";
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+export const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 const MAX_MANAGED_REQUEST_BYTES = 29 * 1024 * 1024;
 const MANAGER_TIMEOUT_MS = 130_000;
 const MANAGER_SELECTION_TIMEOUT_MS = 5_000;
@@ -20,7 +20,7 @@ type RegistrySelectionPayload = {
   }>;
 };
 
-function json(status: number, payload: object): Response {
+export function json(status: number, payload: object): Response {
   return Response.json(payload, {
     status,
     headers: {
@@ -229,7 +229,7 @@ async function readManagedBody(request: Request) {
   }
 }
 
-async function relayManagerRequest(
+export async function relayManagerRequest(
   request: Request,
   target: string,
   bodyAllowed: boolean,

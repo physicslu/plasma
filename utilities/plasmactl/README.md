@@ -43,7 +43,8 @@ scripts/plasmactl help                           # checkout: also deployment pro
 Every Manager command takes `--credential-file FILE` (mode 0600), the token file
 of a [machine credential](../../docs/development/plasma-manager.md). Without it
 the CLI is the local Owner. The credential goes only to a loopback Manager or
-over HTTPS, and never into the journal, the output or an error.
+over HTTPS, and never into the journal, the output or an error. With an `https://`
+`--manager-url` the CLI uses that host's [machine API](../../docs/deployment/local-control-station.md#machines-on-other-hosts-af-01).
 
 While waiting, the CLI reads Batch `?view=observation` for current Site/Job
 identity, progress and Cycle counters. Before returning a terminal result,

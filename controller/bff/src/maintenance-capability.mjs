@@ -21,16 +21,17 @@ function capabilitySecret() {
   return secret;
 }
 
-function configuredPublicOrigin() {
-  const raw = process.env[PUBLIC_ORIGIN_ENV] ?? "";
+/** One HTTPS origin from the environment, exactly as configured, or an error. */
+export function configuredHttpsOrigin(name) {
+  const raw = process.env[name] ?? "";
   if (!raw || raw.trim() !== raw) {
-    throw new Error(`${PUBLIC_ORIGIN_ENV} must contain the canonical HTTPS Control Station origin`);
+    throw new Error(`${name} must contain a canonical HTTPS origin`);
   }
   let parsed;
   try {
     parsed = new URL(raw);
   } catch {
-    throw new Error(`${PUBLIC_ORIGIN_ENV} must be a valid absolute HTTPS origin`);
+    throw new Error(`${name} must be a valid absolute HTTPS origin`);
   }
   if (
     parsed.protocol !== "https:" ||
@@ -41,9 +42,13 @@ function configuredPublicOrigin() {
     parsed.hash ||
     parsed.origin !== raw
   ) {
-    throw new Error(`${PUBLIC_ORIGIN_ENV} must be an origin-only HTTPS URL without credentials, path, query, fragment, or trailing slash`);
+    throw new Error(`${name} must be an origin-only HTTPS URL without credentials, path, query, fragment, or trailing slash`);
   }
   return parsed.origin;
+}
+
+function configuredPublicOrigin() {
+  return configuredHttpsOrigin(PUBLIC_ORIGIN_ENV);
 }
 
 function signature(alias, expires, nonce) {
