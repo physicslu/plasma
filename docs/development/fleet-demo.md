@@ -45,18 +45,7 @@ PLASMA_MANAGER_API_URL=http://127.0.0.1:18180
 
 `PLASMA_MANAGER_API_URL` must remain loopback-only in this phase. Do not point it at a remote unauthenticated Manager. A future separate Management Server requires authenticated service-to-service design rather than relaxing this guard.
 
-The Vinext server routes execute in a Cloudflare Worker runtime. Therefore host process variables are not treated as Worker bindings implicitly. `controller/web/vite.config.ts` explicitly bridges the two approved Fleet settings into Worker text bindings and enables `nodejs_compat_populate_process_env` so `/api/fleet` can read the same values through `process.env` inside the Worker runtime:
-
-```text
-systemd / shell environment
-    -> Vite host process
-    -> Cloudflare Vite plugin vars
-    -> Worker bindings
-    -> Worker process.env
-    -> /api/fleet
-```
-
-This boundary is covered by browser E2E: CI enables the Fleet setting on the Vite host process but intentionally starts no Manager. The expected result is a Manager-unavailable response, not `fleet_ui_disabled`; that distinguishes a working host-to-Worker binding bridge from the deployment defect fixed after PR #47.
+The server routes run in Node, in development as in the product, and read these settings from the environment of the Console process. `controller/web/tests/console-runtime.test.mjs` checks this on both servers.
 
 The current `plasmactl` deployment schema does not yet own these Web-only Fleet variables. Integration-host activation therefore remains an explicit runtime configuration step and must not be performed as part of merge or CI validation. First-class deployment-schema wiring can be added separately once the demo behavior is accepted.
 

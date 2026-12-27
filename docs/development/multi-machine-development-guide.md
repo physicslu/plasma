@@ -182,7 +182,6 @@ The Python domain is canonical PPU/Site. New code must not introduce `SITE 0` or
 cd "$PLASMA_REPO/controller/web"
 npm run lint
 npm test
-npm run validate:artifact
 ```
 
 Use `package.json` and `AGENTS.md` as the source of truth for the current Web toolchain and validation contract.

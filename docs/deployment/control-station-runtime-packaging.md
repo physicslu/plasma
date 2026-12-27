@@ -53,9 +53,7 @@ Those remain PPU responsibilities.
 
 ## 3. Console product build
 
-The existing Cloudflare/Mock CD build remains intact for development and existing acceptance workflows.
-
-Product packaging uses a separate build mode:
+The Console has one build. Tests, Mock CD and product packaging use it:
 
 ```text
 PLASMA_PRODUCT_BUILD=1

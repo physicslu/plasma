@@ -39,12 +39,11 @@ if [[ ! -x "$web_dir/node_modules/.bin/vinext" ]]; then
   exit 69
 fi
 
-printf '[codex-cloud] Running Web lint, tests, and artifact validation\n'
+printf '[codex-cloud] Running Web lint and tests (with the product build)\n'
 (
   cd "$web_dir"
   npm run lint
   npm test
-  npm run validate:artifact
 )
 
 printf '%s\n' \

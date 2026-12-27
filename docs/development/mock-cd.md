@@ -69,7 +69,7 @@ Each Engineering Mock PPU is a real in-process `PlasmaServer` runtime backed by 
 - Manager liveness succeeds;
 - Manager aggregates both heterogeneous PPUs;
 - Fleet summary reports 2 current PPUs and 12 Sites;
-- the Vinext/Cloudflare Worker receives Fleet runtime bindings;
+- the product Console receives its Fleet settings from the environment;
 - same-origin `/api/fleet` reaches Manager through the loopback-only BFF;
 - browser Fleet payload remains sanitized and does not expose registered Plasma Gateway Endpoints, raw errors, or observation database paths;
 - `/` resolves to the Control Station product entry;

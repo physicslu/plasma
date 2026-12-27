@@ -32,7 +32,7 @@ def test_mock_cd_is_ephemeral_and_does_not_deploy_real_hosts() -> None:
     assert '"sites": 8' in source
     assert '"sites": 4' in source
     assert '"reported_sites": 12' in source
-    assert '"worker_binding"' in source
+    assert '"web_settings"' in source
     assert '"browser_contract_sanitization"' in source
     assert "RESULT: PASS" in source
 

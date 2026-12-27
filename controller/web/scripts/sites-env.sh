@@ -8,17 +8,13 @@ mkdir -p \
   "${runtime_root}/home" \
   "${runtime_root}/npm-cache" \
   "${runtime_root}/xdg-config" \
-  "${runtime_root}/tmp" \
-  "${runtime_root}/wrangler/logs"
+  "${runtime_root}/tmp"
 
 export SITES_ENV_READY=1
 export SITES_PROJECT_ROOT="${project_root}"
 export HOME="${runtime_root}/home"
 export XDG_CONFIG_HOME="${runtime_root}/xdg-config"
 export TMPDIR="${runtime_root}/tmp"
-export WRANGLER_WRITE_LOGS=false
-export WRANGLER_LOG_PATH="${runtime_root}/wrangler/logs"
-export MINIFLARE_REGISTRY_PATH="${runtime_root}/wrangler/registry"
 
 # The runtime may provide a global npm cache. Keep the image's read-only Sites
 # seed separate and make this project's writable cache authoritative.

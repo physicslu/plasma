@@ -266,13 +266,7 @@ def main() -> None:
         cd.wait_manager_fleet()
         route = cd.assert_mock_route_listed()
 
-        web = cd.start_process(
-            "web",
-            ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(cd.WEB_PORT)],
-            cwd=cd.WEB_DIR,
-            env=cd.web_env(),
-        )
-        processes.append(("web", web))
+        cd.start_web(processes)
         web_fleet = cd.wait_json(
             f"http://127.0.0.1:{cd.WEB_PORT}/api/fleet",
             lambda value: value.get("ok") is True,

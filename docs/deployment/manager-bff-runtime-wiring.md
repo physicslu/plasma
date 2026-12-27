@@ -44,7 +44,7 @@ Environment=PLASMA_MANAGER_PPU_ALIAS=<selected registry alias>
 
 The Vite unit also declares `plasma-manager.service` in `After=` and `Wants=` so service startup ordering matches the same-host BFF dependency.
 
-`vite.config.ts` then bridges these host-process values into the Vinext/Worker runtime. The BFF route independently keeps its loopback-only URL and alias validation.
+The server routes read these values from the process environment. The BFF route independently keeps its loopback-only URL and alias validation.
 
 ## Manager is required (U10, schema v7)
 
