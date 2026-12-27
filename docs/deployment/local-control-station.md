@@ -291,53 +291,62 @@ and evidence. A failed `deploy` restores the previous release, configuration
 and services. Complete releases, configuration of a first install, and the
 Production Log are never removed.
 
-## Engineering deploy preflight (SWPC)
+## Maintenance check and repair
 
-Before constructing a release, and **again immediately before changing the active
-release**, `plasmactl deploy local-control-station` runs the read-only
-`scripts/plasma_cs_deploy_preflight.py`:
+First installation is two commands: `plasmactl install local-control-station`,
+then `plasmactl deploy local-control-station`. The PPU may be offline.
 
-- reads the canonical Manager production log without modifying or deleting
-  evidence; retired journal files block deployment rather than being read;
-- resolves their location from `manager.yaml`'s explicit absolute
-  `manager.registry_state_path`, which must match this profile's state directory;
-  the production log lives under that state directory;
-- requires the production-log HEAD and readable Batch/Run/Start transaction
-  evidence. Missing evidence is not definite idle or proof of a new installation;
-- blocks an active, unresolved or `OUTCOME_UNKNOWN` attempt or Run. An unknown
-  Batch counts as closed only when the log holds the operator's acknowledgement
-  for the exact Run of every unknown Site;
-- validates known terminal outcomes, execution states, transaction identities,
-  and duplicates; a Run with unknown outcome requires
-  an explicit boolean acknowledgement;
-- reconciles every recorded Start through the live Manager GET endpoint:
-  consumed Starts must match their terminal transaction, and issued/voided
-  Starts must prove `NOT_ACCEPTED`. A live `JOURNAL_INCONSISTENT` blocks even
-  when local Batch rows say PASS;
-- requires local Manager health and an observable, idle PPU execution owner
-  (`GET /api/status`: no busy owner, no active Job);
-- fails closed when journal data is unreadable or PPU execution cannot be
-  observed. It does **not** retry, stop or resubmit Jobs.
+Two questions have two owners:
 
-This gate protects against deployment with a job already in flight. It is **not
-an atomic Manager admission barrier**: a concurrent operator could start a new
-Batch after the final snapshot. A true quiesce/maintenance transaction must be
-implemented before claiming race-free unattended or factory deployment.
-SWPC HIL programming is separately controlled and does not implicitly run from
-`deploy`. GitHub PR CI does not run any physical programming.
+- **Software maintenance** (`deploy`, `restart`): is something programming
+  **right now**? plasmactl decides.
+- **Programming a Job:** is everything known that is needed to do it safely?
+  The Manager and the PPU decide, for every Job.
 
-The preflight runs with the active release's venv for dependencies (including
-PyYAML), but imports the candidate production-log reader from the canonical
-`controller/manager/src/` checkout, not the installed Manager package. Missing
-candidate source blocks deployment. It never constructs a workflow/coordinator,
-rewrites journals, acknowledges unknown outcomes, voids Starts or retries a Job.
-A stopped Batch can contain never-submitted `SKIPPED` Sites with no attempts; its
-aggregate outcome must still match the Manager's rule.
+`deploy` and `restart` run `scripts/plasma_cs_deploy_preflight.py --maintenance`
+(read-only). They are refused only while
 
-For an owner work order requiring exclusive maintenance with no new Manager
-admission, two passing snapshots alone are insufficient. Verify that condition
-through the existing operational controls before deploying; otherwise report
-deployment `NOT_RUN`. This preflight does not supply a maintenance lock.
+- the running Manager says that a Batch or Run is unfinished, or
+- a reachable PPU of the Manager's registry reports active Jobs or an `ACTIVE`,
+  `ACQUIRING` or `RELEASING` Reservation. It ends by itself; try again later.
+
+Everything else is printed as `NOTE:` and refuses nothing: an offline PPU, a
+Manager that does not run, a missing or damaged Production Log, an open
+`OUTCOME_UNKNOWN`, a pending evidence ACK, a PPU in recovery. Maintenance
+changes none of them: an UNKNOWN stays open and still blocks programming. An
+offline PPU is neither busy nor proved safe.
+
+`deploy` checks before the build and again right before the change, `restart`
+right before the change. For this last check the Console, where operators start
+work, is stopped; after a refusal it runs again. This is not an atomic admission
+lock: a client that talks to the Manager or a PPU directly is not stopped.
+
+`deploy` also refuses a version that cannot read a Production Log which the
+installed version reads.
+
+| Damage | `restart` | `deploy` |
+|---|---|---|
+| `install.json` lost or not matching the active release | refused, names `deploy` | writes it new |
+| Active release damaged or missing | refused, names `deploy` | builds it again under the next free name (`<sha>-2`); the damaged one is kept |
+| Configuration or unit missing | refused, names `deploy` | writes it new; `--ppu-endpoint` is needed if `profile.env` is lost |
+| Product Catalog missing | restarts, then reports the failure | refused until confirmed, see below |
+
+Damage inside a release that its own self-test does not see: delete its
+`release.json` and deploy again.
+
+**Missing Product Catalog.** Programming Profiles saved in it cannot be
+recovered from the installation. Restore a backup to the same path, or accept
+the loss with `deploy --rebuild-catalog`: the new Catalog holds product data
+only. Left-over SQLite journal files are renamed to `*.lost.*` and kept. An
+existing Catalog is never replaced, also when it is damaged; move it away first.
+A Catalog outside the profile (`PLASMA_LOCAL_CONTROL_STATION_CATALOG_DB`) is
+never rebuilt.
+
+A profile that went through the v1 cutover below keeps its stricter rules: its
+archive, receipt and Production Log HEAD must exist.
+
+Without `--maintenance` the same script is the strict read-only review of the
+open transactions; `deploy` and `restart` do not depend on it.
 
 ## Production Log v1 → UEL v2 (lossless one-time cutover)
 
@@ -448,8 +457,8 @@ Any partially created new State is saved as
 the archived state, installed SHA and user units before recovery. No
 unattended fleet/production migration claim is made.
 
-**Default `deploy` (without the flag) remains the strict, transaction-aware
-deployment path.** `--dev-fresh-state` is not accepted by install, verify
+**Default `deploy` (without the flag) keeps the Controller state and its open
+transactions.** `--dev-fresh-state` is not accepted by install, verify
 or status. The flag never changes PPU/Z2 firmware, FPGA, Site or DUT power.
 
 ## Deploy

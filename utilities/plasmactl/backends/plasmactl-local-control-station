@@ -33,6 +33,7 @@ release_control_plane_dir="ppu-control-plane"
 unit_marker="# Managed by Plasma local-control-station profile"
 registry_state="$state_dir/registry.json"
 dev_fresh_state=0
+rebuild_catalog=0
 # Manager-owned Device Selector Catalog (OPF S5 / PR-C2). A non-editable venv
 # cannot locate repository data, so each immutable release ships the committed
 # data/release trees and the Manager unit points at them explicitly.
@@ -223,7 +224,7 @@ validate_release_selector() {
   [[ -f "$release/venv/bin/python" ]] || return 1
   candidate="$catalog_sqlite"
   # Read-only preparation of a new release must not replace an active DB.
-  if (( dev_fresh_state )) || [[ ! -e "$catalog_sqlite" ]]; then
+  if (( dev_fresh_state )) || [[ "${2:-}" == own-catalog || ! -e "$catalog_sqlite" ]]; then
     candidate="$catalog/$catalog_artifact_file"
   fi
   (
@@ -324,26 +325,45 @@ ensure_nvm_node22_path() {
   fi
 }
 
+# Whether a finished release still works by itself, with its own Catalog.
+release_is_intact() {
+  local release="$1" sha="$2"
+  validate_release "$release" "$sha" &&
+    [[ "$(json_field "$release/release.json" schema_version)" == "2" ]] &&
+    "$release/venv/bin/python" -I -c 'from plasma_manager.asgi import create_app; from plasma_manager.bootstrap_server import BootstrapManagerRequest; create_app(BootstrapManagerRequest)' >/dev/null &&
+    (require_release_control_plane "$release") &&
+    validate_release_selector "$release" own-catalog
+}
+
 prepare_release() {
-  local sha="$1" release npm_bin node_bin
+  local sha="$1" release npm_bin node_bin copy=1 active=""
   release="$(release_dir_for_sha "$sha")"
+  [[ ! -L "$current_link" ]] || active="$(readlink -f "$current_link")"
+  # An earlier repair: the active release is an intact copy of this revision.
+  if [[ "$active" == "$(readlink -f "$release_root")/$(basename "$release")-"* ]] &&
+     release_is_intact "$active" "$sha" 2>/dev/null; then
+    release="$release_root/$(basename "$active")"
+  fi
+  # A damaged release stays as it is: services may still run from it. Its
+  # replacement gets the next free name.
+  while [[ -e "$release/release.json" || ( -n "$active" && "$active" == "$(readlink -f "$release")" ) ]]; do
+    ! release_is_intact "$release" "$sha" 2>/dev/null || break
+    say "release is damaged or not of this revision; it is kept and not used: $release"
+    copy=$((copy + 1))
+    release="$(release_dir_for_sha "$sha")-$copy"
+  done
   # release.json is written last: without it an earlier build was cut off. The
   # maintenance lock is held, so no other build owns this directory.
   if [[ -d "$release" && ! -L "$release" && ! -e "$release/release.json" &&
-        "$(readlink -f "$current_link")" != "$(readlink -f "$release")" ]]; then
+        "$active" != "$(readlink -f "$release")" ]]; then
     say "removing the incomplete release of an interrupted build: $release"
     rm -rf --one-file-system "$release"
   fi
   if [[ -e "$release" ]]; then
-    validate_release "$release" "$sha" || die "existing release is incomplete or belongs to another revision: $release"
-    [[ "$(json_field "$release/release.json" schema_version)" == "2" ]] || die "new activation requires offline ASGI release schema v2"
-    "$release/venv/bin/python" -I -c 'from plasma_manager.asgi import create_app; from plasma_manager.bootstrap_server import BootstrapManagerRequest; create_app(BootstrapManagerRequest)' >/dev/null
-    # Required of the release being activated only: a release built before the
-    # built-in Mock PPU has none, and it must stay a valid active release to
-    # upgrade (and roll back) from.
-    require_release_control_plane "$release"
+    [[ -e "$release/release.json" ]] || die "release path is not a release: $release"
+    # Intact by itself, so this is about the installed Catalog.
     validate_release_selector "$release" || \
-      die "existing release lacks a working Manager Device Selector Catalog: $release"
+      die "the installed Product Catalog does not work with this release; it was not changed: $catalog_sqlite"
     prepared_release="$release"
     return 0
   fi
@@ -630,42 +650,65 @@ print(value)
 PY
 }
 
+# `repair` (deploy): a lost install record, a damaged or missing active release
+# and missing configuration or units are written new. Files of others and the
+# production-log-v1 custody refuse as always.
 require_owned_installation() {
-  [[ -f "$evidence" ]] || die "local Control Station is not installed; run 'plasmactl install local-control-station --ppu-endpoint URL'"
-  [[ -L "$current_link" ]] || die "active release symlink is missing: $current_link"
-  [[ -f "$config_file" && -f "$manager_config" ]] || die "local Control Station configuration is incomplete"
-  [[ -f "$manager_unit" && -f "$console_unit" ]] || die "local Control Station user units are missing"
-  grep -Fxq "$unit_marker" "$manager_unit" || die "Manager unit is not owned by local-control-station profile"
-  grep -Fxq "$unit_marker" "$console_unit" || die "Console unit is not owned by local-control-station profile"
-  local expected observed
-  expected="$release_root/$(json_field "$evidence" release_id)"
-  observed="$(readlink -f "$current_link")"
-  [[ "$observed" == "$expected" ]] || die "install evidence/current release mismatch: evidence=$expected current=$observed"
-  local installed_sha archive="$state_dir.production-log-v1" activated
+  local repair="${1:-}" fix="repair it with 'plasmactl deploy local-control-station'" unit expected observed installed_sha
+  [[ -f "$evidence" || -L "$current_link" || -f "$manager_unit" ]] ||
+    die "local Control Station is not installed; run 'plasmactl install local-control-station --ppu-endpoint URL'"
+  [[ -L "$current_link" || ! -e "$current_link" ]] || die "active release path is not a symlink: $current_link"
+  for unit in "$manager_unit" "$console_unit"; do
+    if [[ -e "$unit" || -L "$unit" || "$repair" != repair ]]; then
+      [[ -f "$unit" ]] || die "local Control Station user unit is missing: $unit; $fix"
+      grep -Fxq "$unit_marker" "$unit" || die "user unit is not owned by local-control-station profile: $unit"
+    fi
+  done
+  observed="$(readlink -f "$current_link" || :)"
+  if [[ "$repair" == repair ]]; then
+    installed_sha="$(json_field "$evidence" git_sha 2>/dev/null)" || installed_sha="$(basename "$observed")"
+    if ! (require_owned_installation) >/dev/null 2>&1; then
+      require_log_custody "$installed_sha"
+      say "the installation is incomplete or damaged; this deploy writes its release link, record, configuration and units new"
+      return 0
+    fi
+  fi
+  [[ -f "$evidence" ]] || die "install record is missing: $evidence; $fix"
+  [[ -L "$current_link" ]] || die "active release symlink is missing: $current_link; $fix"
+  [[ -f "$config_file" && -f "$manager_config" ]] || die "local Control Station configuration is incomplete; $fix"
+  expected="$release_root/$(json_field "$evidence" release_id)" || die "install record is unreadable: $evidence; $fix"
+  [[ "$observed" == "$expected" ]] || die "install evidence/current release mismatch: evidence=$expected current=$observed; $fix"
+  installed_sha="$(json_field "$evidence" git_sha)" || die "install record is unreadable: $evidence; $fix"
+  require_log_custody "$installed_sha"
+  validate_release "$observed" "$installed_sha" || die "active release failed integrity validation; $fix"
+  if [[ -e "$state_dir.production-log-v1/activated.json" ]]; then
+    "$observed/venv/bin/python" -I -B -c 'from plasma_manager.production_log import SCHEMA; assert SCHEMA == "plasma.manager.event-log.v2"' ||
+      die "production-log rollback fence requires the active UEL v2 reader"
+  fi
+}
+
+# The archived v1 log and the first v2 log of the one-time cutover.
+require_log_custody() {
+  local installed_sha="$1" archive="$state_dir.production-log-v1" activated fenced_old_sha
   activated="$archive/activated.json"
   if [[ ! -e "$activated" && ! -L "$activated" &&
         ! -e "$archive/pending.json" && ! -L "$archive/pending.json" ]] &&
      { [[ -e "$archive/custody.json" || -L "$archive/custody.json" ]] ||
-       grep -Fxq "ConditionPathExists=$activated" "$manager_unit"; }; then
+       grep -Fxqs "ConditionPathExists=$activated" "$manager_unit"; }; then
     die "production-log activation receipt missing: reconcile custody; do not remove the startup fence"
   fi
-  installed_sha="$(json_field "$evidence" git_sha)"
-  validate_release "$observed" "$installed_sha" || die "active release failed integrity validation"
   if [[ -e "$activated" || -L "$activated" ]]; then
-    local fenced_old_sha
     fenced_old_sha="$(legacy_release_sha "$activated" old_sha)" ||
       die "production-log activation receipt is invalid"
     [[ -f "$activated" && ! -L "$activated" &&
-       "$installed_sha" != "$fenced_old_sha" &&
-       -d "$state_dir.production-log-v1/production-log" &&
-       -f "$state_dir.production-log-v1/custody.json" &&
-       -f "$state_dir.production-log-v1/v2-initial.json" &&
-       -f "$state_dir.production-log-v1/history.jsonl" ]] ||
+       "${installed_sha:0:12}" != "${fenced_old_sha:0:12}" &&
+       -d "$archive/production-log" &&
+       -f "$archive/custody.json" &&
+       -f "$archive/v2-initial.json" &&
+       -f "$archive/history.jsonl" ]] ||
       die "production-log rollback fence rejects the legacy release or missing archive"
     [[ -f "$state_dir/production-log/HEAD.json" && ! -L "$state_dir/production-log/HEAD.json" ]] ||
       die "activated production-log HEAD missing: reconcile custody; never recreate an unknown ledger"
-    "$observed/venv/bin/python" -I -B -c 'from plasma_manager.production_log import SCHEMA; assert SCHEMA == "plasma.manager.event-log.v2"' ||
-      die "production-log rollback fence requires the active UEL v2 reader"
   fi
 }
 
@@ -727,6 +770,7 @@ verify_profile() {
   grep -Fxq "  registry_state_path: \"$registry_state\"" "$manager_config" || \
     die "Manager configuration lacks the profile runtime registry state path"
   wait_for_http "http://$manager_host:$manager_port/api/health/live" "Manager" || die "Manager liveness failed"
+  [[ -f "$catalog_sqlite" ]] || die "Product Catalog missing: $catalog_sqlite; restore it, or see 'plasmactl deploy local-control-station'"
   wait_for_http "http://$manager_host:$manager_port/api/devices/search?$selector_probe_query" "Manager Device Selector" || \
     die "Manager Device Selector is unavailable (expected HTTP 200 from the Manager-owned Catalog)"
   wait_for_http "http://$console_host:$console_port/" "Control Station Console" || die "Control Station Console health failed"
@@ -740,7 +784,7 @@ verify_profile() {
 status_profile() {
   resolve_base_python
   printf 'Profile:        local-control-station\n'
-  if [[ ! -f "$evidence" ]]; then
+  if [[ ! -f "$evidence" && ! -L "$current_link" && ! -f "$manager_unit" ]]; then
     printf 'Installation:   not-installed\n'
     return 1
   fi
@@ -775,12 +819,10 @@ restart_profile() {
   resolve_base_python
   validate_settings
   require_owned_installation
-  if [[ -f "$state_dir.production-log-v1/activated.json" ]] &&
-     systemctl --user is-active --quiet plasma-local-manager.service; then
-    run_deployment_preflight
-  fi
+  run_deployment_preflight final
   systemctl --user restart plasma-local-manager.service
   systemctl --user restart plasma-control-station.service
+  trap - EXIT
   (( ! mock_autostart )) || systemctl --user restart plasma-mock-ppu.service
   verify_profile
 }
@@ -801,7 +843,7 @@ lock_profile_maintenance() {
 require_clean_first_install_boundary() {
   local path
   for path in "$current_link" "$evidence" "$manager_unit" "$console_unit" "$mock_ppu_unit" "$state_dir.production-log-v1"; do
-    [[ ! -e "$path" && ! -L "$path" ]] || die "first install found pre-existing local-control-station artifact: $path"
+    [[ ! -e "$path" && ! -L "$path" ]] || die "first install found pre-existing local-control-station artifact: $path; 'plasmactl deploy local-control-station' updates or repairs an installation"
   done
 }
 
@@ -855,16 +897,57 @@ backup_file_if_present() {
   fi
 }
 
+restore_file() {
+  if [[ -f "$1" ]]; then cp -a "$1" "$2"; else rm -f -- "$2"; fi
+}
+
+# Refuses only while something is programming now (#1950). The candidate's
+# check runs with the base Python: a damaged release cannot stop it.
+# `final`, right before the change: the Console, where operators start work,
+# stops first and starts again if this or a later step ends the command.
 run_deployment_preflight() {
-  # This is a read-only transaction/PPU-idle snapshot, not an admission lock.
-  # Check again after the possibly lengthy release build, before changing
-  # the current release or restarting the Manager.
-  "$current_link/venv/bin/python" "$repo_root/scripts/plasma_cs_deploy_preflight.py" \
+  if [[ "${1:-}" == final ]] && systemctl --user is-active --quiet plasma-control-station.service; then
+    # The unit wants the Manager; one that was stopped before stays stopped.
+    trap 'trap "" TERM INT HUP; systemctl --user start --job-mode=ignore-dependencies plasma-control-station.service || :' EXIT
+    systemctl --user stop plasma-control-station.service
+  fi
+  "$base_python" -I -B "$repo_root/scripts/plasma_cs_deploy_preflight.py" --maintenance \
     --state-dir "$state_dir" \
-    --manager-config "$manager_config" \
     --manager-url "http://$manager_host:$manager_port" \
     --ppu-endpoint "$ppu_endpoint" || \
-      die "deployment blocked by Manager transaction or PPU execution preflight"
+      die "maintenance refused: something is programming now, or the check failed; nothing was changed, try again later"
+}
+
+release_reads_log() {
+  local attempt
+  for attempt in 1 2 3; do
+    ! "$1/venv/bin/python" -I -B -c 'import sys
+from pathlib import Path
+from plasma_manager import production_log as log
+log.refuse_legacy_state(Path(sys.argv[1]))
+log.read_open_state(Path(sys.argv[1]) / log.DIRECTORY_NAME)' "$state_dir" >/dev/null 2>&1 || return 0
+    sleep 0.3
+  done
+  return 1
+}
+
+# A missing Catalog can be rebuilt with product data only.
+require_catalog_or_confirmation() {
+  [[ ! -f "$catalog_sqlite" ]] || return 0
+  [[ "$catalog_sqlite" == "$state_dir/catalog.sqlite3" ]] ||
+    die "Product Catalog missing: $catalog_sqlite; it is provisioned outside this profile, restore it there"
+  (( rebuild_catalog )) ||
+    die "Product Catalog missing: $catalog_sqlite. Programming Profiles saved in it cannot be recovered from here. Restore a backup to that path and deploy again, or accept their loss with 'deploy --rebuild-catalog': product data only, no saved Programming Profile"
+}
+
+rebuild_missing_catalog() {
+  local release="$1" left
+  # SQLite would apply a journal of the lost file to the new one.
+  for left in "$catalog_sqlite-wal" "$catalog_sqlite-shm" "$catalog_sqlite-journal"; do
+    [[ ! -e "$left" ]] || mv -T "$left" "$left.lost.$(date -u +%Y%m%dT%H%M%SZ).pid$BASHPID"
+  done
+  seed_release_catalog "$release"
+  say "WARNING: Product Catalog rebuilt with product data only; Programming Profiles saved in the lost Catalog are gone"
 }
 
 check_development_ppu_idle() {
@@ -979,12 +1062,17 @@ deploy_profile() {
     legacy=1
     resuming=1
   else
-    require_owned_installation
     if (( ! dev_fresh_state )) && [[ -f "$state_dir/production-log/HEAD.json" ]] &&
       [[ "$(json_field "$state_dir/production-log/HEAD.json" schema 2>/dev/null || true)" == "plasma.manager.production-log.v1" ]]; then
+      require_owned_installation
       previous_release="$(readlink -f "$current_link")"
       old_sha="$(json_field "$evidence" git_sha)"
       legacy=1
+    elif (( dev_fresh_state )); then
+      require_owned_installation
+    else
+      require_owned_installation repair
+      require_catalog_or_confirmation
     fi
   fi
   if (( dev_fresh_state )); then
@@ -1006,7 +1094,11 @@ deploy_profile() {
     check_development_ppu_idle
     check_no_open_transactions "$release"
   elif (( ! legacy )); then
-    run_deployment_preflight
+    run_deployment_preflight final
+    if [[ "$release" != "$(readlink -f "$current_link")" ]] &&
+       release_reads_log "$current_link" && ! release_reads_log "$release"; then
+      die "this version cannot read the production log that the installed version reads; nothing was changed"
+    fi
     if [[ -e "$archive/activated.json" ]]; then
       "$release/venv/bin/python" -I -B -c 'from plasma_manager.production_log import SCHEMA; assert SCHEMA == "plasma.manager.event-log.v2"' ||
         die "production-log rollback fence rejects an incompatible target"
@@ -1018,7 +1110,8 @@ deploy_profile() {
       die "legacy cutover target release path mismatch"
   fi
   if (( ! legacy )); then
-    previous_release="$(readlink -f "$current_link")"
+    previous_release=""
+    [[ ! -L "$current_link" ]] || previous_release="$(readlink -f "$current_link")"
   fi
   # A dev-fresh cutover moves the old state tree. Keep rollback inputs OUTSIDE it.
   backup_dir="$(mktemp -d "$state_home/plasma/local-control-station-deploy-backup.XXXXXX")"
@@ -1062,18 +1155,15 @@ deploy_profile() {
         exit "$rc"
       fi
     fi
-    ln -sfn "$previous_release" "$current_link"
-    [[ -f "$backup_dir/profile.env" ]] && cp -a "$backup_dir/profile.env" "$config_file"
-    [[ -f "$backup_dir/manager.yaml" ]] && cp -a "$backup_dir/manager.yaml" "$manager_config"
-    [[ -f "$backup_dir/install.json" ]] && cp -a "$backup_dir/install.json" "$evidence"
-    [[ -f "$backup_dir/manager.service" ]] && cp -a "$backup_dir/manager.service" "$manager_unit"
-    [[ -f "$backup_dir/console.service" ]] && cp -a "$backup_dir/console.service" "$console_unit"
-    if [[ -f "$backup_dir/mock-ppu.service" ]]; then
-      cp -a "$backup_dir/mock-ppu.service" "$mock_ppu_unit"
-    else
-      rm -f -- "$mock_ppu_unit"
-      systemctl --user stop plasma-mock-ppu.service 2>/dev/null
-    fi
+    # What was missing before this deploy is missing again, never half new.
+    if [[ -n "$previous_release" ]]; then ln -sfn "$previous_release" "$current_link"; else rm -f -- "$current_link"; fi
+    restore_file "$backup_dir/profile.env" "$config_file"
+    restore_file "$backup_dir/manager.yaml" "$manager_config"
+    restore_file "$backup_dir/install.json" "$evidence"
+    restore_file "$backup_dir/manager.service" "$manager_unit"
+    restore_file "$backup_dir/console.service" "$console_unit"
+    restore_file "$backup_dir/mock-ppu.service" "$mock_ppu_unit"
+    [[ -f "$mock_ppu_unit" ]] || systemctl --user stop plasma-mock-ppu.service 2>/dev/null
     systemctl --user daemon-reload
     systemctl --user restart plasma-local-manager.service
     systemctl --user restart plasma-control-station.service
@@ -1144,6 +1234,7 @@ deploy_profile() {
     seed_release_catalog "$release"
     start_new_production_log "$release" "$dev_archive_dir"
   fi
+  (( legacy )) || [[ -f "$catalog_sqlite" ]] || rebuild_missing_catalog "$release"
   [[ -f "$catalog_sqlite" ]] || die "Product Catalog missing; explicit seed or recovery required"
 
   write_profile_config
@@ -1216,6 +1307,8 @@ parse_options() {
         manager_port="$2"; shift 2 ;;
       --dev-fresh-state)
         dev_fresh_state=1; shift ;;
+      --rebuild-catalog)
+        rebuild_catalog=1; shift ;;
       --no-mock-ppu)
         mock_autostart=0; shift ;;
       --mock-ppu)
@@ -1238,11 +1331,16 @@ Linux reference deployment for the local Control Station role:
 Commands:
   install   Build immutable runtime, write user-systemd units/config, do not start
   deploy    Activate current clean committed source, restart and verify local runtime
+            Refused only while something is programming; repairs a lost install
+            record and a damaged release
             --dev-fresh-state: archive old development State and start clean (no migration)
+            --rebuild-catalog: replace a missing Product Catalog with product data
+            only; Programming Profiles saved in the missing file are lost
   verify    Verify Console + Manager (+ Mock PPU enrollment); target PPU reachability is reported separately
   status    Show release, target configuration and user-service state
   logs      Show recent Manager + Console user-service journal lines (read-only)
-  restart   Restart the installed release's user services, then verify
+  restart   Restart the installed release's user services, then verify;
+            refused while something is programming
 
 Options:
   --python PATH          Python >= 3.11 used to build the immutable runtime
@@ -1273,6 +1371,9 @@ shift || true
 parse_options "$@"
 if (( dev_fresh_state )) && [[ "$command" != "deploy" ]]; then
   die "--dev-fresh-state is valid only for deploy"
+fi
+if (( rebuild_catalog )) && [[ "$command" != "deploy" ]]; then
+  die "--rebuild-catalog is valid only for deploy"
 fi
 case "$command" in
   install) install_profile ;;
