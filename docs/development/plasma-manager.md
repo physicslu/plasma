@@ -241,7 +241,8 @@ python -m plasma_manager.machine_auth --config manager.yaml revoke cell-1
 python -m plasma_manager.machine_auth --config manager.yaml list
 ```
 
-Lifetime: 90 days, at most 365. The secret is written only to the new token
+Run it as the user the Manager runs as: a file of another user is unreadable
+for the Manager, and then every machine is refused. Lifetime: 90 days, at most 365. The secret is written only to the new token
 file. Changes apply to the next request without a restart; an accepted Batch
 goes on. `renew` ends the old secret and keeps the identity; a revoked ID is
 never used again. A damaged file refuses every machine and leaves the Owner.
