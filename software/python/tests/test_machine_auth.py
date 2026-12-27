@@ -35,6 +35,7 @@ from .test_bundle_programming_workflow import ALIAS, image, make, ops_body
 from .test_programming_start_reconciliation import batch_rig
 
 STARTS, BATCHES = "/api/programming/starts", "/api/programming/batches"
+ORDERS = "/api/programming/work-orders"
 SCOPE = {"sites": {ALIAS: [2]}, "actions": ["observe", "stop", "submit"],
          "operations": ["erase", "program", "verify"]}
 
@@ -255,7 +256,8 @@ def test_a_machine_reaches_nothing_but_the_listed_routes(rig, monkeypatch):
     allowed = {("GET", "/api/fleet"), ("GET", "/api/devices/search"), ("GET", "/api/programming/history"),
                ("POST", BATCHES), ("GET", BATCHES + "/{batch_id}"), ("GET", BATCHES + "/{batch_id}/cycles"),
                ("POST", BATCHES + "/{batch_id}/stop"), ("POST", STARTS), ("GET", STARTS + "/{start_id}"),
-               ("POST", STARTS + "/{start_id}/void")}
+               ("POST", STARTS + "/{start_id}/void"), ("GET", ORDERS), ("POST", ORDERS),
+               ("GET", ORDERS + "/{work_order_id}"), ("POST", ORDERS + "/{work_order_id}/close")}
     documented = {(method, path) for path, method, _ in asgi._DOCUMENTED_ROUTES + asgi._PROGRAMMING_ROUTES}
     assert allowed <= documented
     boot = f"/api/registry/{ALIAS}/bootstrap"
@@ -265,7 +267,8 @@ def test_a_machine_reaches_nothing_but_the_listed_routes(rig, monkeypatch):
         boot + f"/programming/runs/{'a' * 32}", boot + f"/programming/runs/{'a' * 32}/output",
         boot + f"/programming/runs/{'a' * 32}/acknowledge", f"/api/ppus/{ALIAS}/gateway/api/status",
         "/api/catalog/management/local", "/api/ppus", "/unknown", STARTS + "/", BATCHES + "//",
-        "/api/programming/%62atches", "/api/fleet/")}
+        "/api/programming/%62atches", "/api/fleet/",
+        ORDERS + "/", ORDERS + "/WO-1/", ORDERS + "/WO-1/close/", ORDERS + "/a%2Fb")}
     reached = []
     for name in ("GET", "POST", "PUT", "PATCH", "DELETE"):
         monkeypatch.setattr(BootstrapManagerRequest, "do_" + name,

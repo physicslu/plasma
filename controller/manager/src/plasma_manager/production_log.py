@@ -86,7 +86,7 @@ RECLAIM_FILES = 2
 FLUSH_MAX_AGE_S = 1.0
 CATEGORIES = ("USR", "NET", "DAT", "PPU", "SYS")
 SEVERITIES = ("INFO", "WARN", "ERROR")
-ENTITY_KINDS = ("run", "start", "batch", "unit")
+ENTITY_KINDS = ("run", "start", "batch", "unit", "work_order")
 FILE_RE = re.compile(r"^(\d{8})_(\d{6})(?:_(\d{2,6}))?\.log$")
 _EVENT_RE = re.compile(r"^[A-Z][A-Z0-9_]*(?:\.[A-Z][A-Z0-9_]*)+$")
 _PREFIX = {"at", "seq", "severity", "category", "event", "summary", "line"}
@@ -256,7 +256,8 @@ def parse_line(line: bytes) -> dict[str, Any]:
 #: What the permanent record keeps of BATCH.ACCEPTED, an attempt, a Run that
 #: did not PASS and the PPU's error.
 KEPT_BATCH = ("batch_id", "start_id", "icpn", "operation", "operations", "source", "policy",
-              "ppu_class", "profile", "target_finalization", "targets", "started_at", "submitted_by")
+              "ppu_class", "profile", "target_finalization", "targets", "started_at", "submitted_by",
+              "work_order")
 KEPT_ATTEMPT = ("attempt", "cycle_index", "run_id", "job_id", "outcome", "reason", "safe_off",
                 "safe_off_state", "retry", "started_at", "finished_at", "acknowledged")
 #: The whole detail of a failure. Not the entity it changes: nothing replays it.
@@ -307,6 +308,8 @@ def kept_data(name: str, data: Mapping[str, Any]) -> dict[str, Any]:
         return _pick(data, ("schema", "previous_file", "previous_complete"))
     if name == "RUN.ACCEPTED":
         return _pick(data, ("image_sha256",))
+    if name == "RUN.INTENT":
+        return _pick(data, ("reservation",))
     if name == "BATCH.ACCEPTED":
         return {"batch": _pick(data.get("new") or {}, KEPT_BATCH)}
     if name == "RUN.UNKNOWN_ACKNOWLEDGED":
@@ -1571,7 +1574,8 @@ def open_items(directory: Path) -> list[str]:
         elif ((run.get("receipt") or {}).get("evidence_ack_pending") is True
                 and not run.get("evidence_ack")):
             items.append(f"Run {run['run_id']}: evidence ACK pending")
-    return items
+    # A new log would forget the quota that is already used.
+    return items + [f"Work Order {key}: open" for key in state.get("work_order", {})]
 
 
 def refuse_open_items(directory: Path) -> bool:

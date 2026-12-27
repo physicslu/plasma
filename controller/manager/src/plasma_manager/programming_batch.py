@@ -81,6 +81,7 @@ never refused, and never rewritten in place.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import secrets
@@ -101,7 +102,7 @@ from .programming import (
 )
 from .bootstrap import (PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN,
                         BootstrapManagerError)
-from . import production_log
+from . import production_log, work_orders
 from .client import PPUHTTPError
 from .machine_auth import ACTOR_PREFIX, Machine, owned
 
@@ -138,6 +139,10 @@ PLAN_KEYS = frozenset({"icpn", "operations", "operation", "image_base64", "image
 TARGET_KEY = "targets"
 POLICY_KEYS = frozenset({"retry_limit", "stop_policy", "repeat", "replace_ic_before_next_cycle"})
 START_KEYS = frozenset({"start_id"})
+#: Optional: the Work Order this Batch works for (AF-02).
+ORDER_KEY = "work_order"
+ORDER_KEYS = {"work_order_id", "revision", "load_seq"}
+MAX_ENDED_ORDERS_RETAINED = 256
 CONTINUE_KEYS = frozenset({"ppu_alias", "site_id", "continue_seq"})
 #: Set by the authenticating front (the Control Station BFF), never by a browser.
 ACTOR_KEY = "actor"
@@ -151,7 +156,7 @@ UNIT_STATE = ("status", "outcome", "reason", "failure_domain")
 BATCH_FIXED = frozenset({"schema", "batch_id", "start_id", "targets", "operations",
                          "operation", "source", "icpn", "target_finalization", "profile",
                          "ppu_class", "mock_runtime", "policy", "created_at", "started_at",
-                         "units", "submitted_by"})
+                         "units", "submitted_by", "work_order"})
 #: Events that carry a Batch's Cycle History record.
 CYCLE_EVENTS = ("CYCLE.SETTLED", "BATCH.CONTINUE", "BATCH.BLOCKED_DISPATCH")
 #: Events that carry a Production History record.
@@ -696,6 +701,8 @@ class ProgrammingBatchCoordinator:
         self._history_lines: dict[str, list[tuple[str, int, int]]] = {}
         #: History events of a recovery decision, appended with its group.
         self._staged: list[dict[str, Any]] = []
+        #: Open Work Orders and the latest ended ones, by ID.
+        self._orders: dict[str, dict[str, Any]] = {}
         #: Batches the event log closed (memory only).
         self._closed: set[str] = set()
         #: The unified Controller event log (UEL-01), shared with the workflow.
@@ -725,6 +732,7 @@ class ProgrammingBatchCoordinator:
         self.production_log = log
         try:
             records = _assemble_batches(log.entities("batch"), log.entities("unit"))
+            self._orders = log.entities("work_order")
         except (KeyError, TypeError, ValueError) as exc:
             raise RuntimeError(
                 "Programming batch journal is unreadable; refusing to start") from exc
@@ -732,8 +740,8 @@ class ProgrammingBatchCoordinator:
         # log holds; their settled Cycles go out in the same durable group.
         events: list[dict[str, Any]] = []
         with self._lock:
+            self._batches.update({record["batch_id"]: record for record in records})
             for record in records:
-                self._batches[record["batch_id"]] = record
                 if record.get("outcome") is None:
                     self._staged = []
                     self._close_interrupted(record, tail_uncertain=log.tail_uncertain)
@@ -742,6 +750,7 @@ class ProgrammingBatchCoordinator:
                                          _site_detail(unit) + " restart",
                                          fields=("cycle", "attempts"))
                         for unit in record["units"]]
+                    events += self._count_order(record)
                     events.append(self._batch_event(record, "BATCH.FINISHED",
                                                     _batch_detail(record)))
             self._staged = []
@@ -851,7 +860,7 @@ class ProgrammingBatchCoordinator:
         """A history record (Cycle History / Production History) with the
         Site change it explains, in one line."""
         record = {**record, "planned_cycles": (batch.get("policy") or {}).get("repeat", 1),
-                  **({"submitted_by": batch["submitted_by"]} if batch.get("submitted_by") else {})}
+                  **{key: batch[key] for key in ("submitted_by", "work_order") if batch.get(key)}}
         if unit is None:
             return production_log.event(
                 name, f"BATCH {batch['batch_id']} " + _history_detail(
@@ -1318,7 +1327,7 @@ class ProgrammingBatchCoordinator:
 
     def _start(self, body: Mapping[str, Any], caller: Machine | None = None) -> dict[str, Any]:
         if (not isinstance(body, Mapping)
-                or set(body) - PLAN_KEYS - {TARGET_KEY} - POLICY_KEYS - START_KEYS
+                or set(body) - PLAN_KEYS - {TARGET_KEY, ORDER_KEY} - POLICY_KEYS - START_KEYS
                 or len({"operations", "operation"} & set(body)) != 1
                 or TARGET_KEY not in body):
             raise ProgrammingError(
@@ -1351,19 +1360,9 @@ class ProgrammingBatchCoordinator:
         # whose specification is illegal is refused even when every PPU in it
         # happens to be unready, so an unusable Image can never be mistaken
         # for a legitimately BLOCKED Batch.
-        self.workflow.validate_specification(plan_body)
+        parsed = self.workflow.validate_specification(plan_body)
         with self._lock:
-            shared = self._shared_block()
-            if shared is not None:
-                raise ProgrammingError(503, "manager_shared_control_failure", shared)
-            if (self._control_failure is not None or self.workflow._control_failure is not None
-                    or self.workflow._journal_failure is not None):
-                raise ProgrammingError(503, "manager_shared_control_failure",
-                                       self._control_failure or self.workflow._control_failure
-                                       or self.workflow._journal_failure)
-            refusal = self.workflow.storage_refusal()
-            if refusal is not None:
-                raise ProgrammingError(507, "production_log_storage_unavailable", refusal)
+            self._require_control()
             # An unknown or unauthorised Target refuses the WHOLE Batch and
             # leaves the start_id unconsumed, so the operator may correct the
             # request and resend the same token.
@@ -1395,6 +1394,7 @@ class ProgrammingBatchCoordinator:
                    for batch in self._batches.values()):
                 raise ProgrammingError(409, "programming_batch_in_progress",
                                        "another programming batch is in progress on this PPU")
+            order = self._order_of_batch(body, targets, plan_body, parsed, caller)
             # Accept and journal validity before any remote readiness I/O.
             # Bounded lanes independently resolve readiness into BLOCKED or
             # proceed through the same canonical plan/Start/Run lifecycle.
@@ -1430,6 +1430,7 @@ class ProgrammingBatchCoordinator:
                 "started_at": accepted_at, "finished_at": None,
                 # A verified machine only; local trust is not an identity.
                 **({"submitted_by": caller.actor} if caller else {}),
+                **({ORDER_KEY: {**body[ORDER_KEY], "lot": order["lot"]}} if order else {}),
             }
             # Admission is journalled first: from here on the start can
             # never reconcile as "not accepted". Partial admission has still
@@ -1437,6 +1438,9 @@ class ProgrammingBatchCoordinator:
             self.workflow.consume_batch_start(
                 start_id, batch["batch_id"], batch["targets"],
                 batch["operation"] or PROGRAMMING)
+            if order:
+                order["load_seq"] = {**order["load_seq"], **dict.fromkeys(
+                    aliases, body[ORDER_KEY]["load_seq"])}
             self._batches[batch["batch_id"]] = batch
             self._history_lines[batch["batch_id"]] = []      # indexed as it is written
             try:
@@ -1449,13 +1453,295 @@ class ProgrammingBatchCoordinator:
                         f"SITE {unit['site_id']}", category="PPU",
                         entity="unit", key=f"{batch_id}#{index}",
                         new=_unit_logged(unit, unit))
-                    for index, unit in enumerate(units)], barrier=True)
+                    for index, unit in enumerate(units)]
+                    + ([self._order_event(order, "WORK_ORDER.LOAD", "load_seq")] if order else []),
+                    barrier=True)
             except BaseException:
                 del self._batches[batch["batch_id"]]
                 self._history_lines.pop(batch["batch_id"], None)
                 raise
         self.spawn(lambda: self._execute(batch, plan_body))
         return self.status_batch(batch["batch_id"])
+
+    def _require_control(self) -> None:
+        """Refuse new work while the Manager cannot control or record it."""
+        failure = (self._shared_block() or self._control_failure
+                   or self.workflow._control_failure or self.workflow._journal_failure)
+        if failure is not None:
+            raise ProgrammingError(503, "manager_shared_control_failure", failure)
+        refusal = self.workflow.storage_refusal()
+        if refusal is not None:
+            raise ProgrammingError(507, "production_log_storage_unavailable", refusal)
+
+    # -------------------------------------------------------------- Work Orders
+    def _order_event(self, order: Mapping[str, Any], name: str, *fields: str,
+                     **extra: Any) -> dict[str, Any]:
+        counts = " ".join(f"{key.upper()} {order['counts'][key]}" for key in work_orders.COUNTS)
+        if fields:
+            extra["set"] = {field: order[field] for field in fields}
+        return production_log.event(
+            name, f"WORK_ORDER {order['work_order_id']} REV {order['revision']} "
+            f"TARGET {order['target_quantity']} {counts}", category="DAT",
+            entity="work_order", key=order["work_order_id"], **extra)
+
+    def _order_use(self, order_id: str) -> tuple[int, int, int]:
+        """Running units, UNKNOWN units nobody acknowledged and unfinished
+        Batches of one order (lock held). A unit runs from its reservation to
+        the end of its Batch, unless its Job was refused before hardware."""
+        running = unresolved = unfinished = 0
+        for batch in self._batches.values():
+            if (batch["batch_id"] in self._closed
+                    or (batch.get(ORDER_KEY) or {}).get("work_order_id") != order_id):
+                continue
+            if batch["outcome"] is None:
+                unfinished += 1
+                running += sum(any(a.get("outcome") != "BLOCKED" for a in unit["attempts"])
+                               for unit in batch["units"])
+            else:
+                unresolved += sum(map(_unknown_unacknowledged, batch["units"]))
+        return running, unresolved, unfinished
+
+    def _order_view(self, order: Mapping[str, Any]) -> dict[str, Any]:
+        return work_orders.view(order, *self._order_use(order["work_order_id"])[:2])
+
+    def _find_order(self, order_id: str) -> dict[str, Any] | None:
+        """An order by ID; one that ended long ago is read from the permanent
+        record, so that its ID can never start a second production."""
+        with self._lock:
+            order = self._orders.get(order_id)
+        if order is None and self.production_log is not None:
+            for line in self.production_log.scan(
+                    events=("WORK_ORDER.COMPLETED", "WORK_ORDER.CLOSED"),
+                    contains=f'"work_order_id":"{order_id}"'):
+                order = line["data"]["record"]
+            if order is not None:
+                with self._lock:
+                    order = self._orders.setdefault(order_id, order)
+                    self._retain_orders()
+        return order
+
+    def _retain_orders(self) -> None:
+        ended = [key for key, order in self._orders.items() if order["state"] != "OPEN"]
+        for key in ended[:-MAX_ENDED_ORDERS_RETAINED]:
+            del self._orders[key]
+
+    def _end_order(self, order: dict[str, Any], state: str) -> dict[str, Any]:
+        order.update(state=state, ended_at=_now())
+        # Last in the dictionary: the latest ended ones are kept.
+        self._orders[order["work_order_id"]] = self._orders.pop(order["work_order_id"])
+        self._retain_orders()
+        return self._order_event(order, f"WORK_ORDER.{state}", "state", "counts", "ended_at",
+                                 record=self._order_view(order), close=True)
+
+    def _count_order(self, batch: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """The Batch's final results in its order, for the group that ends the
+        Batch: both are durable or neither is, so a unit is counted once."""
+        order = self._orders.get((batch.get(ORDER_KEY) or {}).get("work_order_id"))
+        if order is None:
+            return []
+
+        def result(unit: Mapping[str, Any]) -> str:
+            if unit["outcome"] in ("PASS", "OUTCOME_UNKNOWN"):
+                return "pass" if unit["outcome"] == "PASS" else "unknown"
+            # A FAIL whose Retry never started also used its IC.
+            return "fail" if any(
+                a.get("outcome") == "FAIL" for a in unit["attempts"]) else "blocked"
+
+        work_orders.count(order, [result(unit) for unit in batch["units"]],
+                          sum(unit_statistics(unit)["attempts"] for unit in batch["units"]))
+        return [self._order_met(order) or self._order_event(order, "WORK_ORDER.COUNTED", "counts")]
+
+    def _order_met(self, order: dict[str, Any]) -> dict[str, Any] | None:
+        if (order["counts"]["pass"] < order["target_quantity"]
+                or self._order_use(order["work_order_id"])[2]):
+            return None
+        return self._end_order(order, "COMPLETED")
+
+    def _reserve(self, batch: Mapping[str, Any], plan: Mapping[str, Any]) -> str | None:
+        """Why this Site may not start a unit for its order, or None (lock
+        held). The caller records the attempt under the same lock, which is
+        what holds the quota; RUN.INTENT makes it durable before the Job."""
+        reference = batch.get(ORDER_KEY)
+        if not reference:
+            return None
+        order = self._orders[reference["work_order_id"]]
+        block = work_orders.quota_block(
+            order, *self._order_use(reference["work_order_id"])[:2])
+        if block is not None:
+            return block
+        assets = plan["resource"]["resource_set_sha256"]
+        if order["resource_set_sha256"] is None:
+            # The first unit fixes the assets; the line precedes its RUN.INTENT.
+            order["resource_set_sha256"] = assets
+            self._emit_locked([self._order_event(order, "WORK_ORDER.ASSETS",
+                                                 "resource_set_sha256")])
+        return None if order["resource_set_sha256"] == assets else "WORK_ORDER_ASSET_CHANGED"
+
+    def _order_of_batch(self, body: Mapping[str, Any], targets: Iterable[Mapping[str, Any]],
+                        plan_body: Mapping[str, Any], parsed: Mapping[str, Any],
+                        caller: Machine | None) -> dict[str, Any] | None:
+        """The order a Batch names, after every check; None for a Batch
+        without one, which may not touch a Site of an open order."""
+        wanted = {(t["ppu_alias"], site) for t in targets for site in t["site_ids"]}
+        if ORDER_KEY not in body:
+            self._require_free_sites(wanted)
+            return None
+        reference = body[ORDER_KEY]
+        if (not isinstance(reference, Mapping) or set(reference) != ORDER_KEYS
+                or type(reference["work_order_id"]) is not str
+                or any(type(reference[key]) is not int or reference[key] < 1
+                       for key in ("revision", "load_seq"))
+                or {"repeat", "replace_ic_before_next_cycle"} & set(body)):
+            raise ProgrammingError(400, "invalid_request",
+                                   "work_order requires work_order_id, revision and load_seq; "
+                                   "such a Batch programs one unit per Site and has no repeat")
+        order = self._orders.get(reference["work_order_id"])
+        if order is None or not owned(order, caller):
+            raise work_orders.refused("work_order_not_found", "no such open Work Order", 404)
+        if order["state"] != "OPEN":
+            raise work_orders.refused("work_order_ended", "this Work Order has ended")
+        if reference["revision"] != order["revision"]:
+            raise work_orders.refused("work_order_revision_stale",
+                                      f"the Work Order is at revision {order['revision']}")
+        source = parsed["image"] if parsed["image"] is not None else parsed["archive"]
+        if (parsed["icpn"] != order["icpn"] or parsed["operations"] != order["operations"]
+                or parsed["target_finalization"] != order["target_finalization"]
+                or (plan_body.get("profile") or {}).get("snapshot_sha256")
+                != order["profile_snapshot_sha256"]
+                or source is None or hashlib.sha256(source).hexdigest() != order["source_sha256"]):
+            raise work_orders.refused("work_order_binding_mismatch",
+                                      "ICPN, operations, Profile or firmware differ from the "
+                                      "Work Order")
+        if not wanted <= {(t["ppu_alias"], site) for t in order["targets"]
+                          for site in t["site_ids"]}:
+            raise work_orders.refused("work_order_site_mismatch",
+                                      "a Site does not belong to the Work Order")
+        aliases = {alias for alias, _ in wanted}
+        if any(reference["load_seq"] <= order["load_seq"].get(alias, 0) for alias in aliases):
+            raise work_orders.refused("work_order_load_repeated",
+                                      "load_seq must rise for each PPU; this load was sent before")
+        block = work_orders.quota_block(order, *self._order_use(order["work_order_id"])[:2])
+        if block is not None:
+            raise work_orders.refused("work_order_quota_unavailable", block)
+        return order
+
+    def _require_free_sites(self, wanted: set[tuple[str, int]]) -> None:
+        for order in self._orders.values():
+            if order["state"] == "OPEN" and any(
+                    (t["ppu_alias"], site) in wanted
+                    for t in order["targets"] for site in t["site_ids"]):
+                raise work_orders.refused(
+                    "work_order_owns_site", "a Site belongs to an open Work Order")
+
+    def submit_work_order(self, body: Any, caller: Machine | None = None) -> dict[str, Any]:
+        """Create an order or give it a new revision; the same statement again
+        is answered with the order as it is now, also after its end."""
+        targets = [dict(t) for t in parse_targets(body if isinstance(body, Mapping) else {})]
+        stated = work_orders.parse(body, targets)
+        if caller is not None and not caller.may_program(targets, stated["operations"]):
+            raise ProgrammingError(403, "machine_scope_denied",
+                                   "a PPU, Site or operation is outside the scope of this "
+                                   "credential; nothing was started")
+        if self.production_log is None:
+            raise work_orders.refused("work_order_not_durable",
+                                      "this Manager has no state directory", 503)
+        order = self._find_order(stated["work_order_id"])
+        with self._lock:
+            order = self._orders.get(stated["work_order_id"], order)
+            if order is not None and owned(order, caller) and work_orders.same_revision(
+                    order, stated):
+                return {"ok": True, "duplicate": True, "work_order": self._order_view(order)}
+            self._require_control()
+            if order is not None:
+                return self._revise_order(order, stated, caller)
+            if stated["revision"] != 1:
+                raise work_orders.refused("work_order_not_found",
+                                          "a new Work Order starts at revision 1", 404)
+            wanted = {(t["ppu_alias"], site) for t in targets for site in t["site_ids"]}
+            for alias in {alias for alias, _ in wanted}:
+                self.workflow._require_commissioned(alias)
+            ppu_class = batch_ppu_class({alias: self.workflow.ppu_class(alias)
+                                         for alias, _ in wanted})
+            if not any(route.icpn == stated["icpn"] for route in self.workflow.routes_for(
+                    mock=ppu_class == PPU_CLASS_MOCK)):
+                raise ProgrammingError(422, "programming_route_not_found",
+                                       "no Programming Route declares this IC")
+            profile = stated["profile"] and self.workflow.profiles.freeze(
+                stated["profile"], icpn=stated["icpn"],
+                target_finalization=stated["target_finalization"])
+            self._require_free_sites(wanted)
+            if any(batch["outcome"] is None and (unit["ppu_alias"], unit["site_id"]) in wanted
+                   for batch in self._batches.values() for unit in batch["units"]):
+                raise work_orders.refused("programming_batch_in_progress",
+                                          "a Batch still runs on a Site of this Work Order")
+            order = {**stated, "state": "OPEN", "ppu_class": ppu_class,
+                     "profile_snapshot_sha256": profile and profile["snapshot_sha256"],
+                     "resource_set_sha256": None, "load_seq": {},
+                     "counts": dict.fromkeys(work_orders.COUNTS, 0),
+                     "created_at": _now(), "ended_at": None,
+                     **({"submitted_by": caller.actor} if caller else {})}
+            record = work_orders.view(order, 0, 0)
+            self._emit_locked([self._order_event(order, "WORK_ORDER.ACCEPTED", new=order,
+                                                 record=record)], barrier=True)
+            self._orders[order["work_order_id"]] = order
+            # A file somebody removed could have named this ID before.
+            return {"ok": True, "duplicate": False, "work_order": record,
+                    "history_missing_files": self._missing_files(None)}
+
+    def _revise_order(self, order: dict[str, Any], stated: Mapping[str, Any],
+                      caller: Machine | None) -> dict[str, Any]:
+        if not owned(order, caller) or not work_orders.same_binding(order, stated):
+            raise work_orders.refused("work_order_conflict",
+                                      "this ID is in use with another binding; use a new "
+                                      "Work Order")
+        if order["state"] != "OPEN":
+            raise work_orders.refused("work_order_ended", "this Work Order has ended")
+        if stated["revision"] != order["revision"] + 1:
+            raise work_orders.refused("work_order_revision_stale",
+                                      f"the Work Order is at revision {order['revision']}")
+        running, unresolved, _ = self._order_use(order["work_order_id"])
+        if stated["target_quantity"] < order["counts"]["pass"] + running + unresolved:
+            raise work_orders.refused("work_order_target_too_low",
+                                      "more units are already good, running or UNKNOWN")
+        fields = ("revision",) + work_orders.QUANTITY
+        order.update({name: stated[name] for name in fields})
+        met = self._order_met(order)
+        self._emit_locked([self._order_event(
+            order, "WORK_ORDER.REVISED", *fields, record=self._order_view(order))]
+            + ([met] if met else []), barrier=True)
+        return {"ok": True, "duplicate": False, "work_order": self._order_view(order)}
+
+    def work_orders(self, order_id: str | None = None,
+                    caller: Machine | None = None) -> dict[str, Any]:
+        if order_id is None:
+            with self._lock:
+                return {"ok": True, "work_orders": [
+                    self._order_view(order) for order in self._orders.values()
+                    if order["state"] == "OPEN" and owned(order, caller)]}
+        order = self._find_order(order_id)
+        if order is None or not owned(order, caller):
+            raise ProgrammingError(404, "work_order_not_found", "no such Work Order")
+        with self._lock:
+            return {"ok": True, "work_order": self._order_view(order)}
+
+    def close_work_order(self, order_id: str, body: Any,
+                         caller: Machine | None = None) -> dict[str, Any]:
+        """End an order before its target; its Sites are free again."""
+        if body != {"close": "CLOSE_WORK_ORDER"}:
+            raise ProgrammingError(400, "invalid_request", "close requires close=CLOSE_WORK_ORDER")
+        order = self._find_order(order_id)
+        if order is None or not owned(order, caller):
+            raise ProgrammingError(404, "work_order_not_found", "no such Work Order")
+        with self._lock:
+            if order["state"] == "OPEN":
+                _, unresolved, unfinished = self._order_use(order_id)
+                if unresolved or unfinished:
+                    raise work_orders.refused(
+                        "work_order_in_use",
+                        "a Batch still runs or an UNKNOWN unit is not acknowledged")
+                self._require_control()
+                self._emit_locked([self._end_order(order, "CLOSED")], barrier=True)
+            return {"ok": True, "work_order": self._order_view(order)}
 
     def _acknowledge_units(self, batch: dict[str, Any], units: Iterable[dict[str, Any]],
                            detail: str) -> list[dict[str, Any]]:
@@ -1840,8 +2126,9 @@ class ProgrammingBatchCoordinator:
                 batch.update(changes, updated_at=_now())
                 start = self.workflow.settle_start(batch.get("start_id"), outcome,
                                                    changes["reason"])
-                # B7: the Batch end, its Sites' history and the start's
-                # outcome in one durable group.
+                # B7: the Batch end, its Sites' history, its Work Order's
+                # counts and the start's outcome in one durable group.
+                events += self._count_order(batch)
                 self._emit_locked(events + ([start] if start else []) + [self._batch_event(
                     batch, "BATCH.FINISHED", _batch_detail({**batch, **changes}),
                     severity="WARN" if outcome == "PASS" and unreleased_ppus(batch) else None,
@@ -2442,6 +2729,9 @@ class ProgrammingBatchCoordinator:
                 block = self._dispatch_block(batch, alias)
                 if block is not None:
                     return ("FAIL" if number > 1 else None), block
+                block = self._reserve(batch, plan) if number == 1 else None
+                if block is not None:
+                    return "BLOCKED", block
                 # Not logged here: R3. Only a Run whose RUN.INTENT is durable
                 # can have reached the PPU, and that Run names this attempt
                 # (CR07 job_key), so recovery never needs this record first.
@@ -2468,7 +2758,9 @@ class ProgrammingBatchCoordinator:
                 started = self.workflow.start(
                     alias, {"plan_id": plan["plan_id"], "confirm": "PROGRAM"},
                     execution_owner_id=batch["batch_id"],
-                    job_key={**attempt["job_key"], "cycle_id": cycle["cycle_id"]},
+                    job_key={**attempt["job_key"], "cycle_id": cycle["cycle_id"],
+                             **({"reservation": {**batch[ORDER_KEY], "unit": cycle["cycle_id"]}}
+                                if batch.get(ORDER_KEY) else {})},
                     **mock_kwargs)["run"]
             except ProgrammingError as exc:
                 if exc.code == "manager_shared_control_failure":

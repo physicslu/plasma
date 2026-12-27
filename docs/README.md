@@ -26,7 +26,7 @@
 - **Plan** · `Gate 1` · `Draft PR #1654` — [STM32L4 L1 → L2 qualification](architecture/stm32l4-l1-l2-qualification-20261204.md)：449 筆逐筆審查，187 筆 source-only L2、262 筆保留 L1；無實機或 L3 主張。
 - **Reference** · `Gate 1` · `Draft PR #1470` · `Host-only CI regression` — [Post-#1469 Python/Web CI Regression Repair Work Order](development/post1469-python-web-ci-gate1-20261117.md)：追蹤 #1469 合併後 Python PS 三項 FAIL 與 Web Playwright E2E 阻塞，要求真實回歸證據；不代表 Runtime 或 Z2/DUT HIL PASS。
 - **Plan** · `Gate 1` · `Draft PR #1472` · `Host-only` — [Root Site Admission parallelism and SHA dedup](development/root-site-admission-parallel-gate1-20261117.md)：在既有 PPU Reload Fence SH／EX 與 Site Lock EX 保護下，改為不同 Site 共享 supervisor SH；消除重複 Image SHA 並加入階段耗時計時。根據 2,234 LOC 基準回報淨增 +28 行（測量程式），尚未取得 Z2 HIL 或 Gate 2。
-- **Plan** · `Owner Gate 1 2026-11-15` · `Docs-only` — [Unified 8-Site Scheduler, Manual Repeat and Work Order Quantity v1](architecture/unified-8site-scheduler-repeat-work-order-v1.md)：EMode/PMode 共用 Scheduler／Site Lane；Manual 1～10000 Cycle 與換料確認；Automation 全域 PASS 工單配額、有限補量、每 Site 並行、UNKNOWN／SAFE_OFF 安全及 MES/PLC 交握。尚未實作或完成多 Site HIL。
+- **Plan** · `Owner Gate 1 2026-11-15` · `Docs-only` — [Unified 8-Site Scheduler, Manual Repeat and Work Order Quantity v1](architecture/unified-8site-scheduler-repeat-work-order-v1.md)：EMode/PMode 共用 Scheduler／Site Lane；Manual 1～10000 Cycle 與換料確認；Automation 全域 PASS 工單配額、有限補量、每 Site 並行、UNKNOWN／SAFE_OFF 安全及 MES/PLC 交握。Work Order 配額已由 AF-02 PR 1 在 Manager 實作（僅 Mock）；尚未完成多 Site HIL 與 MES/PLC 交握。
 - **Plan** · `Issue #1424` · `Draft PR #1425` · `Gate 1` — [OPF Site-independent Programming Audit](development/issue-1424-site-independent-programming-audit.md)：逐層稽核並修復 ICPN 與固定 Site 綁定；PPU 回報 Site、Job 指定 ICPN、保留 Job Binding，Profile／Resource Set 升級 v2。Host-only 檢查與實機驗收分開，尚未 Gate 2。
 - **Plan** · `Gate 1` · `Draft PR #1540` · `Z2 HIL` — [OPP Common v1 Z2 Physical HIL](development/opp-common-z2-admission-gate1-20261123.md)：Root 信任 MMIO Resource Policy、Common+LT02 映像、Zynq byte-swapped BIN 修正與 UNKNOWN 受保護恢復；Z2 實機 Common/SCRATCH/LT02 Loopback 與 Site 1/2 E/P/V PASS（2026-11-29），TIMING-18 未驗證。
 - **Plan** · `Gate 1` · `Draft PR #1653` — [CBO-1E change ownership and contract classification](development/cbo-1e-e02-change-ownership.md)：直接影響分類、ICPN 資料邊界與 Shadow Mode；不改現行 CI 路由。
@@ -54,7 +54,7 @@
 ## Architecture Decision Records
 
 - **Current** — [ADR Index](adr/README.md)：所有 ADR 與其 Proposed／Accepted／Superseded 狀態。
-- **Plan** · `ADR-0010` · `2026-11-15` — [ADR-0010：Unified 8-Site Scheduler / Repeat / Work Order](adr/0010-unified-site-scheduler-repeat-work-order.md)：已接受設計決策，程式、實機並行及 MES 交握仍待實作與驗收。
+- **Plan** · `ADR-0010` · `2026-11-15` — [ADR-0010：Unified 8-Site Scheduler / Repeat / Work Order](adr/0010-unified-site-scheduler-repeat-work-order.md)：已接受設計決策；Work Order 配額已在 Manager 實作（僅 Mock），實機並行及 MES 交握仍待驗收。
 - **Plan** · `ADR-0011` · `2026-11-30` — [ADR-0011：Unified PLASMA OpenOCD Engine](adr/0011-unified-plasma-openocd-engine.md)：Owner 決策採單一 Production OpenOCD Engine，Generic Engine 退出部署相依；實作待後續 Gate 1。
 - **Plan** · `ADR-0012` · `2026-11-30` — [ADR-0012: Controller API modernization with FastAPI and SSE](adr/0012-controller-fastapi-rest-sse.md)：Controller-only migration，正式入口、封裝與 SSE 驗收尚未完成。
 - **Current** — [ADR-0001: PYNQ System Python 與 Plasma PPU Runtime 分離](adr/0001-pynq-system-python-plasma-runtime-separation.md)：PYNQ owns System Python；Plasma owns an isolated, Plasma-qualified Python runtime。Bundled Python 是偏好的產品方向，但必須先完成 ARMv7/PYNQ 實機 qualification。

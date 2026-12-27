@@ -218,8 +218,8 @@ refused (`403 browser_write_refused`): browsers write through the BFF.
 
 | Action | Routes |
 |---|---|
-| `observe` | `GET /api/fleet` (scoped view), `/api/devices/search`, `/api/programming/history`, `batches/{id}`, `batches/{id}/cycles`, `starts/{id}` |
-| `submit` | `POST /api/programming/starts`, `starts/{id}/void`, `batches`; `GET starts/{id}` |
+| `observe` | `GET /api/fleet` (scoped view), `/api/devices/search`, `/api/programming/history`, `batches/{id}`, `batches/{id}/cycles`, `starts/{id}`, `work-orders`, `work-orders/{id}` |
+| `submit` | `POST /api/programming/starts`, `starts/{id}/void`, `batches`, `work-orders`, `work-orders/{id}/close`; `GET starts/{id}`, `work-orders`, `work-orders/{id}` |
 | `stop` | `POST batches/{id}/stop` |
 
 Every other route is `403 machine_action_denied`, Manual Continue and UNKNOWN
@@ -269,6 +269,90 @@ route answer 404 there. Setup: "Machines on other hosts" in [Local Control Stati
 Unused starts: at most 16, of them 4 for one machine and 12 for all machines.
 More are refused (`429 programming_start_capacity`); none is dropped for another
 client. A client that will not use a start voids it; otherwise it ends after 30 minutes.
+
+### Work Orders (AF-02)
+
+A Work Order is a number of good units to make on a set of Sites, over as many
+Batches as it takes. Manager only: there is no Console page, no BFF or remote
+machine route and no `plasmactl` command yet, and no Handler interface (AF-03).
+Checked with Mock PPUs only.
+
+```text
+POST /api/programming/work-orders
+{"work_order_id": "WO-1", "revision": 1, "lot": "L-7", "icpn": "STM32F103C8T6",
+ "operations": ["erase", "program", "verify"], "source_sha256": "<firmware>",
+ "targets": [{"ppu_alias": "ppu-01", "site_ids": [1, 2]}],
+ "target_quantity": 1000, "max_makeup": 20}
+GET  /api/programming/work-orders            open orders
+GET  /api/programming/work-orders/{id}       counts; also the result after the end
+POST /api/programming/work-orders/{id}/close {"close": "CLOSE_WORK_ORDER"}
+```
+
+`max_makeup` (0), `target_finalization` (`NO_RESET`) and `profile` are optional.
+A Batch works for an order when its body also has
+`"work_order": {"work_order_id", "revision", "load_seq"}`. Everything else of
+the Batch, its start and its outcome is as before.
+
+**Binding.** ICPN, operations, firmware SHA-256, Profile, lot and Sites never
+change; the first unit also fixes the Asset set. A different one needs a new
+Work Order (`409 work_order_conflict`). Revision + 1 may change
+`target_quantity` and `max_makeup` only. If the PPU assets change, units are
+`BLOCKED WORK_ORDER_ASSET_CHANGED`: close the order and make a new one.
+
+**One unit.** One Site of one Batch is one physical unit, with its Retries; so
+`repeat` is refused. `load_seq` must rise for each PPU: a load that was already
+sent is refused (`409 work_order_load_repeated`). An IC that stays in its
+socket and is announced with a new `load_seq` is **not** detected; that needs
+the Handler events of AF-03.
+
+**Quota.** A unit starts only while both hold, checked under the lock that
+records its attempt:
+
+```text
+PASS + running + UNKNOWN not acknowledged    < target_quantity
+PASS + FAIL + UNKNOWN + running              < target_quantity + max_makeup
+```
+
+`RUN.INTENT` holds the reservation and is on disk before the Job is sent.
+Otherwise the Site is `BLOCKED WORK_ORDER_QUOTA_RESERVED` or
+`WORK_ORDER_MAKEUP_EXHAUSTED`. The results of a Batch are counted once, in the
+durable group that ends the Batch, live or after a restart.
+
+| Result of a unit | Counted as | Uses make-up |
+|---|---|---|
+| PASS | `pass` | no |
+| FAIL after its last Retry | `fail` | yes |
+| UNKNOWN | `unknown`, for good. The acknowledgement only lets its place be used again; it never becomes PASS or FAIL and is not counted twice | yes |
+| Not started, or refused before the IC was touched | `blocked` | no |
+
+**Sites.** An open order owns its Sites: a Batch without it, and another order,
+are refused there (`409 work_order_owns_site`) for the Owner and for machines.
+Other Sites work as before. Closing the order frees them.
+
+**End.** `COMPLETED` when PASS equals the target and no Batch of the order
+runs. `status` shows `SHORTAGE` (no make-up left; a revision can add some) or
+`UNKNOWN_UNRESOLVED`. An order cannot be closed while a Batch runs or an UNKNOWN
+is not acknowledged. The result is permanent: the same statement again, or a
+`GET`, returns it and starts nothing. If history files were removed by hand, the
+Manager cannot know their orders; a new order then names them in
+`history_missing_files`.
+
+**Going back to an older Manager.** An older Manager refuses to start
+(`PRODUCTION_LOG_CORRUPT`) while the active log has Work Order lines. Nothing is
+lost; start the newer one again. To go back on purpose:
+
+1. Stop the Batches of all orders and wait until each is `finished`. An older
+   Manager would close an unfinished one without counting it.
+2. Acknowledge the UNKNOWN units, or leave them: they stay latched.
+3. `POST /api/programming/production-log/rotate`, then stop the Manager at once.
+4. Start the older Manager. It keeps open orders in every new log, unchanged,
+   but does not show them **and does not protect their Sites**: run nothing on
+   those Sites that belongs to an order.
+5. After the return, the orders continue with their counts. Units made in
+   between are not in them.
+
+Never delete `production-log/` or `production-history/`: they hold the counts,
+the results and the open UNKNOWN units.
 
 ### Phase 1B candidate SSE contract
 

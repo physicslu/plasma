@@ -1631,14 +1631,14 @@ class BundleProgrammingWorkflow:
             raise ProgrammingError(400, "invalid_request", "site_id is invalid")
         return site
 
-    def validate_specification(self, body: Mapping[str, Any]) -> None:
+    def validate_specification(self, body: Mapping[str, Any]) -> dict[str, Any]:
         """Validate a Batch-level programming specification. Touches no PPU.
 
         A Batch carries no Site of its own, so a Site in range stands in for
         one. Nothing Site-specific is decided here, and each Target's own Site
         was already validated with the Target Set.
         """
-        self._parse_request({**dict(body), "site_id": 1})
+        return self._parse_request({**dict(body), "site_id": 1})
 
     def prepare(self, body: Mapping[str, Any], *, mock: bool = False) -> _Prepared:
         """The Batch-once part of a plan. Touches no PPU and authorizes nothing."""
@@ -2692,9 +2692,12 @@ class BundleProgrammingWorkflow:
                     run.updated_at = _now()
                 # B1: every Submission Intent of this command is durable
                 # before the one POST that may create the Jobs.
+                # For a Work Order the same line reserves the unit's quota.
                 self._emit_locked([self._run_event(
                     run, "RUN.INTENT", f"JOB {run.job['job_id']} intent",
-                    fields=("job", "job_submission_count"), severity="INFO")
+                    fields=("job", "job_submission_count"), severity="INFO",
+                    **({"reservation": run.plan["job_key"]["reservation"]}
+                       if (run.plan.get("job_key") or {}).get("reservation") else {}))
                     for run, _, _, _ in entries], barrier=True)
             command = {"jobs": [payload for _, _, payload, _ in entries]}
             image = entries[0][1].image
