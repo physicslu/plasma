@@ -30,6 +30,7 @@ from .mock_fleet import MockFleet, MockFleetError, installed_mock_process
 from .programming_batch import ProgrammingBatchCoordinator
 from .production_log import ProductionLogError
 from .registry import RegistryEntryNotFound
+from .work_orders import ID as ORDER_ID
 from .shared_control import SharedControlError, shared_boundary
 from .verified_bootstrap import VerifiedManagerBootstrapCoordinator
 
@@ -49,6 +50,8 @@ CANONICAL_BATCH_STOP_RE = re.compile(r"^/api/programming/batches/([0-9a-f]{32})/
 CANONICAL_BATCH_CONTINUE_RE = re.compile(r"^/api/programming/batches/([0-9a-f]{32})/continue$")
 CANONICAL_BATCH_CYCLES_RE = re.compile(r"^/api/programming/batches/([0-9a-f]{32})/cycles$")
 CANONICAL_STARTS = "/api/programming/starts"
+CANONICAL_ORDERS = "/api/programming/work-orders"
+CANONICAL_ORDER_RE = re.compile(rf"^{CANONICAL_ORDERS}/({ORDER_ID})(/close)?$")
 CANONICAL_START_RE = re.compile(r"^/api/programming/starts/([0-9a-f]{32})$")
 CANONICAL_START_VOID_RE = re.compile(r"^/api/programming/starts/([0-9a-f]{32})/void$")
 PROGRAMMING_ACK_RE = re.compile(r"^programming/runs/([0-9a-f]{32})/acknowledge$")
@@ -445,13 +448,23 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         stop_match = CANONICAL_BATCH_STOP_RE.fullmatch(path)
         continue_match = CANONICAL_BATCH_CONTINUE_RE.fullmatch(path)
         void_match = CANONICAL_START_VOID_RE.fullmatch(path)
-        if (stop_match is None and void_match is None and continue_match is None
-                and path not in (CANONICAL_BATCHES, CANONICAL_STARTS)):
+        order_match = CANONICAL_ORDER_RE.fullmatch(path)
+        closing = order_match is not None and order_match.group(2) is not None
+        if (stop_match is None and void_match is None and continue_match is None and not closing
+                and path not in (CANONICAL_BATCHES, CANONICAL_STARTS, CANONICAL_ORDERS)):
             return False
         try:
             body = self._read_json_object()
         except Exception as exc:  # noqa: BLE001 - an unreadable body changes nothing
             self._bootstrap_error(exc)
+            return True
+        if closing:
+            self._programming_call(lambda: (HTTPStatus.OK, self._batches().close_work_order(
+                order_match.group(1), body, self.caller)))
+            return True
+        if path == CANONICAL_ORDERS:
+            self._programming_call(
+                lambda: (HTTPStatus.OK, self._batches().submit_work_order(body, self.caller)))
             return True
         if stop_match is not None:
             batch_id = stop_match.group(1)
@@ -925,6 +938,12 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 day, offset, limit = "", -1, 0
             self._programming_call(lambda: (HTTPStatus.OK,
                 self._batches().controller_history(day, offset, limit, self.caller)))
+            return
+        order_match = CANONICAL_ORDER_RE.fullmatch(parsed.path)
+        if parsed.path == CANONICAL_ORDERS or (order_match and not order_match.group(2)):
+            wanted = order_match.group(1) if order_match else None
+            self._programming_call(
+                lambda: (HTTPStatus.OK, self._batches().work_orders(wanted, self.caller)))
             return
         cycles_match = CANONICAL_BATCH_CYCLES_RE.fullmatch(parsed.path)
         if cycles_match is not None:

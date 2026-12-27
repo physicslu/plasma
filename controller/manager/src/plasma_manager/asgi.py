@@ -67,6 +67,10 @@ _PROGRAMMING_ROUTES = (
     ("/api/programming/batches/{batch_id}/cycles", "GET", "Batch cycle history"),
     ("/api/programming/batches/{batch_id}/stop", "POST", "Stop queueing batch work"),
     ("/api/programming/batches/{batch_id}/continue", "POST", "Continue managed batch"),
+    ("/api/programming/work-orders", "GET", "Open Work Orders"),
+    ("/api/programming/work-orders", "POST", "Create or revise a Work Order"),
+    ("/api/programming/work-orders/{work_order_id}", "GET", "Work Order counts and result"),
+    ("/api/programming/work-orders/{work_order_id}/close", "POST", "End a Work Order early"),
     ("/api/programming/starts", "POST", "Create programming start"),
     ("/api/programming/starts/{start_id}", "GET", "Reconcile start outcome"),
     ("/api/programming/starts/{start_id}/void", "POST", "Void programming start"),
@@ -309,7 +313,7 @@ def create_app(request_type: type[ManagerRequest]) -> FastAPI:
         # Declare path parameters only in OpenAPI metadata, not in the handler.
         parameters = [{"name": name, "in": "path", "required": True,
                        "schema": {"type": "string"}}
-                      for name in ("batch_id", "start_id", "profile_id")
+                      for name in ("batch_id", "start_id", "profile_id", "work_order_id")
                       if "{" + name + "}" in path]
         app.add_api_route(path, dispatch, methods=[method], summary=summary,
                           name=method.lower() + "_" + path.strip("/").replace("/", "_").replace("{", "").replace("}", ""),

@@ -45,6 +45,7 @@ _FIELDS = {"sha256", "expires_at", "revoked", "sites", "actions", "operations"}
 #: Everything a machine may call; any other route is refused. Whoever submits
 #: must be able to reconcile, so a start is readable with either action.
 _HEX = "[0-9a-f]{32}"
+_ORDER = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
 _ROUTES = tuple((method, re.compile(path), actions) for method, path, actions in (
     ("GET", r"/api/fleet", ("observe",)),
     ("GET", r"/api/devices/search", ("observe",)),
@@ -55,6 +56,8 @@ _ROUTES = tuple((method, re.compile(path), actions) for method, path, actions in
     ("POST", rf"/api/programming/starts/{_HEX}/void", ("submit",)),
     ("POST", r"/api/programming/batches", ("submit",)),
     ("POST", rf"/api/programming/batches/{_HEX}/stop", ("stop",)),
+    ("GET", rf"/api/programming/work-orders(/{_ORDER})?", ("observe", "submit")),
+    ("POST", rf"/api/programming/work-orders(/{_ORDER}/close)?", ("submit",)),
 ))
 #: These routes pass the caller's own PPU ``Authorization`` on to the PPU.
 _PPU_AUTHORIZATION_RE = re.compile(r"/api/(ppus/.*|registry/[^/]+/network-commissioning)")
