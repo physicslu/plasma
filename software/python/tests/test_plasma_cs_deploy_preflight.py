@@ -488,6 +488,8 @@ resolve_base_python() { :; }
 validate_settings() { :; }
 require_clean_source() { :; }
 require_owned_installation() { :; }
+require_catalog_or_confirmation() { :; }
+systemctl() { echo SYSTEMCTL_FORBIDDEN >> "$trace"; return 99; }
 current_sha() { echo abc; }
 prepare_release() { echo build >> "$trace"; prepared_release=/unused; }
 count=0

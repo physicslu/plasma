@@ -569,18 +569,19 @@ def test_local_build_removes_only_an_inactive_release_without_its_final_record(t
     result = run_profile(LOCAL_CONTROL_STATION, tmp_path, build, "fail")
     assert result.returncode == 7 and not target.exists()
 
-    # A complete release of another revision is refused, never removed.
+    # A complete release of another revision is never removed or used: the
+    # build gets the next free name.
     target.mkdir()
     (target / "release.json").write_text('{"schema_version": 2, "git_sha": "other"}')
     result = run_profile(LOCAL_CONTROL_STATION, tmp_path, build, "fail")
-    assert "existing release is incomplete or belongs to another revision" in result.stderr
+    assert result.returncode == 7 and "it is kept and not used" in result.stdout
     assert (target / "release.json").exists()
 
     # Neither is the active release, even when its record is missing.
     (target / "release.json").unlink()
     (product / "current").symlink_to(target)
     result = run_profile(LOCAL_CONTROL_STATION, tmp_path, build, "fail")
-    assert "existing release is incomplete or belongs to another revision" in result.stderr
+    assert result.returncode == 7 and "it is kept and not used" in result.stdout
     assert target.is_dir()
 
 

@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
-"""SWPC Control Station deployment preflight and fenced v1 archival.
+"""Control Station maintenance check, strict log review and fenced v1 archival.
 
-The check is deliberately conservative: unreadable transaction evidence or an
-unobservable PPU blocks a Manager restart. It does not acquire a Manager
-admission lock; a PASS is a snapshot, not atomic quiescence.
+``--maintenance`` is what deploy and restart ask (#1950): is something
+programming right now? Everything else is reported and refuses nothing.
+
+The strict review is deliberately conservative: unreadable transaction evidence
+or an unobservable PPU blocks. Only the one-time v1 cutover depends on it.
+Neither takes a Manager admission lock; a PASS is a snapshot.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import stat
 import subprocess
 import json
 import os
 import tempfile
 import sys
-import yaml
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -465,7 +470,9 @@ def check_config(state_dir: Path, manager_config: Path) -> None:
     if not state_dir.is_dir():
         raise Blocked("Control Station state directory missing")
     # Use the same YAML loader as Manager. The profile invokes this script
-    # with the active release venv, which already contains PyYAML.
+    # with the active release venv, which already contains PyYAML. The
+    # maintenance check must also run without that venv.
+    import yaml
     try:
         config = yaml.safe_load(manager_config.read_text(encoding="utf-8"))
         registry = config["manager"]["registry_state_path"]
@@ -486,6 +493,103 @@ def check(state_dir: Path, manager_url: str, ppu_endpoint: str, manager_config: 
                         "starts": checked_starts}, **runtime,
             "admission_quiesce": "NOT_IMPLEMENTED",
             "meaning": "read-only snapshot; recheck before activation"}
+
+
+HELD_RESERVATION = ("ACTIVE", "ACQUIRING", "RELEASING")
+
+
+def attempts(call, count: int = 3):
+    """``call()``, tried again: a log being written, a slow answer."""
+    for left in reversed(range(count)):
+        try:
+            return call()
+        except Exception:  # noqa: BLE001 - the last one is the caller's
+            if not left:
+                raise
+            time.sleep(0.5)
+
+
+def candidate_log_reader():
+    """The candidate's log reader alone: the standard library is enough, so a
+    damaged release cannot stop the check."""
+    path = (Path(__file__).resolve().parents[1]
+            / "controller/manager/src/plasma_manager/production_log.py")
+    spec = importlib.util.spec_from_file_location("plasma_candidate_production_log", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def running_work(state: dict) -> list[str]:
+    return [f"{kind.capitalize()} {key}" for kind in ("batch", "run")
+            for key, record in state.get(kind, {}).items() if record.get("outcome") is None]
+
+
+def ppu_work(endpoint: str) -> str | None:
+    """What this PPU is doing now, or None. EXPIRED and RECOVERY_REQUIRED only
+    stop new Jobs; a Manager restart does not change them."""
+    ppu = http_json(endpoint.rstrip("/") + "/api/status").get("ppu")
+    execution = ppu.get("execution") if isinstance(ppu, dict) else None
+    if not isinstance(execution, dict) or type(execution.get("busy")) is not bool:
+        raise Blocked("PPU execution status not observable")
+    if execution["busy"] or execution.get("active_job_count"):
+        return f"{execution.get('active_job_count')} active Job(s)"
+    reservation = ppu.get("resource_reservation")
+    held = reservation.get("state") if isinstance(reservation, dict) else None
+    return f"Reservation {held}" if held in HELD_RESERVATION else None
+
+
+def enrolled_endpoints(state_dir: Path, ppu_endpoint: str, notes: list[str]) -> list[str]:
+    """Every PPU of the Manager's registry; before its first start, the
+    configured one."""
+    path = state_dir / "registry.json"
+    try:
+        if path.exists():
+            return sorted({row["endpoint"].rstrip("/")
+                           for row in json.loads(path.read_text(encoding="utf-8"))["ppus"]})
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        notes.append(f"PPU registry is unreadable ({type(exc).__name__}); only the configured PPU was asked")
+    return [ppu_endpoint.rstrip("/")]
+
+
+def maintenance_check(state_dir: Path, manager_url: str, ppu_endpoint: str) -> list[str]:
+    """Raise ``Blocked`` while something is programming now; return what the
+    operator should know. A Manager that does not run sends nothing."""
+    notes: list[str] = []
+    try:
+        attempts(lambda: check_manager_live(manager_url))
+        live = True
+    except Blocked:
+        live = False
+        notes.append("the Manager does not run or does not answer; only the PPUs were asked")
+    directory = state_dir / "production-log"
+    try:
+        log = candidate_log_reader()
+        if not (directory / log.HEAD_NAME).exists():
+            notes.append("there is no production log (normal before the first start)")
+        else:
+            if live and (work := running_work(attempts(lambda: log.read_open_state(directory)))):
+                raise Blocked("the Manager is running " + ", ".join(work[:10]))
+            notes += [f"stays open: {item}" for item in attempts(lambda: log.open_items(directory))]
+    except Blocked:
+        raise
+    except Exception as exc:  # noqa: BLE001 - it blocks programming, not maintenance
+        notes.append(f"the production log cannot be read ({exc}); it was not changed")
+    endpoints = enrolled_endpoints(state_dir, ppu_endpoint, notes)
+
+    def observe(endpoint: str) -> tuple[str | None, str | None]:
+        try:
+            return ppu_work(endpoint), None
+        except Exception as exc:  # noqa: BLE001 - offline is neither busy nor proved safe
+            return None, f"PPU {endpoint} gave no usable status ({exc})"
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        answers = list(pool.map(observe, endpoints))
+    busy = [f"PPU {endpoint}: {work}" for endpoint, (work, _) in zip(endpoints, answers) if work]
+    if busy:
+        raise Blocked("; ".join(busy))
+    return notes + [note for _, note in answers if note]
 
 
 def legacy_transaction_digest(review: dict) -> str:
@@ -842,6 +946,8 @@ def main() -> int:
     parser.add_argument("--ppu-endpoint")
     parser.add_argument("--manager-config", type=Path)
     legacy = parser.add_mutually_exclusive_group()
+    legacy.add_argument("--maintenance", action="store_true",
+                        help="refuse only while something is programming now; report the rest")
     legacy.add_argument("--legacy-review", action="store_true",
                         help="read-only custody review using the installed v1 release interpreter (-I -B)")
     legacy.add_argument("--legacy-preflight", action="store_true",
@@ -859,6 +965,16 @@ def main() -> int:
     parser.add_argument("--manager-unit", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--current-link", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.maintenance:
+        if not all((args.manager_url, args.ppu_endpoint)):
+            parser.error("--maintenance requires --manager-url and --ppu-endpoint")
+        try:
+            notes = maintenance_check(args.state_dir, args.manager_url, args.ppu_endpoint)
+        except Blocked as exc:
+            print(f"BLOCKED: programming now: {exc}")
+            return 2
+        print("\n".join([*(f"NOTE: {note}" for note in notes), "PASS: nothing is programming now"]))
+        return 0
     try:
         if (args.legacy_review or args.legacy_preflight or args.legacy_export is not None
                 or args.legacy_seal or args.legacy_intent_check or args.legacy_v2_seed):
