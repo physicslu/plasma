@@ -19,16 +19,18 @@ import pytest
 from plasma_manager import production_log as pl
 from plasma_manager import work_orders
 from plasma_manager.programming import BundleProgrammingWorkflow, ProgrammingError
-from plasma_manager.programming_batch import ProgrammingBatchCoordinator
+from plasma_manager.programming_batch import AWAITING_CONTINUE, ProgrammingBatchCoordinator
 
-from .event_log_fixture import crash_after, event, lines, log_dir
+from .event_log_fixture import crash_after, crash_history, event, lines, log_dir
 from .test_acknowledged_unknown_batches import ACK
-from .test_bundle_programming_workflow import CLOCK, ICPN, image
+from .test_bundle_programming_workflow import ALIAS, CLOCK, ICPN, image
+from .test_machine_auth import Rig, code
 from .test_programming_batch_repeat import ScriptedGateway
 from .test_programming_batch_targets import FULL, one, rig, with_start
 
 SHA = hashlib.sha256(image()).hexdigest()
 CLOSE = {"close": "CLOSE_WORK_ORDER"}
+STOP = {"stop": "STOP_QUEUING"}
 
 
 class Gateway(ScriptedGateway):
@@ -41,9 +43,12 @@ class Gateway(ScriptedGateway):
     def relay(self, method, path, **kwargs):
         if method == "POST" and path == "/api/jobs":
             with self.job_lock:
-                for job in json.loads(kwargs["body"])["jobs"]:
-                    queue = self.script.setdefault(job["site_id"], ["success"])
-                    self.did.append((job["execution_owner_id"], job["site_id"], queue[0]))
+                jobs = json.loads(kwargs["body"])["jobs"]
+                finals = [self.script.setdefault(job["site_id"], ["success"])[0] for job in jobs]
+                if "lost" in finals:            # one lost answer loses the whole command
+                    finals = ["lost"] * len(jobs)
+                self.did += [(job["execution_owner_id"], job["site_id"], final)
+                             for job, final in zip(jobs, finals)]
                 return super().relay(method, path, **kwargs)
         return super().relay(method, path, **kwargs)
 
@@ -61,7 +66,22 @@ class Shop:
                               resource_for=base.resource_for)
             base.relay = gateway.relay
             self.gateways[alias] = gateway
-        self.seq = 0
+        self.seq, self.unused = 0, None
+        self.on_pause = "stop"
+        self.batches.sleep = self.operator
+
+    def operator(self, _seconds):
+        """A Site whose Job was refused untouched waits for the operator."""
+        for batch in list(self.batches._batches.values()):
+            for unit in batch["units"] if batch["outcome"] is None else ():
+                if unit["cycle"]["state"] != AWAITING_CONTINUE:
+                    continue
+                if self.on_pause == "stop":
+                    self.batches.request_stop_batch(batch["batch_id"], STOP)
+                else:
+                    self.batches.continue_site(batch["batch_id"], {
+                        "ppu_alias": unit["ppu_alias"], "site_id": unit["site_id"],
+                        "continue_seq": unit["cycle"]["continue_seq"]})
 
     def spawn(self, target):
         self.held.append(target) if self.hold else target()
@@ -77,7 +97,7 @@ class Shop:
         if path is None:
             self.batches.production_log = None
             w.production_log.close()
-        self.path, self.held = path or self.path, []
+        self.path, self.held, self.unused = path or self.path, [], None
         self.workflow = BundleProgrammingWorkflow(
             coordinator=w.coordinator, registry=w.registry,
             gateway_client_factory=w.gateway_client_factory, gate=type(w.gate)(),
@@ -86,7 +106,7 @@ class Shop:
             spawn=lambda target: target(), poll_interval_s=0.0, monotonic=CLOCK)
         self.batches = ProgrammingBatchCoordinator(
             self.workflow, journal_path=self.path / "batches.json",
-            sleep=lambda _s: None, spawn=self.spawn, poll_interval_s=0.0)
+            sleep=self.operator, spawn=self.spawn, poll_interval_s=0.0)
         for gateway in self.gateways.values():
             gateway.resource_reservation = None        # its TTL ended
         return self
@@ -108,13 +128,18 @@ class Shop:
             work_order={"work_order_id": order_id, "revision": revision, "load_seq": seq}, **extra)
 
     def run(self, targets=None, **extra):
-        batch_id = self.batches.start_batch(
-            self.request(targets, **extra))["batch"]["batch_id"]
+        if self.unused:                 # a refused Batch leaves its start unused
+            extra["start_id"] = self.unused
+        request = self.request(targets, **extra)
+        self.unused = request["start_id"]
+        batch_id = self.batches.start_batch(request)["batch"]["batch_id"]
+        self.unused = None
         return self.batches.status_batch(batch_id)["batch"]
 
     def acknowledge(self, batch):
         for unit in batch["units"]:
-            if unit["outcome"] == "OUTCOME_UNKNOWN":
+            if unit["outcome"] == "OUTCOME_UNKNOWN" and not unit["attempts"][-1].get(
+                    "acknowledged"):
                 self.batches.acknowledge(unit["ppu_alias"], unit["attempts"][-1]["run_id"], ACK)
 
     def truth(self):
@@ -175,7 +200,7 @@ def test_the_same_statement_again_never_produces_again(shop):
     done = shop.view()
     for _ in range(2):
         assert shop.order(1) == done
-        assert refusal(shop.order, 2) == (409, "work_order_conflict") or True
+        assert refusal(shop.order, 2) == (409, "work_order_ended")
         shop.restart()
     assert shop.truth()["pass"] == 1
 
@@ -245,19 +270,40 @@ def test_a_retry_is_the_same_unit_and_uses_no_makeup(shop):
     assert len(intents) == 2 and intents[0] == intents[1]
 
 
-def test_a_job_refused_before_its_ic_is_touched_uses_no_quota(shop):
+def test_a_failed_unit_whose_retry_could_not_start_still_counts(shop, monkeypatch):
+    shop.order(5, max_makeup=1)
+    shop.gateways["z2"].script = {1: ["failed"]}
+    start, calls = shop.workflow.start, []
+
+    def second_refused(*args, **kwargs):
+        calls.append(args)
+        if len(calls) == 2:
+            raise ProgrammingError(503, "manager_shared_control_failure", "injected")
+        return start(*args, **kwargs)
+
+    monkeypatch.setattr(shop.workflow, "start", second_refused)
+    shop.run([one("z2", 1)], retry_limit=1)
+    assert len(calls) == 2 and counts(shop.view()) == shop.truth() == {
+        "pass": 0, "fail": 1, "unknown": 0}
+
+
+@pytest.mark.parametrize("answer, passes", [("stop", 0), ("continue", 1)])
+def test_a_job_refused_before_its_ic_is_touched_uses_no_quota(shop, answer, passes):
     shop.order(1)
+    shop.on_pause = answer
     shop.gateways["z2"].script = {1: ["denied", "success"]}
-    assert outcomes(shop.run([one("z2", 1)]))[0][0] == "BLOCKED"
-    assert counts(shop.view()) == {"pass": 0, "fail": 0, "unknown": 0}
-    assert outcomes(shop.run([one("z2", 1)]))[0][0] == "PASS"
-    assert shop.view()["state"] == "COMPLETED"
+    shop.run([one("z2", 1)])
+    assert counts(shop.view()) == {"pass": passes, "fail": 0, "unknown": 0}
+    if not passes:
+        shop.run([one("z2", 1)])
+    assert shop.view()["state"] == "COMPLETED" and shop.truth()["pass"] == 1
 
 
 def test_unknown_stays_unknown_and_uses_makeup_once(shop):
     shop.order(2, max_makeup=1)
     shop.gateways["z2"].script = {1: ["lost", "success"]}
-    batch = shop.run()
+    shop.run([one("z2", 2)])
+    batch = shop.run([one("z2", 1)])
     view = shop.view()
     assert counts(view) == {"pass": 1, "fail": 0, "unknown": 1}
     assert (view["status"], view["unknown_unresolved"]) == ("UNKNOWN_UNRESOLVED", 1)
@@ -548,6 +594,7 @@ def test_a_torn_end_drops_result_and_count_together(shop, missing):
     file = max(log_dir(shop.path).glob("*.log"))
     with open(file, "r+b") as stream:
         stream.truncate(stream.seek(0, 2) - missing)
+    crash_history(log_dir(shop.path))
     shop.restart()
     assert counts(shop.view()) == {"pass": 1, "fail": 0, "unknown": 0}
     assert [r["event"] for r in lines(shop.path)].count("BATCH.FINISHED") == 1
@@ -557,13 +604,15 @@ def test_rotation_and_reclamation_keep_the_account_and_the_result(shop):
     shop.order(1, order_id="DONE", targets=[one("z2", 1)])
     shop.run([one("z2", 1)], order_id="DONE", seq=1)
     result = shop.view("DONE")
+    for _ in range(4):
+        shop.batches.production_log.rotate("manual")
+    assert not any(r["event"] == "WORK_ORDER.COMPLETED" for r in lines(shop.path))
     shop.order(3, max_makeup=1)
     shop.gateways["z2"].script = {1: ["lost"]}
     batch = shop.run()
     view = shop.view()
     for _ in range(4):
         shop.batches.production_log.rotate("manual")
-    assert not any(r["event"] == "WORK_ORDER.COMPLETED" for r in lines(shop.path))
     shop.restart()
     assert shop.view() == view and shop.view("DONE") == result
     assert "DONE" not in [o["work_order_id"] for o in shop.batches.work_orders()["work_orders"]]
@@ -571,7 +620,8 @@ def test_rotation_and_reclamation_keep_the_account_and_the_result(shop):
     shop.batches._orders.pop("DONE", None)
     assert shop.order(1, order_id="DONE", targets=[one("z2", 1)]) == result
     shop.batches._orders.pop("DONE", None)
-    assert refusal(shop.order, 9, order_id="DONE") == (409, "work_order_conflict")
+    assert refusal(shop.order, 9, order_id="DONE", targets=[one("z2", 1)]) == (
+        409, "work_order_ended")
     shop.acknowledge(batch)
     assert shop.view()["counts"] == view["counts"]
 
@@ -585,8 +635,8 @@ def test_ended_orders_stay_bounded_in_memory(shop, monkeypatch):
     assert shop.view("N0")["state"] == "CLOSED" and len(shop.batches._orders) == 2
 
 
-def test_a_failed_log_write_starts_no_job_and_counts_nothing(shop, monkeypatch):
-    shop.order(2)
+def test_a_failed_log_write_starts_no_job_and_keeps_the_doubt(shop, monkeypatch):
+    shop.order(2, max_makeup=2)
     append = pl.ProductionLog.append
 
     def broken(log, events, **kwargs):
@@ -597,9 +647,13 @@ def test_a_failed_log_write_starts_no_job_and_counts_nothing(shop, monkeypatch):
     monkeypatch.setattr(pl.ProductionLog, "append", broken)
     shop.run()
     assert shop.gateways["z2"].did == []
+    assert refusal(shop.run)[0] == 503
     monkeypatch.undo()
     shop.restart()
-    assert counts(shop.view()) == {"pass": 0, "fail": 0, "unknown": 0}
+    # The log did not end cleanly, so the units stay UNKNOWN until acknowledged.
+    batch = shop.batches.status_batch(next(iter(shop.batches._batches)))["batch"]
+    assert counts(shop.view()) == {"pass": 0, "fail": 0, "unknown": 2}
+    shop.acknowledge(batch)
     shop.run()
     assert shop.view()["state"] == "COMPLETED"
 
@@ -614,6 +668,56 @@ def test_no_order_and_no_batch_start_on_low_storage(shop, monkeypatch):
 
 def test_an_open_order_refuses_a_new_log(shop):
     shop.order(2)
-    assert any("Work Order WO-1" in item for item in pl.open_items(
-        shop.batches.production_log.state if hasattr(
-            shop.batches.production_log, "state") else pl.read_open_state(log_dir(shop.path))))
+    assert "Work Order WO-1: open" in pl.open_items(log_dir(shop.path))
+    shop.batches.close_work_order("WO-1", CLOSE)
+    assert not any("Work Order" in item for item in pl.open_items(log_dir(shop.path)))
+
+
+# ------------------------------------------------------------------ HTTP, machines
+ORDERS = "/api/programming/work-orders"
+
+
+def http_order(rig, headers=None, **changes):
+    return rig.client.post(ORDERS, headers=headers, json={
+        "work_order_id": "WO-1", "revision": 1, "lot": "L1", "icpn": ICPN, "operations": FULL,
+        "source_sha256": SHA, "targets": [one(ALIAS, 2)], "target_quantity": 1, **changes})
+
+
+def test_the_routes_run_one_order(tmp_path):
+    rig = Rig(tmp_path)
+    assert http_order(rig).json()["work_order"]["status"] == "OPEN"
+    assert [o["work_order_id"] for o in rig.client.get(ORDERS).json()["work_orders"]] == ["WO-1"]
+    reference = {"work_order_id": "WO-1", "revision": 1, "load_seq": 1}
+    assert code(rig.submit()) == (409, "work_order_owns_site")
+    assert rig.submit(work_order=reference).status_code == 202
+    done = rig.client.get(f"{ORDERS}/WO-1").json()["work_order"]
+    assert (done["state"], done["counts"]["pass"]) == ("COMPLETED", 1)
+    assert http_order(rig).json() == {"ok": True, "duplicate": True, "work_order": done}
+    assert rig.client.get(ORDERS).json()["work_orders"] == []
+    assert code(rig.client.get(f"{ORDERS}/WO-2")) == (404, "work_order_not_found")
+    assert code(rig.client.post(f"{ORDERS}/WO-1/close", json={})) == (400, "invalid_request")
+    assert rig.client.post(f"{ORDERS}/WO-1/close", json=CLOSE).json()["work_order"] == done
+    assert len(rig.gateway.posts) == 1
+
+
+def test_a_machine_owns_its_order_within_its_scope(tmp_path):
+    rig = Rig(tmp_path)
+    a, b, reader = rig.issue("mes-a"), rig.issue("mes-b"), rig.issue("eye", actions=["observe"])
+    assert code(http_order(rig, reader)) == (403, "machine_action_denied")
+    assert code(http_order(rig, rig.issue("small", sites={ALIAS: [1]}))) == (
+        403, "machine_scope_denied")
+    assert code(http_order(rig, rig.issue("ro", operations=["verify"]))) == (
+        403, "machine_scope_denied")
+    assert http_order(rig, a).json()["work_order"]["submitted_by"] == "machine:mes-a"
+    # Another machine learns only that the ID is taken.
+    assert code(http_order(rig, b)) == (409, "work_order_conflict")
+    reference = {"work_order_id": "WO-1", "revision": 1, "load_seq": 1}
+    assert code(rig.submit(b, work_order=reference)) == (404, "work_order_not_found")
+    assert code(rig.client.get(f"{ORDERS}/WO-1", headers=b)) == (404, "work_order_not_found")
+    assert code(rig.client.post(f"{ORDERS}/WO-1/close", json=CLOSE, headers=b)) == (
+        404, "work_order_not_found")
+    assert rig.client.get(ORDERS, headers=b).json()["work_orders"] == []
+    assert rig.client.get(f"{ORDERS}/WO-1", headers=reader).status_code == 404
+    assert rig.submit(a, work_order=reference).status_code == 202
+    assert rig.client.get(f"{ORDERS}/WO-1", headers=a).json()["work_order"]["state"] == "COMPLETED"
+    assert rig.client.get(f"{ORDERS}/WO-1").json()["work_order"]["state"] == "COMPLETED"

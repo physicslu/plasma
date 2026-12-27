@@ -1543,12 +1543,9 @@ class ProgrammingBatchCoordinator:
         def result(unit: Mapping[str, Any]) -> str:
             if unit["outcome"] in ("PASS", "OUTCOME_UNKNOWN"):
                 return "pass" if unit["outcome"] == "PASS" else "unknown"
-            # A FAIL whose Retry never started also used its IC; a Job that
-            # was cancelled or timed out before its IC was touched did not.
-            failed = any(a.get("outcome") == "FAIL" for a in unit["attempts"])
-            untouched = len(unit["attempts"]) == 1 and _hardware_untouched(
-                unit["cycle"]["last"] or {})
-            return "fail" if failed and not untouched else "blocked"
+            # A FAIL whose Retry never started also used its IC.
+            return "fail" if any(
+                a.get("outcome") == "FAIL" for a in unit["attempts"]) else "blocked"
 
         work_orders.count(order, [result(unit) for unit in batch["units"]],
                           sum(unit_statistics(unit)["attempts"] for unit in batch["units"]))

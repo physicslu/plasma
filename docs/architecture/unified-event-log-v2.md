@@ -43,7 +43,7 @@ Console shows and a download returns:
 - JSON fields are allowlisted per event: no credential, token, signing key
   or raw gateway response.
 - An entity line names the entity (`entity` + `key`: `run`, `start`, `batch`,
-  `unit`) and carries exactly one of `new` (the entity), `set` (top-level
+  `unit`, `work_order`) and carries exactly one of `new` (the entity), `set` (top-level
   fields), `append` (`{list_field: item}`) or `close`. There is no diff,
   patch, cross-line reference or index record.
 - A `set` names whole top-level fields and leaves out a field whose value the
@@ -223,6 +223,8 @@ written.
 | `CYCLE.SETTLED`, `BATCH.CONTINUE`, `BATCH.BLOCKED_DISPATCH`, `SITE.TERMINAL` | `record`: the history record. Attempts hold `KEPT_ATTEMPT`; the receipt summary has `image_sha256` (the programmed image's content) |
 | `BATCH.ACCEPTED` | `batch`: identity, ICPN, operations, policy, Profile, targets |
 | `RUN.ACCEPTED` | `image_sha256`: also for a Run that ends without a Receipt |
+| `RUN.INTENT` of a Work Order | `reservation`: order, revision, load and unit |
+| `WORK_ORDER.ACCEPTED`, `REVISED`, `COMPLETED`, `CLOSED` | `record`: the order with its counts |
 | `RUN.RESULT`, not PASS | `set`, whole: outcome, reason, steps, Job and the full Receipt; `ppu_job`: the PPU's exact Job when no `RUN.EVIDENCE` holds it (SAFE_OFF not verified, identity mismatch). It is never a base for an ACK |
 | `RUN.EVIDENCE`, not PASS or with a failed attempt in the PPU's `attempt_history` | `evidence` and `evidence_sha256`, whole |
 | `RUN.SUBMIT_UNANSWERED`, `RUN.EVIDENCE_INVALID`, `BATCH.RESOURCE_ACTIVATION` that did not pass | the detail, whole |
@@ -259,6 +261,8 @@ written.
   newer Manager then adds permanent copies of what it wrote. An older Manager
   cannot show history whose `production-log/` files were reclaimed or removed;
   a Manager with #1958 can, and it never reclaims.
+- A Manager before AF-02 refuses an active log with `work_order` lines; rotate
+  first ([Work Orders](../development/plasma-manager.md#work-orders-af-02)).
 - Moving `production-log/` away by hand means moving `production-history/`
   with it.
 

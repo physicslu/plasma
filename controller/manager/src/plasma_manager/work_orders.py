@@ -76,8 +76,6 @@ def quota_block(order: Mapping[str, Any], running: int, unresolved: int) -> str 
     """Why one more unit may not start now. ``running`` units and UNKNOWN ones
     that nobody acknowledged (``unresolved``) could each still be a good unit."""
     counts = order["counts"]
-    if order["state"] != "OPEN":
-        return "WORK_ORDER_ENDED"
     if counts["pass"] + running + unresolved >= order["target_quantity"]:
         return "WORK_ORDER_QUOTA_RESERVED"
     # An UNKNOWN unit used its IC once, whether or not it is acknowledged.

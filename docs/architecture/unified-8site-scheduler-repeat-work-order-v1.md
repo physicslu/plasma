@@ -15,7 +15,7 @@ Manual and Automation are **execution intents** (business inputs), not different
 
 The Manager owns dispatch, accounting, recovery, concurrency and stop policy; each PPU owns Job admission, Site leases, actual Provider/FPGA operations and authoritative Job/SAFE_OFF observations. MES/PLC/fixture signals only establish eligible physical presentation. They never directly bypass Manager/PPU safety gates. Socket/fixture identity is distinct from one-based Site ID.
 
-**Current implementation state:** `plasma_manager/programming_batch.py::_run_units` runs one bounded lane per Site (WP-01). Manual Repeat v1 (WP-02, PR #1501, Host-only; **not deployed, not HIL-qualified**) admits `policy.repeat` 1..10000 per Site with `replace_ic_before_next_cycle`; see §4.1. There is no Work Order / Automation quantity engine. A fresh Z2 install writes `max_concurrent_jobs: 1`, despite supporting up to eight Site identities; an upgrade or reinstall keeps the operator's existing `ppu.yaml` value. Older Gateway/Mock Batch `repeat_count` is **not** this future Manager contract. Preserve the working single-Site path and all existing Root/FPGA/PPU guards until independently qualified replacement.
+**Current implementation state:** `plasma_manager/programming_batch.py::_run_units` runs one bounded lane per Site (WP-01). Manual Repeat v1 (WP-02, PR #1501, Host-only; **not deployed, not HIL-qualified**) admits `policy.repeat` 1..10000 per Site with `replace_ic_before_next_cycle`; see §4.1. Work Order quantity (§5) is in the Manager since AF-02 PR 1 (Mock only; **not deployed, not HIL-qualified**): [Work Orders](../development/plasma-manager.md#work-orders-af-02). A fresh Z2 install writes `max_concurrent_jobs: 1`, despite supporting up to eight Site identities; an upgrade or reinstall keeps the operator's existing `ppu.yaml` value. Older Gateway/Mock Batch `repeat_count` is **not** this future Manager contract. Preserve the working single-Site path and all existing Root/FPGA/PPU guards until independently qualified replacement.
 
 ## 2. Frozen conceptual intent (future versioned schema; not an active endpoint)
 
@@ -117,6 +117,13 @@ Evidence class: Host-only Manager tests, Console unit/contract tests and Playwri
 - **Stop / PARTIAL example.** 2 Sites × Repeat 10, Stop Queuing after Cycle 1: Batch `PARTIAL`, `sites_completed 0/2`, Cycle PASS 2, settled 2/20, remaining 18, Site final PASS 0 / PARTIAL 2. Batch outcome rules are unchanged.
 
 ## 5. Automation Mode: global Work Order quota
+
+AF-02 differs from this section as the Owner decided at its Gate 1 (2026-12-27):
+the unit of a Cycle (`cycle_id`) is the presentation until AF-03; an UNKNOWN is
+counted once as `unknown` and uses make-up, and its acknowledgement only frees
+the good-unit place; make-up is `max_makeup`; a target that is met while a Batch
+of the order still runs stays `OPEN` until that Batch ends. There is no MES
+notification: a client reads the result.
 
 The Work Order's `target_quantity` is a **global PASS quota**, not `target_quantity × site_count`. Scheduler allocates opportunities dynamically to any eligible Site and never requires every Site to run the same number of units.
 
