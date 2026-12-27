@@ -33,7 +33,7 @@ test.beforeEach(async ({ page }) => {
 test("Control Station root and retired /ppu route never expose the legacy Site Matrix", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/demo$/);
-  await expect(page.getByText("選擇產品模式", { exact: true })).toBeVisible();
+  await expect(page.getByText("Choose Product Mode", { exact: true })).toBeVisible();
   await expect(page.getByText("SITE MATRIX", { exact: true })).toHaveCount(0);
   await expect(page.getByText("PPU CONTROL", { exact: true })).toHaveCount(0);
 
