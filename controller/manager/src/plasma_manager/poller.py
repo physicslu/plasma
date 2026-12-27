@@ -222,3 +222,4 @@ class InvalidationBroker:
             self._closed = True
             self._subscribers.clear()
             self._condition.notify_all()
+# CI acceptance probe; never merged.
