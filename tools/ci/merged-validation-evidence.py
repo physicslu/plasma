@@ -28,7 +28,7 @@ WORKFLOWS = {
     ".github/workflows/mock-cd.yml": {"full-stack-smoke"},
     ".github/workflows/web-tests.yml": {"test", "e2e", "integration-source"},
     ".github/workflows/python-icpn-sqlite.yml": {"icpn-sqlite"},
-    ".github/workflows/python-tests.yml": {"test"},
+    ".github/workflows/python-tests.yml": {"test", "test-integration", "test-ps-ppu"},
     ".github/workflows/z2-ps-release.yml": {"build-ppu-release"},
 }
 
@@ -264,7 +264,8 @@ def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run,
                 "build-ppu-release": "Run PPU packaging regression tests",
             }
             if path == ".github/workflows/python-tests.yml":
-                execution_steps["test"] = "Run pytest (PS / Python only; PL covered by pl-*.yml)"
+                execution_steps = dict.fromkeys(
+                    WORKFLOWS[path], "Run pytest (PS / Python only; PL covered by pl-*.yml)")
             require(name in execution_steps and any(
                 s.get("name") == execution_steps[name] and s.get("conclusion") == "success"
                 for s in j.get("steps", [])), "historical validation was not executed")
@@ -671,7 +672,8 @@ def self_test():
                     self.assertEqual(cbo.active_reuse(base, head, mock, ["full-stack-smoke"]), expected)
                     self.assertEqual(cbo.active_reuse(base, head, web, ["test", "e2e"]), expected)
                     identical = raw == b""
-                    self.assertEqual(cbo.active_reuse(base, head, ".github/workflows/python-tests.yml", ["test"]), identical)
+                    for job in WORKFLOWS[".github/workflows/python-tests.yml"]:
+                        self.assertEqual(cbo.active_reuse(base, head, ".github/workflows/python-tests.yml", [job]), identical)
                     self.assertEqual(cbo.active_reuse(base, head, ".github/workflows/z2-ps-release.yml", ["build-ppu-release"]), identical)
                     self.assertFalse(cbo.active_reuse(base, head, mock, ["unreviewed"]))
                     self.assertFalse(cbo.active_reuse(base, head, CATALOG_WORKFLOW, ["icpn-sqlite"]))

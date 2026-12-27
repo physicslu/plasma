@@ -758,8 +758,127 @@ def validate_component_job_scope() -> None:
             assert output.read_text().strip() == f"{key}=true"
 
 
+def validate_python_suite_split() -> None:
+    """The parallel suites lose no file, and only a proven skip is accepted."""
+    suites = ("general", "integration", "ps-ppu")
+    source = read("python-tests.yml")
+    tests = ROOT / "software/python/tests"
+    config = (tests / "conftest.py").read_text(encoding="utf-8")
+    values = {node.targets[0].id: node.value for node in ast.parse(config).body
+              if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)}
+    listed = {suite: set(ast.literal_eval(values[name].args[0])) for suite, name in (
+        ("integration", "_CI_INTEGRATION_FILES"), ("ps-ppu", "_CI_PS_PPU_FILES"))}
+    assert not listed["integration"] & listed["ps-ppu"]
+    for name in listed["integration"] | listed["ps-ppu"]:
+        assert (tests / name).is_file(), f"conftest.py lists a missing test file: {name}"
+    for suite in suites:
+        require_count(source, f"--plasma-ci-suite={suite} ", 1, owner="Python CI suite routing")
+    policy = json.loads((ROOT / ".github/cbo-impact-graph.json").read_text(encoding="utf-8"))
+    jobs = {"test", "test-integration", "test-ps-ppu"}
+    assert set(policy["active_reuse"]["jobs"][".github/workflows/python-tests.yml"]) == jobs
+
+    def script(step: str) -> str:
+        block = source.split(f"      - name: {step}\n", 1)[1].split("        run: |\n", 1)[1]
+        lines = []
+        for line in block.splitlines():
+            if line and not line.startswith("          "):
+                break
+            lines.append(line)
+        return textwrap.dedent("\n".join(lines))
+
+    manager = "controller/manager/src/plasma_manager/"
+    with tempfile.TemporaryDirectory() as temp:
+        root, output = Path(temp) / "repo", Path(temp) / "output"
+        env = dict(os.environ, GIT_AUTHOR_NAME="CI fixture", GIT_AUTHOR_EMAIL="ci@example.invalid",
+                   GIT_COMMITTER_NAME="CI fixture", GIT_COMMITTER_EMAIL="ci@example.invalid",
+                   GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(Path(temp) / "summary"))
+
+        def git(*args: str) -> str:
+            return subprocess.check_output(["git", "-C", str(root), *args], env=env, text=True).strip()
+
+        def write(path: str, text: str) -> None:
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text, encoding="utf-8")
+
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        for path in ("poller.py", "persistence.py", "programming.py", "owner_authorization.py"):
+            write(manager + path, path + "\nshared text for rename detection\n")
+        for path in ("software/python/tests/test_manager_sse.py", "software/python/tests/conftest.py",
+                     "software/python/plasma_core/protocol.py", "ps/runtime/ppu_site_worker.py", "docs/a.md"):
+            write(path, "base\n")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        base = git("rev-parse", "HEAD")
+
+        def required(changes: dict[str, str | None], event: str = "pull_request", head: str | None = None) -> str:
+            git("checkout", "-q", "--detach", base)
+            for path, text in changes.items():
+                git("rm", "-q", path) if text is None else write(path, text)
+            git("add", "-A")
+            git("commit", "--allow-empty", "-qm", "candidate")
+            tip = git("rev-parse", "HEAD")
+            git("checkout", "-q", "--detach", base)
+            git("merge", "-q", "--no-ff", "-m", "merge", tip)
+            output.write_text("")
+            subprocess.run(["bash", "-c", script("Scope PS/PPU tests for a Controller-only PR")], cwd=root, check=True,
+                           env=dict(env, GITHUB_EVENT_NAME=event, PR_HEAD_SHA=tip if head is None else head))
+            return output.read_text().strip()
+
+        poller = {manager + "poller.py": "changed\n"}
+        for changes in (poller, {**poller, "software/python/tests/test_manager_sse.py": "changed\n"},
+                        {**poller, "controller/manager/tests/test_manager_new.py": "new\n"}):
+            assert required(changes) == "ps-ppu=false", changes
+        for name, extra in {
+            "safety contract": {manager + "programming.py": "changed\n"},
+            "authorization": {manager + "owner_authorization.py": "changed\n"},
+            "shared source": {"software/python/plasma_core/protocol.py": "changed\n"},
+            "PPU source": {"ps/runtime/ppu_site_worker.py": "changed\n"},
+            "shared fixture": {"software/python/tests/conftest.py": "changed\n"},
+            "PPU test": {"software/python/tests/test_client_server.py": "new\n"},
+            "documentation read by PPU tests": {"docs/a.md": "changed\n"},
+            "workflow": {".github/workflows/python-tests.yml": "new\n"},
+            "new Manager module": {manager + "unknown.py": "new\n"},
+            "deleted Manager module": {manager + "persistence.py": None},
+            "renamed Manager module": {manager + "persistence.py": None,
+                                       manager + "observation.py": "persistence.py\nshared text for rename detection\n"},
+            "unusual name": {"software/python/tests/test_manager_\n.py": "new\n"},
+        }.items():
+            assert required({**poller, **extra}) == "ps-ppu=true", name
+        assert required({}) == "ps-ppu=true", "empty comparison"
+        assert required(poller, event="push") == "ps-ppu=true", "main"
+        assert required(poller, head="0" * 40) == "ps-ppu=true", "unproven PR head"
+        assert required(poller, head="") == "ps-ppu=true", "missing PR head"
+
+    def verdict(event: str = "pull_request", scope: dict | None = None, **changes: tuple[str, str]) -> bool:
+        needs = {"scope": {"result": "success", "outputs": {"product": "true", "ps-ppu": "true"}, **(scope or {})},
+                 "swd-openocd-native": {"result": "success", "outputs": {}}}
+        for job in jobs:
+            result, outcome = changes.get(job.replace("-", "_"), ("success", "success"))
+            needs[job] = {"result": result, "outputs": {"tests": outcome} if outcome else {}}
+        if "native" in changes:
+            needs["swd-openocd-native"]["result"] = changes["native"][0]
+        return subprocess.run(["bash", "-e", "-c", script("Require every Python test job")], capture_output=True,
+                              env=dict(os.environ, NEEDS=json.dumps(needs), GITHUB_EVENT_NAME=event)).returncode == 0
+
+    skipped, controller_only = ("skipped", ""), {"outputs": {"product": "true", "ps-ppu": "false"}}
+    assert verdict() and verdict(test=("success", "reused"))
+    assert verdict(scope=controller_only, test_ps_ppu=skipped)
+    assert verdict(scope={"outputs": {"product": "false", "ps-ppu": "true"}}, test=skipped,
+                   test_integration=skipped, test_ps_ppu=skipped, native=skipped)
+    for job in ("test", "test_integration", "test_ps_ppu"):
+        for state in (("failure", "failure"), ("cancelled", "cancelled"), skipped,
+                      ("success", "skipped"), ("success", "")):
+            assert not verdict(**{job: state}), (job, state)
+    assert not verdict(native=("failure", "")) and not verdict(native=skipped)
+    assert not verdict(event="push", scope=controller_only, test_ps_ppu=skipped)
+    assert not verdict(scope=controller_only, test=skipped)
+    assert not verdict(scope={"result": "failure", "outputs": {}}, test=skipped, test_integration=skipped,
+                       test_ps_ppu=skipped, native=skipped)
+
+
 def main() -> int:
     validate_catalog_family_trigger_parity()
+    validate_python_suite_split()
     validate_workstream_registry()
     validate_p1_path_filter_contracts()
     validate_component_build_boundaries()
