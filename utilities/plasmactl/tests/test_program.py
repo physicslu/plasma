@@ -404,6 +404,21 @@ def test_unusable_credential_sends_nothing(manager, tmp_path, image, capsys, tex
     assert manager.gets == [] and manager.posts == []
 
 
+def test_another_host_is_reached_only_through_its_machine_api(manager, tmp_path, monkeypatch, capsys):
+    from plasma_cli import api
+    seen = []
+    monkeypatch.setattr(api, "Request", lambda url, **k: seen.append(url) or (_ for _ in ()).throw(OSError()))
+    monkeypatch.setattr(api, "_credential", None)
+    for url, args in (("https://cell.example.test:8443", ["--credential-file", credential(tmp_path)]),
+                      (manager.url, ["--credential-file", credential(tmp_path)]),
+                      ("https://cell.example.test:8443", [])):
+        with pytest.raises(OSError):
+            api.use_credential(None if not args else Path(args[1]))
+            api.manager_call(url, "GET", "/api/fleet")
+    assert seen == ["https://cell.example.test:8443/api/machine/fleet", manager.url + "/api/fleet",
+                    "https://cell.example.test:8443/api/fleet"]
+
+
 def test_existing_journal_refuses_a_second_submission_before_io(manager, tmp_path, image, capsys):
     assert submit(manager, tmp_path, image) == 0
     capsys.readouterr()

@@ -461,6 +461,49 @@ unattended fleet/production migration claim is made.
 transactions.** `--dev-fresh-state` is not accepted by install, verify
 or status. The flag never changes PPU/Z2 firmware, FPGA, Site or DUT power.
 
+## Machines on other hosts (AF-01)
+
+An MES, a handler or `plasmactl` on another host programs through a TLS front on
+this host. The Manager and the Console stay on loopback. Off by default.
+
+1. Choose a host name for machines only. The Console is not served on it.
+2. `systemctl --user edit plasma-control-station.service`, then restart it:
+
+   ```ini
+   [Service]
+   Environment=PLASMA_MACHINE_API_ORIGIN=https://machine.example.com
+   ```
+
+3. Run the TLS front, for example Caddy:
+
+   ```text
+   machine.example.com {
+       @machine path_regexp ^/api/machine/[a-z0-9/]+$
+       handle @machine {
+           request_body {
+               max_size 29MB
+           }
+           reverse_proxy 127.0.0.1:18190
+       }
+       respond 404
+   }
+   ```
+
+4. Issue a [credential](../development/plasma-manager.md#callers-and-machine-credentials-af-01)
+   and use it on the other host:
+
+   ```bash
+   plasmactl diagnose --all --manager-url https://machine.example.com --credential-file cell-1.token
+   ```
+
+Rules for any front:
+
+- Point it at the Console port, never at the Manager port. It must run on this host.
+- Match the whole path, not only the prefix: `/api/machine/%252e%252e/manager/...`
+  passes a prefix rule. The Console refuses it on the machine host name as well.
+- Keep `Host` and set `X-Forwarded-Proto` itself; never pass on the client's value.
+- Do not publish the Console under any other name. It has no login.
+
 ## Deploy
 
 ```bash

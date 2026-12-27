@@ -106,6 +106,8 @@ def manager_call(url: str, method: str, route: str, body: dict | None = None,
             if urlsplit(origin).hostname not in ("127.0.0.1", "::1", "localhost"):
                 raise FleetError("a credential is sent to another host only over HTTPS")
             handlers.append(ProxyHandler({}))
+        else:  # another host: its Console serves machines under this prefix
+            route = "/api/machine" + route.removeprefix("/api")
         headers["Authorization"] = "Bearer " + _credential
     request = Request(origin + route, data=data, method=method, headers=headers)
     try:

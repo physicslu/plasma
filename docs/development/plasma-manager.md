@@ -252,7 +252,19 @@ Loopback only, without an option: a configuration with any other `manager.host`
 address is not loopback gets `403 loopback_required` on every route, with or
 without a credential. No proxy header is read. A tunnel or proxy on this host
 still makes its remote callers look local, so none may point at the Manager
-port; other hosts wait for the BFF route of AF-01 PR 2.
+port. Other hosts use `https://<machine host>/api/machine/<resource>`, which the
+BFF relays to `/api/<resource>` for the routes above and no others:
+
+- off (503) unless `PLASMA_MACHINE_API_ORIGIN` holds an HTTPS origin and the
+  Console listens on loopback, behind a TLS front on the same host;
+- 403 unless the front reports `X-Forwarded-Proto: https` for that host name;
+- 401 without a machine credential, before anything is sent to the Manager.
+  The Manager alone verifies it and its scope, on every request;
+- only `Authorization`, `Accept`, `Content-Type`, `Idempotency-Key` and
+  `If-Match` are passed on; no forwarded or identity header is.
+
+That host name serves nothing but `/api/machine/`: the Console and every Owner
+route answer 404 there. Setup: "Machines on other hosts" in [Local Control Station](../deployment/local-control-station.md).
 
 Unused starts: at most 16, of them 4 for one machine and 12 for all machines.
 More are refused (`429 programming_start_capacity`); none is dropped for another
