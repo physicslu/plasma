@@ -200,8 +200,8 @@ write_units() {
 }
 seed_release_catalog() { echo "SEED $1" >> "$HOME/events"; echo product > "$catalog_sqlite"; }
 systemctl() {
-  local line="$*"
-  echo "${line#--user }" >> "$HOME/events"
+  local line="${*#--user}"; line="${line# }"
+  echo "$line" >> "$HOME/events"
   # Work that starts at the very moment the Console stops.
   [[ -z "${ON_STOP:-}" || "$line" != "stop plasma-control-station.service" ]] || echo "$ON_STOP" > "$registry_state"
   [[ "$*" != *is-active* ]] || [[ "$*" != *mock* && "${ACTIVE:-1}" == 1 ]]

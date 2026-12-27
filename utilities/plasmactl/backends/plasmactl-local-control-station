@@ -331,7 +331,7 @@ release_is_intact() {
   validate_release "$release" "$sha" &&
     [[ "$(json_field "$release/release.json" schema_version)" == "2" ]] &&
     "$release/venv/bin/python" -I -c 'from plasma_manager.asgi import create_app; from plasma_manager.bootstrap_server import BootstrapManagerRequest; create_app(BootstrapManagerRequest)' >/dev/null &&
-    [[ -f "$release/$release_control_plane_dir/ppu-bootstrap-service.py" ]] &&
+    (require_release_control_plane "$release") &&
     validate_release_selector "$release" own-catalog
 }
 
