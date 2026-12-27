@@ -366,7 +366,8 @@ Window can load historical dates from `GET /api/programming/history?date=YYYY-MM
 existing per-Batch `/cycles` queries fall back to history after the Batch
 leaves the working set. Restart, PPU replacement and PPU receipt cleanup never
 remove production records. `production-history/` (#1957) keeps the text of every
-event and the JSON that Production History needs. It has no total size cap and
+event, the JSON that Production History needs and the whole evidence of every
+result that is not PASS. It has no total size cap and
 PLASMA never deletes a file of it: the Console lists and downloads these files
 through `/api/programming/production-log/files` (state ACTIVE / HISTORY; every
 chunk has a `file_id`, and chunks with different ones must not be joined), and

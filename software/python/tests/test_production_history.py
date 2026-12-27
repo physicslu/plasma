@@ -285,17 +285,40 @@ def test_upgrade_downgrade_and_upgrade_again_keep_one_history(tmp_path):
     assert [n for n in names if not (log.history / n).exists()] == names[:1]
 
 
-def test_the_ppu_error_is_kept_without_its_context():
-    error = {"error_code": "E_VERIFY", "error_type": "VerificationError", "message": "mismatch",
-             "operation": "programming", "recoverable": False, "failure_source": "target",
-             "original_exception": "x" * 5000, "context": {"site_worker_safety": {}}}
-    want = {key: error[key] for key in pl.KEPT_ERROR}
-    evidence = {"evidence": {"job": {"result": {"error": error}, "stage_events": ["x"] * 99}}}
-    assert pl.kept_data("RUN.EVIDENCE", evidence) == {"error": want}
-    receipt = {"error": error, "safe_off_state": "VERIFIED", "observed_steps": {"erase": {}},
-               "site_safety": {"class": "FAILED_SAFE_OFF_VERIFIED", "code": "C"}}
-    kept = pl.kept_data("RUN.RESULT", {"set": {
-        "outcome": "FAIL", "reason": "JOB_NOT_SUCCESS", "receipt": receipt}})["result"]
-    assert kept == {"outcome": "FAIL", "reason": "JOB_NOT_SUCCESS", "error": want,
-                    "safe_off_state": "VERIFIED", "site_safety": receipt["site_safety"]}
-    assert pl.kept_data("RUN.EVIDENCE", {"evidence": {"job": {"result": {"error": None}}}}) == {}
+def attempt(state, **kwargs):
+    return {"attempt": 1, "state": state, "error": None, **kwargs}
+
+
+@pytest.mark.parametrize("outcome", ["FAIL", "OUTCOME_UNKNOWN", "BLOCKED", "CANCELLED"])
+def test_a_result_that_is_not_pass_is_kept_whole(outcome):
+    change = {"outcome": outcome, "reason": "R", "job": {"job_id": "j", "stage": "programming"},
+              "steps": [{"step": "PREFLIGHT"}],
+              "receipt": {"error": {"error_code": "E7002", "context": {"rx": "00ff"}},
+                          "expected_image_size": 65536}}
+    assert pl.kept_data("RUN.RESULT", {"entity": "run", "key": "r", "set": change}) == {"set": change}
+    evidence = {"outcome": outcome, "job": {"attempt_history": [], "stage_events": ["x"] * 9}}
+    assert pl.kept_data("RUN.EVIDENCE", {"entity": "run", "key": "r", "ref": "evidence_ref",
+                                         "evidence": evidence, "evidence_sha256": "d"}) == {
+        "evidence": evidence, "evidence_sha256": "d"}
+
+
+def test_a_pass_keeps_its_summary_unless_an_attempt_failed():
+    assert pl.kept_data("RUN.RESULT", {"set": {"outcome": "PASS", "receipt": {"x": 1}}}) == {}
+    good = {"outcome": "PASS", "job": {"attempt_history": [attempt("success")], "stage_events": ["x"]}}
+    assert pl.kept_data("RUN.EVIDENCE", {"evidence": good, "evidence_sha256": "d"}) == {}
+    repaired = {"outcome": "PASS", "job": {"attempt_history": [
+        attempt("failed", error={"error_code": "E1", "context": {"rx": "00"}}), attempt("success")]}}
+    data = {"evidence": repaired, "evidence_sha256": "d"}
+    assert pl.kept_data("RUN.EVIDENCE", data) == data
+
+
+def test_other_failure_details_are_kept_whole():
+    steps = {"steps": [{"step": "JOB_SUBMIT", "result": "UNANSWERED", "error": "timeout"}]}
+    assert pl.kept_data("RUN.SUBMIT_UNANSWERED", {"entity": "run", "set": steps}) == {"set": steps}
+    bad = {"evidence_ref": {"file": "f"}, "reason": "digest"}
+    assert pl.kept_data("RUN.EVIDENCE_INVALID", {"run_id": "r", **bad}) == bad
+    for result in ("PASS", "BLOCKED"):
+        change = {"resource_activation": {"p": {"result": result, "steps": [1]}}}
+        assert pl.kept_data("BATCH.RESOURCE_ACTIVATION", {"set": change}) == (
+            {} if result == "PASS" else {"set": change})
+    assert pl.kept_data("RUN.SUBMITTED", {"set": {"job": {}}}) == {}
