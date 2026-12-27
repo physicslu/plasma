@@ -306,7 +306,7 @@ Two questions have two owners:
 `deploy` and `restart` run `scripts/plasma_cs_deploy_preflight.py --maintenance`
 (read-only). They are refused only while
 
-- the running Manager has an unfinished Batch or Run, or
+- the running Manager says that a Batch or Run is unfinished, or
 - a reachable PPU of the Manager's registry reports active Jobs or an `ACTIVE`,
   `ACQUIRING` or `RELEASING` Reservation. It ends by itself; try again later.
 

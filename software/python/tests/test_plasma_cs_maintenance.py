@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[3]
 BACKEND = ROOT / "utilities/plasmactl/backends/plasmactl-local-control-station"
 SCRIPT = ROOT / "scripts/plasma_cs_deploy_preflight.py"
 IDLE = {"busy": False, "owner_kind": None, "owner_id": None, "active_job_count": 0}
+CONSOLE_AGAIN = "start --job-mode=ignore-dependencies plasma-control-station.service"
 OFFLINE = "http://127.0.0.1:9"
 
 
@@ -29,11 +30,11 @@ OFFLINE = "http://127.0.0.1:9"
 def serve():
     servers = []
 
-    def start(payload: dict) -> str:
+    def start(payload: dict, only: str | None = None) -> str:
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 body = json.dumps(payload).encode()
-                self.send_response(200)
+                self.send_response(200 if only is None or self.path == only else 404)
                 self.end_headers()
                 self.wfile.write(body)
 
@@ -56,8 +57,8 @@ def ppu(serve, execution: dict | None = None, reservation: str = "NONE", **extra
                                       "resource_reservation": {"state": reservation}, **extra}})
 
 
-def manager(serve) -> str:
-    return serve({"ok": True, "manager": "alive"})
+def manager(serve, batch: str = "running") -> str:
+    return serve({"ok": True, "manager": "alive", "batch": {"batch_id": "x1", "state": batch}})
 
 
 def write_log(state: Path, *events: dict) -> None:
@@ -107,6 +108,16 @@ def test_unfinished_work_refuses_only_while_the_manager_runs(tmp_path, serve, ki
     result = check(tmp_path, manager(serve), ppu(serve))
     assert result.returncode == 2 and f"the Manager is running {kind.capitalize()} x1" in result.stdout
     allowed(check(tmp_path, OFFLINE, ppu(serve)), "the Manager does not run", "stays open")
+
+
+def test_a_batch_that_a_crash_interrupted_does_not_refuse(tmp_path, serve) -> None:
+    """The restarted Manager closes it at its first Batch request only; until
+    then the log still says unfinished."""
+    write_log(tmp_path, entity("batch", outcome=None, unit_count=0))
+    allowed(check(tmp_path, manager(serve, batch="finished"), ppu(serve)))
+    # This Manager cannot open its records, so it dispatches nothing.
+    blind = serve({"ok": True, "manager": "alive"}, only="/api/health/live")
+    allowed(check(tmp_path, blind, ppu(serve)), "the Manager cannot show Batch x1 (HTTP 404)")
 
 
 @pytest.mark.parametrize("execution, reservation, refused", [
@@ -303,7 +314,7 @@ def test_running_work_changes_nothing(profile, serve, command) -> None:
     # Where the Console was stopped for the last check, it runs again.
     stopped = [event for event in profile.events if event.startswith(("stop", "start"))]
     assert stopped == ([] if command == "deploy_profile" else
-                       ["stop plasma-control-station.service", "start plasma-control-station.service"])
+                       ["stop plasma-control-station.service", CONSOLE_AGAIN])
 
 
 def test_work_started_during_the_build_is_seen_with_the_console_stopped(profile, serve) -> None:
@@ -312,7 +323,7 @@ def test_work_started_during_the_build_is_seen_with_the_console_stopped(profile,
     result = profile.run("deploy_profile", ON_STOP=registry)
     assert result.returncode != 0 and "1 active Job(s)" in result.stdout, result.stdout + result.stderr
     assert profile.current.resolve().name == profile.old[:12]
-    assert profile.events[-1] == "start plasma-control-station.service"
+    assert profile.events[-1] == CONSOLE_AGAIN
     assert not [event for event in profile.events if event.startswith("restart")]
 
 
@@ -431,7 +442,7 @@ def test_a_version_that_cannot_read_the_log_is_refused(profile) -> None:
     result = profile.run("deploy_profile")
     assert result.returncode != 0 and "cannot read the production log" in result.stderr
     assert {name: data for name, data in profile.files().items() if "/releases/" not in name} == before
-    assert profile.events[-1] == "start plasma-control-station.service"
+    assert profile.events[-1] == CONSOLE_AGAIN
     # The installed version cannot read it either: nothing gets worse.
     (profile.state / pl.DIRECTORY_NAME / pl.HEAD_NAME).write_text("{")
     succeeded(profile.run("deploy_profile"))

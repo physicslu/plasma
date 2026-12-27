@@ -521,9 +521,26 @@ def candidate_log_reader():
     return module
 
 
-def running_work(state: dict) -> list[str]:
-    return [f"{kind.capitalize()} {key}" for kind in ("batch", "run")
-            for key, record in state.get(kind, {}).items() if record.get("outcome") is None]
+def running_work(state: dict, manager_url: str, notes: list[str]) -> list[str]:
+    """The unfinished work of the log that this Manager process runs. After a
+    crash it closes an interrupted Batch only at its first Batch request, so
+    the log alone would call that Batch running until somebody opens the UI."""
+    work = [f"Run {key}" for key, run in state.get("run", {}).items() if run.get("outcome") is None]
+    for key, batch in state.get("batch", {}).items():
+        if batch.get("outcome") is not None:
+            continue
+        try:
+            answer = attempts(lambda: http_json(
+                f"{manager_url.rstrip('/')}/api/programming/batches/{key}")).get("batch")
+            if isinstance(answer, dict) and answer.get("state") == "finished":
+                continue
+        except Blocked as exc:
+            if isinstance(exc.__cause__, HTTPError):
+                notes.append(f"the Manager cannot show Batch {key} (HTTP {exc.__cause__.code}); "
+                             "only the PPUs were asked")
+                continue
+        work.append(f"Batch {key}")
+    return work
 
 
 def ppu_work(endpoint: str) -> str | None:
@@ -569,7 +586,8 @@ def maintenance_check(state_dir: Path, manager_url: str, ppu_endpoint: str) -> l
         if not (directory / log.HEAD_NAME).exists():
             notes.append("there is no production log (normal before the first start)")
         else:
-            if live and (work := running_work(attempts(lambda: log.read_open_state(directory)))):
+            if live and (work := running_work(attempts(lambda: log.read_open_state(directory)),
+                                              manager_url, notes)):
                 raise Blocked("the Manager is running " + ", ".join(work[:10]))
             notes += [f"stays open: {item}" for item in attempts(lambda: log.open_items(directory))]
     except Blocked:

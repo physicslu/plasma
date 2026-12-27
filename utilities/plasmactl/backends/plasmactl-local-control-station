@@ -907,7 +907,8 @@ restore_file() {
 # stops first and starts again if this or a later step ends the command.
 run_deployment_preflight() {
   if [[ "${1:-}" == final ]] && systemctl --user is-active --quiet plasma-control-station.service; then
-    trap 'trap "" TERM INT HUP; systemctl --user start plasma-control-station.service || :' EXIT
+    # The unit wants the Manager; one that was stopped before stays stopped.
+    trap 'trap "" TERM INT HUP; systemctl --user start --job-mode=ignore-dependencies plasma-control-station.service || :' EXIT
     systemctl --user stop plasma-control-station.service
   fi
   "$base_python" -I -B "$repo_root/scripts/plasma_cs_deploy_preflight.py" --maintenance \
