@@ -128,6 +128,7 @@ _CI_INTEGRATION_FILES = frozenset({
 # test that needs the Manager fails.
 _CI_PS_PPU_FILES = frozenset({
     "test_c3_programming_operations.py",
+    "test_programming_shared_authority.py",
     "test_c3_rest_flash_cycle.py",
     "test_client_server.py",
     "test_lom_p2a2_p0_bootstrap_stdlib.py",
