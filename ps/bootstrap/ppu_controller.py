@@ -466,29 +466,14 @@ class PPUSafetyProbe:
             ops.append("fpga:reload-fence")
         return sorted(ops)
 
-    def seal_markers(self) -> dict[int, bytes | None]:
-        """Every Site marker with its raw content; None = present, unreadable."""
-        markers: dict[int, bytes | None] = {}
-        try:
-            entries = list(self.seal_dir.glob("site*.sealed"))
-        except OSError:
-            entries = []
-        for path in entries:
-            match = re.fullmatch(r"site([1-9][0-9]*)\.sealed", path.name)
-            if not match:
-                continue
-            try:
-                fd = _open(path, os.O_RDONLY | _NOFOLLOW)
-                with os.fdopen(fd, "rb") as stream:
-                    markers[int(match.group(1))] = stream.read(4096)
-            except FileNotFoundError:
-                continue   # the Worker cleared it: that operation ended safely
-            except OSError:
-                markers[int(match.group(1))] = None
-        return markers
-
     def seals(self) -> list[int]:
-        return sorted(self.seal_markers())
+        """Every Site marker, also that of a running operation."""
+        try:
+            names = os.listdir(self.seal_dir)
+        except OSError:
+            names = []   # unreadable: extra_blockers() reports it
+        return sorted(int(match.group(1)) for name in names
+                      if (match := re.fullmatch(r"site([1-9][0-9]*)\.sealed", name)))
 
     def unknown_outcomes(self) -> list[str]:
         return sorted(self.bootstrap_unknown())

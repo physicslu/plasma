@@ -21,7 +21,7 @@ from plasma_core.config import PlasmaConfig, SiteConfig
 from plasma_core.enums import JobState, Operation, SiteState
 from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_core.job_logging import OutputManager, ReceiptUse, ServerEventLogger, atomic_write_json
-from plasma_core.models import JobRequest, JobResult, iso_now, job_id_timestamp
+from plasma_core.models import JobRequest, JobResult, iso_now, job_id_timestamp, validate_site_id
 from plasma_core.protocol import PROTOCOL_VERSION
 from plasma_opf.site_safety import site_safety_class
 from plasma_interfaces.base import BaseInterface
@@ -686,7 +686,8 @@ class SiteManager:
                 return
         faults: dict[int, str] = {}
         try:
-            sealed = sorted(self._site_worker_status_reader(SITE_PROOF_TIMEOUT_S)["sealed_sites"])
+            sealed = sorted(self._worker_sites(
+                self._site_worker_status_reader(SITE_PROOF_TIMEOUT_S)["sealed_sites"]))
         except Exception:  # noqa: BLE001 - unknown is not "none": keep the last answer
             return
         for site in sealed:
@@ -1063,9 +1064,18 @@ class SiteManager:
             adjustment_performed=result["adjustment_performed"])
         return result
 
+    @staticmethod
+    def _worker_sites(value: Any) -> set[int]:
+        """A Site list of the Worker's status; raises if anything is malformed.
+        Checked before the set: True == 1 and 2.0 == 2 would pass as Sites."""
+        if type(value) is not list:
+            raise TypeError("Site list expected")
+        return {validate_site_id(site) for site in value}
+
     def _site_worker_proof(self, timeout_s: float) -> str | None:
-        """Who proves that no Site of this PPU is owned, sealed or unverified
-        now; None: not proven.
+        """Who proves that no Site of this PPU is owned or unverified now;
+        None: not proven. A Site that the Worker itself keeps sealed is proven
+        in the other sense: it opens for nobody, and the others may go on.
 
         Root admission records and Site sessions are owned by the separate
         privileged Worker, not inferred from an idle REST queue. It answers only
@@ -1082,14 +1092,19 @@ class SiteManager:
             return None if physical else "MOCK"
         try:
             worker = self._site_worker_status_reader(timeout_s)
-            served = set(worker["supported_sites"]).union(
-                *(row["supported_sites"] for row in worker.get("provider_adapters", ())))
-            if (all(isinstance(worker.get(key), list) and not worker[key]
-                    for key in ("sessions", "sealed_sites", "admission_record_sites"))
+            served = self._worker_sites(worker["supported_sites"]).union(
+                *(self._worker_sites(row["supported_sites"])
+                  for row in worker.get("provider_adapters", ())))
+            sealed = self._worker_sites(worker["sealed_sites"])
+            if (worker["sessions"] == [] and sealed <= served
+                    # What a killed operation left behind stays with its seal.
+                    and self._worker_sites(worker["admission_record_sites"]) <= sealed
                     and "not_ready" in worker and worker["not_ready"] is None
                     and type(worker["epoch"]) is str and worker["epoch"]
                     and physical <= served
                     and all(sites[site] == "openocd" for site in physical)):
+                self._site_faults = {site: self._site_faults.get(site, "SITE_SEALED")
+                                     for site in sorted(sealed)}
                 return "SITE_WORKER:" + worker["epoch"]
         except Exception:  # noqa: BLE001 - unknown Root ownership is busy
             pass
@@ -1852,7 +1867,9 @@ class SiteManager:
                 {
                     "site_id": current_id,
                     "enabled": config.enabled,
-                    "state": worker.state.value if worker else SiteState.DISABLED.value,
+                    "state": (SiteState.DISABLED if not worker else SiteState.ERROR
+                              if current_id in self._site_faults and worker.state is SiteState.IDLE
+                              else worker.state).value,
                     "current_job_id": (
                         worker.current.request.job_id if worker and worker.current else None
                     ),

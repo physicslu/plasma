@@ -727,6 +727,42 @@ def test_dps02_force_with_runtime_down_executes_without_runtime_quiesce(tmp_path
     assert "quiesce" not in installer.calls and "activate" in installer.calls
 
 
+@pytest.mark.parametrize("seal, force", [("file", False), ("last-job", False), ("unreadable", False),
+                                         ("file", True)])
+def test_a_release_never_replaces_the_worker_of_a_sealed_site(tmp_path, monkeypatch, seal, force):
+    """#1956 PR E: the PPU is IDLE now; the new Worker might not know the seal and open the Site."""
+    seals, _records = _hardware(tmp_path, monkeypatch)
+    if seal == "file":
+        (seals / "site2.sealed").write_text("{}")
+    elif seal == "unreadable":
+        monkeypatch.setattr(deployment, "SITE_SEAL_DIR", seals / "x")
+        (seals / "x").write_text("not a directory")
+    _gate(tmp_path, force=force)
+    installer, released = FakeInstaller(), []
+    monkeypatch.setattr(deployment, "quiesce_runtime_for_restart",
+                        lambda _socket, *, release_token: released.append(release_token))
+
+    def quiesce():
+        if seal == "last-job" and not released:  # it ended sealed just before the quiesce
+            (seals / "site2.sealed").write_text("{}")
+        return {"token": "t"}
+    run = lambda: _coordinator(  # noqa: E731
+        tmp_path, installer, runtime_restart_quiesce=quiesce).execute(_request(tmp_path))
+    if force:  # an explicit Force with a running Runtime: as before
+        monkeypatch.setattr(deployment, "runtime_admission", lambda *_a, **_k: {"state": "IDLE"})
+        assert run()["result"] == "PASS"
+    else:
+        with pytest.raises(deployment.DeploymentError, match="SITE_SEALED"):
+            run()
+        assert "activate" not in installer.calls and released == ["t"]  # the PPU works on
+        journal = json.loads(_paths(tmp_path).journal.read_text(encoding="utf-8"))
+        assert (journal["state"], journal["error_code"]) == ("verify_failed", "runtime_quiesce_denied")
+        assert seal == "unreadable" or (seals / "site2.sealed").exists()
+        (seals / "site2.sealed").unlink(missing_ok=True)
+        monkeypatch.setattr(deployment, "SITE_SEAL_DIR", seals)
+        assert run()["result"] == "PASS"  # verified or rebooted
+
+
 @pytest.mark.parametrize("blocker", ["seal", "admission_record", "openocd", "openocd_unknown",
                                      "fence_held"])
 def test_dps02_runtime_down_is_not_safe_off_without_quiet_hardware(tmp_path, monkeypatch, blocker):

@@ -229,6 +229,7 @@ jobs:
               ".github/device-catalog-ci-trigger-debt.json",
               "scripts/tests/test-ci-domain-boundaries.py",
               "software/python/tests/test_workflow_rationalization.py",
+              "software/python/tests/conftest.py",
               "catalog/tools/validate-engine-qualification-evidence.py",
               "catalog/tools/device-catalog-trigger-governance.py",
               "tools/ci/ppu-network-trigger.py",

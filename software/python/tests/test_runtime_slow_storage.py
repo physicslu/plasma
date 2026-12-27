@@ -465,7 +465,7 @@ def test_control_status_never_reads_the_operation_state_file(tmp_path, monkeypat
                 observed = await asyncio.to_thread(bootstrap.runtime_admission, path)
                 await control.close()
             assert observed == {"state": "BUSY", "resource_reservation": "ACTIVE",
-                                "execution_busy": False, "executing_sites": [],
+                                "execution_busy": False,
                                 "quiesce_active": False}
             assert reads == []
             assert manager.ppu_snapshot()["operation_state"] == "BUSY" and reads == [1]

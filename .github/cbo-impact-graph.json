@@ -5,7 +5,7 @@
     "jobs": {
       ".github/workflows/mock-cd.yml": ["full-stack-smoke"],
       ".github/workflows/web-tests.yml": ["test", "e2e", "integration-source"],
-      ".github/workflows/python-tests.yml": ["test"],
+      ".github/workflows/python-tests.yml": ["test", "test-integration", "test-ps-ppu"],
       ".github/workflows/z2-ps-release.yml": ["build-ppu-release"]
     },
     "allowed_delta_paths": {
