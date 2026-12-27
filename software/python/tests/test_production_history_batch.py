@@ -64,14 +64,15 @@ def test_a_batch_is_fully_answered_from_the_permanent_record(tmp_path, case):
         assert record["receipt"]["safe_off"] is True
         assert kept["RUN.RESULT"] == {}                            # the Cycle record has it
     if case != "PASS":
-        results = [data["result"] for _, text, data in lines
+        results = [data["set"] for _, text, data in lines
                    if b"RUN.RESULT" in text and data]
+        assert len(results) == 1                                   # not the PASS after it
         assert results[0]["outcome"] == ("OUTCOME_UNKNOWN" if case == "UNKNOWN" else "FAIL")
-        assert results[0]["reason"]
+        assert results[0]["reason"] and results[0]["steps"]
         if case == "FAIL":
-            assert results[0]["safe_off_state"] == "VERIFIED"
+            assert results[0]["receipt"]["safe_off_state"] == "VERIFIED"
         elif case.startswith("SAFE_OFF"):
-            assert results[0]["safe_off_state"] == "NOT_VERIFIED"
+            assert results[0]["receipt"]["safe_off_state"] == "NOT_VERIFIED"
 
 
 def test_batch_detail_that_is_gone_says_why(tmp_path):
@@ -153,11 +154,12 @@ def test_the_safety_proof_of_an_ended_job_is_kept(tmp_path, state, mode, change,
     run = workflow.start(ALIAS, {"plan_id": plan["plan_id"], "confirm": CONFIRM_TOKEN})["run"]
     run = workflow.run_status(ALIAS, run["run_id"])["run"]
     workflow.production_log.flush_pending()
-    result, = [data["result"] for _, text, data in same_text(tmp_path) if b" RUN.RESULT " in text]
+    result, = [data["set"] for _, text, data in same_text(tmp_path) if b" RUN.RESULT " in text]
     assert (result["outcome"], result["reason"]) == (run["outcome"], run["reason"])
     assert result["outcome"] == "FAIL"
-    assert result["safe_off_state"] == run["receipt"]["safe_off_state"] == shown
-    assert (result["site_safety"] or {}).get("class") == kind
+    kept = result["receipt"]
+    assert kept["safe_off_state"] == run["receipt"]["safe_off_state"] == shown
+    assert (kept["site_safety"] or {}).get("class") == kind
 
 
 def test_a_batch_beside_an_unknown_site_is_kept_and_counted_once(tmp_path):
@@ -199,6 +201,34 @@ def rotations(log, count=5):
     for _ in range(count):
         log.rotate("manual")
     return {path.name for path in log_files(log.directory)}
+
+
+def failures(directory):
+    """The full detail of every result that is not PASS, by event number."""
+    return {record["seq"]: pl._pick(record["data"], pl.KEPT_FAILURE)
+            for path in log_files(directory) for _, _, record in pl.iter_lines(path)
+            if record["event"] in ("RUN.RESULT", "RUN.EVIDENCE", "RUN.SUBMIT_UNANSWERED")
+            and " PASS" not in record["line"]}
+
+
+@pytest.mark.parametrize("case", [c for c in SCRIPTS if c != "PASS"])
+def test_every_failed_attempt_keeps_its_evidence_after_the_log_is_gone(tmp_path, case):
+    script, policy = SCRIPTS[case]
+    s = Session(tmp_path, {1: script}, **policy)
+    batch = s.done()
+    log = s.workflow.production_log
+    whole = failures(log.directory)
+    if case == "UNKNOWN":
+        unit, = batch["units"]
+        s.batches.acknowledge(unit["ppu_alias"], unit["attempts"][-1]["run_id"], ACK)
+    # The PPU's exact Job is there, but only a Job that may be ACKed has RUN.EVIDENCE.
+    raw = [d.get("ppu_job") or (d.get("evidence") or {}).get("job") for d in whole.values()]
+    assert [job["job_id"] for job in raw if job] == ([] if case == "UNKNOWN" else [
+        next(d["set"]["job"]["job_id"] for d in whole.values() if "set" in d)])
+    assert any("ppu_job" in d for d in whole.values()) == case.startswith("SAFE_OFF")
+    name = log._file
+    assert name not in rotations(log)
+    assert failures(log.history) == whole
 
 
 @pytest.mark.parametrize("case", ["PASS", "FAIL", "FAIL then PASS", "SAFE_OFF not verified"])

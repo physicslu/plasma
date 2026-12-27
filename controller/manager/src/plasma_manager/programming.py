@@ -430,7 +430,7 @@ class _Run:
     ack_tried_at: float = 0.0
     #: The evidence failure RUN.EVIDENCE_INVALID last logged (memory only).
     evidence_invalid: str | None = None
-    #: The exact Receipt that ended this Job, until RUN.EVIDENCE (memory only).
+    #: The exact Receipt that ended this Job, until it is logged (memory only).
     exact_receipt: dict[str, Any] | None = None
 
     @property
@@ -794,6 +794,10 @@ class BundleProgrammingWorkflow:
                    **extra: Any) -> dict[str, Any]:
         """One Run event: the entity change it carries is named, never diffed."""
         data: dict[str, Any] = dict(extra)
+        if name == "RUN.RESULT":
+            exact, run.exact_receipt = run.exact_receipt, None  # an ACK retry reads the PPU
+            if exact is not None:
+                data["ppu_job"] = exact  # no RUN.EVIDENCE holds it: never a base for an ACK
         if not run.closed:
             data.update(entity="run", key=run.run_id)
             current = run.journal_dict()
@@ -3257,7 +3261,8 @@ class BundleProgrammingWorkflow:
         # group, so a torn tail never holds a result without its evidence.
         evidence = (self._evidence_event(run, client, receipt, outcome)
                     if receipt["evidence_ack_pending"] else None)
-        run.exact_receipt = None  # an ACK retry reads the PPU again
+        # Logged with the result when no evidence line holds it.
+        run.exact_receipt = (run.exact_receipt or job) if evidence is None else None
         with self._lock:
             # Claimed in the same step that makes the intent durable, so a
             # concurrent admission never counts this first ACK as backlog.
