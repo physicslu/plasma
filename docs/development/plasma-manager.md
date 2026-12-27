@@ -246,7 +246,13 @@ for the Manager, and then every machine is refused. Lifetime: 90 days, at most 3
 file. Changes apply to the next request without a restart; an accepted Batch
 goes on. `renew` ends the old secret and keeps the identity; a revoked ID is
 never used again. A damaged file refuses every machine and leaves the Owner.
-The Manager stays on loopback; this is not a remote access feature.
+
+Loopback only, without an option: a configuration with any other `manager.host`
+(wildcard, LAN address, name) is refused at start-up, and a request whose peer
+address is not loopback gets `403 loopback_required` on every route, with or
+without a credential. No proxy header is read. A tunnel or proxy on this host
+still makes its remote callers look local, so none may point at the Manager
+port; other hosts wait for the BFF route of AF-01 PR 2.
 
 Unused starts: at most 16, of them 4 for one machine and 12 for all machines.
 More are refused (`429 programming_start_capacity`); none is dropped for another

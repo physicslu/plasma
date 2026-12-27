@@ -17,7 +17,7 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 from .client import PPUHTTPError, PPUTransportError, PPUHttpClient
-from .config import ManagerConfig, PPURegistryEntry, load_manager_config
+from .config import ManagerConfig, PPURegistryEntry, is_loopback, load_manager_config
 from .fleet import MANAGER_CONTRACT_VERSION, MANAGER_SERVICE_NAME, FleetAggregator
 from .network_commissioning import (
     DEFAULT_ROLLBACK_TIMEOUT_S,
@@ -167,6 +167,8 @@ class PlasmaManagerHTTPServer(ThreadingHTTPServer):
     """Threaded Manager HTTP server whose bind path never depends on DNS."""
 
     def server_bind(self) -> None:
+        if not is_loopback(self.server_address[0]):
+            raise ValueError("the Manager binds to loopback only")
         socketserver.TCPServer.server_bind(self)
         host, port = self.server_address[:2]
         self.server_name = str(host)

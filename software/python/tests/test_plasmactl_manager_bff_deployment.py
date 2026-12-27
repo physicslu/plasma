@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PLASMACTL = REPO_ROOT / "scripts" / "plasmactl"
@@ -112,34 +114,23 @@ def test_manager_bff_deployment_rejects_nonlocal_manager_bind(tmp_path: Path) ->
     )
 
     assert result.returncode != 0
-    assert "Manager BFF 只支援本機 loopback/wildcard bind" in result.stderr
+    assert "manager.host must be a loopback address" in result.stderr
 
 
-def test_manager_bff_deployment_normalizes_wildcard_ipv4_to_loopback(tmp_path: Path) -> None:
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "*"])
+def test_manager_bff_deployment_refuses_a_wildcard_bind(tmp_path: Path, host: str) -> None:
     manager_config = tmp_path / "manager.yaml"
-    write_manager_config(manager_config, host="0.0.0.0")
-
-    result = run_plasmactl_lib(
-        tmp_path,
-        manager_config,
-        alias="ppu-a",
-        script="require_manager_config; manager_bff_url",
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip().endswith("http://127.0.0.1:19180")
+    write_manager_config(manager_config, host=host)
+    result = run_plasmactl_lib(tmp_path, manager_config, alias="ppu-a", script="require_manager_config")
+    assert result.returncode != 0
+    assert "manager.host must be a loopback address" in result.stderr
 
 
-def test_manager_bff_deployment_normalizes_wildcard_ipv6_to_loopback(tmp_path: Path) -> None:
+@pytest.mark.parametrize("host, url", [("localhost", "http://127.0.0.1:19180"), ("::1", "http://[::1]:19180")])
+def test_manager_bff_deployment_keeps_each_loopback_bind(tmp_path: Path, host: str, url: str) -> None:
     manager_config = tmp_path / "manager.yaml"
-    write_manager_config(manager_config, host="::")
-
-    result = run_plasmactl_lib(
-        tmp_path,
-        manager_config,
-        alias="ppu-a",
-        script="require_manager_config; manager_bff_url",
-    )
-
+    write_manager_config(manager_config, host=host)
+    result = run_plasmactl_lib(tmp_path, manager_config, alias="ppu-a",
+                               script="require_manager_config; manager_bff_url; manager_probe_url")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip().endswith("http://[::1]:19180")
+    assert result.stdout.split() == [url, url]

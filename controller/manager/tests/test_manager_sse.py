@@ -18,7 +18,7 @@ def test_sse_denies_unconfigured_unauthenticated_and_cross_origin(monkeypatch):
         poller = SimpleNamespace(invalidations=broker)
 
     monkeypatch.delenv(asgi._SSE_TOKEN_ENV, raising=False)
-    with TestClient(asgi.create_app(RequestType)) as client:
+    with TestClient(asgi.create_app(RequestType), client=("127.0.0.1", 1)) as client:
         assert client.get("/api/events").status_code == 503
         monkeypatch.setenv(asgi._SSE_TOKEN_ENV, "s" * 40)
         assert client.get("/api/events").status_code == 401

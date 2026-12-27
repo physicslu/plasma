@@ -6,23 +6,29 @@ device result.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
+import socket
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import uvicorn
 import yaml
 from fastapi.testclient import TestClient
 
 from plasma_manager import asgi, machine_auth, production_log, programming
 from plasma_manager.bootstrap_server import BootstrapManagerRequest
+from plasma_manager.config import ManagerConfig, ManagerConfigError, load_manager_config
 from plasma_manager.machine_auth import MachineCredentials
 from plasma_manager.programming import VOID_TOKEN
 from plasma_manager.programming_batch import ProgrammingBatchCoordinator
+from plasma_manager.server import PlasmaManagerHandler, PlasmaManagerHTTPServer
 
 from .event_log_fixture import lines
 from .test_bundle_programming_workflow import ALIAS, image, make, ops_body
@@ -56,7 +62,7 @@ class Rig:
             def _classified_fleet(self, snapshot):
                 return snapshot
 
-        self.client = TestClient(asgi.create_app(RequestType))
+        self.client = TestClient(asgi.create_app(RequestType), client=("127.0.0.1", 1))
 
     def issue(self, name, days=1, **scope):
         file = self.path / f"{name}-{len(list(self.path.glob('*.token')))}.token"
@@ -442,6 +448,90 @@ def test_the_fleet_shows_only_the_scope(rig):
     assert not {"10.0.0.1", "other-ppu", "owner_id", "current_job_id"} & set(
         re.findall(r"10\.0\.0\.1|other-ppu|owner_id|current_job_id", json.dumps(seen)))
     assert rig.client.get("/api/fleet").json() == fleet
+
+
+# ------------------------------------------------------------------ loopback only
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "*", "192.168.2.10", "10.0.0.1", "169.254.1.1", "fe80::1",
+                                  "2001:db8::1", "::ffff:0.0.0.0", "manager.example", "127.0.0.1.example",
+                                  "127.1", "0", "localhost.localdomain", " ", None, 2130706433])
+def test_no_other_bind_address_is_accepted(tmp_path, host):
+    path = tmp_path / "manager.yaml"
+    path.write_text(yaml.safe_dump({"manager": {"host": host}}))
+    with pytest.raises(ManagerConfigError):
+        load_manager_config(path)
+    with pytest.raises(ManagerConfigError):  # nor when built in code
+        ManagerConfig(host=host)
+    with pytest.raises(ManagerConfigError):  # the service never opens a port
+        asgi.main(["--config", str(path)])
+
+
+@pytest.mark.parametrize("host, bound", [
+    ("127.0.0.1", "127.0.0.1"), ("localhost", "127.0.0.1"), ("::1", "::1"), ("127.0.0.2", "127.0.0.2")])
+def test_each_loopback_bind_still_works(tmp_path, host, bound):
+    path = tmp_path / "manager.yaml"
+    path.write_text(yaml.safe_dump({"manager": {"host": host}}))
+    assert load_manager_config(path).host == bound
+
+
+def test_the_test_only_socket_adapter_binds_to_loopback_only():
+    with pytest.raises(ValueError, match="loopback only"):
+        PlasmaManagerHTTPServer(("0.0.0.0", 0), PlasmaManagerHandler)
+
+
+@pytest.mark.parametrize("peer", [("192.168.2.99", 5), ("10.0.0.1", 5), ("0.0.0.0", 5), ("fe80::1", 5),
+                                  ("2001:db8::1", 5), ("testclient", 5), ("localhost", 5), ("", 0), None])
+def test_a_caller_on_another_host_is_never_the_owner(rig, peer):
+    machine = rig.issue("mes-a")
+    reached = []
+    for name in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+        setattr(rig.client.app.state.request_type, "do_" + name, lambda self: reached.append(self.path))
+    remote = TestClient(rig.client.app, client=peer)
+    claims = {"X-Forwarded-For": "127.0.0.1", "X-Real-IP": "127.0.0.1", "Forwarded": "for=127.0.0.1",
+              "Host": "127.0.0.1:18180"}
+    routes = [("GET", path) for path in ("/", "/docs", "/openapi.json", "/api/events", "/api/health/live",
+                                         "/api/fleet", "/api/registry", "/unknown")] + [
+        ("POST", STARTS), ("POST", BATCHES), ("POST", "/api/mock-fleet/start"), ("PATCH", f"/api/registry/{ALIAS}"),
+        ("DELETE", f"/api/registry/{ALIAS}"), ("POST", f"/api/ppus/{ALIAS}/gateway/api/jobs")]
+    for headers in (claims, {**claims, **machine}, {**claims, "Authorization": "Bearer x"}):
+        for method, path in routes:
+            assert code(remote.request(method, path, headers=headers)) == (403, "loopback_required"), path
+    assert reached == [] and rig.workflow._starts == {}
+
+
+def own_address():
+    """This host's address towards the network; nothing is sent."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))
+            return probe.getsockname()[0]
+        except OSError:
+            return "127.0.0.1"
+
+
+@pytest.mark.skipif(own_address().startswith("127."), reason="this host has only loopback")
+def test_even_a_wrongly_bound_server_refuses_the_network(rig):
+    """Real sockets: the application on a wildcard bind, past the configuration."""
+    server = uvicorn.Server(uvicorn.Config(rig.client.app, host="0.0.0.0", port=0, lifespan="off",
+                                           proxy_headers=False, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        while not server.started:
+            assert thread.is_alive()
+            time.sleep(.01)
+        port = server.servers[0].sockets[0].getsockname()[1]
+
+        def post(host):
+            connection = http.client.HTTPConnection(host, port, timeout=10)
+            connection.request("POST", STARTS, body='{"kind": "batch"}')
+            return connection.getresponse().status
+
+        assert post(own_address()) == 403 and rig.workflow._starts == {}
+        assert post("127.0.0.1") == 200
+    finally:
+        server.should_exit = True
+        thread.join(10)
 
 
 # ------------------------------------------------------------------ administration

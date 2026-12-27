@@ -80,7 +80,7 @@ class ManagerPsLoopbackRelayTests(unittest.TestCase):
                 ),
             ),
         )
-        cls.client = cls.enterClassContext(TestClient(create_app(RelayRequest)))
+        cls.client = cls.enterClassContext(TestClient(create_app(RelayRequest), client=("127.0.0.1", 1)))
 
     def relay(self, alias: str, body: dict):
         response = self.client.post(

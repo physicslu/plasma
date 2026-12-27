@@ -120,13 +120,9 @@ manager_bff_url() {
 from plasma_manager.config import load_manager_config
 import sys
 config = load_manager_config(sys.argv[1])
-host = config.host.strip()
-if host in {"127.0.0.1", "localhost", "0.0.0.0"}:
-    host = "127.0.0.1"
-elif host in {"::1", "::"}:
-    host = "[::1]"
-else:
-    raise SystemExit("Manager BFF requires a local loopback or wildcard bind")
+host = {"127.0.0.1": "127.0.0.1", "::1": "[::1]"}.get(config.host)
+if host is None:
+    raise SystemExit("Manager BFF requires 127.0.0.1 or ::1")
 print(f"http://{host}:{config.port}")
 ' "$manager_config"
 }
@@ -149,7 +145,7 @@ if alias not in {entry.alias for entry in config.ppus if entry.alias is not None
 ' "$manager_config" "$manager_ppu_alias" >/dev/null || \
     die "PLASMA_MANAGER_PPU_ALIAS 未登錄於 Manager registry：$manager_ppu_alias"
   manager_bff_url >/dev/null || \
-    die "Manager BFF 只支援本機 loopback/wildcard bind：$manager_config"
+    die "Manager BFF 只支援 127.0.0.1 或 ::1：$manager_config"
 }
 
 manager_probe_url() {
@@ -158,8 +154,6 @@ from plasma_manager.config import load_manager_config
 import sys
 config = load_manager_config(sys.argv[1])
 host = config.host
-if host in {"0.0.0.0", "::"}:
-    host = "127.0.0.1"
 if ":" in host and not host.startswith("["):
     host = f"[{host}]"
 print(f"http://{host}:{config.port}")
