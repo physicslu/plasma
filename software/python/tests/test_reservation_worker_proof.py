@@ -97,6 +97,56 @@ def test_anything_less_than_a_full_proof_stays_isolated(tmp_path, answer) -> Non
     assert acquire(manager, expected, "batch-2")
 
 
+BAD_SITE_IDS = [True, False, 2.0, 1.5, "2", "", 0, -1, None, [2], {"site": 2}]
+PLACES = {  # everything else in each answer is a full proof
+    "sealed": lambda bad: {"sealed_sites": [bad]},
+    "sealed-beside-a-good-one": lambda bad: {"sealed_sites": [2, bad]},
+    "root-record": lambda bad: {"sealed_sites": [1, 2], "admission_record_sites": [bad]},
+    "served": lambda bad: {"supported_sites": [1, 2, bad]},
+    "served-instead": lambda bad: {"supported_sites": [bad, 1 if bad in (2.0, "2") else 2]},
+    "provider": lambda bad: {"provider_adapters": [{"supported_sites": [bad]}]},
+}
+
+
+@pytest.mark.parametrize("place", PLACES)
+@pytest.mark.parametrize("bad", BAD_SITE_IDS, ids=repr)
+def test_a_malformed_site_id_proves_nothing(tmp_path, place, bad) -> None:
+    """True == 1 and 2.0 == 2 in Python: a set alone would take them for Sites."""
+    malformed_status(tmp_path, PLACES[place](bad))
+
+
+@pytest.mark.parametrize("key", ["sealed_sites", "admission_record_sites", "supported_sites", "sessions",
+                                 "provider_adapters"])
+@pytest.mark.parametrize("value", [None, {}, {1: "x", 2: "x"}, "12", 1, True, (1, 2)], ids=repr)
+def test_a_site_list_that_is_no_list_proves_nothing(tmp_path, key, value) -> None:
+    if key == "provider_adapters" and value == {}:
+        value = {"supported_sites": [1]}
+    malformed_status(tmp_path, {"sealed_sites": [1, 2], key: value})
+
+
+def malformed_status(tmp_path, change) -> None:
+    manager, _identity, expected = isolate(tmp_path)
+    physical(manager, {**CLEAN, "sealed_sites": [2]})
+    asked = []
+    manager._site_worker_verifier = lambda site, _timeout_s: asked.append(site)
+    manager._site_faults = {2: "SAFE_OFF_NOT_VERIFIED"}  # the last good answer
+    before = manager.resource_reservation_snapshot()
+    assert before["state"] == "RECOVERY_REQUIRED"
+    physical(manager, {**CLEAN, **change})
+    assert manager._site_worker_proof(1.0) is None
+    manager.settle_expired_reservation()
+    with pytest.raises(PlasmaError, match="RECOVERY_REQUIRED"):
+        acquire(manager, expected, "batch-2")
+    assert _m3_b3_refused(manager)
+    assert manager.resource_reservation_snapshot() == before  # same isolation, same reason
+    assert manager._site_faults == {2: "SAFE_OFF_NOT_VERIFIED"}
+    if set(change) == {"sealed_sites"}:
+        manager.verify_sealed_sites()  # no Site is taken from a malformed list
+        assert asked == [] and manager._site_faults == {2: "SAFE_OFF_NOT_VERIFIED"}
+    physical(manager, CLEAN)
+    assert acquire(manager, expected, "batch-2")
+
+
 @pytest.mark.parametrize("left", [[], [2]])
 def test_a_sealed_site_isolates_only_itself(tmp_path, left) -> None:
     """#1956 PR E: the Site Worker refuses it; the PPU is free for the others."""
