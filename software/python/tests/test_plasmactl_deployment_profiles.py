@@ -561,6 +561,12 @@ def test_local_failed_build_leaves_no_release_and_keeps_the_others(tmp_path: Pat
     assert [path.name for path in releases.iterdir()] == ["active"]
 
 
+def test_local_first_build_on_a_host_without_any_plasma_directory(tmp_path: Path) -> None:
+    build = 'ensure_nvm_node22_path() { echo BUILD; exit 7; }; prepare_release newsha'
+    result = run_profile(LOCAL_CONTROL_STATION, tmp_path, build, "fail")
+    assert result.returncode == 7 and result.stdout == "BUILD\n"
+
+
 def test_local_build_removes_only_an_inactive_release_without_its_final_record(tmp_path: Path) -> None:
     product = tmp_path / "home/.local/share/plasma/local-control-station"
     build = 'ensure_nvm_node22_path() { echo BUILD; exit 7; }; prepare_release newsha'

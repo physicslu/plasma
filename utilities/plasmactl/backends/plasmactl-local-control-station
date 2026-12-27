@@ -346,7 +346,7 @@ prepare_release() {
   fi
   # A damaged release stays as it is: services may still run from it. Its
   # replacement gets the next free name.
-  while [[ -e "$release/release.json" || "$active" == "$(readlink -f "$release")" ]]; do
+  while [[ -e "$release/release.json" || ( -n "$active" && "$active" == "$(readlink -f "$release")" ) ]]; do
     ! release_is_intact "$release" "$sha" 2>/dev/null || break
     say "release is damaged or not of this revision; it is kept and not used: $release"
     copy=$((copy + 1))
