@@ -323,7 +323,7 @@ def test_a_worker_crash_during_a_job_ends_without_a_person(tmp_path):
         rig.restart()  # the Worker died with its marker on disk
         wire(manager, rig)
         manager.settle_expired_reservation()
-        assert state(manager) == "RECOVERY_REQUIRED"
+        assert state(manager) == "NONE" and sealed(rig) == [2]  # only that Site is closed
         before = manager.registry._jobs["job-bad"].result
         one_round(manager)
         assert state(manager) == "NONE" and sealed(rig) == []
@@ -335,7 +335,7 @@ def test_a_worker_crash_during_a_job_ends_without_a_person(tmp_path):
         rig.close()
 
 
-def test_a_failed_verification_stays_isolated_with_its_reason(tmp_path):
+def test_a_failed_verification_keeps_only_its_site_closed_with_its_reason(tmp_path):
     manager, _identity, _expected = isolate(tmp_path / "ppu")
     rig = c3.Rig(tmp_path, Adapter())
     try:
@@ -344,7 +344,7 @@ def test_a_failed_verification_stays_isolated_with_its_reason(tmp_path):
         rig.adapter.answer = UNKNOWN
         for _ in range(6):
             one_round(manager)
-        assert len(rig.adapter.verified) == 3 and state(manager) == "RECOVERY_REQUIRED"
+        assert len(rig.adapter.verified) == 3 and state(manager) == "NONE" and sealed(rig) == [2]
         assert manager.ppu_snapshot()["sealed_sites"] == {
             "2": "SAFE_OFF_ATTEMPTS_USED:SAFE_OFF_NOT_VERIFIED"}
         assert log(manager).count("ppu_site_seal_kept") == 2  # once per reason, not per round
@@ -376,7 +376,7 @@ def test_the_runtime_asks_only_at_rest_and_an_error_changes_nothing(tmp_path, bu
     if busy == "old-worker":
         assert manager._site_faults == {2: "OPERATION_DENIED_ON_CONTROL_SOCKET"}
         one_round(manager)
-        assert state(manager) == "RECOVERY_REQUIRED"
+        assert manager._site_faults == {2: "OPERATION_DENIED_ON_CONTROL_SOCKET"}
 
 
 @pytest.mark.asyncio

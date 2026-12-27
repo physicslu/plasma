@@ -806,11 +806,7 @@ def runtime_admission(socket_path: Path | None, *,
             or not isinstance(reservation, dict) or not isinstance(reservation.get("state"), str)
             or type(result.get("active")) is not bool):
         return {"state": "UNKNOWN", "detail": "status reply is invalid"}
-    sites = execution.get("executing_site_ids")
-    if not (execution["busy"] and isinstance(sites, list) and all(type(site) is int for site in sites)):
-        sites = []   # absent or invalid: no Site is proven to be executing
     observed = {"resource_reservation": reservation["state"], "execution_busy": execution["busy"],
-                "executing_sites": sites,
                 "quiesce_active": result["active"]}
     if reservation["state"] == "RECOVERY_REQUIRED":
         return {"state": "RECOVERY_REQUIRED", **observed}
@@ -3484,6 +3480,16 @@ class DeploymentCoordinator:
                         quiesce = (self.runtime_restart_quiesce or quiesce_runtime_for_restart)()
                     except Exception as exc:
                         raise _RuntimeQuiesceDenied(str(exc)) from exc
+                    # A release replaces the Site Worker, and another version may
+                    # not know this seal: only the Worker that set it, or a
+                    # reboot, ends it. No Job can add one now. Force as before.
+                    if not self._force_repair_authorized() and (sealed := [
+                            code for code in runtime_down_hardware_blockers()
+                            if code.startswith("SITE_SEALED")]):
+                        if quiesce.get("token"):
+                            quiesce_runtime_for_restart(self.runtime_control_socket,
+                                                        release_token=quiesce["token"])
+                        raise _RuntimeQuiesceDenied(sealed[0])
                 units = self._plan_bootstrap_units(plane, request.gateway_host)
                 with self._root_code_fence(blocking=False):
                     snapshot, changed, root_changes = self._snapshot_control_plane(

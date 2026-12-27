@@ -402,32 +402,51 @@ def test_t15_local_rescue_claims_the_same_gate_without_any_plasma_service(tmp_pa
     # Physical SSH, SD card and electrical rescue: NOT_RUN (Host-only).
 
 
-def test_t17_sealed_site_is_recovery_and_never_cleared(tmp_path):
-    server, paths = _bootstrap(tmp_path, runtime_socket=tmp_path / "rt.sock")
-    ppu_operation_state.publish(paths)
+@pytest.mark.parametrize("content", ["{", '{"site": 1, "code": "OPERATION_IN_PROGRESS"}'])
+def test_t17_a_sealed_site_does_not_stop_the_ppu_and_is_never_cleared(fenced, tmp_path, monkeypatch, content):
+    """#1956 PR E: the Site Worker refuses that Site; monitor and POST judge shared hardware only."""
+    paths = fenced.paths
+    paths.seal_dir.mkdir()
     seal = paths.seal_dir / "site1.sealed"
-    seal.parent.mkdir(parents=True)
-    seal.write_text("SAFE_OFF_UNCONFIRMED\n")
-    with _runtime(tmp_path, paths.operation_state) as rt:
-        assert server._safety_probe().seals() == [1]
-        server.reconcile_operation_state()
-        assert ppu_operation_state.state(paths) == "RECOVERY"
-        with pytest.raises(PlasmaError):                    # no programming admission
-            _acquire(rt)
-        server._last_recovery_post = 0.0
-        server.post_runner = server.power_on_self_test     # the real POST still sees the seal
-        server.server_address = ("127.0.0.1", 9)
-        server.controller_module = controller
-        server.engine = SimpleNamespace(public_status=lambda _clock: {"controller_state": "UNENROLLED"})
-        server.reconcile_operation_state()
-        assert ppu_operation_state.state(paths) == "RECOVERY"
-        assert "site_safety" in server.last_post["failed"], server.last_post.get("detail")
-    assert seal.exists()                                  # never cleared by a state change
+    seal.write_text(content)
+    fenced.blockers.clear()
+    assert fenced.retry()[0] == "IDLE"                      # the real POST passes
+    (tmp_path / "rt").mkdir(mode=0o700)      # the control socket's directory must be trusted
+    with _runtime(tmp_path / "rt", paths.operation_state) as rt:
+        monkeypatch.setattr(fenced.server.operations, "runtime_admission",
+                            lambda _socket: coordinator.runtime_admission(rt.socket))
+        reservation = _acquire(rt)
+        for _ in range(3):
+            fenced.server.reconcile_operation_state()       # monitor, from IDLE
+        assert fenced.server.operation_status()["operation_state"] == "PROGRAMMING"
+        _release(rt, reservation)
+    assert fenced.server._safety_probe().seals() == [1]     # a controller takeover still sees it
+    assert seal.read_text() == content
+
+
+@pytest.mark.parametrize("state", ["DOWN", "UNKNOWN", "RECOVERY_REQUIRED"])
+def test_a_runtime_that_proves_nothing_still_stops_the_ppu(tmp_path, state):
+    server, paths = _bootstrap(tmp_path)
+    ppu_operation_state.publish(paths)
+    server._runtime_admission = lambda: {"state": state}
+    server.reconcile_operation_state()
+    assert ppu_operation_state.state(paths) == "RECOVERY"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+def test_an_unreadable_seal_directory_still_stops_the_ppu(fenced, monkeypatch):
+    fenced.unpatch()
+    fenced.paths.seal_dir.mkdir(mode=0)
+    try:
+        assert fenced.retry()[0] == "RECOVERY"
+        assert "SITE_SEAL_STATE_UNKNOWN" in fenced.server.last_post["checks"][-1]["detail"]["blockers"]
+    finally:
+        fenced.paths.seal_dir.chmod(0o700)
 
 
 @pytest.fixture
 def fenced(tmp_path, monkeypatch):
-    """RECOVERY behind the real POST: one sealed Site, everything else healthy."""
+    """RECOVERY behind the real POST: one shared hardware blocker, everything else healthy."""
     server, paths = _bootstrap(tmp_path)
     server.post_runner, server.server_address = None, ("127.0.0.1", 9)
     server.controller_module = controller
@@ -435,14 +454,12 @@ def fenced(tmp_path, monkeypatch):
     monkeypatch.setattr(server.operations, "runtime_admission", lambda _socket: {"state": "IDLE"})
     monkeypatch.setattr(service, "_readiness_module", lambda: SimpleNamespace(
         check=lambda *_a, **_k: {"g13": "PASS"}))
-    monkeypatch.setattr(controller.PPUSafetyProbe, "extra_blockers", lambda _self: [])
+    blockers, real = ["FPGA_RELOAD_FENCE_UNKNOWN"], controller.PPUSafetyProbe.extra_blockers
+    monkeypatch.setattr(controller.PPUSafetyProbe, "extra_blockers", lambda _self: list(blockers))
     release = {"id": "runtime-release", "installed": True, "integrity": "VERIFIED"}
     inventories = []
     monkeypatch.setattr(service, "_platform_inventory", lambda *_a: inventories.append(1) or {
         "components": [dict(release)]})
-    seal = paths.seal_dir / "site1.sealed"
-    seal.parent.mkdir(parents=True)
-    seal.write_text("SAFE_OFF_UNCONFIRMED\n")
     ppu_operation_state.publish(paths, "RECOVERY")
 
     def retry(times=1):
@@ -451,21 +468,23 @@ def fenced(tmp_path, monkeypatch):
             server.reconcile_operation_state()
         return ppu_operation_state.state(paths), len(inventories)
 
-    return SimpleNamespace(server=server, paths=paths, seal=seal, retry=retry, release=release)
+    return SimpleNamespace(server=server, paths=paths, blockers=blockers, retry=retry, release=release,
+                           unpatch=lambda: monkeypatch.setattr(
+                               controller.PPUSafetyProbe, "extra_blockers", real))
 
 
 def test_unchanged_recovery_repeats_no_inventory_and_still_recovers_by_itself(fenced):
     assert fenced.retry(5) == ("RECOVERY", 1)
     assert fenced.server.last_post["failed"] == ["site_safety"]
-    fenced.seal.unlink()
+    fenced.blockers.clear()
     assert fenced.retry() == ("IDLE", 2)                   # PASS only from a full POST
 
 
 def test_a_changed_recovery_observation_is_judged_again(fenced, monkeypatch):
     fenced.retry(2)
-    (fenced.paths.seal_dir / "site2.sealed").write_text("SAFE_OFF_UNCONFIRMED\n")
+    fenced.blockers.append("SITE_SEAL_STATE_UNKNOWN")
     assert fenced.retry(2) == ("RECOVERY", 2)
-    assert fenced.server.last_post["checks"][-1]["detail"]["sealed_sites"] == [1, 2]
+    assert fenced.server.last_post["checks"][-1]["detail"]["blockers"] == fenced.blockers
     monkeypatch.setattr(fenced.server.operations, "runtime_admission",
                         lambda _socket: {"state": "RECOVERY_REQUIRED"})
     assert fenced.retry(2) == ("RECOVERY", 3)
@@ -474,7 +493,7 @@ def test_a_changed_recovery_observation_is_judged_again(fenced, monkeypatch):
 
 
 def test_a_failure_only_the_inventory_can_see_is_always_rechecked(fenced):
-    fenced.seal.unlink()
+    fenced.blockers.clear()
     fenced.release["integrity"] = "FAILED"
     assert fenced.retry(3) == ("RECOVERY", 3)
     fenced.release["integrity"] = "VERIFIED"
@@ -484,7 +503,7 @@ def test_a_failure_only_the_inventory_can_see_is_always_rechecked(fenced):
 def test_a_crashed_recheck_is_never_kept_as_the_result(fenced, monkeypatch):
     fenced.retry(2)
     with monkeypatch.context() as broken:
-        broken.setattr(controller.PPUSafetyProbe, "seal_markers", lambda _self: 1 / 0)
+        broken.setattr(controller.PPUSafetyProbe, "extra_blockers", lambda _self: 1 / 0)
         assert fenced.retry() == ("RECOVERY", 1)
     assert fenced.server.last_post["failed"] == ["post_execution"]
     assert fenced.retry() == ("RECOVERY", 2)
@@ -494,7 +513,7 @@ def test_a_crashed_recheck_is_never_kept_as_the_result(fenced, monkeypatch):
 @pytest.fixture
 def booting(fenced, monkeypatch):
     """BOOTING behind the real POST: healthy content, services still starting."""
-    fenced.seal.unlink()
+    fenced.blockers.clear()
     fenced.up = []
 
     def check(*_a, **_k):
@@ -535,7 +554,7 @@ def test_damaged_content_is_recovery_at_once_even_while_services_start(booting):
 
 def test_a_changed_booting_failure_is_judged_again(booting):
     assert booting.retry(2) == ("BOOTING", 1)
-    booting.seal.write_text("SAFE_OFF_UNCONFIRMED\n")
+    booting.blockers.append("SITE_SEAL_STATE_UNKNOWN")
     assert booting.retry() == ("RECOVERY", 2)
     assert "site_safety" in booting.server.last_post["failed"]
 
@@ -549,221 +568,6 @@ def test_booting_that_never_starts_still_ends_in_recovery_and_can_recover(bootin
     booting.up.append(1)
     before = booting.retry(0)[1]
     assert booting.retry() == ("IDLE", before + 1)
-
-
-def _worker_guard(seal_dir: Path, site: int = 1) -> Path:
-    """The marker exactly as the real Site Worker writes it before Adapter I/O."""
-    core = object.__new__(site_worker.SiteWorkerCore)
-    core.seal_dir, core.epoch = seal_dir, "epoch-1"
-    seal_dir.mkdir(parents=True, exist_ok=True)
-    core._begin_operation_guard(site)
-    return seal_dir / f"site{site}.sealed"
-
-
-def _unknown_outcome(seal_dir: Path, site: int) -> Path:
-    """The real Worker's marker after an UNKNOWN outcome: byte-identical to its guard."""
-    marker = _worker_guard(seal_dir, site)
-    before = marker.read_bytes()
-    core = object.__new__(site_worker.SiteWorkerCore)
-    core.seal_dir, core.epoch, core._sealed = seal_dir, "epoch-1", set()
-    core._persist_seal(site, "SAFE_OFF_NOT_VERIFIED")
-    assert marker.read_bytes() == before
-    return marker
-
-
-def _lease_jobs(rt, states: dict[int, JobState]):
-    """Real registered Jobs, one per Site, holding the real execution lease."""
-    async def create():
-        return [rt.manager.registry.create(_m3_job(rt.identity, site)) for site in states]
-    jobs = rt.run(create())
-    for job, state in zip(jobs, states.values()):
-        job.state = state
-    rt.manager._execution_lease = PPUExecutionLease(
-        "rest_client", "batch-1", {job.request.job_id for job in jobs})
-    return jobs
-
-
-def _end_jobs(rt, jobs):
-    rt.manager._execution_lease = None
-    for job in jobs:
-        rt.manager.registry.discard(job.request.job_id)
-
-
-def test_running_job_marker_is_programming_but_its_leftover_is_recovery(tmp_path):
-    """BSW-01 HIL: the in-flight guard of a normal Job must not cost the next Batch."""
-    server, paths = _bootstrap(tmp_path, runtime_socket=tmp_path / "rt.sock")
-    ppu_operation_state.publish(paths)
-    with _runtime(tmp_path, paths.operation_state) as rt:
-        reservation = _acquire(rt)
-        jobs = _lease_jobs(rt, {1: JobState.RUNNING})
-        marker = _worker_guard(paths.seal_dir)
-        for _ in range(3):
-            server.reconcile_operation_state()
-        assert server.operation_status()["operation_state"] == "PROGRAMMING"
-        # The Job ended without proving SAFE_OFF: same marker, still reserved.
-        _end_jobs(rt, jobs)
-        server.reconcile_operation_state()
-        assert ppu_operation_state.state(paths) == "RECOVERY"
-        _release(rt, reservation)
-    assert marker.exists()
-
-
-def _scripted(tmp_path, *observations):
-    """One monitor step whose Runtime observations also change the marker files."""
-    server, paths = _bootstrap(tmp_path)
-    ppu_operation_state.publish(paths)
-    steps = iter(observations)
-
-    def observe():
-        state, busy, action = next(steps)
-        if action is not None:
-            action(paths.seal_dir)
-        return {"state": state, "execution_busy": bool(busy),
-                "executing_sites": [1] if busy is True else busy or []}
-    server._runtime_admission = observe
-    server.reconcile_operation_state()
-    return ppu_operation_state.state(paths)
-
-
-def test_job_starting_or_ending_during_the_step_is_not_a_seal(tmp_path):
-    starts = ("IDLE", False, _worker_guard)
-    assert _scripted(tmp_path / "start", starts, ("BUSY", True, None)) == "IDLE"
-    ends = ("IDLE", False, lambda seals: (seals / "site1.sealed").unlink())
-    assert _scripted(tmp_path / "end", ("BUSY", True, _worker_guard), ends) == "IDLE"
-
-    def next_job(seals):
-        (seals / "site1.sealed").unlink()
-        _worker_guard(seals)
-    assert _scripted(tmp_path / "next", ("BUSY", True, _worker_guard),
-                     ("BUSY", False, next_job)) == "IDLE"
-
-
-def test_monitor_step_at_every_point_of_the_marker_write_sees_no_seal(tmp_path, monkeypatch):
-    """BSW-01 HIL Batch 306: the name must never appear before its content."""
-    server, paths = _bootstrap(tmp_path)
-    ppu_operation_state.publish(paths)
-    server._runtime_admission = lambda: {"state": "BUSY", "execution_busy": True,
-                                         "executing_sites": [1]}
-    points, inside = [], []
-
-    def interleaved(owner, name):
-        original = getattr(owner, name)
-
-        def call(*args, **kwargs):
-            if inside:
-                return original(*args, **kwargs)
-            for when in ("before", "after"):
-                if when == "after":
-                    result = original(*args, **kwargs)
-                inside.append(True)
-                try:
-                    server.reconcile_operation_state()
-                    points.append((when, name, ppu_operation_state.state(paths)))
-                finally:
-                    inside.clear()
-            return result
-        monkeypatch.setattr(owner, name, call)
-    interleaved(site_worker.json, "dump")
-    interleaved(site_worker.os, "link")
-    marker = _worker_guard(paths.seal_dir)
-    assert {name for _, name, _ in points} == {"dump", "link"}
-    assert {state for _, _, state in points} == {"IDLE"}, points
-    assert json.loads(marker.read_text())["code"] == "OPERATION_IN_PROGRESS"
-    assert [entry.name for entry in paths.seal_dir.iterdir()] == ["site1.sealed"]
-
-
-@pytest.mark.parametrize("content", [
-    b"", b"{", b"[]", b"SAFE_OFF_UNCONFIRMED", b'{"site": 1, "code": "SAFE_OFF_NOT_VERIFIED"}'])
-def test_any_other_marker_is_recovery_even_while_a_job_runs(tmp_path, content):
-    def seal(seals):
-        seals.mkdir(parents=True)
-        (seals / "site1.sealed").write_bytes(content)
-    assert _scripted(tmp_path, ("BUSY", True, seal), ("BUSY", True, None)) == "RECOVERY"
-
-
-def test_unreadable_marker_is_recovery_even_while_a_job_runs(tmp_path):
-    def seal(seals):
-        (seals / "site1.sealed").mkdir(parents=True)
-    assert _scripted(tmp_path, ("BUSY", True, seal), ("BUSY", True, None)) == "RECOVERY"
-
-
-def test_one_sealed_site_is_recovery_while_another_site_programs(tmp_path):
-    def seal(seals):
-        _worker_guard(seals, 1)
-        (seals / "site2.sealed").write_text('{"site": 2, "code": "SAFE_OFF_NOT_VERIFIED"}')
-    assert _scripted(tmp_path, ("BUSY", True, seal), ("BUSY", True, None)) == "RECOVERY"
-
-
-@pytest.mark.parametrize("state", ["DOWN", "UNKNOWN", "RECOVERY_REQUIRED", "BUSY", "IDLE"])
-def test_in_flight_marker_without_an_observed_running_job_is_recovery(tmp_path, state):
-    assert _scripted(tmp_path, ("BUSY", True, _worker_guard), (state, None, None)) == "RECOVERY"
-
-
-def test_another_sites_running_job_never_hides_a_leftover_marker(tmp_path):
-    def markers(seals):
-        _worker_guard(seals, 1)
-        _unknown_outcome(seals, 2)
-    assert _scripted(tmp_path / "one", ("BUSY", [1], markers), ("BUSY", [1], None)) == "RECOVERY"
-    both = ("BUSY", [1, 2], lambda seals: (_worker_guard(seals, 1), _worker_guard(seals, 2)))
-    assert _scripted(tmp_path / "both", both, ("BUSY", [1, 2], None)) == "IDLE"
-
-
-@pytest.mark.parametrize("site2, expected", [
-    (JobState.RUNNING, "IDLE"), (JobState.QUEUED, "RECOVERY"), (JobState.ERROR, "RECOVERY"),
-    (None, "RECOVERY")])
-def test_monitor_and_post_judge_each_site_by_its_own_job(tmp_path, fenced, monkeypatch, site2, expected):
-    """Both users of the rule, on the real Runtime status: Site 1 runs in every case."""
-    fenced.seal.unlink()
-    _worker_guard(fenced.paths.seal_dir, 1)
-    leftover = _unknown_outcome(fenced.paths.seal_dir, 2)
-    (tmp_path / "rt").mkdir(mode=0o700)      # the control socket's directory must be trusted
-    with _runtime(tmp_path / "rt", fenced.paths.operation_state) as rt:
-        monkeypatch.setattr(fenced.server.operations, "runtime_admission",
-                            lambda _socket: coordinator.runtime_admission(rt.socket))
-        jobs = _lease_jobs(rt, {1: JobState.RUNNING, **({2: site2} if site2 else {})})
-        assert fenced.retry()[0] == expected                         # POST, from RECOVERY
-        assert fenced.server.last_runtime["state"] == "BUSY"
-        assert fenced.server.last_post["failed"] == ([] if expected == "IDLE" else ["site_safety"])
-        ppu_operation_state.publish(fenced.paths)
-        fenced.server.reconcile_operation_state()                    # monitor, from IDLE
-        assert ppu_operation_state.state(fenced.paths) == expected
-        _end_jobs(rt, jobs)
-        ppu_operation_state.publish(fenced.paths, "RECOVERY")
-        assert fenced.retry()[0] == "RECOVERY"                       # no Job: both are seals
-        assert fenced.server.last_post["checks"][-1]["detail"]["sealed_sites"] == [1, 2]
-    assert leftover.exists()
-
-
-@pytest.mark.parametrize("state", ["DOWN", "UNKNOWN", "RECOVERY_REQUIRED"])
-def test_post_keeps_recovery_when_the_runtime_proves_no_executing_site(fenced, monkeypatch, state):
-    fenced.seal.unlink()
-    _worker_guard(fenced.paths.seal_dir, 1)
-    monkeypatch.setattr(fenced.server.operations, "runtime_admission", lambda _socket: {"state": state})
-    assert fenced.retry(2)[0] == "RECOVERY"
-    assert "site_safety" in fenced.server.last_post["failed"]
-
-
-@pytest.mark.parametrize("busy, sites, expected", [
-    (True, [1, 2], [1, 2]), (True, [], []), (True, None, []), (True, "1", []), (True, [1, "2"], []),
-    (True, [True], []), (True, {"1": 1}, []), (False, [1], [])])
-def test_only_a_valid_busy_status_names_executing_sites(monkeypatch, busy, sites, expected):
-    execution = {"busy": busy, **({} if sites is None else {"executing_site_ids": sites})}
-    monkeypatch.setattr(coordinator, "_runtime_control_call", lambda *_a, **_k: {
-        "ok": True, "result": {"active": False, "execution": execution,
-                               "resource_reservation": {"state": "NONE"}}})
-    assert coordinator.runtime_admission(Path("rt.sock"))["executing_sites"] == expected
-
-
-def test_a_package_action_names_no_executing_site(tmp_path):
-    """It owns the whole PPU and its Site is unknown to the Runtime: fail closed."""
-    paths = SimpleNamespace(operation_state=ppu_operation_state.publish(tmp_path / "gate"))
-    with _runtime(tmp_path, paths.operation_state) as rt:
-        stale = _lease_jobs(rt, {1: JobState.RUNNING})         # registered, but the lease is gone
-        rt.manager._execution_lease = None
-        with rt.manager.package_action_scope("a" * 32):
-            observed = coordinator.runtime_admission(rt.socket)
-        _end_jobs(rt, stale)
-        assert observed["execution_busy"] is True and observed["executing_sites"] == []
 
 
 def test_t19_each_ppu_has_its_own_state_and_failure(tmp_path):

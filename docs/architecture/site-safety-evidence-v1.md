@@ -122,6 +122,15 @@ of `ppu_site_recovery.py`:
 | Seal of an IIC or SPI operation | sealed: these adapters have no verification of their own | `SAFE_OFF_VERIFY_NOT_SUPPORTED` |
 | Seal of an older Worker, or unreadable | sealed | `SEAL_ADAPTER_UNKNOWN` |
 
+A sealed Site stops only itself (PR E): its row in the PPU status reads
+`error`, its Jobs are refused with `SITE_SEALED`, and the other Sites finish
+their Batch and can start the next one. Because the Worker verifies only at
+rest, a sealed Site may wait while Batches follow each other. A cause shared by
+all Sites still stops the PPU: the Worker does not answer or is not ready, an
+open Session, a Root record of an unsealed Site, an unreadable seal directory.
+While any Site is sealed, Root loads no FPGA Image, and a Runtime release is
+refused (`SITE_SEALED`): it would replace the Worker that knows the seal.
+
 Opening the Site changes no Job result, sends nothing again and says nothing
 about the target's content or power. The operator CLI remains.
 

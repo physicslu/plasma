@@ -40,8 +40,8 @@ A `FAIL` is retry-eligible only when:
 2. SAFE_OFF is verified in that receipt;
 3. the PPU echoed the planned Job Binding and Resource Set;
 4. the PPU reads as released: reachable, Site idle with no Job, no held execution lease, no
-   active or unknown run, no `RECOVERY_REQUIRED` (a SEALED Site never reports SAFE_OFF verified
-   or idle readiness, so it is never eligible).
+   active or unknown run, no `RECOVERY_REQUIRED` (a SEALED Site reads `error`, not idle, and never
+   reports SAFE_OFF verified, so it is never eligible).
 
 An HTTP 4xx rejection, a missing receipt or any unreadable state is **not** a retryable FAIL.
 `retry_limit` is 0–5 (`MAX_RETRY_LIMIT`).

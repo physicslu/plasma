@@ -125,15 +125,6 @@ class BootstrapServiceError(RuntimeError):
 RUNTIME_CONTROL_SOCKET = Path("/run/plasma-server/control.sock")
 
 
-def _operation_in_progress(marker: bytes | None) -> bool:
-    """The Site Worker's pre-I/O guard (``_begin_operation_guard``)."""
-    try:
-        value = json.loads(marker or b"")
-    except ValueError:
-        return False
-    return isinstance(value, dict) and value.get("code") == "OPERATION_IN_PROGRESS"
-
-
 @dataclass(frozen=True)
 class ServicePaths:
     product_root: Path = Path("/opt/plasma")
@@ -2014,11 +2005,11 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
               "PASS" if controller_state in {"NORMAL", "RECOVERY_ONLY"}
               else "ABSENT" if controller_state == "UNENROLLED" else "FAIL",
               controller_state, required=controller_state not in {"UNENROLLED"})
-        # Site Hardware Safety: existing seals and unknown observations.
-        probe = self._safety_probe()
-        seals, blockers = self._sealed_sites({})[0], probe.extra_blockers()
-        check("site_safety", "FAIL" if seals or blockers else "PASS",
-              {"sealed_sites": seals, "blockers": blockers,
+        # Shared hardware safety only: the Site Worker itself refuses a sealed
+        # Site, and the others go on (#1956).
+        blockers = self._safety_probe().extra_blockers()
+        check("site_safety", "FAIL" if blockers else "PASS",
+              {"blockers": blockers,
                "electrical_safe_off": "NOT_CLAIMED_HOST_OBSERVATION"})
 
     def power_on_self_test(self, finished: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -2121,28 +2112,6 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                 "IDLE" if passed else "RECOVERY", expect=expect,
                 reason="POST PASS" if passed else "POST FAIL: " + ",".join(post.get("failed") or []))
 
-    def _sealed_sites(self, runtime: dict[str, Any]) -> tuple[list[int], dict[str, Any]]:
-        """Sites whose marker is a seal, not a running Job's in-flight guard.
-
-        The Site Worker keeps the same marker file for the whole of every
-        hardware operation and leaves it in place, content unchanged, when the
-        outcome is UNKNOWN. So the content alone never clears a Site: it must
-        name an operation in progress while the Runtime reports a Job executing
-        on that same Site; another Site's Job proves nothing about this one.
-        A marker counts only if unchanged across that Runtime observation, so a
-        Job that starts or ends in between is judged by the next step.
-        """
-        probe = self._safety_probe()
-        before = probe.seal_markers()
-        if not before:
-            return [], runtime
-        self.last_runtime = runtime = self._runtime_admission()
-        after = probe.seal_markers()
-        executing = runtime.get("executing_sites") or []
-        return sorted(site for site, marker in before.items()
-                      if site in after and after[site] == marker
-                      and not (site in executing and _operation_in_progress(marker))), runtime
-
     def reconcile_operation_state(self) -> None:
         """One monitor step: bound every non-IDLE state; never assume SAFE_OFF."""
         gate, record = self.operation_gate, self.operation_gate.read()
@@ -2163,10 +2132,9 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             if not starting or (_restart_receipt(self.bootstrap_paths) or {}).get("state") != "scheduled":
                 self.run_post_transition(expect="BOOTING", starting=starting)
         elif state == "IDLE":
-            seals, runtime = self._sealed_sites(runtime)
-            if runtime["state"] != "IDLE" and runtime["state"] != "BUSY" or seals:
-                gate.transition("RECOVERY", expect="IDLE", reason=(
-                    "sealed Sites" if seals else "Runtime admission " + runtime["state"]))
+            if runtime["state"] not in {"IDLE", "BUSY"}:
+                gate.transition("RECOVERY", expect="IDLE",
+                                reason="Runtime admission " + runtime["state"])
         elif state == "DEPLOYMENT":
             owner = (record or {}).get("owner") or {}
             ours = owner.get("pid") == os.getpid() and self.operations.owner_alive(owner)
