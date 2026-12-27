@@ -91,7 +91,6 @@ cd controller/web
 npm run install:ci
 npm run lint
 npm test
-npm run validate:artifact
 ```
 
 Browser E2E 與 Visual Regression 位於 `controller/web/e2e/`。

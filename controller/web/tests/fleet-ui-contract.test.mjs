@@ -2,27 +2,24 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import test from "node:test";
 
-async function workerFor(name) {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  workerUrl.searchParams.set("test", `${name}-${process.pid}-${Date.now()}`);
-  return (await import(workerUrl.href)).default;
+async function handlerFor(name) {
+  const serverUrl = new URL("../dist/server/index.js", import.meta.url);
+  serverUrl.searchParams.set("test", `${name}-${process.pid}-${Date.now()}`);
+  return (await import(serverUrl.href)).default;
 }
-
-const env = { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } };
-const ctx = { waitUntil() {}, passThroughOnException() {} };
 
 test("root always enters the Control Station product landing instead of the legacy PPU console", async () => {
   for (const url of ["https://legacy-console.invalid/", "http://localhost/"]) {
-    const worker = await workerFor(`product-root-${new URL(url).hostname}`);
-    const response = await worker.fetch(new Request(url, { headers: { accept: "text/html" }, redirect: "manual" }), env, ctx);
+    const handler = await handlerFor(`product-root-${new URL(url).hostname}`);
+    const response = await handler(new Request(url, { headers: { accept: "text/html" }, redirect: "manual" }));
     assert.equal(response.status, 307);
     assert.equal(new URL(response.headers.get("location"), url).pathname, "/demo");
   }
 });
 
 test("demo landing page exposes Production and Engineering as the only product modes", async () => {
-  const worker = await workerFor("demo-page");
-  const response = await worker.fetch(new Request("http://localhost/demo", { headers: { accept: "text/html" } }), env, ctx);
+  const handler = await handlerFor("demo-page");
+  const response = await handler(new Request("http://localhost/demo", { headers: { accept: "text/html" } }));
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, />選擇產品模式</);
@@ -51,8 +48,8 @@ test("Web source defines ProductMode rather than Fleet as a product-mode value",
 });
 
 test("Factory Console v2 separates Production Set from next Batch membership", async () => {
-  const worker = await workerFor("fleet-page");
-  const page = await worker.fetch(new Request("http://localhost/fleet", { headers: { accept: "text/html" } }), env, ctx);
+  const handler = await handlerFor("fleet-page");
+  const page = await handler(new Request("http://localhost/fleet", { headers: { accept: "text/html" } }));
   assert.equal(page.status, 200);
   const html = await page.text();
   assert.match(html, /PMODE · FACTORY CONSOLE/);
@@ -167,7 +164,7 @@ test("Factory Console v2 separates Production Set from next Batch membership", a
   assert.match(batchSnapshotTypes, /export const terminalServerBatchStates/);
   assert.doesNotMatch(source + batchSnapshotTypes, /\/api\/batches/);
 
-  const api = await worker.fetch(new Request("http://localhost/api/fleet", { headers: { accept: "application/json" } }), env, ctx);
+  const api = await handler(new Request("http://localhost/api/fleet", { headers: { accept: "application/json" } }));
   assert.equal(api.status, 404);
   const payload = await api.json();
   assert.equal(payload.error?.code, "fleet_ui_disabled");
@@ -191,11 +188,6 @@ test("fleet BFF source keeps Manager loopback-only and latest-job summaries brow
   assert.doesNotMatch(contract, /firmware/);
   // U10: the Gateway dev proxy is gone; Fleet and Manager stay Vinext BFF routes.
   assert.doesNotMatch(vite, /proxy:|PLASMA_GATEWAY_PROXY_URL|localGatewayProxyTarget/);
-  assert.match(vite, /PLASMA_FLEET_UI_ENABLED:\s*process\.env\.PLASMA_FLEET_UI_ENABLED\s*\?\?\s*"0"/);
-  assert.match(vite, /PLASMA_CONTROL_STATION_MODE:\s*process\.env\.PLASMA_CONTROL_STATION_MODE\s*\?\?\s*""/);
-  assert.match(vite, /PLASMA_MANAGER_API_URL:\s*process\.env\.PLASMA_MANAGER_API_URL/);
-  assert.match(vite, /vars:\s*fleetWorkerVars/);
-  assert.match(vite, /nodejs_compat_populate_process_env/);
 });
 
 test("Fleet contract forwards the Manager's enrollment-proven PPU class (built-in Mock PPU)", async () => {

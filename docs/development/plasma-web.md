@@ -25,7 +25,6 @@ Normal checks:
 cd controller/web
 npm run lint
 npm test
-npm run validate:artifact
 ```
 
 The Web Console must discover PPU/Site topology from canonical status rather than hard-code an eight-Site product assumption. Job requests send one-based `site_id` only.
@@ -96,7 +95,6 @@ operation is implied by this document.
 cd controller/web
 npm run lint
 npm test
-npm run validate:artifact
 ```
 
 ## EMode Single PPU Programming — Operations, Read Memory, Programming Source (2026-11-11)

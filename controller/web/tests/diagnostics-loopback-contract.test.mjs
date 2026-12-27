@@ -69,10 +69,9 @@ test("Diagnostics Test Page shell is shared while loopback keeps domain controls
   assert.doesNotMatch(shell, /LoopbackEndpoint|PRBS|Boundary/);
 });
 
-test("Manager BFF namespace stays in Vinext and receives alias binding", () => {
+test("Manager BFF namespace stays in Vinext", () => {
   // U10: no dev proxy forwards /api/* to a PPU Gateway; every PPU call is a BFF relay.
   assert.doesNotMatch(vite, /proxy:|PLASMA_GATEWAY_PROXY_URL|localGatewayProxyTarget/);
-  assert.match(vite, /PLASMA_MANAGER_PPU_ALIAS:\s*process\.env\.PLASMA_MANAGER_PPU_ALIAS\s*\?\?\s*""/);
 });
 
 test("PS loopback uses the same workspace API base and shared Manager BFF relay as Programming", () => {

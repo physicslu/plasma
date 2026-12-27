@@ -6,23 +6,14 @@ test("renders the Plasma Control Station product entry", async () => {
   const productManifest = JSON.parse(
     await readFile(new URL("../../../release/product.json", import.meta.url), "utf8"),
   );
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
-  const { default: worker } = await import(workerUrl.href);
+  const serverUrl = new URL("../dist/server/index.js", import.meta.url);
+  serverUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
+  const { default: handler } = await import(serverUrl.href);
 
-  const response = await worker.fetch(
+  const response = await handler(
     new Request("http://localhost/demo", {
       headers: { accept: "text/html" },
     }),
-    {
-      ASSETS: {
-        fetch: async () => new Response("Not found", { status: 404 }),
-      },
-    },
-    {
-      waitUntil() {},
-      passThroughOnException() {},
-    },
   );
 
   assert.equal(response.status, 200);

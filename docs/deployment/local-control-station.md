@@ -584,18 +584,9 @@ real IC erase/program/verify
 
 Those are separate target/hardware acceptance layers.
 
-## `plasma.open4th.com` role
+## No public name
 
-When the SWPC local-control-station runtime is intentionally exposed through the existing tunnel, the routing role is:
-
-```text
-plasma.open4th.com
-  -> Cloudflare Tunnel
-  -> SWPC 127.0.0.1:18190
-  -> Local Control Station Console/BFF
-```
-
-The tunnel should point at the loopback Console. The profile itself must not bind the Console publicly or open a firewall port.
+No tunnel or public name leads to the Console: it has no login. The Cloudflare tunnel on SWPC serves other sites and has no PLASMA route (checked 2026-12-27). For other hosts see "Machines on other hosts (AF-01)".
 
 ## macOS / Windows
 

@@ -892,7 +892,16 @@ def web_env() -> dict[str, str]:
         # The Console is Manager-managed only (U10).
         "PLASMA_CONTROL_STATION_MODE": "managed",
         "PLASMA_MANAGER_PPU_ALIAS": str(PPUS[0]["name"]),
+        "HOST": "127.0.0.1",
+        "PORT": str(WEB_PORT),
     }
+
+
+def start_web(processes: list[tuple[str, subprocess.Popen[str]]]) -> None:
+    """Build and start the product Console, the one an installation runs."""
+    subprocess.run(["npm", "run", "build:product"], cwd=WEB_DIR, check=True, timeout=300)
+    processes.append(("web", start_process(
+        "web", ["node", "dist/standalone/server.js"], cwd=WEB_DIR, env=web_env())))
 
 
 def start_manager(work: Path, processes: list[tuple[str, subprocess.Popen[str]]], *,
@@ -934,7 +943,7 @@ def run() -> None:
         "mock_route_site_interface_boundary": "PENDING",
         "programming_profile_save_select_execute_restart": "PENDING",
         "programming_profile_8site_multi_ppu_frozen_revision": "PENDING",
-        "worker_binding": "PENDING",
+        "web_settings": "PENDING",
         "browser_contract_sanitization": "PENDING",
         "local_product_routing": "PENDING",
     }
@@ -963,20 +972,14 @@ def run() -> None:
         evidence["programming_profile_fleet"] = run_profile_fleet_batch(work)
         scenarios["programming_profile_8site_multi_ppu_frozen_revision"] = "PASS"
 
-        web = start_process(
-            "web",
-            ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(WEB_PORT)],
-            cwd=WEB_DIR,
-            env=web_env(),
-        )
-        processes.append(("web", web))
+        start_web(processes)
         web_fleet = wait_json(
             f"http://127.0.0.1:{WEB_PORT}/api/fleet",
             lambda value: value.get("ok") is True,
             timeout_s=45.0,
             label="Web Fleet BFF",
         )
-        scenarios["worker_binding"] = "PASS"
+        scenarios["web_settings"] = "PASS"
         validate_web_fleet(web_fleet)
         scenarios["browser_contract_sanitization"] = "PASS"
         log("PASS Web Fleet browser contract sanitization")

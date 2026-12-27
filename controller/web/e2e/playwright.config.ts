@@ -42,7 +42,7 @@ export default defineConfig({
     video: "retain-on-failure",
   },
   webServer: {
-    command: "npm --prefix .. run dev -- --host 127.0.0.1 --port 4173",
+    command: "npm --prefix .. run build:product && node ../dist/standalone/server.js",
     url: "http://127.0.0.1:4173",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
@@ -54,6 +54,8 @@ export default defineConfig({
     // healthy Manager is faked server-side and no direct Gateway is reached.
     env: {
       ...process.env,
+      HOST: "127.0.0.1",
+      PORT: "4173",
       PLASMA_FLEET_UI_ENABLED: "1",
       PLASMA_MANAGER_API_URL: "http://127.0.0.1:18180",
       PLASMA_MANAGER_PPU_ALIAS: "",
