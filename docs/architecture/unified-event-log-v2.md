@@ -196,12 +196,14 @@ barrier and only then ACKs.
 
 ## 6. Files are the user's (D10, D10a)
 
-PLASMA writes the log and never deletes it. Files rotate at start-up, at the
-UTC date boundary, at `max_file_bytes` and on request; rotation flushes the
-old file first. The files list reports `ACTIVE`, `IN_USE` (holds an open
-transaction's `LOG.OPEN` base or evidence) or `HISTORY`. The user manages old
-files on the Control Station file system; a removed history file is reported
-as missing by history reads, and removed evidence blocks its ACK (CR08).
+The permanent record is the user's: PLASMA never deletes a file of
+`production-history/`. `production-log/` is recovery data, and rotation deletes
+its finished files (see "Reclaim"). Files rotate at start-up, at the UTC date
+boundary, at `max_file_bytes` and on request; rotation flushes the old file
+first. The files list and the download show the permanent record (a file that
+has none is shown from `production-log/`) as `ACTIVE` or `HISTORY`. A history
+file the user removed is reported as missing by history reads, and removed
+evidence blocks its ACK (CR08).
 Low free space refuses new work while evidence and terminal lines are still
 written.
 
@@ -243,15 +245,46 @@ written.
   Batch detail and the UNKNOWN acknowledgement check use the log's file, then
   the permanent one. A finished Batch whose log files are gone answers 404
   `programming_batch_detail_unavailable`; its Cycle History is still served.
-- **Nothing in `production-log/` is deleted** by this change.
 - **Upgrade and downgrade.** The format of `production-log/` is unchanged. At
   the first start only the file named by HEAD gets a permanent copy; older
   files stay where they are and are still read. An older Manager ignores
   `production-history/` and reads its history from `production-log/`; the next
   newer Manager then adds permanent copies of what it wrote. An older Manager
-  cannot show history whose `production-log/` files the user removed.
+  cannot show history whose `production-log/` files were reclaimed or removed;
+  a Manager with #1958 can, and it never reclaims.
 - Moving `production-log/` away by hand means moving `production-history/`
   with it.
+
+### Reclaim (#1957)
+
+A rotation, except the first one of a Manager process, deletes at most two
+whole files of `production-log/`. A file is deleted only if all of this holds;
+any doubt keeps it:
+
+- It is older than the file before the active one. `HEAD.json`, the file it
+  names and the one before always stay.
+- No open Run needs it: neither the file of its first line nor the file of its
+  evidence. A Run is open until its evidence ACK, and an UNKNOWN until it is
+  acknowledged. Open Batches and Starts need no old file: every `LOG.OPEN`
+  holds them whole.
+- Its `LOG.OPEN` has `reclaimable`. Older Managers never wrote this, so their
+  files are never deleted automatically.
+- Its permanent copy is known to be complete and on disk. For a file this
+  process wrote, rotation has checked and synced both. For an earlier file,
+  start-up compares every line and syncs the copy. After that only the
+  identity of both files is checked (device, inode, size, times), so rotation
+  reads no content. A change that keeps all of these is not seen.
+
+Normally two files stay, and at most two more for each open Run; the number of
+programmed ICs does not matter. The new file and HEAD are durable before
+anything is deleted, so a crash at any step loses nothing. A file that cannot
+be deleted (Windows: open in another program) is tried again at the next
+rotation. `LOG.RECLAIMED` names what was deleted and what was kept because of
+a problem.
+
+A reader that meets a file reclaimed after it listed the files goes on in the
+permanent copy; a reader that needs the full JSON gets
+`PRODUCTION_LOG_DETAIL_UNAVAILABLE`, never a partial answer.
 
 ## 7. API
 
@@ -260,7 +293,7 @@ written.
 | GET | `/api/programming/production-log/events?after=&limit=&epoch=` | Console lines after `seq`: `events[{seq, at, category, severity, event, line, durable}]`, `epoch`, `last_seq`, `durable_seq`, `recovered_last_seq`, `oldest_pending_age_s` |
 | GET | `/api/programming/production-log/events?date=&before=&limit=` | one UTC day's lines, newest first |
 | GET | `/api/programming/production-log/files` | files with state |
-| GET | `/api/programming/production-log/files/{name}?offset=&limit=` | chunk of a `.log` file up to its durable size |
+| GET | `/api/programming/production-log/files/{name}?offset=&limit=` | chunk of a `.log` file up to its durable size; `file_id` names the file it was read from, and a client must not join chunks with different ones |
 | POST | `/api/programming/production-log/rotate` | body `{}`; returns the new file |
 | GET / PUT | `/api/programming/production-log/settings` | `max_file_bytes`, `min_free_bytes` |
 | POST | `/api/programming/production-log/operator-events` | allowlisted browser-reported observation |

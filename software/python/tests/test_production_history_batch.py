@@ -1,17 +1,23 @@
 """Batches, Cycle History and UNKNOWN acknowledgements answered from the
-permanent production history alone (#1957, PR 1)."""
+permanent production history alone, and after rotation reclaimed the log
+files that nothing needs (#1957)."""
 from __future__ import annotations
+
+import json
 
 import pytest
 
 from plasma_manager import production_log as pl
 from plasma_manager.programming import ProgrammingError
+from plasma_manager.programming_batch import ProgrammingBatchCoordinator
 
-from .event_log_fixture import crash_after, event, log_dir
+from .event_log_fixture import crash_after, event, log_dir, log_files
 from .test_acknowledged_unknown_batches import (
     ACK, latched, open_batches, preflight, restarted, unknown,
 )
-from .test_bundle_programming_workflow import ALIAS, CONFIRM_TOKEN, ops_body, ops_workflow
+from .test_bundle_programming_workflow import (
+    ALIAS, CONFIRM_TOKEN, FakeGateway, image, make, ops_body, ops_workflow, run_once,
+)
 from .test_production_history import forget_recovery, same_text
 from .test_programming_batch_lanes import one
 from .test_programming_batch_repeat import Session, restart
@@ -186,3 +192,92 @@ def test_a_batch_beside_an_unknown_site_is_kept_and_counted_once(tmp_path):
     assert asks("z2", 2) is not None and asks("z2", 2, ids[0]) is not None
     new.acknowledge("z2", runs["z2", 1], ACK)
     assert asks("z2", 1, "new") is None
+
+
+# --------------------------------------------- after rotation deleted log files
+def rotations(log, count=5):
+    for _ in range(count):
+        log.rotate("manual")
+    return {path.name for path in log_files(log.directory)}
+
+
+@pytest.mark.parametrize("case", ["PASS", "FAIL", "FAIL then PASS", "SAFE_OFF not verified"])
+def test_a_settled_batch_is_reclaimed_and_its_history_is_the_same(tmp_path, case):
+    script, policy = SCRIPTS[case]
+    s = Session(tmp_path, {1: script}, **policy)
+    s.done()
+    log = s.workflow.production_log
+    name = log._file
+    before = s.batches.cycle_records(s.batch_id)
+    left = rotations(log)
+    assert name not in left and len(left) == 2
+    same = s.batches.cycle_records(s.batch_id)
+    assert (same["records"], same["missing_records"]) == (before["records"], 0)
+    posts = len(s.gateway.posts)
+    again = restart(s)
+    after = again.cycle_records(s.batch_id)
+    assert (after["records"], after["total"]) == (before["records"], before["total"])
+    assert (after["missing_records"], after["missing_files"]) == (0, [])
+    with pytest.raises(ProgrammingError) as caught:
+        again.status_batch(s.batch_id)
+    assert caught.value.code == "programming_batch_detail_unavailable"
+    assert len(s.gateway.posts) == posts                           # nothing is sent again
+
+
+def test_an_unknown_keeps_its_files_until_it_is_acknowledged(tmp_path):
+    h, _batch, runs = unknown(tmp_path)
+    run = runs["z2", 1]
+    log = h.workflow.production_log
+    first = log.first_file("run", run)
+    assert first in rotations(log)
+    again = restarted(tmp_path)
+    log = again.workflow.production_log
+    assert first in rotations(log)
+    assert latched(again) and len(open_batches(tmp_path)) == 1
+    again.acknowledge("z2", run, ACK)
+    assert first not in rotations(log)
+    assert not latched(again)
+    new = restarted(tmp_path)
+    assert not latched(new) and open_batches(tmp_path) == []
+    assert len(h.gateways["z2"].posts) == 1
+
+
+def test_a_pending_ack_keeps_its_evidence_until_the_ppu_answered(tmp_path):
+    gateway = FakeGateway(image=image())
+    workflow, _, _ = make(tmp_path, gateway=gateway)
+    relay, sent, lost = gateway.relay, [], [True]
+
+    def transport(method, path, **kwargs):
+        if method == "POST" and path.endswith("/evidence-ack"):
+            sent.append(json.loads(kwargs["body"]))
+            if lost[0]:
+                raise TimeoutError("ACK response lost")
+        return relay(method, path, **kwargs)
+    gateway.relay = transport
+    _, run = run_once(workflow)
+    needed = {workflow.production_log.first_file("run", run["run_id"]),
+              workflow._runs[run["run_id"]].evidence_ref["file"]}
+    assert needed <= rotations(workflow.production_log)
+    again, _, _ = make(tmp_path, gateway=gateway)
+    ProgrammingBatchCoordinator(again, journal_path=tmp_path / "batches.json")  # as at every start
+    assert needed <= rotations(again.production_log)
+    lost[0] = False
+    again.retry_terminal_evidence_acks(again._record(ALIAS).endpoint)
+    assert again._runs[run["run_id"]].receipt["evidence_ack_pending"] is False
+    assert len({json.dumps(body, sort_keys=True) for body in sent}) == 1   # the same proof
+    assert not needed & rotations(again.production_log)
+    assert len(gateway.posts) == 1
+
+
+def test_a_paused_batch_goes_on_after_its_first_files_are_gone(tmp_path):
+    """The whole open Batch is in every LOG.OPEN."""
+    s = Session(tmp_path, repeat=2)
+    s.awaiting()
+    log = s.workflow.production_log
+    name = log._file
+    assert name not in rotations(log)
+    s.cont()
+    batch = s.done()
+    assert batch["outcome"] == "PASS"
+    assert s.batches.cycle_records(s.batch_id)["missing_records"] == 0
+    assert len({r["cycle_id"] for r in s.ledger("cycle")}) == len(s.ledger("cycle")) == 2

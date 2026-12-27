@@ -225,6 +225,30 @@ def run_event(**fields) -> dict:
     return pl.event("RUN.ACCEPTED", "r1", entity="run", key="r1", new={"run_id": "r1", **fields})
 
 
+def test_development_fresh_state_after_a_reclaim_keeps_all_history(tmp_path: Path) -> None:
+    """Permanent files whose log file was reclaimed (#1957)."""
+    state = real_log_state(tmp_path)
+    log = pl.ProductionLog(state / pl.DIRECTORY_NAME)
+    for _ in range(4):
+        log.rotate("manual")
+    log.close()
+    old = tree(state / pl.HISTORY_DIRECTORY_NAME)
+    assert len(pl._log_files(state / pl.DIRECTORY_NAME)) == 2 and len(old) == 6
+    result = invoke(tmp_path, "success", paired=True, real_log=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    history = tree(state / pl.HISTORY_DIRECTORY_NAME)
+    assert old.items() <= history.items() and len(history) == len(old) + 1
+    log = pl.ProductionLog(state / pl.DIRECTORY_NAME, established=True)
+    log.rotate("manual")
+    log.rotate("manual")
+    assert [line["data"]["record"]["outcome"] for line in log.scan(events=("CYCLE.SETTLED",))] == [
+        "PASS", "OUTCOME_UNKNOWN"]
+    log.close()
+    seqs = [r["seq"] for name in pl._log_files(state / pl.HISTORY_DIRECTORY_NAME)
+            for _o, _n, r in pl.iter_lines(state / pl.HISTORY_DIRECTORY_NAME / name)]
+    assert seqs == sorted(set(seqs))
+
+
 @pytest.mark.parametrize("kind", OPEN)
 def test_development_fresh_state_refuses_open_work_before_any_change(tmp_path: Path, kind: str) -> None:
     state = real_log_state(tmp_path, run_event(**OPEN[kind]))

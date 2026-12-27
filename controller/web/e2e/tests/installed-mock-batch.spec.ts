@@ -5,7 +5,7 @@ import {
 } from "./mock-cd-managed-helpers";
 import { confirmProgrammingStart } from "./programming-job-test-helpers";
 
-const logs = "/api/manager/programming/production-log/files";
+const logs = "/api/manager/programming/production-log";
 
 type DurableEntry = {
   event: string;
@@ -27,20 +27,24 @@ function parseDurableEvent(line: string): DurableEntry {
   return { seq: Number(header[2]), event: header[5], data: JSON.parse(line.slice(tab + 1)) };
 }
 
+/** The full JSON is read as Console history: the files and their download are the
+ *  permanent record, which keeps every text but not the recovery data (#1957). */
 async function durableRecords(request: APIRequestContext): Promise<DurableEntry[]> {
-  const listing = await request.get(logs);
+  const listing = await request.get(`${logs}/files`);
   expect(listing.ok(), "Manager can list its durable Production Log").toBeTruthy();
   const { files } = await listing.json() as { files: { name: string }[] };
+  const days = [...new Set(files.map(({ name }) => `${name.slice(0, 4)}-${name.slice(4, 6)}-${name.slice(6, 8)}`))];
   const records: DurableEntry[] = [];
-  for (const { name } of files) {
-    const response = await request.get(`${logs}/${encodeURIComponent(name)}?limit=8388608`);
-    expect(response.ok(), `read durable log ${name}`).toBeTruthy();
-    const { data, eof } = await response.json() as { data: string; eof: boolean };
-    // This acceptance runs against a clean installation, not an operator's history.
-    expect(eof, `clean acceptance log ${name} fits in one chunk`).toBe(true);
-    records.push(...data.split("\n").filter(Boolean).map(parseDurableEvent));
+  for (const day of days) {
+    for (let before: number | null = 0; before !== null;) {
+      const response = await request.get(`${logs}/events?date=${day}&before=${before}&limit=500`);
+      expect(response.ok(), `read durable log of ${day}`).toBeTruthy();
+      const page = await response.json() as { events: { line: string }[]; next_before: number | null };
+      records.push(...page.events.map(({ line }) => parseDurableEvent(line)));
+      before = page.next_before;
+    }
   }
-  return records;
+  return records.sort((a, b) => a.seq - b.seq);
 }
 
 test("Control Station executes a real managed Mock Site Batch and writes durable evidence", async ({ page, request }, info) => {

@@ -16,8 +16,8 @@ function size(bytes: number): string {
 
 /**
  * The Controller's production log files: list, download and start a new
- * file. PLASMA never deletes them; the user manages them on the Control
- * Station (D10). IN_USE files hold an open transaction or Batch.
+ * file. These are the permanent records: PLASMA never deletes them; the
+ * user manages them on the Control Station (D10).
  *
  * `alias`: the PPU this Console acts for; its maintenance capability
  * authorises a new file. Without one, the file list is read-only.
