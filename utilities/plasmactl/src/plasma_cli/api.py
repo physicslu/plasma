@@ -1,4 +1,4 @@
-"""Manager REST transport. No credentials, no PPU protocol, no hardware access.
+"""Manager REST transport. No PPU protocol, no hardware access.
 
 Every Manager response is classified exactly once:
 
@@ -11,13 +11,17 @@ Every Manager response is classified exactly once:
 from __future__ import annotations
 
 import json
+import os
 import re
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 _MAX_BYTES = 8 * 1024 * 1024
 HEX32 = re.compile(r"[0-9a-f]{32}\Z")
+#: The machine credential of this process; None: the trusted local Owner.
+_credential: str | None = None
 
 
 class FleetError(RuntimeError):
@@ -43,6 +47,23 @@ class ManagerUnknown(FleetError):
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, msg, headers, newurl):
         return None
+
+
+def use_credential(path: Path | None) -> None:
+    """Send this machine credential with every request (never logged or stored)."""
+    global _credential
+    _credential = None
+    if path is None:
+        return
+    try:
+        with open(path, encoding="ascii") as stream:
+            private = os.name == "nt" or not os.fstat(stream.fileno()).st_mode & 0o077
+            token = stream.read(256).strip()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise FleetError(f"credential file cannot be read: {type(exc).__name__}") from exc
+    if not private or re.fullmatch(r"plasma_mc_[a-z0-9-]+\.[A-Za-z0-9_-]{43}", token) is None:
+        raise FleetError("credential file must be mode 0600 and hold one machine credential")
+    _credential = token
 
 
 def _origin(url: str, timeout: float) -> str:
@@ -79,9 +100,16 @@ def manager_call(url: str, method: str, route: str, body: dict | None = None,
     headers = {"Accept": "application/json"}
     if data is not None:
         headers["Content-Type"] = "application/json"
+    handlers = [_NoRedirect()]
+    if _credential is not None:
+        if origin.startswith("http:"):
+            if urlsplit(origin).hostname not in ("127.0.0.1", "::1", "localhost"):
+                raise FleetError("a credential is sent to another host only over HTTPS")
+            handlers.append(ProxyHandler({}))
+        headers["Authorization"] = "Bearer " + _credential
     request = Request(origin + route, data=data, method=method, headers=headers)
     try:
-        with build_opener(_NoRedirect()).open(request, timeout=timeout) as response:
+        with build_opener(*handlers).open(request, timeout=timeout) as response:
             raw = response.read(_MAX_BYTES + 1)
     except HTTPError as exc:
         payload = _decode(exc.read(_MAX_BYTES + 1)) if 400 <= exc.code < 500 else None

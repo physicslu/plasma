@@ -605,7 +605,10 @@ def test_start_records_stay_bounded_at_the_retention_cap(tmp_path, monkeypatch):
     workflow.production_log._reclaim = lambda: None     # every LOG.OPEN is read below
     issued, sizes = [], []
     for round_ in range(4):
-        issued += [issue(workflow) for _ in range(cap)]
+        for _ in range(cap):
+            issued.append(issue(workflow))
+            # A start that can still be used is never dropped (AF-01).
+            workflow.void_start(issued[-1], {"void": programming.VOID_TOKEN})
         workflow.production_log.rotate("test")
         sizes.append((len(workflow._starts),
                       len(workflow.production_log._open.get("start", {}))))

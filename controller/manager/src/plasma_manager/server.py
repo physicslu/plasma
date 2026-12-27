@@ -28,6 +28,7 @@ from .network_commissioning import (
 from .observation import FleetObservationStore, FleetSnapshotSource
 from .persistence import SQLiteObservationPersistence
 from .poller import FleetPoller, InvalidationBroker
+from .machine_auth import Machine, MachineCredentials
 from .registry import (
     REGISTRY_LIFECYCLE_COMMISSIONED,
     REGISTRY_LIFECYCLE_DISABLED,
@@ -179,6 +180,9 @@ class ManagerRequest:
     config: ManagerConfig | None = None
     registry_store: PPURegistryStore | None = None
     network_commissioning: NetworkCommissioningCoordinator | None = None
+    machine_credentials = MachineCredentials(None)
+    #: The verified machine caller; None is the trusted local Owner (ADR-0008).
+    caller: Machine | None = None
     operation_gate: PPUOperationGate = PPUOperationGate()
 
     def _json(self, status: int, payload: dict[str, Any]) -> None:
@@ -1171,6 +1175,7 @@ def configure_manager_request(config: ManagerConfig, request_type: type[ManagerR
     request_type.config = config
     request_type.registry_store = registry
     request_type.network_commissioning = commissioning
+    request_type.machine_credentials = MachineCredentials(config.registry_state_path)
     return poller
 
 

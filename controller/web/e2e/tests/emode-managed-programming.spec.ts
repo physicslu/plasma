@@ -1117,6 +1117,8 @@ test("a start refused by the Manager (unresolved OUTCOME_UNKNOWN latch) is a def
   await confirmProgrammingStart(start);
   await expect(workspace.getByTestId("managed-blocked")).toContainText("programming_outcome_unknown_unresolved");
   expect(counters.starts).toHaveLength(1);
+  // The refused Batch's unused start ID is given back (AF-01).
+  expect(counters.voids).toEqual(counters.issued);
   expect(counters.polls).toBe(0);
 });
 

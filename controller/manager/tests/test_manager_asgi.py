@@ -43,7 +43,7 @@ def test_batch_observation_selection_and_invalid_views():
     selected = []
 
     class Batches:
-        def status_batch(self, batch_id, *, observation=False):
+        def status_batch(self, batch_id, *, observation=False, caller=None):
             selected.append(observation)
             return {"ok": True, "batch": {"batch_id": batch_id}}
 

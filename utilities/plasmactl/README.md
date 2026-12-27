@@ -40,6 +40,11 @@ scripts/plasmactl help                           # checkout: also deployment pro
 | `update\|test\|web-restart\|start\|stop\|ports\|update-and-restart` | integration-host maintenance | backend-owned |
 | `hil programming …` | retained SWPC Blue Pill A/B + USB CDC harness `tools/engineering/diagnostics/plasma_engineering_hil.py` (checkout tool next to the launcher, not a backend) | Manager Batch only with `--execute` |
 
+Every Manager command takes `--credential-file FILE` (mode 0600), the token file
+of a [machine credential](../../docs/development/plasma-manager.md). Without it
+the CLI is the local Owner. The credential goes only to a loopback Manager or
+over HTTPS, and never into the journal, the output or an error.
+
 While waiting, the CLI reads Batch `?view=observation` for current Site/Job
 identity, progress and Cycle counters. Before returning a terminal result,
 operator wait or wait deadline, it reads the full Batch detail. Receipt and

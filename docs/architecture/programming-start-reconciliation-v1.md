@@ -55,18 +55,19 @@ dropped then reconcile to `OUTCOME_UNKNOWN`, never to "not accepted".
 
 ## API
 
-All under `/api/registry/{alias}/bootstrap/programming/` (Browser: same path
-under `/api/manager/registry/...` through the BFF allowlist).
+All under `/api/programming/` (Browser: `/api/manager/programming/` through the
+BFF allowlist).
 
 | Method | Path | Effect |
 |---|---|---|
-| `POST` | `starts` | Issue a Batch start ID. Submits nothing. |
+| `POST` | `starts` | Issue a Batch start ID. Submits nothing. `429 programming_start_capacity` when too many are unused; a usable one is never dropped for it. |
 | `GET` | `starts/{start_id}` | **Reconciliation. Read-only.** |
 | `POST` | `starts/{start_id}/void` `{"void":"VOID_UNSTARTED_START"}` | Operator: drop an unconsumed plan / start ID. Refuses an admitted start (`409 programming_start_not_voidable`). |
 
 `GET starts/{start_id}` reads the journal and memory only. It never contacts a
 PPU, never submits, retries, acknowledges or writes the journal; repeating it
-changes nothing. It answers `200` with:
+changes nothing. A machine caller gets the `START_NOT_RECORDED` answer for a
+start that is not its own. It answers `200` with:
 
 ```json
 {"ok": true, "reconciliation": {

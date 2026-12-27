@@ -103,6 +103,7 @@ from .bootstrap import (PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN,
                         BootstrapManagerError)
 from . import production_log
 from .client import PPUHTTPError
+from .machine_auth import ACTOR_PREFIX, Machine, owned
 
 BATCH_SCHEMA = "plasma.manager.programming-batch.v2"
 MAX_RETRY_LIMIT = 5
@@ -150,7 +151,7 @@ UNIT_STATE = ("status", "outcome", "reason", "failure_domain")
 BATCH_FIXED = frozenset({"schema", "batch_id", "start_id", "targets", "operations",
                          "operation", "source", "icpn", "target_finalization", "profile",
                          "ppu_class", "mock_runtime", "policy", "created_at", "started_at",
-                         "units"})
+                         "units", "submitted_by"})
 #: Events that carry a Batch's Cycle History record.
 CYCLE_EVENTS = ("CYCLE.SETTLED", "BATCH.CONTINUE", "BATCH.BLOCKED_DISPATCH")
 #: Events that carry a Production History record.
@@ -849,7 +850,8 @@ class ProgrammingBatchCoordinator:
                        fields: Iterable[str] = ()) -> dict[str, Any]:
         """A history record (Cycle History / Production History) with the
         Site change it explains, in one line."""
-        record = {**record, "planned_cycles": (batch.get("policy") or {}).get("repeat", 1)}
+        record = {**record, "planned_cycles": (batch.get("policy") or {}).get("repeat", 1),
+                  **({"submitted_by": batch["submitted_by"]} if batch.get("submitted_by") else {})}
         if unit is None:
             return production_log.event(
                 name, f"BATCH {batch['batch_id']} " + _history_detail(
@@ -878,7 +880,8 @@ class ProgrammingBatchCoordinator:
                 result.append(record)
         return result
 
-    def controller_history(self, day: str, offset: int = 0, limit: int = 100) -> dict[str, Any]:
+    def controller_history(self, day: str, offset: int = 0, limit: int = 100,
+                           caller: Machine | None = None) -> dict[str, Any]:
         try:
             if datetime.strptime(day, "%Y-%m-%d").strftime("%Y-%m-%d") != day:
                 raise ValueError("date")
@@ -887,7 +890,7 @@ class ProgrammingBatchCoordinator:
         except (ValueError, TypeError):
             raise ProgrammingError(400, "invalid_request", "date YYYY-MM-DD and valid page required")
         records = self._read_history(
-            lambda r, at: production_log.history_day(r, at) == day, day=day)
+            lambda r, at: production_log.history_day(r, at) == day and owned(r, caller), day=day)
         page = [{**record, "seq": seq}
                 for seq, record in enumerate(records) if offset <= seq < offset + limit]
         return {"ok": True, "date": day, "offset": offset, "total": len(records),
@@ -1248,13 +1251,13 @@ class ProgrammingBatchCoordinator:
             view["view"] = "observation"
         return view
 
-    def _get(self, batch_id: str) -> dict[str, Any]:
+    def _get(self, batch_id: str, caller: Machine | None = None) -> dict[str, Any]:
         """A Batch is read by its own ID. It is owned by the Manager, not by
         a PPU, so there is no PPU to read it through (ADR 5.8)."""
         batch = self._batches.get(batch_id)
         if batch is None:
             batch = self._read_closed(batch_id)
-        if batch is None:
+        if batch is None or not owned(batch, caller):
             raise ProgrammingError(404, "programming_batch_not_found",
                                    "programming batch was not found")
         return batch
@@ -1295,7 +1298,8 @@ class ProgrammingBatchCoordinator:
         return batch
 
     # --------------------------------------------------------------------- API
-    def start_batch(self, body: Mapping[str, Any]) -> dict[str, Any]:
+    def start_batch(self, body: Mapping[str, Any],
+                    caller: Machine | None = None) -> dict[str, Any]:
         """The canonical Manager-owned entry: a Batch over a Target Set.
 
         A Batch carries a Manager-issued ``start_id`` (§5.1, §5.3). It is the
@@ -1308,11 +1312,11 @@ class ProgrammingBatchCoordinator:
         """
         from .shared_control import SharedControlError
         try:
-            return self._start(body)
+            return self._start(body, caller)
         except SharedControlError as exc:
             raise ProgrammingError(503, "manager_shared_control_failure", str(exc)) from exc
 
-    def _start(self, body: Mapping[str, Any]) -> dict[str, Any]:
+    def _start(self, body: Mapping[str, Any], caller: Machine | None = None) -> dict[str, Any]:
         if (not isinstance(body, Mapping)
                 or set(body) - PLAN_KEYS - {TARGET_KEY} - POLICY_KEYS - START_KEYS
                 or len({"operations", "operation"} & set(body)) != 1
@@ -1327,6 +1331,11 @@ class ProgrammingBatchCoordinator:
                 400, "invalid_request",
                 "a Batch requires a Manager-issued start_id; obtain one first")
         targets = parse_targets(body)
+        if caller is not None and not caller.may_program(
+                targets, body.get("operations", [body.get("operation")])):
+            raise ProgrammingError(403, "machine_scope_denied",
+                                   "a PPU, Site or operation is outside the scope of this "
+                                   "credential; nothing was started")
         policy = parse_policy(body, site_count(targets))
         plan_body = {key: body[key] for key in body if key in PLAN_KEYS}
         start_id = body["start_id"]
@@ -1380,7 +1389,7 @@ class ProgrammingBatchCoordinator:
             # not issued under a PPU: every Target's own authority was checked
             # on its own just above (§5.3, §5.8). No Target Set ordering can
             # therefore make a legal start illegal.
-            self.workflow.require_batch_start(start_id)
+            self.workflow.require_batch_start(start_id, caller)
             if any(batch["outcome"] is None
                    and {t["ppu_alias"] for t in batch["targets"]} & set(aliases)
                    for batch in self._batches.values()):
@@ -1419,6 +1428,8 @@ class ProgrammingBatchCoordinator:
                 "journal_persisted": True,
                 "created_at": accepted_at, "updated_at": accepted_at,
                 "started_at": accepted_at, "finished_at": None,
+                # A verified machine only; local trust is not an identity.
+                **({"submitted_by": caller.actor} if caller else {}),
             }
             # Admission is journalled first: from here on the start can
             # never reconcile as "not accepted". Partial admission has still
@@ -1568,7 +1579,8 @@ class ProgrammingBatchCoordinator:
                 _m0_timing("manager_admission", ppu_alias=alias, site_id=site,
                            duration_ms=round((self.monotonic() - started) * 1000, 3))
 
-    def reconcile_start(self, start_id: str) -> dict[str, Any]:
+    def reconcile_start(self, start_id: str,
+                        caller: Machine | None = None) -> dict[str, Any]:
         """Read-only: what became of the Start that carried ``start_id``."""
         def find_batch(wanted: str) -> dict[str, Any] | None:
             with self._lock:
@@ -1576,21 +1588,24 @@ class ProgrammingBatchCoordinator:
                     if batch.get("start_id") == wanted:
                         return self._view(batch)
             return None
-        return self.workflow.reconcile_start(start_id, find_batch)
+        return self.workflow.reconcile_start(start_id, find_batch, caller)
 
-    def status_batch(self, batch_id: str, *, observation: bool = False) -> dict[str, Any]:
+    def status_batch(self, batch_id: str, *, observation: bool = False,
+                     caller: Machine | None = None) -> dict[str, Any]:
         # Preserve coordinator -> workflow order and one consistent snapshot.
         with self._lock.observe(), self.workflow._lock:
-            return {"ok": True, "batch": self._view(self._get(batch_id), observation=observation)}
+            return {"ok": True, "batch": self._view(
+                self._get(batch_id, caller), observation=observation)}
 
     def request_stop_batch(self, batch_id: str,
-                           body: Mapping[str, Any] | None = None) -> dict[str, Any]:
+                           body: Mapping[str, Any] | None = None,
+                           caller: Machine | None = None) -> dict[str, Any]:
         """Stop queuing. Never cancels, resets or releases anything on the PPU."""
         if body is not None and dict(body) != {"stop": STOP_TOKEN}:
             raise ProgrammingError(400, "invalid_request",
                                    f"stop requires stop={STOP_TOKEN}")
         with self._lock:
-            batch = self._get(batch_id)
+            batch = self._get(batch_id, caller)
             if batch["outcome"] is None and not batch["stop_requested"]:
                 batch["stop_requested"] = True
                 batch["updated_at"] = _now()
@@ -1620,7 +1635,7 @@ class ProgrammingBatchCoordinator:
         if (type(alias) is not str or type(site) is not int or isinstance(site, bool)
                 or type(seq) is not int or isinstance(seq, bool) or seq < 1
                 or type(actor) is not str or not 0 < len(actor) <= 128
-                or not actor.isprintable()):
+                or not actor.isprintable() or actor.startswith(ACTOR_PREFIX)):
             raise ProgrammingError(400, "invalid_request",
                                    "continue fields are invalid")
         with self._lock:
@@ -1672,7 +1687,8 @@ class ProgrammingBatchCoordinator:
                                        or f"BATCH_JOURNAL_{type(exc).__name__}") from exc
             return {"ok": True, "duplicate": False, "batch": self._view(batch)}
 
-    def cycle_records(self, batch_id: str, offset: int = 0, limit: int = 100) -> dict[str, Any]:
+    def cycle_records(self, batch_id: str, offset: int = 0, limit: int = 100,
+                      caller: Machine | None = None) -> dict[str, Any]:
         """Read-only Cycle History page: settled Cycles, blocked dispatches
         and Continue events of one Batch, in append order.
 
@@ -1689,12 +1705,15 @@ class ProgrammingBatchCoordinator:
         with self._lock:
             batch = self._batches.get(batch_id)
             retained = batch is not None
+        if retained and not owned(batch, caller):
+            self._get(batch_id, caller)  # the existing missing-Batch error
         if not retained:
             # A pruned Batch (or one with no Cycle History yet) is read from
             # Production History - the same records, never a second copy.
-            history = self._read_history(lambda r, _at: r.get("batch_id") == batch_id)
+            history = self._read_history(
+                lambda r, _at: r.get("batch_id") == batch_id and owned(r, caller))
             if batch is None and not history:
-                self._get(batch_id)  # preserve the existing missing-Batch error
+                self._get(batch_id, caller)  # preserve the existing missing-Batch error
             total = len(history)
             page = [(seq, record) for seq, record in enumerate(history)
                     if offset <= seq < offset + limit]

@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, Response, StreamingResponse
 
 from .config import ManagerConfig, load_manager_config
+from .machine_auth import MachineRefused
 from .poller import InvalidationBroker
 from .server import (MAX_MANAGER_REQUEST_BYTES, ManagerRequest, PPUOperationGate,
                      configure_manager_request, warm_device_selector)
@@ -167,6 +168,13 @@ class _InvalidationStream(StreamingResponse):
             self.broker.unsubscribe(self.token)
 
 
+def _raw_path(request: Request) -> str:
+    """The path exactly as the Manager policy parses it."""
+    raw_path = request.scope.get("raw_path")
+    return (raw_path.decode("ascii") if raw_path is not None
+            else quote(request.scope["path"], safe="/:@!$&'()*+,;=-._~"))
+
+
 def create_app(request_type: type[ManagerRequest]) -> FastAPI:
     """Expose one existing Manager policy with local, read-only API documentation."""
     app = FastAPI(title="Plasma Manager", version="3",
@@ -177,9 +185,7 @@ def create_app(request_type: type[ManagerRequest]) -> FastAPI:
     class ASGIManagerRequest(request_type):
         def __init__(self, request: Request, body: bytes) -> None:
             self.command = request.method
-            raw_path = request.scope.get("raw_path")
-            path = (raw_path.decode("ascii") if raw_path is not None
-                    else quote(request.scope["path"], safe="/:@!$&'()*+,;=-._~"))
+            path = _raw_path(request)
             query = request.scope["query_string"].decode("ascii")
             self.path = path + ("?" + query if query else "")
             self.headers = request.headers
@@ -210,7 +216,26 @@ def create_app(request_type: type[ManagerRequest]) -> FastAPI:
     # The class whose attributes hold the lazily created Manager state.
     app.state.request_type = ASGIManagerRequest
 
+    def refused(status: int, code: str, message: str) -> Response:
+        return Response(json.dumps({"ok": False, "error": {"code": code, "message": message}}),
+                        status_code=status, media_type="application/json",
+                        headers={"Cache-Control": "no-store"})
+
     async def dispatch(request: Request) -> Response:
+        # Before the body is read. No browser writes here directly: the Web UI
+        # goes through its BFF, which sends no Origin (AF01-D5).
+        if request.method != "GET" and "origin" in request.headers:
+            return refused(403, "browser_write_refused",
+                           "a browser cannot write to the Manager directly; nothing was done")
+        caller = None
+        supplied = request.headers.getlist("authorization")
+        if supplied:
+            try:
+                caller = await run_in_threadpool(
+                    request_type.machine_credentials.authorize, request.method,
+                    _raw_path(request), supplied)
+            except MachineRefused as exc:
+                return refused(exc.status, exc.code, str(exc))
         # Preserve the existing bounded body contract. Do not read an unbounded
         # upload into memory or invoke policy on an incomplete request.
         chunks = bytearray()
@@ -223,6 +248,7 @@ def create_app(request_type: type[ManagerRequest]) -> FastAPI:
                 )
             chunks.extend(chunk)
         context = ASGIManagerRequest(request, bytes(chunks))
+        context.caller = caller
         return await run_in_threadpool(context.dispatch)
 
     # Separate bounded worker capacity from ordinary REST dispatch. The
