@@ -17,9 +17,12 @@ CLEAN = {"epoch": "e" * 32, "supported_sites": [1, 2], "sessions": [], "sealed_s
          "admission_record_sites": [], "not_ready": None}
 UNSAFE = {
     "session": {"sessions": [{"job_id": "job-old", "sites": [1], "owner_kind": "job"}]},
-    "sealed": {"sealed_sites": [2]},
+    "session-of-a-sealed-site": {"sealed_sites": [2], "sessions": [{"job_id": "j", "sites": [2]}]},
     "root-admission": {"admission_record_sites": [1]},
+    "root-admission-beside-a-seal": {"sealed_sites": [2], "admission_record_sites": [1, 2]},
+    "seal-of-an-unknown-site": {"sealed_sites": [9]},
     "not-ready": {"not_ready": "MISSING"},
+    "sealed-and-not-ready": {"sealed_sites": [2], "not_ready": "MISSING"},
     "no-epoch": {"epoch": None},
     "empty-epoch": {"epoch": ""},
     "site-not-served": {"supported_sites": [1]},
@@ -92,6 +95,23 @@ def test_anything_less_than_a_full_proof_stays_isolated(tmp_path, answer) -> Non
     assert not manager.reservation_path.exists()  # the isolation is in memory
     physical(manager, CLEAN)  # the cause has ended
     assert acquire(manager, expected, "batch-2")
+
+
+@pytest.mark.parametrize("left", [[], [2]])
+def test_a_sealed_site_isolates_only_itself(tmp_path, left) -> None:
+    """#1956 PR E: the Site Worker refuses it; the PPU is free for the others."""
+    manager, _identity, expected = isolate(tmp_path)
+    rows = lambda: {row["site_id"]: row["state"] for row in manager.status()["sites"]}  # noqa: E731
+    before = manager.registry._jobs["job-bad"].result
+    physical(manager, {**CLEAN, "sealed_sites": [2], "admission_record_sites": left})
+    token = acquire(manager, expected, "batch-2")
+    assert manager.registry._jobs.pop("job-bad").result is before  # a stub that STATUS cannot list
+    assert rows() == {1: "idle", 2: "error"}
+    assert manager.ppu_snapshot()["sealed_sites"] == {"2": "SITE_SEALED"}
+    manager.resource_reservation("release", owner_id="batch-2", token=token)
+    physical(manager, CLEAN)  # verified, or a reboot
+    manager._site_worker_proof(1.0)
+    assert rows() == {1: "idle", 2: "idle"} and manager.ppu_snapshot()["sealed_sites"] == {}
 
 
 def test_a_site_that_bypasses_the_worker_is_not_proven_by_it(tmp_path) -> None:
@@ -220,12 +240,13 @@ def test_the_real_worker_core_is_understood(tmp_path) -> None:
         (rig.seals / "site1.sealed").write_text("{}")
         rig.restart()
         manager.settle_expired_reservation()
-        assert state(manager) == "RECOVERY_REQUIRED"  # sealed across a Worker restart
+        assert state(manager) == "NONE"  # sealed across a Worker restart: only that Site
+        assert "SITE_WORKER:" + rig.core.epoch in log(manager)
+        assert manager.ppu_snapshot()["sealed_sites"] == {"1": "SITE_SEALED"}
         (rig.seals / "site1.sealed").unlink()
         rig.restart()
         started = time.monotonic()
-        manager.settle_expired_reservation()
-        assert state(manager) == "NONE" and time.monotonic() - started < 1
-        assert "SITE_WORKER:" + rig.core.epoch in log(manager)
+        assert manager._site_worker_proof(1.0) and time.monotonic() - started < 1
+        assert manager.ppu_snapshot()["sealed_sites"] == {}
     finally:
         rig.close()

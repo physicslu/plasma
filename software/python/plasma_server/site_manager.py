@@ -1064,8 +1064,9 @@ class SiteManager:
         return result
 
     def _site_worker_proof(self, timeout_s: float) -> str | None:
-        """Who proves that no Site of this PPU is owned, sealed or unverified
-        now; None: not proven.
+        """Who proves that no Site of this PPU is owned or unverified now;
+        None: not proven. A Site that the Worker itself keeps sealed is proven
+        in the other sense: it opens for nobody, and the others may go on.
 
         Root admission records and Site sessions are owned by the separate
         privileged Worker, not inferred from an idle REST queue. It answers only
@@ -1084,12 +1085,18 @@ class SiteManager:
             worker = self._site_worker_status_reader(timeout_s)
             served = set(worker["supported_sites"]).union(
                 *(row["supported_sites"] for row in worker.get("provider_adapters", ())))
-            if (all(isinstance(worker.get(key), list) and not worker[key]
-                    for key in ("sessions", "sealed_sites", "admission_record_sites"))
+            sealed = set(worker["sealed_sites"])
+            if (worker["sessions"] == [] and sealed <= served
+                    and isinstance(worker["sealed_sites"], list)
+                    and isinstance(worker["admission_record_sites"], list)
+                    # What a killed operation left behind stays with its seal.
+                    and sealed.issuperset(worker["admission_record_sites"])
                     and "not_ready" in worker and worker["not_ready"] is None
                     and type(worker["epoch"]) is str and worker["epoch"]
                     and physical <= served
                     and all(sites[site] == "openocd" for site in physical)):
+                self._site_faults = {site: self._site_faults.get(site, "SITE_SEALED")
+                                     for site in sorted(sealed)}
                 return "SITE_WORKER:" + worker["epoch"]
         except Exception:  # noqa: BLE001 - unknown Root ownership is busy
             pass
@@ -1852,7 +1859,9 @@ class SiteManager:
                 {
                     "site_id": current_id,
                     "enabled": config.enabled,
-                    "state": worker.state.value if worker else SiteState.DISABLED.value,
+                    "state": (SiteState.DISABLED if not worker else SiteState.ERROR
+                              if current_id in self._site_faults and worker.state is SiteState.IDLE
+                              else worker.state).value,
                     "current_job_id": (
                         worker.current.request.job_id if worker and worker.current else None
                     ),
