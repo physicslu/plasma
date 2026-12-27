@@ -34,6 +34,10 @@ scripts/plasmactl help                           # checkout: also deployment pro
 | `program receipt --batch-id ID [--target …]` | PASS only for a finished, journal-persisted Batch with every Site PASS | none |
 | `program reconcile --journal F \| --start-id ID` | Start Outcome Reconciliation (`GET /api/programming/starts/{id}`) | none |
 | `program continue --batch-id ID [--site PPU:SITE …] [--seq N]` | Manual Repeat: the operator's Continue for each named waiting Site (IC replaced); `--site` optional only for a one-Site Batch | one `POST …/continue` per named waiting Site |
+| `program history --date YYYY-MM-DD [--offset N] [--limit N]` | permanent production history of one day | none |
+| `work-order submit --work-order ID --revision N --lot L --icpn … --target … (--image \| --bundle) --target-quantity N --max-makeup N [--profile ID:REV]` | create an order, or state it again with the next revision and new quantities | one `POST /api/programming/work-orders` |
+| `work-order show --work-order ID` / `work-order list` | counts, missing units and state, also of an ended order / open orders | none |
+| `work-order close --work-order ID` | end an order before its target | one close POST |
 | `program stop --batch-id ID` | existing `STOP_QUEUING`; running Jobs finish, nothing is cancelled | one stop POST |
 | `deploy status --ppu A [--ppu B]` | Manager Bootstrap pairing/deployment/runtime state | none |
 | `install\|deploy\|verify\|status\|logs\|restart PROFILE` | existing backend of `integration`, `local-control-station`, `z2-ps` | backend-owned |
@@ -86,6 +90,31 @@ on stderr. Exit codes are the same for every command:
   Manager start ID only makes each admitted start single-use.
 * A PASS is the Manager-persisted Batch outcome, not an independent electrical
   or HIL qualification. Host-only tests use a fake Manager.
+
+### Work Orders
+
+An order is a number of good units; the Manager counts and decides
+([contract](../../docs/development/plasma-manager.md)). The CLI states the order,
+sends one Batch for each load of ICs and shows the result:
+
+```bash
+plasmactl work-order submit --work-order WO-1 --revision 1 --lot L-7 --target z2:1,2 \
+  --icpn STM32F103C8T6 --image fw.bin --target-quantity 100 --max-makeup 5
+plasmactl program submit --target z2:1,2 --icpn STM32F103C8T6 --image fw.bin \
+  --work-order WO-1 --work-order-revision 1 --load-seq 1 --journal load-1.json
+plasmactl work-order show --work-order WO-1
+```
+
+* `--load-seq` rises with each load of a PPU. Use the next number only for new
+  ICs, never to repeat a Batch whose answer was lost: `program reconcile`.
+* Sites without quota end `BLOCKED`, so the last Batch of an order often exits 1.
+  Only `work-order show` says whether the order is complete.
+* `show` exits 0 `COMPLETED`, 1 `SHORTAGE` or `CLOSED`, 3 `UNKNOWN_UNRESOLVED`,
+  5 `OPEN`. An UNKNOWN unit is acknowledged by the Owner, not by a machine.
+* `work-order submit` and `close` change nothing when they are given again, so
+  after exit 3 the same command may be repeated.
+* `--profile ID:REVISION` and `--target-finalization` belong to the binding:
+  give the same ones in the order and in every Batch.
 
 ### Manual Repeat
 

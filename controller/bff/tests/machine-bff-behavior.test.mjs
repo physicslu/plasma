@@ -55,9 +55,10 @@ async function refused(response, status, code) {
 
 test("only the listed routes and methods are relayed, and they are the Manager's own machine routes", async () => {
   const manager = await readFile(new URL("../../manager/src/plasma_manager/machine_auth.py", import.meta.url), "utf8");
+  const order = /^_ORDER = "([^"]+)"$/m.exec(manager)[1];
   const rules = [...manager.matchAll(/\("(GET|POST)", rf?"([^"]+)", \(/g)]
-    .map(([, method, path]) => [method, new RegExp(`^${path.replaceAll("{_HEX}", "[0-9a-f]{32}")}$`)]);
-  assert.equal(rules.length, 9);
+    .map(([, method, path]) => [method, new RegExp(`^${path.replaceAll("{_HEX}", "[0-9a-f]{32}").replaceAll("{_ORDER}", order)}$`)]);
+  assert.equal(rules.length, 11);
   const allowed = [];
   for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
     for (const resource of ["", "fleet", "devices/search", "registry", "mock-fleet", "mock-fleet/stop", "events",
@@ -65,7 +66,11 @@ test("only the listed routes and methods are relayed, and they are the Manager's
       "programming/history", "programming/profiles", "programming/production-log/files", "programming/starts",
       `programming/starts/${HEX}`, `programming/starts/${HEX}/void`, "programming/batches", `programming/batches/${HEX}`,
       `programming/batches/${HEX}/cycles`, `programming/batches/${HEX}/stop`, `programming/batches/${HEX}/continue`,
-      `programming/batches/${HEX.slice(1)}`, `programming/batches/${HEX}/`, `programming/batches/${HEX}%2fcontinue`]) {
+      `programming/batches/${HEX.slice(1)}`, `programming/batches/${HEX}/`, `programming/batches/${HEX}%2fcontinue`,
+      "programming/work-orders", "programming/work-orders/WO-1", "programming/work-orders/WO.1_a-b/close", "programming/work-orders/close",
+      "programming/work-orders/", "programming/work-orders/WO-1/", "programming/work-orders/WO-1/close/", "programming/work-orders/WO-1/acknowledge",
+      "programming/work-orders/.WO", "programming/work-orders/WO%2D1", "programming/work-orders/WO-1%2fclose", "programming/work-orders/WO-1%0a",
+      "programming/work-orders/%252e%252e/starts", "programming/work-orders/WO 1", `programming/work-orders/${"A".repeat(64)}`, `programming/work-orders/${"A".repeat(65)}`]) {
       sent = [];
       const response = await call(method, resource);
       const relayed = rules.some(([m, path]) => m === method && path.test(`/api/${resource}`));
@@ -76,7 +81,7 @@ test("only the listed routes and methods are relayed, and they are the Manager's
       } else await refused(response, 404, "machine_route_not_allowed");
     }
   }
-  assert.equal(allowed.length, 10);
+  assert.equal(allowed.length, 16);
 });
 
 test("the Manager gets the credential, the query and the body, and no other claim", async () => {
@@ -147,10 +152,20 @@ test("the machine host name never serves the Console or an Owner route", async (
     assert.equal(guard(`http://${host}/api/machine/fleet`), undefined);
   }
   for (const path of owner) assert.equal(guard(`http://127.0.0.1:18190${path}`), undefined);
+  // A TLS front that replaces Host is not a local Owner; the Console's own public origin is.
+  const fronted = (host, path) => bff.machineHostGuard(new Request(`http://${host}${path}`, { headers: { "X-Forwarded-Proto": "https" } }));
+  for (const host of ["127.0.0.1:18190", "localhost", "[::1]:18190", "console:18190"]) {
+    for (const path of owner) assert.equal(fronted(host, path)?.status, 404, host + path);
+    assert.equal(fronted(host, "/api/machine/fleet"), undefined);
+  }
+  process.env.PLASMA_CONTROL_STATION_PUBLIC_ORIGIN = "https://console.example.test";
+  for (const path of owner) assert.equal(fronted("console.example.test", path), undefined);
+  assert.equal(fronted("127.0.0.1", "/")?.status, 404);
+  delete process.env.PLASMA_CONTROL_STATION_PUBLIC_ORIGIN;
   process.env.PLASMA_MACHINE_API_ORIGIN = `http://${HOST}`; // invalid: no name is served
   assert.equal(guard("http://127.0.0.1:18190/")?.status, 404);
   delete process.env.PLASMA_MACHINE_API_ORIGIN; // default installation: nothing changes
-  for (const path of owner) assert.equal(guard(`http://${HOST}${path}`), undefined);
+  for (const path of owner) assert.equal(guard(`http://${HOST}${path}`) ?? fronted("127.0.0.1", path), undefined);
   const proxy = await readFile(new URL("../../web/proxy.ts", import.meta.url), "utf8");
   assert.match(proxy, /export function proxy\(request: Request\)[^{]*\{\s*return machineHostGuard\(request\);/);
   assert.doesNotMatch(proxy, /matcher/);
