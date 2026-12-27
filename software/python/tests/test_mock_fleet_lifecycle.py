@@ -373,7 +373,7 @@ def test_the_served_manager_checks_the_batches_its_requests_run(tmp_path, monkey
 
     def run(server):
         app = server.config.app
-        with TestClient(app) as client:
+        with TestClient(app, client=("127.0.0.1", 1)) as client:
             issue = lambda: client.post("/api/programming/starts", json={"kind": "batch"}).status_code
             answers.append(issue())
             client.get("/api/programming/batches/" + "0" * 32)
@@ -425,7 +425,7 @@ def test_a_started_manager_has_one_coordinator_and_one_event_log(tmp_path, monke
             deadline = time.monotonic() + 10
             while not server.started and time.monotonic() < deadline:
                 time.sleep(0.01)
-            with TestClient(server.config.app) as client:
+            with TestClient(server.config.app, client=("127.0.0.1", 1)) as client:
                 client.post("/api/programming/starts", json={"kind": "batch"})
             for thread in threading.enumerate():
                 if thread.name == "plasma-programming-start":

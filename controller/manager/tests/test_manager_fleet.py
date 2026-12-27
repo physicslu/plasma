@@ -108,7 +108,7 @@ class ManagerConfigTests(unittest.TestCase):
         config = self.load(
             """
 manager:
-  host: 0.0.0.0
+  host: 127.0.0.2
   port: 18180
   request_timeout_s: 1.5
   poll_interval_s: 3.0
@@ -118,7 +118,7 @@ ppus:
   - endpoint: http://ppu-b.example.invalid:18080
 """
         )
-        self.assertEqual(config.host, "0.0.0.0")
+        self.assertEqual(config.host, "127.0.0.2")
         self.assertEqual(config.port, 18180)
         self.assertEqual(config.request_timeout_s, 1.5)
         self.assertEqual(config.poll_interval_s, 3.0)

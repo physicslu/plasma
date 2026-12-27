@@ -133,7 +133,7 @@ class ManagerManagedPPURelayTests(unittest.TestCase):
                 ),
             ),
         )
-        cls.client = cls.enterClassContext(TestClient(create_app(RelayRequest)))
+        cls.client = cls.enterClassContext(TestClient(create_app(RelayRequest), client=("127.0.0.1", 1)))
 
     def relay(self, method: str, target: str, *, body: bytes | None = None, headers: dict | None = None):
         response = self.client.request(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from ipaddress import ip_address
 import os
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,14 @@ import yaml
 
 class ManagerConfigError(ValueError):
     """Raised when Plasma Manager configuration is invalid."""
+
+
+def is_loopback(host: object) -> bool:
+    """Only a literal loopback address; a name could resolve to anything."""
+    try:
+        return isinstance(host, str) and ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +37,14 @@ class ManagerConfig:
     ppus: tuple[PPURegistryEntry, ...] = ()
     observation_db_path: Path | None = None
     registry_state_path: Path | None = None
+
+    def __post_init__(self) -> None:
+        # A local caller is the trusted Owner (ADR-0008), so no other host may
+        # ever be a caller. There is no option to turn this off.
+        if not is_loopback(self.host):
+            raise ManagerConfigError(
+                "manager.host must be a loopback address (127.0.0.1 or ::1); "
+                "the Manager is never reachable from another host")
 
 
 def normalize_endpoint(value: Any) -> str:
@@ -140,7 +157,7 @@ def load_manager_config(path: str | Path) -> ManagerConfig:
         raise ManagerConfigError("PPU aliases must be unique when configured")
 
     return ManagerConfig(
-        host=host.strip(),
+        host="127.0.0.1" if host.strip() == "localhost" else host.strip(),
         port=port,
         request_timeout_s=request_timeout_s,
         poll_interval_s=poll_interval_s,

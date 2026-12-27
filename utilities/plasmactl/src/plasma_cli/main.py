@@ -45,7 +45,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import operations, programming
-from .api import FleetError, manager_batch, manager_deployment_status, manager_fleet, require_id
+from .api import (FleetError, manager_batch, manager_deployment_status, manager_fleet, require_id,
+                  use_credential)
 from .programming import EXIT_IN_PROGRESS, EXIT_NOT_PASS, EXIT_PASS, EXIT_USAGE
 from .targets import Target, parse_targets
 
@@ -154,6 +155,8 @@ def _manager(parser: argparse.ArgumentParser, timeout: float = 5.0) -> None:
     parser.add_argument("--manager-url", default=DEFAULT_MANAGER)
     parser.add_argument("--timeout", type=float, default=timeout,
                         help="per-request timeout in seconds")
+    parser.add_argument("--credential-file", type=Path,
+                        help="machine credential issued by the Manager (default: local Owner)")
 
 
 def _int(text: str) -> int:
@@ -413,6 +416,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                          help="repeat to select multiple PPUs")
         ns = sub.parse_args(argv[2:])
         try:
+            use_credential(ns.credential_file)
             response, complete = observe_deployments(ns.manager_url, ns.ppu, timeout=ns.timeout)
         except FleetError as exc:
             print(json.dumps({"ok": False, "error": str(exc)}), file=sys.stderr)
@@ -421,6 +425,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_PASS if complete else EXIT_NOT_PASS
     args = parser.parse_args(argv)
     try:
+        use_credential(getattr(args, "credential_file", None))
         if args.command == "diagnose":
             targets = parse_targets(args.target or [])  # validate before any I/O
             fleet = manager_fleet(args.manager_url, timeout=args.timeout)

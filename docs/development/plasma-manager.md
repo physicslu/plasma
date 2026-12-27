@@ -203,6 +203,61 @@ EMode Batch Retry / Stop Policy is Manager-owned (`programming_batch.py`): [EMod
 
 A Start whose HTTP answer was lost is reconciled against the Manager journal by its Manager-issued `start_id` (read-only `GET programming/starts/{start_id}`): [Programming Start Outcome Reconciliation v1](../architecture/programming-start-reconciliation-v1.md).
 
+### Callers and machine credentials (AF-01)
+
+| Caller | How the Manager knows it | May do |
+|---|---|---|
+| Local Owner | loopback request without `Authorization` ([ADR-0008](../adr/0008-local-owner-mode.md)); trust in the host, not an identity | everything, as before |
+| Machine | `Authorization: Bearer plasma_mc_<id>.<secret>` | only the routes below, inside its scope |
+| Anything else in `Authorization` | — | `401 machine_credential_refused`; it never becomes the Owner |
+
+The PPU pass-through routes (`/api/ppus/...`, `/api/registry/{alias}/network-commissioning`)
+still hand a caller's own PPU `Authorization` to the PPU; a machine credential
+is refused there and never forwarded. A write with an `Origin` header is
+refused (`403 browser_write_refused`): browsers write through the BFF.
+
+| Action | Routes |
+|---|---|
+| `observe` | `GET /api/fleet` (scoped view), `/api/devices/search`, `/api/programming/history`, `batches/{id}`, `batches/{id}/cycles`, `starts/{id}` |
+| `submit` | `POST /api/programming/starts`, `starts/{id}/void`, `batches`; `GET starts/{id}` |
+| `stop` | `POST batches/{id}/stop` |
+
+Every other route is `403 machine_action_denied`, Manual Continue and UNKNOWN
+acknowledgement included. The scope names PPUs, their Sites and the operations;
+one target outside it refuses the whole Batch (`403 machine_scope_denied`). A
+machine sees only the starts, Batches, Cycles and history it submitted;
+another client's look like unknown IDs. Its records carry `submitted_by:
+"machine:<id>"`, taken from the credential; Owner records carry no such field.
+
+Credentials live in `machine-credentials.json` next to the registry state (0600,
+SHA-256 digests only). They are managed on the Manager host; no route does it:
+
+```text
+python -m plasma_manager.machine_auth --config manager.yaml issue cell-1 \
+    --site ppu-01:1,2 --action observe --action submit \
+    --operation erase --operation program --operation verify --token-file cell-1.token
+python -m plasma_manager.machine_auth --config manager.yaml renew  cell-1 --token-file new.token
+python -m plasma_manager.machine_auth --config manager.yaml revoke cell-1
+python -m plasma_manager.machine_auth --config manager.yaml list
+```
+
+Run it as the user the Manager runs as: a file of another user is unreadable
+for the Manager, and then every machine is refused. Lifetime: 90 days, at most 365. The secret is written only to the new token
+file. Changes apply to the next request without a restart; an accepted Batch
+goes on. `renew` ends the old secret and keeps the identity; a revoked ID is
+never used again. A damaged file refuses every machine and leaves the Owner.
+
+Loopback only, without an option: a configuration with any other `manager.host`
+(wildcard, LAN address, name) is refused at start-up, and a request whose peer
+address is not loopback gets `403 loopback_required` on every route, with or
+without a credential. No proxy header is read. A tunnel or proxy on this host
+still makes its remote callers look local, so none may point at the Manager
+port; other hosts wait for the BFF route of AF-01 PR 2.
+
+Unused starts: at most 16, of them 4 for one machine and 12 for all machines.
+More are refused (`429 programming_start_capacity`); none is dropped for another
+client. A client that will not use a start voids it; otherwise it ends after 30 minutes.
+
 ### Phase 1B candidate SSE contract
 
 Manager `GET /api/events` is a server-to-server stream. It requires

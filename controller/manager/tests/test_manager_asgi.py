@@ -31,7 +31,7 @@ def test_uvicorn_bind_is_dns_independent():
 
 
 def test_manager_health_uses_existing_contract():
-    with TestClient(create_app(ManagerRequest)) as client:
+    with TestClient(create_app(ManagerRequest), client=("127.0.0.1", 1)) as client:
         response = client.get("/api/health/live")
         assert response.status_code == 200
         assert response.json()["ok"] is True
@@ -43,7 +43,7 @@ def test_batch_observation_selection_and_invalid_views():
     selected = []
 
     class Batches:
-        def status_batch(self, batch_id, *, observation=False):
+        def status_batch(self, batch_id, *, observation=False, caller=None):
             selected.append(observation)
             return {"ok": True, "batch": {"batch_id": batch_id}}
 
@@ -52,7 +52,7 @@ def test_batch_observation_selection_and_invalid_views():
             return Batches()
 
     path = "/api/programming/batches/" + "a" * 32
-    with TestClient(create_app(RequestType)) as client:
+    with TestClient(create_app(RequestType), client=("127.0.0.1", 1)) as client:
         assert client.get(path).status_code == 200
         assert client.get(path + "?view=observation").status_code == 200
         assert selected == [False, True]
@@ -64,7 +64,7 @@ def test_batch_observation_selection_and_invalid_views():
 
 
 def test_unknown_mutations_preserve_read_only_contract():
-    with TestClient(create_app(BootstrapManagerRequest)) as client:
+    with TestClient(create_app(BootstrapManagerRequest), client=("127.0.0.1", 1)) as client:
         for method in ("POST", "PUT", "PATCH", "DELETE"):
             response = client.request(method, "/api/fleet")
             assert response.status_code == 405
@@ -73,7 +73,7 @@ def test_unknown_mutations_preserve_read_only_contract():
 
 
 def test_missing_route_is_json_not_found():
-    with TestClient(create_app(ManagerRequest)) as client:
+    with TestClient(create_app(ManagerRequest), client=("127.0.0.1", 1)) as client:
         response = client.get("/not-a-route")
         assert response.status_code == 404
         assert response.json() == {"ok": False, "error": {"message": "not found"}}
@@ -87,7 +87,7 @@ def test_binary_response_preserves_content_and_cache_headers():
                 "Content-Disposition": 'attachment; filename="read.bin"',
             }, b"\x00\xff\x80")
 
-    with TestClient(create_app(BinaryRequest)) as client:
+    with TestClient(create_app(BinaryRequest), client=("127.0.0.1", 1)) as client:
         response = client.get("/test")
         assert response.status_code == 200
         assert response.content == b"\x00\xff\x80"
@@ -105,7 +105,7 @@ def test_raw_path_query_and_case_insensitive_headers_are_preserved():
                 "idempotency": self.headers.get("Idempotency-Key"),
             })
 
-    with TestClient(create_app(EchoRequest)) as client:
+    with TestClient(create_app(EchoRequest), client=("127.0.0.1", 1)) as client:
         response = client.get("/test/a%2Fb?q=a%2Bb", headers={"Idempotency-Key": "test-key"})
         assert response.json() == {"path": "/test/a%2Fb?q=a%2Bb", "idempotency": "test-key"}
 
@@ -118,7 +118,7 @@ def test_body_limit_prevents_policy_execution(monkeypatch):
             raise AssertionError("oversized request reached domain policy")
 
     monkeypatch.setattr(asgi, "MAX_MANAGER_REQUEST_BYTES", 4)
-    with TestClient(create_app(DenyExecutionRequest)) as client:
+    with TestClient(create_app(DenyExecutionRequest), client=("127.0.0.1", 1)) as client:
         response = client.post("/test", content=b"12345")
         assert response.status_code == 413
         assert response.json()["ok"] is False
@@ -134,7 +134,7 @@ def test_truncated_declared_body_is_rejected():
                 return
             self._json(200, {"ok": True})
 
-    with TestClient(create_app(BodyRequest)) as client:
+    with TestClient(create_app(BodyRequest), client=("127.0.0.1", 1)) as client:
         response = client.post("/test", content=b"12", headers={"Content-Length": "4"})
         assert response.status_code == 400
         assert response.json()["ok"] is False
@@ -158,7 +158,7 @@ def test_configured_manager_request_uses_existing_owners(tmp_path):
 
 
 def test_local_swagger_assets_and_read_only_documentation():
-    with TestClient(create_app(BootstrapManagerRequest)) as client:
+    with TestClient(create_app(BootstrapManagerRequest), client=("127.0.0.1", 1)) as client:
         page = client.get("/docs")
         assert page.status_code == 200
         assert "https://" not in page.text and "http://" not in page.text

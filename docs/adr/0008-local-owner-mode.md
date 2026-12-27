@@ -21,6 +21,10 @@ The normative requirements are:
 9. Startup/restart and recovery **MUST** preserve durable transaction records, activation identity and unresolved hardware states. Recovery of control credentials **MUST NOT** erase a pending Flash outcome, Site seal or active Lease, or trigger deployment/replay.
 10. This product policy **MUST NOT** be converted into a mandatory PPU/Bundle/Owner-HMAC import of standalone OPF Core. Introducing manufacturer or third-party operation entitlements in future **requires a new explicit owner-approved ADR**; it cannot be hidden in an API, installer, UI or deployment profile.
 
+## Addendum: local trust is not a machine identity (AF-01, owner decision 2026-12-27)
+
+A loopback request to the Manager without a credential stays the trusted local Owner. This is trust in the Control Station host; it identifies nobody and is never recorded as an identity. A machine (MES, handler, script on behalf of a customer system) uses a scoped, expiring, revocable credential issued on that host. A credential that fails verification is refused and never treated as the Owner. This is access control for machines, not a license or an operation entitlement in the sense of requirement 10. Contract: [Manager callers](../development/plasma-manager.md#callers-and-machine-credentials-af-01).
+
 ## Enrollment entries (LOM-P2A-2 Gate 1, 2026-11-09)
 
 The physical-presence primitive (requirement 4) is decided per entry; all three feed **one** enrollment engine and **one** claim exchange ([spec](../development/opf-local-owner-mode-p2a0-enrollment-spec.md) §3) and produce the same controller record (credential + generation + mode):

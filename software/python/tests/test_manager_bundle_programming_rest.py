@@ -51,12 +51,12 @@ class StubWorkflow:
             raise ProgrammingError(409, "read_output_unavailable", "no output")
         return b"\x00\x01READ", {"filename": "read-IC-0x08000000-6.bin", "sha256": "a" * 64}
 
-    def issue_batch_start(self, body):
+    def issue_batch_start(self, body, caller=None):
         self.calls.append(("issue", dict(body)))
         return {"ok": True, "start": {"start_id": RUN_ID, "kind": "batch",
                                       "ppu_alias": None}}
 
-    def void_start(self, start_id, body):
+    def void_start(self, start_id, body, caller=None):
         self.calls.append(("void", start_id, dict(body)))
         if body != {"void": "VOID_UNSTARTED_START"}:
             raise ProgrammingError(400, "invalid_request", "void requires void=VOID_UNSTARTED_START")
@@ -67,7 +67,7 @@ class StubBatches:
     def __init__(self):
         self.calls: list[tuple] = []
 
-    def reconcile_start(self, start_id):
+    def reconcile_start(self, start_id, caller=None):
         self.calls.append(("reconcile", start_id))
         return {"ok": True, "reconciliation": {"start_id": start_id, "state": "OUTCOME_UNKNOWN"}}
 
@@ -76,18 +76,18 @@ class StubBatches:
         return {"ok": True, "run": {"run_id": run_id, "acknowledged": True}}
 
     # The canonical resource: no alias, because the Batch is not owned by a PPU.
-    def start_batch(self, body):
+    def start_batch(self, body, caller=None):
         self.calls.append(("start_batch", dict(body)))
         return {"ok": True, "batch": {"batch_id": RUN_ID, "outcome": None}}
 
-    def status_batch(self, batch_id, *, observation=False):
+    def status_batch(self, batch_id, *, observation=False, caller=None):
         self.calls.append(("status_batch", batch_id))
         batch = {"batch_id": batch_id, "outcome": "PARTIAL"}
         if observation:
             batch["view"] = "observation"
         return {"ok": True, "batch": batch}
 
-    def request_stop_batch(self, batch_id, body):
+    def request_stop_batch(self, batch_id, body, caller=None):
         self.calls.append(("stop_batch", batch_id, dict(body)))
         if body != {"stop": "STOP_QUEUING"}:
             raise ProgrammingError(400, "invalid_request", "stop requires stop=STOP_QUEUING")
@@ -97,11 +97,11 @@ class StubBatches:
         self.calls.append(("continue_site", batch_id, dict(body)))
         return {"ok": True, "duplicate": False, "batch": {"batch_id": batch_id}}
 
-    def controller_history(self, day, offset, limit):
+    def controller_history(self, day, offset, limit, caller=None):
         self.calls.append(("controller_history", day, offset, limit))
         return {"ok": True, "date": day, "total": 0, "next_offset": offset, "records": []}
 
-    def cycle_records(self, batch_id, offset, limit):
+    def cycle_records(self, batch_id, offset, limit, caller=None):
         self.calls.append(("cycle_records", batch_id, offset, limit))
         return {"ok": True, "batch_id": batch_id, "total": 0, "offset": offset, "records": []}
 

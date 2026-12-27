@@ -27,16 +27,11 @@ When `PLASMA_MANAGER_ENABLED=1`, deployment fails closed unless all of the follo
 1. `PLASMA_MANAGER_CONFIG` exists and parses successfully.
 2. `PLASMA_MANAGER_PPU_ALIAS` is non-empty and systemd-safe.
 3. The selected alias exactly matches one `ppus[].alias` entry in the Manager registry.
-4. The Manager bind is local: loopback or wildcard only for this same-host BFF deployment.
+4. The Manager bind is `127.0.0.1` or `::1` (`localhost` is read as `127.0.0.1`).
 
-`plasmactl` normalizes wildcard binds to loopback for the BFF connection. For example:
-
-```text
-Manager bind 0.0.0.0:18180 -> BFF URL http://127.0.0.1:18180
-Manager bind [::]:18180     -> BFF URL http://[::1]:18180
-```
-
-An external Manager bind is rejected by this deployment contract rather than silently exposing or routing the BFF to another host.
+The Manager itself refuses to start on any other address, wildcard included
+(AF-01). An installation whose configuration still says `0.0.0.0` or `::` must
+be changed to `127.0.0.1` or `::1` before the update; the BFF URL stays the same.
 
 ## Generated Vite service
 

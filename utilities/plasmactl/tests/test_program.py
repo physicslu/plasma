@@ -361,6 +361,47 @@ def test_definite_refusal_is_not_accepted(manager, tmp_path, image, capsys):
     assert submit(manager, tmp_path, image) == programming.EXIT_NOT_ACCEPTED
     result = output(capsys)
     assert result["submission"] == "REFUSED" and "programming_route_not_found" in result["reason"]
+    # The unused start gives its place back; nothing is sent again.
+    assert manager.posts[-1][0].endswith("/void") and manager.count("/api/programming/batches") == 1
+
+
+TOKEN = "plasma_mc_cell-1." + "A" * 43
+
+
+def credential(tmp_path, text=TOKEN + "\n", mode=0o600):
+    path = tmp_path / "credential"
+    path.write_text(text)
+    path.chmod(mode)
+    return str(path)
+
+
+def test_credential_is_sent_and_never_stored_or_printed(manager, tmp_path, image, capsys, monkeypatch):
+    from plasma_cli import api
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")  # must not see the credential
+    monkeypatch.setenv("no_proxy", "")
+    seen = []
+    real = api.Request
+    monkeypatch.setattr(api, "Request", lambda *a, **k: seen.append(k["headers"]) or real(*a, **k))
+    assert submit(manager, tmp_path, image, "--credential-file", credential(tmp_path)) == 0
+    assert seen and all(h["Authorization"] == "Bearer " + TOKEN for h in seen)
+    out = capsys.readouterr()
+    assert TOKEN not in out.out + out.err
+    assert all(TOKEN not in p.read_text(errors="replace") for p in tmp_path.iterdir() if p.name != "credential")
+    # The next command without the option is the local Owner again.
+    monkeypatch.delenv("http_proxy")
+    seen.clear()
+    main(["diagnose", "--all", "--manager-url", manager.url])
+    assert seen and all("Authorization" not in h for h in seen)
+
+
+@pytest.mark.parametrize("text, mode, url", [
+    ("", 0o600, None), ("x", 0o600, None), (TOKEN + "\nmore", 0o600, None), (TOKEN, 0o644, None),
+    (TOKEN, 0o600, "http://192.0.2.1:18280")])
+def test_unusable_credential_sends_nothing(manager, tmp_path, image, capsys, text, mode, url):
+    args = ["diagnose", "--all", "--manager-url", url or manager.url,
+            "--credential-file", credential(tmp_path, text, mode)]
+    assert main(args) == programming.EXIT_USAGE
+    assert manager.gets == [] and manager.posts == []
 
 
 def test_existing_journal_refuses_a_second_submission_before_io(manager, tmp_path, image, capsys):

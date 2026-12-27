@@ -457,7 +457,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             batch_id = stop_match.group(1)
             # Stop queuing only: allowed in any Platform state.
             self._programming_call(
-                lambda: (HTTPStatus.OK, self._batches().request_stop_batch(batch_id, body)))
+                lambda: (HTTPStatus.OK, self._batches().request_stop_batch(batch_id, body, self.caller)))
             return True
         if continue_match is not None:
             batch_id = continue_match.group(1)
@@ -471,16 +471,16 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             # cannot touch a run, a Batch, a Job or a PPU.
             start_id = void_match.group(1)
             self._programming_call(
-                lambda: (HTTPStatus.OK, self._programming().void_start(start_id, body)))
+                lambda: (HTTPStatus.OK, self._programming().void_start(start_id, body, self.caller)))
             return True
         if path == CANONICAL_STARTS:
             # Issues a start ID only: nothing is planned, queued or submitted,
             # and no PPU is read or named.
             self._programming_call(
-                lambda: (HTTPStatus.OK, self._programming().issue_batch_start(body)))
+                lambda: (HTTPStatus.OK, self._programming().issue_batch_start(body, self.caller)))
             return True
         self._programming_call(
-            lambda: (HTTPStatus.ACCEPTED, self._batches().start_batch(body)))
+            lambda: (HTTPStatus.ACCEPTED, self._batches().start_batch(body, self.caller)))
         return True
 
     def _bootstrap_get(self, alias: str, action: str) -> None:
@@ -913,7 +913,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 return
             self._programming_call(
                 lambda: (HTTPStatus.OK, self._batches().status_batch(
-                    batch_id, observation=view == ["observation"])))
+                    batch_id, observation=view == ["observation"], caller=self.caller)))
             return
         if parsed.path == "/api/programming/history":
             query = parse_qs(parsed.query)
@@ -924,7 +924,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             except ValueError:
                 day, offset, limit = "", -1, 0
             self._programming_call(lambda: (HTTPStatus.OK,
-                self._batches().controller_history(day, offset, limit)))
+                self._batches().controller_history(day, offset, limit, self.caller)))
             return
         cycles_match = CANONICAL_BATCH_CYCLES_RE.fullmatch(parsed.path)
         if cycles_match is not None:
@@ -936,14 +936,15 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             except ValueError:
                 offset, limit = -1, 0
             self._programming_call(
-                lambda: (HTTPStatus.OK, self._batches().cycle_records(batch_id, offset, limit)))
+                lambda: (HTTPStatus.OK, self._batches().cycle_records(
+                    batch_id, offset, limit, self.caller)))
             return
         start_match = CANONICAL_START_RE.fullmatch(parsed.path)
         if start_match is not None:
             # Start Outcome Reconciliation: read-only, journal and memory only.
             start_id = start_match.group(1)
             self._programming_call(
-                lambda: (HTTPStatus.OK, self._batches().reconcile_start(start_id)))
+                lambda: (HTTPStatus.OK, self._batches().reconcile_start(start_id, self.caller)))
             return
         bootstrap = self._parse_bootstrap_route(parsed.path)
         if bootstrap is not None:
@@ -951,7 +952,8 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             self._bootstrap_get(alias, action)
             return
         if parsed.path == "/api/fleet":
-            self._json(HTTPStatus.OK, self._classified_fleet(self._poller().snapshot()))
+            fleet = self._classified_fleet(self._poller().snapshot())
+            self._json(HTTPStatus.OK, fleet if self.caller is None else self.caller.fleet_view(fleet))
             return
         super().do_GET()
 

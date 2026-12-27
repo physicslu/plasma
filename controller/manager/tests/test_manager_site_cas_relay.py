@@ -61,7 +61,7 @@ class ManagerSiteCasRelayTests(unittest.TestCase):
                 ),
             ),
         )
-        cls.client = cls.enterClassContext(TestClient(create_app(RelayRequest)))
+        cls.client = cls.enterClassContext(TestClient(create_app(RelayRequest), client=("127.0.0.1", 1)))
 
     def test_site_if_match_is_forwarded_without_opening_generic_header_proxy(self):
         body = json.dumps(

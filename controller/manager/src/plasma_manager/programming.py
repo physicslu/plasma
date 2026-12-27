@@ -72,6 +72,7 @@ from .bootstrap import (
     PPU_CLASS_MOCK, PPU_CLASS_UNKNOWN, BootstrapCredentialError, BootstrapManagerError, BootstrapRequestRefused,
 )
 from .client import PPUHTTPError, PPUTransportError
+from .machine_auth import Machine, owned
 
 ROUTES_ENV = "PLASMA_PROGRAMMING_ROUTES_ROOT"
 ROUTES_RELATIVE = Path("data/opf/programming-routes")
@@ -88,6 +89,9 @@ START_SCHEMA = "plasma.manager.programming-start-reconciliation.v1"
 VOID_TOKEN = "VOID_UNSTARTED_START"
 MAX_STARTS_RETAINED = 256
 MAX_PENDING_BATCH_STARTS = 16
+#: One machine credential and all of them together; the rest stays for the Owner.
+MAX_PENDING_STARTS_PER_MACHINE = 4
+MAX_PENDING_MACHINE_STARTS = 12
 #: A start that belongs to the Manager and to no PPU (ADR 5.8). It is the
 #: record's own statement of scope: the empty ``ppu_alias`` beside it is a
 #: rollback placeholder and is never read as a PPU identity or authority.
@@ -857,9 +861,13 @@ class BundleProgrammingWorkflow:
         keep = {r.run_id for r in protected + terminal}
         for run_id in [r for r in self._runs if r not in keep]:
             del self._runs[run_id]
-        starts = sorted(self._starts.values(), key=lambda s: s["issued_at"])
         events = []
-        for stale in starts[:-MAX_STARTS_RETAINED]:
+        excess = len(self._starts) - MAX_STARTS_RETAINED
+        # A start that can still be used keeps its record (it names its owner);
+        # voided ones leave first, so no client can push out others' outcomes.
+        for stale in [] if excess <= 0 else sorted(
+                (s for s in self._starts.values() if s["start_id"] not in self._pending_batch_starts),
+                key=lambda s: (s["state"] != "VOIDED", s["issued_at"]))[:excess]:
             # A dropped record is never read as "not accepted": an unrecorded
             # start_id reconciles to OUTCOME_UNKNOWN.
             del self._starts[stale["start_id"]]
@@ -1997,7 +2005,8 @@ class BundleProgrammingWorkflow:
         return {"ok": True, "run": run.as_dict()}
 
     # ------------------------------------------------ start outcome reconciliation
-    def issue_batch_start(self, body: Mapping[str, Any]) -> dict[str, Any]:
+    def issue_batch_start(self, body: Mapping[str, Any],
+                          caller: Machine | None = None) -> dict[str, Any]:
         """Issue the start_id one Batch start must carry. Submits nothing.
 
         The Batch is owned by the Manager, not by a PPU, so the token it is
@@ -2012,9 +2021,15 @@ class BundleProgrammingWorkflow:
             for key in [k for k, at in self._pending_batch_starts.items()
                         if now - at > PLAN_TTL_S]:
                 del self._pending_batch_starts[key]
-            while len(self._pending_batch_starts) >= MAX_PENDING_BATCH_STARTS:
-                del self._pending_batch_starts[min(
-                    self._pending_batch_starts, key=lambda k: self._pending_batch_starts[k])]
+            # Never at the cost of another client's start: excess is refused.
+            owners = [self._starts[key].get("submitted_by") for key in self._pending_batch_starts]
+            if (len(owners) >= MAX_PENDING_BATCH_STARTS or caller is not None and (
+                    owners.count(caller.actor) >= MAX_PENDING_STARTS_PER_MACHINE
+                    or len(owners) - owners.count(None) >= MAX_PENDING_MACHINE_STARTS)):
+                raise ProgrammingError(
+                    429, "programming_start_capacity",
+                    "too many unused start IDs; use or void one, or wait until one expires. "
+                    "Nothing was issued")
             start_id = secrets.token_hex(16)
             self._pending_batch_starts[start_id] = now
             self._starts[start_id] = {
@@ -2023,7 +2038,8 @@ class BundleProgrammingWorkflow:
                 "targets": None,
                 "ppu_id": None, "operation": PROGRAMMING, "operations": None,
                 "job_binding_sha256": None, "state": "ISSUED",
-                "run_id": None, "batch_id": None, "issued_at": _now(), "updated_at": _now()}
+                "run_id": None, "batch_id": None, "issued_at": _now(), "updated_at": _now(),
+                **({"submitted_by": caller.actor} if caller else {})}
             try:
                 # Bounded: the oldest start records leave with START.CLOSED.
                 self._emit_locked([self._start_event(start_id, "START.ISSUED", new=True)]
@@ -2039,9 +2055,10 @@ class BundleProgrammingWorkflow:
         issued_at = self._pending_batch_starts.get(start_id) if type(start_id) is str else None
         return issued_at is not None and self.monotonic() - issued_at <= PLAN_TTL_S
 
-    def require_batch_start(self, start_id: object) -> None:
+    def require_batch_start(self, start_id: object, caller: Machine | None = None) -> None:
         with self._lock:
-            if not self._batch_start_startable(start_id):
+            if (not self._batch_start_startable(start_id)
+                    or not owned(self._starts.get(start_id), caller)):
                 raise ProgrammingError(
                     409, "programming_start_not_startable",
                     "this start ID is unknown, was already used, was voided or "
@@ -2074,7 +2091,8 @@ class BundleProgrammingWorkflow:
                 start_id, "START.CONSUMED",
                 fields=("state", "batch_id", "operation", "targets", "site_id"))], barrier=True)
 
-    def void_start(self, start_id: str, body: Mapping[str, Any]) -> dict[str, Any]:
+    def void_start(self, start_id: str, body: Mapping[str, Any],
+                   caller: Machine | None = None) -> dict[str, Any]:
         """Operator: a start that was never admitted may never be admitted.
 
         Removes only an unconsumed plan / Batch start ID. It cannot touch a
@@ -2086,7 +2104,7 @@ class BundleProgrammingWorkflow:
             raise ProgrammingError(400, "invalid_request", f"void requires void={VOID_TOKEN}")
         with self._lock:
             record = self._starts.get(start_id)
-            if record is None:
+            if record is None or not owned(record, caller):
                 raise ProgrammingError(404, "programming_start_not_found",
                                        "no start with this ID is recorded")
             admitted = any((run.plan or {}).get("plan_id") == start_id
@@ -2102,7 +2120,7 @@ class BundleProgrammingWorkflow:
 
     def reconcile_start(self, start_id: str,
                         find_batch: Callable[[str], dict[str, Any] | None] | None = None,
-                        ) -> dict[str, Any]:
+                        caller: Machine | None = None) -> dict[str, Any]:
         """What became of one Start. Read-only: journal and memory only.
 
         Never contacts a PPU, never submits, retries or acknowledges. A Site
@@ -2118,6 +2136,8 @@ class BundleProgrammingWorkflow:
             record = self._starts.get(start_id)
             run = next((r for r in self._runs.values()
                         if (r.plan or {}).get("plan_id") == start_id), None)
+            if not owned(batch or record, caller):
+                batch = record = run = None  # answered like an ID that was never recorded
             view: dict[str, Any] = {
                 "schema": START_SCHEMA, "start_id": start_id, "ppu_alias": None,
                 "kind": None, "state": "OUTCOME_UNKNOWN", "reason": None, "outcome": None,

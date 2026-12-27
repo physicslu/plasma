@@ -202,6 +202,7 @@ def submit(url: str, body: dict, source: dict, journal_path: Path, *,
                              {**body, "start_id": start_id}, timeout=timeout)["batch"]
     except ManagerRefused as exc:
         journal.save(submission="REFUSED", reason=f"{exc.code}: {exc.message}")
+        _void(url, start_id, timeout)  # unused: it would keep one of the few places
         return _receipt(journal, None), EXIT_NOT_ACCEPTED
     except (ManagerUnknown, KeyError):
         return _after_unknown_post(url, journal, body, timeout)
@@ -211,6 +212,15 @@ def submit(url: str, body: dict, source: dict, journal_path: Path, *,
         return _receipt(journal, None), EXIT_UNKNOWN
     journal.save(submission="ACCEPTED", batch_id=batch["batch_id"])
     return _receipt(journal, batch), EXIT_PASS
+
+
+def _void(url: str, start_id: str, timeout: float) -> None:
+    """Drop a start that was never admitted; the Manager refuses any other."""
+    try:
+        manager_call(url, "POST", f"/api/programming/starts/{start_id}/void",
+                     {"void": VOID_TOKEN}, timeout=timeout)
+    except FleetError:
+        pass
 
 
 def _after_unknown_post(url: str, journal: Journal, body: dict,
@@ -223,11 +233,7 @@ def _after_unknown_post(url: str, journal: Journal, body: dict,
             # The Manager serializes void and admission: either the start can
             # never be admitted, or the void is refused because it was.
             journal.save(void_post_count=1)
-            try:
-                manager_call(url, "POST", f"/api/programming/starts/{start_id}/void",
-                             {"void": VOID_TOKEN}, timeout=timeout)
-            except FleetError:
-                pass
+            _void(url, start_id, timeout)
             rec = _reconcile(url, start_id, timeout)
     except FleetError as exc:
         journal.save(reason=f"RECONCILE_UNAVAILABLE: {exc}")

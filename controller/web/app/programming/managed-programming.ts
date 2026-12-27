@@ -18,6 +18,7 @@ import {
   issueBatchStart,
   SEQUENCE_OPERATIONS,
   startProgrammingBatch,
+  voidStart,
   type BatchInput,
   type CompletionPolicy,
   type ProgrammingProfileReference,
@@ -512,6 +513,12 @@ export type ManagedReadResult = {
   downloadError: string | null;
 };
 
+/** A refused Batch leaves its start ID unused; give its place back. The Manager
+ * refuses to void an admitted one, and an unreleased one only expires. */
+async function releaseRefusedStart(startId: string, alias: string): Promise<void> {
+  try { await voidStart(startId, alias); } catch { /* expires by itself */ }
+}
+
 /**
  * Read Memory: its own one-Site, one-Cycle Batch (U2), separate from any
  * programming Batch and never counted in its PASS / FAIL / Yield. Manager
@@ -547,6 +554,7 @@ export async function runManagedRead(
     const { status, code, message } = errorParts(reason);
     // A 4xx is a definite refusal: no Batch exists and no Job was submitted.
     if (status != null && status >= 400 && status < 500) {
+      await releaseRefusedStart(startId, request.alias);
       throw new ManagedProgrammingBlocked("plan", code, message);
     }
     throw new ManagedStartOutcomeUnknown(startId,
@@ -695,6 +703,7 @@ export async function runManagedBatch(
     const { status, code, message } = errorParts(reason);
     // A 4xx is a definite refusal: no Batch exists and no Job was submitted.
     if (status != null && status >= 400 && status < 500) {
+      await releaseRefusedStart(startId, request.alias);
       throw new ManagedProgrammingBlocked("plan", code, message);
     }
     throw new ManagedStartOutcomeUnknown(startId,

@@ -222,6 +222,7 @@ test("definite 4xx refusal does not start a Site and does not pretend success", 
   await confirmProgrammingStart(start);
   await expect(factoryLog(page)).toContainText("Resource Set mismatch");
   expect(counters.batches).toHaveLength(1);
+  expect(counters.voids).toEqual(counters.issued);
   expect(counters.jobs).toHaveLength(0);
 });
 
