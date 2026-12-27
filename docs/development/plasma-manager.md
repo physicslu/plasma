@@ -264,7 +264,7 @@ BFF relays to `/api/<resource>` for the routes above and no others:
   `If-Match` are passed on; no forwarded or identity header is.
 
 That host name serves nothing but `/api/machine/`: the Console and every Owner
-route answer 404 there. Setup: [Machines on other hosts](../deployment/local-control-station.md#machines-on-other-hosts-af-01).
+route answer 404 there. Setup: "Machines on other hosts" in [Local Control Station](../deployment/local-control-station.md).
 
 Unused starts: at most 16, of them 4 for one machine and 12 for all machines.
 More are refused (`429 programming_start_capacity`); none is dropped for another

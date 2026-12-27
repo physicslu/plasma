@@ -40,7 +40,12 @@ const worker = {
       }, allowedWidths);
     }
 
-    return handler.fetch(request, env, ctx);
+    // Development builds of vinext take a proxy.ts result, a rewrite to any URL
+    // included, from this header. A client must not supply it: the rewrite
+    // would reach the loopback Manager as the local Owner.
+    const headers = new Headers(request.headers);
+    headers.delete("x-vinext-mw-ctx");
+    return handler.fetch(new Request(request, { headers }), env, ctx);
   },
 };
 

@@ -154,4 +154,7 @@ test("the machine host name never serves the Console or an Owner route", async (
   const proxy = await readFile(new URL("../../web/proxy.ts", import.meta.url), "utf8");
   assert.match(proxy, /export function proxy\(request: Request\)[^{]*\{\s*return machineHostGuard\(request\);/);
   assert.doesNotMatch(proxy, /matcher/);
+  // With a proxy.ts, a development server obeys this header unless the entry drops it.
+  const worker = await readFile(new URL("../../web/worker/index.ts", import.meta.url), "utf8");
+  assert.match(worker, /headers\.delete\("x-vinext-mw-ctx"\);\s*return handler\.fetch\(new Request\(request, \{ headers \}\)/);
 });
