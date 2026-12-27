@@ -29,8 +29,8 @@ STATE = Path("/var/lib/plasma-privileged/fpga-deployment-state.json")
 #: U11: the PPU Runtime's durable Batch Resource Reservation (installer state
 #: root /var/lib/plasma, Runtime output_root). Read only to REFUSE an operator
 #: PL change while a Batch holds the PPU; it never authorizes anything.
-RUNTIME_RESERVATION = Path("/var/lib/plasma/output/ppu-resource-reservation.json")
-SITE_SEAL_DIR = Path("/var/lib/plasma-site-worker/seals")
+RUNTIME_RESERVATION = Path("/run/plasma-server/ppu-resource-reservation.json")
+SITE_SEAL_DIR = Path("/run/plasma-z2-swd05/seals")
 # Never write mutable journal/state into the immutable privileged code root.
 # The state directory is a dedicated root-owned 0700 directory whose every
 # ancestor up to / is root-owned and not group/other writable. It must NOT
@@ -818,16 +818,14 @@ def _confirm_current(port, release: ImageManifest, record: dict | None,
                  (record.get("manifest_sha256") != current_manifest or
                   record["image_id"] != release.image_id or
                   record.get("firmware_sha256") != release.firmware_sha256))
-    # A Linux reboot resets the PL, so a settled journal (RECOVERY, IMAGE or a
-    # failed UNKNOWN) from another boot no longer describes it. It is superseded
-    # only when THIS boot's own FPGA Manager load is the pinned Golden;
-    # live_report checks the current-boot kernel record, Manager operating,
-    # the Golden SHA and the full census. In-flight records stay fail-closed.
+    # A journal from another boot no longer describes the PL, also if that boot
+    # ended during a load. It is superseded only when THIS boot's own FPGA
+    # Manager load is the pinned Golden; live_report checks the current-boot
+    # kernel record, Manager operating, the Golden SHA and the full census.
+    # In-flight records of the same boot stay fail-closed below.
     # Read-only: the caller persists; the session ID carries the old digest.
     boot = (guard.PROC / "sys/kernel/random/boot_id").read_text().strip()
     if record is not None and record["boot_id"] != boot:
-        need(record["status"] in ("RECOVERY", "IMAGE", "UNKNOWN"),
-             "UNCERTAIN_PRIOR_OPERATION_MANUAL_RECOVERY")
         need(operation != "test", "IMAGE_NOT_LOADED")
         report = live_report(port, release, release.recovery_name, require_mmio=False)
         need(report["target_boot_id"] == boot, "BOOT_CHANGED_MANUAL_REVIEW")

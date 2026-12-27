@@ -107,9 +107,7 @@ def isolated(manager, identity, expected, damaged, healthy):
         with manager.package_action_scope("a" * 32):
             pytest.fail("Package Action admitted")
     assert _m3_b3_refused(manager)
-    # It survives a restart as a recovery, not as a forgotten Reservation.
-    saved = json.loads(manager._reservation_path.read_text())
-    assert (saved["state"], saved["reason"]) == UNREADABLE
+    assert not manager.reservation_path.exists()  # the start-up scan finds it again
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -154,11 +152,10 @@ def test_isolation_recovery_and_replay_protection(tmp_path, kind, when, acked_da
             assert state(again) == UNREADABLE
             await again.shutdown()
         assert content(directory) == before
-        # Repaired storage does not lift the isolation without an operator.
+        # Repaired storage: the next start finds nothing to isolate.
         repaired = SiteManager(manager.config)
         await repaired.start()
-        assert state(repaired) == UNREADABLE
-        assert "unreadable_receipts" not in repaired.resource_reservation_snapshot()
+        assert repaired.resource_reservation_snapshot()["state"] == "NONE"
         await repaired.shutdown()
 
     asyncio.run(scenario())
@@ -223,14 +220,18 @@ def test_new_damage_needs_a_new_recovery(tmp_path):
 
 def test_an_earlier_recovery_keeps_its_reason(tmp_path):
     async def scenario():
-        before, _identity, expected = _m3_manager(tmp_path)
-        acquire(before, expected)
-        directory = receipt(before, new_job_id())
-        manager = SiteManager(before.config)
+        manager, _identity, expected = _m3_manager(tmp_path)
+        await manager.start()
+        token = acquire(manager, expected)
+        manager._reservation["job_ids"].add("job-unproven")
+        with pytest.raises(PlasmaError, match="SAFE_OFF not proven"):
+            manager.resource_reservation("release", owner_id="batch-1", token=token)
+        directory = receipt(manager, new_job_id())
         with unreadable(directory):
-            await manager.start()
+            manager.output.maintain_receipts()
             snapshot = manager.resource_reservation_snapshot()
-        assert (snapshot["state"], snapshot["reason"]) == ("RECOVERY_REQUIRED", "RUNTIME_RESTARTED")
+        assert (snapshot["state"], snapshot["reason"]) == (
+            "RECOVERY_REQUIRED", "RELEASE_SAFE_OFF_NOT_PROVEN")
         assert snapshot["owner_id"] == "batch-1"
         assert snapshot["unreadable_receipts"] == [directory.name]
         await manager.shutdown()

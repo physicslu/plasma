@@ -24,8 +24,8 @@ from plasma_core.protocol import Frame
 from .test_mock_programming_operations import LENGTH, LOAD_ADDRESS, read_request
 from .test_receipt_unreadable import receipt, unreadable
 from .test_reservation_slow_storage import Slow, ppu
-from .test_runtime_activation import _m3_job, _m3_manager
-from .test_runtime_slow_storage import DELAY, answered, job_state, observed, pytestmark, refusal, started
+from .test_runtime_activation import _m3_job
+from .test_runtime_slow_storage import DELAY, answered, job_state, observed, pytestmark, started
 
 __all__ = ["pytestmark"]
 
@@ -68,7 +68,7 @@ async def finished(unit, request):
 
 @pytest.mark.parametrize("step", [
     "running", "read_output", "admission_bundle", "status_bundle",
-    "status_receipts", "isolated_at_admission", "isolated_by_fpga", "unproven_release", "recovery"])
+    "status_receipts"])
 def test_status_is_answered_during(tmp_path, monkeypatch, step):
     async def scenario():
         async with ppu(tmp_path) as unit:
@@ -96,61 +96,10 @@ def test_status_is_answered_during(tmp_path, monkeypatch, step):
                     return (await unit.server._dispatch(Frame(metadata={
                         "protocol_version": PROTOCOL_VERSION, "message_type": "request",
                         "operation": "status"}), "test")).metadata["ok"]
-            else:
-                wanted = "RECOVERY_REQUIRED"
-                if step == "isolated_at_admission":
-                    monkeypatch.setattr(manager, "_active_resource_resolver", lambda real=(
-                        manager._active_resource_resolver): {**real(), "generation": 9})
-                    slow = Slow(monkeypatch, manager, "write")
-
-                    async def act():
-                        with pytest.raises(PlasmaError, match="identity changed"):
-                            await finished(unit, job)
-                        return unit.state()
-                elif step == "isolated_by_fpga":
-                    await finished(unit, job)
-                    guard = manager._guard_reserved_fpga_identity
-                    guard(job.job_id, {"image_id": "one"})
-                    slow = Slow(monkeypatch, manager, "write")
-
-                    async def act():  # Providers call it on the event loop
-                        with pytest.raises(PlasmaError, match="FPGA identity changed"):
-                            guard(job.job_id, {"image_id": "two"})
-                        return unit.state()
-                else:
-                    manager._reservation["job_ids"].add("job-unproven")
-                    if step == "unproven_release":
-                        slow = Slow(monkeypatch, manager, "write")
-
-                        async def act():
-                            with pytest.raises(PlasmaError, match="SAFE_OFF not proven"):
-                                await unit.reserve("release", token=token)
-                            return unit.state()
-                    else:
-                        with pytest.raises(PlasmaError):
-                            await unit.reserve("release", token=token)
-                        slow, wanted = Slow(monkeypatch, manager, "delete"), "NONE"
-                        slow.during = lambda: seen.append(unit.state())
-                        seen = []
-
-                        async def act():
-                            now = manager.resource_reservation_snapshot()["recovery_id"]
-                            result = await asyncio.to_thread(
-                                manager.recover_resource_reservation, now)
-                            assert seen == ["RECOVERY_REQUIRED"]  # not free before the file is gone
-                            return result["state"]
             async with observed(manager, slow) as replies:
                 assert await act() == wanted
-            if wanted == "RECOVERY_REQUIRED" or step == "recovery":
-                worst = max(latency for _state, latency in replies)
-                assert replies and worst < DELAY / 2, replies[:4]
-                assert await asyncio.to_thread(slow.ended.wait, 30)  # handed off: not awaited by act
-                assert unit.path.exists() is (step != "recovery")
-                if unit.path.exists():
-                    assert json.loads(unit.path.read_text())["state"] == "RECOVERY_REQUIRED"
-            else:
-                answered(replies)
-                assert not any(slow.on_loop)
+            answered(replies)
+            assert not any(slow.on_loop)
     asyncio.run(scenario())
 
 
@@ -368,7 +317,7 @@ def test_a_bad_bundle_found_at_admission_isolates_before_the_answer(tmp_path, mo
             job = _m3_job(unit.identity, 1, token=token)
             with pytest.raises(PlasmaError):
                 await unit.submit(job)
-            assert json.loads(unit.path.read_text())["state"] == "RECOVERY_REQUIRED"
+            assert unit.state() == "RECOVERY_REQUIRED" and not unit.path.exists()
             assert not unit.manager.interfaces[1].calls
             assert not unit.manager.output.has_record(job.job_id)
             assert unit.manager.execution_lease_snapshot()["busy"] is False
@@ -384,8 +333,9 @@ def test_a_receipt_found_unreadable_at_admission_isolates_before_the_answer(tmp_
             with unreadable(damaged):
                 with pytest.raises(PlasmaError):
                     await unit.submit(_m3_job(unit.identity, 1, token=token))
-                saved = json.loads(unit.path.read_text())
-            assert (saved["state"], saved["reason"]) == ("RECOVERY_REQUIRED", "RECEIPT_STORAGE_UNREADABLE")
+                now = unit.manager.resource_reservation_snapshot()
+            assert (now["state"], now["reason"]) == ("RECOVERY_REQUIRED", "RECEIPT_STORAGE_UNREADABLE")
+            assert not unit.path.exists()
             assert not unit.manager.interfaces[1].calls
     asyncio.run(scenario())
 
@@ -439,50 +389,4 @@ def test_a_second_submission_is_not_accepted_on_an_undecided_first(tmp_path, mon
             assert row["accepted"] is False
             assert (await first).metadata["admissions"][0]["accepted"] is False
             assert unit.manager.registry.all() == []
-    asyncio.run(scenario())
-
-
-def test_damage_found_during_a_recovery_is_not_accepted_by_it(tmp_path, monkeypatch):
-    async def scenario():
-        async with ppu(tmp_path) as unit:
-            manager = unit.manager
-            token = (await unit.reserve("acquire"))["token"]
-            manager._reservation["job_ids"].add("job-unproven")
-            with pytest.raises(PlasmaError):
-                await unit.reserve("release", token=token)
-            old = manager.resource_reservation_snapshot()["recovery_id"]
-            damaged = receipt(manager, new_job_id())
-            slow = Slow(monkeypatch, manager, "delete")
-
-            def during():
-                manager.output.maintain_receipts()
-                assert unit.state() == "RECOVERY_REQUIRED"
-                assert "active" in refusal(lambda: manager.recover_resource_reservation(
-                    manager.resource_reservation_snapshot()["recovery_id"])).message
-            slow.during = during
-            with unreadable(damaged):
-                await asyncio.to_thread(manager.recover_resource_reservation, old)
-                now = manager.resource_reservation_snapshot()
-                assert now["state"] == "RECOVERY_REQUIRED" and now["recovery_id"] != old
-                assert json.loads(unit.path.read_text())["recovery_id"] == now["recovery_id"]
-    asyncio.run(scenario())
-
-
-def test_a_crash_before_the_isolation_is_written_still_isolates(tmp_path, monkeypatch):
-    async def scenario():
-        async with ppu(tmp_path) as unit:
-            token = (await unit.reserve("acquire"))["token"]
-            await finished(unit, _m3_job(unit.identity, 1, token=token))
-            on_disk = []
-            slow = Slow(monkeypatch, unit.manager, "write")
-            slow.during = lambda: on_disk.append(unit.path.read_text())
-            monkeypatch.setattr(unit.manager, "_active_resource_resolver", lambda real=(
-                unit.manager._active_resource_resolver): {**real(), "generation": 9})
-            with pytest.raises(PlasmaError):
-                await finished(unit, _m3_job(unit.identity, 1, token=token))
-        restarted, _identity, _expected = _m3_manager(tmp_path / "crash")
-        restarted._reservation_path.parent.mkdir(parents=True, exist_ok=True)
-        restarted._reservation_path.write_text(on_disk[0])
-        again, _identity, _expected = _m3_manager(tmp_path / "crash")
-        assert again.resource_reservation_snapshot()["state"] == "RECOVERY_REQUIRED"
     asyncio.run(scenario())

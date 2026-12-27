@@ -1,6 +1,5 @@
 """#1956 PR A: the Site Worker's live proof ends an isolation, nobody else's guess does."""
 import asyncio
-import json
 import threading
 import time
 
@@ -69,7 +68,7 @@ def test_release_succeeds_on_the_workers_proof_and_keeps_the_job_result(tmp_path
     _m3_outcome(manager, "job-bad", "outcome_unknown")
     before = manager.registry._jobs["job-bad"].result
     assert manager.resource_reservation("release", owner_id="batch-1", token=token)["state"] == "RELEASED"
-    assert state(manager) == "NONE" and not manager._reservation_path.exists()
+    assert state(manager) == "NONE" and not manager.reservation_path.exists()
     assert not _m3_b3_refused(manager)
     assert manager.registry._jobs["job-bad"].result is before and before.state is JobState.FAILED
     text = log(manager)
@@ -90,7 +89,7 @@ def test_anything_less_than_a_full_proof_stays_isolated(tmp_path, answer) -> Non
         assert state(manager) == "RECOVERY_REQUIRED" and _m3_b3_refused(manager)
     with pytest.raises(PlasmaError, match="RECOVERY_REQUIRED"):
         acquire(manager, expected, "batch-2")
-    assert json.loads(manager._reservation_path.read_text())["state"] == "RECOVERY_REQUIRED"
+    assert not manager.reservation_path.exists()  # the isolation is in memory
     physical(manager, CLEAN)  # the cause has ended
     assert acquire(manager, expected, "batch-2")
 
@@ -101,50 +100,6 @@ def test_a_site_that_bypasses_the_worker_is_not_proven_by_it(tmp_path) -> None:
     manager._site_configs[2].interface = "fpga"
     manager.settle_expired_reservation()
     assert state(manager) == "RECOVERY_REQUIRED"
-
-
-@pytest.mark.parametrize("content", ["active", "corrupt"])
-def test_restart_recovers_once_the_worker_answers(tmp_path, content) -> None:
-    async def scenario():
-        manager, _identity, expected = _m3_manager(tmp_path)
-        acquire(manager, expected)
-        if content == "corrupt":
-            manager._reservation_path.write_text("{not json")
-        restarted, _, _ = _m3_manager(tmp_path)
-        restarted.config.server.receipt_maintenance_interval_s = 0.05
-        physical(restarted, ConnectionRefusedError())
-        await restarted.start()
-        try:
-            await asyncio.sleep(0.3)
-            assert state(restarted) == "RECOVERY_REQUIRED"  # the Worker is not up yet
-            physical(restarted, CLEAN)
-            for _ in range(100):
-                if state(restarted) == "NONE":
-                    break
-                await asyncio.sleep(0.05)
-            assert state(restarted) == "NONE" and not restarted._reservation_path.exists()
-        finally:
-            await restarted.shutdown()
-    asyncio.run(scenario())
-
-
-def test_start_up_does_not_wait_one_interval(tmp_path) -> None:
-    async def scenario():
-        manager, _identity, expected = _m3_manager(tmp_path)
-        acquire(manager, expected)
-        restarted, _, _ = _m3_manager(tmp_path)
-        assert restarted.config.server.receipt_maintenance_interval_s >= 60
-        restarted._site_worker_status_reader = None  # an all-Mock PPU has no Site hardware
-        await restarted.start()
-        try:
-            for _ in range(100):
-                if state(restarted) == "NONE":
-                    break
-                await asyncio.sleep(0.05)
-            assert state(restarted) == "NONE" and "proof='MOCK'" in log(restarted)
-        finally:
-            await restarted.shutdown()
-    asyncio.run(scenario())
 
 
 def test_running_mock_job_cancelled_then_the_next_batch_runs(tmp_path) -> None:
@@ -241,12 +196,12 @@ def test_a_record_that_cannot_be_deleted_stays_isolated(tmp_path, monkeypatch) -
     manager, _identity, _expected = isolate(tmp_path)
     physical(manager, CLEAN)
     with monkeypatch.context() as patch:
-        patch.setattr(type(manager._reservation_path), "unlink",
+        patch.setattr(type(manager.reservation_path), "unlink",
                       lambda *_a, **_k: (_ for _ in ()).throw(OSError(30, "read-only")))
         manager.settle_expired_reservation()
         assert state(manager) == "RECOVERY_REQUIRED" and _m3_b3_refused(manager)
     manager.settle_expired_reservation()
-    assert state(manager) == "NONE" and not manager._reservation_path.exists()
+    assert state(manager) == "NONE" and not manager.reservation_path.exists()
 
 
 def test_the_real_worker_core_is_understood(tmp_path) -> None:

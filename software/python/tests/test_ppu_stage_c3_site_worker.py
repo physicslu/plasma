@@ -8,7 +8,6 @@ import hashlib
 import json
 import re
 import os
-import stat
 import subprocess
 import sys
 import threading
@@ -424,39 +423,18 @@ def test_refusals_before_the_adapter_carry_no_safety_statement(rig):
     assert rig.adapter.calls == []
 
 
-def test_guard_not_durable_prevents_all_hardware_operations(rig, monkeypatch):
-    """A storage fault before native admission is a hard stop, not a retry."""
-    original = worker.os.fsync
-    def refuse_fsync(fd):
-        raise OSError("simulated storage I/O failure")
-    monkeypatch.setattr(worker.os, "fsync", refuse_fsync)
+@pytest.mark.parametrize("fails_at", ["content", "name"])
+def test_no_hardware_operation_without_its_marker(rig, monkeypatch, fails_at):
+    """A full /run before native admission is a hard stop, not a retry."""
+    def full(*_args, **_kwargs):
+        raise OSError(28, "No space left on device")
     child = rig.package(PROBE2)
     rig.open(child)
-    assert rig.go(child) == [{
-        "ok": False, "error": "OPERATION_GUARD_NOT_DURABLE"
-    }]
+    with monkeypatch.context() as patch:
+        patch.setattr(*((worker.json, "dump") if fails_at == "content" else (worker.os, "link")), full)
+        assert rig.go(child) == [{"ok": False, "error": "OPERATION_GUARD_NOT_DURABLE"}]
     assert rig.adapter.calls == []
     assert 2 in rig.client.call("status")["sealed_sites"]
-    monkeypatch.setattr(worker.os, "fsync", original)
-    rig.restart()
-    assert 2 in rig.client.call("status")["sealed_sites"]
-
-
-@pytest.mark.parametrize("fails_at", ["content", "directory"])
-def test_guard_write_failure_at_either_step_stays_sealed_after_restart(rig, monkeypatch, fails_at):
-    original, calls = worker.os.fsync, []
-
-    def fsync(fd):
-        calls.append("directory" if stat.S_ISDIR(os.fstat(fd).st_mode) else "content")
-        if calls[-1] == fails_at:
-            raise OSError(28, "No space left on device")
-        return original(fd)
-    monkeypatch.setattr(worker.os, "fsync", fsync)
-    child = rig.package(PROBE2)
-    rig.open(child)
-    assert rig.go(child) == [{"ok": False, "error": "OPERATION_GUARD_NOT_DURABLE"}]
-    assert calls[-1] == fails_at and rig.adapter.calls == []
-    monkeypatch.setattr(worker.os, "fsync", original)
     rig.restart()
     assert 2 in rig.client.call("status")["sealed_sites"]
     assert [entry.name for entry in rig.seals.iterdir()] == ["site2.sealed"]

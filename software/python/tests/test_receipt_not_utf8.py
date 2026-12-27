@@ -14,8 +14,6 @@ import pytest
 
 from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_core.models import new_job_id
-from plasma_server.mock_resources import install_mock_resources
-from plasma_server.site_manager import SiteManager
 
 from .test_runtime_activation import _m3_job, _m3_manager
 
@@ -69,26 +67,6 @@ def test_runtime_starts_and_the_damaged_id_stays_refused(tmp_path, name, damage)
             output.maintain_receipts(now=datetime.now(timezone.utc).timestamp() + 60 * 86400)
             assert content(directory) == before
             assert output.has_record(damaged)
-        finally:
-            await manager.shutdown()
-
-    asyncio.run(scenario())
-
-
-@pytest.mark.parametrize("damage", DAMAGE.values(), ids=DAMAGE)
-def test_an_interrupted_batch_still_needs_recovery(tmp_path, damage):
-    async def scenario():
-        before, identity, expected = _m3_manager(tmp_path)
-        before.resource_reservation("acquire", owner_id="batch-1", expected=expected)
-        (receipt(before, new_job_id(), state="running") / "job_state.json").write_bytes(damage)
-        manager = SiteManager(before.config)
-        install_mock_resources(manager)
-        await manager.start()
-        try:
-            snapshot = manager.resource_reservation_snapshot()
-            assert (snapshot["state"], snapshot["reason"]) == ("RECOVERY_REQUIRED", "RUNTIME_RESTARTED")
-            with pytest.raises(PlasmaError, match="RECOVERY_REQUIRED"):
-                manager.enqueue(_m3_job(identity, 1))
         finally:
             await manager.shutdown()
 

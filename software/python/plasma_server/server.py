@@ -414,7 +414,6 @@ class PlasmaServer:
                     self.manager.observe_storage, site_id, protocol_version)
                     if full and not metadata.get("target_job_id") else None),
             )
-            self.manager.save_isolation_soon()
             terminal = result.pop("terminal_evidence", None)
             if terminal is None:
                 return self._success(result)
@@ -580,12 +579,9 @@ class PlasmaServer:
         try:
             future = self.manager.enqueue(request, scan=scan)
         except Exception as exc:
-            try:
-                if isinstance(exc, PlasmaError) and exc.code in (
-                        ErrorCode.PPU_BUSY, ErrorCode.SITE_BUSY):
-                    await self.manager.refused_by_receipts(request, scan)
-            finally:  # damage found by this admission: saved before the refusal
-                await asyncio.to_thread(self.manager.save_isolation)
+            if isinstance(exc, PlasmaError) and exc.code in (
+                    ErrorCode.PPU_BUSY, ErrorCode.SITE_BUSY):
+                await self.manager.refused_by_receipts(request, scan)
             raise
         if not wait_for_completion:
             runtime = self.manager.registry.get(request.job_id)

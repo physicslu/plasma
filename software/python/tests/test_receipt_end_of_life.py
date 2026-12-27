@@ -72,10 +72,6 @@ class Batch:
         install_mock_resources(self.manager)
         await self.manager.start()
 
-    def recover(self):
-        self.manager.recover_resource_reservation(
-            self.manager.resource_reservation_snapshot()["recovery_id"])
-
 
 @asynccontextmanager
 async def started(tmp_path, sites=(1,)):
@@ -156,7 +152,7 @@ def test_manager_restart_before_and_after_the_ttl(tmp_path):
 
 
 @pytest.mark.parametrize("acknowledged", [True, False])
-def test_ppu_restart_and_manual_recovery_refuse_the_old_request(tmp_path, acknowledged):
+def test_ppu_restart_refuses_the_old_request(tmp_path, acknowledged):
     async def scenario():
         async with started(tmp_path) as batch:
             old = batch.job()
@@ -166,8 +162,6 @@ def test_ppu_restart_and_manual_recovery_refuse_the_old_request(tmp_path, acknow
             batch.refused(old, code)
             assert (batch.manager.output.pending_evidence_ids()
                     == ([] if acknowledged else [old.job_id]))
-            batch.recover()
-            batch.refused(old, code)
             batch.acquire()
             batch.refused(old, code)
             assert await batch.ack(old) == ("EXPIRED" if acknowledged else "ACKNOWLEDGED")
@@ -189,9 +183,8 @@ def test_restored_storage_image_revives_no_old_request(tmp_path):
             shutil.rmtree(batch.root)
             shutil.copytree(tmp_path / "image", batch.root)
             await batch.restart()
-            assert batch.manager.resource_reservation_snapshot()["state"] == "RECOVERY_REQUIRED"
-            batch.refused(late, match="RECOVERY_REQUIRED")
-            batch.recover()
+            assert batch.manager.resource_reservation_snapshot()["state"] == "NONE"
+            batch.refused(late, match="expired")
             batch.acquire()
             batch.refused(late, match="belongs to another execution")
             batch.refused(early, ErrorCode.DUPLICATE_JOB)
@@ -341,7 +334,6 @@ def test_unreadable_diagnostics_are_logged_once_and_block_nothing(tmp_path, kind
             _request, kept = await failed_job(batch)
             with unreadable(kept, kind):
                 await batch.restart()
-                batch.recover()  # the restart ended an ACTIVE Reservation
                 batch.acquire()
                 for _ in range(3):
                     batch.manager.output.maintain_receipts()

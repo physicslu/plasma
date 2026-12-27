@@ -2,9 +2,11 @@
 """Site seal recovery: the one way back from ``<state>/seals/site<N>.sealed``.
 
 A seal is never cleared by a Worker restart, a session end or any Package
-request. The Site Worker runs this procedure by itself (``ownership`` given: it
-holds the Site), at most ``MAX_ATTEMPTS`` times per seal. The root CLI below is
-the operator's way, with the Worker stopped. Every precondition must be proven:
+request. It is in RAM: a reboot ends it, and then Root admits no Site before the
+FPGA was loaded again. The Site Worker runs this procedure by itself
+(``ownership`` given: it holds the Site), at most ``MAX_ATTEMPTS`` times per
+seal. The root CLI below is the operator's way, with the Worker stopped. Every
+precondition must be proven:
 
   1. the seal marker exists and is well-formed;
   2. the Site Worker service is NOT running (no in-memory owner of the seal),
@@ -16,12 +18,11 @@ the operator's way, with the Worker stopped. Every precondition must be proven:
 
 FPGA Image lifecycle is owned by the PPU Loader, never by Site recovery.
 
-Evidence before state transition: the SAFE_OFF proof and a copy of the marker
-are durable in the evidence directory before the marker is removed, which is the
-last step. On any failure, crash or power loss before that the Site stays sealed;
-a removal that cannot be made durable puts the marker back. One recovery runs at
-a time. Every attempt writes a root-private evidence record. ``diagnose`` runs
-checks 1-5 only and changes nothing.
+Evidence before state transition: the SAFE_OFF proof with the marker's content is
+written before the marker is removed, which is the last step. On any failure or
+crash before that the Site stays sealed. One recovery runs at a time. Every
+attempt writes a root-private evidence record. ``diagnose`` runs checks 1-5 only
+and changes nothing.
 
 usage: ppu_site_recovery.py diagnose <site> | recover <site> --operator <name>
 """
@@ -89,38 +90,22 @@ def checks(site: int, *, adapter, seal_dir: Path,
     return out
 
 
-def _fsync(path: Path, flags: int = os.O_DIRECTORY) -> None:
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | flags)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
-def _new_name(evidence_dir: Path, site: int, suffix: str, create: Callable[[Path], Any]) -> tuple[Path, Any]:
-    """``create`` an evidence name that never replaces an existing one."""
+def _write_evidence(evidence_dir: Path, site: int, outcome: str, payload: Mapping[str, Any]) -> Path:
+    """Never replaces an existing record."""
+    raw = json.dumps({"schema": EVIDENCE_SCHEMA, "outcome": outcome, **payload},
+                     sort_keys=True, indent=1).encode()
     stem = f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-site{site}"
     n = 0
     while True:
-        path = evidence_dir / f"{stem}{f'-{n}' if n else ''}{suffix}"
+        path = evidence_dir / f"{stem}{f'-{n}' if n else ''}-{outcome}.json"
         try:
-            return path, create(path)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         except FileExistsError:
             n += 1
-
-
-def _write_evidence(evidence_dir: Path, site: int, outcome: str, payload: Mapping[str, Any]) -> Path:
-    """Durable on return: content and name."""
-    raw = json.dumps({"schema": EVIDENCE_SCHEMA, "outcome": outcome, **payload},
-                     sort_keys=True, indent=1).encode()
-    path, fd = _new_name(evidence_dir, site, f"-{outcome}.json", lambda name: os.open(
-        name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
-    with os.fdopen(fd, "wb") as stream:
-        stream.write(raw)
-        stream.flush()
-        os.fsync(stream.fileno())
-    _fsync(evidence_dir)
-    return path
+            continue
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(raw)
+        return path
 
 
 def _seal_evidence(evidence_dir: Path, kind: str, seal: str) -> list[Path]:
@@ -145,7 +130,6 @@ def recover(site: int, *, operator: str, adapter, seal_dir: Path, evidence_dir: 
     if not re.fullmatch(r"[A-Za-z0-9_.@-]{1,64}", operator or ""):
         raise SystemExit("OPERATOR_NAME_REQUIRED")
     evidence_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    _fsync(evidence_dir.parent)
     lock = os.open(evidence_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         return _recover(site, operator, adapter, seal_dir, evidence_dir, worker_active,
@@ -189,7 +173,7 @@ def _recover(site: int, operator: str, adapter, seal_dir: Path, evidence_dir: Pa
         return denied(**({} if ownership is None else {"error": "SITE_OWNER_PRESENT"
                          if pre["seal_present"] == "PASS" else "SEAL_UNREADABLE"}))
     if ownership is not None:
-        # Counted per seal and durable before the hardware is touched, so that
+        # Counted per seal and written before the hardware is touched, so that
         # neither a restart nor a crash during a verification adds one.
         seal = hashlib.sha256(json.dumps(pre["marker"], sort_keys=True).encode()).hexdigest()[:16]
         try:
@@ -199,7 +183,7 @@ def _recover(site: int, operator: str, adapter, seal_dir: Path, evidence_dir: Pa
             record["attempt"] = used + 1
             attempt = _write_evidence(evidence_dir, site, f"attempt-{seal}", record)
         except OSError as exc:
-            return denied(error="EVIDENCE_NOT_DURABLE:" + type(exc).__name__)
+            return denied(error="EVIDENCE_NOT_WRITTEN:" + type(exc).__name__)
         kind = f"denied-{seal}"
     try:
         verify = dict(adapter.verify_safe_off(site, deadline=time.monotonic() + timeout_s))
@@ -216,33 +200,12 @@ def _recover(site: int, operator: str, adapter, seal_dir: Path, evidence_dir: Pa
         return denied()
     if post["marker"] != pre["marker"]:
         return denied(error="SEAL_CHANGED_DURING_RECOVERY")
-    marker = Path(pre["marker_path"])
-    try:
-        archived, _ = _new_name(evidence_dir, site, ".sealed", lambda name: os.link(
-            marker, name, follow_symlinks=False))
-        _fsync(archived, 0)
-        record.update(marker_sha256=hashlib.sha256(archived.read_bytes()).hexdigest(),
-                      archived_marker=str(archived), result="SEAL_REMOVAL_AUTHORIZED")
-        record["evidence"] = str(_write_evidence(evidence_dir, site, "authorized", record))
-    except OSError as exc:
-        return denied(error="EVIDENCE_NOT_DURABLE:" + type(exc).__name__)
-    try:
-        marker.unlink()
-        _fsync(seal_dir)
-    except OSError as exc:
-        error = "SEAL_REMOVAL_NOT_DURABLE:" + type(exc).__name__
-        try:
-            with contextlib.suppress(FileExistsError):
-                os.link(archived, marker, follow_symlinks=False)
-        except OSError:
-            return denied("RECOVERY_INCOMPLETE", error=error)   # never reported as recovered
-        with contextlib.suppress(OSError):
-            _fsync(seal_dir)
-        return denied(error=error)
-    # The seal is gone and its proof is durable. This last record only confirms it.
     record["result"] = "RECOVERED"
-    with contextlib.suppress(OSError):
+    try:
         record["evidence"] = str(_write_evidence(evidence_dir, site, "recovered", record))
+        Path(pre["marker_path"]).unlink()
+    except OSError as exc:
+        return denied(error="SEAL_NOT_REMOVED:" + type(exc).__name__)
     return record
 
 

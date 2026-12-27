@@ -110,7 +110,6 @@ def test_a_proof_opens_the_site_and_the_next_job_runs(rig, restart):
     record = json.loads((rig.tmp / "recovery" / record).read_text())
     assert (record["operator"], record["checks"]["marker"]["site"]) == ("site-worker", 2)
     assert record["checks"]["marker"]["adapter"] == rig.adapter.name
-    assert len(files(rig, "-authorized")) == len(files(rig, ".sealed")) == 1
     assert probe(rig)["ok"] is True
     rig.restart()
     assert sealed(rig) == []
@@ -264,11 +263,13 @@ def test_a_change_during_the_verification_keeps_the_seal(rig, change):
     assert sealed(rig) == [2] and marker.exists() and len(files(rig, "-denied")) == 1
 
 
-def test_no_hardware_access_without_a_durable_attempt(rig, monkeypatch):
+def test_no_hardware_access_without_a_written_attempt(rig, monkeypatch):
     seal(rig)
     import ppu_site_recovery as recovery
     with monkeypatch.context() as patch:
-        patch.setattr(recovery.os, "fsync", lambda _fd: (_ for _ in ()).throw(OSError(28, "full")))
+        real = os.open
+        patch.setattr(recovery.os, "open", lambda path, flags, *mode: real(path, flags, *mode)
+                      if not flags & os.O_CREAT else (_ for _ in ()).throw(OSError(28, "full")))
         with pytest.raises(worker.SiteWorkerDenied):
             verify(rig)
     assert rig.adapter.verified == [] and sealed(rig) == [2]

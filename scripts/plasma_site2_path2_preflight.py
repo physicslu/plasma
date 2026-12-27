@@ -179,7 +179,7 @@ result={
  "services":services,
  "engine":engine(),
  "fpga":fpga(),
- "site2_seal":metadata("/var/lib/plasma-site-worker/seals/site2.sealed"),
+ "site2_seal":metadata("/run/plasma-z2-swd05/seals/site2.sealed"),
  "site2_admission":metadata("/run/plasma-z2-swd05/swd-site2-admission"),
  "site_worker_control_socket":metadata("/run/plasma-site-worker/control.sock"),
  "site_worker_transport_socket":metadata("/run/plasma-site-worker/transport.sock"),

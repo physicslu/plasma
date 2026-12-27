@@ -604,14 +604,8 @@ def test_ttl_expiry_or_manager_crash_without_safe_off_requires_recovery(tmp_path
     # A restarted Manager (new Batch owner) cannot take the PPU either.
     with pytest.raises(PlasmaError, match="RECOVERY_REQUIRED"):
         manager.resource_reservation("acquire", owner_id="batch-after-crash", expected=expected)
-    # Durable: a Runtime restart keeps the isolation (new epoch, same reason).
-    restarted, _, _ = _m3_manager(tmp_path)
-    again = restarted.resource_reservation_snapshot()
-    assert again["state"] == "RECOVERY_REQUIRED" and again["epoch"] != snap["epoch"]
-    assert again["reason"] == snap["reason"] and again["unproven_job_ids"] == ["job-bad"]
-    assert _m3_b3_refused(restarted)
-    restarted.recover_resource_reservation(again["recovery_id"])
-    assert not _m3_b3_refused(restarted)
+    manager.recover_resource_reservation(snap["recovery_id"])
+    assert not _m3_b3_refused(manager)
 
 
 def test_outcome_unknown_release_is_refused_and_isolates(tmp_path: Path) -> None:
@@ -650,23 +644,16 @@ def test_partial_fail_cancel_and_denial_still_release_when_each_site_is_safe(tmp
     assert not _m3_b3_refused(manager)
 
 
-@pytest.mark.parametrize("content", ["active", "corrupt"])
-def test_runtime_restart_never_forgets_a_reservation(tmp_path: Path, content) -> None:
-    """P1-3: epoch fencing plus a durable record; restart -> RECOVERY_REQUIRED."""
+def test_a_runtime_restart_ends_the_reservation_and_its_token(tmp_path: Path) -> None:
+    """P1-3: epoch fencing. Site safety after it is the Site Worker's to refuse."""
     manager, _identity, expected = _m3_manager(tmp_path)
     old = manager.resource_reservation("acquire", owner_id="batch-1", expected=expected)
-    if content == "corrupt":
-        (tmp_path / "out" / "ppu-resource-reservation.json").write_text("{not json")
     restarted, _, _ = _m3_manager(tmp_path)
     snap = restarted.resource_reservation_snapshot()
-    assert snap["state"] == "RECOVERY_REQUIRED" and snap["epoch"] != old["epoch"]
-    assert snap["reason"] == ("RUNTIME_RESTARTED" if content == "active"
-                              else "RESERVATION_STATE_UNREADABLE")
-    with pytest.raises(PlasmaError):
-        restarted.resource_reservation("check", owner_id="batch-1", token=old["token"])
-    assert _m3_b3_refused(restarted)
-    assert "token" not in (tmp_path / "out" / "ppu-resource-reservation.json").read_text()
-    restarted.recover_resource_reservation(snap["recovery_id"])
+    assert snap["state"] == "NONE" and snap["epoch"] != old["epoch"]
+    for action in ("check", "release"):
+        with pytest.raises(PlasmaError):
+            restarted.resource_reservation(action, owner_id="batch-1", token=old["token"])
     assert restarted.resource_reservation(
         "acquire", owner_id="batch-2", expected=expected)["state"] == "ACTIVE"
 
@@ -1261,30 +1248,3 @@ def test_an_unverifiable_identity_never_pins_and_a_job_outside_the_reservation_i
     # Not this Reservation's Job (or no Reservation at all): nothing to pin.
     manager._guard_reserved_fpga_identity("job-foreign", dict(FPGA))
     assert "fpga_identity" not in manager._reservation
-
-
-def test_an_earlier_replay_floor_guard_is_no_reservation(tmp_path: Path) -> None:
-    """Earlier releases left this record to isolate a rollback. It holds no Job,
-    so it is read as no Reservation; a real isolation is never mistaken for it."""
-    import json
-    from plasma_server import site_manager as sm
-    guard = tmp_path / "out" / sm.RESERVATION_FILE
-    guard.parent.mkdir(parents=True)
-    written = {"state": "RECOVERY_REQUIRED", "reason": "REPLAY_FLOOR_RUNTIME_REQUIRED",
-               "unproven_job_ids": []}
-    # As written, and as a Runtime without floor support rewrote it.
-    for record in (written, {**written, "recovery_id": "a" * 32, "job_ids": []}):
-        guard.write_text(json.dumps(record))
-        manager, _identity, expected = _m3_manager(tmp_path)
-        assert manager.resource_reservation_snapshot()["state"] == "NONE"
-        assert not _m3_b3_refused(manager)
-        token = manager.resource_reservation("acquire", owner_id="batch-1", expected=expected)["token"]
-        assert json.loads(guard.read_text())["state"] == "ACTIVE"
-        manager.resource_reservation("release", owner_id="batch-1", token=token)
-        assert not guard.exists()
-    guard.write_text(json.dumps({**written, "owner_id": "batch-1", "unproven_job_ids": ["job-1"]}))
-    isolated, _, _ = _m3_manager(tmp_path)
-    snap = isolated.resource_reservation_snapshot()
-    assert snap["state"] == "RECOVERY_REQUIRED" and _m3_b3_refused(isolated)
-    isolated.recover_resource_reservation(snap["recovery_id"])
-    assert not guard.exists()

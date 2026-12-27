@@ -524,7 +524,7 @@ def do_recover(adapter, seals, tmp_path, *, worker_active=False, lease="idle"):
                             runtime_lease=lambda: lease)
 
 
-def test_recovery_positive_moves_marker_into_evidence_and_worker_unseals(tmp_path):
+def test_recovery_positive_records_the_marker_and_worker_unseals(tmp_path):
     adapter, seals = sealed_rig(tmp_path)
     diag = recovery.checks(2, adapter=adapter, seal_dir=seals, worker_active=lambda: False,
                            runtime_lease=lambda: "idle")
@@ -533,9 +533,9 @@ def test_recovery_positive_moves_marker_into_evidence_and_worker_unseals(tmp_pat
     out = do_recover(adapter, seals, tmp_path)
     assert out["result"] == "RECOVERED" and adapter.verified == [2]
     assert not (seals / "site2.sealed").exists()
-    assert Path(out["archived_marker"]).is_file()                       # moved, not deleted
     evidence = json.loads(Path(out["evidence"]).read_text())
     assert evidence["schema"] == "plasma.ppu.site-seal-recovery.v1" and evidence["operator"] == "owner"
+    assert evidence["checks"]["marker"]["code"] == "SAFE_OFF_NOT_VERIFIED"
     assert oct(Path(out["evidence"]).stat().st_mode & 0o777) == "0o600"
     restarted = worker.SiteWorkerCore(adapter, runtime_pid=lambda: 1, lease_verifier=lambda j, kind: True,
                                       seal_dir=seals)
@@ -585,13 +585,14 @@ class Crash(BaseException):
 
 
 def _storage_steps(monkeypatch, fail=None):
-    """Number every durable step of a recovery; ``fail(step, name)`` may raise."""
-    steps, real = [], {name: getattr(os, name) for name in ("fsync", "link", "unlink")}
+    """Number every file a recovery creates or removes; ``fail(step, name)`` may raise."""
+    steps, real = [], {name: getattr(os, name) for name in ("open", "unlink")}
 
     def wrap(name):
         def call(*args, **kwargs):
-            target = os.readlink(f"/proc/self/fd/{args[0]}") if name == "fsync" else str(args[-1])
-            steps.append((name, Path(target).name))
+            if name == "open" and not args[1] & os.O_CREAT:
+                return real[name](*args, **kwargs)
+            steps.append((name, Path(args[0]).name))
             if fail is not None:
                 fail(len(steps), name)
             return real[name](*args, **kwargs)
@@ -610,20 +611,13 @@ def _worker_seals(adapter, seals):
                                  seal_dir=seals)._sealed
 
 
-def test_recovery_evidence_is_durable_before_the_seal_goes(tmp_path, monkeypatch):
+def test_recovery_evidence_is_written_before_the_seal_goes(tmp_path, monkeypatch):
     adapter, seals = sealed_rig(tmp_path)
     steps = _storage_steps(monkeypatch)
     out = do_recover(adapter, seals, tmp_path)
-    names = [(name, "authorized" if target.endswith("-authorized.json") else target)
-             for name, target in steps]
-    removal = next(i for i, (name, target) in enumerate(names) if name == "unlink")
-    written = names.index(("fsync", "authorized"))
-    assert written < names.index(("fsync", "evidence"), written) < removal
-    assert names[removal + 1] == ("fsync", "seals")
-    proof, = _records(tmp_path, "authorized")
-    assert proof["result"] == "SEAL_REMOVAL_AUTHORIZED" and proof["safe_off"]["result"] == "SAFE_OFF_VERIFIED"
-    assert Path(proof["archived_marker"]).stat().st_nlink == 1
-    assert out["result"] == "RECOVERED" and Path(out["evidence"]).name.endswith("-recovered.json")
+    assert steps == [("open", Path(out["evidence"]).name), ("unlink", "site2.sealed")]
+    proof, = _records(tmp_path, "recovered")
+    assert proof["result"] == "RECOVERED" and proof["safe_off"]["result"] == "SAFE_OFF_VERIFIED"
 
 
 @pytest.mark.parametrize("error", [OSError, Crash])
@@ -633,7 +627,7 @@ def test_recovery_interrupted_at_any_storage_step_never_unseals_without_proof(tm
         counted = _storage_steps(patch)
         do_recover(adapter, seals, tmp_path / "steps")
         total = len(counted)
-    assert total >= 7
+    assert total == 2
     for at in range(1, total + 1):
         root = tmp_path / f"at{at}"
         adapter, seals = sealed_rig(root)
@@ -650,9 +644,8 @@ def test_recovery_interrupted_at_any_storage_step_never_unseals_without_proof(tm
         sealed = (seals / "site2.sealed").exists()
         assert _worker_seals(adapter, seals) == ({2} if sealed else set())
         if not sealed:      # only with a complete, verified proof
-            proof, = _records(root, "authorized")
+            proof, = _records(root, "recovered")
             assert proof["safe_off"]["result"] == "SAFE_OFF_VERIFIED"
-            assert Path(proof["archived_marker"]).is_file()
         if out is not None:
             assert (out["result"] == "RECOVERED") is not sealed
         if sealed:          # restart recovery: the same command finishes it
@@ -660,19 +653,17 @@ def test_recovery_interrupted_at_any_storage_step_never_unseals_without_proof(tm
             assert _worker_seals(adapter, seals) == set()
 
 
-def test_recovery_that_cannot_restore_the_seal_is_never_reported_as_recovered(tmp_path, monkeypatch):
+def test_a_seal_that_cannot_be_removed_is_never_reported_as_recovered(tmp_path, monkeypatch):
     adapter, seals = sealed_rig(tmp_path)
 
-    def fail(step, name):
-        if removed and name in ("fsync", "link"):
-            raise OSError("injected")
+    def fail(_step, name):
         if name == "unlink":
-            removed.append(step)
-    removed = []
-    _storage_steps(monkeypatch, fail)
-    out = do_recover(adapter, seals, tmp_path)
-    assert out["result"] == "RECOVERY_INCOMPLETE" and out["evidence"] is None
-    assert len(_records(tmp_path, "authorized")) == 1
+            raise OSError("injected")
+    with monkeypatch.context() as patch:
+        _storage_steps(patch, fail)
+        out = do_recover(adapter, seals, tmp_path)
+    assert (out["result"], out["error"]) == ("DENIED_STILL_SEALED", "SEAL_NOT_REMOVED:OSError")
+    assert _worker_seals(adapter, seals) == {2}
 
 
 def test_recovery_concurrent_and_duplicate_runs_touch_nothing(tmp_path):
@@ -689,7 +680,7 @@ def test_recovery_concurrent_and_duplicate_runs_touch_nothing(tmp_path):
     assert (inner[0]["result"], inner[0]["error"]) == ("DENIED_STILL_SEALED", "RECOVERY_IN_PROGRESS")
     again = do_recover(adapter, seals, tmp_path)
     assert again["result"] == "DENIED_STILL_SEALED" and again["checks"]["seal_present"] == "FAIL"
-    assert adapter.verified == [2] and len(_records(tmp_path, "authorized")) == 1
+    assert adapter.verified == [2] and len(_records(tmp_path, "recovered")) == 1
 
 
 def test_recovery_keeps_a_seal_that_changed_meanwhile(tmp_path):

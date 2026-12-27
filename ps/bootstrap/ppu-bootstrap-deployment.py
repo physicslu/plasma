@@ -984,7 +984,7 @@ class OperationGate:
 # Runtime DOWN under Force: the Embedded seal-recovery preconditions stand in
 # for the Runtime's quiesce (no seal, no per-Site admission record, no OpenOCD,
 # no FPGA reload). Any unobservable item is a blocker, never SAFE_OFF.
-SITE_SEAL_DIR = Path("/var/lib/plasma-site-worker/seals")
+SITE_SEAL_DIR = Path("/run/plasma-z2-swd05/seals")
 SITE_ADMISSION_RECORD_DIR = Path("/run/plasma-z2-swd05")
 FPGA_RELOAD_FENCE = Path("/run/lock/plasma-mmio.lock")
 
