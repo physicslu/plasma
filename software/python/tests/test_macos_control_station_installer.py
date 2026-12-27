@@ -111,10 +111,9 @@ def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Pat
         stage / "Library" / "Application Support" / "Plasma" / "releases" / release_id
     )
     assert (release / "runtime" / "console" / "server.js").is_file()
-    assert (release / "bin" / "run-manager.sh").stat().st_mode & 0o111
-    assert (release / "bin" / "run-console.sh").stat().st_mode & 0o111
-    assert (release / "bin" / "service-control.sh").stat().st_mode & 0o111
-    assert (release / "bin" / "uninstall-pilot.sh").stat().st_mode & 0o111
+    if sys.platform != "win32":  # Windows has no execute permission bits.
+        for name in ("run-manager.sh", "run-console.sh", "run-mock.sh", "service-control.sh", "uninstall-pilot.sh"):
+            assert (release / "bin" / name).stat().st_mode & 0o111, name
     assert (release / "launchd" / "com.plasma.manager.plist").is_file()
     assert (release / "launchd" / "com.plasma.console.plist").is_file()
     assert (release / "launchd" / "com.plasma.mock.plist").is_file()
@@ -122,7 +121,6 @@ def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Pat
     assert mock_agent["RunAtLoad"] is mock_agent["KeepAlive"] is False
     # Background throttles the PPU until the Manager's 2 s status read times out.
     assert "ProcessType" not in mock_agent
-    assert (release / "bin" / "run-mock.sh").stat().st_mode & 0o111
     manifest = json.loads((release / "macos-installer.json").read_text(encoding="utf-8"))
     assert manifest["release_id"] == release_id
     assert manifest["package_identifier"] == pkg.package_identifier("a" * 40)
