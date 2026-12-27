@@ -123,12 +123,12 @@ A Batch Resource Reservation (#1521) also pins the **loaded FPGA image** of the 
 
 * **Pin.** The Reservation's first Job records the identity the root Site Worker reports from the Root journal: `image_id`, `session_id`, `boot_id` and `firmware_sha256`. The Runtime account cannot read that journal itself. `GET /api/status` shows the pin as `resource_reservation.fpga_image_id`.
 * **Check.** Every later Job of the Reservation must report the same identity. The executor checks it after the Worker `status` read and before any Site session (`RESERVED_FPGA_IDENTITY_REFUSED`). A different identity isolates the PPU as `RECOVERY_REQUIRED` with reason `RESERVED_FPGA_IDENTITY_CHANGED`, the same treatment as a changed Resource identity. A Job outside a Reservation is not affected.
-* **Root Entry.** `download`, `test` and `restore` refuse while the Runtime's durable Reservation (`/var/lib/plasma/output/ppu-resource-reservation.json`) is `ACTIVE`, with the code `RUNTIME_RESOURCE_RESERVATION_ACTIVE`.
+* **Root Entry.** `download`, `test` and `restore` refuse while the Runtime's Reservation file (`/run/plasma-server/ppu-resource-reservation.json`) is `ACTIVE`, with the code `RUNTIME_RESOURCE_RESERVATION_ACTIVE`.
   * The file is opened without following links. Only a small regular file is read. An unreadable or malformed file fails closed (`RUNTIME_RESERVATION_UNREADABLE`).
   * The file is used only to refuse; it never authorizes anything.
   * `RECOVERY_REQUIRED` and released Reservations do not block operator recovery.
   * The Runtime writes the file before it hands out the token and deletes it before the PPU counts as free. Both run without `_execution_lock`; meanwhile the Reservation reads `ACQUIRING` or `RELEASING` and nothing is admitted.
-  * An isolation (`RECOVERY_REQUIRED`) holds in memory at once; its file follows without `_execution_lock`. Until then the `ACTIVE` file, or for unreadable Receipts the startup scan, isolates a restart as well. A recovery reads `RECOVERY_REQUIRED` until the file is gone.
+  * An isolation (`RECOVERY_REQUIRED`) is in memory only and removes the file. After a Runtime restart the Site Worker's markers, or for unreadable Receipts the startup scan, refuse the same work again.
   * If the delete fails, the release is not confirmed: the Reservation reads `EXPIRED`, the PPU stays BUSY and the delete is tried again.
 * **B3.** The B3 FPGA load was already excluded: it needs the Runtime's asset quiesce lease, which a held Reservation refuses.
 * **Residual window.** A Root load between a Job's Worker `status` read and its own `open_job_session` is still caught by the Worker's per-session identity comparison and the Reload Fence. That comparison is not against the Reservation pin.

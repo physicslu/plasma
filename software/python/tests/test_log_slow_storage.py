@@ -74,7 +74,7 @@ def test_status_is_answered_during_a_line_written_under_the_lock(tmp_path, monke
                     await unit.reserve("release", token=token)
             assert max(latency for _state, latency in replies) < DELAY / 2
             assert unit.state() == "RECOVERY_REQUIRED"
-            assert json.loads(unit.path.read_text())["state"] == "RECOVERY_REQUIRED"
+            assert not unit.path.exists()
     asyncio.run(scenario())
 
 

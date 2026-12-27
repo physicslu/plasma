@@ -150,7 +150,7 @@ class ServicePaths:
     # LOM-P2A-2 controller authority and its read-only safety observation.
     button_profile: Path = Path("/etc/plasma/ppu-enrollment-button.json")
     admission_socket: Path = Path("/run/plasma-bootstrap/controller-admission.sock")
-    seal_dir: Path = Path("/var/lib/plasma-site-worker/seals")
+    seal_dir: Path = Path("/run/plasma-z2-swd05/seals")
     runtime_control_socket: Path = RUNTIME_CONTROL_SOCKET
     mock_windows_instance: str | None = None
     reload_fence: Path = Path("/run/lock/plasma-mmio.lock")
@@ -812,9 +812,44 @@ def _settle_activated_bundle(paths: ServicePaths, record: dict[str, Any] | None,
         return None
 
 
-def _recover_interrupted_api_deployment(paths: ServicePaths) -> dict[str, Any] | None:
+def _settle_load_cut_by_reboot(paths: ServicePaths, record: dict[str, Any] | None,
+                               boot_id: str | None) -> dict[str, Any] | None:
+    """End a Job-driven FPGA load that another boot started, as failed.
+
+    Its process ended with that Linux and it never changes the Active Set. This
+    says nothing about the PL: the next load is admitted by Root only after a
+    Golden load of the running boot. A Bundle's own load stays fenced."""
+    if (boot_id is None or record is None or _record_kind(record) != FPGA_RESOLVE_KIND
+            or record["state"] not in DEPLOYMENT_API_IN_FLIGHT_STATES | {"recovery_required"}
+            or type(record.get("boot_id")) is not str or record["boot_id"] == boot_id):
+        return None
+    ended = {"updated_at_epoch_s": time.time(), "error_code": "fpga_load_cut_by_reboot"}
+    try:
+        fd = _open(paths.coordinator_lock, os.O_RDWR | os.O_CREAT | _NOFOLLOW | _CLOEXEC, 0o600)
+        with os.fdopen(fd, "rb") as lock_stream:
+            if not _private_regular_file(lock_stream.fileno()):
+                return None
+            fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            journal = _read_coordinator_journal(paths)
+            if journal is not None and journal.get("state") not in COORDINATOR_SAFE_RESTART_STATES:
+                if (journal.get("kind") != FPGA_RESOLVE_KIND
+                        or journal.get("api_transaction_id") != record["transaction_id"]):
+                    return None
+                _atomic_json(paths.coordinator_journal, {
+                    **journal, **ended, "state": "verify_failed", "sequence": journal["sequence"] + 1})
+            record.update(ended, state="failed", result=None,
+                          error="Linux restarted during the FPGA load; nothing was sent again")
+            _atomic_json(paths.deployment_record, record)
+            return record
+    except (OSError, BootstrapServiceError):
+        return None  # not observed under the lock: keep the fence
+
+
+def _recover_interrupted_api_deployment(paths: ServicePaths,
+                                        boot_id: str | None = None) -> dict[str, Any] | None:
     record = _deployment_api_record(paths)
-    settled = _settle_activated_bundle(paths, record)
+    settled = (_settle_activated_bundle(paths, record)
+               or _settle_load_cut_by_reboot(paths, record, boot_id))
     if settled is not None:
         return settled
     if record is not None and record.get("state") in DEPLOYMENT_API_IN_FLIGHT_STATES | {"recovery_required"}:
@@ -1679,14 +1714,16 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         self.deployment_runner = deployment_runner
         self.mutation_lock = threading.RLock()
         self.deployment_thread: threading.Thread | None = None
-        self.recovered_deployment = _recover_interrupted_api_deployment(paths)
         self.controller_module = _controller_module()
+        if boot_id is None:
+            boot_id = paths.mock_windows_instance or self.controller_module.boot_id()
+        self.recovered_deployment = _recover_interrupted_api_deployment(paths, boot_id)
         self.request_auth = self.controller_module.request_auth
         store = self.controller_module.ControllerStore(paths.state_root)
         store.migrate_legacy_token()      # P2A-1 control-token -> generation 1 (once)
         self.engine = self.controller_module.EnrollmentEngine(
             store, self._safety_probe(), device_id=self._local_device_id(),
-            boot_id=(paths.mock_windows_instance or self.controller_module.boot_id()) if boot_id is None else boot_id,
+            boot_id=boot_id,
             log=lambda line: sys.stderr.write(line + "\n"))
         self.nonces = self.engine.request_nonces
         self.button_watcher = None
@@ -2576,7 +2613,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             "started_at_epoch_s": now, "updated_at_epoch_s": now,
             "error_code": None, "error": None, "result": None,
             "plan_transaction_id": plan_tx, "plan": plan,
-            "owner_authorization": owner,
+            "owner_authorization": owner, "boot_id": self.engine.boot_id,
         }
         _atomic_json(self.bootstrap_paths.deployment_record, record)
 

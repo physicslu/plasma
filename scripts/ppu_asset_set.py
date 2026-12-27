@@ -841,9 +841,9 @@ def resolve_job_fpga(
             or any(type(op) is not str or op not in JOB_OPERATIONS for op in operations)):
         return refuse("FPGA_REQUIREMENT_INVALID")
     current_boot = bool(boot_id and loaded is not None and loaded.get("boot_id") == boot_id)
-    if loaded is not None and (
-            loaded.get("status") not in {"IMAGE", "RECOVERY", "UNKNOWN"}
-            or (current_boot and loaded.get("status") == "UNKNOWN")):
+    other_boot = bool(boot_id and loaded is not None and loaded.get("boot_id")) and not current_boot
+    if (loaded is not None and not other_boot  # Root's load proves Golden of this boot first
+            and loaded.get("status") not in {"IMAGE", "RECOVERY"}):
         return refuse("FPGA_STATE_UNKNOWN")
     if not isinstance(target, Mapping) or type(engine_abi) is not int:
         return refuse("FPGA_PLATFORM_UNKNOWN")

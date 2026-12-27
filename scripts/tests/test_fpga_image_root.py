@@ -456,7 +456,25 @@ class GenericImageRootTests(unittest.TestCase):
         state = stage.read_state(self.release)
         self.assertEqual((state["status"], state["session_id"]), ("IMAGE", session))
 
-    def test_in_flight_records_from_another_boot_stay_fail_closed(self):
+    def test_reboot_supersedes_an_in_flight_record_only_from_golden(self):
+        for number, status in enumerate(("DOWNLOAD_IN_FLIGHT", "TEST_IN_FLIGHT", "RESTORE_IN_FLIGHT")):
+            with self.subTest(status=status):
+                stage.run("download")
+                record = stage.read_state(self.release)
+                stage.write_state({**record, "status": status})
+                before, writes = stage.STATE.read_text(), list(self.port.writes)
+                self.reboot(boot=f"rebooted-in-flight-{number}", loaded=self.release.firmware_name)
+                with self.assertRaises(stage.ImageDeploymentDenied):
+                    stage.run("download")  # this boot did not load Golden
+                self.assertEqual((stage.STATE.read_text(), self.port.writes), (before, writes))
+                self.reboot(boot=f"rebooted-in-flight-{number}")
+                with self.assertRaisesRegex(stage.ImageDeploymentDenied, "IMAGE_NOT_LOADED"):
+                    stage.run("test")
+                self.assertEqual(stage.STATE.read_text(), before)
+                self.assertEqual(stage.run("download")["result"], "LOADED_AND_HELD")
+                self.assertEqual(stage.read_state(self.release)["status"], "IMAGE")
+
+    def test_in_flight_records_of_the_same_boot_stay_fail_closed(self):
         stage.run("download")
         for status in ("DOWNLOAD_IN_FLIGHT", "TEST_IN_FLIGHT", "RESTORE_IN_FLIGHT"):
             with self.subTest(status=status):
@@ -464,7 +482,6 @@ class GenericImageRootTests(unittest.TestCase):
                 record["status"] = status
                 stage.write_state(record)
                 before = stage.STATE.read_text()
-                self.reboot()
                 for operation in ("download", "restore", "test"):
                     with self.assertRaisesRegex(stage.ImageDeploymentDenied,
                                                 "UNCERTAIN_PRIOR_OPERATION_MANUAL_RECOVERY"):

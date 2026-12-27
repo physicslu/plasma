@@ -448,8 +448,7 @@ startup and periodic scans end up to 512 of them each, and an admission that
 needs capacity ends as many more as it needs. An ACK file alone is not enough:
 it must be complete and match the PPU, Site, Job ID and terminal result, else
 the Receipt stays open and unchanged. `replay-floor.json` is neither read nor
-deleted. A `ppu-resource-reservation.json` with reason
-`REPLAY_FLOOR_RUNTIME_REQUIRED` and no Job is read as no Reservation.
+deleted, and neither is a `ppu-resource-reservation.json` in the output root.
 
 **Rollback.** An earlier release starts normally on this store, keeps open
 evidence and refuses old requests by the same token rule.
@@ -458,8 +457,8 @@ evidence and refuses old requests by the same token rule.
 cannot be read is neither absent nor acknowledged: it is kept unchanged, counts
 against the receipt cap (its size is unknown and counts as 0), and its Job ID
 stays refused. The Runtime starts, or keeps running, but the PPU becomes
-`RECOVERY_REQUIRED` / `RECEIPT_STORAGE_UNREADABLE`, because the Reservation
-record lives on the same storage: no new Job, Package Action or
+`RECOVERY_REQUIRED` / `RECEIPT_STORAGE_UNREADABLE`, because no
+new Job record can be trusted to be kept: no new Job, Package Action or
 quiesce; Status, other Receipts and ACKs still work. The Reservation snapshot
 lists the first 64 names in `unreadable_receipts` and the total in
 `unreadable_receipt_count`. `recover_resource_reservation` accepts the damage
@@ -468,13 +467,17 @@ under a new `recovery_id`. A PPU that is already `RECOVERY_REQUIRED` keeps its
 reason. It is found by the existing startup, periodic and admission scans. An
 unreadable output root still fails closed: the Runtime does not start.
 
-A `ppu-resource-reservation.json` that cannot be read or parsed isolates the PPU
-as `RESERVATION_STATE_UNREADABLE` and is kept unchanged as evidence until the
-Site Worker proves every Site safe or `recover_resource_reservation`, so every
-restart isolates again. A Reservation
-that cannot be made durable is refused with `PPU_BUSY`; any other failed write of
-that file is logged and the state in memory still blocks. Storage errors are
-logged with their errno name.
+**Runtime restart and reboot (#1956).** A Reservation and its isolation live in
+the memory of the Runtime. `ppu-resource-reservation.json` lies beside the Runtime
+control socket (`/run/plasma-server`), exists only while a Reservation is
+`ACTIVE`, and lets the Root FPGA loader refuse a manual load. A new Runtime
+removes a leftover file and starts without a Reservation: old tokens are refused
+and unreadable Receipts isolate again. It does not claim that a Site is safe. The
+Site Worker keeps the marker of an unproven Site in `/run/plasma-z2-swd05/seals`
+and refuses that Site until SAFE_OFF is verified. A reboot empties `/run`; then
+Root admits no Site before an Image was loaded in this boot, and no load before
+this boot loaded Golden. A Reservation whose file cannot be written is refused
+with `PPU_BUSY`. Storage errors are logged with their errno name.
 
 Clock correction itself remains the best-effort PR #1525 pre-start sync
 ([pre-start time sync](pre-start-time-sync-v1.md)); no time service is added.

@@ -24,13 +24,12 @@ from plasma_core.models import PROTOCOL_VERSION
 from plasma_core.protocol import Frame
 from plasma_server.runtime_control import RuntimeControlServer
 from plasma_server.server import PlasmaServer
-from plasma_server.site_manager import PPUExecutionLease
 
 from .test_b3_runtime_control_socket import engine as bootstrap
 from .test_c3_programming_operations import ops_body, ops_stack
 from .test_c3_rest_flash_cycle import run, short_tmp
 from .test_ofe1b_resource_reuse_job_image import FW_A, submit
-from .test_runtime_activation import _m3_b3_refused, _m3_job, _m3_manager
+from .test_runtime_activation import _m3_job, _m3_manager
 from .test_site_job_admission import batch
 
 pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux AF_UNIX")
@@ -339,7 +338,7 @@ def test_a_crash_during_a_write_never_leaves_a_success(tmp_path, monkeypatch, ki
         try:
             path = restarted.output.root / request.job_id / "job_state.json"
             assert (job_state(restarted, request.job_id)["state"] if path.exists() else None) == expected
-            assert restarted.resource_reservation_snapshot()["reason"] == "RUNTIME_RESTARTED"
+            assert restarted.resource_reservation_snapshot()["state"] == "NONE"
             assert restarted.output.has_record(request.job_id)  # the ID stays refused
             assert refusal(lambda: restarted.enqueue(_m3_job(identity, 1))).code is ErrorCode.PPU_BUSY
         finally:
@@ -470,46 +469,4 @@ def test_control_status_never_reads_the_operation_state_file(tmp_path, monkeypat
                                 "quiesce_active": False}
             assert reads == []
             assert manager.ppu_snapshot()["operation_state"] == "BUSY" and reads == [1]
-    asyncio.run(scenario())
-
-
-@pytest.mark.parametrize("removed", ["fpga_identity", "expired"])
-def test_a_restart_decides_the_same_without_the_two_removed_writes(tmp_path, removed):
-    """Old files hold the FPGA pin or EXPIRED; new files stay as acquired."""
-    async def scenario():
-        async with batch(tmp_path) as (manager, _job, _token, _acquire):
-            kept = json.loads(manager._reservation_path.read_text())
-            assert kept["state"] == "ACTIVE"
-            with manager._execution_lock:
-                if removed == "fpga_identity":
-                    manager._reservation["job_ids"].add("job-1")
-                    manager._guard_reserved_fpga_identity("job-1", {"image_id": "image-a"})
-                    assert manager._reservation["fpga_identity"] == {"image_id": "image-a"}
-                    with pytest.raises(PlasmaError, match="FPGA identity changed"):
-                        manager._guard_reserved_fpga_identity("job-1", {"image_id": "image-b"})
-                    old = {**kept, "job_ids": ["job-1"], "fpga_identity": {"image_id": "image-a"}}
-                else:
-                    manager._execution_lease = PPUExecutionLease("rest_client", "batch-1", {"job-1"})
-                    manager._reservation["job_ids"].add("job-1")
-                    manager._reservation["deadline"] = 0
-                    assert manager._reservation_now()["state"] == "EXPIRED"
-                    assert json.loads(manager._reservation_path.read_text()) == kept
-                    old = {**kept, "job_ids": ["job-1"], "state": "EXPIRED"}
-                    manager._execution_lease = None
-        decided = []
-        for name, record in (("new", kept), ("old", old)):
-            (tmp_path / name).mkdir()
-            restarted, _identity, expected = _m3_manager(tmp_path, root=name)
-            restarted._reservation_path.write_text(json.dumps(record))
-            restarted, _identity, expected = _m3_manager(tmp_path, root=name)
-            view = restarted.resource_reservation_snapshot()
-            assert view["state"] == "RECOVERY_REQUIRED" and _m3_b3_refused(restarted)
-            assert refusal(lambda: restarted.resource_reservation(  # noqa: B023
-                "acquire", owner_id="batch-2", expected=expected)).code is ErrorCode.PPU_BUSY  # noqa: B023
-            persisted = json.loads(restarted._reservation_path.read_text())
-            for item in (view, persisted):
-                item.pop("recovery_id")
-                item.pop("epoch", None)
-            decided.append((view, persisted))
-        assert decided[0] == decided[1]
     asyncio.run(scenario())

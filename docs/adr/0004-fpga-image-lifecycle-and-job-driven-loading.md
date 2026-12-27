@@ -45,5 +45,5 @@ ADR-0003 (Proposed, 2026-10-17 amendment) made one fixed Universal FPGA image th
 ## Remaining gap
 
 - Already existed: Bundle v3 admission and install of Asset Sets, and read-only FPGA handoff resolution reporting `VERIFIED_NOT_LOADED` (see the handoff document).
-- A current-boot, verified Golden baseline allows the guarded load and can supersede a settled older FPGA journal. An unresolved in-flight entry or same-boot UNKNOWN remains fenced. The current Root can observe FPGA Manager state on a cold PYNQ-Z2, but has no independent electrical isolation or SAFE_OFF observation for unconfigured PL. Automatic load from that condition remains blocked.
+- A current-boot, verified Golden baseline allows the guarded load and can supersede an FPGA journal of an earlier boot, also one that a power loss left in flight (#1956). A same-boot in-flight entry or UNKNOWN remains fenced. The current Root can observe FPGA Manager state on a cold PYNQ-Z2, but has no independent electrical isolation or SAFE_OFF observation for unconfigured PL. Automatic load from that condition remains blocked.
 - Physical Job-driven switching and Universal v3 E/P/V qualification (UV3-HIL-01) remain NOT_RUN. The separate protected engineering and recovery operations retain their documented purpose.

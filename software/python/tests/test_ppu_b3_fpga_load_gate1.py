@@ -8,6 +8,7 @@ unchanged.
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
@@ -15,6 +16,7 @@ import re
 import subprocess
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -28,6 +30,7 @@ from .test_ppu_b3_z2_install_gate1 import (
     b3_request, build_generic_assets, make_coordinator,
 )
 from .test_ppu_bundle_v3_smoke_execution_gate1 import build_smoke
+from . import ppu_operation_state
 from .ppu_control_plane_fixture import staged_control_plane
 
 assets = load("ppu_b3_fpga_load_asset_set_gate1", "ppu_asset_set.py")
@@ -830,6 +833,7 @@ def fpga_resolve_server(tmp_path, decision="switch", switch=None):
         return (switch or switched)(used_paths, request)
 
     srv.fpga_resolve_runner = runner
+    srv.engine = SimpleNamespace(boot_id="boot-1")
     return srv, paths, runs
 
 
@@ -1054,6 +1058,73 @@ def test_fpga_resolve_worker_classifies_failures_from_the_coordinator_journal(
         assert record["result"]["coordinator_receipt"]["coordinator_state"] == journal_state
     else:
         assert record["result"] is None
+
+
+def _cut_during_the_load(tmp_path):
+    """The files as a PPU that lost power during a Job-driven load left them."""
+    left = {}
+
+    def cut(paths, request):
+        coordinator_journal(paths, request, "fpga_loading")
+        journal = json.loads(paths.coordinator_journal.read_text())
+        bootstrap._atomic_json(paths.coordinator_journal, {**journal, "transaction_id": "coordinator-cut"})
+        left.update({path: path.read_bytes() for path in (
+            paths.deployment_record, paths.coordinator_journal)})
+        raise subprocess.TimeoutExpired("resolve-fpga", 900)
+    srv, paths, runs = fpga_resolve_server(tmp_path, switch=cut)
+    srv.start_deployment(execute_body(paths, plan_fpga(srv)["transaction_id"]))
+    srv.deployment_thread.join(timeout=10)
+    for path, content in left.items():
+        path.write_bytes(content)
+    assert bootstrap._deployment_api_record(paths)["state"] == "running"
+    return srv, paths, runs, left
+
+
+def test_a_load_cut_by_a_reboot_ends_failed_and_the_next_load_is_admitted(tmp_path):
+    srv, paths, runs, _left = _cut_during_the_load(tmp_path)
+    ended = bootstrap._recover_interrupted_api_deployment(paths, "boot-2")
+    assert (ended["state"], ended["error_code"], ended["result"]) == (
+        "failed", "fpga_load_cut_by_reboot", None)
+    assert bootstrap._deployment_api_record(paths) == ended
+    journal = json.loads(paths.coordinator_journal.read_text())
+    assert (journal["state"], journal["error_code"]) == ("verify_failed", "fpga_load_cut_by_reboot")
+    assert len(runs) == 2                                   # nothing was sent again
+    assert not srv._bootstrap_unknown() and not srv._bootstrap_recovery_required()
+    assert bootstrap._recover_interrupted_api_deployment(paths, "boot-3") == ended
+    ppu_operation_state.publish(paths)                      # BOOTING -> POST -> IDLE
+    srv.fpga_resolve_runner = lambda used, request: (
+        {"decision": "switch", "code": "FPGA_SWITCH", "asset_set_sha256": LIBRARY_SHA,
+         "image_id": "z2-swd-opp-v1", "library": []} if "switch_to" not in request
+        else switched(used, request))
+    srv.start_deployment(execute_body(paths, plan_fpga(srv)["transaction_id"]))
+    srv.deployment_thread.join(timeout=10)
+    record = bootstrap._deployment_api_record(paths)
+    assert record["state"] == "succeeded", record
+
+
+@pytest.mark.parametrize("case", [
+    "same-boot", "boot-unknown", "record-without-boot", "bundle", "foreign-journal", "locked"])
+def test_a_cut_load_that_is_not_proven_to_be_of_another_boot_stays_fenced(tmp_path, case):
+    _srv, paths, _runs, left = _cut_during_the_load(tmp_path)
+    record = json.loads(left[paths.deployment_record])
+    journal = json.loads(left[paths.coordinator_journal])
+    if case == "record-without-boot":
+        del record["boot_id"]
+    elif case == "bundle":
+        record.update(kind="bundle", upload_id="b" * 32)
+    elif case == "foreign-journal":
+        journal["api_transaction_id"] = "f" * 32
+    bootstrap._atomic_json(paths.deployment_record, record)
+    bootstrap._atomic_json(paths.coordinator_journal, journal)
+    boot = {"same-boot": "boot-1", "boot-unknown": None}.get(case, "boot-2")
+    with ExitStack() as stack:
+        if case == "locked":
+            holder = stack.enter_context(open(paths.coordinator_lock, "a+b"))
+            paths.coordinator_lock.chmod(0o600)  # else refused for its mode, not for the lock
+            fcntl.flock(holder, fcntl.LOCK_EX)
+        fenced = bootstrap._recover_interrupted_api_deployment(paths, boot)
+    assert fenced["state"] == "recovery_required"
+    assert json.loads(paths.coordinator_journal.read_text())["state"] == "fpga_loading"
 
 
 def test_fpga_resolve_unreconciled_success_receipt_is_never_success(tmp_path):
