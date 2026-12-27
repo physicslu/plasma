@@ -106,6 +106,56 @@ _CI_ICPN_SQLITE_PATTERNS = (
     "test_manager_sqlite_selector.py",
     "test_manager_device_selector.py",
 )
+# The slowest files of the ordinary regression run in two parallel jobs. A file
+# that is not listed stays in "general", which always runs.
+# Manager and PPU Runtime together.
+_CI_INTEGRATION_FILES = frozenset({
+    "test_ack_replay_isolation.py",
+    "test_fpga_bundle_production_path.py",
+    "test_lom_p2a2_p0_runtime_readiness.py",
+    "test_lom_p2a2_p0_runtime_reconcile.py",
+    "test_manager_bootstrap_rest.py",
+    "test_programming_batch_lanes.py",
+    "test_programming_batch_repeat.py",
+    "test_programming_batch_targets.py",
+    "test_programming_profile_editor.py",
+    "test_programming_site_admission.py",
+    "test_reservation_long_batch.py",
+    "test_reservation_slow_storage.py",
+    "test_wo2_f2_m2_batch_once.py",
+})
+# PS/PPU only. This job removes controller/manager before it tests, so a listed
+# test that needs the Manager fails.
+_CI_PS_PPU_FILES = frozenset({
+    "test_c3_programming_operations.py",
+    "test_c3_rest_flash_cycle.py",
+    "test_client_server.py",
+    "test_lom_p2a2_p0_bootstrap_stdlib.py",
+    "test_opf_4a_openocd_reference.py",
+    "test_ppu_asset_execution_gate1.py",
+    "test_ppu_b3_fpga_load_gate1.py",
+    "test_ppu_bootstrap_deployment.py",
+    "test_ppu_bundle_v3_smoke_execution_gate1.py",
+    "test_ppu_fpga_static_qualification_gate1.py",
+    "test_ppu_full_copy_deployment.py",
+    "test_ppu_network_activation.py",
+    "test_ppu_open_provider_contract.py",
+    "test_ppu_package_receive_admission_pr1.py",
+    "test_ppu_single_active_asset_set_gate1.py",
+    "test_ppu_stage_c2_package_launcher.py",
+    "test_ppu_stage_c3_site_worker.py",
+    "test_ppu_stage_c_production_integration.py",
+    "test_receipt_end_of_life.py",
+    "test_reserved_identity_admission.py",
+    "test_runtime_slow_storage.py",
+    "test_runtime_status_ack_index.py",
+    "test_site_configuration_rest.py",
+    "test_site_job_admission.py",
+    "test_site_session_lifecycle.py",
+    "test_swd_native_c_compilation.py",
+    "test_z2_python_runtime_artifact.py",
+})
+_CI_FILE_SUITES = {"integration": _CI_INTEGRATION_FILES, "ps-ppu": _CI_PS_PPU_FILES}
 
 
 def _plasma_ci_test_suite(item: pytest.Item) -> str:
@@ -126,16 +176,27 @@ def _plasma_ci_test_suite(item: pytest.Item) -> str:
         return "packaging"
     if any(fnmatchcase(filename, pattern) for pattern in _CI_ICPN_SQLITE_PATTERNS):
         return "icpn-sqlite"
+    for suite, files in _CI_FILE_SUITES.items():
+        if filename in files:
+            return suite
     return "general"
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--plasma-ci-suite",
-        choices=("general", "icpn-sqlite", "packaging", "batch-stress", "mock-browser", "mock-cd", "ci-governance"),
+        choices=("general", "integration", "ps-ppu", "icpn-sqlite", "packaging", "batch-stress", "mock-browser", "mock-cd", "ci-governance"),
         default=None,
         help="Select a disjoint PLASMA CI test suite; absent means all tests",
     )
+
+
+def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
+    # Unlisted test files may import the Manager, which the ps-ppu job removes.
+    files = _CI_FILE_SUITES.get(config.getoption("--plasma-ci-suite"))
+    if files and collection_path.name.startswith("test_") and collection_path.name not in files:
+        return True
+    return None
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

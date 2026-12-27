@@ -144,6 +144,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       product: ${{ steps.delta.outputs.product }}
+      ps-ppu: ${{ steps.controller-only.outputs.ps-ppu }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -172,11 +173,32 @@ jobs:
           fi
           echo "product=$product" >> "$GITHUB_OUTPUT"
           echo "Python product tests required: $product" >> "$GITHUB_STEP_SUMMARY"
+      - name: Scope PS/PPU tests for a Controller-only PR
+        # Skips only when every change is a listed Manager module or a Manager
+        # test. The listed modules hold no authorization, admission, reservation,
+        # recovery or Receipt behaviour. Anything else, and main, runs the tests.
+        id: controller-only
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          required=true
+          allowed=$'^(M\tcontroller/manager/src/plasma_manager/(observation|persistence|poller)\\.py|[AM]\t(controller/manager/tests/test_manager|software/python/tests/test_(manager|programming))_[a-z0-9_]+\\.py)$'
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$PR_HEAD_SHA" =~ ^[0-9a-f]{40}$ &&
+                "$(git rev-parse HEAD^2 2>/dev/null || true)" == "$PR_HEAD_SHA" ]] &&
+             changes="$(git diff --no-renames --name-status HEAD^1 HEAD)" && [[ -n "$changes" ]] &&
+             other="$(grep -Ev "$allowed" <<< "$changes" || [[ $? == 1 ]])" && [[ -z "$other" ]]; then
+            required=false
+          fi
+          echo "ps-ppu=$required" >> "$GITHUB_OUTPUT"
+          echo "PS/PPU tests required: $required" >> "$GITHUB_STEP_SUMMARY"
 
   test:
     needs: scope
     if: needs.scope.outputs.product == 'true'
     runs-on: ubuntu-24.04
+    outputs:
+      tests: ${{ steps.source-evidence.outputs.reuse == 'true' && 'reused' || steps.pytest.outcome }}
 
     steps:
       - uses: actions/checkout@v4
@@ -418,6 +440,7 @@ jobs:
           echo "PLASMA_PRODUCT_CATALOG_DIR=$catalog" >> "$GITHUB_ENV"
           echo "Product Catalog artifact: $mode" >> "$GITHUB_STEP_SUMMARY"
       - name: Run pytest (PS / Python only; PL covered by pl-*.yml)
+        id: pytest
         if: steps.source-evidence.outputs.reuse != 'true'
         # CI suite routing is owned by software/python/tests/conftest.py.
         # Packaging runs explicitly; ICPN/SQLite has a dedicated path-filtered job.
@@ -562,6 +585,187 @@ jobs:
             ${{ runner.temp }}/controller-wheelhouse-sealed/promotion.json
           if-no-files-found: error
           retention-days: 30
+
+  test-integration:
+    # Slowest Manager + PPU Runtime files, listed in conftest.py.
+    needs: scope
+    if: needs.scope.outputs.product == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      tests: ${{ steps.source-evidence.outputs.reuse == 'true' && 'reused' || steps.pytest.outcome }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            software/python/pyproject.toml
+            software/python/ci-constraints.txt
+      - name: Install package
+        # Pinned so a dependency release between PR and merge cannot change the
+        # environment that the validation receipt is bound to.
+        run: >-
+          python -m pip install
+          -c software/python/ci-constraints.txt
+          --build-constraint software/python/ci-constraints.txt
+          -e "./software/python[dev]"
+      - name: Verify merged PR validation evidence for PS source suite
+        id: source-evidence
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1) || (github.event_name == 'pull_request' && github.event.action == 'synchronize')
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            python3 tools/ci/merged-validation-evidence.py check --previous-pr test-integration
+          else
+            python3 tools/ci/merged-validation-evidence.py check test-integration
+          fi
+      - name: Resolve verified Product Catalog artifact
+        if: steps.source-evidence.outputs.reuse != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          catalog="$RUNNER_TEMP/product-catalog"
+          mode="$(python tools/ci/component-artifact-cache.py restore --component icpn-catalog \
+            --payload "$catalog" --receipt "$RUNNER_TEMP/product-catalog-receipt.json")"
+          [[ "$mode" == HIT || "$mode" == MISS ]]
+          if [[ "$mode" == MISS ]]; then
+            mkdir "$catalog"
+            python controller/packaging/tools/control-station-runtime.py publish-catalog \
+              --output "$catalog/product.sqlite3" > "$catalog/product-revision.json"
+          fi
+          echo "PLASMA_PRODUCT_CATALOG_DIR=$catalog" >> "$GITHUB_ENV"
+          echo "Product Catalog artifact: $mode" >> "$GITHUB_STEP_SUMMARY"
+      - name: Run pytest (PS / Python only; PL covered by pl-*.yml)
+        id: pytest
+        if: steps.source-evidence.outputs.reuse != 'true'
+        run: python -m pytest -c software/python/pyproject.toml -q software/python/tests --plasma-ci-suite=integration --durations=30
+      - name: Record exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: python3 tools/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+      - name: Upload exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-merged-validation-v1-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  test-ps-ppu:
+    # Slowest PS/PPU files, listed in conftest.py.
+    needs: scope
+    if: needs.scope.outputs.product == 'true' && needs.scope.outputs.ps-ppu != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      tests: ${{ steps.source-evidence.outputs.reuse == 'true' && 'reused' || steps.pytest.outcome }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            software/python/pyproject.toml
+            software/python/ci-constraints.txt
+      - name: Install package
+        # Pinned so a dependency release between PR and merge cannot change the
+        # environment that the validation receipt is bound to.
+        run: >-
+          python -m pip install
+          -c software/python/ci-constraints.txt
+          --build-constraint software/python/ci-constraints.txt
+          -e "./software/python[dev]"
+      - name: Verify merged PR validation evidence for PS source suite
+        id: source-evidence
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1) || (github.event_name == 'pull_request' && github.event.action == 'synchronize')
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            python3 tools/ci/merged-validation-evidence.py check --previous-pr test-ps-ppu
+          else
+            python3 tools/ci/merged-validation-evidence.py check test-ps-ppu
+          fi
+      - name: Resolve verified Product Catalog artifact
+        if: steps.source-evidence.outputs.reuse != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          catalog="$RUNNER_TEMP/product-catalog"
+          mode="$(python tools/ci/component-artifact-cache.py restore --component icpn-catalog \
+            --payload "$catalog" --receipt "$RUNNER_TEMP/product-catalog-receipt.json")"
+          [[ "$mode" == HIT || "$mode" == MISS ]]
+          if [[ "$mode" == MISS ]]; then
+            mkdir "$catalog"
+            python controller/packaging/tools/control-station-runtime.py publish-catalog \
+              --output "$catalog/product.sqlite3" > "$catalog/product-revision.json"
+          fi
+          echo "PLASMA_PRODUCT_CATALOG_DIR=$catalog" >> "$GITHUB_ENV"
+          echo "Product Catalog artifact: $mode" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove the Manager so that a dependency on it fails
+        if: steps.source-evidence.outputs.reuse != 'true'
+        run: |
+          rm -r controller/manager
+          ! python -c "import plasma_manager" 2>/dev/null
+      - name: Run pytest (PS / Python only; PL covered by pl-*.yml)
+        id: pytest
+        if: steps.source-evidence.outputs.reuse != 'true'
+        run: python -m pytest -c software/python/pyproject.toml -q software/python/tests --plasma-ci-suite=ps-ppu --durations=30
+      - name: Record exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: python3 tools/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+      - name: Upload exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-merged-validation-v1-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  python-result:
+    # One verdict for the parallel jobs. A failed, cancelled or unexplained
+    # skipped job is never a pass, and neither is a job without a test result.
+    needs: [scope, test, test-integration, test-ps-ppu, swd-openocd-native]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every Python test job
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          needs = json.loads(os.environ["NEEDS"])
+          scope = needs.pop("scope")
+          outputs = scope["outputs"]
+          verifier_only = outputs.get("product") == "false"
+          controller_only = (os.environ["GITHUB_EVENT_NAME"] == "pull_request"
+                             and outputs.get("ps-ppu") == "false")
+          bad = [] if scope["result"] == "success" else ["scope"]
+          for name, job in needs.items():
+              skip = verifier_only or (name == "test-ps-ppu" and controller_only)
+              tested = name == "swd-openocd-native" or job["outputs"].get("tests") in ("success", "reused")
+              if not (job["result"] == "skipped" if skip else job["result"] == "success" and tested):
+                  bad.append(name)
+              print(name, job["result"], job["outputs"].get("tests", ""), "skip allowed" if skip else "")
+          raise SystemExit("Not a pass: " + ", ".join(bad) if bad else 0)
+          PY
 
   # Product OpenOCD integration and adapter admission are qualified by the
   # canonical Unified Engine workflow. This job only verifies ARMv7 C objects;

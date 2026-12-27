@@ -154,6 +154,19 @@ Primary responsibility:
 - PL source regressions;
 - software-owned repository/configuration checks executed by this workflow.
 
+The regression tests run in three parallel jobs. `software/python/tests/conftest.py` owns the file lists:
+
+| Job | Suite | Content |
+| --- | --- | --- |
+| `test` | `general` | every file that is not listed, and all non-pytest checks |
+| `test-integration` | `integration` | the slowest files that use the Manager and the PPU Runtime together |
+| `test-ps-ppu` | `ps-ppu` | the slowest PS/PPU files; the job removes `controller/manager` first, so a file that needs it fails |
+
+- A new test file runs in `general` until someone lists it. List a file only to balance the job times.
+- Only a PR may skip `test-ps-ppu`, and only when every changed file is a Manager test or one of the Manager modules named in the `scope` job. Safety, shared, deleted, renamed and unknown paths run everything. Main never uses this rule.
+- Each job has its own validation receipt. A skipped job has none, so main runs it.
+- `python-result` fails when a job failed, was cancelled, was skipped without that rule, or reported no test result.
+
 Device Catalog data-only changes do not trigger this workflow. Catalog-specific Python adapter behavior is validated by the Device Catalog domain where required.
 
 AI IC Support research data does not trigger this workflow merely because research artifacts exist in the same repository.
