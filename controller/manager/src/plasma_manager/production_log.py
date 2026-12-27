@@ -32,7 +32,7 @@ deleted by the Manager.
 
 Permanent record (#1957): ``production-history/`` holds, under the same file
 name, the same line of every event with its text byte for byte and only the
-JSON that Production History needs (``kept_data``). It is written once, after
+JSON that ``kept_data`` keeps: a PASS as a summary, a failure whole. It is written once, after
 the fsync that made those lines durable, so it never leads this log; start-up
 completes it from this log. Recovery never reads it.
 """
