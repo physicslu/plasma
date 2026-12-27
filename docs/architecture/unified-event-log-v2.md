@@ -223,10 +223,17 @@ written.
 | `CYCLE.SETTLED`, `BATCH.CONTINUE`, `BATCH.BLOCKED_DISPATCH`, `SITE.TERMINAL` | `record`: the history record. Attempts hold `KEPT_ATTEMPT`; the receipt summary has `image_sha256` (the programmed image's content) |
 | `BATCH.ACCEPTED` | `batch`: identity, ICPN, operations, policy, Profile, targets |
 | `RUN.ACCEPTED` | `image_sha256`: also for a Run that ends without a Receipt |
-| `RUN.RESULT`, not PASS | `result`: outcome, reason, Job, SAFE_OFF verdict and source, Site safety code, flash result, PPU error |
-| `RUN.EVIDENCE` with a PPU error | `error`: code, type, message, source, operation |
+| `RUN.RESULT`, not PASS | `set`, whole: outcome, reason, steps, Job and the full Receipt; `ppu_job`: the PPU's exact Job when no `RUN.EVIDENCE` holds it (SAFE_OFF not verified, identity mismatch). It is never a base for an ACK |
+| `RUN.EVIDENCE`, not PASS or with a failed attempt in the PPU's `attempt_history` | `evidence` and `evidence_sha256`, whole |
+| `RUN.SUBMIT_UNANSWERED`, `RUN.EVIDENCE_INVALID`, `BATCH.RESOURCE_ACTIVATION` that did not pass | the detail, whole |
 | `RUN.UNKNOWN_ACKNOWLEDGED` | the Run and its acknowledgement |
-| `LOG.OPEN` | `schema`, `previous_file` |
+| `LOG.OPEN` | `schema`, `previous_file`, `previous_complete` (see Reclaim) |
+
+- **A failure keeps everything the Manager had** (FAIL, OUTCOME_UNKNOWN,
+  BLOCKED, cancelled, timed out), also when a later attempt passed. Only a
+  PASS is reduced to its summary. Older Managers kept a summary (`result`,
+  `error`) of failures too; those files are not rewritten, except the newest
+  one at start-up.
 
 - **It never leads.** Lines are written to it once, right after the fsync that
   made them durable, without an fsync of its own. Rotation fsyncs it before
@@ -269,11 +276,17 @@ any doubt keeps it:
   holds them whole.
 - Its `LOG.OPEN` has `reclaimable`. Older Managers never wrote this, so their
   files are never deleted automatically.
-- Its permanent copy is known to be complete and on disk. For a file this
-  process wrote, rotation has checked and synced both. For an earlier file,
-  start-up compares every line and syncs the copy. After that only the
-  identity of both files is checked (device, inode, size, times), so rotation
-  reads no content. A change that keeps all of these is not seen.
+- The next file says that its permanent copy is complete and on disk. Rotation
+  checks and syncs both, then writes their identity (inode, size, times) as
+  `previous_complete` in the new `LOG.OPEN`, which the permanent copy keeps.
+  Reclaim reads that one line and compares the identity; it never reads the
+  content of an old file, and neither does start-up. A file without this proof
+  is never deleted automatically: a file of an older Manager, one with a
+  damaged end, or one whose successor lost its permanent copy. A change that
+  keeps the identity is not seen. Files that were copied or restored have a
+  new identity and stay.
+- Start-up reads only the last file: it is needed for recovery anyway, and a
+  crash can have cut its permanent copy short.
 
 Normally two files stay, and at most two more for each open Run; the number of
 programmed ICs does not matter. The new file and HEAD are durable before

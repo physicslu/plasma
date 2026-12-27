@@ -32,7 +32,7 @@ deleted by the Manager.
 
 Permanent record (#1957): ``production-history/`` holds, under the same file
 name, the same line of every event with its text byte for byte and only the
-JSON that Production History needs (``kept_data``). It is written once, after
+JSON that ``kept_data`` keeps: a PASS as a summary, a failure whole. It is written once, after
 the fsync that made those lines durable, so it never leads this log; start-up
 completes it from this log. Recovery never reads it.
 """
@@ -259,9 +259,8 @@ KEPT_BATCH = ("batch_id", "start_id", "icpn", "operation", "operations", "source
               "ppu_class", "profile", "target_finalization", "targets", "started_at")
 KEPT_ATTEMPT = ("attempt", "cycle_index", "run_id", "job_id", "outcome", "reason", "safe_off",
                 "safe_off_state", "retry", "started_at", "finished_at", "acknowledged")
-KEPT_RECEIPT = ("job_id", "safe_off", "safe_off_state", "safe_off_source", "site_safety",
-                "flash_result", "error")
-KEPT_ERROR = ("error_code", "error_type", "message", "failure_source", "operation", "recoverable")
+#: The whole detail of a failure. Not the entity it changes: nothing replays it.
+KEPT_FAILURE = ("set", "ppu_job", "evidence", "evidence_sha256", "evidence_ref", "reason")
 
 
 def _pick(source: Mapping[str, Any], keys: Iterable[str]) -> dict[str, Any]:
@@ -279,6 +278,23 @@ def history_record(data: Mapping[str, Any]) -> dict[str, Any] | None:
             "receipt": (change.get("cycle_last") or {}).get("receipt")}
 
 
+def _shows_failure(name: str, data: Mapping[str, Any]) -> bool:
+    """Whether this line holds evidence of something that did not PASS, also
+    of an attempt that a later one repaired."""
+    change = data.get("set") or {}
+    if name == "RUN.RESULT":
+        return change.get("outcome") != "PASS"
+    if name == "RUN.EVIDENCE":
+        evidence = data.get("evidence") or {}
+        return evidence.get("outcome") != "PASS" or any(
+            attempt.get("state") != "success"
+            for attempt in (evidence.get("job") or {}).get("attempt_history") or ())
+    if name == "BATCH.RESOURCE_ACTIVATION":
+        return any(done.get("result") != "PASS"
+                   for done in (change.get("resource_activation") or {}).values())
+    return name in ("RUN.SUBMIT_UNANSWERED", "RUN.EVIDENCE_INVALID")
+
+
 def kept_data(name: str, data: Mapping[str, Any]) -> dict[str, Any]:
     """The JSON of one event that is kept permanently (#1957)."""
     record = history_record(data)
@@ -288,23 +304,14 @@ def kept_data(name: str, data: Mapping[str, Any]) -> dict[str, Any]:
             if "attempts" in record else {})}}
     change = data.get("set") or {}
     if name == "LOG.OPEN":
-        return _pick(data, ("schema", "previous_file"))
+        return _pick(data, ("schema", "previous_file", "previous_complete"))
     if name == "RUN.ACCEPTED":
         return _pick(data, ("image_sha256",))
     if name == "BATCH.ACCEPTED":
         return {"batch": _pick(data.get("new") or {}, KEPT_BATCH)}
     if name == "RUN.UNKNOWN_ACKNOWLEDGED":
         return {**_pick(data, ("entity", "key")), "set": _pick(change, ("acknowledged",))}
-    if name == "RUN.RESULT" and change.get("outcome") != "PASS":
-        receipt = _pick(change.get("receipt") or {}, KEPT_RECEIPT)
-        if receipt.get("error"):
-            receipt["error"] = _pick(receipt["error"], KEPT_ERROR)
-        return {"result": {**_pick(change, ("outcome", "reason")), **receipt}}
-    if name == "RUN.EVIDENCE":
-        # The PPU's error is in this line only (D5).
-        error = ((data["evidence"].get("job") or {}).get("result") or {}).get("error")
-        return {"error": _pick(error, KEPT_ERROR)} if error else {}
-    return {}
+    return _pick(data, KEPT_FAILURE) if _shows_failure(name, data) else {}
 
 
 def kept_line(line: bytes, name: str, data: Mapping[str, Any]) -> bytes:
@@ -627,9 +634,10 @@ class ProductionLog:
         self._console: collections.deque[dict[str, Any]] = collections.deque(maxlen=CONSOLE_CAPACITY)
         self._open: dict[str, dict[str, Any]] = {}
         self._first_file: dict[str, dict[str, str]] = {}
-        #: Identity of each closed file and of its permanent copy, once the
-        #: copy is known to be complete and on disk (``_reclaim``).
-        self._pairs: dict[str, tuple[tuple[int, ...], ...]] = {}
+        #: ``_pair`` of the last closed file, once its permanent copy is known
+        #: to be complete and on disk. The next LOG.OPEN records it.
+        self._complete: list[Any] | None = None
+        self._changed: set[str] = set()  # files ``_reclaim`` already reported
         #: Process epoch: a Console line is ``(epoch, seq)``.
         self.epoch = secrets.token_hex(8)
         self.stats: collections.Counter[str] = collections.Counter()
@@ -750,21 +758,17 @@ class ProductionLog:
                                          f"{kept[-1]} has no production-log file")
             first = kept[-1] if kept else self.recovered_from
             for name in own:
-                self._complete_history_file(
-                    name, first is not None and file_order(name) >= file_order(first))
+                if first is not None and file_order(name) >= file_order(first):
+                    self._complete_history_file(name)
             if os.name != "nt":
                 _fsync_directory(self.history)
         except OSError as exc:
             raise ProductionLogError("PRODUCTION_HISTORY_UNAVAILABLE", str(exc)) from exc
 
-    def _complete_history_file(self, name: str, add: bool) -> None:
-        """``add`` what the permanent file lacks. An older file is only
-        compared, and only if it could be reclaimed."""
+    def _complete_history_file(self, name: str) -> None:
         path = self.history / name
         with (self.directory / name).open("rb") as stream:
             marked = b'"reclaimable":true' in stream.readline().rpartition(b"\t")[2]
-        if not add and not (marked and path.exists()):
-            return
         have = path.read_bytes() if path.exists() else b""
         same, missing, last, whole = 0, bytearray(), 0, 0
         for _offset, length, record in iter_lines(self.directory / name):
@@ -775,8 +779,6 @@ class ProductionLog:
                 same += len(line)
             else:
                 missing += line
-        if not add and (missing or same != len(have)):
-            return
         for line in have[same:].split(b"\n")[:-1]:
             try:
                 ahead = parse_line(line)["seq"] > last
@@ -797,12 +799,15 @@ class ProductionLog:
                 stream.write(missing)
                 stream.flush()
             os.fsync(stream.fileno())
-        if marked and whole == (self.directory / name).stat().st_size:  # no torn or damaged line
-            self._pairs[name] = self._pair(name)
+        # Only a file of a version that marks them, without a torn or damaged line.
+        self._complete = (self._pair(name) if marked and whole ==
+                          (self.directory / name).stat().st_size else None)
 
-    def _pair(self, name: str) -> tuple[tuple[int, ...], ...]:
-        return tuple(self._file_stamp(_stat_named_file(directory / name))
-                     for directory in (self.directory, self.history))
+    def _pair(self, name: str) -> list[Any]:
+        """The name and identity of a log file and its permanent copy. Without
+        the device: its number may change at a reboot."""
+        return [name, *(list(self._file_stamp(_stat_named_file(directory / name))[1:])
+                        for directory in (self.directory, self.history))]
 
     def _check_history(self) -> None:
         if self._kept_fd is None:
@@ -1207,6 +1212,7 @@ class ProductionLog:
             "max_file_bytes": self.max_file_bytes if max_file_bytes is None else max_file_bytes}
         if self.history is not None:
             data["reclaimable"] = True  # an older Manager never wrote this mark
+            data["previous_complete"] = self._complete
         if reason == "startup":
             data.update(recovered_from=self.recovered_from, recovered_last_seq=self._seq,
                         tail_bytes_not_applied=self.tail_bytes,
@@ -1244,7 +1250,7 @@ class ProductionLog:
             self._active_stamp = self._check_active(0, unchanged=False)
             try:
                 if previous is not None and self.history is not None:
-                    self._pairs[previous] = self._pair(previous)  # written, checked, synced here
+                    self._complete = self._pair(previous)  # written, checked, synced here
                 line = self._open_line(name, reason, previous=previous)
                 if len(line) > self.max_file_bytes:
                     self._failure = "PRODUCTION_LOG_FILE_LIMIT"
@@ -1284,30 +1290,36 @@ class ProductionLog:
         held, the new file and HEAD are durable). Open Batches and Starts are
         whole in LOG.OPEN; an open Run (no ACK yet, UNKNOWN not acknowledged)
         also keeps the files of its first line and its evidence. The active
-        file and the one before it always stay. Any doubt keeps the file. No
-        content is read here: ``_pairs`` says which copies are complete."""
+        file and the one before it always stay. Any doubt keeps the file. Only
+        one first line is read: the next file's says that the copy is complete."""
         names, runs = _log_files(self.directory), self._open.get("run", {})
         first = [self._first_file.get("run", {}).get(key) for key in runs]
         if names[-1] != self._file or None in first:
             return
         needed = {*first, *((run.get("evidence_ref") or {}).get("file") for run in runs.values())}
-        gone, size, stay = [], 0, []
+        gone, size, stay, kept = [], 0, [], _log_files(self.history or self.directory)
         for name in names[:-2]:
-            if name in needed or name not in self._pairs or len(gone) >= RECLAIM_FILES:
+            if name in needed or name in self._changed or len(gone) >= RECLAIM_FILES:
                 continue
             try:
-                if self._pair(name) != self._pairs[name]:
+                after = next(n for n in kept if file_order(n) > file_order(name))
+                with (self.history or self.directory).joinpath(after).open("rb") as stream:
+                    proof = parse_line(stream.readline()[:-1])["data"].get("previous_complete")
+                if not proof or proof[0] != name:
+                    continue  # an older Manager wrote it, or its end is damaged
+                if self._pair(name) != proof:
                     raise FileNotFoundError("changed")
                 (self.directory / name).unlink()
+            except (StopIteration, ValueError):
+                continue
             except OSError as exc:  # for example open in another program: next time
                 stay.append(f"{name} {type(exc).__name__}")
-                if not isinstance(exc, FileNotFoundError):
-                    continue
-                stay[-1] = f"{name} it or its permanent copy was changed or removed"
+                if isinstance(exc, FileNotFoundError):
+                    stay[-1] = f"{name} it or its permanent copy was changed or removed"
+                    self._changed.add(name)
             else:
                 gone.append(name)
-                size += self._pairs[name][0][2]
-            del self._pairs[name]
+                size += proof[1][1]
         if gone or stay:
             self.stats["reclaimed_files"] += len(gone)
             self.append([event(

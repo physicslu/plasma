@@ -141,15 +141,21 @@ def test_a_run_of_unknown_origin_stops_every_deletion(tmp_path, monkeypatch):
     assert names(log)[:-1] == have
 
 
+def without_proof(line):
+    head, _, data = line.partition(b"\t")
+    data = json.loads(data)
+    del data["previous_complete"]
+    return head + b"\t" + pl._dumps(data) + b"\n"
+
+
 @pytest.mark.parametrize("how", ["unmarked", "false"])
 def test_a_file_without_the_mark_is_never_deleted(tmp_path, monkeypatch, how):
     """Written by a Manager before this change (also #1957 PR 1)."""
     frame = pl.ProductionLog._open_line
 
     def older(self, *args, **kwargs):
-        line = frame(self, *args, **kwargs)
-        return line.replace(b'"reclaimable":true', b'"reclaimable":false' if how == "false"
-                            else b'"older":true')
+        return without_proof(frame(self, *args, **kwargs)).replace(
+            b'"reclaimable":true', b'"reclaimable":false' if how == "false" else b'"older":true')
     with monkeypatch.context() as patch:
         patch.setattr(pl.ProductionLog, "_open_line", older)
         no_reclaim(patch)
@@ -189,7 +195,7 @@ def other_text(path):
 @pytest.mark.parametrize("restart", [False, True])
 @pytest.mark.parametrize("damage", [cut, longer, other_json, other_text, os.unlink])
 def test_a_file_whose_permanent_record_differs_stays(tmp_path, monkeypatch, damage, restart):
-    """Seen by its identity while the Manager runs, by its content at start-up."""
+    """Seen by its identity, which the next file records, also after a restart."""
     with monkeypatch.context() as patch:
         no_reclaim(patch)
         log = fill(tmp_path)
@@ -204,10 +210,11 @@ def test_a_file_whose_permanent_record_differs_stays(tmp_path, monkeypatch, dama
             assert (log.history / target).read_bytes() == left       # never repaired silently
     for _ in range(3):
         log.rotate("manual")
-    assert target in names(log) and len(names(log)) == 3
+    # A removed copy also held the proof of the file before it: both stay.
+    assert target in names(log) and len(names(log)) == (4 if damage is os.unlink else 3)
     notes = [entry for entry in reclaimed(log) if target in entry["line"].split("; kept")[-1]
              and "; kept" in entry["line"]]
-    assert len(notes) == (0 if restart else 1)                       # said once
+    assert len(notes) == 1                                           # said once
     assert all(entry["severity"] == "WARN" for entry in notes)
 
 
@@ -225,19 +232,44 @@ def test_a_file_with_a_torn_end_stays(tmp_path):
     assert names(log)[0] == torn and len(names(log)) == 3
 
 
-def test_a_restart_compares_what_it_did_not_write_and_a_rotation_reads_nothing(tmp_path, monkeypatch):
+def test_neither_a_restart_nor_a_rotation_reads_an_older_file(tmp_path, monkeypatch):
+    """Start-up reads the last file only; the next file's first line says that
+    an older one is complete."""
     with monkeypatch.context() as patch:
         no_reclaim(patch)
         log = fill(tmp_path, files=4)
         log.close()
-    log = opened(tmp_path, Clock())
-    assert set(log._pairs) == set(names(log)[:-1])
-    monkeypatch.setattr(pl.Path, "read_bytes", lambda self: pytest.fail(f"read {self}"))
-    have = names(log)
-    log.rotate("manual")
-    log.rotate("manual")
-    log.rotate("manual")
+    have, read = names(log), []
+    lines, whole = pl.iter_lines, pl.Path.read_bytes
+    with monkeypatch.context() as patch:
+        patch.setattr(pl, "iter_lines", lambda path, **k: (read.append(path.name), lines(path, **k))[1])
+        patch.setattr(pl.Path, "read_bytes", lambda self: (read.append(self.name), whole(self))[1])
+        log = opened(tmp_path, Clock())
+        assert not set(read) & set(have[:-1])
+        read.clear()
+        for _ in range(3):
+            log.rotate("manual")
+        assert not set(read) & set(have)
     assert not set(have[:-1]) & set(names(log))
+
+
+def test_a_marked_file_without_the_proof_is_never_deleted(tmp_path, monkeypatch):
+    """Written by #1966, which kept the proof in memory only."""
+    frame = pl.ProductionLog._open_line
+
+    def older(self, *args, **kwargs):
+        return without_proof(frame(self, *args, **kwargs))
+    with monkeypatch.context() as patch:
+        patch.setattr(pl.ProductionLog, "_open_line", older)
+        log = fill(tmp_path, files=4)
+        log.close()
+    old = names(log)
+    assert len(old) == 5
+    log = opened(tmp_path, Clock())
+    for _ in range(5):
+        log.rotate("manual")
+    # Its last file was compared at this start-up like any last file.
+    assert names(log)[:-2] == old[:-1]
 
 
 @pytest.mark.parametrize("restart", [False, True])
@@ -472,7 +504,12 @@ def test_the_mark_is_the_only_change_of_the_format(tmp_path):
     first = pl.parse_line((log.directory / log._file).read_bytes().splitlines()[0])
     assert first["data"]["reclaimable"] is True
     assert json.loads((log.history / log._file).read_bytes().splitlines()[0].split(b"\t")[1]) == {
-        "schema": pl.SCHEMA, "previous_file": None}
+        "schema": pl.SCHEMA, "previous_file": None, "previous_complete": None}
+    assert first["data"]["previous_complete"] is None
+    done = log._file
+    log.rotate("manual")
+    proof = pl.parse_line((log.history / log._file).read_bytes().splitlines()[0])["data"]
+    assert proof["previous_complete"] == log._pair(done) and proof["previous_file"] == done
 
 
 def test_a_new_log_after_an_archive_deletes_nothing_and_keeps_all_history(tmp_path):
