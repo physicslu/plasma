@@ -1,6 +1,6 @@
 # ADR-0010 — Unified 8-Site Scheduler: Manual Repeat / Automation Work Order
 
-- **Status:** Accepted. Lanes and Manual Repeat are implemented; Work Order quantity in the Manager with AF-02 PR 1 (Mock only, not deployed); fixture and MES handshake pending
+- **Status:** Accepted. Lanes and Manual Repeat are implemented; Work Order quantity with AF-02 (Mock only, not deployed); fixture and MES handshake pending
 - **Decision date:** 2026-11-15
 - **Owner scope:** Contract freeze only. No executable change, deployment, Gate 2 merge or physical HIL authorisation.
 - **Normative design details:** [Unified 8-Site Scheduler, Manual Repeat and Work Order Quantity v1](../architecture/unified-8site-scheduler-repeat-work-order-v1.md)

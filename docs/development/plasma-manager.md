@@ -273,9 +273,9 @@ client. A client that will not use a start voids it; otherwise it ends after 30 
 ### Work Orders (AF-02)
 
 A Work Order is a number of good units to make on a set of Sites, over as many
-Batches as it takes. Manager only: there is no Console page, no BFF or remote
-machine route and no `plasmactl` command yet, and no Handler interface (AF-03).
-Checked with Mock PPUs only.
+Batches as it takes. Clients: REST, `plasmactl work-order`, and machines on
+other hosts at `/api/machine/programming/work-orders`. There is no Console page
+and no Handler interface yet (AF-03). Checked with Mock PPUs only.
 
 ```text
 POST /api/programming/work-orders

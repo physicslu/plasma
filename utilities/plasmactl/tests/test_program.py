@@ -22,6 +22,7 @@ from plasma_cli.main import main
 
 STOP = "STOP_QUEUING"
 VOID = "VOID_UNSTARTED_START"
+ORDERS = "/api/programming/work-orders"
 
 
 class FakeManager:
@@ -37,6 +38,7 @@ class FakeManager:
         self.never_finish = False
         self.lock = threading.Lock()
         self.gets = []
+        self.orders: dict[str, dict] = {}
 
     # -- model ---------------------------------------------------------------
     def admit(self, body: dict) -> dict:
@@ -125,6 +127,14 @@ def make_handler(manager: FakeManager):
         def do_GET(self):  # noqa: N802
             with manager.lock:
                 manager.gets.append(self.path)
+                if self.path == ORDERS:
+                    return self.reply(200, {"ok": True, "work_orders": list(manager.orders.values())})
+                if self.path.startswith("/api/programming/history?"):
+                    return self.reply(200, {"ok": True, "records": []})
+                if self.path.startswith(ORDERS + "/"):
+                    order = manager.orders.get(self.path.removeprefix(ORDERS + "/"))
+                    return (self.refuse(404, "work_order_not_found") if order is None
+                            else self.reply(200, {"ok": True, "work_order": order}))
                 if m := re.fullmatch(r"/api/programming/batches/([0-9a-f]{32})(?:\?view=observation)?", self.path):
                     batch = manager.batches.get(m.group(1))
                     if batch is None:
@@ -150,6 +160,16 @@ def make_handler(manager: FakeManager):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             with manager.lock:
                 manager.posts.append((self.path, body))
+                if self.path.startswith(ORDERS):
+                    if manager.fault == "refuse":
+                        return self.refuse(409, "work_order_conflict")
+                    if manager.fault == "lose_after_admit":
+                        return self.reply(502, {"ok": False})
+                    closed = self.path.removeprefix(ORDERS + "/").removesuffix("/close")
+                    order = ({**body, "status": "OPEN"} if self.path == ORDERS
+                             else {**manager.orders[closed], "status": "CLOSED"})
+                    manager.orders[order["work_order_id"]] = order
+                    return self.reply(200, {"ok": True, "duplicate": False, "work_order": order})
                 if self.path == "/api/programming/starts":
                     assert body == {"kind": "batch"}
                     start = secrets.token_hex(16)
@@ -790,3 +810,87 @@ def test_progress_line_shows_cycle_counters(repeat_manager, tmp_path, image, cap
     bid = output(capsys)["batch_id"]
     line = programming._progress_line(repeat_manager.view(repeat_manager.batches[bid]))
     assert "z2:1 c1/2 P1 F0 R0 WAITING REPLACE_IC" in line
+
+
+# ------------------------------------------------------------- Work Orders (AF-02)
+
+def order(manager, action, *extra, order_id="WO-1.a"):
+    return main(["work-order", action, "--manager-url", manager.url, "--work-order", order_id, *extra])
+
+
+def state(manager, image, *extra, **kwargs):
+    return order(manager, "submit", "--lot", "L 7", "--icpn", "STM32F103C8T6", "--image", str(image),
+                 "--target", "z2:1,2", "--revision", "1", "--target-quantity", "9", "--max-makeup", "2",
+                 *extra, **kwargs)
+
+
+def test_order_statement_holds_exactly_what_was_given(manager, image, capsys):
+    assert state(manager, image) == 0
+    stated = {"work_order_id": "WO-1.a", "revision": 1, "lot": "L 7", "icpn": "STM32F103C8T6",
+              "operations": ["erase", "program", "verify"], "target_quantity": 9, "max_makeup": 2,
+              "targets": [{"ppu_alias": "z2", "site_ids": [1, 2]}],
+              "source_sha256": hashlib.sha256(image.read_bytes()).hexdigest()}
+    assert manager.posts == [(ORDERS, stated)] and output(capsys)["result"] == "ACCEPTED"
+    assert state(manager, image, "--profile", "p:1:3", "--target-finalization", "RESET_RUN") == 0
+    assert manager.posts[1] == (ORDERS, {**stated, "profile": {"profile_id": "p:1", "revision": 3},
+                                         "target_finalization": "RESET_RUN"})
+
+
+@pytest.mark.parametrize("status, code", [("OPEN", 5), ("COMPLETED", 0), ("CLOSED", 1), ("SHORTAGE", 1),
+                                          ("UNKNOWN_UNRESOLVED", 3), ("NEW_STATE", 3), (None, 3)])
+def test_show_reports_the_state_and_only_reads(manager, capsys, status, code):
+    manager.orders["WO-1.a"] = {"work_order_id": "WO-1.a", "status": status}
+    assert order(manager, "show") == code
+    assert output(capsys)["work_order"]["status"] == status and manager.posts == []
+
+
+def test_close_list_and_history(manager, image, capsys):
+    state(manager, image)
+    assert order(manager, "close") == 0
+    assert manager.posts[-1] == (f"{ORDERS}/WO-1.a/close", {"close": "CLOSE_WORK_ORDER"})
+    capsys.readouterr()
+    assert main(["work-order", "list", "--manager-url", manager.url]) == 0
+    assert [w["status"] for w in output(capsys)["work_orders"]] == ["CLOSED"]
+    assert main(["program", "history", "--manager-url", manager.url, "--date", "2026-12-28&x=1"]) == 0
+    assert manager.gets[-1] == "/api/programming/history?date=2026-12-28%26x%3D1&offset=0&limit=100"
+
+
+@pytest.mark.parametrize("fault, code, result", [("refuse", 4, "REFUSED"), ("lose_after_admit", 3, "OUTCOME_UNKNOWN")])
+def test_order_refusal_and_lost_answer_are_told_apart_and_sent_once(manager, image, capsys, fault, code, result):
+    manager.fault = fault
+    assert state(manager, image) == code
+    assert output(capsys)["result"] == result and len(manager.posts) == 1
+
+
+def test_unknown_order_and_foreign_answer(manager, capsys):
+    assert order(manager, "show") == 4
+    manager.orders["WO-1.a"] = {"work_order_id": "WO-1", "status": "COMPLETED"}
+    assert order(manager, "show") == 2
+
+
+@pytest.mark.parametrize("order_id", ["", "..", "../starts", "WO/1", "WO%2f1", "WO 1", "A" * 65, "WO?x", "WO\n"])
+def test_an_order_id_never_changes_the_path(manager, image, order_id):
+    assert [state(manager, image, order_id=order_id), order(manager, "show", order_id=order_id),
+            order(manager, "close", order_id=order_id)] == [2, 2, 2]
+    assert manager.gets == [] and manager.posts == []
+
+
+REFERENCE = ("--work-order", "WO-1", "--work-order-revision", "2", "--load-seq", "7")
+
+
+def test_batch_names_its_order_and_profile_and_the_journal_keeps_them(manager, tmp_path, image, capsys):
+    assert submit(manager, tmp_path, image, *REFERENCE, "--profile", "p:1") == 0
+    body = manager.posts[1][1]
+    named = {"work_order": {"work_order_id": "WO-1", "revision": 2, "load_seq": 7},
+             "profile": {"profile_id": "p", "revision": 1}}
+    assert {key: body[key] for key in named} == named and "repeat" not in body
+    policy = json.loads((tmp_path / "journal.json").read_text())["policy"]
+    assert {key: policy[key] for key in named} == named
+
+
+@pytest.mark.parametrize("extra", [REFERENCE[:2], REFERENCE[:4], REFERENCE[2:], (*REFERENCE, "--repeat", "2"),
+                                   ("--work-order", "../x", *REFERENCE[2:]), ("--profile", "p"), ("--profile", ":1"),
+                                   ("--profile", "p:x")])
+def test_incomplete_order_reference_or_profile_sends_nothing(manager, tmp_path, image, extra):
+    assert submit(manager, tmp_path, image, *extra) == 2
+    assert manager.posts == [] and not (tmp_path / "journal.json").exists()

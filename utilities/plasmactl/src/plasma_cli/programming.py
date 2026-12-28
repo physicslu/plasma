@@ -22,6 +22,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import stat
 import sys
 import time
@@ -77,7 +78,8 @@ def build_request(*, icpn: str, operations: list[str], targets: tuple[Target, ..
                   image: Path | None = None, bundle: Path | None = None,
                   address: int | None = None, length: int | None = None,
                   retry_limit: int = 0, stop_after_failed_sites: int | None = None,
-                  repeat: int = 1, replace_ic: bool = True
+                  repeat: int = 1, replace_ic: bool = True, profile: str | None = None,
+                  target_finalization: str | None = None, work_order: dict | None = None
                   ) -> tuple[dict, dict]:
     """The Batch body (without start_id) and its journal-safe description.
 
@@ -99,6 +101,14 @@ def build_request(*, icpn: str, operations: list[str], targets: tuple[Target, ..
     if repeat > 1:
         # repeat=1 keeps the exact pre-Repeat request: one Cycle never pauses.
         body.update(repeat=repeat, replace_ic_before_next_cycle=bool(replace_ic))
+    body.update(binding(profile, target_finalization))
+    if work_order is not None:
+        # One unit per Site: the Manager refuses any `repeat` in such a Batch.
+        if repeat > 1:
+            raise FleetError("a Work Order Batch programs one unit per Site: no --repeat")
+        require_order_id(work_order["work_order_id"])
+        del body["repeat"]
+        body["work_order"] = work_order
     sources = [s for s in (image, bundle) if s is not None]
     takes_image = "program" in operations or "verify" in operations
     source: dict
@@ -119,6 +129,19 @@ def build_request(*, icpn: str, operations: list[str], targets: tuple[Target, ..
         body.update(address=address, length=length)
         source = {"kind": "erase-range", "address": address, "length": length}
     return body, source
+
+
+def binding(profile: str | None, target_finalization: str | None) -> dict:
+    """The optional Profile revision (ID:REVISION) and Completion Policy."""
+    fields: dict = {}
+    if profile is not None:
+        profile_id, _, revision = profile.rpartition(":")
+        if not profile_id or re.fullmatch(r"[0-9]{1,9}", revision) is None:
+            raise FleetError("--profile must be PROFILE_ID:REVISION")
+        fields["profile"] = {"profile_id": profile_id, "revision": int(revision)}
+    if target_finalization is not None:
+        fields["target_finalization"] = target_finalization
+    return fields
 
 
 class Journal:
@@ -185,7 +208,8 @@ def submit(url: str, body: dict, source: dict, journal_path: Path, *,
         "schema": JOURNAL_SCHEMA, "manager_url": url, "icpn": body["icpn"],
         "operations": body["operations"], "targets": body["targets"], "source": source,
         "policy": {k: body[k] for k in ("repeat", "replace_ic_before_next_cycle",
-                                        "retry_limit", "stop_policy") if k in body},
+                                        "retry_limit", "stop_policy", "profile",
+                                        "target_finalization", "work_order") if k in body},
         "start_post_count": 1, "start_id": None, "batch_post_count": 0,
         "submission": "NOT_SUBMITTED", "batch_id": None, "reason": None})
     try:
@@ -448,6 +472,51 @@ def stop_queuing(url: str, batch_id: str, *, timeout: float = 5.0) -> tuple[dict
                 "stop": "OUTCOME_UNKNOWN"}, EXIT_UNKNOWN
     return {"schema": "plasma.utility.program-stop.v1", "batch_id": batch_id,
             "stop": "STOP_QUEUING_RECORDED", "batch": summarize_batch(batch)}, EXIT_PASS
+
+
+# ---------------------------------------------------------------- Work Orders
+ORDERS = "/api/programming/work-orders"
+ORDER_SCHEMA = "plasma.utility.work-order.v1"
+CLOSE_TOKEN = "CLOSE_WORK_ORDER"
+_ORDER_EXIT = {"COMPLETED": EXIT_PASS, "OPEN": EXIT_IN_PROGRESS, "SHORTAGE": EXIT_NOT_PASS,
+               "CLOSED": EXIT_NOT_PASS, "UNKNOWN_UNRESOLVED": EXIT_UNKNOWN}
+
+
+def require_order_id(value: str) -> str:
+    """It becomes a part of the URL path, so nothing else may pass."""
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", value) is None:
+        raise FleetError("the Work Order ID must match [A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+    return value
+
+
+def work_order(url: str, order_id: str, body: dict | None = None, *, close: bool = False,
+               timeout: float = 10.0) -> tuple[dict, int]:
+    """Show an order, state one (create or revise) or close it: one request.
+
+    The Manager alone decides and counts. The same statement or close may be
+    given again after a lost answer; it never starts a unit by itself.
+    """
+    route = f"{ORDERS}/{require_order_id(order_id)}"
+    try:
+        if close:
+            answer = manager_call(url, "POST", route + "/close", {"close": CLOSE_TOKEN}, timeout=timeout)
+        elif body is not None:
+            answer = manager_call(url, "POST", ORDERS, body, timeout=timeout)
+        else:
+            answer = manager_call(url, "GET", route, timeout=timeout)
+    except ManagerRefused as exc:
+        return {"schema": ORDER_SCHEMA, "work_order_id": order_id, "result": "REFUSED",
+                "reason": f"{exc.code}: {exc.message}"}, EXIT_NOT_ACCEPTED
+    except ManagerUnknown as exc:
+        return {"schema": ORDER_SCHEMA, "work_order_id": order_id, "result": "OUTCOME_UNKNOWN",
+                "reason": str(exc)}, EXIT_UNKNOWN
+    order = answer.get("work_order")
+    if not isinstance(order, dict) or order.get("work_order_id") != order_id:
+        raise FleetError("Manager Work Order identity or response contract mismatch")
+    answer = {key: value for key, value in answer.items() if key != "ok"}
+    return ({"schema": ORDER_SCHEMA, "result": "OBSERVED" if body is None and not close else "ACCEPTED",
+             **answer}, EXIT_PASS if body is not None or close
+            else _ORDER_EXIT.get(order.get("status"), EXIT_UNKNOWN))
 
 
 def local_actor() -> str:

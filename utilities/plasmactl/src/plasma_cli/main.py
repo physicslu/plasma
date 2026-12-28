@@ -30,6 +30,9 @@ Programming (Manager Batch API only; never a direct PPU write):
       --journal NEW_FILE [--retry-limit N] [--stop-after-failed-sites N] [--no-wait]
   plasmactl program status|receipt|stop --batch-id ID
   plasmactl program reconcile (--journal FILE | --start-id ID)
+  plasmactl program history --date YYYY-MM-DD
+  plasmactl work-order submit|show|list|close ...   (then: program submit --work-order ID
+      --work-order-revision N --load-seq N)
 
 Safety boundary: z2-full remains reserved for PS + PL + Site/Programming
 qualification; `z2` is intentionally not accepted. No profile alone proves PL, FPGA, Site electrical, real-IC
@@ -43,9 +46,10 @@ import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from urllib.parse import urlencode
 
 from . import operations, programming
-from .api import (FleetError, manager_batch, manager_deployment_status, manager_fleet, require_id,
+from .api import (FleetError, manager_batch, manager_call, manager_deployment_status, manager_fleet, require_id,
                   use_credential)
 from .programming import EXIT_IN_PROGRESS, EXIT_NOT_PASS, EXIT_PASS, EXIT_USAGE
 from .targets import Target, parse_targets
@@ -163,6 +167,21 @@ def _int(text: str) -> int:
     return int(text, 0)
 
 
+def _binding(parser: argparse.ArgumentParser) -> None:
+    """What a Batch and a Work Order both state."""
+    parser.add_argument("--target", action="append", required=True,
+                        metavar="PPU:SITE[,SITE...]", help="repeat for each PPU (multi-PPU Target Set)")
+    parser.add_argument("--icpn", required=True, help="IC part number declared by a Programming Route")
+    parser.add_argument("--operations", default="erase,program,verify",
+                        help="ordered subset of erase,program,verify")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--image", type=Path, help="Programming Image (BIN)")
+    source.add_argument("--bundle", type=Path, help="Programming Bundle v3 archive")
+    parser.add_argument("--profile", metavar="ID:REVISION", help="saved Programming Profile revision")
+    parser.add_argument("--target-finalization", metavar="POLICY",
+                        help="Completion Policy (Manager default: NO_RESET)")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="plasmactl", description=__doc__.split("\n\n")[0],
@@ -180,14 +199,11 @@ def build_parser() -> argparse.ArgumentParser:
     psub = program.add_subparsers(dest="program_command", required=True, metavar="ACTION")
     submit = psub.add_parser("submit", help="issue a start ID and submit ONE Batch (never resent)")
     _manager(submit, 10.0)
-    submit.add_argument("--target", action="append", required=True,
-                        metavar="PPU:SITE[,SITE...]", help="repeat for each PPU (multi-PPU Target Set)")
-    submit.add_argument("--icpn", required=True, help="IC part number declared by a Programming Route")
-    submit.add_argument("--operations", default="erase,program,verify",
-                        help="ordered subset of erase,program,verify")
-    source = submit.add_mutually_exclusive_group()
-    source.add_argument("--image", type=Path, help="Programming Image (BIN)")
-    source.add_argument("--bundle", type=Path, help="Programming Bundle v3 archive")
+    _binding(submit)
+    submit.add_argument("--work-order", metavar="ID", help="make these units for an open Work Order")
+    submit.add_argument("--work-order-revision", type=int, metavar="N")
+    submit.add_argument("--load-seq", type=int, metavar="N",
+                        help="number of this load of ICs; rises for each PPU of the order")
     submit.add_argument("--address", type=_int, help="erase-only range start")
     submit.add_argument("--length", type=_int, help="erase-only range length")
     submit.add_argument("--retry-limit", type=int, default=0, choices=range(0, 6), metavar="0..5",
@@ -233,6 +249,27 @@ def build_parser() -> argparse.ArgumentParser:
     stop = psub.add_parser("stop", help="STOP_QUEUING: no further attempts; running Jobs finish")
     _manager(stop)
     stop.add_argument("--batch-id", required=True)
+
+    history = psub.add_parser("history", help="permanent production history of one day (read-only)")
+    _manager(history, 30.0)
+    history.add_argument("--date", required=True, metavar="YYYY-MM-DD")
+    history.add_argument("--offset", type=int, default=0)
+    history.add_argument("--limit", type=int, default=100, metavar="1..1000")
+
+    orders = subs.add_parser("work-order", help="Work Orders of the Manager: a number of good units")
+    osub = orders.add_subparsers(dest="order_command", required=True, metavar="ACTION")
+    state = osub.add_parser("submit", help="create an order, or restate it with the next revision")
+    _binding(state)
+    state.add_argument("--revision", type=int, required=True, help="1, then +1 for new quantities")
+    state.add_argument("--lot", required=True)
+    state.add_argument("--target-quantity", type=int, required=True, help="good units to make")
+    state.add_argument("--max-makeup", type=int, required=True,
+                       help="further units allowed to replace FAIL and UNKNOWN ones")
+    for command in (state, osub.add_parser("show", help="counts and state, or the permanent result"),
+                    osub.add_parser("close", help="end an order before its target")):
+        command.add_argument("--work-order", required=True, metavar="ID")
+        _manager(command, 30.0)
+    _manager(osub.add_parser("list", help="open orders"))
 
     ppu = subs.add_parser("ppu", help="remote Update/Bundle directly to the PPU Bootstrap")
     actions = ppu.add_subparsers(dest="ppu_command", required=True, metavar="ACTION")
@@ -303,12 +340,18 @@ def _program(args: argparse.Namespace) -> int:
     action = args.program_command
     if action == "submit":
         targets = parse_targets(args.target)
+        reference = (args.work_order, args.work_order_revision, args.load_seq)
+        if None in reference and reference != (None, None, None):
+            raise FleetError("--work-order, --work-order-revision and --load-seq belong together")
         body, source = programming.build_request(
             icpn=args.icpn, operations=programming.parse_operations(args.operations),
             targets=targets, image=args.image, bundle=args.bundle,
             address=args.address, length=args.length, retry_limit=args.retry_limit,
             stop_after_failed_sites=args.stop_after_failed_sites,
-            repeat=args.repeat, replace_ic=args.replace_ic == "yes")
+            repeat=args.repeat, replace_ic=args.replace_ic == "yes",
+            profile=args.profile, target_finalization=args.target_finalization,
+            work_order=None if args.work_order is None else dict(
+                zip(("work_order_id", "revision", "load_seq"), reference)))
         result, code = programming.submit(url, body, source, args.journal, timeout=timeout)
         if code == EXIT_PASS and not args.no_wait:
             try:
@@ -324,6 +367,10 @@ def _program(args: argparse.Namespace) -> int:
                 code = programming.batch_exit(batch)
         _emit(result)
         return code
+    if action == "history":
+        query = urlencode({"date": args.date, "offset": args.offset, "limit": args.limit})
+        _emit(manager_call(url, "GET", f"/api/programming/history?{query}", timeout=timeout))
+        return EXIT_PASS
     if action == "status":
         batch_id = require_id(args.batch_id, "Batch ID")
         batch = (programming.watch(url, batch_id, wait_timeout=args.wait_timeout,
@@ -354,6 +401,28 @@ def _program(args: argparse.Namespace) -> int:
         _emit(response)
         return code
     response, code = programming.stop_queuing(url, args.batch_id, timeout=timeout)
+    _emit(response)
+    return code
+
+
+def _work_order(args: argparse.Namespace) -> int:
+    url, timeout = args.manager_url, args.timeout
+    if args.order_command == "list":
+        _emit(manager_call(url, "GET", programming.ORDERS, timeout=timeout))
+        return EXIT_PASS
+    body = None
+    if args.order_command == "submit":
+        batch, source = programming.build_request(
+            icpn=args.icpn, operations=programming.parse_operations(args.operations),
+            targets=parse_targets(args.target), image=args.image, bundle=args.bundle,
+            profile=args.profile, target_finalization=args.target_finalization)
+        body = {"work_order_id": args.work_order, "revision": args.revision, "lot": args.lot,
+                "target_quantity": args.target_quantity, "max_makeup": args.max_makeup,
+                "source_sha256": source["sha256"],
+                **{key: batch[key] for key in ("icpn", "operations", "targets", "profile",
+                                               "target_finalization") if key in batch}}
+    response, code = programming.work_order(url, args.work_order, body, timeout=timeout,
+                                            close=args.order_command == "close")
     _emit(response)
     return code
 
@@ -434,6 +503,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return EXIT_PASS if complete else EXIT_NOT_PASS
         if args.command == "program":
             return _program(args)
+        if args.command == "work-order":
+            return _work_order(args)
         if args.command == "ppu":
             return _ppu(args)
         return _maintenance(args)

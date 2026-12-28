@@ -478,7 +478,7 @@ this host. The Manager and the Console stay on loopback. Off by default.
 
    ```text
    machine.example.com {
-       @machine path_regexp ^/api/machine/[a-z0-9/]+$
+       @machine path_regexp ^/api/machine/([a-z0-9/]+|programming/work-orders(/[A-Za-z0-9][A-Za-z0-9._-]{0,63}(/close)?)?)$
        handle @machine {
            request_body {
                max_size 29MB
@@ -502,6 +502,20 @@ Rules for any front:
 - Match the whole path, not only the prefix: `/api/machine/%252e%252e/manager/...`
   passes a prefix rule. The Console refuses it on the machine host name as well.
 - Keep `Host` and set `X-Forwarded-Proto` itself; never pass on the client's value.
+  Some fronts replace `Host` by default. With `X-Forwarded-Proto` the Console
+  then refuses every request; without both it cannot tell the front from the
+  local Owner.
+- **Only the Caddy configuration above is checked. Any other front or rule is
+  BLOCKED** until the same check passes with it: no path below, plain, encoded
+  or encoded twice, with or without a credential, may answer anything but 400,
+  401, 403 or 404.
+
+  ```text
+  /api/machine/../manager/registry
+  /api/machine/%2e%2e/manager/registry
+  /api/machine/%252e%252e/manager/registry
+  /api/machine/programming/work-orders/%252e%252e/%252e%252e/%252e%252e/manager/registry
+  ```
 - Do not publish the Console under any other name. It has no login.
 
 ## Deploy

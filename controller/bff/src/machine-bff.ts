@@ -5,14 +5,23 @@ import { configuredHttpsOrigin } from "./maintenance-capability.mjs";
 // the Manager's `/api/<resource>`, for these routes only.
 const MACHINE_ORIGIN_ENV = "PLASMA_MACHINE_API_ORIGIN";
 const HEX_ID = "[0-9a-f]{32}";
+const ORDER_ID = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}";
 const MACHINE_PREFIX = "/api/machine/";
 const MACHINE_ROUTES: Record<string, RegExp> = {
-  GET: new RegExp(`^(fleet|devices/search|programming/(history|batches/${HEX_ID}(/cycles)?|starts/${HEX_ID}))$`),
-  POST: new RegExp(`^programming/(starts(/${HEX_ID}/void)?|batches(/${HEX_ID}/stop)?)$`),
+  GET: new RegExp(`^(fleet|devices/search|programming/(history|batches/${HEX_ID}(/cycles)?|starts/${HEX_ID}|work-orders(/${ORDER_ID})?))$`),
+  POST: new RegExp(`^programming/(starts(/${HEX_ID}/void)?|batches(/${HEX_ID}/stop)?|work-orders(/${ORDER_ID}/close)?)$`),
 };
 const MACHINE_BEARER = /^Bearer plasma_mc_[a-z0-9-]{1,32}\.[A-Za-z0-9_-]{43}$/;
 
 const hostName = (url: string): string => new URL(url).hostname.replace(/\.$/, "");
+
+function hostOf(variable: string): string | undefined {
+  try {
+    return hostName(configuredHttpsOrigin(variable));
+  } catch {
+    return undefined;
+  }
+}
 
 function machineRefused(status: number, code: string, message: string): Response {
   return json(status, { ok: false, error: { code, message: `${message}; nothing was done` } });
@@ -22,15 +31,16 @@ function machineRefused(status: number, code: string, message: string): Response
  * The machine host name serves the machine API and nothing else. The Console
  * has no login, so a TLS front that publishes too much, or passes on a path
  * that only becomes an Owner route once it is decoded, must not reach one.
+ * A front that also replaces `Host` is known by its `X-Forwarded-Proto`: with
+ * the machine API on, that is served only for the Console's own public origin.
  */
 export function machineHostGuard(request: Request): Response | undefined {
-  if (!process.env[MACHINE_ORIGIN_ENV]) return undefined;
+  // relayMachineRequest judges its own prefix, whatever the host name.
+  if (!process.env[MACHINE_ORIGIN_ENV] || new URL(request.url).pathname.startsWith(MACHINE_PREFIX)) return undefined;
   const requested = hostName(request.url);
-  let reserved = requested; // an invalid setting reserves every name
-  try {
-    reserved = hostName(configuredHttpsOrigin(MACHINE_ORIGIN_ENV));
-  } catch { /* refused below */ }
-  if (requested !== reserved || new URL(request.url).pathname.startsWith(MACHINE_PREFIX)) return undefined;
+  const reserved = hostOf(MACHINE_ORIGIN_ENV) ?? requested; // an invalid setting reserves every name
+  if (requested !== reserved && (!request.headers.has("X-Forwarded-Proto")
+    || requested === hostOf("PLASMA_CONTROL_STATION_PUBLIC_ORIGIN"))) return undefined;
   return machineRefused(404, "machine_host_only", `this host name serves only ${MACHINE_PREFIX}`);
 }
 
@@ -41,11 +51,8 @@ export function machineHostGuard(request: Request): Response | undefined {
  * server listens on loopback, where the TLS front is the one remote way in.
  */
 export async function relayMachineRequest(request: Request): Promise<Response> {
-  let reserved: string;
-  try {
-    reserved = hostName(configuredHttpsOrigin(MACHINE_ORIGIN_ENV));
-    if (!LOOPBACK_HOSTS.has(process.env.HOST ?? "")) throw new Error("the Console must listen on loopback");
-  } catch {
+  const reserved = hostOf(MACHINE_ORIGIN_ENV);
+  if (!reserved || !LOOPBACK_HOSTS.has(process.env.HOST ?? "")) { // the Console must listen on loopback
     return machineRefused(503, "machine_api_unavailable", "the machine API is not configured");
   }
   if (hostName(request.url) !== reserved || request.headers.get("X-Forwarded-Proto") !== "https") {
