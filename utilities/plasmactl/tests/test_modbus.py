@@ -12,6 +12,7 @@ import socket
 import struct
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -39,7 +40,7 @@ def order(*sites, name="WO-1", **changes):
 
 
 class Manager:
-    """Stands in for ``api.manager_call``; ``answers`` are used up one by one."""
+    """Stands in for ``api.manager_call``; ``answers`` are used up one by one, or are by Site."""
 
     def __init__(self, *orders):
         self.orders, self.reads, self.posts, self.answers = list(orders), 0, [], []
@@ -54,7 +55,9 @@ class Manager:
                 raise self.down
             return json.loads(json.dumps({"ok": True, "work_orders": self.orders}))
         self.posts.append((route, body))
-        answer = self.answers.pop(0) if self.answers else {"ok": True, "duplicate": False}
+        fine = {"ok": True, "duplicate": False}
+        answer = (self.answers.get(body["site_id"], fine) if isinstance(self.answers, dict)
+                  else self.answers.pop(0) if self.answers else fine)
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -240,8 +243,7 @@ def test_what_the_adapter_refuses_itself(rig):
 
 def test_a_write_is_whole_or_nothing_and_each_site_has_its_answer(rig):
     manager, plc = rig(order(*(site(n) for n in range(1, 9))))
-    manager.answers = [{"ok": True, "duplicate": False}, refused(409, "handler_event_stale"),
-                       api.ManagerUnknown("lost")]
+    manager.answers = {3: refused(409, "handler_event_stale"), 4: api.ManagerUnknown("lost")}
     blocks = [plc.block(1, 1, 7), plc.block(2, 0, 5, site_number=99), plc.block(3, 1, 7), plc.block(4, 2)]
     good = b"".join(blocks)
     for first, data in ((2000, good[:-2]), (2001, good), (1999, good), (1985, good), (2945, good),
@@ -250,7 +252,7 @@ def test_a_write_is_whole_or_nothing_and_each_site_has_its_answer(rig):
         assert reply == b"\x90\x02", first
     assert manager.posts == []
     assert plc.write(1, *blocks) == struct.pack(">BHH", 16, 2000, 60)
-    assert [body["site_id"] for _, body in manager.posts] == [1, 3, 4]
+    assert sorted(body["site_id"] for _, body in manager.posts) == [1, 3, 4]
     assert [plc.site(n)["code"] for n in range(1, 5)] == [1, 0, 10, 30]
     assert plc.write(57, *(plc.block(n, 1, 7) for n in range(57, 65)))[0] == 16
     assert plc.site(64)["code"] == 15
@@ -355,11 +357,94 @@ def test_the_time_of_one_write_is_limited(rig, monkeypatch):
         return inner(url, method, *args, **kwargs)
 
     monkeypatch.setattr(api, "manager_call", slow)
+    manager.adapter._pool = ThreadPoolExecutor(1)      # as if other connections used the rest
     plc.write(1, *(plc.block(n, 1, 7) for n in range(1, 9)))
     assert manager.reads == 1
     codes = [plc.site(n)["code"] for n in range(1, 9)]
     assert codes == [1] * len(manager.posts) + [31] * (8 - len(manager.posts))
     assert len(manager.posts) == 4 and now[0] < 103
+
+
+def test_the_sites_of_one_write_go_at_the_same_time_and_fail_alone(rig, monkeypatch):
+    manager, plc = rig(order(*(site(n) for n in range(1, 9))))
+    inner, together = manager.__call__, threading.Barrier(8)
+
+    def call(url, method, route, body=None, *, timeout):
+        if method == "POST":
+            together.wait(5)                                # broken if they came one by one
+            if body["site_id"] == 5:
+                raise api.ManagerUnknown("lost")
+            if body["site_id"] == 6:
+                raise RuntimeError("anything")
+        return inner(url, method, route, body, timeout=timeout)
+
+    monkeypatch.setattr(api, "manager_call", call)
+    blocks = [plc.block(n, 1, 7) for n in range(1, 9)]
+    assert plc.write(1, *blocks)[0] == 16
+    seen = [plc.site(n) for n in range(1, 9)]
+    assert [s["code"] for s in seen] == [1, 1, 1, 1, 30, 30, 1, 1]
+    assert [s["seq"] for s in seen] == list(range(1, 9))
+
+
+def test_a_write_is_answered_after_its_last_command_and_a_site_keeps_its_order(rig, monkeypatch):
+    manager, plc = rig(order(*(site(n) for n in range(1, 9))))
+    inner, ended, pick = manager.__call__, [], random.Random(1)
+
+    def call(url, method, route, body=None, *, timeout):
+        if method == "POST":
+            time.sleep(pick.random() / 100)
+            ended.append((body["site_id"], body["load_seq"]))
+        return inner(url, method, route, body, timeout=timeout)
+
+    monkeypatch.setattr(api, "manager_call", call)
+    for load in range(7, 27):
+        plc.write(1, *(plc.block(n, 1, load) for n in range(1, 9)))
+        assert len(ended) == (load - 6) * 8                 # none is still on its way
+    assert all([load for n, load in ended if n == number] == list(range(7, 27)) for number in range(1, 9))
+
+
+def test_never_more_than_eight_commands_on_their_way(rig, monkeypatch):
+    aliases = [f"p{slot}" for slot in range(1, 5)]
+    manager, plc = rig(order(*(site(n, alias) for alias in aliases for n in range(1, 9))), ppus=aliases)
+    inner, lock, now, most = manager.__call__, threading.Lock(), [0], [0]
+
+    def call(url, method, route, body=None, *, timeout):
+        if method == "POST":
+            with lock:
+                now[0] += 1
+                most[0] = max(most[0], now[0])
+            time.sleep(.02)
+            with lock:
+                now[0] -= 1
+        return inner(url, method, route, body, timeout=timeout)
+
+    monkeypatch.setattr(api, "manager_call", call)
+    blocks = {first: [plc.block(n, 1, 7) for n in range(first, first + 8)] for first in (1, 9, 17, 25)}
+    before = threading.active_count()
+    with ThreadPoolExecutor(4) as four:                     # as many as there are connections
+        assert all(reply[0] == 16 for reply in four.map(lambda first: plc.write(first, *blocks[first]), blocks))
+    assert most[0] == 8 and len(manager.posts) == 32 and threading.active_count() <= before + 8
+    assert {plc.site(n)["code"] for n in range(1, 33)} == {1}
+
+
+def test_the_time_of_the_last_command_never_goes_back(rig, monkeypatch):
+    """One command is stopped between its look at the clock and the mark; the other must not pass it."""
+    manager, plc = rig(order(site(1), site(2)))
+    plc.site(1)
+    clock, first, marks = time.monotonic, threading.Event(), []
+
+    class Adapter(modbus.Adapter):
+        def __setattr__(self, name, value):
+            if name == "_changed":
+                if not first.is_set():
+                    first.set()
+                    time.sleep(.1)
+                marks.append(value)
+            super().__setattr__(name, value)
+
+    manager.adapter.__class__ = Adapter
+    plc.write(1, plc.block(1, 1, 7), plc.block(2, 1, 7))
+    assert len(marks) == 2 and marks == sorted(marks) and marks[-1] <= clock()
 
 
 # --------------------------------------------------------------------- the network

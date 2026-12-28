@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 from . import api
@@ -36,6 +37,7 @@ REFUSALS = {"handler_event_stale": 10, "work_order_site_mismatch": 10,
             "handler_unload_not_permitted": 13, "work_order_not_found": NOT_SERVED,
             "invalid_request": INVALID}
 MAX_AGE_S, MANAGER_S, WRITE_S, IDLE_S, MAX_CLIENTS = .1, 1.0, 2.0, 10.0, 4
+AT_ONCE = 8        # commands on their way to the Manager, of all connections together
 
 
 def log(text: str) -> None:
@@ -65,7 +67,8 @@ class Adapter:
             raise api.FleetError("the Modbus adapter needs a machine credential")
         self.url, self.ppus = url, ppus
         self.handler = api._credential.partition(".")[0].removeprefix("plasma_mc_")
-        self._lock = threading.Lock()
+        self._lock, self._mark = threading.Lock(), threading.Lock()
+        self._pool = ThreadPoolExecutor(AT_ONCE)
         self._link, self._heartbeat = 0, 0
         self._at = self._changed = float("-inf")
         self._sites: dict[int, tuple[dict, dict]] = {}       # Site number -> order, Site
@@ -131,7 +134,8 @@ class Adapter:
         except Exception:  # noqa: BLE001 - sent, perhaps done
             return NO_ANSWER
         finally:
-            self._changed = time.monotonic()
+            with self._mark:        # never back in time: an older picture would count as new
+                self._changed = time.monotonic()
 
     # ---------------------------------------------------------------- registers
     @staticmethod
@@ -205,10 +209,15 @@ class Adapter:
         if offset or index < 0 or len(data) % 30 or index + len(blocks) > SITES:
             raise Refused(2)
         link, _, _, sites = self.view()     # whose order it is; what is true now, the Manager decides
-        for number, block in enumerate(blocks, index + 1):
+
+        def one(number: int, block: bytes) -> None:
             command, seq = struct.unpack(">HH", block[:4])
             if command:
                 self._answers[number] = seq, self._command(number, block, deadline, link, sites)
+
+        # Different Sites at the same time. All have ended before the PLC gets its
+        # reply, so the next command of a Site always comes after this one.
+        list(self._pool.map(one, range(index + 1, SITES + 1), blocks))
 
     def answer(self, pdu: bytes) -> bytes:
         """One request to one answer, or to a Modbus exception."""

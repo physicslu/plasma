@@ -204,7 +204,7 @@ Each Site on its own:
 | PLC reads | At least twice a second. This is its sign of life; there is no register for it |
 | Data | At most 100 ms old when the read arrives, otherwise the adapter asks the Manager first |
 | Manager silent | After 1 s all Sites are `UNAVAILABLE`. No old value is shown |
-| Commands of one write | 2 s together; the rest is `NOT_SENT` |
+| Commands of one write | Sent at the same time, at most 8 on their way for all connections; the write is answered when all have ended. 2 s together; the rest is `NOT_SENT` |
 | PLC waits for an answer | 3 s, then it closes the connection and connects again. One request at a time |
 | Connection without a request | Closed after 10 s |
 | PLC silent | No state changes. A Job that runs ends normally, the Site waits, others go on |
