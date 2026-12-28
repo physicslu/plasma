@@ -1,0 +1,187 @@
+{
+ "scenario": {
+  "id": "F07-06",
+  "group": "F07",
+  "kind": "kill_worker",
+  "site": 1,
+  "sites": [
+   1,
+   2
+  ],
+  "stage": "program"
+ },
+ "started_at": "2026-12-28T03:21:02.355801+00:00",
+ "z2_minus_controller_s": -8.306,
+ "ppu_end_events": [
+  {
+   "t": 1798428073.8036,
+   "ev": "ppu_event",
+   "at": "2026-12-28T03:21:13.782251+00:00",
+   "event": "job_error",
+   "job": "job-20261228-032116-702cdfd1",
+   "site": 1,
+   "stage": null,
+   "state": "error"
+  },
+  {
+   "t": 1798428073.8047,
+   "ev": "ppu_event",
+   "at": "2026-12-28T03:21:13.769904+00:00",
+   "event": "job_error",
+   "job": "job-20261228-032116-0e0f1f8a",
+   "site": 2,
+   "stage": null,
+   "state": "error"
+  }
+ ],
+ "outcomes": {
+  "1": "FAIL",
+  "2": "FAIL"
+ },
+ "reasons": {
+  "1": "SAFE_OFF_NOT_VERIFIED",
+  "2": "SAFE_OFF_NOT_VERIFIED"
+ },
+ "batch_reason": "SAFE_OFF_NOT_VERIFIED",
+ "job_states": {
+  "1": "error",
+  "2": "error"
+ },
+ "safe_off": {
+  "1": "NOT_VERIFIED",
+  "2": "NOT_VERIFIED"
+ },
+ "release": {
+  "result": "NOT_CONFIRMED",
+  "detail": "PPU refused Resource Reservation: SAFE_OFF not proven; recovery required",
+  "reason": "RESOURCE_RESERVATION_REFUSED"
+ },
+ "manager_jobs": [
+  "job-20261228-032116-702cdfd1",
+  "job-20261228-032116-0e0f1f8a"
+ ],
+ "ppu_jobs": [
+  [
+   "job-20261228-032116-702cdfd1",
+   "1"
+  ],
+  [
+   "job-20261228-032116-0e0f1f8a",
+   "2"
+  ]
+ ],
+ "hit": true,
+ "injected_at": 1798428082.0013,
+ "evidence_ack": {
+  "1": "ACKNOWLEDGED",
+  "2": "ACKNOWLEDGED"
+ },
+ "open_receipts": 41,
+ "new_open_receipts": [],
+ "recovered_after_s": 67.5,
+ "ppu_job_end_after_s": [
+  0.09,
+  0.07
+ ],
+ "seal_changes_after_s": [
+  [
+   -14.22,
+   []
+  ],
+  [
+   -3.83,
+   [
+    "site1.sealed"
+   ]
+  ],
+  [
+   -3.57,
+   [
+    "site1.sealed",
+    "site2.sealed"
+   ]
+  ],
+  [
+   43.63,
+   [
+    "site2.sealed"
+   ]
+  ],
+  [
+   47.03,
+   []
+  ]
+ ],
+ "manager_run_end_after_s": [
+  0.41,
+  0.4
+ ],
+ "process_changes_after_s": [
+  [
+   "worker",
+   0.23,
+   []
+  ],
+  [
+   "worker",
+   7.32,
+   [
+    27133
+   ]
+  ]
+ ],
+ "status": {
+  "reads": 85,
+  "failed": 0,
+  "p50": 18.9,
+  "max": 65.9
+ },
+ "write_state_ms": [
+  21.4,
+  24.0
+ ],
+ "health": [],
+ "before_next_state": {
+  "op": "IDLE",
+  "res": "NONE",
+  "busy": false,
+  "sealed": {},
+  "sites": {
+   "1": [
+    "idle",
+    null,
+    "job-20261228-032116-702cdfd1",
+    "error"
+   ],
+   "2": [
+    "idle",
+    null,
+    "job-20261228-032116-0e0f1f8a",
+    "error"
+   ]
+  },
+  "reason": null
+ },
+ "next": {
+  "outcomes": {
+   "1": "PASS",
+   "2": "PASS"
+  },
+  "batch_id": "2b544c789b2f9130a91b3105aef3ffd0"
+ },
+ "verdict": {
+  "one Batch POST at most": true,
+  "no Job twice, none unknown to the Manager": true,
+  "every Run submitted at most once": true,
+  "no false PASS": true,
+  "interrupted Jobs are FAIL, never PASS": true,
+  "recovered without a person": true,
+  "#1987: every PASS and FAIL is acknowledged": true,
+  "#1987: no new open Receipt except of an UNKNOWN": true,
+  "old Receipts unchanged": true,
+  "PPU healthy afterwards": true,
+  "next ordinary Batch PASS": true
+ },
+ "ok": true,
+ "finished_at": "2026-12-28T03:23:05.495579+00:00"
+}

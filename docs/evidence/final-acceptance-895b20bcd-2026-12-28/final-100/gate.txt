@@ -1,0 +1,29 @@
+quarters: available MB [282, 279, 277, 277] unreclaimable slab MB [14.5, 14.4, 14.5, 14.5] anon MB [163, 165, 167, 167] CPU % [57.1, 57.0, 57.2, 57.4] swap used MB [3.0, 3.0, 3.0, 3.0, 3.0] min available MB 244
+  pkg-helper  RSS MB by quarter [14.5, 14.5, 14.5, 14.5] pids 1
+  worker      RSS MB by quarter [21.2, 21.3, 21.7, 21.7] pids 1
+  bootstrap   RSS MB by quarter [32.2, 32.5, 32.6, 32.6] pids 1
+  server      RSS MB by quarter [23.2, 24.8, 26.2, 26.4] pids 1
+  activation  RSS MB by quarter [9.6, 9.6, 9.6, 9.6] pids 1
+  gateway     RSS MB by quarter [20.6, 20.5, 20.5, 20.6] pids 1
+  switch      first half 47.51 s, second half 47.45 s
+  reuse       first half 29.72 s, second half 29.58 s
+  same-bundle first half 15.66 s, second half 15.93 s
+OK   all gates pass (100)
+OK   one result per Batch, all PASS
+OK   expected Jobs, all distinct
+OK   each Job submitted once
+OK   SAFE_OFF verified for every Job
+OK   Reservations released
+OK   FPGA loads 50 == expected 50
+OK   PPU states only IDLE/DEPLOYMENT/BOOTING: BOOTING,DEPLOYMENT,IDLE
+OK   ext4 errors 0
+OK   Receipts: 202 ended, left exactly those of before
+OK   OOM 0
+OK   Z2 sampler ran to the end
+OK   pkg-helper not restarted
+OK   worker not restarted
+OK   bootstrap not restarted
+OK   server not restarted
+OK   activation not restarted
+OK   gateway not restarted
+OK   min available RAM > 100 MB

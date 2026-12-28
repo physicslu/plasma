@@ -1,0 +1,46 @@
+{
+ "id": "F10-01",
+ "kind": "reboot_now",
+ "aim": null,
+ "started_at": "2026-12-28T04:37:22.951949+00:00",
+ "boot_before": "6da607cc-4ed8-4684-a890-343b1f328633",
+ "cue_at": null,
+ "contact_lost_at": 1798432646.658765,
+ "answers_after_s": 102.7,
+ "idle_after_s": 104.9,
+ "boot_after": "1be452c6-301e-4a65-83b4-c02558c1086d",
+ "fpga_loads": [
+  [
+   132.906592,
+   "base.bin"
+  ]
+ ],
+ "idle_at_uptime_s": 90.7,
+ "z2_minus_controller_s": -62.1,
+ "hit": true,
+ "new_open_receipts": [],
+ "health": [],
+ "verdict": {
+  "the PPU really restarted": true,
+  "IDLE again without a person": true,
+  "Golden was the first FPGA load": true,
+  "old Receipts unchanged": true,
+  "new open Receipts only of UNKNOWN results": true,
+  "PPU healthy (ext4, seals, processes)": true,
+  "next ordinary Batch PASS": true,
+  "no Site image before Golden": true
+ },
+ "fpga_loads_after": [
+  [
+   132.906592,
+   "base.bin"
+  ],
+  [
+   214.620036,
+   "plasma-swd-independent-d0add58c.bin"
+  ]
+ ],
+ "note": "finished by h/finish_f10_01.py",
+ "ok": true,
+ "finished_at": "2026-12-28T04:41:38.746229+00:00"
+}

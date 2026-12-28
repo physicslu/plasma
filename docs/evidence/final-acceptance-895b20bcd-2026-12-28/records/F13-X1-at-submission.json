@@ -1,0 +1,70 @@
+{
+ "id": "F13-01",
+ "kind": "fpga",
+ "aim": 0,
+ "started_at": "2026-12-28T05:33:25.359828+00:00",
+ "boot_before": "c0fd7922-7a1f-48e5-8923-86584285cc09",
+ "cue_at": 1798436045.2152674,
+ "contact_lost_at": 1798436049.1096451,
+ "answers_after_s": 127.8,
+ "idle_after_s": 135.3,
+ "boot_after": "1673172d-68ed-4993-ade4-48d29101e510",
+ "fpga_loads": [
+  [
+   133.562438,
+   "base.bin"
+  ]
+ ],
+ "idle_at_uptime_s": 97.9,
+ "z2_minus_controller_s": -2103.5,
+ "outcomes": {
+  "1": "OUTCOME_UNKNOWN",
+  "2": "OUTCOME_UNKNOWN"
+ },
+ "reasons": {
+  "1": "JOB_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT",
+  "2": "JOB_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT"
+ },
+ "batch_reason": "JOB_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT",
+ "jobs": [
+  "job-20261228-053408-6f2a36fe",
+  "job-20261228-053408-05303709"
+ ],
+ "safe_off": {
+  "1": null,
+  "2": null
+ },
+ "evidence_ack": {
+  "1": null,
+  "2": null
+ },
+ "last_stage": {},
+ "hit": true,
+ "new_open_receipts": [],
+ "health": [],
+ "verdict": {
+  "the PPU really restarted": true,
+  "IDLE again without a person": true,
+  "Golden was the first FPGA load": true,
+  "one Batch POST, each Run submitted at most once": true,
+  "no false PASS": true,
+  "the Batch has an end": true,
+  "old Receipts unchanged": true,
+  "new open Receipts only of UNKNOWN results": true,
+  "PPU healthy (ext4, seals, processes)": true,
+  "next ordinary Batch PASS": true,
+  "no Site image before Golden": true
+ },
+ "fpga_loads_after": [
+  [
+   133.562438,
+   "base.bin"
+  ],
+  [
+   326.335602,
+   "plasma-swd-independent-d0add58c.bin"
+  ]
+ ],
+ "ok": true,
+ "finished_at": "2026-12-28T05:40:36.099195+00:00"
+}

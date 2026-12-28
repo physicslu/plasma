@@ -1,0 +1,15 @@
+{
+ "boot_before": "1ac8cab4-33be-4b90-92ae-651f433b73be",
+ "boot_after": "53b84ba7-c6f8-424c-9e46-1933ffd779e7",
+ "golden": [
+  134.183565,
+  "base.bin"
+ ],
+ "batch_pass": true,
+ "receipts_same": true,
+ "open_receipts": 50,
+ "health": [],
+ "kernel_notes": [],
+ "z2_minus_controller_s": -779,
+ "finished_at": "2026-12-28T05:15:52.753764+00:00"
+}

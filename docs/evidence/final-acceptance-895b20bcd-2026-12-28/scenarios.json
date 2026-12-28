@@ -1,0 +1,120 @@
+{
+ "bundle": "bsw01-B",
+ "retry_limit": 0,
+ "scenarios": [
+  {
+   "id": "P-00",
+   "group": "P",
+   "kind": "none",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null
+  },
+  {
+   "id": "F06-06",
+   "group": "F06",
+   "kind": "kill_server",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "program"
+  },
+  {
+   "id": "F06-07",
+   "group": "F06",
+   "kind": "kill_server",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "erase"
+  },
+  {
+   "id": "F07-06",
+   "group": "F07",
+   "kind": "kill_worker",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "program"
+  },
+  {
+   "id": "F07-07",
+   "group": "F07",
+   "kind": "kill_worker",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "verify"
+  },
+  {
+   "id": "F09-11",
+   "group": "F09",
+   "kind": "kill_openocd",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "program"
+  },
+  {
+   "id": "F09-12",
+   "group": "F09",
+   "kind": "kill_openocd",
+   "site": 2,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "erase"
+  },
+  {
+   "id": "F08-03",
+   "group": "F08",
+   "kind": "manager",
+   "site": 1,
+   "sites": [
+    1
+   ],
+   "stage": "erase",
+   "next": [
+    2
+   ]
+  },
+  {
+   "id": "F08-04",
+   "group": "F08",
+   "kind": "manager",
+   "site": 2,
+   "sites": [
+    2
+   ],
+   "stage": "verify",
+   "next": []
+  },
+  {
+   "id": "F08-05",
+   "group": "F08",
+   "kind": "manager",
+   "site": 1,
+   "sites": [
+    1
+   ],
+   "stage": "program",
+   "next": [
+    2
+   ]
+  }
+ ]
+}

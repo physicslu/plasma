@@ -1,0 +1,12 @@
+OK   the 15 files from before are byte-identical
+OK   permanent record: sequence without gap or repeat 24758 events, 11 files
+FAIL text equal to the full log, line by line 24727
+OK   every Cycle of the run is there exactly once 200 expected, 241 in the record
+FAIL no Cycle that the run does not know 41
+OK   outcome, Job IDs, SAFE_OFF, readback and bytes equal the API 200
+OK   every PASS holds the image hash and it equals the readback
+OK   no Job twice 200
+OK   full PPU evidence of every Job once in the copied log
+Cycles {'before PASS': 3445, 'before FAIL': 53, 'new PASS': 241}
+rotations 11 | reclaimed ['1 files 176303 B: 20261227_080234.log']
+RESULT FAIL ['text equal to the full log, line by line', 'no Cycle that the run does not know']
