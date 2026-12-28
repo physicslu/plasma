@@ -39,6 +39,7 @@
 - **Current** — [Embedded / Z2 PS domain contract](development/plasma-embedded.md)
 - **Current** — [Manager / Gateway / backend domain contract](development/plasma-manager.md)
 - **Current** — [Handler integration](development/handler-integration.md)：給機台廠商的上下料握手說明（REST，僅限 Mock PPU）
+- **Current** — [Modbus TCP adapter](deployment/modbus-adapter.md)：給 Owner 的網路隔離、防火牆與 Linux 服務設定（預設關閉）
 - **Current** — [Modbus TCP register map](development/modbus-register-map.md)：給 PLC 廠商的暫存器對照表與規則（僅限 Mock PPU，預設關閉）
 - **Current** — [Web UI domain contract](development/plasma-web.md)
 - **Current** — [Former monolithic contract — entry stub linking the contracts above](development/plasma-autonomous-development-contract-full.md)

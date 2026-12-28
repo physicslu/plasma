@@ -226,6 +226,7 @@ plasmactl modbus serve --manager-url http://127.0.0.1:18180 --credential-file ce
 - It does not start without a credential file (mode 0600), without `--client`, or
   with an address that is not private IPv4. At most 4 connections.
 - Port 502 needs a privilege on Linux. Another port is possible.
+- Service, network and firewall: [Modbus TCP adapter](../deployment/modbus-adapter.md).
 - Another host than the Controller: `--manager-url https://…`, as for the
   [machine API](../deployment/local-control-station.md).
 

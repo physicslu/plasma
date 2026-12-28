@@ -607,3 +607,29 @@ def test_every_request_carries_the_credential(token, monkeypatch):
     server.shutdown()
     listeners[0].shutdown(socket.SHUT_RDWR)
     listeners[0].close()
+
+
+# ----------------------------------------------------------------- the Linux unit
+ROOT = Path(__file__).resolve().parents[3]
+UNIT = ROOT / "utilities/plasmactl/systemd/plasma-modbus@.service"
+
+
+def test_the_unit_and_the_example_of_the_guide_start_the_adapter(monkeypatch):
+    guide = (ROOT / "docs/deployment/modbus-adapter.md").read_text()
+    line = re.search(r"^ExecStart=/opt/plasma-modbus/bin/plasmactl (.+)$", UNIT.read_text(), re.M)[1]
+    argv = line.replace("$ARGS", re.search(r"^ARGS=(.+)$", guide, re.M)[1]).split()
+    started = []
+    monkeypatch.setattr(modbus, "serve", lambda *args: started.append(args))
+    monkeypatch.setattr("plasma_cli.main.use_credential", started.append)
+    assert main(argv) == 0
+    assert started == [Path("/etc/plasma-modbus/%i.token"), (
+        "http://127.0.0.1:18180", "192.168.50.1:502", ["192.168.50.10"], ["ppu-01", "ppu-02"])]
+
+
+def test_the_unit_reaches_nobody_and_no_installer_knows_it():
+    unit = UNIT.read_text().splitlines()
+    assert {"IPAddressDeny=any", "IPAddressAllow=localhost", "User=plasma-modbus",
+            "CapabilityBoundingSet=CAP_NET_BIND_SERVICE"} <= set(unit)
+    for path in [*ROOT.glob("utilities/plasmactl/backends/*"), *ROOT.glob("controller/packaging/**/*")]:
+        if path.is_file():
+            assert b"plasma-modbus" not in path.read_bytes(), path
