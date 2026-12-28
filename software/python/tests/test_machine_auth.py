@@ -257,7 +257,8 @@ def test_a_machine_reaches_nothing_but_the_listed_routes(rig, monkeypatch):
                ("POST", BATCHES), ("GET", BATCHES + "/{batch_id}"), ("GET", BATCHES + "/{batch_id}/cycles"),
                ("POST", BATCHES + "/{batch_id}/stop"), ("POST", STARTS), ("GET", STARTS + "/{start_id}"),
                ("POST", STARTS + "/{start_id}/void"), ("GET", ORDERS), ("POST", ORDERS),
-               ("GET", ORDERS + "/{work_order_id}"), ("POST", ORDERS + "/{work_order_id}/close")}
+               ("GET", ORDERS + "/{work_order_id}"), ("POST", ORDERS + "/{work_order_id}/close"),
+               ("POST", ORDERS + "/{work_order_id}/handler-events")}
     documented = {(method, path) for path, method, _ in asgi._DOCUMENTED_ROUTES + asgi._PROGRAMMING_ROUTES}
     assert allowed <= documented
     boot = f"/api/registry/{ALIAS}/bootstrap"
@@ -268,7 +269,7 @@ def test_a_machine_reaches_nothing_but_the_listed_routes(rig, monkeypatch):
         boot + f"/programming/runs/{'a' * 32}/acknowledge", f"/api/ppus/{ALIAS}/gateway/api/status",
         "/api/catalog/management/local", "/api/ppus", "/unknown", STARTS + "/", BATCHES + "//",
         "/api/programming/%62atches", "/api/fleet/",
-        ORDERS + "/", ORDERS + "/WO-1/", ORDERS + "/WO-1/close/", ORDERS + "/a%2Fb")}
+        ORDERS + "/", ORDERS + "/WO-1/", ORDERS + "/WO-1/close/", ORDERS + "/WO-1/site-cleared", ORDERS + "/a%2Fb")}
     reached = []
     for name in ("GET", "POST", "PUT", "PATCH", "DELETE"):
         monkeypatch.setattr(BootstrapManagerRequest, "do_" + name,

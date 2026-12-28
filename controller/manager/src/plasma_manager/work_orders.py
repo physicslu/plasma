@@ -6,9 +6,11 @@ these under its own lock and writes them to the production log.
 from __future__ import annotations
 
 import re
+import secrets
+from datetime import datetime, timezone
 from typing import Any, Mapping
 
-from .machine_auth import _ORDER as ID
+from .machine_auth import _ID, _ORDER as ID
 from .programming import ProgrammingError
 
 MAX_QUANTITY = 10_000_000
@@ -19,10 +21,19 @@ BINDING = ("work_order_id", "lot", "icpn", "operations", "target_finalization", 
            "source_sha256", "targets")
 REQUIRED = {"work_order_id", "revision", "lot", "icpn", "operations", "source_sha256",
             "targets", "target_quantity"}
+#: Handler orders (AF-03). A Site of such an order is EMPTY, LOADED, TERMINAL (the
+#: load has its result and the proof for it) or HELD (it has no proof: only the
+#: Owner may clear it). Everything else a Handler reads is calculated.
+READY, UNLOADED = "PresentationReady", "UnloadAcknowledged"
+EVENTS = {READY: "PRESENTATION_READY", UNLOADED: "UNLOAD_ACKNOWLEDGED"}
+NOT_PROCESSED = "NOT_PROCESSED"
 COUNTS = ("pass", "fail", "unknown", "blocked", "attempts")
 RESULT = BINDING + QUANTITY + (
     "revision", "state", "ppu_class", "profile_snapshot_sha256", "resource_set_sha256",
-    "counts", "load_seq", "submitted_by", "created_at", "ended_at")
+    "counts", "load_seq", "handler", "submitted_by", "created_at", "ended_at")
+
+
+QUOTA_BLOCKS = ("WORK_ORDER_QUOTA_RESERVED", "WORK_ORDER_MAKEUP_EXHAUSTED")
 
 
 def refused(code: str, message: str, status: int = 409) -> ProgrammingError:
@@ -41,7 +52,7 @@ def _count(value: Any, least: int) -> bool:
 def parse(body: Any, targets: list[dict[str, Any]]) -> dict[str, Any]:
     """The client's statement of one revision, complete and in one form."""
     if not isinstance(body, Mapping) or not REQUIRED <= set(body) <= REQUIRED | {
-            "max_makeup", "target_finalization", "profile"}:
+            "max_makeup", "target_finalization", "profile", "handler"}:
         raise ProgrammingError(400, "invalid_request",
                                "a Work Order requires " + ", ".join(sorted(REQUIRED)))
     order = {"max_makeup": 0, "target_finalization": "NO_RESET", "profile": None, **body,
@@ -54,7 +65,9 @@ def parse(body: Any, targets: list[dict[str, Any]]) -> dict[str, Any]:
             and _text(order["target_finalization"], 64)
             and _count(order["revision"], 1) and _count(order["target_quantity"], 1)
             and _count(order["max_makeup"], 0)
-            and (profile is None or (profile and isinstance(profile, Mapping)))):
+            and (profile is None or (profile and isinstance(profile, Mapping)))
+            and ("handler" not in order or type(order["handler"]) is str
+                 and re.fullmatch(_ID, order["handler"]))):
         raise ProgrammingError(400, "invalid_request", "a Work Order field is invalid")
     # PASS counts a good unit only if the unit was written and read back.
     if operations not in (["program", "verify"], ["erase", "program", "verify"]):
@@ -64,7 +77,8 @@ def parse(body: Any, targets: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def same_binding(order: Mapping[str, Any], stated: Mapping[str, Any]) -> bool:
-    return all(order[name] == stated[name] for name in BINDING)
+    return (all(order[name] == stated[name] for name in BINDING)
+            and order.get("handler") == stated.get("handler"))
 
 
 def same_revision(order: Mapping[str, Any], stated: Mapping[str, Any]) -> bool:
@@ -106,3 +120,43 @@ def view(order: Mapping[str, Any], running: int, unresolved: int) -> dict[str, A
             "processed": counts["pass"] + counts["fail"],
             "missing": max(0, order["target_quantity"] - counts["pass"]),
             "running": running, "unknown_unresolved": unresolved}
+
+
+# ------------------------------------------------------------ Handler (AF-03)
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def site_key(alias: str, site: int) -> str:
+    return f"site:{alias}#{site}"
+
+
+def site_keys(order: Mapping[str, Any]) -> list[str]:
+    return [site_key(t["ppu_alias"], site) for t in order["targets"] for site in t["site_ids"]
+            ] if order.get("handler") else []
+
+
+def empty_site(site: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """An empty socket and the one-time number of its next load."""
+    return {"state": "EMPTY", "cycle_id": secrets.token_hex(16), "since": _now(),
+            "load_seq": site["load_seq"] if site else 0,
+            "previous": site["cycle_id"] if site else None}
+
+
+def parse_site_message(body: Any, order: Mapping[str, Any], extra: Mapping[str, type]
+                       ) -> tuple[str, dict[str, Any]]:
+    """The Site a message is about; every field is stated and nothing else."""
+    kinds = {"ppu_alias": str, "site_id": int, "cycle_id": str, **extra}
+    if (not isinstance(body, Mapping) or set(body) != set(kinds)
+            or any(type(body[name]) is not kind for name, kind in kinds.items())):
+        raise ProgrammingError(400, "invalid_request",
+                               "this message requires exactly " + ", ".join(sorted(kinds)))
+    key = site_key(body["ppu_alias"], body["site_id"])
+    if key not in order:  # nor does one of an order that is only a record now
+        raise refused("work_order_site_mismatch", "a Site does not belong to the Work Order")
+    return key, order[key]
+
+
+def stale(site: Mapping[str, Any]) -> ProgrammingError:
+    return refused("handler_event_stale", "this is not the current load of the Site, which is "
+                   f"{site['state']}; read the Work Order")

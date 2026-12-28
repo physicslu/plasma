@@ -179,7 +179,13 @@ Required logical events per Site:
 | `SiteFault`, `StopQueuing` | Manager or authorised controller | Distinct fault domain/reason; no unsafe in-flight cancellation assumption |
 | `WorkOrderTerminal` | Manager -> MES | Exactly-once business accounting, idempotent delivery |
 
-**Owner conditions for AF-03 (2026-12-28; not implemented yet):**
+**Implemented in AF-03 PR 2 (2026-12-28), REST, Mock PPUs only:** the per-Site events, in
+[plasma-manager.md](../development/plasma-manager.md#handler-events-af-03-mock-ppus-only). The Handler reads
+`CycleGranted`, `JobStarted`, `CycleTerminal` and `SafeToUnload` as the state of the Site and sends the others; the
+presentation token is `cycle_id`, made by the Manager. The logic does not depend on the transport.
+Not implemented: `SiteFault` from a fixture, interlocks, any physical PPU.
+
+**Owner conditions for AF-03 (2026-12-28):**
 - The software release of a Site and an *electrical* safe-to-unload are two different statements and are shown separately. SAFE_OFF proves the first only. Without electrical safety evidence PLASMA never authorizes a physical Handler to unload; the physical interlock is accepted in AF-06.
 - `SiteCleared` (a person has emptied the socket) is for the Owner only, leaves a durable audit record, and never bypasses UNKNOWN, the quota or another safety rule.
 
