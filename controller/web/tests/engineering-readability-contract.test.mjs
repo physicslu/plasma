@@ -132,11 +132,7 @@ test("PPU Site management consumes canonical shared operator primitives and stay
   assert.doesNotMatch(ppuCss, /^\.ppuSiteButton\s*\{/m, "PPU actions must not redeclare the shared action primitive");
   assert.doesNotMatch(ppuCss, /^\.ppuRegistryAddForm input\s*\{/m, "PPU fields must not redeclare the shared input primitive");
 
-  assert.match(ppuCss, /\.ppuSiteLayout\s*\{[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
-  assert.match(ppuCss, /\.ppuSiteColumn\s*\{[\s\S]*display:\s*contents/);
-  assert.match(ppuCss, /first-child > \.ppuSiteCard:first-child \{ order: 1; \}/);
-  assert.match(ppuCss, /nth-child\(2\) > \.ppuSiteCard:first-child \{ order: 2; \}/);
-  assert.match(ppuCss, /nth-child\(2\) > \.ppuSiteCard:nth-child\(2\) \{ order: 3; \}/);
+  assert.match(ppuCss, /\.ppuSiteConfiguration\s*\{\s*width: 100%;\s*display: grid;\s*gap: 14px;/);
 });
 
 test("Productized PPU pages stay on the Diagnostics engineering visual scale", async () => {

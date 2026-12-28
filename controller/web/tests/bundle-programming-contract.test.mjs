@@ -45,7 +45,7 @@ test("Programming has one EMode entry; it starts at most one Manager Batch and n
   // Catalog Level is a display filter only for programming.
   assert.match(ui, /const PICKER_LEVELS: Array<1 \| 2 \| 3> = \[1, 2, 3\]/);
   // PPU -> Platform manages the device; it has no programming entry of its own.
-  for (const path of ["app/engineering/ppu-runtime-deployment-page.tsx", "app/engineering/ppu-runtime-deployment.tsx"]) {
+  for (const path of ["app/engineering/ppu-page.tsx", "app/engineering/ppu-runtime-deployment.tsx"]) {
     assert.doesNotMatch(await read(path), /BundleProgramming|runManagedBatch|runManagedRead/);
   }
 });

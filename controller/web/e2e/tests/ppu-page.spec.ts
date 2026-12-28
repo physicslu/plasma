@@ -1,0 +1,164 @@
+import { expect, test, type Page } from "@playwright/test";
+import { Z2, mockManager, type MockPpu } from "./managed-programming-helpers";
+
+// The one PPU page: add, pair, register, update, disable and remove. The
+// Manager is mocked at the Browser boundary; this is NOT physical evidence.
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+});
+
+const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
+const platform = (page: Page) => page.getByRole("region", { name: "PPU Platform Release", exact: true });
+const INVENTORY = {
+  schema: "plasma.ppu.platform-inventory.v1",
+  components: [{ id: "runtime-release", version: "0.2.1", installed: true, integrity: "VERIFIED", running: true, active: true, qualification: "UNKNOWN" }],
+  compatibility: [{ check: "runtime_release_target", result: "PASS" }],
+};
+
+/** The mock Manager plus a Registry, pairing and Inventory that follow the writes. */
+async function open(page: Page, ppus: MockPpu[], options: { bootstrap?: "missing"; hold?: Promise<void> } = {}) {
+  const counters = await mockManager(page, { ppus });
+  const writes: Array<[string, unknown]> = [];
+  const entry = (ppu: MockPpu) => ({ alias: ppu.alias, endpoint: "http://192.0.2.10:18080", lifecycle: ppu.lifecycle ?? "commissioned", registered_at: "", updated_at: "" });
+  const registry = () => ({ ok: true, service: "plasma-manager", contract_version: "1", mutable: true, storage: "file", ppus: ppus.map(entry) });
+  await page.route(/\/api\/manager\/registry$/, r => {
+    if (r.request().method() !== "POST") return r.fulfill(json(registry()));
+    const body = r.request().postDataJSON();
+    writes.push(["add", body]);
+    ppus.push({ ...Z2, alias: body.alias, ppuId: `${body.alias}-hil`, lifecycle: "pending", paired: false, operationState: "IDLE" });
+    return r.fulfill(json({ ok: true, entry: entry(ppus.at(-1)!), registry: registry() }));
+  });
+  await page.route(/\/api\/manager\/registry\/[^/]+$/, r => {
+    const alias = new URL(r.request().url()).pathname.split("/")[4];
+    const index = ppus.findIndex(ppu => ppu.alias === alias);
+    writes.push([`${r.request().method()} ${alias}`, r.request().postDataJSON()]);
+    const removed = entry(ppus[index]);
+    if (r.request().method() === "DELETE") ppus.splice(index, 1);
+    else ppus[index].lifecycle = r.request().postDataJSON().lifecycle;
+    return r.fulfill(json({ ok: true, entry: removed, removed, registry: registry() }));
+  });
+  await page.route(/\/registry\/[^/]+\/bootstrap$/, async r => {
+    if (options.bootstrap === "missing") return r.fulfill(json({ ok: false, error: { message: "not found" } }, 404));
+    const alias = new URL(r.request().url()).pathname.split("/")[4];
+    const ppu = ppus.find(item => item.alias === alias)!;
+    const paired = ppu.paired ?? true;
+    return r.fulfill(json({
+      ok: true, ppu_alias: alias, bootstrap_endpoint_policy: "same-host:18081",
+      pairing: { paired, device_id: paired ? "device" : null, device_match: true, device_authenticated: paired,
+        authentication: paired ? "PROVEN" : "NOT_PAIRED", credential_persistence: "file", updated_at: "" },
+      bootstrap: { schema_version: 1, bootstrap: { api_version: "1", version: "0.1.0", state: "bootstrap_ready" },
+        identity: { device_id: "device", ppu_id: null, facility_id: null, hardware_revision: null },
+        runtime: { state: ppu.runtimeState ?? "runtime_active", release_id: "r", product_version: "0.2.1", git_sha: "a".repeat(40), target: "linux-armv7l", reason: null },
+        fpga: {}, capabilities: { runtime_deployment: true, identity_update: false, fpga_update: false }, inventory: INVENTORY,
+        deployment: ppu.deploymentState ? { transaction_id: "t", state: ppu.deploymentState, upload_id: "u", started_at_epoch_s: 0, updated_at_epoch_s: 0, error: null, result: null } : null,
+        operation: { schema: "plasma.ppu.operation.v1", reason: null, deployment: null, operation_state: ppu.operationState ?? "IDLE" } },
+    }));
+  });
+  await page.route(/\/bootstrap\/enrollment$/, async r => {
+    const alias = new URL(r.request().url()).pathname.split("/")[4];
+    const body = r.request().postDataJSON();
+    writes.push([`enroll ${alias}`, body]);
+    await options.hold;
+    if (body.step === "start") return r.fulfill(json({ ok: true, state: "AWAITING_BUTTON" }));
+    ppus.find(ppu => ppu.alias === alias)!.paired = true;
+    return r.fulfill(json({ ok: true, state: "ENROLLED", controller_generation: 1, controller_mode: "NORMAL" }));
+  });
+  await page.goto("/engineering");
+  await page.locator(".engineeringSidebar nav").getByRole("button", { name: "PPU", exact: true }).click();
+  await expect(page.getByLabel("Known PPUs")).toBeVisible();
+  return { counters, writes };
+}
+
+const lifecycleWrites = (writes: Array<[string, unknown]>) => writes.filter(([name]) => /^(PATCH|DELETE)/.test(name));
+
+test("a new PPU is added, paired and registered on one page", async ({ page }) => {
+  const { writes } = await open(page, [{ ...Z2, operationState: "IDLE" }]);
+  await page.getByRole("button", { name: "+ Add PPU" }).click();
+  await page.getByLabel("Console Alias").fill("z9");
+  await page.getByLabel("Plasma Gateway Endpoint").fill("http://192.0.2.19:18080");
+  await page.getByRole("button", { name: "Add Connection" }).click();
+  await expect(page.getByLabel("Selected PPU", { exact: true }).getByRole("heading", { name: "z9" })).toBeVisible();
+  // Not paired: Update says what is missing, and nothing is registered by itself.
+  await expect(platform(page).getByText("Update needs a paired PPU. Start with Register.")).toBeVisible();
+  await page.getByRole("button", { name: "Register — Start PPU Button Enrollment" }).click();
+  await page.getByRole("button", { name: "Register — Complete Enrollment" }).click();
+  const register = page.getByRole("button", { name: "Register", exact: true });
+  await expect(register).toBeEnabled();
+  expect(lifecycleWrites(writes)).toEqual([]);
+  await register.click();
+  await expect(page.getByRole("row", { name: /z9/ })).toContainText("Registered");
+  expect(lifecycleWrites(writes)).toEqual([["PATCH z9", { lifecycle: "commissioned" }]]);
+  expect(writes.filter(([name]) => name.startsWith("enroll")).map(([, body]) => body)).toEqual([
+    { entry: "button", step: "start" }, { entry: "button", step: "claim" }]);
+});
+
+test("Disable and Remove act on the chosen PPU, and Remove asks first", async ({ page }) => {
+  const { writes } = await open(page, [{ ...Z2, operationState: "IDLE" }, { ...Z2, alias: "z3", ppuId: "z3-hil", operationState: "IDLE" }]);
+  await page.getByRole("button", { name: "z3", exact: true }).click();
+  await page.getByRole("button", { name: "Disable Registration" }).click();
+  await expect(page.getByRole("row", { name: /z3/ })).toContainText("Registered / Disabled");
+  await page.getByRole("button", { name: "Remove Connection" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  expect(lifecycleWrites(writes)).toEqual([["PATCH z3", { lifecycle: "disabled" }]]);
+  await page.getByRole("button", { name: "Remove Connection" }).click();
+  await page.getByRole("button", { name: "Confirm Remove" }).click();
+  await expect(page.getByRole("row", { name: /z3/ })).toHaveCount(0);
+  expect(lifecycleWrites(writes).at(-1)).toEqual(["DELETE z3", null]);
+});
+
+test("a PPU with a running Job can be neither disabled nor removed", async ({ page }) => {
+  await open(page, [{ ...Z2, busySites: [2], operationState: "BUSY" }]);
+  await expect(page.getByLabel("Selected PPU", { exact: true })).toContainText("1 busy");
+  await expect(page.getByRole("button", { name: "Disable Registration" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Remove Connection" })).toBeDisabled();
+});
+
+test("a first install shows its required fields next to Update and needs all of them", async ({ page }) => {
+  await open(page, [{ ...Z2, lifecycle: "pending", runtimeState: "runtime_absent", operationState: "IDLE" }]);
+  const update = platform(page).getByRole("button", { name: "Update", exact: true });
+  await platform(page).getByLabel(/PPU Release Package/).setInputFiles({ name: "plasma-z2-ps-kit-1.tar.gz", mimeType: "application/gzip", buffer: Buffer.from("kit") });
+  await expect(update).toBeEnabled();
+  for (const field of ["PPU ID", "Facility ID", "Display Name"]) {
+    const input = platform(page).getByLabel(field, { exact: true });
+    await expect(input).toBeVisible();
+    const value = await input.inputValue();
+    await input.fill("");
+    await expect(update).toBeDisabled();
+    await input.fill(value);
+    await expect(update).toBeEnabled();
+  }
+});
+
+test("an unpaired PPU in RECOVERY can be paired, then only repaired", async ({ page }) => {
+  const { writes } = await open(page, [{ ...Z2, lifecycle: "pending", paired: false, deploymentState: "recovery_required", operationState: "RECOVERY" }]);
+  await page.getByRole("button", { name: "Register — Start PPU Button Enrollment" }).click();
+  await page.getByRole("button", { name: "Register — Complete Enrollment" }).click();
+  await expect(page.getByRole("button", { name: "Force Deployment" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Register", exact: true })).toBeDisabled();
+  expect(lifecycleWrites(writes)).toEqual([]);
+});
+
+test("a PPU without the Bootstrap route can still be registered, on its Fleet state", async ({ page }) => {
+  const ppus: MockPpu[] = [{ ...Z2, lifecycle: "pending", execution: "unavailable" }];
+  const { writes } = await open(page, ppus, { bootstrap: "missing" });
+  await expect(page.getByText("Not Supported", { exact: true })).toBeVisible();
+  const register = page.getByRole("button", { name: "Register", exact: true });
+  await expect(register).toBeDisabled();
+  await expect(platform(page)).toContainText("Failing prerequisites: Execution ready, Not degraded.");
+  ppus[0].execution = "ready";
+  await expect(register).toBeEnabled({ timeout: 10_000 });
+  await register.click();
+  await expect(page.getByRole("row", { name: /z2/ })).toContainText("Registered");
+  expect(lifecycleWrites(writes)).toEqual([["PATCH z2", { lifecycle: "commissioned" }]]);
+});
+
+test("the chosen PPU cannot change while an operation runs", async ({ page }) => {
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await open(page, [{ ...Z2, lifecycle: "pending", paired: false, operationState: "IDLE" }, { ...Z2, alias: "z3", ppuId: "z3-hil", operationState: "IDLE" }], { hold });
+  await page.getByRole("button", { name: "Register — Start PPU Button Enrollment" }).click();
+  for (const name of ["z3", "Remove Connection", "Refresh"]) await expect(page.getByRole("button", { name, exact: true })).toBeDisabled();
+  release();
+  await expect(page.getByRole("button", { name: "z3", exact: true })).toBeEnabled();
+});

@@ -10,17 +10,15 @@ const other = { ...Z2, alias: "z3", ppuId: "z3-hil" };
 test("EMode opens on Programming and offers no empty page, Gateway setting or second programming entry", async ({ page }) => {
   await mockManager(page, { ppus: [Z2] });
   await page.goto("/engineering");
-  await expect(sidebar(page).locator(":scope > button, :scope > .engineeringNavTreeGroup > button")).toHaveText([
+  await expect(sidebar(page).locator("button")).toHaveText([
     /Programming/, /PPU/, /Diagnostics/,
   ]);
   await expect(sidebar(page).getByRole("button", { name: "Programming", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator('[data-programming-backend="manager"]')).toBeVisible();
   await sidebar(page).getByRole("button", { name: "PPU", exact: true }).click();
-  await sidebar(page).getByRole("button", { name: "Platform", exact: true }).click();
   await expect(page.getByRole("region", { name: "PPU Platform Release", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Bundle Programming" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Start Programming", exact: true })).toHaveCount(0);
-  await sidebar(page).getByRole("button", { name: "Registration", exact: true }).click();
   await expect(page.getByRole("button", { name: "Disable Registration" })).toBeVisible();
   await expect(page.getByText("PPU Network Configuration")).toHaveCount(0);
 });
@@ -37,11 +35,10 @@ test("opening EMode, visiting every page and choosing a PPU starts no Job and no
   await ppu.selectOption("z3");
   await ppu.selectOption("z2");
   await sidebar(page).getByRole("button", { name: "PPU", exact: true }).click();
-  for (const name of ["Platform", "Registration", "Sites", "Overview"]) {
-    await sidebar(page).getByRole("button", { name, exact: true }).click();
-    await expect(page.getByRole("heading", { name, exact: true, level: 2 })).toBeVisible();
-    if (name === "Platform") await page.getByLabel("Known PPU").selectOption("z3");
-  }
+  await page.getByRole("button", { name: "z3", exact: true }).click();
+  await expect(page.getByLabel("Selected PPU", { exact: true }).getByRole("heading", { name: "z3" })).toBeVisible();
+  await page.locator("summary", { hasText: "Sites" }).click();
+  await page.getByText("Advanced Engineering Diagnostics").click();
   await sidebar(page).getByRole("button", { name: "Diagnostics", exact: true }).click();
   await page.getByLabel("目標 PPU").selectOption("z3");
   await expect(page.getByRole("heading", { name: "OpenOCD Control Plane Test", exact: true })).toBeVisible();
