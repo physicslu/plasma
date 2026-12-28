@@ -91,7 +91,7 @@ test("Local PPU enrollment replaces the pairing token and is separate from progr
   assert.doesNotMatch(deployment, /Pairing Token|pairManagerPpuBootstrap/);
 });
 
-test("Platform PS Loop Test reuses Runtime loopback without requiring programming Registration", async () => {
+test("PS Loop Test of an unregistered PPU moved to Diagnostics and keeps its maintenance admission", async () => {
   const [deployment, api, bff, bootstrapServer, managerServer] = await Promise.all([
     source(files.deployment),
     source(files.api),
@@ -99,10 +99,15 @@ test("Platform PS Loop Test reuses Runtime loopback without requiring programmin
     source(files.bootstrapServer),
     source(files.managerServer),
   ]);
-  assert.match(deployment, /Run PS Loop Test/);
-  assert.match(deployment, /runManagerPpuPlatformPsLoopback/);
-  assert.match(deployment, /runtime\?\.state === "runtime_active"/);
-  assert.match(deployment, /Programming Registration is not required/);
+  const [diagnosticsPage, loopTest] = await Promise.all([
+    source(new URL("engineering/diagnostics-page.tsx", root)), source(new URL("engineering/platform-ps-loop-test.tsx", root)),
+  ]);
+  assert.doesNotMatch(deployment, /PS Loop Test|runManagerPpuPlatformPsLoopback/);
+  assert.match(diagnosticsPage, /target\.lifecycle === "commissioned" \? \([\s\S]*\) : \(\s*<PlatformPsLoopTest/);
+  assert.match(loopTest, /Run PS Loop Test/);
+  assert.match(loopTest, /runManagerPpuPlatformPsLoopback\(alias\)/);
+  // Pairing is enforced by the Manager, not by the Browser.
+  assert.match(bootstrapServer, /pairing\.get\("paired"\) is not True or pairing\.get\("device_match"\) is not True/);
   assert.match(api, /\/ps-loopback/);
   assert.match(api, /endpoint: "ps"/);
   assert.match(bff, /\^ps-loopback\$/);
@@ -112,20 +117,16 @@ test("Platform PS Loop Test reuses Runtime loopback without requiring programmin
   assert.match(managerServer, /self\.command == "POST" and self\._registry_lifecycle\(alias\) != REGISTRY_LIFECYCLE_COMMISSIONED/);
 });
 
-test("Platform UI groups status, maintenance, loopback evidence, and deployment without changing API ownership", async () => {
+test("Platform UI groups status, maintenance, and deployment without changing API ownership", async () => {
   const [deployment, ppuCss] = await Promise.all([source(files.deployment), source(files.ppuCss)]);
   assert.match(deployment, /ppuPlatformSummaryGrid/);
   assert.match(deployment, /ppuPlatformActionGrid/);
-  assert.match(deployment, /ppuPlatformLoopbackResult/);
-  assert.match(deployment, /No test result yet/);
   assert.match(deployment, /ppuPlatformDeploymentForm/);
   assert.match(deployment, /ppuPlatformDeploymentStatus/);
   assert.match(deployment, /className="operatorField/);
   assert.match(deployment, /className="operatorButton/);
-  assert.doesNotMatch(deployment, /className="ppuRegistryAddForm" aria-label="Platform PS Loop Test"/);
   assert.match(ppuCss, /Platform workspace composition/);
   assert.match(ppuCss, /\.ppuPlatformSummaryGrid/);
-  assert.match(ppuCss, /\.ppuPlatformLoopbackResult/);
   assert.match(ppuCss, /\.ppuPlatformDeploymentForm/);
 });
 
@@ -257,7 +258,7 @@ test("Platform normal use has exactly two primary operations; diagnostics are co
   assert.match(deployment, /id="platform-runtime-deployment-heading">Update</);
   assert.match(deployment, /<summary>Advanced Engineering Diagnostics<\/summary>/);
   const advanced = deployment.slice(deployment.indexOf("<summary>Advanced Engineering Diagnostics"));
-  for (const tool of ["SHA-256 Sidecar", "Claim Ticket", "Run PS Loop Test", "Verify & Admit Bundle"]) {
+  for (const tool of ["SHA-256 Sidecar", "Claim Ticket", "Verify & Admit Bundle"]) {
     assert.ok(advanced.includes(tool), tool);
   }
   // One package for normal use; a producer sidecar, if supplied, is still checked.

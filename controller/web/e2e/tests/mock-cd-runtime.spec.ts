@@ -80,6 +80,27 @@ test("standalone PMode Mock submits one Manager Batch without an IC selection or
   expect(traffic.legacy).toEqual([]);
 });
 
+test("Diagnostics tests the PPU the operator chose, not the Console's managed PPU", async ({ page }) => {
+  expect(managed.ppuB).not.toBe(managed.consoleAlias);
+  const posts: string[] = [];
+  page.on("request", request => {
+    const { pathname } = new URL(request.url());
+    if (request.method() === "POST" && pathname.includes("/diagnostics/")) posts.push(pathname);
+  });
+  await page.goto("/engineering");
+  await page.locator(".engineeringSidebar nav").getByRole("button", { name: "Diagnostics", exact: true }).click();
+  const target = page.getByLabel("Target PPU");
+  await expect(target.locator("option")).toHaveCount(3);
+  await expect(target).toHaveValue("");
+  await target.selectOption(managed.ppuB);
+  expect(posts).toEqual([]);
+  await page.getByRole("button", { name: /▷ Start Test/ }).click();
+  // PASS needs the Manager's own statement that this PPU answered.
+  await expect(page.locator(".loopbackResultBadge.pass")).toHaveCount(3);
+  await expect(page.locator(".loopbackResultEvidence")).toContainText(`PPU ${managed.ppuB}`);
+  expect(posts).toEqual(Array(3).fill(`/api/manager/registry/${managed.ppuB}/diagnostics/loopback`));
+});
+
 test("Manager-managed PPU goes offline and recovers without reviving direct PPU Console ownership", async ({ page, request }) => {
   const alias = managed.ppuB;
   const traffic = observeManagedTraffic(page);

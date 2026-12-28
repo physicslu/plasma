@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const engineering = await readFile(new URL("../app/engineering/page.tsx", import.meta.url), "utf8");
+const diagnosticsPage = await readFile(new URL("../app/engineering/diagnostics-page.tsx", import.meta.url), "utf8");
 const panel = await readFile(new URL("../app/engineering/openocd-control-plane-test.tsx", import.meta.url), "utf8");
 const api = await readFile(new URL("../app/engineering/openocd-control-plane-api.ts", import.meta.url), "utf8");
 const css = await readFile(new URL("../app/engineering/openocd-control-plane-test.css", import.meta.url), "utf8");
@@ -10,10 +10,8 @@ const evidenceCss = await readFile(new URL("../app/engineering/diagnostics-evide
 const managedBff = await readFile(new URL("../../../controller/bff/src/manager-bff.ts", import.meta.url), "utf8");
 const managedRoute = await readFile(new URL("../app/api/manager/ppu/[...path]/route.ts", import.meta.url), "utf8");
 
-test("Diagnostics exposes a separate OpenOCD Control Plane child", () => {
-  assert.ok(engineering.includes('type DiagnosticsSection = "loopback" | "openocd"'));
-  assert.ok(engineering.includes("OpenOCD Control Plane"));
-  assert.ok(engineering.includes("<OpenOcdControlPlaneTest />"));
+test("OpenOCD Control Plane is a separate test of the one Diagnostics page", () => {
+  assert.ok(diagnosticsPage.includes("<OpenOcdControlPlaneTest alias={target.alias}"));
   assert.ok(panel.includes("EMODE / DIAGNOSTICS / OPENOCD CONTROL PLANE"));
 });
 
@@ -25,8 +23,10 @@ test("browser request surface is closed to site and timeout only", () => {
   assert.ok(panel.includes("Browser 無法提交 Tcl command"));
 });
 
-test("OpenOCD diagnostic uses the same managed workspace API base and BFF route", () => {
-  assert.ok(api.includes("/api/engineering/diagnostics/openocd-control-plane"));
+test("OpenOCD diagnostic names its PPU and uses the shared BFF relay", () => {
+  assert.ok(api.includes("/api/manager/registry/${encodeURIComponent(alias)}/diagnostics/openocd-control-plane"));
+  assert.ok(api.includes("success.manager.ppu_alias !== alias"));
+  assert.doesNotMatch(panel + api, /apiBase|useWorkspaceSession/);
   assert.ok(managedRoute.includes("relayManagerPpuRequest"));
   assert.ok(managedBff.includes("PLASMA_MANAGER_API_URL"));
   assert.ok(managedBff.includes("PLASMA_MANAGER_PPU_ALIAS"));

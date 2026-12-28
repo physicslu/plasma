@@ -14,13 +14,11 @@ import {
   isMissingBootstrapCapabilityRoute,
   enrollManagerPpuBootstrap,
   parseSha256Sidecar,
-  runManagerPpuPlatformPsLoopback,
   sha256Hex,
   startManagerPpuBootstrapDeployment,
   type AdmittedBundle,
   type BootstrapDeploymentRecord,
   type ManagerBootstrapStatus,
-  type PlatformPsLoopbackPayload,
 } from "./ppu-bootstrap-api";
 
 const CHUNK_BYTES = 1024 * 1024;
@@ -50,7 +48,7 @@ export default function PpuRuntimeDeployment({
   const [status, setStatus] = useState<ManagerBootstrapStatus | null>(null);
   const [platformCapability, setPlatformCapability] = useState<"checking" | "supported" | "unsupported">("checking");
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<"pair" | "deploy" | "bundle" | "b3" | "loopback" | "register" | null>(null);
+  const [busy, setBusy] = useState<"pair" | "deploy" | "bundle" | "b3" | "register" | null>(null);
   // An Update whose POST response was lost: UNKNOWN until the PPU's own
   // deployment record resolves it. In-memory only; never a resend authority.
   const [pendingSubmission, setPendingSubmission] = useState<PendingSubmission | null>(null);
@@ -70,7 +68,6 @@ export default function PpuRuntimeDeployment({
   const [facilityId, setFacilityId] = useState("lab");
   const [displayName, setDisplayName] = useState(alias || "Plasma PPU");
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
-  const [loopback, setLoopback] = useState<PlatformPsLoopbackPayload | null>(null);
 
   const refresh = useCallback((quiet = false): Promise<void> => {
     if (!alias) return Promise.resolve();
@@ -152,13 +149,6 @@ export default function PpuRuntimeDeployment({
   const firstInstall = runtime?.state === "runtime_absent";
   const canEnroll = Boolean(alias && status && !deploymentInFlight && busy === null);
   const canClaimTicket = Boolean(canEnroll && /^[0-9a-f]{64}$/.test(engineeringTicket.trim()));
-  const canLoopback = Boolean(
-    alias
-    && pairing?.paired
-    && pairing.device_match
-    && runtime?.state === "runtime_active"
-    && busy === null,
-  );
   const canDeploy = Boolean(
     alias
     && (operationIdle || forceDeployment)
@@ -266,29 +256,11 @@ export default function PpuRuntimeDeployment({
     }
   }
 
-  async function runLoopback() {
-    if (!canLoopback) return;
-    setBusy("loopback");
-    setError(null);
-    setNotice(null);
-    setLoopback(null);
-    try {
-      const result = await runManagerPpuPlatformPsLoopback(alias);
-      setLoopback(result);
-      setNotice("Platform PS Loop Test passed through the active Runtime.");
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Platform PS Loop Test failed");
-    } finally {
-      setBusy(null);
-    }
-  }
-
   async function deploy() {
     if (!canDeploy || !kit) return;
     setBusy("deploy");
     setError(null);
     setNotice(null);
-    setLoopback(null);
     setUploadProgress(0);
     try {
       // One package for normal use. The browser digest binds every chunk and
@@ -690,46 +662,6 @@ export default function PpuRuntimeDeployment({
             </button>
           </div>
           <p className="ppuPlatformSectionNote">Enrollment authorizes Platform maintenance and replaces any previous controller of this PPU. It does not register the PPU for managed programming operations.</p>
-        </section>
-
-        <section className="ppuPlatformSection ppuPlatformLoopback" aria-labelledby="platform-loopback-heading">
-          <div className="ppuPlatformLoopbackAction">
-            <header className="ppuPlatformSectionHeader">
-              <div>
-                <small>DIAGNOSTIC</small>
-                <h4 id="platform-loopback-heading">Platform PS Loop Test</h4>
-                <p>Runs the active Runtime PS loopback through the Platform maintenance admission path. Programming Registration is not required.</p>
-              </div>
-            </header>
-            <button className="operatorButton" data-variant="primary" type="button" disabled={!canLoopback} onClick={() => void runLoopback()}>
-              {busy === "loopback" ? "Testing PS..." : "Run PS Loop Test"}
-            </button>
-            {!pairing?.paired && <p className="ppuPlatformSectionNote">Platform maintenance pairing is required before this diagnostic can run.</p>}
-            {pairing?.paired && runtime?.state !== "runtime_active" && <p className="ppuPlatformSectionNote">The Runtime must be active before PS Loop Test can run.</p>}
-          </div>
-
-          <aside className="ppuPlatformLoopbackResult" aria-label="Platform PS Loop Test result" data-state={loopback ? "pass" : "empty"}>
-            {loopback ? (
-              <>
-                <header>
-                  <span className="ppuPlatformStatusPill" data-tone="success">PASS</span>
-                  <strong>Loop Test Result</strong>
-                </header>
-                <dl>
-                  <div><dt>PPU RTT</dt><dd>{loopback.loopback.ppu_rtt_ms ?? "—"} ms</dd></div>
-                  <div><dt>Manager RTT</dt><dd>{loopback.manager.manager_rtt_ms} ms</dd></div>
-                  <div><dt>Context</dt><dd>{loopback.manager.context}</dd></div>
-                  <div><dt>Source</dt><dd>{loopback.loopback.source}</dd></div>
-                  <div className="wide"><dt>Test ID</dt><dd>{loopback.loopback.test_id}</dd></div>
-                </dl>
-              </>
-            ) : (
-              <div className="ppuPlatformLoopbackEmpty">
-                <strong>No test result yet</strong>
-                <span>{!pairing?.paired ? "Platform maintenance pairing is required before this diagnostic can run." : "Run the PS Loop Test to capture diagnostic evidence."}</span>
-              </div>
-            )}
-          </aside>
         </section>
       </div>
 

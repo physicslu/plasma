@@ -43,7 +43,9 @@ test("opening EMode, visiting every page and choosing a PPU starts no Job and no
     if (name === "Platform") await page.getByLabel("Known PPU").selectOption("z3");
   }
   await sidebar(page).getByRole("button", { name: "Diagnostics", exact: true }).click();
-  await sidebar(page).getByRole("button", { name: "OpenOCD Control Plane", exact: true }).click();
+  await page.getByLabel("目標 PPU").selectOption("z3");
+  await expect(page.getByRole("heading", { name: "OpenOCD Control Plane Test", exact: true })).toBeVisible();
+  await page.getByLabel("目標 PPU").selectOption("z2");
   await sidebar(page).getByRole("button", { name: "Programming", exact: true }).click();
   await expect(ppu).toBeVisible();
   await page.waitForTimeout(1000);

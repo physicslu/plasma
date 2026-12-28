@@ -907,16 +907,14 @@
   background: var(--panel);
 }
 
-.ppuPlatformMetric dt,
-.ppuPlatformLoopbackResult dt {
+.ppuPlatformMetric dt {
   margin: 0 0 4px;
   color: var(--text-soft);
   font-size: 9px;
   font-weight: 750;
 }
 
-.ppuPlatformMetric dd,
-.ppuPlatformLoopbackResult dd {
+.ppuPlatformMetric dd {
   margin: 0;
   color: var(--text);
   font-size: 11px;
@@ -938,6 +936,7 @@
 }
 
 .ppuPlatformActionGrid > .ppuPlatformSection {
+  grid-column: 1 / -1;
   margin: 0;
 }
 
@@ -955,82 +954,6 @@
 
 .ppuPlatformSectionNote {
   margin: 9px 13px 12px;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.45;
-}
-
-.ppuPlatformLoopback {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, .72fr);
-  align-items: stretch;
-}
-
-.ppuPlatformLoopbackAction {
-  min-width: 0;
-  padding-bottom: 12px;
-}
-
-.ppuPlatformLoopbackAction > .operatorButton {
-  width: calc(100% - 26px);
-  margin: 0 13px;
-}
-
-.ppuPlatformLoopbackResult {
-  min-width: 0;
-  display: grid;
-  align-content: center;
-  margin: 10px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 8px;
-  padding: 11px;
-  background: var(--panel);
-}
-
-.ppuPlatformLoopbackResult[data-state="pass"] {
-  align-content: start;
-  border-style: solid;
-  border-color: color-mix(in srgb, var(--green) 38%, var(--line));
-  background: color-mix(in srgb, var(--green) 4%, var(--panel));
-}
-
-.ppuPlatformLoopbackResult > header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 9px;
-}
-
-.ppuPlatformLoopbackResult > header strong {
-  font-size: 11px;
-}
-
-.ppuPlatformLoopbackResult dl {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 12px;
-  margin: 0;
-}
-
-.ppuPlatformLoopbackResult dl .wide {
-  grid-column: 1 / -1;
-}
-
-.ppuPlatformLoopbackEmpty {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  padding: 12px 6px;
-  text-align: center;
-}
-
-.ppuPlatformLoopbackEmpty strong {
-  color: var(--text);
-  font-size: 11px;
-}
-
-.ppuPlatformLoopbackEmpty span {
-  max-width: 240px;
   color: var(--muted);
   font-size: 10px;
   line-height: 1.45;
@@ -1099,13 +1022,8 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .ppuPlatformActionGrid,
-  .ppuPlatformLoopback {
+  .ppuPlatformActionGrid {
     grid-template-columns: 1fr;
-  }
-
-  .ppuPlatformLoopbackResult {
-    margin-top: 0;
   }
 }
 

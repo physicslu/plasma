@@ -71,7 +71,7 @@ test("EMode PPU setup guide documents the current management boundaries and setu
   assert.doesNotMatch(documents, /Configure Network|Static IPv4|Gateway Settings/);
   assert.match(documents, /Authorize Platform Maintenance/);
   assert.match(documents, /Update with the PPU Release package/);
-  assert.match(documents, /run the PS Loop Test when needed/i);
+  assert.match(documents, /choose this PPU in Diagnostics and test it/i);
   assert.match(documents, /Draft → Desired → Runtime/);
   assert.match(documents, /Activate Desired Configuration/);
   assert.match(documents, /Healthy (?:≠|does not mean) every capability exists/);
