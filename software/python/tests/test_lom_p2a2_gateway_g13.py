@@ -170,7 +170,7 @@ def test_engineering_ticket_enrollment_then_signed_gateway_write(lab):
     assert _Routes.recorded[-1] == ("/api/resource-reservations",
                                      json.dumps(reservation).encode())
     time_sync = {"owner_id": "batch-test", "token": "token",
-                 "threshold_ms": 100, "budget_ms": 1000}
+                 "threshold_ms": 100, "budget_ms": 1000, "adjust_ms": 0}
     status, headers, _body = _post(_gateway_client(coordinator, gateway),
                                    "/api/pre-start-time-sync", time_sync)
     assert status == 202 and manager_auth.RESPONSE_HEADER in headers

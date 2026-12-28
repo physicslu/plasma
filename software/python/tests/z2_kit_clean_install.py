@@ -50,39 +50,28 @@ def main():
         policy = Path("/usr/sbin/policy-rc.d")
         policy.write_text("#!/bin/sh\nexit 101\n")
         policy.chmod(0o755)
-        # Exercise the real chronyd/chronyc protocol without NTP sources or
-        # clock adjustment. Only systemd activation is simulated.
-        chrony_config = root / "chrony-ci.conf"
-        chrony_config.write_text(
-            "port 0\ncmdport 323\nbindcmdaddress 127.0.0.1\n"
-            "pidfile /run/chrony/chronyd.pid\n"
-        )
-        # The two APT timers start enabled, as on a fresh Ubuntu PPU (#1939).
-        timers_off = root / "apt-timers-off"
+        # The two APT timers and the NTP client start enabled, as on a fresh
+        # Ubuntu PPU (#1939, #1904); chrony is not installed there.
+        units_off = root / "units-off"
         systemctl = root / "systemctl"
         systemctl.write_text(
             "#!/bin/sh\n"
             "printf 'CI systemctl fixture: %s\\n' \"$*\" >&2\n"
             "case \"$*\" in\n"
-            "  'show -p LoadState,UnitFileState,ActiveState apt-daily'*.timer)\n"
-            f"    if [ -e '{timers_off}' ]; then unit=disabled active=inactive; else unit=enabled active=active; fi\n"
+            "  'show -p LoadState,UnitFileState,ActiveState chrony.service')\n"
+            "    printf 'LoadState=not-found\\nActiveState=inactive\\nUnitFileState=\\n'; exit 0 ;;\n"
+            "  'show -p LoadState,UnitFileState,ActiveState '*)\n"
+            f"    if [ -e '{units_off}' ]; then unit=disabled active=inactive; else unit=enabled active=active; fi\n"
             "    printf 'LoadState=loaded\\nActiveState=%s\\nUnitFileState=%s\\n' \"$active\" \"$unit\"; exit 0 ;;\n"
-            "  'disable --now apt-daily.timer apt-daily-upgrade.timer')\n"
-            f"    touch '{timers_off}'; exit 0 ;;\n"
-            "  'is-active --quiet chrony.service')\n"
-            "    chronyc -h 127.0.0.1 -n tracking >/dev/null 2>&1; exit $? ;;\n"
+            "  'disable --now apt-daily.timer apt-daily-upgrade.timer systemd-timesyncd.service')\n"
+            f"    touch '{units_off}'; exit 0 ;;\n"
+            "  'is-active --quiet chrony.service'|'is-active --quiet systemd-timesyncd.service')\n"
+            f"    [ ! -e '{units_off}' ]; exit $? ;;\n"
             "  'enable --no-reload plasma-bootstrap.service plasma-enroll-boot.service')\n"
             "    install -d /etc/systemd/system/multi-user.target.wants || exit 1\n"
             "    ln -sfn /etc/systemd/system/plasma-bootstrap.service /etc/systemd/system/multi-user.target.wants/plasma-bootstrap.service || exit 1\n"
             "    ln -sfn /etc/systemd/system/plasma-enroll-boot.service /etc/systemd/system/multi-user.target.wants/plasma-enroll-boot.service || exit 1\n"
             "    exit 0 ;;\n"
-            "  'enable --now chrony.service')\n"
-            "    install -d -m 0750 -o _chrony -g _chrony /run/chrony || exit 1\n"
-            f"    chronyd -x -f '{chrony_config}' || exit 1\n"
-            "    for attempt in 1 2 3 4 5; do\n"
-            "      chronyc -h 127.0.0.1 -n tracking >/dev/null 2>&1 && exit 0\n"
-            "      sleep 1\n"
-            "    done; exit 1 ;;\n"
             "esac\n"
             "exit 0\n"
         )
@@ -166,6 +155,7 @@ def main():
         # Exercise the real API-correlated provisioning handoff as well as
         # the normal installation. Only service/health observation is mocked.
         api_tx = "a" * 32
+        packages_before = run("dpkg-query", "-W")
         wrapper.write_text(wrapper.read_text().replace(
             "sys.exit(m.main())",
             "result = m.main()\n"
@@ -186,7 +176,10 @@ def main():
                 server.server_close()
         evidence = result["install_evidence"]
         assert result["result"] == "PASS" and evidence["release_id"] == kit.release_id
-        assert evidence["os_dependencies"]["packages"]["chrony"]
+        assert evidence["os_dependencies"]["ntp_services"] == {
+            "chrony.service": "absent", "systemd-timesyncd.service": "off"}
+        packages_after = run("dpkg-query", "-W")
+        assert packages_after == packages_before
         assert evidence["os_dependencies"]["automatic_apt"] == {
             "apt-daily.timer": "off", "apt-daily-upgrade.timer": "off"}
         journal = json.loads(Path("/var/lib/plasma-bootstrap/deployment.json").read_text())
@@ -198,8 +191,8 @@ def main():
         assert Path("/opt/plasma/current").resolve() == Path(evidence["release_root"])
         python = evidence["plasma_python"]["path"]
         run(python, "-c", "import ssl,sqlite3,ctypes,bz2,lzma,readline,zlib,uuid,curses,urllib.request")
-        run("chronyc", "-v")
-        run("chronyd", "-v")
+        unit = Path("/etc/systemd/system/plasma-server.service").read_text()
+        assert "AmbientCapabilities=CAP_SYS_TIME\n" in unit and "User=plasma\n" in unit
         run("curl", "--version")
         assert not run("dpkg", "--audit").strip()
         engine = json.loads(run("python3", "/opt/plasma/bootstrap/ppu_site_engine.py", "status"))
@@ -221,7 +214,7 @@ def main():
             link = wants / unit
             assert link.is_symlink() and link.resolve() == Path("/etc/systemd/system") / unit
         print(json.dumps({"result": "PASS", "scope": "ARMv7 offline kit installation/userspace",
-                          "release_id": kit.release_id, "os_packages": evidence["os_dependencies"]["packages"],
+                          "release_id": kit.release_id, "ntp_services": evidence["os_dependencies"]["ntp_services"],
                           "systemd_activation": "NOT_RUN", "gateway_health": "NOT_RUN",
                           "bootstrap_restart": "NOT_RUN", "time_sync": "NOT_RUN", "hardware": "NOT_RUN"},
                          sort_keys=True))

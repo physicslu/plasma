@@ -257,12 +257,12 @@ activate_release() {
   # One fresh scope for the Python proof and the Coordinator child, never a later update.
   export PLASMA_DEPLOYMENT_PROOF_ID
   PLASMA_DEPLOYMENT_PROOF_ID="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
-  # Required OS libraries must exist before either artifact runs its probe.
-  say "provisioning verified Kit OS dependencies"
+  # The path only names this Kit; the Kit ships no OS package.
+  say "turning off automatic APT updates and NTP clients"
   local -a os_args=(provision-os --packages "$(dirname "$release_artifact")/os-dependencies")
   [[ -n "$api_transaction_id" ]] && os_args+=(--api-transaction-id "$api_transaction_id")
   python3 "$deployment_tool" --installer "$ppu_installer" --product-root "$product_root" "${os_args[@]}"
-  # A successful provisioning may have changed distro packages or services.
+  # A successful provisioning may have changed distro services.
   # Never claim a subsequent refusal preceded all target mutations.
   preinstall_mutated=1
   install_or_reuse_python
@@ -447,13 +447,11 @@ PY
 
   verify_selected_engine
   verify_site_desired_operational_contract
-  require_command chronyc
-  require_command chronyd
-  require_command runuser
-  systemctl is-active --quiet chrony.service || die "chrony.service is not active"
-  systemctl is-enabled --quiet chrony.service || die "chrony.service is not enabled"
-  runuser -u plasma -- chronyc -n tracking || die "Plasma Server account cannot observe Chrony"
-  say "Chrony dependency and read-only tracking: PASS (NTP synchronization is separate)"
+  local clock_unit
+  for clock_unit in chrony.service systemd-timesyncd.service; do
+    ! systemctl is-active --quiet "$clock_unit" || die "$clock_unit still sets the PPU clock"
+  done
+  say "PPU clock is left to the Controller: PASS"
 
   local base readiness gateway_host local_readiness
   base="$(local_health_url)" || die "install evidence is missing gateway_host"

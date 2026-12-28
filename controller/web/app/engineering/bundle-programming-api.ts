@@ -125,6 +125,8 @@ export type TimeSyncObservation = {
   adjustment_performed: boolean;
   warning_code: string | null;
   observed_at_utc: string;
+  /** An earlier Batch of the same Work Order measured this. */
+  reused?: boolean;
 };
 
 export type ProgrammingStageEvent = {

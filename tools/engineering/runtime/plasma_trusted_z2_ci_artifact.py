@@ -479,19 +479,15 @@ def accept_verified_kit(*, receipt_path: Path, receipt_sha: str,
             pass
         expected_release = record["artifact_name"].removeprefix("plasma-z2-ps-kit-")
         if not (type(result) is dict and
-                set(result) == {"result", "scope", "release_id", "os_packages",
+                set(result) == {"result", "scope", "release_id", "ntp_services",
                                 "systemd_activation", "gateway_health",
                                 "bootstrap_restart", "time_sync", "hardware"} and
                 result.get("result") == "PASS" and
                 result.get("scope") == "ARMv7 offline kit installation/userspace" and
                 result.get("release_id") == expected_release and
-                type(result.get("os_packages")) is dict and
-                1 <= len(result["os_packages"]) <= 32 and
-                type(result["os_packages"].get("chrony")) is str and
-                all(type(name) is str and type(version) is str and
-                    re.fullmatch(r"[a-z0-9.+-]{1,64}", name) and
-                    re.fullmatch(r"[A-Za-z0-9.+:~_-]{1,128}", version)
-                    for name, version in result["os_packages"].items()) and
+                type(result.get("ntp_services")) is dict and
+                set(result["ntp_services"]) == {"chrony.service", "systemd-timesyncd.service"} and
+                all(state in ("absent", "off") for state in result["ntp_services"].values()) and
                 all(result.get(key) == "NOT_RUN" for key in
                     ("systemd_activation", "gateway_health",
                      "bootstrap_restart", "time_sync", "hardware"))):

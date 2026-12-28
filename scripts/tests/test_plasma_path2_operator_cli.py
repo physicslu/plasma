@@ -733,7 +733,8 @@ class SharedExecutionIdentity(unittest.TestCase):
             receipt_sha = dispatch.hashlib.sha256(receipt.read_bytes()).hexdigest()
             result = {"result": "PASS", "scope": "ARMv7 offline kit installation/userspace",
                       "release_id": "0.2.1-aaaaaaaaaaaa",
-                      "os_packages": {"chrony": "4.5-1"},
+                      "ntp_services": {"chrony.service": "absent",
+                                       "systemd-timesyncd.service": "off"},
                       "systemd_activation": "NOT_RUN", "gateway_health": "NOT_RUN",
                       "bootstrap_restart": "NOT_RUN", "time_sync": "NOT_RUN",
                       "hardware": "NOT_RUN"}
