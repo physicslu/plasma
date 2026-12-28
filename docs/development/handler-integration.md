@@ -6,7 +6,8 @@ For the builder of a machine that loads and unloads ICs for PLASMA over REST.
 power (AF-06). Nothing here permits a movement on real hardware.
 
 The exact rules are in
-[Handler events](plasma-manager.md#handler-events-af-03-mock-ppus-only).
+[Handler events](plasma-manager.md#handler-events-af-03-mock-ppus-only). A PLC uses the
+same handshake over [Modbus TCP](modbus-register-map.md).
 
 ## What the machine must guarantee
 
@@ -75,7 +76,9 @@ POST /programming/work-orders/WO-1/handler-events
 | `NOT_PROCESSED` | Not programmed. The IC may be loaded again as a new load |
 
 At the end of an order some ICs come back `NOT_PROCESSED`: they were loaded when
-no place was left. The order ends when all its sockets are empty.
+no place was left. The order ends when all its sockets are empty. An IC that was
+put in just then, and refused, is still in the machine: take it out, it was not
+programmed.
 
 ## Answers
 

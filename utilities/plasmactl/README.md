@@ -39,6 +39,7 @@ scripts/plasmactl help                           # checkout: also deployment pro
 | `work-order show --work-order ID` / `work-order list` | counts, missing units and state, also of an ended order / open orders | none |
 | `work-order close --work-order ID` | end an order before its target | one close POST |
 | `work-order event --work-order ID --event PresentationReady\|UnloadAcknowledged --site PPU:SITE --cycle-id ID [--load-seq N]` | one event of the order's Handler | one `POST …/handler-events` |
+| `modbus serve --listen ADDRESS:PORT --client ADDRESS --ppu ALIAS … --credential-file FILE` | [Modbus TCP](../../docs/development/modbus-register-map.md) for the PLC of an order's Handler, Mock PPUs only; runs in the foreground, nothing else starts it | one `POST …/handler-events` per command of the PLC |
 | `program stop --batch-id ID` | existing `STOP_QUEUING`; running Jobs finish, nothing is cancelled | one stop POST |
 | `deploy status --ppu A [--ppu B]` | Manager Bootstrap pairing/deployment/runtime state | none |
 | `install\|deploy\|verify\|status\|logs\|restart PROFILE` | existing backend of `integration`, `local-control-station`, `z2-ps` | backend-owned |

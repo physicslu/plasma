@@ -50,7 +50,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import urlencode
 
-from . import operations, programming
+from . import modbus, operations, programming
 from .api import (FleetError, manager_batch, manager_call, manager_deployment_status, manager_fleet, require_id,
                   use_credential)
 from .programming import EXIT_IN_PROGRESS, EXIT_NOT_PASS, EXIT_PASS, EXIT_USAGE
@@ -280,6 +280,18 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--work-order", required=True, metavar="ID")
         _manager(command, 30.0)
     _manager(osub.add_parser("list", help="open orders"))
+
+    plc = subs.add_parser("modbus", help="Modbus TCP for the Handler of a Work Order (Mock PPUs only)")
+    serve = plc.add_subparsers(dest="modbus_command", required=True, metavar="ACTION").add_parser(
+        "serve", help="run the adapter in the foreground; nothing else ever starts it")
+    serve.add_argument("--manager-url", default=DEFAULT_MANAGER)
+    serve.add_argument("--credential-file", type=Path, required=True, help="of the Handler")
+    serve.add_argument("--listen", required=True, metavar="ADDRESS:PORT",
+                       help="one private address of this host, on the network of the PLC only")
+    serve.add_argument("--client", action="append", required=True, metavar="ADDRESS",
+                       help="a PLC that may connect; repeat for each")
+    serve.add_argument("--ppu", action="append", required=True, metavar="ALIAS",
+                       help="repeat, in the order of the slots 1 to 8")
 
     ppu = subs.add_parser("ppu", help="remote Update/Bundle directly to the PPU Bootstrap")
     actions = ppu.add_subparsers(dest="ppu_command", required=True, metavar="ACTION")
@@ -526,6 +538,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _program(args)
         if args.command == "work-order":
             return _work_order(args)
+        if args.command == "modbus":
+            modbus.serve(args.manager_url, args.listen, args.client, args.ppu)
+            return EXIT_PASS
         if args.command == "ppu":
             return _ppu(args)
         return _maintenance(args)
