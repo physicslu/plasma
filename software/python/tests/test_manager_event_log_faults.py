@@ -8,13 +8,20 @@ on the Host file system, to a closed (HISTORY) file.
 
 from __future__ import annotations
 
+import errno
 import json
+import os
+import stat
+import sys
 import time
 
 import pytest
 
-from plasma_manager import production_log as pl
+from plasma_manager import machine_auth, production_log as pl
+from plasma_manager.bootstrap import BootstrapCredentialError, BootstrapCredentialStore
+from plasma_manager.network_commissioning import NetworkCommissioningRecord, NetworkCommissioningStore
 from plasma_manager.poller import FleetPoller
+from plasma_manager.registry import PPURegistryStore, RegistryStateError
 
 from .event_log_fixture import crash_after, crash_history, event, lines, log_dir
 from .test_bundle_programming_workflow import ALIAS, FakeGateway, image, make, run_once
@@ -249,3 +256,110 @@ def test_a_removed_ppu_keeps_its_pending_ack_and_never_fails_another_ppu(tmp_pat
     workflow.registry.record_by_alias = lookup  # registered again: the ACK is delivered
     workflow.retry_terminal_evidence_acks(endpoint)
     assert receipt["evidence_ack_pending"] is False and len(sent) == 2
+
+
+# ------------------------------------------------ #1819: other Manager state
+# Here because the Windows and macOS installer acceptance run this file.
+
+def _registry(root):
+    store = PPURegistryStore((), root / "registry.json")
+    return store, lambda alias: store.add(alias=alias, endpoint=f"http://{alias}.test:18080"), (
+        lambda: {item.alias for item in PPURegistryStore((), root / "registry.json").records()})
+
+
+def _commissioning(root):
+    path = root / "registry-network-commissioning.json"
+    store = NetworkCommissioningStore(path)
+
+    def put(alias):
+        store.put(NetworkCommissioningRecord(
+            "t", "k", "f", alias, "requested", "http://a.test:18080", None, None, None, None, 20,
+            None, "2026-12-28T00:00:00+00:00", "2026-12-28T00:00:00+00:00"))
+    return store, put, lambda: {item.alias for item in NetworkCommissioningStore(path).records()}
+
+
+def _credentials(root):
+    path = root / "bootstrap-credentials.json"
+    store = BootstrapCredentialStore(path)
+    return store, lambda alias: store.set(alias, "ppu-device-test-0001", "n" * 40), (
+        lambda: {alias for alias in ("one", "two") if BootstrapCredentialStore(path).paired(alias)})
+
+
+STORES = pytest.mark.parametrize("make_store, error", [
+    (_registry, RegistryStateError), (_commissioning, RegistryStateError),
+    (_credentials, BootstrapCredentialError)], ids=["registry", "commissioning", "credentials"])
+
+
+def _trace(monkeypatch, fail=None):
+    """Record sync and replace calls in order; the step ``fail`` raises EIO."""
+    steps = []
+
+    def wrap(owner, name, label):
+        original = getattr(owner, name)
+
+        def call(*args, **kwargs):
+            step = label(*args)
+            steps.append(step)
+            if step == fail:
+                raise OSError(errno.EIO, "injected")
+            return original(*args, **kwargs)
+        monkeypatch.setattr(owner, name, call)
+    wrap(os, "fsync", lambda fd: "directory" if stat.S_ISDIR(os.fstat(fd).st_mode) else "file")
+    if sys.platform == "win32":
+        from plasma_core import windows_state
+        wrap(windows_state, "replace", lambda *_: "replace")
+    else:
+        wrap(os, "replace", lambda *_: "replace")
+    return steps
+
+
+@STORES
+def test_manager_state_is_synced_in_order(tmp_path, monkeypatch, make_store, error):
+    _, save, reload = make_store(tmp_path)
+    steps = _trace(monkeypatch)
+    save("one")
+    # The Windows replacement is write-through; it has no directory sync.
+    assert steps == ["file", "replace"] + ["directory"] * (sys.platform != "win32")
+    monkeypatch.undo()
+    assert reload() == {"one"}
+    if sys.platform != "win32":
+        assert {stat.S_IMODE(item.stat().st_mode) for item in tmp_path.iterdir()} == {0o600}
+
+
+@pytest.mark.parametrize("fail", ["file", "replace", "directory"])
+@STORES
+def test_a_failed_manager_state_write_is_never_reported_as_saved(
+        tmp_path, monkeypatch, make_store, error, fail):
+    if fail == "directory" and sys.platform == "win32":
+        pytest.skip("the Windows replacement is write-through")
+    _, save, reload = make_store(tmp_path)
+    save("one")
+    before = sorted(item.name for item in tmp_path.iterdir())
+    _trace(monkeypatch, fail)
+    with pytest.raises(error, match="cannot persist"):
+        save("two")
+    monkeypatch.undo()
+    assert sorted(item.name for item in tmp_path.iterdir()) == before  # no temporary file left
+    # After the replacement the name already shows the new file: unconfirmed, never half.
+    assert reload() == ({"one", "two"} if fail == "directory" else {"one"})
+    save("two")  # the store kept its old state, so the same request can be repeated
+    assert reload() == {"one", "two"}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the Windows replacement is write-through")
+def test_an_unconfirmed_revocation_is_refused_and_lets_no_machine_in(tmp_path, monkeypatch, capsys):
+    config = tmp_path / "manager.yaml"
+    config.write_text(f"manager:\n  registry_state_path: {tmp_path / 'registry.json'}\nppus: []\n")
+    command = ["--config", str(config)]
+    token = tmp_path / "token"
+    assert machine_auth.main([*command, "issue", "line-1", "--token-file", str(token),
+                              "--site", "one:1", "--action", "observe"]) == 0
+    machines = machine_auth.MachineCredentials(tmp_path / "registry.json")
+    bearer = "Bearer " + token.read_text().strip()
+    assert machines.verify(bearer) is not None
+    _trace(monkeypatch, "directory")
+    assert machine_auth.main([*command, "revoke", "line-1"]) == 1
+    assert "refused" in capsys.readouterr().err
+    assert machines.verify(bearer) is None  # already in place, although not confirmed
+    monkeypatch.undo()
+    assert machine_auth.main([*command, "revoke", "line-1"]) == 0  # repeating it confirms it

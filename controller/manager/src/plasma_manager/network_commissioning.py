@@ -3,8 +3,6 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
-import os
-import tempfile
 import time
 import uuid
 from dataclasses import asdict, dataclass, replace
@@ -23,6 +21,7 @@ from .registry import (
     RegistryMutationDisabled,
     RegistryStateError,
     RegistryValidationError,
+    write_state,
 )
 
 
@@ -143,28 +142,10 @@ class NetworkCommissioningStore:
                 for alias, record in sorted(self._records.items())
             },
         }
-        parent = self._state_path.parent
-        temporary_path: Path | None = None
         try:
-            parent.mkdir(parents=True, exist_ok=True)
-            fd, temporary_name = tempfile.mkstemp(
-                prefix=f".{self._state_path.name}.",
-                suffix=".tmp",
-                dir=parent,
-            )
-            temporary_path = Path(temporary_name)
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
-                handle.write("\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(temporary_path, self._state_path)
+            write_state(self._state_path,
+                        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
         except OSError as exc:
-            if temporary_path is not None:
-                try:
-                    temporary_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
             raise RegistryStateError(
                 f"cannot persist Manager network commissioning journal: {self._state_path}"
             ) from exc
