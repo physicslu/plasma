@@ -757,6 +757,9 @@ class ProgrammingBatchCoordinator:
                                          fields=("cycle", "attempts"))
                         for unit in record["units"]]
                     events += self._count_order(record)
+                    start = self.workflow.settle_start(
+                        record.get("start_id"), record["outcome"], record["reason"])
+                    events += [start] if start else []
                     events.append(self._batch_event(record, "BATCH.FINISHED",
                                                     _batch_detail(record)))
             self._staged = []
@@ -769,6 +772,10 @@ class ProgrammingBatchCoordinator:
                 events += self._acknowledge_units(record, filter(
                     _unknown_unacknowledged, record["units"]), "restart")
             self._emit_locked(events, barrier=True)
+            # A Start an older Manager left without the outcome of its Batch.
+            ended = production_log.ended_starts(directory, log.entities("start").values())
+            self._emit_locked([start for key, end in ended.items()
+                               if (start := self.workflow.settle_start(key, *end))], barrier=True)
             # Interrupted Batches were just closed from their held Runs and
             # logged; a Run whose Batch is no longer active is consumed.
             self.workflow.release_lane_runs(active_owners={

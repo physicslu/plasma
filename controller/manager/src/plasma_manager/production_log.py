@@ -587,6 +587,34 @@ def acknowledged_unknown_batches(directory: Path, batches: Iterable[dict[str, An
     return [batch for batch, runs in pending if runs <= found]
 
 
+_BATCH_END = re.compile(r"BATCH ([0-9a-f]{32}) (PASS|FAIL|PARTIAL|BLOCKED|OUTCOME_UNKNOWN)"
+                        r"(?: (.+?))? SITES \d")
+
+
+def ended_starts(directory: Path, starts: Iterable[Mapping[str, Any]]
+                 ) -> dict[str, tuple[str, str | None]]:
+    """Outcome and reason of the consumed Batch Starts that carry none: a
+    Manager before #1998 left them so when a restart closed their Batch. The
+    proof is the Batch's own BATCH.FINISHED line; an OUTCOME_UNKNOWN also needs
+    its BATCH.UNKNOWN_ACKNOWLEDGED. Read-only, one rule for the Manager's
+    start-up and the deployment preflight. Without proof: not returned."""
+    wanted = {start["batch_id"]: start["start_id"] for start in starts
+              if start.get("kind") == "batch" and start.get("state") == "CONSUMED"
+              and not start.get("outcome") and isinstance(start.get("batch_id"), str)}
+    ended: dict[str, tuple[str, str | None]] = {}
+    if wanted:
+        for path in history_paths(directory, full=True).values():
+            for _, _, record in iter_lines(path, contains=b" BATCH."):
+                # The summary: the permanent record keeps no data of these lines.
+                match = (_BATCH_END.match(record["summary"]) if record["event"] in
+                         ("BATCH.FINISHED", "BATCH.UNKNOWN_ACKNOWLEDGED") else None)
+                if match and match[1] in wanted and (
+                        (match[2] == "OUTCOME_UNKNOWN")
+                        == (record["event"] == "BATCH.UNKNOWN_ACKNOWLEDGED")):
+                    ended[wanted[match[1]]] = (match[2], match[3])
+    return ended
+
+
 # ------------------------------------------------------------------ the log
 _OPEN: "weakref.WeakValueDictionary[str, ProductionLog]" = weakref.WeakValueDictionary()
 _OPEN_LOCK = threading.Lock()

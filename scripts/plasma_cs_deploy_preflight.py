@@ -105,8 +105,13 @@ def production_log_view(state_dir: Path) -> tuple[dict, dict]:
         settled = production_log.acknowledged_unknown_batches(
             state_dir / production_log.DIRECTORY_NAME, batches)
         batches = [batch for batch in batches if not any(batch is item for item in settled)]
-        return ({"runs": list(state.get("run", {}).values()),
-                 "starts": list(state.get("start", {}).values())}, {"batches": batches})
+        # The same for a Start whose Batch a restart closed (#1998).
+        starts = list(state.get("start", {}).values())
+        ended = production_log.ended_starts(state_dir / production_log.DIRECTORY_NAME, starts)
+        starts = [{**start, "outcome": ended[start["start_id"]][0]}
+                  if start.get("start_id") in ended else start for start in starts]
+        return ({"runs": list(state.get("run", {}).values()), "starts": starts},
+                {"batches": batches})
     except Exception as exc:  # noqa: BLE001 - unreadable evidence blocks
         raise Blocked(f"production log: unreadable transaction evidence ({exc})") from exc
 
