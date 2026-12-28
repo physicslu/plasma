@@ -1,0 +1,15 @@
+exit 0 elapsed 533 s
+time sync {'z2': {'ppu_id': 'z2', 'status': 'SYNCED', 'source': 'controller', 'service': None, 'before_offset_ms': 0.131, 'after_offset_ms': 0.131, 'uncertainty_ms': 60.001, 'adjustment_performed': False, 'warning_code': None, 'observed_at_utc': '2026-12-28T13:32:14.986828+00:00', 'elapsed_ms': 120.074}}
+resource steps []
+log events {'START.CONSUMED': 1, 'BATCH.ACCEPTED': 1, 'SITE.ACCEPTED': 2, 'BATCH.TIME_SYNC': 1, 'RUN.ACCEPTED': 100, 'ATTEMPT.STARTED': 100, 'CYCLE.SETTLED': 100, 'CYCLE.BEGIN': 98, 'SITE.ENDED': 2, 'BATCH.FINISHED': 1}
+open Receipts of this Batch during the run: max 2 samples 26
+OK   Batch PASS, exit 0
+OK   100 Cycles, 50 for each Site
+OK   100 different Jobs, first try
+OK   all PASS
+OK   firmware and readback
+OK   SAFE_OFF proved
+OK   open Receipts at the end: only the 56 old ones
+OK   one time sync for the Batch
+OK   permanent history: every Job once
+exit 0

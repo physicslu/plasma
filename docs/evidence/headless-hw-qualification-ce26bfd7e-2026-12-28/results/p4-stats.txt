@@ -1,0 +1,37 @@
+== idle, 60 s before 60 s
+Z2 CPU % of both cores: n 59 P50 2.0 P95 12.1 P99 14.1 max 14.1
+Z2 MemAvailable MiB: first 283 min 282 last 282 | swap used MiB first 3.0 last 3.0 | oom 0
+SD read: 0.0 MiB, 0 requests, 0.0 s of request time
+SD written: 0.9 MiB, 148 requests, 3.3 s of request time
+  Z2 pkg-helper: RSS MiB first 14.5 max 14.5 last 14.5, processes 1
+  Z2 worker: RSS MiB first 21.8 max 21.8 last 21.8, processes 1
+  Z2 bootstrap: RSS MiB first 32.6 max 32.6 last 32.6, processes 1
+  Z2 server: RSS MiB first 26.6 max 26.6 last 26.6, processes 1
+  Z2 activation: RSS MiB first 9.6 max 9.6 last 9.6, processes 1
+  Z2 gateway: RSS MiB first 20.5 max 20.5 last 20.5, processes 1
+  Z2 sampler: RSS MiB first 6.4 max 6.4 last 6.4, processes 1
+STATUS GET /api/node ms: n 30 P50 20.0 P95 20.4 P99 27.8 max 27.8
+  not 200: 0
+SWPC CPU % of all cores: n 59 P50 1.1 P95 1.6 P99 1.9 max 1.9
+  manager: PSS MiB first 114.8 max 114.9 last 114.8, CPU 0.1 s, PIDs 1, FDs max 17, threads max 4
+  console: PSS MiB first 83.3 max 83.5 last 83.5, CPU 0.1 s, PIDs 1, FDs max 27, threads max 11
+== during the Batch 538 s
+Z2 CPU % of both cores: n 538 P50 90.4 P95 100.0 P99 100.0 max 100.0
+Z2 MemAvailable MiB: first 282 min 267 last 282 | swap used MiB first 3.0 last 3.0 | oom 0
+SD read: 0.2 MiB, 4 requests, 0.0 s of request time
+SD written: 53.2 MiB, 4625 requests, 106.6 s of request time
+  Z2 pkg-helper: RSS MiB first 14.5 max 14.5 last 14.5, processes 1
+  Z2 worker: RSS MiB first 21.8 max 21.8 last 21.8, processes 1
+  Z2 bootstrap: RSS MiB first 32.6 max 34.3 last 32.5, processes 1
+  Z2 server: RSS MiB first 26.6 max 28.6 last 26.6, processes 1
+  Z2 activation: RSS MiB first 9.6 max 9.6 last 9.6, processes 1
+  Z2 gateway: RSS MiB first 20.5 max 21.5 last 21.4, processes 1
+  Z2 sampler: RSS MiB first 6.4 max 6.4 last 6.4, processes 1
+  Z2 openocd: RSS MiB first 4.0 max 4.0 last 4.0, processes 11
+STATUS GET /api/node ms: n 269 P50 36.2 P95 72.1 P99 108.8 max 118.2
+  not 200: 0
+SWPC CPU % of all cores: n 538 P50 1.2 P95 1.8 P99 3.8 max 5.0
+  manager: PSS MiB first 114.9 max 116.1 last 116.1, CPU 5.5 s, PIDs 1, FDs max 19, threads max 10
+  console: PSS MiB first 83.6 max 89.2 last 88.7, CPU 1.2 s, PIDs 1, FDs max 27, threads max 11
+Job ms: n 100 P50 5641 P95 5841 P99 5871 max 5952
+first to last Cycle end 517 s, first 20 / last 20 Jobs mean ms 5674 / 5619

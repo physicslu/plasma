@@ -1,0 +1,17 @@
+OK   Batches 24
+OK   permanent record: units and Jobs units 143 {'PASS': 141, 'BLOCKED': 2} Jobs 141
+OK   Manager = Web UI path = local CLI, every field
+OK   machine REST = remote CLI = the machine's part of the Manager's record 22
+OK   history files on disk: every Cycle exactly once 141
+OK   PPU log: every Job queued once 141
+OK   PPU log: no Job that the Manager does not know []
+     PPU event kinds {('job_queued',): 141}
+OK   PASS: image = readback = one of the two firmwares, SAFE_OFF proved 141
+OK   ICPN of every Batch
+OK   the PPU's latest Job of each Site = the Manager's {1: ('job-20261228-135014-c06c79cc', 'success'), 2: ('job-20261228-135014-5b72cc42', 'success')}
+OK   open Receipts: only the 56 old ones 56
+OK   order HWQ-CLI-20261228: count = PASS units in the record 9 9
+OK   order HWQ-REST-20261228: count = PASS units in the record 9 9
+OK   one real time sync for each Batch, and one for each whole order 16 syncs; reused 8
+Batches by entry {'local CLI': 12, 'remote CLI': 3, 'REST': 8, 'Web UI': 1}
+failed 0
