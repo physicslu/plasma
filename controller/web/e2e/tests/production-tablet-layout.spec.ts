@@ -112,7 +112,7 @@ test("64-Site operation view increases visible Site density without changing the
   await expect(page.getByRole("button", { name: "展開全部設定", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "展開全部設定", exact: true }).click();
   await expect(job).toContainText("目標 IC");
-  await expect(job).toContainText("1.25 MiB");
+  await expect(job).toContainText("21 MiB");
   await page.getByRole("button", { name: "EN", exact: true }).click();
   await expect(job).toContainText("Target IC");
   await expect(live.locator('[data-batch-selected="true"]')).toHaveCount(64);
