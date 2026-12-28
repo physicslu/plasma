@@ -336,7 +336,8 @@ persisted terminal receipt Site/Job/Binding before atomically writing an
 idempotent confirmation marker. This stops Status broadcast only; receipt files
 and exact-ID recovery remain. Wrong identity and incomplete/mismatched receipts
 are rejected. Manager sends confirmation only after trusted verification and
-durable result storage, for PASS or trusted FAIL; UNKNOWN is never confirmed.
+durable result storage, for a PASS, FAIL or BLOCKED Job whose binding and plan
+the PPU confirmed; UNKNOWN is never confirmed (see "What the ACK means").
 Lost ACK leaves a durable pending intent, retried only by the periodic Fleet
 observation of that PPU (time-bounded per round) including after restart; a
 Status read for planning or admission never waits for it. Pending ACK runs are protected from pruning;
@@ -385,7 +386,16 @@ history and are not a PPU storage leak.
 ### PPU Receipt lifecycle
 
 The PPU keeps a Receipt only until the Manager holds the evidence durably; the
-Controller production history is the permanent record. Server configuration:
+Controller production history is the permanent record.
+
+**What the ACK means (#1987).** The Controller has taken over the evidence of
+this Job, durably. Nothing else: it does not prove SAFE_OFF, does not release a
+Site, a seal, a Reservation or an isolation, and does not say that the Job
+succeeded. A FAIL stays FAIL and an UNKNOWN stays UNKNOWN. Whether a Site is
+safe is answered by the Site Worker's own marker and the Reservation rules,
+which never read a Receipt or an ACK.
+
+Server configuration:
 `receipt_abnormal_ttl_days=30`, `receipt_max_count=10000`,
 `receipt_max_storage_bytes=1073741824`, `receipt_maintenance_interval_s=60`, all
 positive (count/bytes are integers). `receipt_pass_ttl_days` is still accepted
@@ -393,16 +403,21 @@ and has no effect.
 
 | Receipt | On the PPU |
 |---|---|
-| Active, unacknowledged, UNKNOWN, SAFE_OFF unresolved | Kept, never deleted by age, clock or capacity |
+| Active, unacknowledged, UNKNOWN | Kept, never deleted by age, clock or capacity |
 | Acknowledged PASS | Ends at the ACK (deleted) |
-| Acknowledged FAIL | Ends at the ACK; its files stay as diagnostics |
+| Acknowledged FAIL or BLOCKED, SAFE_OFF proven or not | Ends at the ACK; its files stay as diagnostics |
 
 Before the ACK the Manager retrieves the complete exact-ID Receipt, checks
 Binding identity, and fsyncs the original Binding, Stage Events, Attempt
 History, Provider Result Details and Error Context in its daily structured
-archive. The ACK carries PPU/Site/Job identity, `verified_outcome` (PASS or
-FAIL), `safe_off_verified:true` and `debug_evidence_sha256`; the PPU checks all
-of them against its own terminal result. One atomic, fsynced rename then ends
+archive. If that evidence cannot be fetched, is incomplete, does not match or is
+not durable, no ACK is sent. The ACK carries PPU/Site/Job identity,
+`verified_outcome` (PASS, FAIL or BLOCKED), `safe_off_verified` (what the
+Manager found proven for this Job) and `debug_evidence_sha256`. The PPU checks
+the identity against its own terminal result, and that a PASS belongs to a
+successful Job and states `safe_off_verified:true`. For FAIL and BLOCKED it
+accepts `false`. It does not verify that statement or the digest, and uses
+neither for a safety decision. An UNKNOWN is never acknowledged. One atomic, fsynced rename then ends
 the Receipt, so a crash leaves it either still offered or ended.
 
 **Diagnostics** are `.diag-<job_id>` directories (Job state, result and
@@ -421,6 +436,11 @@ enqueue with `receipt_backpressure:true`; the Manager reports BLOCKED.
 or it was never here. EXPIRED proves neither. The Manager ends its lost-ACK retry
 on either and records the value. A Receipt request for an ID the PPU does not
 hold answers 410 `receipt_expired`.
+
+**Versions.** Update the PPU before the Controller, and roll back in the
+opposite order. A PPU before #1987 refuses `safe_off_verified:false` and
+`BLOCKED` with 400: it keeps the Receipt, the Manager keeps the ACK pending and
+delivers it after the PPU was updated. Until then such ACKs count as backlog.
 
 ### Replay protection
 

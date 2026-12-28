@@ -2088,12 +2088,14 @@ def test_result_logs_the_verdict_and_a_restart_rebuilds_the_receipt(tmp_path):
     assert terminal_evidence(restarted._runs[run["run_id"]].as_dict())[0] is True
 
 
-@pytest.mark.parametrize("job_final,ack_lost", [("success", False), ("failed", True)])
-def test_a_restart_folds_the_same_run_the_manager_held(tmp_path, job_final, ack_lost):
+@pytest.mark.parametrize("job_final,ack_lost,safe_off", [
+    ("success", False, True), ("failed", True, True), ("failed", True, False)])
+def test_a_restart_folds_the_same_run_the_manager_held(tmp_path, job_final, ack_lost, safe_off):
     """UEL-01 replay invariant (G1-A equivalence, v2): after a terminal Run,
     the Run a restart folds from the log equals the one the Manager held -
     every logged field, the rebuilt Receipt and an ACK still pending."""
-    workflow, coord, gateway = make(tmp_path, gateway=FakeGateway(image=image(), job_final=job_final))
+    workflow, coord, gateway = make(tmp_path, gateway=FakeGateway(
+        image=image(), job_final=job_final, safe_off=safe_off))
     if ack_lost:
         relay = gateway.relay
 
@@ -2282,23 +2284,33 @@ def test_unverifiable_evidence_keeps_identity_and_never_acks_or_releases(tmp_pat
     assert loaded.receipt["evidence_ack_pending"] is True
 
 
-@pytest.mark.parametrize("job_state", ["success", "failed"])
+#: Gateway behaviour, Run outcome and what the ACK says about SAFE_OFF (#1987).
+ENDED = {
+    "success": ({}, "PASS", True),
+    "failed": ({"job_final": "failed"}, "FAIL", True),
+    "unproven": ({"job_final": "failed", "safe_off": False}, "FAIL", False),
+    "denied": ({"job_final": "error", "worker_refusal": "denied"}, "BLOCKED", False),
+}
+
+
+@pytest.mark.parametrize("job_state", ENDED)
 @pytest.mark.parametrize("ack_loss", [False, True, "expired"])
 def test_terminal_evidence_ack_follows_durable_verification(tmp_path, ack_loss, job_state):
     """``expired``: the ACK response is lost and, before the retry, the PPU replay
     floor passed the ID and pruned it (PERF-04-03R CR02). The retry ends the
     Lost-ACK loop but is recorded as EXPIRED, never as a PPU-verified ACK."""
-    gateway = FakeGateway(image=image(), job_final=job_state)
-    workflow, _, _ = make(tmp_path, gateway=gateway)
+    behaviour, outcome, proven = ENDED[job_state]
+    workflow, coord, gateway = ops_workflow(tmp_path, **behaviour)
     relay = gateway.relay
     attempts = []
     def transport(method, path, **kwargs):
         if method == "POST" and path.endswith("/evidence-ack"):
             stored = stored_journal(workflow.journal_path)
             run = stored["runs"][0]
-            assert run["outcome"] == ("PASS" if job_state == "success" else "FAIL")
+            assert run["outcome"] == outcome
             assert run["receipt"]["evidence_ack_pending"] is True
             body = json.loads(kwargs["body"])
+            assert (body["verified_outcome"], body["safe_off_verified"]) == (outcome, proven)
             assert body["job_id"] == run["receipt"]["job_id"]
             assert body["site_id"] == run["site_id"]
             assert body["ppu_id"] == run["receipt"]["ppu_id"]
@@ -2322,13 +2334,16 @@ def test_terminal_evidence_ack_follows_durable_verification(tmp_path, ack_loss, 
             return 200, {}, b'{"ok": true, "evidence_ack": "ACKNOWLEDGED"}'
         return relay(method, path, **kwargs)
     gateway.relay = transport
-    _, result = run_once(workflow)
-    assert result["outcome"] == ("PASS" if job_state == "success" else "FAIL")
+    planned = workflow.plan(ALIAS, ops_body(["erase", "program", "verify"]))["plan"]
+    started = workflow.start(ALIAS, {"plan_id": planned["plan_id"], "confirm": CONFIRM_TOKEN})
+    result = workflow.run_status(ALIAS, started["run"]["run_id"])["run"]
+    assert result["outcome"] == outcome
+    verdict = (result["reason"], result["receipt"]["safe_off_state"], retry_eligibility(result))
     run = workflow._runs[result["run_id"]]
     assert run.receipt["evidence_ack_pending"] is bool(ack_loss)
     assert ("evidence_ack" in run.receipt) is not bool(ack_loss)
     if ack_loss:
-        restarted, _, _ = make(tmp_path, gateway=gateway)
+        restarted, _, _ = make(tmp_path, coordinator=coord, gateway=gateway)
         restarted.retry_terminal_evidence_acks(restarted._record(ALIAS).endpoint)
         run = restarted._runs[result["run_id"]]
         assert attempts[0] == attempts[1]
@@ -2336,6 +2351,103 @@ def test_terminal_evidence_ack_follows_durable_verification(tmp_path, ack_loss, 
     assert run.receipt["evidence_ack"] == ("EXPIRED" if ack_loss == "expired" else "ACKNOWLEDGED")
     stored = stored_journal(workflow.journal_path)["runs"][0]
     assert stored["evidence_ack"] == run.receipt["evidence_ack"]  # durable
+    # The ACK is custody only: no result, safety state or Retry rule changed.
+    after = run.as_dict()
+    assert after["outcome"] == outcome
+    assert (after["reason"], after["receipt"]["safe_off_state"], retry_eligibility(after)) == verdict
+
+
+def _transport(gateway, ack=None, receipt=None):
+    """``ack(body)`` answers an evidence ACK; ``receipt(job)`` sees or edits an exact Receipt."""
+    relay = gateway.relay
+
+    def transport(method, path, **kwargs):
+        if ack is not None and path.endswith("/evidence-ack"):
+            return gateway._resp(*ack(json.loads(kwargs["body"])))
+        status, headers, raw = relay(method, path, **kwargs)
+        if receipt is not None and method == "GET" and path.endswith("/receipt"):
+            payload = json.loads(raw)
+            receipt(payload["job"])
+            raw = json.dumps(payload).encode()
+        return status, headers, raw
+    gateway.relay = transport
+
+
+@pytest.mark.parametrize("missing", ["stage_events", "attempt_history", "original_job_binding", "result"])
+def test_incomplete_evidence_of_an_unproven_fail_is_never_acknowledged(tmp_path, missing):
+    sent, complete = [], []
+    gateway = FakeGateway(image=image(), job_final="failed", safe_off=False)
+    _transport(gateway, lambda body: sent.append(body) or (200, {"ok": True}),
+               lambda job: None if complete else job.pop(missing))
+    workflow, _, _ = make(tmp_path, gateway=gateway)
+    _, result = run_once(workflow)
+    endpoint, run = workflow._record(ALIAS).endpoint, workflow._runs[result["run_id"]]
+    workflow.retry_terminal_evidence_acks(endpoint)
+    assert run.outcome == "FAIL" and sent == [] and run.receipt["evidence_ack_pending"] is True
+    assert not any(item["event"] == "RUN.EVIDENCE" for item in lines(workflow.journal_path))
+    complete.append(True)
+    workflow.retry_terminal_evidence_acks(endpoint)
+    assert [body["safe_off_verified"] for body in sent] == [False]
+    assert run.receipt["evidence_ack_pending"] is False
+
+
+def test_an_older_ppu_keeps_the_receipt_until_it_is_updated(tmp_path):
+    """New Controller, PPU before #1987: 400 for a FAIL without SAFE_OFF proof."""
+    sent, updated = [], []
+    gateway = FakeGateway(image=image(), job_final="failed", safe_off=False)
+
+    def ppu(body):
+        sent.append(body)
+        return (200, {"ok": True, "evidence_ack": "ACKNOWLEDGED"}) if updated else (400, {"ok": False})
+    _transport(gateway, ppu)
+    workflow, coord, _ = make(tmp_path, gateway=gateway)
+    _, result = run_once(workflow)
+    endpoint = workflow._record(ALIAS).endpoint
+    workflow.retry_terminal_evidence_acks(endpoint)
+    assert workflow._runs[result["run_id"]].receipt["evidence_ack_pending"] is True
+    restarted, _, _ = make(tmp_path, coordinator=coord, gateway=gateway)
+    updated.append(True)
+    restarted.retry_terminal_evidence_acks(endpoint)
+    assert len(sent) == 3 and all(body == sent[0] for body in sent)
+    assert sent[0]["safe_off_verified"] is False  # never overstated to be accepted
+    assert restarted._runs[result["run_id"]].receipt["evidence_ack"] == "ACKNOWLEDGED"
+
+
+def test_an_unknown_is_not_acknowledged_to_the_ppu_even_after_the_operator(tmp_path):
+    sent = []
+    gateway = FakeGateway(image=image(), post_raises=True)
+    _transport(gateway, lambda body: sent.append(body) or (200, {"ok": True}))
+    workflow, _, _ = make(tmp_path, gateway=gateway)
+    _, result = run_once(workflow)
+    assert result["outcome"] == "OUTCOME_UNKNOWN"
+    workflow.acknowledge(ALIAS, result["run_id"], {"acknowledge": ACK_TOKEN})
+    workflow.retry_terminal_evidence_acks(workflow._record(ALIAS).endpoint)
+    assert sent == [] and workflow._runs[result["run_id"]].outcome == "OUTCOME_UNKNOWN"
+
+
+def test_repeated_unproven_fails_leave_no_open_receipt_on_the_ppu(tmp_path):
+    """The Manager's real ACK against the PPU's real Receipt store."""
+    from plasma_core.job_logging import OutputManager, atomic_write_json
+    store, answers = OutputManager(tmp_path / "ppu"), []
+    gateway = FakeGateway(image=image(), job_final="failed", safe_off=False)
+
+    def written(job):
+        directory = store.job_directory(job["job_id"])
+        atomic_write_json(directory / "job_state.json", job)
+        atomic_write_json(directory / "result.json", {**job["result"], **{
+            key: job[key] for key in ("job_id", "site_id", "operation", "state")}})
+
+    def ppu(body):
+        answers.append(store.acknowledge_evidence(**body))
+        return 200, {"ok": True, "evidence_ack": answers[-1]}
+    _transport(gateway, ppu, written)
+    workflow, _, _ = make(tmp_path, gateway=gateway)
+    for count in range(1, 9):
+        _, result = run_once(workflow)
+        assert (result["outcome"], result["reason"]) == ("FAIL", "SAFE_OFF_NOT_VERIFIED")
+        use = store.measure_receipts()
+        assert (len(use.names), use.diagnostics) == (0, count)
+    assert answers == ["ACKNOWLEDGED"] * 8
 
 
 def test_untrusted_terminal_evidence_is_never_acknowledged(tmp_path):
@@ -2355,8 +2467,9 @@ def test_untrusted_terminal_evidence_is_never_acknowledged(tmp_path):
 
     assert acks == []
 
-def test_terminal_persistence_failure_prevents_evidence_ack(tmp_path):
-    gateway = FakeGateway(image=image())
+@pytest.mark.parametrize("behaviour", [{}, {"job_final": "failed", "safe_off": False}])
+def test_terminal_persistence_failure_prevents_evidence_ack(tmp_path, behaviour):
+    gateway = FakeGateway(image=image(), **behaviour)
     workflow, _, _ = make(tmp_path, gateway=gateway)
     persist = workflow._emit_locked
     relay = gateway.relay

@@ -370,6 +370,9 @@ class OutputManager:
                              debug_evidence_sha256: str) -> str:
         """The Manager holds this evidence durably, so the Receipt ends here.
 
+        Custody only: it proves no SAFE_OFF, opens no Site, ends no isolation
+        and changes no result.
+
         EXPIRED: nothing is held for the ID (a repeated ACK, or never here)."""
         validate_site_id(site_id)
         ack = {"ppu_id": ppu_id, "site_id": site_id, "job_id": job_id,
@@ -379,14 +382,15 @@ class OutputManager:
         if not self.has_record(job_id):
             return "EXPIRED"
         self._require_ack(job_id, ack)
-        self._end_receipt(job_id, verified_outcome == "FAIL"
+        self._end_receipt(job_id, verified_outcome != "PASS"
                           or os.environ.get("PLASMA_M0_TIMING") == "1", sync=True)
         return "ACKNOWLEDGED"
 
     def _require_ack(self, job_id: str, ack: dict[str, Any]) -> None:
         """The ACK must be complete and name exactly this terminal Job."""
-        digest = ack["debug_evidence_sha256"]
-        if (ack["verified_outcome"] not in {"PASS", "FAIL"} or ack["safe_off_verified"] is not True
+        digest, safe_off = ack["debug_evidence_sha256"], ack["safe_off_verified"]
+        if (ack["verified_outcome"] not in {"PASS", "FAIL", "BLOCKED"} or type(safe_off) is not bool
+                or ack["verified_outcome"] == "PASS" and not safe_off
                 or not isinstance(digest, str) or len(digest) != 64
                 or any(c not in "0123456789abcdef" for c in digest)):
             raise ValueError("verified durable Controller evidence is required")
@@ -482,7 +486,7 @@ class OutputManager:
                 self._require_ack(name, ack)
         except (FileNotFoundError, ValueError, KeyError, TypeError, AttributeError):
             return False  # incomplete or not matching; other OSErrors isolate
-        self._end_receipt(name, not retired and ack["verified_outcome"] == "FAIL", sync=False)
+        self._end_receipt(name, not retired and ack["verified_outcome"] != "PASS", sync=False)
         return True
 
     def pending_evidence_ids(self) -> list[str]:
