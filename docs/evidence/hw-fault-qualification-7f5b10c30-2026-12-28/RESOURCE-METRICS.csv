@@ -1,0 +1,49 @@
+phase,end,metric,value
+faults,z2,samples,6060
+faults,z2,cpu_pct_mean,29.6
+faults,z2,mem_available_min_mib,293.3
+faults,z2,mem_available_first_mib,323.6
+faults,z2,mem_available_last_mib,333.2
+faults,z2,swapped_out_pages,760
+faults,z2,oom_kill,0
+faults,z2,sd_written_mib_per_h,139.4
+faults,z2,activation_rss_mib pid 15573 first/last/max,9.6/6.9/9.6
+faults,z2,activation_rss_mib pid 27423 first/last/max,6.9/6.9/6.9
+faults,z2,activation_rss_mib pid 5477 first/last/max,9.8/7.0/9.8
+faults,z2,bootstrap_rss_mib pid 27631 first/last/max,35.0/34.8/36.9
+faults,z2,gateway_rss_mib pid 15574 first/last/max,19.8/18.3/20.7
+faults,z2,gateway_rss_mib pid 27425 first/last/max,17.0/16.8/17.0
+faults,z2,gateway_rss_mib pid 5478 first/last/max,19.7/18.7/20.4
+faults,z2,pkg-helper_rss_mib pid 27403 first/last/max,9.3/9.3/11.6
+faults,z2,server_rss_mib pid 15571 first/last/max,21.3/24.9/27.9
+faults,z2,server_rss_mib pid 27422 first/last/max,25.0/25.4/26.3
+faults,z2,server_rss_mib pid 5475 first/last/max,21.3/22.0/24.2
+faults,z2,worker_rss_mib pid 16346 first/last/max,20.8/19.7/21.7
+faults,z2,worker_rss_mib pid 27413 first/last/max,18.7/19.3/19.3
+faults,z2,worker_rss_mib pid 8650 first/last/max,21.0/20.2/21.6
+faults,controller,console_rss_mib pid 3825650 first/last/max,66.4/66.4/66.4
+faults,controller,manager_rss_mib pid 3825639 first/last/max,126.9/127.0/141.7
+idle night,z2,samples,24480
+idle night,z2,cpu_pct_mean,3.3
+idle night,z2,mem_available_min_mib,326.0
+idle night,z2,mem_available_first_mib,332.7
+idle night,z2,mem_available_last_mib,332.3
+idle night,z2,swapped_out_pages,31
+idle night,z2,oom_kill,0
+idle night,z2,sd_written_mib_per_h,62.8
+idle night,z2,activation_rss_mib pid 5477 first/last/max,7.0/7.0/7.0
+idle night,z2,bootstrap_rss_mib pid 27631 first/last/max,34.8/34.8/34.8
+idle night,z2,gateway_rss_mib pid 5478 first/last/max,18.7/18.7/18.8
+idle night,z2,pkg-helper_rss_mib pid 27403 first/last/max,9.3/9.1/9.3
+idle night,z2,server_rss_mib pid 5475 first/last/max,22.0/22.0/22.0
+idle night,z2,worker_rss_mib pid 8650 first/last/max,20.2/20.8/20.8
+idle night,controller,console_rss_mib pid 3825650 first/last/max,66.4/66.4/66.4
+idle night,controller,manager_rss_mib pid 4138681 first/last/max,186.2/186.1/186.4
+rotation and F08 Site 2,z2,samples,292
+rotation and F08 Site 2,z2,cpu_pct_mean,22.9
+rotation and F08 Site 2,z2,mem_available_min_mib,303.4
+rotation and F08 Site 2,z2,mem_available_first_mib,331.8
+rotation and F08 Site 2,z2,mem_available_last_mib,331.7
+rotation and F08 Site 2,z2,swapped_out_pages,66
+rotation and F08 Site 2,z2,oom_kill,0
+rotation and F08 Site 2,z2,sd_written_mib_per_h,95.6
