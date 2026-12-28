@@ -21,7 +21,9 @@ from .test_bundle_programming_workflow import (
     ALIAS, FakeCoordinator, FakeGateway, OPS_RESOURCE_SHA, READ_BODY, image, make, ops_body,
     ops_workflow,
 )
-from .event_log_fixture import crash_after, event, log_snapshot, store_journal, stored_journal
+from .event_log_fixture import (
+    crash_after, event, lines, log_snapshot, store_journal, stored_journal,
+)
 
 FULL = ["erase", "program", "verify"]
 UNRECORDED = "0" * 32
@@ -591,6 +593,121 @@ def test_a_consumed_start_whose_record_vanished_unexpectedly_still_blocks_prefli
     journal = preflight.check_transactions(tmp_path)
     with pytest.raises(preflight.Blocked, match="admitted Batch record missing"):
         preflight.check_start_reconciliation(journal, "http://manager")
+
+
+# ------------------------- #1998: a restart that closes a Batch settles its Start
+
+def _killed_batch(tmp_path, crash_point):
+    """A Batch that ran, cut to what a Manager killed at that line leaves."""
+    batches, workflow, _coord, gateway = _rig_with_manager_file_names(tmp_path)
+    start_id = issue(workflow)
+    start_batch(batches, {**ops_body(FULL), "start_id": start_id})
+    workflow.production_log.close()
+    crash_after(tmp_path, event(crash_point))
+    return start_id, gateway
+
+
+def _next_manager(tmp_path):
+    batches, workflow, _coord, gateway = _rig_with_manager_file_names(tmp_path)
+    assert gateway.posts == []                                    # never resubmitted
+    return batches, workflow
+
+
+def _checked(tmp_path, monkeypatch, batches, **answer):
+    """The real deployment check, against this Manager's own answers."""
+    preflight = _preflight()
+
+    def live(url):
+        found = batches.reconcile_start(url.rsplit("/", 1)[1])
+        return {**found, "reconciliation": {**found["reconciliation"], **answer}}
+    monkeypatch.setattr(preflight, "http_json", live)
+    try:
+        return preflight.check_start_reconciliation(
+            preflight.check_transactions(tmp_path), "http://manager")
+    except preflight.Blocked as exc:
+        return str(exc)
+
+
+def _acknowledge(batches, start_id):
+    batches.acknowledge(ALIAS, rec(batches, start_id)["unknown_run_id"],
+                        {"acknowledge": programming.ACK_TOKEN})
+
+
+RESTARTS = [("RUN.INTENT", "OUTCOME_UNKNOWN"), ("RUN.EVIDENCE", "PASS"), ("SITE.ACCEPTED", "BLOCKED")]
+
+
+@pytest.mark.parametrize("crash_point, outcome", RESTARTS)
+def test_a_restart_that_closes_a_batch_settles_its_start(
+        tmp_path, monkeypatch, crash_point, outcome):
+    start_id, _gateway = _killed_batch(tmp_path, crash_point)
+    batches, workflow = _next_manager(tmp_path)
+    settled, finished = [r for r in lines(tmp_path) if r["event"] in (
+        "START.SETTLED", "BATCH.FINISHED")]
+    assert (settled["event"], settled["data"]["set"]["outcome"]) == ("START.SETTLED", outcome)
+    assert settled["data"]["group"] == finished["data"]["group"]    # both or neither
+    if outcome == "OUTCOME_UNKNOWN":
+        assert "unresolved/running" in _checked(tmp_path, monkeypatch, batches)
+        _acknowledge(batches, start_id)
+    assert _checked(tmp_path, monkeypatch, batches) == 1
+    workflow.production_log.close()
+    assert _checked(tmp_path, monkeypatch, _next_manager(tmp_path)[0]) == 1
+
+
+@pytest.mark.parametrize("own_log", [True, False])
+@pytest.mark.parametrize("crash_point, outcome", RESTARTS)
+def test_a_start_left_by_an_older_manager_is_settled_from_the_log(
+        tmp_path, monkeypatch, crash_point, outcome, own_log):
+    from plasma_manager import production_log as pl
+    start_id, _gateway = _killed_batch(tmp_path, crash_point)
+    with monkeypatch.context() as older:
+        older.setattr(programming.BundleProgrammingWorkflow, "settle_start", lambda *_a: None)
+        batches, workflow = _next_manager(tmp_path)
+        if outcome == "OUTCOME_UNKNOWN":
+            starts = pl.read_open_state(tmp_path / pl.DIRECTORY_NAME)["start"].values()
+            assert pl.ended_starts(tmp_path / pl.DIRECTORY_NAME, starts) == {}
+            assert "unresolved/running" in _checked(tmp_path, monkeypatch, batches)
+            _acknowledge(batches, start_id)
+        workflow.production_log.close()
+    assert not [r for r in lines(tmp_path) if r["event"] == "START.SETTLED"]
+    if not own_log:                   # only the permanent record still has these lines
+        real = pl.history_paths
+        monkeypatch.setattr(pl, "history_paths", lambda directory, full=False: real(directory))
+    # The older Manager still runs: the check of the new version accepts it,
+    # but not if that Manager says anything else.
+    assert _checked(tmp_path, monkeypatch, batches) == 1
+    assert "live transaction mismatch" in _checked(
+        tmp_path, monkeypatch, batches, outcome="PARTIAL")
+    assert "not proved inactive" in _checked(
+        tmp_path, monkeypatch, batches, state="ACCEPTED_RUNNING")
+    # The new Manager writes it once and answers with it from then on.
+    for _ in range(2):
+        batches, workflow = _next_manager(tmp_path)
+        assert rec(batches, start_id)["outcome"] == outcome
+        assert _checked(tmp_path, monkeypatch, batches) == 1
+        workflow.production_log.close()
+    assert len([r for r in lines(tmp_path) if r["event"] == "START.SETTLED"]) == 1
+
+
+@pytest.mark.parametrize("change", [
+    {"event": "BATCH.STOP"}, {"summary": "BATCH " + "0" * 32 + " PASS SITES 1 PASS 1"},
+    {"summary": "BATCH {id} SITES 1"}, {"summary": "BATCH {id} OUTCOME_UNKNOWN SITES 1"}])
+def test_only_the_end_of_exactly_that_batch_settles_a_start(tmp_path, monkeypatch, change):
+    from plasma_manager import production_log as pl
+    _killed_batch(tmp_path, "RUN.EVIDENCE")
+    with monkeypatch.context() as older:
+        older.setattr(programming.BundleProgrammingWorkflow, "settle_start", lambda *_a: None)
+        batches, workflow = _next_manager(tmp_path)
+        workflow.production_log.close()
+    real = pl.iter_lines
+
+    def altered(path, **kwargs):
+        for offset, length, record in real(path, **kwargs):
+            if record["event"] == "BATCH.FINISHED":
+                record = {**record, **{key: value.replace("{id}", record["summary"].split()[1])
+                                       for key, value in change.items()}}
+            yield offset, length, record
+    monkeypatch.setattr(pl, "iter_lines", altered)
+    assert "admitted Batch record missing" in _checked(tmp_path, monkeypatch, batches)
 
 
 def test_start_records_stay_bounded_at_the_retention_cap(tmp_path, monkeypatch):
