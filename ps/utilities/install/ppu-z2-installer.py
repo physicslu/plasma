@@ -787,7 +787,8 @@ def _resource_readiness(gateway_host: str, opener) -> dict[str, object]:
     even with no Active Programming Resources yet. No Job or PL action."""
     url = f"http://{gateway_host}:18080/api/status"
     with opener.open(url, timeout=2.0) as response:
-        payload = json.loads(response.read(65537).decode("utf-8"))
+        # Whole: open Receipts alone can exceed 64 KiB (#1996); the page is bounded.
+        payload = json.loads(response.read().decode("utf-8"))
         if response.status != 200:
             raise Z2InstallerError("INSTALL_RESOURCE_STATUS_UNAVAILABLE")
     ppu = payload.get("ppu") if isinstance(payload, dict) else None

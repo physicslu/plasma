@@ -736,8 +736,9 @@ def test_install_resource_readiness_distinguishes_missing_resolver_from_no_activ
     from contextlib import nullcontext
     class Response:
         status = 200
-        def read(self, limit):
-            return json.dumps({"ppu": {"active_resources": {"state": state}}}).encode()
+        def read(self, limit=None):  # 32 open Receipts, as on a PPU after many faults (#1996)
+            return json.dumps({"terminal_evidence": ["r" * 5600] * 32,
+                               "ppu": {"active_resources": {"state": state}}}).encode()[:limit]
     def open_status(url, timeout):
         assert url == "http://192.168.2.99:18080/api/status"
         return nullcontext(Response())
