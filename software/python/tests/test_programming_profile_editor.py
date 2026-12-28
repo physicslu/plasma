@@ -762,21 +762,21 @@ def test_batch_refuses_a_stale_mismatched_or_unpermitted_profile(tmp_path, catal
 
 
 # ------------------- who may be programmed: the Route decides, not the Catalog
-CUSTOMER = "ACME-F103-64K"                       # in no Official Catalog, at no level
+CUSTOMER_IC = "ACME-F103-64K"                       # in no Official Catalog, at no level
 
 
 def customer_route() -> dict:
     data = json.loads((ROUTES / f"{PHYSICAL}.json").read_text())
     data["route_id"] = "acme-f103-64k"
     data["profile"]["id"] = "acme-f103-64k-profile"
-    data["profile"]["capabilities"]["target"] = CUSTOMER
-    data["profile"]["flash_profile"]["icpn"] = CUSTOMER
+    data["profile"]["capabilities"]["target"] = CUSTOMER_IC
+    data["profile"]["flash_profile"]["icpn"] = CUSTOMER_IC
     return data
 
 
 @pytest.mark.parametrize("content", ["image", "bundle"])
 @pytest.mark.parametrize("own_profile", [False, True], ids=["route profile", "custom profile"])
-@pytest.mark.parametrize("icpn", [ICPN, CUSTOMER], ids=["official IC", "customer IC"])
+@pytest.mark.parametrize("icpn", [ICPN, CUSTOMER_IC], ids=["official IC", "customer IC"])
 def test_an_ic_with_a_route_is_programmed_whoever_owns_it(
         tmp_path, catalog_db, icpn, own_profile, content):
     from .test_bundle_programming_workflow import register_resource
@@ -812,7 +812,7 @@ def test_a_customer_ic_without_a_matching_route_bundle_or_profile_is_refused_alo
         tmp_path, catalog_db, bundle_v3.resource_set_sha256(bundle_v3.resource_set_descriptor(route())))
 
     def refused(**changes):
-        body = {**_batch_body(workflow, None), "icpn": CUSTOMER, **changes}
+        body = {**_batch_body(workflow, None), "icpn": CUSTOMER_IC, **changes}
         body = {key: value for key, value in body.items() if value is not None}
         with pytest.raises(ProgrammingError) as caught:
             batches.start_batch(body)
