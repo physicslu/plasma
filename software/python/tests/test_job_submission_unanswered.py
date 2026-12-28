@@ -3,10 +3,13 @@ up the same Job ID, read-only, until the Job deadline counted from that POST."""
 from __future__ import annotations
 
 import json
+import shutil
+from http.client import HTTPConnection
 from types import SimpleNamespace
 
 import pytest
 
+from plasma_manager.bootstrap import BootstrapManagerError
 from plasma_manager.client import PPUHTTPError, PPUTransportError
 from plasma_manager.programming import ACK_TOKEN, CONFIRM_TOKEN, ProgrammingError
 
@@ -243,3 +246,66 @@ def test_the_lookup_reads_no_full_status_while_the_job_is_not_visible(tmp_path):
     assert job["state"] == "success"
     assert {path.split("?")[0].rsplit("/", 1)[-1] for _m, path in gateway.calls
             if path != "/api/status?job=" + job["job_id"]} == {"receipt"}
+
+
+@pytest.mark.parametrize("text, sent", [
+    ("PPU request-authentication challenge is unavailable", False),
+    ("PPU Gateway response is not authenticated by the enrolled PPU", True)])
+def test_a_failure_of_the_signed_post_is_unknown_and_names_its_error(tmp_path, text, sent):
+    """#2014: one error type covers a Job never sent and an unproven answer.
+    Both stay unknown, latched and never sent again; the log tells them apart."""
+    class SignedPost(FakeGateway):
+        fail = True
+
+        def relay(self, method, path, **kwargs):
+            if not (self.fail and method == "POST" and path == "/api/jobs"):
+                return super().relay(method, path, **kwargs)
+            if sent:
+                super().relay(method, path, **kwargs)
+            raise BootstrapManagerError(text)
+
+    workflow, coordinator, gateway = make(tmp_path, gateway=SignedPost(image=image()))
+    _plan, run = run_once(workflow)
+    assert (run["outcome"], run["reason"], run["job_submission_count"]) == ("OUTCOME_UNKNOWN", UNKNOWN, 1)
+    [step] = [s for s in run["steps"] if s["step"] == "PROGRAMMING_SUBMIT"]
+    assert (step["result"], step["error"], step["detail"]) == ("UNKNOWN", "BootstrapManagerError", text)
+    assert step["job_id"] == run["job"]["job_id"] and type(step["elapsed_ms"]) is int
+    assert len(gateway.posts) == int(sent) and gateway.polls == 0
+    [result] = [e for e in lines(tmp_path) if e["event"] == "RUN.RESULT"]
+    shutil.copytree(tmp_path, tmp_path / "copy", ignore=shutil.ignore_patterns("copy"))
+    assert step in result["data"]["set"]["steps"]
+
+    # The latch and its acknowledgement are unchanged, also after a restart.
+    gateway.fail = False
+    restarted, _c, _g = make(tmp_path / "copy", coordinator=coordinator, gateway=gateway)
+    for manager in (workflow, restarted):
+        assert step in manager._runs[run["run_id"]].steps
+        plan = manager.plan(ALIAS, plan_body())["plan"]
+        with pytest.raises(ProgrammingError) as refused:
+            manager.start(ALIAS, {"plan_id": plan["plan_id"], "confirm": CONFIRM_TOKEN})
+        assert refused.value.code == "programming_outcome_unknown_unresolved"
+        assert len(gateway.posts) == int(sent)
+    workflow.acknowledge(ALIAS, run["run_id"], {"acknowledge": ACK_TOKEN})
+    plan = workflow.plan(ALIAS, plan_body())["plan"]
+    workflow.start(ALIAS, {"plan_id": plan["plan_id"], "confirm": CONFIRM_TOKEN})
+    assert len(gateway.posts) == int(sent) + 1
+
+
+def test_a_foreign_error_is_logged_by_its_type_only(tmp_path):
+    """http.client quotes a refused header, so its text can hold a secret."""
+    class BadHeader(FakeGateway):
+        def relay(self, method, path, **kwargs):
+            if method == "POST" and path == "/api/jobs":
+                connection = HTTPConnection("127.0.0.1", 9)
+                connection.putrequest("POST", path)
+                connection.putheader("CF-Access-Client-Secret", "top-secret\nvalue")
+            return super().relay(method, path, **kwargs)
+
+    workflow, _c, gateway = make(tmp_path, gateway=BadHeader(image=image()))
+    _plan, run = run_once(workflow)
+    assert (run["outcome"], run["reason"]) == ("OUTCOME_UNKNOWN", UNKNOWN) and gateway.posts == []
+    [step] = [s for s in run["steps"] if s["step"] == "PROGRAMMING_SUBMIT"]
+    assert (step["result"], step["error"], step["detail"]) == ("UNKNOWN", "ValueError", None)
+    workflow.flush_log()
+    stored = b"".join(f.read_bytes() for f in tmp_path.rglob("*") if f.is_file())
+    assert b"PROGRAMMING_SUBMIT" in stored and b"top-secret" not in stored
