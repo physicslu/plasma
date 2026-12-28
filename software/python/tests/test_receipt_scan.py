@@ -4,6 +4,7 @@ ACKs wait a limited time, one command looks once, and damage still refuses."""
 import asyncio
 from contextlib import suppress
 from dataclasses import replace
+import errno
 import os
 import shutil
 import threading
@@ -22,7 +23,7 @@ from .test_event_loop_storage import Late
 from .test_receipt_unreadable import receipt, unreadable
 from .test_reservation_slow_storage import ppu
 from .test_runtime_activation import _m3_job, _m3_manager
-from .test_runtime_slow_storage import DELAY, answered, observed, pytestmark, started
+from .test_runtime_slow_storage import DELAY, after_listing, answered, observed, pytestmark, started
 
 __all__ = ["pytestmark"]
 
@@ -243,3 +244,42 @@ def test_a_job_that_measures_during_a_listing_still_counts_every_diagnostic(tmp_
     assert seen[1] == 1
     shutil.rmtree(kept.with_name(job_logging.DIAGNOSTICS_PREFIX + kept.name))
     assert output.maintain_receipts() and output.measure_receipts().diagnostics == 0
+
+
+def test_a_look_counts_every_file_and_lists_each_folder_once(tmp_path, monkeypatch):
+    manager, _identity, _expected = _m3_manager(tmp_path)
+    output = manager.output
+    folder = receipt(manager, new_job_id())
+    (folder / "read" / "deep").mkdir(parents=True)
+    (folder / "read" / "deep" / "data.bin").write_bytes(b"x" * 5000)
+    (folder / "link").symlink_to(folder / "read")
+    listed, real = [], os.scandir
+    monkeypatch.setattr(job_logging.os, "scandir", lambda path: listed.append(str(path)) or real(path))
+    assert output._tree_bytes(folder) == sum(
+        os.lstat(path).st_size for path in (folder, *folder.rglob("*")) if not path.is_symlink())
+    listed.clear()
+    output._tree_bytes(folder)
+    assert sorted(listed) == sorted(map(str, (folder, folder / "read", folder / "read" / "deep")))
+    # No remembered size: growth, and one file that cannot be read, show at once.
+    before = output.measure_receipts().used
+    with open(folder / "result.json", "a") as file:
+        file.write("x" * 4096)
+    assert output.measure_receipts().used == before + 4096
+
+
+def test_one_file_with_a_bad_inode_isolates_at_the_next_look(tmp_path, monkeypatch):
+    manager, _identity, _expected = _m3_manager(tmp_path)
+    output, folder = manager.output, receipt(manager, new_job_id())
+    output.maintain_receipts()
+
+    class Damaged:
+        name, path = "result.json", str(folder / "result.json")
+
+        def is_symlink(self):
+            return False
+
+        def stat(self, **_options):
+            raise OSError(errno.EBADMSG, "Bad message", self.path)
+    after_listing(monkeypatch, folder, lambda listed: listed.append(Damaged()))
+    assert output.measure_receipts().names == {folder.name}  # still counted
+    assert output.unreadable == {folder.name}

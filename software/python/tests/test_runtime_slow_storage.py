@@ -401,6 +401,31 @@ def test_a_receipt_ended_by_its_ack_while_it_is_measured_is_normal(tmp_path, mon
     asyncio.run(scenario())
 
 
+class Listed(list):
+    """A finished ``os.scandir``: its entries are looked at one by one, later."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        pass
+
+
+def after_listing(monkeypatch, directory, change):
+    """Run ``change(entries)`` between the listing of this folder and the look at each entry."""
+    real = os.scandir
+
+    def listing(path="."):
+        entries = real(path)
+        if path != os.fspath(directory):
+            return entries
+        with entries:
+            listed = Listed(entries)
+        change(listed)
+        return listed
+    monkeypatch.setattr(os, "scandir", listing)
+
+
 @pytest.mark.parametrize("lost", ["receipt", "result.json"])
 def test_a_receipt_lost_without_an_ack_is_never_ignored(tmp_path, monkeypatch, lost):
     """Admission refuses and runs nothing; the periodic scan reports it."""
@@ -408,19 +433,12 @@ def test_a_receipt_lost_without_an_ack_is_never_ignored(tmp_path, monkeypatch, l
         async with batch(tmp_path) as (manager, job, _token, _acquire):
             done, refused = job(), job(2)
             await manager.enqueue(done)
-            real = Path.rglob
 
             def lose(directory):
                 if lost == "receipt":
                     os.rename(directory, tmp_path / "taken")
                     return
-
-                def listed_then_lost(self, pattern):
-                    names = list(real(self, pattern))
-                    if self == directory:
-                        (self / lost).unlink(missing_ok=True)
-                    return iter(names)
-                monkeypatch.setattr(Path, "rglob", listed_then_lost)
+                after_listing(monkeypatch, directory, lambda _listed: (directory / lost).unlink())
             during_measurement(monkeypatch, manager.output, done.job_id, lose)
             with pytest.raises(FileNotFoundError):
                 await manager.enqueue(refused)
@@ -434,16 +452,11 @@ def test_a_receipt_lost_without_an_ack_is_never_ignored(tmp_path, monkeypatch, l
 def test_only_a_finished_writes_temporary_file_may_disappear(tmp_path, monkeypatch):
     async def scenario():
         async with batch(tmp_path) as (manager, job, _token, _acquire):
-            done, real = job(), Path.rglob
+            done = job()
             await manager.enqueue(done)
             temporary = manager.output.root / done.job_id / ".job_state.json.1.tmp"
             temporary.write_text("{}")
-
-            def listed_then_renamed(self, pattern):
-                names = list(real(self, pattern))
-                temporary.unlink(missing_ok=True)
-                return iter(names)
-            monkeypatch.setattr(Path, "rglob", listed_then_renamed)
+            after_listing(monkeypatch, temporary.parent, lambda _listed: temporary.unlink(missing_ok=True))
             assert manager.output.maintain_receipts()["receipt_count"] == 1
             assert not temporary.exists()
     asyncio.run(scenario())

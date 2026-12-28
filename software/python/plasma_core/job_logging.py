@@ -586,18 +586,31 @@ class OutputManager:
 
     @staticmethod
     def _tree_bytes(directory: Path) -> int:
-        used = directory.lstat().st_size
-        for path in directory.rglob("*"):
+        """Every entry is looked at each time: this is also the check that the
+        Receipt can be read. ``scandir``, as ``rglob`` costs five times more."""
+        used, folders = os.lstat(directory).st_size, [os.fspath(directory)]
+        while folders:
             try:
-                used += 0 if path.is_symlink() else path.lstat().st_size
-            except FileNotFoundError:
-                if not path.name.endswith(".tmp"):  # a finished write renamed its temporary
-                    raise
+                entries = os.scandir(folders.pop())
+            except PermissionError:
+                continue  # not ours to list, such as a folder of a root Package Action
+            with entries:
+                for entry in entries:
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        used += entry.stat(follow_symlinks=False).st_size
+                        if entry.is_dir(follow_symlinks=False):
+                            folders.append(entry.path)
+                    except FileNotFoundError:
+                        if not entry.name.endswith(".tmp"):  # a finished write renamed its temporary
+                            raise
         return used
 
     def _live_bytes(self, name: str) -> int:
         try:
-            return self._tree_bytes(self.root / name) if (self.root / name).is_dir() else 0
+            directory = self.root / name
+            return self._tree_bytes(directory) if directory.is_dir() else 0
         except FileNotFoundError:
             # Normal only for a Receipt its own ACK is ending or has ended.
             if name in self._ending or name not in (self._live or ()):
