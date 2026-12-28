@@ -1380,6 +1380,9 @@ class WindowsAdmissionServer:
 
 class AdmissionServer(socketserver.ThreadingMixIn, getattr(socketserver, "UnixStreamServer", socketserver.TCPServer)):
     daemon_threads = True
+    # As the Gateway (PAL-01). A full Unix queue refuses at once: with the
+    # stdlib 5, 8 Sites that finish together could not all be admitted (#2014).
+    request_queue_size = 64
 
     def __init__(self, path: Path, engine: EnrollmentEngine, *, group: str | None = "plasma") -> None:
         self.engine = engine

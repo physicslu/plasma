@@ -2765,6 +2765,12 @@ class BundleProgrammingWorkflow:
             except (PPUHTTPError, TimeoutError, ConnectionError) as exc:
                 raise _SubmissionUnanswered(started, self.monotonic() - started, exc) from exc
             except Exception as exc:
+                # For the diagnosis only, logged with RUN.RESULT: one error type
+                # covers a Job never sent and an answer without a valid proof.
+                for run, plan, payload, _ in entries:
+                    self._step(run, f"{plan.operation.upper()}_SUBMIT", "UNKNOWN",
+                               job_id=payload["job_id"], error=type(exc).__name__, detail=str(exc)[:200],
+                               elapsed_ms=round((self.monotonic() - started) * 1000))
                 raise _OutcomeUnknown("JOB_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT") from exc
             finally:
                 _m0_timing("manager_submit_http", ppu_alias=alias,
