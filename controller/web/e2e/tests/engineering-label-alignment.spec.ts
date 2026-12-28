@@ -7,7 +7,7 @@ import { programmingJob, programmingJobField } from "./programming-job-test-help
 async function openEngineeringProgramming(page: Page) {
   await mockManager(page, { ppus: [{ ...Z2, enabledSites: [1, 2], siteCount: 2 }] });
   await page.goto("/engineering");
-  await page.locator(".engineeringWorkspace nav button").nth(2).click();
+  await page.locator(".engineeringSidebar nav").getByRole("button", { name: /^(Programming|燒錄)$/ }).click();
   await expect(page.getByLabel("Engineering PPU", { exact: true })).toBeVisible();
 }
 

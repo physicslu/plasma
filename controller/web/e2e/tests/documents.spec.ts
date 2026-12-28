@@ -18,14 +18,7 @@ test("Documents exposes PMode and EMode static operator guides through the share
   await expect(nav.getByRole("button", { name: "PMode", exact: true })).toHaveAttribute("aria-expanded", "true");
   await expect(nav.getByRole("button", { name: "EMode", exact: true })).toHaveAttribute("aria-expanded", "true");
 
-  await nav.getByRole("button", { name: "Gateway Settings", exact: true }).click();
-  await expect(page.getByRole("heading", { name: /Gateway (設定說明|Settings)/ })).toBeVisible();
-  const gatewayReference = page.locator(".documentDataTable");
-  await expect(gatewayReference.getByRole("cell", { name: "PPU Request Timeout", exact: true })).toBeVisible();
-  await expect(gatewayReference.getByRole("cell", { name: "PPU Retry Count", exact: true })).toBeVisible();
-  await expect(page.getByText("PPU Response Budget", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("Browser Watchdog", { exact: true })).toHaveCount(0);
-
+  await expect(nav.getByRole("button", { name: "Gateway Settings", exact: true })).toHaveCount(0);
   await nav.getByRole("button", { name: "Mock Settings", exact: true }).click();
   await expect(page.getByRole("heading", { name: /Mock (設定說明|Settings)/ })).toBeVisible();
   await expect(page.getByText(/Mock PASS ≠/)).toBeVisible();

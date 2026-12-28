@@ -1352,14 +1352,6 @@
   grid-column: span 2;
 }
 
-.ppuRegistrationNetworkPanel {
-  opacity: .94;
-}
-
-.ppuRegistrationNetworkPanel .ppuSiteCardHeader {
-  padding-top: 12px;
-}
-
 .ppuSitesTargetBody {
   grid-template-columns: minmax(220px, .55fr) minmax(0, 1.45fr);
 }

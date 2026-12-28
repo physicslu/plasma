@@ -17,22 +17,7 @@
   margin-top: 0;
 }
 
-.engineeringNavSubgroupLabel {
-  margin: 7px 10px 2px 22px;
-  color: #7f96aa;
-  font-size: 8px;
-  font-weight: 900;
-  line-height: 1.2;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-}
-
-.engineeringNavChildren > .engineeringNavSubgroupLabel:first-child {
-  margin-top: 4px;
-}
-
-.engineeringPage.sidebarCollapsed .engineeringNavGroupLabel,
-.engineeringPage.sidebarCollapsed .engineeringNavSubgroupLabel {
+.engineeringPage.sidebarCollapsed .engineeringNavGroupLabel {
   display: none;
 }
 
@@ -40,10 +25,5 @@
   .engineeringNavGroupLabel {
     margin-left: 10px;
     margin-right: 10px;
-  }
-
-  .engineeringNavSubgroupLabel {
-    margin-left: 18px;
-    margin-right: 8px;
   }
 }

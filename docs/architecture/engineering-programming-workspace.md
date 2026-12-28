@@ -81,13 +81,9 @@ can still observe or abort active work.
 
 ## Shared Gateway communication settings
 
-The operator edits communication policy at:
-
-```text
-EMode -> Settings -> Gateway
-```
-
-The server-owned REST resource is shared by Engineering and Production:
+The Console has no page for this policy. Batches run on the Manager, so the
+policy no longer affects them; on the PPU only the development option
+`--engineering-mock` reads it. The REST resource stays for API compatibility:
 
 ```text
 GET  /api/settings/gateway
@@ -102,16 +98,13 @@ ppu_request_timeout_ms   default 10000; range 1000..120000
 ppu_retry_count          default 3; range 0..10
 ```
 
-The edit surface displays timeout in seconds. Retry delay is 1, 2, then 4
+Retry delay is 1, 2, then 4
 seconds, with later intervals capped at 4 seconds. A retry count of 3 means one
 original request plus three retries. The default worst-case observation budget
 is approximately `4 * 10 + 1 + 2 + 4 = 47 seconds`.
 
 Gateway settings are persisted under `<output-root>/gateway-settings.yaml`
-unless the service selects another path with `--gateway-settings`. A Production
-Batch freezes the server policy before its first Site Job; Engineering freezes
-its current server-provided policy when START is pressed. Changes apply to
-future Batches and never mutate running execution.
+unless the service selects another path with `--gateway-settings`.
 
 A PPU-specific timeout first reports `RECONNECTING`. When retries are exhausted
 while Gateway liveness remains healthy, only the current Batch Jobs belonging

@@ -13,7 +13,6 @@ import {
   type ManagerRegistryEntry,
   type ManagerRegistryPayload,
 } from "./ppu-registry-api";
-import PpuNetworkConfiguration from "./ppu-network-configuration";
 import {
   canValidateAndEnable,
   connectivityState,
@@ -248,13 +247,6 @@ export default function PpuRegistrationPage() {
               </div>
             )}
           </section>
-          {selectedEntry.lifecycle === "commissioned" ? (
-            <div className="ppuRegistrationNetworkPanel">
-              <PpuNetworkConfiguration entry={selectedEntry} hasActiveExecution={selectedHasActiveExecution} />
-            </div>
-          ) : (
-            <section className="ppuSiteCard" aria-label="Network commissioning registration gate"><p className="ppuSiteNote">Operational network commissioning remains locked until programming Registration is complete. The current endpoint remains sufficient for Bootstrap-based Platform maintenance.</p></section>
-          )}
         </>
       ) : <section className="ppuSiteCard ppuEmptyRegistry"><h3>{loading ? "Loading PPU inventory..." : "No PPU selected"}</h3></section>}
 

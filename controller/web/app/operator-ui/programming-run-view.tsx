@@ -13,20 +13,16 @@ function verdictLabel(run: ProgrammingRun, verdict: string): string {
 }
 
 /**
- * Shared Job progress / Receipt / Error view (EMode, PMode, PPU → Platform).
+ * Shared Job progress / Receipt / Error view (EMode and PMode).
  * Shows only what the Manager run record reports; identities are never
  * truncated so they can be used for technical diagnosis.
  */
 export function ProgrammingRunView({
   run,
-  onAcknowledge,
-  acknowledging = false,
   ariaLabel = "Programming run",
   executionInterface,
 }: {
   run: ProgrammingRun;
-  onAcknowledge?: () => void;
-  acknowledging?: boolean;
   ariaLabel?: string;
   /** Site interface the PPU reported (e.g. "openocd", "mock"); tells a Mock result from hardware. */
   executionInterface?: string | null;
@@ -114,11 +110,6 @@ export function ProgrammingRunView({
             The device-side outcome is unknown. Nothing was resubmitted. Reconcile the PPU Job/Bootstrap state
             (and any SEALED Site) through the normal recovery procedure before programming this PPU again.
           </p>
-          {!run.acknowledged && onAcknowledge && (
-            <button className="ppuSiteButton" type="button" disabled={acknowledging} onClick={onAcknowledge}>
-              Acknowledge reconciliation
-            </button>
-          )}
         </div>
       )}
     </section>

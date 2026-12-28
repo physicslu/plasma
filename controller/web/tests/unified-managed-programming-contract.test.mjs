@@ -262,10 +262,8 @@ test("U9: the run verdict is the Manager's; the Browser keeps no second receipt 
 });
 
 test("the Source label is one product name everywhere and a Mock result is marked as such", async () => {
-  const platform = await read("app/engineering/bundle-programming.tsx");
   assert.match(selector, /label: "Programming Image"/);
   assert.doesNotMatch(selector, /label: "Image"/);
-  assert.match(platform, /<span>Programming Image \(\.bin\)<\/span>/);
   assert.match(view, /MOCK RESULT · Site interface mock · not hardware evidence/);
   assert.match(view, /data-run-evidence=\{executionInterface === "mock" \? "mock" : "ppu"\}/);
 });
@@ -358,9 +356,8 @@ test("the duplicated result UI is removed from both modes, not hidden", async ()
   for (const source of [emode, factory]) {
     assert.doesNotMatch(source, /display:\s*none[^}]*(receipt|attempt)/i);
   }
-  // The shared run view itself stays: the Platform / Bundle Programming page owns it.
-  const bundleUi = await read("app/engineering/bundle-programming.tsx");
-  assert.match(bundleUi, /<ProgrammingRunView run=\{run\}/);
+  // The shared run view itself stays: the read-only Receipt lookup owns it.
+  assert.match(view, /<ProgrammingRunView run=\{run\}/);
   // The traceable run record is the Manager's RUN.RESULT / RUN.EVIDENCE line,
   // shown by both modes' shared production log panel.
   for (const source of [await read("app/engineering/engineering-log-panel.tsx"), await read("app/fleet/production-log-panel.tsx")]) {

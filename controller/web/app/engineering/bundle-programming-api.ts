@@ -34,9 +34,7 @@ export type ProgrammingRoute = {
 export const SEQUENCE_OPERATIONS = ["erase", "program", "verify"] as const;
 export type SequenceOperation = typeof SEQUENCE_OPERATIONS[number];
 // Programming carries operations[]; read is an independent Job.
-export const PROGRAMMING_OPERATIONS = ["programming", "read"] as const;
-export type ProgrammingOperation = typeof PROGRAMMING_OPERATIONS[number];
-export const IMAGE_OPERATIONS: ReadonlySet<string> = new Set(["programming"]);
+export type ProgrammingOperation = "programming" | "read";
 
 /** The list in its fixed order; null when it is empty or not a legal Job. */
 export function normalizeOperations(selected: Iterable<string>): SequenceOperation[] | null {
