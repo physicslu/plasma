@@ -1,5 +1,9 @@
 import type { FleetPPUView } from "../fleet/fleet-contract";
 import type { ManagerRegistryEntry } from "./ppu-registry-api";
+import type { Translate } from "../i18n";
+
+const english: Translate = (key, values = {}) => Object.entries(values)
+  .reduce((text, [name, value]) => text.replaceAll(`{${name}}`, String(value)), key);
 
 export type PpuStateTone = "healthy" | "warning" | "danger" | "muted" | "info";
 
@@ -60,7 +64,7 @@ export function connectivityState(fleetView: FleetPPUView | null): PpuDimensionS
   };
 }
 
-export function healthState(fleetView: FleetPPUView | null): PpuDimensionState {
+export function healthState(fleetView: FleetPPUView | null, t: Translate = english): PpuDimensionState {
   if (!fleetView) {
     return {
       label: "Unknown",
@@ -79,7 +83,7 @@ export function healthState(fleetView: FleetPPUView | null): PpuDimensionState {
     if (fleetView.execution_state !== "ready") {
       return {
         label: "Degraded",
-        reason: `Execution service is ${fleetView.execution_state}; the PPU is not fully ready.`,
+        reason: t("Execution service is {state}; the PPU is not fully ready.", { state: fleetView.execution_state }),
         tone: "warning",
       };
     }
@@ -99,7 +103,7 @@ export function healthState(fleetView: FleetPPUView | null): PpuDimensionState {
   if (fleetView.operation_state === "DEPLOYMENT" || fleetView.operation_state === "BOOTING") {
     return {
       label: "Maintenance",
-      reason: `The PPU is in ${fleetView.operation_state}; it admits no Programming until this is finished.`,
+      reason: t("The PPU is in {state}; it admits no Programming until this is finished.", { state: fleetView.operation_state }),
       tone: "warning",
     };
   }
@@ -110,26 +114,26 @@ export function healthState(fleetView: FleetPPUView | null): PpuDimensionState {
   };
 }
 
-function observationDetail(fleetView: FleetPPUView | null): string {
+function observationDetail(fleetView: FleetPPUView | null, t: Translate): string {
   if (!fleetView) return "No Fleet observation is available.";
   if (fleetView.observation.state === "current") return "Observation data is current.";
   if (fleetView.observation.state === "stale") {
     if (fleetView.observation.stale_age_s !== null) {
       const ageSeconds = Math.max(0, Math.round(fleetView.observation.stale_age_s));
-      return `Observation data is stale (${ageSeconds}s old).`;
+      return t("Observation data is stale ({age}s old).", { age: ageSeconds });
     }
     return "Observation data is stale.";
   }
   return "Observation freshness is unknown.";
 }
 
-export function validationPrerequisites(fleetView: FleetPPUView | null): PpuValidationPrerequisite[] {
+export function validationPrerequisites(fleetView: FleetPPUView | null, t: Translate = english): PpuValidationPrerequisite[] {
   return [
     {
       key: "observation",
       label: "Observation current",
       passed: fleetView?.observation.state === "current",
-      detail: observationDetail(fleetView),
+      detail: observationDetail(fleetView, t),
     },
     {
       key: "transport",
@@ -139,7 +143,7 @@ export function validationPrerequisites(fleetView: FleetPPUView | null): PpuVali
         ? "No transport observation is available."
         : fleetView.transport_state === "reachable"
           ? "Transport layer is reachable."
-          : `Transport state is ${fleetView.transport_state}.`,
+          : t("Transport state is {state}.", { state: fleetView.transport_state }),
     },
     {
       key: "execution",
@@ -149,7 +153,7 @@ export function validationPrerequisites(fleetView: FleetPPUView | null): PpuVali
         ? "No execution observation is available."
         : fleetView.execution_state === "ready"
           ? "Execution service is ready."
-          : `Execution service is ${fleetView.execution_state}.`,
+          : t("Execution service is {state}.", { state: fleetView.execution_state }),
     },
     {
       key: "identity",
@@ -206,7 +210,7 @@ export type RegisterPlan = {
   reason: string;
 };
 
-export function registerPlan(input: RegisterInput): RegisterPlan {
+export function registerPlan(input: RegisterInput, t: Translate = english): RegisterPlan {
   const identity: RegisterStep = input.paired && input.deviceAuthenticated
     ? { key: "identity", label: "Device identity", state: "done", detail: "Paired; status MAC-authenticated by this PPU." }
     : { key: "identity", label: "Device identity", state: "todo", detail: "Enroll this Control Station by physical presence at the PPU." };
@@ -220,9 +224,9 @@ export function registerPlan(input: RegisterInput): RegisterPlan {
   } else if (!runtimeItem.installed) {
     runtime = { key: "runtime", label: "Runtime", state: "blocked", detail: "Runtime not installed. Use Update with the PPU Release package." };
   } else if (runtimeItem.integrity !== "VERIFIED") {
-    runtime = { key: "runtime", label: "Runtime", state: "blocked", detail: `Runtime integrity ${runtimeItem.integrity}. Update repairs the installed release.` };
+    runtime = { key: "runtime", label: "Runtime", state: "blocked", detail: t("Runtime integrity {state}. Update repairs the installed release.", { state: runtimeItem.integrity }) };
   } else if (runtimeItem.running !== true) {
-    runtime = { key: "runtime", label: "Runtime", state: "blocked", detail: `Runtime services are not running (${String(runtimeItem.running)}).` };
+    runtime = { key: "runtime", label: "Runtime", state: "blocked", detail: t("Runtime services are not running ({state}).", { state: String(runtimeItem.running) }) };
   } else {
     runtime = { key: "runtime", label: "Runtime", state: "done", detail: "Installed, integrity verified and running." };
   }
@@ -230,7 +234,7 @@ export function registerPlan(input: RegisterInput): RegisterPlan {
   const compatibility: RegisterStep = identity.state !== "done"
     ? { key: "compatibility", label: "Compatibility", state: "todo", detail: "Observed after enrollment." }
     : failed.length
-      ? { key: "compatibility", label: "Compatibility", state: "blocked", detail: `Incompatible: ${failed.join(", ")}.` }
+      ? { key: "compatibility", label: "Compatibility", state: "blocked", detail: t("Incompatible: {checks}.", { checks: failed.join(", ") }) }
       : { key: "compatibility", label: "Compatibility", state: "done", detail: "No failed compatibility check." };
   const registration: RegisterStep = input.lifecycle === "commissioned"
     ? { key: "registration", label: "Programming Registration", state: "done", detail: "Registered for managed programming operations." }
@@ -247,16 +251,25 @@ export function registerPlan(input: RegisterInput): RegisterPlan {
 }
 
 /** A PPU without the Bootstrap route cannot be paired: the Fleet observation decides, and the Manager checks again. */
-export function fleetRegisterPlan(lifecycle: string, fleetView: FleetPPUView | null): RegisterPlan {
-  const checks = validationPrerequisites(fleetView);
+export function fleetRegisterPlan(lifecycle: string, fleetView: FleetPPUView | null, t: Translate = english): RegisterPlan {
+  const checks = validationPrerequisites(fleetView, t);
   const steps: RegisterStep[] = checks.map(item => ({
     key: item.key, label: item.label, state: item.passed ? "done" : "blocked", detail: item.detail,
   }));
   if (lifecycle === "commissioned") return { steps, next: "registered", reason: "Registered." };
-  const failed = checks.filter(item => !item.passed).map(item => item.label);
+  const failed = checks.filter(item => !item.passed).map(item => t(item.label));
   return failed.length
-    ? { steps, next: "blocked", reason: `Failing prerequisites: ${failed.join(", ")}.` }
+    ? { steps, next: "blocked", reason: t("Failing prerequisites: {checks}.", { checks: failed.join(", ") }) }
     : { steps, next: "register", reason: "Ready to register." };
+}
+
+/**
+ * Register opens by itself while there is something to do: the PPU is not
+ * registered, or its status shows that it must be paired again. An unread status
+ * is not a reason to open it.
+ */
+export function registerNeedsOperator(lifecycle: string, plan: RegisterPlan, statusKnown: boolean): boolean {
+  return lifecycle !== "commissioned" || (statusKnown && plan.next === "enroll");
 }
 
 export type PendingSubmission = { uploadId: string; failedAtMs: number };

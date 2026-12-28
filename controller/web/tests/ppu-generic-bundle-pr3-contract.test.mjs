@@ -54,7 +54,7 @@ test("PR3 deployment is owned by the PPU; the Manager is a stateless signed tran
   assert.doesNotMatch(server, /_bootstrap_mutation_allowed|_update_owner|_runtime_completion_block/);
   assert.match(server, /coordinator.start_deployment\(alias, body\)/);
   assert.match(api, /export function startManagerPpuBootstrapDeployment/);
-  assert.match(ui, /"Update"}/);
+  assert.match(ui, /"Update"\)}/);
   assert.doesNotMatch(api, /Bearer /);
   assert.doesNotMatch(ui, /Bearer /);
 });

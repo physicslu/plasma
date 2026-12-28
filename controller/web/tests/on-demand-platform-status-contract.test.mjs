@@ -20,7 +20,7 @@ test("an open page never re-reads a settled Platform status on a timer", async (
 });
 
 test("a Platform status shows when it was read and can be read again", async () => {
-  assert.match(await source("ppu-runtime-deployment.tsx"), /Last checked: \{checkedAt/);
+  assert.match(await source("ppu-runtime-deployment.tsx"), /Last checked: \{time\}", \{ time: checkedAt/);
   const workspace = await source("managed-programming-workspace.tsx");
   assert.match(workspace, /last checked \{platform\?\.alias === selectedAlias/);
   assert.match(workspace, />Recheck<\/button>/);
