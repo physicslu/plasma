@@ -57,7 +57,7 @@ _ROUTES = tuple((method, re.compile(path), actions) for method, path, actions in
     ("POST", r"/api/programming/batches", ("submit",)),
     ("POST", rf"/api/programming/batches/{_HEX}/stop", ("stop",)),
     ("GET", rf"/api/programming/work-orders(/{_ORDER})?", ("observe", "submit")),
-    ("POST", rf"/api/programming/work-orders(/{_ORDER}/close)?", ("submit",)),
+    ("POST", rf"/api/programming/work-orders(/{_ORDER}/(close|handler-events))?", ("submit",)),
 ))
 #: These routes pass the caller's own PPU ``Authorization`` on to the PPU.
 _PPU_AUTHORIZATION_RE = re.compile(r"/api/(ppus/.*|registry/[^/]+/network-commissioning)")

@@ -143,6 +143,14 @@ START_KEYS = frozenset({"start_id"})
 ORDER_KEY = "work_order"
 ORDER_KEYS = {"work_order_id", "revision", "load_seq"}
 MAX_ENDED_ORDERS_RETAINED = 256
+#: A Site lane of a Handler session between two Cycles.
+AWAITING_HANDLER = "AWAITING_HANDLER"
+NO_ELECTRICAL_PROOF = ("PLASMA has no evidence that a socket is without power (AF-06); "
+                       "Handler orders run on Mock PPUs only")
+#: The permission to unload rests on a PPU read that is never older than this;
+#: it is read again this often. Its age only ever ends the permission.
+RELEASE_FRESH_S = 3.0
+RELEASE_READ_S = 1.0
 CONTINUE_KEYS = frozenset({"ppu_alias", "site_id", "continue_seq"})
 #: Set by the authenticating front (the Control Station BFF), never by a browser.
 ACTOR_KEY = "actor"
@@ -538,6 +546,10 @@ def _current_cycle_settled(cycle: Mapping[str, Any]) -> bool:
     return isinstance(last, Mapping) and last.get("cycle_id") == cycle["cycle_id"]
 
 
+def _order_site(unit: Mapping[str, Any]) -> str:
+    return work_orders.site_key(unit["ppu_alias"], unit["site_id"])
+
+
 def _uncounted(cycle: Mapping[str, Any]) -> bool:
     """Whether the last settled Cycle is not in its Work Order yet. ``counted``
     changes in the same line as ``settled``, so it is one behind at most."""
@@ -701,6 +713,9 @@ class ProgrammingBatchCoordinator:
         self._batches: dict[str, dict[str, Any]] = {}
         self._reservation_blocks: dict[str, dict[str, tuple[str, str]]] = {}
         self._control_failure: str | None = None
+        #: Handler loads that were shown as released, by ``cycle_id``: when the
+        #: PPU last confirmed it. Memory only: a restart permits nothing.
+        self._released: dict[str, float] = {}
         #: Where each in-memory Batch's history lines are: ``(file, offset,
         #: length)`` in append order. A page is a seek + read of those lines,
         #: never a rescan; a Batch loaded at start-up is located once, lazily.
@@ -1405,6 +1420,11 @@ class ProgrammingBatchCoordinator:
                 raise ProgrammingError(409, "programming_batch_in_progress",
                                        "another programming batch is in progress on this PPU")
             order = self._order_of_batch(body, targets, plan_body, parsed, caller)
+            handler = order is not None and order.get("handler")
+            if handler:
+                if ppu_class != PPU_CLASS_MOCK:
+                    raise work_orders.refused("handler_requires_mock", NO_ELECTRICAL_PROOF)
+                policy["repeat"] = MAX_REPEAT
             # Accept and journal validity before any remote readiness I/O.
             # Bounded lanes independently resolve readiness into BLOCKED or
             # proceed through the same canonical plan/Start/Run lifecycle.
@@ -1413,6 +1433,10 @@ class ProgrammingBatchCoordinator:
                       "failure_domain": None, "attempts": [],
                       "cycle": new_cycle(policy["repeat"])}
                      for target in targets for site in target["site_ids"]]
+            for unit in units if handler else ():
+                site = order[_order_site(unit)]
+                if site["state"] == "EMPTY":  # its first load is this unit's first Cycle
+                    unit["cycle"]["cycle_id"] = site["cycle_id"]
             accepted_at = _now()
             batch = {
                 "schema": BATCH_SCHEMA, "batch_id": batch_id,
@@ -1448,7 +1472,7 @@ class ProgrammingBatchCoordinator:
             self.workflow.consume_batch_start(
                 start_id, batch["batch_id"], batch["targets"],
                 batch["operation"] or PROGRAMMING)
-            if order:
+            if order and not handler:
                 order["load_seq"] = {**order["load_seq"], **dict.fromkeys(
                     aliases, body[ORDER_KEY]["load_seq"])}
             self._batches[batch["batch_id"]] = batch
@@ -1464,7 +1488,8 @@ class ProgrammingBatchCoordinator:
                         entity="unit", key=f"{batch_id}#{index}",
                         new=_unit_logged(unit, unit))
                     for index, unit in enumerate(units)]
-                    + ([self._order_event(order, "WORK_ORDER.LOAD", "load_seq")] if order else []),
+                    + ([self._order_event(order, "WORK_ORDER.LOAD", "load_seq")]
+                       if order and not handler else []),
                     barrier=True)
             except BaseException:
                 del self._batches[batch["batch_id"]]
@@ -1514,7 +1539,40 @@ class ProgrammingBatchCoordinator:
         return running, unresolved, unfinished
 
     def _order_view(self, order: Mapping[str, Any]) -> dict[str, Any]:
-        return work_orders.view(order, *self._order_use(order["work_order_id"])[:2])
+        return {**work_orders.view(order, *self._order_use(order["work_order_id"])[:2]),
+                **({"sites": [self._handler_view(order, t["ppu_alias"], site)
+                              for t in order["targets"] for site in t["site_ids"]]}
+                   if order.get("handler") and order["state"] == "OPEN" else {})}
+
+    def _live_unit(self, alias: str, site: int) -> tuple[dict[str, Any], dict[str, Any]] | None:
+        """The unfinished Batch and lane on this Site (lock held). An open order
+        owns its Sites from a moment without a Batch there, so it is its own."""
+        return next(((batch, unit) for batch in self._batches.values() if batch["outcome"] is None
+                     for unit in batch["units"] if unit["cycle"]["state"] != "ENDED"
+                     and (unit["ppu_alias"], unit["site_id"]) == (alias, site)), None)
+
+    def _handler_view(self, order: Mapping[str, Any], alias: str, number: int) -> dict[str, Any]:
+        """What a Handler reads of one Site (lock held)."""
+        site = order[work_orders.site_key(alias, number)]
+        batch, unit = self._live_unit(alias, number) or (None, None)
+        state, run = site["state"], None
+        if state == "LOADED" and unit and unit["cycle"]["cycle_id"] == site["cycle_id"]:
+            run = self._run_of(alias, (unit["attempts"] or [None])[-1])
+            state = ("RUNNING" if (run or {}).get("job_submission_count")
+                     else "GRANTED" if unit["attempts"] else state)
+        released = (state == "TERMINAL" and batch is not None
+                    and alias not in self._reservation_blocks.get(batch["batch_id"], {})
+                    and self.monotonic() - self._released.get(site["cycle_id"], float("-inf"))
+                    <= RELEASE_FRESH_S)
+        return {"ppu_alias": alias, "site_id": number, **site,
+                "state": "UNLOAD" if released else state,
+                "job_id": ((run or {}).get("job") or {}).get("job_id"),
+                "session": batch["batch_id"] if batch and not batch["stop_requested"] else None,
+                "site_released": released,
+                # Two statements (Owner, D4): nothing here proves the second one.
+                "electrical_safe_to_unload": False,
+                "electrical_reason": NO_ELECTRICAL_PROOF,
+                "unload_permitted": released and order["ppu_class"] == PPU_CLASS_MOCK}
 
     def _find_order(self, order_id: str) -> dict[str, Any] | None:
         """An order by ID; one that ended long ago is read from the permanent
@@ -1554,7 +1612,30 @@ class ProgrammingBatchCoordinator:
             return []
         last = unit["cycle"]["last"]
         work_orders.count(order, [last["outcome"].lower()], last["attempts"])
-        return [self._order_event(order, "WORK_ORDER.COUNTED", "counts")]
+        return [self._order_event(order, "WORK_ORDER.COUNTED", "counts",
+                                  *self._end_load(order, unit, last["outcome"], last["reason"]))]
+
+    def _end_load(self, order: dict[str, Any], unit: Mapping[str, Any],
+                  outcome: str | None, reason: str | None = None) -> list[str]:
+        """Give the load in this socket its result (lock held); the changed
+        field, if any. It goes on to unloading only with the evidence of its
+        own Job, or when no Job of it was ever sent. Everything else is HELD."""
+        key = _order_site(unit)
+        site = order.get(key)
+        if site is None or site["state"] != "LOADED":
+            return []
+        attempts = unit["attempts"] if unit["cycle"]["cycle_id"] == site["cycle_id"] else []
+        run = self._run_of(unit["ppu_alias"], attempts[-1]) if attempts else None
+        if outcome not in ("PASS", "FAIL", "OUTCOME_UNKNOWN") or not attempts:
+            outcome = work_orders.NOT_PROCESSED
+        proven, proof = terminal_evidence(run)
+        if outcome == work_orders.NOT_PROCESSED and not (
+                run["job_submission_count"] if run else attempts and attempts[-1].get("run_id")):
+            proven, proof = True, "NO_JOB_WAS_SENT"
+        order[key] = {**site, "result": outcome, "reason": reason or unit["reason"], "proof": proof,
+                      "state": "TERMINAL" if proven and outcome != "OUTCOME_UNKNOWN" else "HELD",
+                      "since": _now()}
+        return [key]
 
     def _count_order(self, batch: Mapping[str, Any]) -> list[dict[str, Any]]:
         """What the order does not have yet of a Batch that ends, for the group
@@ -1563,9 +1644,16 @@ class ProgrammingBatchCoordinator:
         order = self._orders.get((batch.get(ORDER_KEY) or {}).get("work_order_id"))
         if order is None:
             return []
-        results, attempts = [], 0
+        results, attempts, changed = [], 0, []
         for unit in batch["units"]:
             cycle = unit["cycle"]
+            failed = any(a.get("outcome") == "FAIL" for a in unit["attempts"])
+            ended = self._end_load(
+                order, unit, cycle["last"]["outcome"] if _current_cycle_settled(cycle)
+                else "FAIL" if failed and unit["outcome"] != "OUTCOME_UNKNOWN" else unit["outcome"])
+            changed += ended
+            unused = (ended and order[ended[0]]["result"] == work_orders.NOT_PROCESSED
+                      if order.get("handler") else not cycle["settled"])
             attempts += unit_statistics(unit)["attempts"] - (
                 cycle["settled"] + cycle["retry_attempts"])
             if _uncounted(cycle):
@@ -1573,21 +1661,28 @@ class ProgrammingBatchCoordinator:
                 attempts += cycle["last"]["attempts"]
                 cycle["counted"] = cycle["settled"]
             if _current_cycle_settled(cycle):
+                results += ["blocked"] if ended and unused else []
                 continue
             if unit["outcome"] == "OUTCOME_UNKNOWN":
                 results.append("unknown")
-            elif any(a.get("outcome") == "FAIL" for a in unit["attempts"]):
+            elif failed:
                 results.append("fail")  # its Retry never started, but it used its IC
-            elif not cycle["settled"]:
+            elif unused:
                 results.append("blocked")
         work_orders.count(order, results, attempts)
-        return [self._order_met(order) or self._order_event(order, "WORK_ORDER.COUNTED", "counts")]
+        counted = self._order_event(order, "WORK_ORDER.COUNTED", "counts", *changed)
+        met = self._order_met(order)
+        return ([counted] if changed or not met else []) + ([met] if met else [])
 
     def _order_met(self, order: dict[str, Any]) -> dict[str, Any] | None:
         if (order["counts"]["pass"] < order["target_quantity"]
-                or self._order_use(order["work_order_id"])[2]):
+                or self._order_use(order["work_order_id"])[2] or self._occupied(order)):
             return None
         return self._end_order(order, "COMPLETED")
+
+    @staticmethod
+    def _occupied(order: Mapping[str, Any]) -> bool:
+        return any(order[key]["state"] != "EMPTY" for key in work_orders.site_keys(order))
 
     def _reserve(self, batch: Mapping[str, Any], plan: Mapping[str, Any]) -> str | None:
         """Why this Site may not start a unit for its order, or None (lock
@@ -1619,15 +1714,19 @@ class ProgrammingBatchCoordinator:
             self._require_free_sites(wanted)
             return None
         reference = body[ORDER_KEY]
-        if (not isinstance(reference, Mapping) or set(reference) != ORDER_KEYS
-                or type(reference["work_order_id"]) is not str
+        named = reference.get("work_order_id") if isinstance(reference, Mapping) else None
+        order = self._orders.get(named) if type(named) is str else None
+        # A Handler session loads its Sites one by one, each with its own event.
+        handler = order is not None and order.get("handler")
+        keys = ORDER_KEYS - {"load_seq"} if handler else ORDER_KEYS
+        if (not isinstance(reference, Mapping) or set(reference) != keys
+                or type(named) is not str
                 or any(type(reference[key]) is not int or reference[key] < 1
-                       for key in ("revision", "load_seq"))
+                       for key in keys - {"work_order_id"})
                 or {"repeat", "replace_ic_before_next_cycle"} & set(body)):
             raise ProgrammingError(400, "invalid_request",
-                                   "work_order requires work_order_id, revision and load_seq; "
-                                   "such a Batch programs one unit per Site and has no repeat")
-        order = self._orders.get(reference["work_order_id"])
+                                   "work_order requires work_order_id, revision and, without a "
+                                   "Handler, load_seq; such a Batch has no repeat")
         if order is None or not owned(order, caller):
             raise work_orders.refused("work_order_not_found", "no such open Work Order", 404)
         if order["state"] != "OPEN":
@@ -1649,11 +1748,17 @@ class ProgrammingBatchCoordinator:
             raise work_orders.refused("work_order_site_mismatch",
                                       "a Site does not belong to the Work Order")
         aliases = {alias for alias, _ in wanted}
-        if any(reference["load_seq"] <= order["load_seq"].get(alias, 0) for alias in aliases):
+        if handler and len(aliases) != 1:
+            raise work_orders.refused("handler_session_one_ppu", "a Handler session is one PPU", 400)
+        if not handler and any(reference["load_seq"] <= order["load_seq"].get(alias, 0)
+                               for alias in aliases):
             raise work_orders.refused("work_order_load_repeated",
                                       "load_seq must rise for each PPU; this load was sent before")
         block = work_orders.quota_block(order, *self._order_use(order["work_order_id"])[:2])
-        if block is not None:
+        # A socket that still holds an IC needs a session to be unloaded.
+        if block is not None and not any(
+                order[work_orders.site_key(*site)]["state"] != "EMPTY"
+                for site in (wanted if handler else ())):
             raise work_orders.refused("work_order_quota_unavailable", block)
         return order
 
@@ -1698,6 +1803,8 @@ class ProgrammingBatchCoordinator:
                     mock=ppu_class == PPU_CLASS_MOCK)):
                 raise ProgrammingError(422, "programming_route_not_found",
                                        "no Programming Route declares this IC")
+            if stated.get("handler") and ppu_class != PPU_CLASS_MOCK:
+                raise work_orders.refused("handler_requires_mock", NO_ELECTRICAL_PROOF)
             profile = stated["profile"] and self.workflow.profiles.freeze(
                 stated["profile"], icpn=stated["icpn"],
                 target_finalization=stated["target_finalization"])
@@ -1711,7 +1818,8 @@ class ProgrammingBatchCoordinator:
                      "resource_set_sha256": None, "load_seq": {},
                      "counts": dict.fromkeys(work_orders.COUNTS, 0),
                      "created_at": _now(), "ended_at": None,
-                     **({"submitted_by": caller.actor} if caller else {})}
+                     **({"submitted_by": caller.actor} if caller else {}),
+                     **{key: work_orders.empty_site() for key in work_orders.site_keys(stated)}}
             record = work_orders.view(order, 0, 0)
             self._emit_locked([self._order_event(order, "WORK_ORDER.ACCEPTED", new=order,
                                                  record=record)], barrier=True)
@@ -1739,7 +1847,8 @@ class ProgrammingBatchCoordinator:
         order.update({name: stated[name] for name in fields})
         met = self._order_met(order)
         self._emit_locked([self._order_event(
-            order, "WORK_ORDER.REVISED", *fields, record=self._order_view(order))]
+            order, "WORK_ORDER.REVISED", *fields,
+            record=work_orders.view(order, running, unresolved))]
             + ([met] if met else []), barrier=True)
         return {"ok": True, "duplicate": False, "work_order": self._order_view(order)}
 
@@ -1751,10 +1860,110 @@ class ProgrammingBatchCoordinator:
                     self._order_view(order) for order in self._orders.values()
                     if order["state"] == "OPEN" and owned(order, caller)]}
         order = self._find_order(order_id)
-        if order is None or not owned(order, caller):
+        if order is None or not (owned(order, caller)
+                                 or caller.credential_id == order.get("handler")):
             raise ProgrammingError(404, "work_order_not_found", "no such Work Order")
         with self._lock:
             return {"ok": True, "work_order": self._order_view(order)}
+
+    def handler_event(self, order_id: str, body: Any, caller: Machine | None) -> dict[str, Any]:
+        """One message of the order's Handler, whatever carried it. It only
+        changes the state of one socket; the lane of the Site starts the Job,
+        through every gate. The same message again changes nothing."""
+        name = body.get("event") if isinstance(body, Mapping) else None
+        if type(name) is not str or name not in work_orders.EVENTS:
+            raise ProgrammingError(400, "invalid_request", "event is "
+                                   f"{work_orders.READY} or {work_orders.UNLOADED}")
+        order = self._find_order(order_id)
+        with self._lock:
+            if order is None or not (owned(order, caller)
+                                     or caller.credential_id == order.get("handler")):
+                raise ProgrammingError(404, "work_order_not_found", "no such Work Order")
+            if caller is None or caller.credential_id != order.get("handler"):
+                raise ProgrammingError(403, "handler_credential_required",
+                                       "only the Handler this Work Order names may report its "
+                                       "events; nothing was done")
+            ready = name == work_orders.READY
+            key, site = work_orders.parse_site_message(
+                body, order, {"event": str, **({"load_seq": int} if ready else {})})
+            alias, number = body["ppu_alias"], body["site_id"]
+            if not caller.may_program([{"ppu_alias": alias, "site_ids": [number]}],
+                                      order["operations"]):
+                raise ProgrammingError(403, "machine_scope_denied", "this Site or an operation is "
+                                       "outside the scope of this credential; nothing was done")
+            current = body["cycle_id"] == site["cycle_id"]
+            if (current and site["state"] != "EMPTY" and body["load_seq"] == site["load_seq"]
+                    if ready else body["cycle_id"] == site["previous"]):
+                return {"ok": True, "duplicate": True,
+                        "site": self._handler_view(order, alias, number)}
+            if not current or (ready and site["state"] != "EMPTY"):
+                raise work_orders.stale(site)
+            self._require_control()
+            events = None
+            if ready:
+                if body["load_seq"] <= site["load_seq"]:
+                    raise work_orders.refused("handler_load_seq_not_rising",
+                                              f"the last load_seq was {site['load_seq']}")
+                live = self._live_unit(alias, number)
+                if live is None or live[0]["stop_requested"]:
+                    raise work_orders.refused("handler_session_not_open",
+                                              "no session of this Work Order takes this Site")
+                order[key] = {**site, "state": "LOADED", "load_seq": body["load_seq"],
+                              "since": work_orders._now()}
+            elif site["state"] == "TERMINAL" and site["cycle_id"] in self._released:
+                events = self._empty_site(order, key)
+            else:
+                if site["state"] != "EMPTY" and "alarm" not in site:
+                    order[key] = {**site, "alarm": "UNLOAD_REPORTED_WITHOUT_RELEASE"}
+                    self._emit_locked([self._order_event(order, "WORK_ORDER.HANDLER_ALARM", key,
+                                                         severity="ERROR")], barrier=True)
+                raise work_orders.refused("handler_unload_not_permitted",
+                                          f"the Site is {site['state']} and was not released")
+            events = events or [self._order_event(order, "WORK_ORDER.PRESENTATION_READY", key)]
+            self._emit_locked(events, barrier=len(events) > 1)
+            return {"ok": True, "duplicate": False,
+                    "site": self._handler_view(order, alias, number)}
+
+    def _empty_site(self, order: dict[str, Any], key: str, name: str = "UNLOAD_ACKNOWLEDGED",
+                    **extra: Any) -> list[dict[str, Any]]:
+        """The socket is empty and gets a new one-time number (lock held)."""
+        self._released.pop(order[key]["cycle_id"], None)
+        order[key] = work_orders.empty_site(order[key])
+        event = self._order_event(order, f"WORK_ORDER.{name}", key, **extra)
+        met = self._order_met(order)
+        return [event] + ([met] if met else [])
+
+    def clear_site(self, order_id: str, body: Any, caller: Machine | None = None) -> dict[str, Any]:
+        """The Owner states that a person emptied the socket. It changes no
+        result, count or UNKNOWN and proves nothing about the PPU: the next Job
+        needs a session, whose Reservation the PPU grants on its own proof."""
+        order = self._find_order(order_id)
+        if caller is not None or order is None:
+            raise ProgrammingError(404, "work_order_not_found", "no such Work Order")
+        with self._lock:
+            key, site = work_orders.parse_site_message(body, order, {"clear": str, "reason": str})
+            alias, number = body["ppu_alias"], body["site_id"]
+            if body["clear"] != "SITE_CLEARED" or not work_orders._text(body["reason"], 200):
+                raise ProgrammingError(400, "invalid_request", "clear=SITE_CLEARED and a reason "
+                                       "of 1 to 200 printable characters are required")
+            if body["cycle_id"] == site["previous"]:
+                return {"ok": True, "duplicate": True,
+                        "site": self._handler_view(order, alias, number)}
+            if body["cycle_id"] != site["cycle_id"] or site["state"] not in ("TERMINAL", "HELD"):
+                raise work_orders.stale(site)
+            if ((site["state"] == "HELD" and self._live_unit(alias, number))
+                    or any(_unknown_unacknowledged(unit) for batch in self._batches.values()
+                           for unit in batch["units"]
+                           if (unit["ppu_alias"], unit["site_id"]) == (alias, number))):
+                raise work_orders.refused("site_not_clearable", "a Job may still run or its "
+                                          "OUTCOME_UNKNOWN is not acknowledged")
+            self._require_control()
+            self._emit_locked(self._empty_site(order, key, "SITE_CLEARED", severity="WARN", record={
+                "type": "site_cleared", "work_order_id": order_id, "ppu_alias": alias,
+                "site_id": number, **site, "clear_reason": body["reason"], "actor": "owner",
+                "at": _now()}), barrier=True)
+            return {"ok": True, "duplicate": False,
+                    "site": self._handler_view(order, alias, number)}
 
     def close_work_order(self, order_id: str, body: Any,
                          caller: Machine | None = None) -> dict[str, Any]:
@@ -1767,10 +1976,10 @@ class ProgrammingBatchCoordinator:
         with self._lock:
             if order["state"] == "OPEN":
                 _, unresolved, unfinished = self._order_use(order_id)
-                if unresolved or unfinished:
+                if unresolved or unfinished or self._occupied(order):
                     raise work_orders.refused(
-                        "work_order_in_use",
-                        "a Batch still runs or an UNKNOWN unit is not acknowledged")
+                        "work_order_in_use", "a Batch still runs, an UNKNOWN unit is not "
+                        "acknowledged or a socket is not empty")
                 self._require_control()
                 self._emit_locked([self._end_order(order, "CLOSED")], barrier=True)
             return {"ok": True, "work_order": self._order_view(order)}
@@ -2496,11 +2705,29 @@ class ProgrammingBatchCoordinator:
                 # The PPU-wide observation precedes every first Job. A warning
                 # never changes a Site's Programming Admission or outcome.
                 time_sync.result()
-        first = True
+        order = self._orders.get((batch.get(ORDER_KEY) or {}).get("work_order_id"))
+        handler = order is not None and bool(order.get("handler"))
+        # A Site of a Handler session never waits for the first Cycle of a peer.
+        first = not handler
         while True:
+            if handler:
+                stopped = yield from self._await_load(batch, unit, order)
+                if stopped is not None:
+                    return self._conclude(unit, None, stopped)
             outcome, reason = yield from self._run_cycle(
                 batch, unit, plan_body, platform, platform_leader, first, preparation)
             first = False
+            if handler and outcome not in ("PASS", "FAIL"):
+                if outcome == "BLOCKED" and reason not in work_orders.QUOTA_BLOCKS:
+                    self._withhold(batch, unit, order, reason)
+                elif outcome == "OUTCOME_UNKNOWN":
+                    with self._lock:
+                        self._emit_locked([self._order_event(
+                            order, "WORK_ORDER.SITE_HELD",
+                            *self._end_load(order, unit, outcome, reason))])
+                    return self._conclude(unit, outcome, reason)
+                yield
+                continue
             if outcome in ("PASS", "FAIL"):
                 attempts = unit.get("attempts") or []
                 run = self._run_of(alias, attempts[-1]) if attempts else None
@@ -2508,6 +2735,8 @@ class ProgrammingBatchCoordinator:
                 # Cycle ledger + Controller archive are durable: the lane has
                 # consumed these Runs, so ordinary retention may prune them.
                 self._release_attempt_runs(batch, unit.get("attempts") or [])
+                if handler:
+                    continue
                 if cycle["settled"] >= cycle["planned"]:
                     return self._conclude(unit, None, reason)
                 released, why = terminal_evidence(run)
@@ -2540,6 +2769,58 @@ class ProgrammingBatchCoordinator:
                     return self._conclude(unit, None, stopped)
                 continue
             return self._conclude(unit, outcome, reason)
+
+    def _withhold(self, batch: dict[str, Any], unit: dict[str, Any], order: dict[str, Any],
+                  reason: str | None) -> None:
+        """This load gets no Job. Durable before anybody may unload it, so that
+        its number can never be used again."""
+        with self._lock:
+            fields = self._end_load(order, unit, work_orders.NOT_PROCESSED, reason)
+            work_orders.count(order, ["blocked"], 0)
+            self._emit_locked([self._order_event(order, "WORK_ORDER.WITHHELD", "counts", *fields)],
+                              barrier=True)
+
+    def _await_load(self, batch: dict[str, Any], unit: dict[str, Any],
+                    order: dict[str, Any]) -> Generator[None, None, str | None]:
+        """Handler session, this Site only: None when a new load has its place
+        in the quota as far as can be seen, else why the lane ends. A lane never
+        ends by itself while an IC waits for its unloading."""
+        alias, cycle, key = unit["ppu_alias"], unit["cycle"], _order_site(unit)
+        read_due = storage_due = self.monotonic()
+        while True:
+            with self._lock:
+                unit["status"] = AWAITING_HANDLER
+                site, now = order[key], self.monotonic()
+                storage = site["state"] == "LOADED" or now >= storage_due
+                if storage:
+                    storage_due = now + WAIT_STORAGE_CHECK_S
+                block = self._dispatch_block(batch, alias, storage=storage)
+                if site["state"] == "HELD" or alias in self._reservation_blocks[batch["batch_id"]]:
+                    return block or "SITE_HELD"
+                if site["state"] != "TERMINAL":
+                    # No running unit can give this order another place.
+                    block = block or work_orders.quota_block(order, 0, 0) or (
+                        "SESSION_CYCLES_USED" if cycle["index"] >= cycle["planned"] else None)
+                    if site["state"] == "EMPTY" and block is not None:
+                        cycle["state"] = "ENDED"  # under this lock: no load comes after it
+                        return block
+                    if site["state"] == "LOADED" and block is not None:
+                        self._withhold(batch, unit, order, block)
+                    elif site["state"] == "LOADED" and work_orders.quota_block(
+                            order, *self._order_use(order["work_order_id"])[:2]) is None:
+                        before = list(unit["attempts"] or [])
+                        if cycle["cycle_id"] != site["cycle_id"]:
+                            self._begin_next_cycle(batch, unit, site["cycle_id"])
+                        cycle["load_seq"], unit["status"] = site["load_seq"], "RUNNING"
+                        break
+            if site["state"] == "TERMINAL" and now >= read_due:
+                if self.workflow.site_released(alias, unit["site_id"], batch["batch_id"]):
+                    self._released[site["cycle_id"]] = now
+                    read_due = now + RELEASE_READ_S
+            yield
+        # Only now: until the next Cycle is logged, a restart reads these Runs.
+        self._release_attempt_runs(batch, before)
+        return None
 
     def _await_continue(self, batch: dict[str, Any], unit: dict[str, Any],
                         why: str) -> Generator[None, None, str | None]:
@@ -2574,10 +2855,11 @@ class ProgrammingBatchCoordinator:
                 return block
             yield
 
-    def _begin_next_cycle(self, batch: dict[str, Any], unit: dict[str, Any]) -> None:
+    def _begin_next_cycle(self, batch: dict[str, Any], unit: dict[str, Any],
+                          cycle_id: str | None = None) -> None:
         with self._lock:
             cycle = unit["cycle"]
-            cycle.update(index=cycle["index"] + 1, cycle_id=secrets.token_hex(16))
+            cycle.update(index=cycle["index"] + 1, cycle_id=cycle_id or secrets.token_hex(16))
             # The previous Cycle's attempts live in its segment record; the
             # counter moves with them in the same journal write.
             cycle["attempts_archived"] = (cycle.get("attempts_archived", 0)
@@ -2791,7 +3073,9 @@ class ProgrammingBatchCoordinator:
                     alias, {"plan_id": plan["plan_id"], "confirm": "PROGRAM"},
                     execution_owner_id=batch["batch_id"],
                     job_key={**attempt["job_key"], "cycle_id": cycle["cycle_id"],
-                             **({"reservation": {**batch[ORDER_KEY], "unit": cycle["cycle_id"]}}
+                             **({"reservation": {
+                                 **batch[ORDER_KEY], "unit": cycle["cycle_id"],
+                                 **({"load_seq": cycle["load_seq"]} if "load_seq" in cycle else {})}}
                                 if batch.get(ORDER_KEY) else {})},
                     **mock_kwargs)["run"]
             except ProgrammingError as exc:

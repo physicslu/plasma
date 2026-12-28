@@ -1062,9 +1062,7 @@ class BundleProgrammingWorkflow:
         is False and sends the caller to the full gates.
         """
         try:
-            client = self.gateway_client_factory(
-                self._record(alias).endpoint, self.request_timeout_s)
-            node = self._gateway_get_direct(client, "/api/node")
+            node = self._node(alias)
             if (not isinstance(node.get("sites"), list)  # an older PPU
                     or node["ppu"].get("operation_state") not in ("IDLE", "BUSY")):
                 return False
@@ -1074,6 +1072,21 @@ class BundleProgrammingWorkflow:
         except Exception:  # noqa: BLE001 - the full gates classify it
             return False
         return False
+
+    def _node(self, alias: str) -> dict[str, Any]:
+        client = self.gateway_client_factory(self._record(alias).endpoint, self.request_timeout_s)
+        return self._gateway_get_direct(client, "/api/node")
+
+    def site_released(self, alias: str, site: int, execution_owner_id: str) -> bool:
+        """Whether the PPU shows this Site, now, idle, without a Job, not
+        sealed and under this Batch's Reservation. Any doubt is False."""
+        try:
+            node = self._node(alias)
+            self._site_ready(node, site, None, execution_owner_id, alias)
+            return (self._batch_session(alias, execution_owner_id) is not None
+                    and str(site) not in node["ppu"]["sealed_sites"])
+        except Exception:  # noqa: BLE001 - no answer is no permission
+            return False
 
     def _site_ready(self, status: Mapping[str, Any], site: int, site_interface: str | None,
                     execution_owner_id: str | None, alias: str | None) -> dict[str, Any]:

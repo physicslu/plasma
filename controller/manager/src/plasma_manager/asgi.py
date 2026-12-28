@@ -71,6 +71,8 @@ _PROGRAMMING_ROUTES = (
     ("/api/programming/work-orders", "POST", "Create or revise a Work Order"),
     ("/api/programming/work-orders/{work_order_id}", "GET", "Work Order counts and result"),
     ("/api/programming/work-orders/{work_order_id}/close", "POST", "End a Work Order early"),
+    ("/api/programming/work-orders/{work_order_id}/handler-events", "POST", "Message of the order's Handler"),
+    ("/api/programming/work-orders/{work_order_id}/site-cleared", "POST", "Owner: a person emptied the socket"),
     ("/api/programming/starts", "POST", "Create programming start"),
     ("/api/programming/starts/{start_id}", "GET", "Reconcile start outcome"),
     ("/api/programming/starts/{start_id}/void", "POST", "Void programming start"),

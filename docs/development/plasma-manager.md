@@ -274,8 +274,8 @@ client. A client that will not use a start voids it; otherwise it ends after 30 
 
 A Work Order is a number of good units to make on a set of Sites, over as many
 Batches as it takes. Clients: REST, `plasmactl work-order`, and machines on
-other hosts at `/api/machine/programming/work-orders`. There is no Console page
-and no Handler interface yet (AF-03). Checked with Mock PPUs only.
+other hosts at `/api/machine/programming/work-orders`. There is no Console page.
+Checked with Mock PPUs only.
 
 ```text
 POST /api/programming/work-orders
@@ -302,8 +302,8 @@ Work Order (`409 work_order_conflict`). Revision + 1 may change
 **One unit.** One Site of one Batch is one physical unit, with its Retries; so
 `repeat` is refused. `load_seq` must rise for each PPU: a load that was already
 sent is refused (`409 work_order_load_repeated`). An IC that stays in its
-socket and is announced with a new `load_seq` is **not** detected; that needs
-the Handler events of AF-03.
+socket and is announced with a new `load_seq` is **not** detected; see the
+Handler events below for what they add.
 
 **Quota.** A unit starts only while both hold, checked under the lock that
 records its attempt:
@@ -341,7 +341,73 @@ is not acknowledged. The result is permanent: the same statement again, or a
 Manager cannot know their orders; a new order then names them in
 `history_missing_files`.
 
-**Going back to an older Manager.** An older Manager refuses to start
+#### Handler events (AF-03, Mock PPUs only)
+
+An order with `"handler": "<machine credential ID>"` is loaded and unloaded by
+that machine, one Site at a time. Such an order, and each session of it, is
+refused on a physical PPU (`409 handler_requires_mock`): PLASMA has no evidence
+that a socket is without power (AF-06). `handler` never changes.
+
+A **session** is a Batch with `"work_order": {"work_order_id", "revision"}`,
+without `load_seq` and `repeat`, for Sites of one PPU. The submitter of the order
+or the Owner opens it. It lasts until the order needs no more ICs, it is
+stopped, or its PPU is blocked, and at most 10,000 loads per Site.
+
+```text
+GET  /api/programming/work-orders/{id}                 "sites": one entry per Site
+POST /api/programming/work-orders/{id}/handler-events  {"event", "ppu_alias", "site_id", "cycle_id"}
+                                                       and "load_seq" with PresentationReady
+POST /api/programming/work-orders/{id}/site-cleared    Owner only
+```
+
+| `state` | Logical event | What the Handler does |
+|---|---|---|
+| `EMPTY`, `session` is set | `NextPresentationReady` may come | Put an IC in, then send `PresentationReady` with this `cycle_id` and a `load_seq` above the last one |
+| `LOADED` | `PresentationReady` was accepted | Wait |
+| `GRANTED` | `CycleGranted`: the unit has its place in the quota | Wait |
+| `RUNNING` | `JobStarted`: `RUN.INTENT` is on disk | Wait |
+| `TERMINAL` | `CycleTerminal`: `result` and `proof` are there | **Wait** |
+| `UNLOAD` | `SafeToUnload`, see below | Take the IC out, then send `UnloadAcknowledged` |
+| `HELD` | UNKNOWN, or no proof of SAFE_OFF | Leave the Site alone. A person acts |
+
+- **One number for each load.** The Manager makes a new `cycle_id` when the
+  socket is reported empty. The same message again is answered with
+  `"duplicate": true` and changes nothing. Any other `cycle_id`, or a second IC,
+  is `409 handler_event_stale`. After a lost answer: read the order, send again.
+- **`PresentationReady` refused** with `handler_session_not_open` (or the order
+  has ended): PLASMA never had this IC. Take it out again; it was not programmed.
+- **Two statements.** `site_released` means that the PPU showed, not more than
+  3 s ago, this Site idle, without a Job, not sealed and under this session's
+  Reservation. `electrical_safe_to_unload` is always `false` until AF-06. Only
+  `unload_permitted` lets a Handler act; it is true for Mock PPUs only.
+- **Early `UnloadAcknowledged`** is `409 handler_unload_not_permitted` and leaves
+  the lasting `alarm` `UNLOAD_REPORTED_WITHOUT_RELEASE` on this load. After a
+  restart of the Manager this can also happen to a correct Handler: open a
+  session and send it again when the Site shows `UNLOAD`.
+- **`result`** is `PASS`, `FAIL`, `OUTCOME_UNKNOWN` or `NOT_PROCESSED` (no Job
+  was sent: stop, quota, refusal). `NOT_PROCESSED` is counted as `blocked`.
+- **Nothing happens by time.** A Site waits for its Handler without limit;
+  `since` shows for how long. Other Sites go on. An UNKNOWN stops new loads on
+  its whole PPU, as before; the other Sites there may still be unloaded.
+- **Restart.** The state of every socket is kept. Nothing may be unloaded until
+  a new session has the Reservation and the PPU shows the release again.
+- **`site-cleared`**: `{"clear": "SITE_CLEARED", "reason", "ppu_alias",
+  "site_id", "cycle_id"}`, sent when a person has emptied a `HELD` or `TERMINAL`
+  socket. It is refused while a Job may run or its UNKNOWN is not acknowledged,
+  changes no count, and is kept for good with its reason. The next Job still
+  needs a new Reservation, which the PPU grants on its own evidence.
+- The order completes, and can be closed, only when all its sockets are empty.
+
+**What this cannot see.** PLASMA knows only what the Handler reports. If it
+reports an exchange that did not happen, the same IC is programmed and counted
+again. That needs a socket sensor or an IC identity.
+
+Machines on other hosts cannot send these events yet, and `plasmactl` has no
+command for them.
+
+**Going back to an older Manager.** An older Manager does not know the Handler
+events and would accept a load without them: end every order that has a
+`handler` first. An older Manager refuses to start
 (`PRODUCTION_LOG_CORRUPT`) while the active log has Work Order lines. Nothing is
 lost; start the newer one again. To go back on purpose:
 

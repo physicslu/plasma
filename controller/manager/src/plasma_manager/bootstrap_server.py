@@ -51,7 +51,7 @@ CANONICAL_BATCH_CONTINUE_RE = re.compile(r"^/api/programming/batches/([0-9a-f]{3
 CANONICAL_BATCH_CYCLES_RE = re.compile(r"^/api/programming/batches/([0-9a-f]{32})/cycles$")
 CANONICAL_STARTS = "/api/programming/starts"
 CANONICAL_ORDERS = "/api/programming/work-orders"
-CANONICAL_ORDER_RE = re.compile(rf"^{CANONICAL_ORDERS}/({ORDER_ID})(/close)?$")
+CANONICAL_ORDER_RE = re.compile(rf"^{CANONICAL_ORDERS}/({ORDER_ID})(?:/(close|handler-events|site-cleared))?$")
 CANONICAL_START_RE = re.compile(r"^/api/programming/starts/([0-9a-f]{32})$")
 CANONICAL_START_VOID_RE = re.compile(r"^/api/programming/starts/([0-9a-f]{32})/void$")
 PROGRAMMING_ACK_RE = re.compile(r"^programming/runs/([0-9a-f]{32})/acknowledge$")
@@ -449,8 +449,8 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         continue_match = CANONICAL_BATCH_CONTINUE_RE.fullmatch(path)
         void_match = CANONICAL_START_VOID_RE.fullmatch(path)
         order_match = CANONICAL_ORDER_RE.fullmatch(path)
-        closing = order_match is not None and order_match.group(2) is not None
-        if (stop_match is None and void_match is None and continue_match is None and not closing
+        action = order_match and order_match.group(2)
+        if (stop_match is None and void_match is None and continue_match is None and not action
                 and path not in (CANONICAL_BATCHES, CANONICAL_STARTS, CANONICAL_ORDERS)):
             return False
         try:
@@ -458,9 +458,12 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         except Exception as exc:  # noqa: BLE001 - an unreadable body changes nothing
             self._bootstrap_error(exc)
             return True
-        if closing:
-            self._programming_call(lambda: (HTTPStatus.OK, self._batches().close_work_order(
-                order_match.group(1), body, self.caller)))
+        if action:
+            self._programming_call(lambda: (HTTPStatus.OK, {
+                "close": self._batches().close_work_order,
+                "handler-events": self._batches().handler_event,
+                "site-cleared": self._batches().clear_site,
+            }[action](order_match.group(1), body, self.caller)))
             return True
         if path == CANONICAL_ORDERS:
             self._programming_call(
