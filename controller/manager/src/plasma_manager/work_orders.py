@@ -86,7 +86,7 @@ def quota_block(order: Mapping[str, Any], running: int, unresolved: int) -> str 
 
 
 def count(order: dict[str, Any], results: list[str], attempts: int) -> None:
-    """Add the final results of one Batch, once."""
+    """Add final results of units, each once."""
     counts = {**order["counts"], "attempts": order["counts"]["attempts"] + attempts}
     for name in results:
         counts[name] += 1

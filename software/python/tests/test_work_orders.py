@@ -562,14 +562,15 @@ def test_a_crash_after_any_line_keeps_the_account(tmp_path, script, retry):
     shop.order(2, max_makeup=2)
     shop.gateways["z2"].script = {site: list(finals) for site, finals in script.items()}
     batch = shop.run(retry_limit=retry)
-    truth, all_lines = shop.truth(), lines(shop.path)
+    live = shop.path                    # ``restart`` moves the shop to the copy
+    truth, all_lines = shop.truth(), lines(live)
     start = next(i for i, r in enumerate(all_lines) if r["event"] == "WORK_ORDER.ACCEPTED")
     order_of = {u["site_id"]: u["cycle"]["last"] for u in batch["units"]}
     assert order_of
     tested = 0
     for cut in all_lines[start:]:
         copy = tmp_path / f"cut-{cut['seq']}"
-        shutil.copytree(shop.path, copy, ignore=shutil.ignore_patterns("*.lock"))
+        shutil.copytree(live, copy, ignore=shutil.ignore_patterns("*.lock"))
         crash_after(copy, lambda r: r["seq"] == cut["seq"])
         known = [r for r in lines(copy) if r["event"] == "RUN.INTENT"]
         sent = {r["data"]["reservation"]["unit"] for r in known}
@@ -577,7 +578,10 @@ def test_a_crash_after_any_line_keeps_the_account(tmp_path, script, retry):
         view = shop.view()
         used = sum(counts(view).values())
         assert view["running"] == 0
-        assert counts(view)["pass"] <= truth["pass"] and used <= len(sent)
+        assert counts(view)["pass"] <= truth["pass"]
+        # A torn end may hide an intent: such a unit is UNKNOWN, never free.
+        assert used <= len(sent) or (shop.batches.production_log.tail_uncertain
+                                     and used == counts(view)["unknown"])
         # Each unit whose Job may have been sent is counted or proven untouched.
         assert used >= len(sent) - sum(f[0] == "denied" for f in script.values())
         assert view["unknown_unresolved"] == counts(view)["unknown"]
@@ -721,3 +725,190 @@ def test_a_machine_owns_its_order_within_its_scope(tmp_path):
     assert rig.submit(a, work_order=reference).status_code == 202
     assert rig.client.get(f"{ORDERS}/WO-1", headers=a).json()["work_order"]["state"] == "COMPLETED"
     assert rig.client.get(f"{ORDERS}/WO-1").json()["work_order"]["state"] == "COMPLETED"
+
+
+# ------------------------------------------------ counting per Cycle (AF-03 PR 1)
+def sessions(shop, monkeypatch):
+    """Lets a test run several Cycles for an order. The product refuses that
+    (``test_one_unit_per_site_per_batch``) until the Handler handshake exists.
+    The operator continues a Site until its order gives no more units."""
+    check = shop.batches._order_of_batch
+    monkeypatch.setattr(shop.batches, "_order_of_batch", lambda body, *args: check(
+        {k: v for k, v in body.items()
+         if k not in ("repeat", "replace_ic_before_next_cycle")}, *args))
+    seen = []
+
+    def operator(_seconds):
+        view = shop.view()
+        seen.append(view)
+        for batch in list(shop.batches._batches.values()):
+            for unit in batch["units"] if batch["outcome"] is None else ():
+                cycle = unit["cycle"]
+                if cycle["state"] != AWAITING_CONTINUE or batch["stop_requested"]:
+                    continue
+                if "WORK_ORDER" in cycle["wait_reason"]:
+                    if not view["running"]:
+                        shop.batches.request_stop_batch(batch["batch_id"], STOP)
+                elif cycle["continued_seq"] != cycle["continue_seq"]:
+                    shop.batches.continue_site(batch["batch_id"], {
+                        "ppu_alias": unit["ppu_alias"], "site_id": unit["site_id"],
+                        "continue_seq": cycle["continue_seq"]})
+
+    shop.batches.sleep = operator
+    return seen
+
+
+def cycle_truth(shop, retries=0):
+    """Per Cycle, from the PPUs: a unit ends with its last allowed Job."""
+    total = {"pass": 0, "fail": 0, "unknown": 0}
+    for gateway in shop.gateways.values():
+        failed = {}
+        for batch_id, site, final in gateway.did:
+            key = batch_id, site
+            if final in ("failed", "failed_safe"):
+                failed[key] = failed.get(key, 0) + 1
+                if failed[key] <= retries:
+                    continue
+            elif final == "denied" and not failed.get(key):
+                continue
+            total[{"success": "pass", "lost": "unknown"}.get(final, "fail")] += 1
+            failed[key] = 0
+        total["fail"] += sum(map(bool, failed.values()))    # its Retry never started
+    return total
+
+
+def test_a_settled_unit_counts_while_its_batch_still_runs(tmp_path):
+    shop = Shop(tmp_path, ("a", "b"), (1,))
+    shop.order(5)
+    relay, seen = shop.gateways["b"].relay, []
+
+    def late(method, path, **kwargs):
+        if method == "POST" and path == "/api/jobs":
+            for _ in range(500):            # Site b starts after Site a has settled
+                if shop.view()["counts"]["pass"]:
+                    break
+                threading.Event().wait(.01)
+            seen.append(shop.view())
+        return relay(method, path, **kwargs)
+
+    shop.workflow.gateway_client_factory(
+        shop.workflow.registry.record_by_alias("b").endpoint, 1).relay = late
+    shop.run()
+    assert [(v["counts"]["pass"], v["counts"]["attempts"], v["running"], v["state"])
+            for v in seen] == [(1, 1, 1, "OPEN")]
+    assert counts(shop.view()) == shop.truth() == {"pass": 2, "fail": 0, "unknown": 0}
+
+
+@pytest.mark.parametrize("sites, target, repeat", [((1,), 3, 10), ((1, 2), 5, 10),
+                                                   ((1, 2, 3, 4), 6, 3), ((1, 2), 6, 3)])
+def test_several_cycles_never_exceed_the_target(tmp_path, monkeypatch, sites, target, repeat):
+    shop = Shop(tmp_path, ("z2",), sites)
+    seen = sessions(shop, monkeypatch)
+    shop.order(target)
+    shop.run(repeat=repeat)
+    view = shop.view()
+    assert counts(view) == cycle_truth(shop) == {"pass": target, "fail": 0, "unknown": 0}
+    assert (view["state"], view["counts"]["attempts"]) == ("COMPLETED", target)
+    assert all(v["counts"]["pass"] + v["running"] <= target for v in seen)
+    assert shop.restart().view() == view
+
+
+@pytest.mark.parametrize("seed", range(24))
+def test_random_cycles_are_counted_once(tmp_path, monkeypatch, seed):
+    rnd = random.Random(1000 + seed)
+    ppus, sites = rnd.choice(((1, 2), (2, 2), (2, 4)))
+    shop = Shop(tmp_path, tuple(f"p{i}" for i in range(ppus)), tuple(range(1, sites + 1)))
+    target, makeup, retries = rnd.randint(3, 20), rnd.choice((0, 2, 8)), rnd.choice((0, 1))
+    shop.order(target, max_makeup=makeup)
+    for _ in range(12):
+        seen = sessions(shop, monkeypatch)
+        for gateway in shop.gateways.values():
+            gateway.script = {site: rnd.choices(("success", "failed", "lost", "denied"),
+                                                (20, 4, 1, 1), k=30) for site in shop.sites}
+        shop.hold = True
+        batches = []
+        for alias in shop.gateways:
+            try:
+                batches.append(shop.run([one(alias, *shop.sites)], repeat=rnd.randint(1, 6),
+                                        retry_limit=retries)["batch_id"])
+            except ProgrammingError as exc:
+                assert exc.code in ("work_order_quota_unavailable", "work_order_ended")
+        shop.release()
+        view, truth = shop.view(), cycle_truth(shop, retries)
+        assert counts(view) == truth
+        for v in seen + [view]:
+            assert v["counts"]["pass"] + v["running"] + v["unknown_unresolved"] <= target
+            assert sum(counts(v).values()) + v["running"] <= target + makeup
+        for batch_id in batches:
+            shop.acknowledge(shop.batches.status_batch(batch_id)["batch"])
+        view = shop.view()
+        assert shop.restart().view() == view
+        if view["status"] in ("COMPLETED", "SHORTAGE"):
+            break
+
+
+@pytest.mark.parametrize("script", [
+    {1: ["success"], 2: ["success"]}, {1: ["failed", "success"], 2: ["success"]},
+    {1: ["success", "denied", "success"], 2: ["success", "lost"]}])
+def test_a_crash_after_any_line_keeps_the_account_of_every_cycle(tmp_path, monkeypatch, script):
+    shop = Shop(tmp_path / "live")
+    shop.path.mkdir(exist_ok=True)
+    sessions(shop, monkeypatch)
+    shop.order(4, max_makeup=2)
+    shop.gateways["z2"].script = {site: list(finals) for site, finals in script.items()}
+    shop.run(repeat=3)
+    live = shop.path                    # ``restart`` moves the shop to the copy
+    truth, all_lines, denied = cycle_truth(shop), lines(live), sum(
+        finals.count("denied") for finals in script.values())
+    start = next(i for i, r in enumerate(all_lines) if r["event"] == "WORK_ORDER.ACCEPTED")
+    results = {}
+    for cut in all_lines[start:]:
+        copy = tmp_path / f"cut-{cut['seq']}"
+        shutil.copytree(live, copy, ignore=shutil.ignore_patterns("*.lock"))
+        crash_after(copy, lambda r: r["seq"] == cut["seq"])
+        left = lines(copy)
+        sent = {r["data"]["reservation"]["unit"] for r in left if r["event"] == "RUN.INTENT"}
+        view = shop.restart(copy).view()
+        used = sum(counts(view).values())
+        assert view["running"] == 0 and counts(view)["pass"] <= truth["pass"]
+        assert len(sent) - denied <= used
+        assert used <= len(sent) or shop.batches.production_log.tail_uncertain
+        assert used - counts(view)["unknown"] <= len(sent)
+        assert shop.restart().view() == view
+        results[cut["event"]] = results.get(cut["event"], 0) + 1
+    assert results["CYCLE.SETTLED"] >= 2 and results["WORK_ORDER.COUNTED"] >= 3
+
+
+def test_a_cycle_whose_count_could_not_be_written_is_counted_after_the_restart(shop, monkeypatch):
+    sessions(shop, monkeypatch)
+    shop.order(3)
+    append, settled = pl.ProductionLog.append, []
+
+    def broken(log, events, **kwargs):
+        settled.extend(e for e in events if e["event"] == "CYCLE.SETTLED")
+        if len(settled) >= 2:               # the second Cycle and everything after it
+            raise OSError(28, "no space")
+        return append(log, events, **kwargs)
+
+    monkeypatch.setattr(pl.ProductionLog, "append", broken)
+    shop.run([one("z2", 1)], repeat=3)
+    assert len(shop.gateways["z2"].did) == 2
+    monkeypatch.undo()
+    view = shop.restart().view()
+    assert counts(view) == {"pass": 2, "fail": 0, "unknown": 0}
+    assert view["counts"]["attempts"] == 2
+    assert shop.restart().view() == view
+
+
+def test_a_cycle_waiting_to_be_counted_holds_its_place(shop):
+    """Between a recovery's settlement and the group that counts it, nobody
+    else may take the last unit."""
+    shop.order(1)
+    shop.hold = True
+    batch = shop.run([one("z2", 1)])
+    unit = shop.batches._batches[batch["batch_id"]]["units"][0]
+    unit["attempts"] = [{"attempt": 1, "outcome": "PASS"}]
+    with shop.batches._lock:
+        shop.batches._settle_cycle(
+            shop.batches._batches[batch["batch_id"]], unit, "PASS", None, None, persist=False)
+    assert (shop.view()["running"], shop.view()["counts"]["pass"]) == (1, 0)
