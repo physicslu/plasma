@@ -315,8 +315,12 @@ PASS + FAIL + UNKNOWN + running              < target_quantity + max_makeup
 
 `RUN.INTENT` holds the reservation and is on disk before the Job is sent.
 Otherwise the Site is `BLOCKED WORK_ORDER_QUOTA_RESERVED` or
-`WORK_ORDER_MAKEUP_EXHAUSTED`. The results of a Batch are counted once, in the
-durable group that ends the Batch, live or after a restart.
+`WORK_ORDER_MAKEUP_EXHAUSTED`. A PASS or FAIL is counted when its Cycle settles,
+in the same log group (`CYCLE.SETTLED`, `WORK_ORDER.COUNTED`): so `counts` rises
+while the Batch still runs, and a FAIL gives its place back at once. Everything
+else is counted in the durable group that ends the Batch. After a restart the
+Manager counts from the Run results what the log does not have yet. No unit is
+counted twice.
 
 | Result of a unit | Counted as | Uses make-up |
 |---|---|---|
@@ -342,7 +346,8 @@ Manager cannot know their orders; a new order then names them in
 lost; start the newer one again. To go back on purpose:
 
 1. Stop the Batches of all orders and wait until each is `finished`. An older
-   Manager would close an unfinished one without counting it.
+   Manager would close an unfinished one without counting it; the first
+   Work Order version (AF-02) would count its settled units a second time.
 2. Acknowledge the UNKNOWN units, or leave them: they stay latched.
 3. `POST /api/programming/production-log/rotate`, then stop the Manager at once.
 4. Start the older Manager. It keeps open orders in every new log, unchanged,

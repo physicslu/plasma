@@ -538,6 +538,12 @@ def _current_cycle_settled(cycle: Mapping[str, Any]) -> bool:
     return isinstance(last, Mapping) and last.get("cycle_id") == cycle["cycle_id"]
 
 
+def _uncounted(cycle: Mapping[str, Any]) -> bool:
+    """Whether the last settled Cycle is not in its Work Order yet. ``counted``
+    changes in the same line as ``settled``, so it is one behind at most."""
+    return cycle["settled"] > cycle.get("counted", 0)
+
+
 def unit_statistics(unit: Mapping[str, Any]) -> dict[str, int]:
     """Cumulative attempt counters of one Site, from O(1) journal state.
 
@@ -1078,10 +1084,14 @@ class ProgrammingBatchCoordinator:
                              "attempts": len(attempts), "receipt": summary,
                              "settled_at": record["settled_at"]}
             batch["updated_at"] = _now()
+            # A staged Cycle is counted by ``_count_order`` when its group is
+            # written: the order's counts could change before that.
+            if persist and batch.get(ORDER_KEY):
+                cycle["counted"] = cycle["settled"]
             event = self._history_event(batch, unit, "CYCLE.SETTLED", record,
                                         fields=("cycle", "attempts"))
             if persist:
-                self._emit_locked([event])
+                self._emit_locked([event] + self._count_cycle(batch, unit))
             else:
                 self._staged.append(event)
 
@@ -1486,8 +1496,8 @@ class ProgrammingBatchCoordinator:
 
     def _order_use(self, order_id: str) -> tuple[int, int, int]:
         """Running units, UNKNOWN units nobody acknowledged and unfinished
-        Batches of one order (lock held). A unit runs from its reservation to
-        the end of its Batch, unless its Job was refused before hardware."""
+        Batches of one order (lock held). A unit runs from its reservation
+        until the order counts it, unless its Job was refused before hardware."""
         running = unresolved = unfinished = 0
         for batch in self._batches.values():
             if (batch["batch_id"] in self._closed
@@ -1495,8 +1505,10 @@ class ProgrammingBatchCoordinator:
                 continue
             if batch["outcome"] is None:
                 unfinished += 1
-                running += sum(any(a.get("outcome") != "BLOCKED" for a in unit["attempts"])
-                               for unit in batch["units"])
+                running += sum(
+                    _uncounted(unit["cycle"]) or not _current_cycle_settled(unit["cycle"])
+                    and any(a.get("outcome") != "BLOCKED" for a in unit["attempts"])
+                    for unit in batch["units"])
             else:
                 unresolved += sum(map(_unknown_unacknowledged, batch["units"]))
         return running, unresolved, unfinished
@@ -1533,22 +1545,42 @@ class ProgrammingBatchCoordinator:
         return self._order_event(order, f"WORK_ORDER.{state}", "state", "counts", "ended_at",
                                  record=self._order_view(order), close=True)
 
-    def _count_order(self, batch: Mapping[str, Any]) -> list[dict[str, Any]]:
-        """The Batch's final results in its order, for the group that ends the
-        Batch: both are durable or neither is, so a unit is counted once."""
+    def _count_cycle(self, batch: Mapping[str, Any],
+                     unit: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """The Cycle that has just settled, in its order (lock held): for the
+        group of its CYCLE.SETTLED, so both are durable or neither is."""
         order = self._orders.get((batch.get(ORDER_KEY) or {}).get("work_order_id"))
         if order is None:
             return []
+        last = unit["cycle"]["last"]
+        work_orders.count(order, [last["outcome"].lower()], last["attempts"])
+        return [self._order_event(order, "WORK_ORDER.COUNTED", "counts")]
 
-        def result(unit: Mapping[str, Any]) -> str:
-            if unit["outcome"] in ("PASS", "OUTCOME_UNKNOWN"):
-                return "pass" if unit["outcome"] == "PASS" else "unknown"
-            # A FAIL whose Retry never started also used its IC.
-            return "fail" if any(
-                a.get("outcome") == "FAIL" for a in unit["attempts"]) else "blocked"
-
-        work_orders.count(order, [result(unit) for unit in batch["units"]],
-                          sum(unit_statistics(unit)["attempts"] for unit in batch["units"]))
+    def _count_order(self, batch: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """What the order does not have yet of a Batch that ends, for the group
+        that ends it: Sites without a settled Cycle, and a Cycle settled by a
+        recovery. Every Cycle counted live is left out."""
+        order = self._orders.get((batch.get(ORDER_KEY) or {}).get("work_order_id"))
+        if order is None:
+            return []
+        results, attempts = [], 0
+        for unit in batch["units"]:
+            cycle = unit["cycle"]
+            attempts += unit_statistics(unit)["attempts"] - (
+                cycle["settled"] + cycle["retry_attempts"])
+            if _uncounted(cycle):
+                results.append(cycle["last"]["outcome"].lower())
+                attempts += cycle["last"]["attempts"]
+                cycle["counted"] = cycle["settled"]
+            if _current_cycle_settled(cycle):
+                continue
+            if unit["outcome"] == "OUTCOME_UNKNOWN":
+                results.append("unknown")
+            elif any(a.get("outcome") == "FAIL" for a in unit["attempts"]):
+                results.append("fail")  # its Retry never started, but it used its IC
+            elif not cycle["settled"]:
+                results.append("blocked")
+        work_orders.count(order, results, attempts)
         return [self._order_met(order) or self._order_event(order, "WORK_ORDER.COUNTED", "counts")]
 
     def _order_met(self, order: dict[str, Any]) -> dict[str, Any] | None:

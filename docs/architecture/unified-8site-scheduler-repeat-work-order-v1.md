@@ -123,7 +123,9 @@ the unit of a Cycle (`cycle_id`) is the presentation until AF-03; an UNKNOWN is
 counted once as `unknown` and uses make-up, and its acknowledgement only frees
 the good-unit place; make-up is `max_makeup`; a target that is met while a Batch
 of the order still runs stays `OPEN` until that Batch ends. There is no MES
-notification: a client reads the result.
+notification: a client reads the result. AF-03 PR 1 counts each Cycle when it
+settles. `repeat` stays refused for an order until the handshake of section 6
+and its safety conditions exist.
 
 The Work Order's `target_quantity` is a **global PASS quota**, not `target_quantity × site_count`. Scheduler allocates opportunities dynamically to any eligible Site and never requires every Site to run the same number of units.
 
@@ -176,6 +178,10 @@ Required logical events per Site:
 | `NextPresentationReady` | PLC/fixture -> Manager | Fresh presentation token / readiness after unload |
 | `SiteFault`, `StopQueuing` | Manager or authorised controller | Distinct fault domain/reason; no unsafe in-flight cancellation assumption |
 | `WorkOrderTerminal` | Manager -> MES | Exactly-once business accounting, idempotent delivery |
+
+**Owner conditions for AF-03 (2026-12-28; not implemented yet):**
+- The software release of a Site and an *electrical* safe-to-unload are two different statements and are shown separately. SAFE_OFF proves the first only. Without electrical safety evidence PLASMA never authorizes a physical Handler to unload; the physical interlock is accepted in AF-06.
+- `SiteCleared` (a person has emptied the socket) is for the Owner only, leaves a durable audit record, and never bypasses UNKNOWN, the quota or another safety rule.
 
 Both sides must persist correlation IDs and reject duplicate, stale, out-of-order, replayed or mismatched Site/Work Order/presentation events; a level-high `ready` alone is **not** another Cycle. Lost ACKs are reconciled by read-only status and durable event identity; unknown submission is never retried. Disconnected PLC/MES prevents *new* automatic dispatch on impacted lanes but does not falsify the outcome of an already submitted Job. Physical E-stop/power removal and electrical interlocks remain owned by qualified hardware and must not depend on this software handshake alone.
 
