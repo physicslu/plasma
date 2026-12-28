@@ -473,6 +473,10 @@ li.ppuPlatformMetric > * {
   overflow: hidden;
 }
 
+.ppuPlatformSection:last-child {
+  margin-bottom: 16px;
+}
+
 .ppuPlatformSectionHeader {
   display: flex;
   align-items: flex-start;
@@ -605,6 +609,10 @@ li.ppuPlatformMetric > * {
   align-items: end;
   gap: 10px;
   padding: 0 13px;
+}
+
+.ppuPlatformDeploymentForm:last-child {
+  padding-bottom: 13px;
 }
 
 .ppuPlatformDisplayNameField {

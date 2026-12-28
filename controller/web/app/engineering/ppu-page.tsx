@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { observeManagerEvents } from "../manager-events";
-import type { FleetPPUView, FleetSiteView, FleetWebPayload } from "../fleet/fleet-contract";
+import type { FleetSiteView, FleetWebPayload } from "../fleet/fleet-contract";
 import { useI18n } from "../i18n";
 import {
   addManagerPpu,

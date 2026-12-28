@@ -62,7 +62,7 @@ export const ppuZh: Record<string, string> = {
   "Registry admission is complete and the PPU may be used for managed operations.": "已完成註冊，可用於燒錄作業。",
   "The PPU remains registered but is disabled for managed operations.": "PPU 仍保留註冊，但已停用燒錄作業。",
   "Registry admission is not complete. Validation prerequisites must pass before enablement.": "尚未完成註冊，必須先通過檢查條件。",
-  "Online": "連線中",
+  "Online": "已連線",
   "Offline": "離線",
   "Transport reachability is not currently observable.": "目前無法得知 PPU 是否可連線。",
   "The Manager cannot reach the PPU transport endpoint.": "Manager 無法連線到此 PPU。",

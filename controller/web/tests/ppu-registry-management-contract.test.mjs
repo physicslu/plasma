@@ -37,7 +37,7 @@ test("the PPU page shows identity, class, health and Site counts of the chosen P
 test("a PPU without the Bootstrap route is Not Supported, not a fault, and can still be registered", () => {
   assert.match(deployment, /isMissingBootstrapCapabilityRoute/);
   assert.match(deployment, /platformCapability === "unsupported" && registerSection/);
-  assert.match(deployment, /platformCapability === "unsupported" \? fleetRegisterPlan\(entry\.lifecycle, fleet\)/);
+  assert.match(deployment, /platformCapability === "unsupported" \? fleetRegisterPlan\(entry\.lifecycle, fleet, t\)/);
 });
 
 test("Sites are read from the PPU only after the operator opens them", () => {
