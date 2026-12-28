@@ -1,0 +1,189 @@
+{
+ "scenario": {
+  "id": "F14-02",
+  "group": "F14",
+  "kind": "io",
+  "site": 1,
+  "sites": [
+   1,
+   2
+  ],
+  "stage": null,
+  "param": 4,
+  "max_s": 240
+ },
+ "started_at": "2026-12-27T16:56:49.173367+00:00",
+ "z2_minus_controller_s": -8.047,
+ "ppu_end_events": [
+  {
+   "t": 1798390624.2868,
+   "ev": "ppu_event",
+   "at": "2026-12-27T16:57:04.268372+00:00",
+   "event": "job_completed",
+   "job": "job-20261227-165702-e2f0ac81",
+   "site": 2,
+   "stage": null,
+   "state": "success"
+  },
+  {
+   "t": 1798390625.1694,
+   "ev": "ppu_event",
+   "at": "2026-12-27T16:57:05.161927+00:00",
+   "event": "job_completed",
+   "job": "job-20261227-165702-2aa48770",
+   "site": 1,
+   "stage": null,
+   "state": "success"
+  }
+ ],
+ "outcomes": {
+  "1": "PASS",
+  "2": "PASS"
+ },
+ "reasons": {
+  "1": null,
+  "2": null
+ },
+ "batch_reason": null,
+ "job_states": {
+  "1": "success",
+  "2": "success"
+ },
+ "safe_off": {
+  "1": "VERIFIED",
+  "2": "VERIFIED"
+ },
+ "release": {
+  "result": "RELEASED",
+  "reason": null,
+  "detail": null
+ },
+ "manager_jobs": [
+  "job-20261227-165702-2aa48770",
+  "job-20261227-165702-e2f0ac81"
+ ],
+ "ppu_jobs": [
+  [
+   "job-20261227-165702-e2f0ac81",
+   "2"
+  ],
+  [
+   "job-20261227-165702-2aa48770",
+   "1"
+  ]
+ ],
+ "hit": true,
+ "injected_at": 1798390614.4628,
+ "recovered_after_s": 23.4,
+ "ppu_job_end_after_s": [
+  17.85,
+  18.75
+ ],
+ "seal_changes_after_s": [
+  [
+   0.0,
+   []
+  ],
+  [
+   10.4,
+   [
+    "site2.sealed"
+   ]
+  ],
+  [
+   11.5,
+   [
+    "site1.sealed",
+    "site2.sealed"
+   ]
+  ],
+  [
+   17.85,
+   [
+    "site1.sealed"
+   ]
+  ],
+  [
+   18.91,
+   []
+  ]
+ ],
+ "manager_run_end_after_s": [
+  22.09,
+  20.04
+ ],
+ "process_changes_after_s": [
+  [
+   "server",
+   0.01,
+   [
+    5475
+   ]
+  ],
+  [
+   "worker",
+   0.01,
+   [
+    8650
+   ]
+  ],
+  [
+   "gateway",
+   0.01,
+   [
+    5478
+   ]
+  ]
+ ],
+ "status": {
+  "reads": 32,
+  "failed": 0,
+  "p50": 25.7,
+  "max": 49.9
+ },
+ "write_state_ms": [
+  220.0,
+  346.2
+ ],
+ "health": [],
+ "before_next_state": {
+  "op": "IDLE",
+  "res": "NONE",
+  "busy": false,
+  "sealed": {},
+  "sites": {
+   "1": [
+    "idle",
+    null,
+    "job-20261227-165702-2aa48770",
+    "success"
+   ],
+   "2": [
+    "idle",
+    null,
+    "job-20261227-165702-e2f0ac81",
+    "success"
+   ]
+  },
+  "reason": null
+ },
+ "next": {
+  "outcomes": {
+   "1": "PASS",
+   "2": "PASS"
+  },
+  "batch_id": "e52d3f7fbcd2fcd9bdc145b1ea955753"
+ },
+ "verdict": {
+  "one Batch POST at most": true,
+  "no Job twice, none unknown to the Manager": true,
+  "every Run submitted at most once": true,
+  "no false PASS": true,
+  "both Sites PASS": true,
+  "recovered without a person": true,
+  "PPU healthy afterwards": true,
+  "next ordinary Batch PASS": true
+ },
+ "ok": true,
+ "finished_at": "2026-12-27T16:57:52.457852+00:00"
+}

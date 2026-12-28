@@ -1,0 +1,125 @@
+{
+ "scenario": {
+  "id": "P-00",
+  "group": "P",
+  "kind": "none",
+  "site": 1,
+  "sites": [
+   1,
+   2
+  ],
+  "stage": null
+ },
+ "started_at": "2026-12-27T15:20:47.837472+00:00",
+ "z2_minus_controller_s": -8.007,
+ "ppu_end_events": [
+  {
+   "t": 1798384865.2744,
+   "ev": "ppu_event",
+   "at": "2026-12-27T15:21:05.264311+00:00",
+   "event": "job_completed",
+   "job": "job-20261227-152101-242d56a8",
+   "site": 1,
+   "stage": null,
+   "state": "success"
+  },
+  {
+   "t": 1798384865.3474,
+   "ev": "ppu_event",
+   "at": "2026-12-27T15:21:05.285431+00:00",
+   "event": "job_completed",
+   "job": "job-20261227-152101-05e2da10",
+   "site": 2,
+   "stage": null,
+   "state": "success"
+  }
+ ],
+ "outcomes": {
+  "1": "PASS",
+  "2": "PASS"
+ },
+ "reasons": {
+  "1": null,
+  "2": null
+ },
+ "batch_reason": null,
+ "job_states": {
+  "1": "success",
+  "2": "success"
+ },
+ "safe_off": {
+  "1": "VERIFIED",
+  "2": "VERIFIED"
+ },
+ "release": {
+  "result": "RELEASED",
+  "reason": null,
+  "detail": null
+ },
+ "manager_jobs": [
+  "job-20261227-152101-242d56a8",
+  "job-20261227-152101-05e2da10"
+ ],
+ "ppu_jobs": [
+  [
+   "job-20261227-152101-242d56a8",
+   "1"
+  ],
+  [
+   "job-20261227-152101-05e2da10",
+   "2"
+  ]
+ ],
+ "hit": false,
+ "injected_at": null,
+ "status": {
+  "reads": 27,
+  "failed": 0,
+  "p50": 348.1,
+  "max": 735.0
+ },
+ "write_state_ms": [
+  148.1,
+  152.4
+ ],
+ "health": [],
+ "before_next_state": {
+  "op": "IDLE",
+  "res": "NONE",
+  "busy": false,
+  "sealed": {},
+  "sites": {
+   "1": [
+    "idle",
+    null,
+    "job-20261227-152101-242d56a8",
+    "success"
+   ],
+   "2": [
+    "idle",
+    null,
+    "job-20261227-152101-05e2da10",
+    "success"
+   ]
+  },
+  "reason": null
+ },
+ "next": {
+  "outcomes": {
+   "1": "PASS",
+   "2": "PASS"
+  },
+  "batch_id": "42cfb39d89b65e78924f5bce5de5dfe8"
+ },
+ "verdict": {
+  "one Batch POST at most": true,
+  "no Job twice, none unknown to the Manager": true,
+  "every Run submitted at most once": true,
+  "no false PASS": true,
+  "recovered without a person": true,
+  "PPU healthy afterwards": true,
+  "next ordinary Batch PASS": true
+ },
+ "ok": true,
+ "finished_at": "2026-12-27T15:21:52.139160+00:00"
+}

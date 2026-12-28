@@ -1,0 +1,11 @@
+OK   permanent record: sequence without gap or repeat 20183 events
+OK   record text equals the full log line by line 20183
+OK   the older log files are byte-identical in the copy 8
+OK   every settled Cycle once, equal to the Manager's API 196 Cycles, 198 Runs, []
+     outcomes {'BLOCKED': 10, 'PASS': 156, 'FAIL': 40, 'OUTCOME_UNKNOWN': 2}
+OK   no UNKNOWN counted as a Cycle 
+     files now ['20261221_025301.log', '20261222_034739.log', '20261223_072837.log', '20261224_162356.log', '20261224_164833.log', '20261225_105856.log', '20261226_030435.log', '20261226_112547.log', '20261227_082005.log', '20261227_170151.log', '20261228_000041.log', '20261228_000154.log'] | permanent ['20261226_112547.log', '20261227_080234.log', '20261227_082005.log', '20261227_170151.log', '20261228_000041.log', '20261228_000154.log'] | reclaimed ['20261227_080234.log'] | rotations in the record [('20261227_170151.log', '20261227_170151.log STARTUP 259 open'), ('20261228_000041.log', '20261228_000041.log DATE 259 open'), ('20261228_000154.log', '20261228_000154.log STARTUP 262 open')]
+OK   only recorded reclaims, each with its permanent copy 
+     UNKNOWN Runs without acknowledgement 2 their files ['20261227_082005.log', '20261227_170151.log', '20261228_000041.log', '20261228_000154.log']
+OK   files of an unacknowledged UNKNOWN are kept 
+RESULT PASS

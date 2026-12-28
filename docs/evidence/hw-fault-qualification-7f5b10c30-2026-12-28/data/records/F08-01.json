@@ -1,0 +1,147 @@
+{
+ "scenario": {
+  "id": "F08-01",
+  "group": "F08",
+  "kind": "manager",
+  "site": 1,
+  "sites": [
+   1
+  ],
+  "stage": "program",
+  "next": [
+   2
+  ]
+ },
+ "started_at": "2026-12-27T17:01:28.044786+00:00",
+ "z2_minus_controller_s": -8.049,
+ "manager": {
+  "injected": true,
+  "at": 1798390907.387467,
+  "old_pid": 3825639,
+  "job": "job-20261227-170141-ecaa7311",
+  "log_bytes": 65264243,
+  "head": {
+   "file": "20261227_082005.log",
+   "schema": "plasma.manager.event-log.v2",
+   "updated_at": "2026-12-27T08:20:05.402867+00:00"
+  },
+  "new_pid_s": 3.03,
+  "new_pid": 4138681,
+  "api_ready_s": 3.94,
+  "startup_peak_rss_kb": 194660
+ },
+ "ppu_end_events": [
+  {
+   "t": 1798390902.7105,
+   "ev": "ppu_event",
+   "at": "2026-12-27T17:01:42.700615+00:00",
+   "event": "job_completed",
+   "job": "job-20261227-170141-ecaa7311",
+   "site": 1,
+   "stage": null,
+   "state": "success"
+  }
+ ],
+ "outcomes": {
+  "1": "OUTCOME_UNKNOWN"
+ },
+ "reasons": {
+  "1": "MANAGER_RESTARTED_DURING_ATTEMPT"
+ },
+ "batch_reason": "MANAGER_RESTARTED_DURING_ATTEMPT",
+ "job_states": {
+  "1": null
+ },
+ "safe_off": {
+  "1": null
+ },
+ "release": {
+  "result": "NOT_CONFIRMED",
+  "reason": "MANAGER_RESTARTED",
+  "detail": null
+ },
+ "manager_jobs": [
+  "job-20261227-170141-ecaa7311"
+ ],
+ "ppu_jobs": [
+  [
+   "job-20261227-170141-ecaa7311",
+   "1"
+  ]
+ ],
+ "hit": true,
+ "injected_at": 1798390907.387467,
+ "recovered_after_s": 112.0,
+ "ppu_job_end_after_s": [
+  3.36
+ ],
+ "seal_changes_after_s": [
+  [
+   -14.2,
+   []
+  ],
+  [
+   -3.65,
+   [
+    "site1.sealed"
+   ]
+  ],
+  [
+   3.48,
+   []
+  ]
+ ],
+ "manager_run_end_after_s": [
+  -5.01
+ ],
+ "process_changes_after_s": [],
+ "status": {
+  "reads": 130,
+  "failed": 0,
+  "p50": 19.0,
+  "max": 94.6
+ },
+ "write_state_ms": [
+  18.6
+ ],
+ "health": [],
+ "before_next_state": {
+  "op": "IDLE",
+  "res": "NONE",
+  "busy": false,
+  "sealed": {},
+  "sites": {
+   "1": [
+    "idle",
+    null,
+    "job-20261227-170141-ecaa7311",
+    "success"
+   ],
+   "2": [
+    "idle",
+    null,
+    "job-20261227-170051-8b35c1d0",
+    "success"
+   ]
+  },
+  "reason": null
+ },
+ "next": {
+  "outcomes": {
+   "2": "PASS"
+  },
+  "batch_id": "9b1c82026f85143a3546f637ec599fa7"
+ },
+ "verdict": {
+  "one Batch POST at most": true,
+  "no Job twice, none unknown to the Manager": true,
+  "every Run submitted at most once": true,
+  "no false PASS": true,
+  "interrupted Job OUTCOME_UNKNOWN": true,
+  "recovered without a person": true,
+  "PPU healthy afterwards": true,
+  "next ordinary Batch PASS": true
+ },
+ "ok": true,
+ "finished_at": "2026-12-27T17:04:10.349256+00:00"
+}

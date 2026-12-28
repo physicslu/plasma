@@ -1,0 +1,120 @@
+{
+ "scenario": {
+  "id": "F01-02",
+  "group": "F01",
+  "kind": "net_now",
+  "site": 1,
+  "sites": [
+   1,
+   2
+  ],
+  "stage": null,
+  "param": 40,
+  "max_s": 200
+ },
+ "started_at": "2026-12-27T15:40:39.614428+00:00",
+ "z2_minus_controller_s": -8.016,
+ "ppu_end_events": [],
+ "outcomes": {
+  "1": "BLOCKED",
+  "2": "BLOCKED"
+ },
+ "reasons": {
+  "1": "ADMISSION_PPU_STATE_UNREADABLE_BootstrapManagerError",
+  "2": "ADMISSION_PPU_STATE_UNREADABLE_BootstrapManagerError"
+ },
+ "batch_reason": "ADMISSION_PPU_STATE_UNREADABLE_BootstrapManagerError",
+ "job_states": {
+  "1": null,
+  "2": null
+ },
+ "safe_off": {
+  "1": null,
+  "2": null
+ },
+ "release": null,
+ "manager_jobs": [],
+ "ppu_jobs": [],
+ "hit": true,
+ "injected_at": 1798386050.7846,
+ "recovered_after_s": 42.5,
+ "ppu_job_end_after_s": [],
+ "seal_changes_after_s": [
+  [
+   0.01,
+   []
+  ]
+ ],
+ "manager_run_end_after_s": [],
+ "process_changes_after_s": [
+  [
+   "server",
+   0.01,
+   [
+    15571
+   ]
+  ],
+  [
+   "worker",
+   0.01,
+   [
+    16346
+   ]
+  ],
+  [
+   "gateway",
+   0.01,
+   [
+    15574
+   ]
+  ]
+ ],
+ "status": {
+  "reads": 16,
+  "failed": 4,
+  "p50": 20.8,
+  "max": 30.7
+ },
+ "write_state_ms": [],
+ "health": [],
+ "before_next_state": {
+  "op": "IDLE",
+  "res": "NONE",
+  "busy": false,
+  "sealed": {},
+  "sites": {
+   "1": [
+    "idle",
+    null,
+    "job-20261227-154011-e01d6a49",
+    "success"
+   ],
+   "2": [
+    "idle",
+    null,
+    "job-20261227-154011-6b1ca737",
+    "success"
+   ]
+  },
+  "reason": null
+ },
+ "next": {
+  "outcomes": {
+   "1": "PASS",
+   "2": "PASS"
+  },
+  "batch_id": "826fd59d4e880eabc00137f1e084a591"
+ },
+ "verdict": {
+  "one Batch POST at most": true,
+  "no Job twice, none unknown to the Manager": true,
+  "every Run submitted at most once": true,
+  "no false PASS": true,
+  "nothing reached the PPU": true,
+  "recovered without a person": true,
+  "PPU healthy afterwards": true,
+  "next ordinary Batch PASS": true
+ },
+ "ok": true,
+ "finished_at": "2026-12-27T15:42:02.727430+00:00"
+}

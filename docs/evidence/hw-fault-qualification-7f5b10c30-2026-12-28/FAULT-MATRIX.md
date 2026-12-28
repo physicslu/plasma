@@ -1,0 +1,60 @@
+# Fault matrix
+
+One line per run, nothing left out. `recovered_s` counts from the injection until the PPU stayed idle, unreserved and unsealed (raw reads, one per second; includes the length of an injected interruption).
+
+|id|fault|site|stage|hit|ok|outcomes|safe_off|recovered_s|next_batch|not_as_expected|
+|---|---|---|---|---|---|---|---|---|---|---|
+|F01-01|net_now|1||True|True|S1 BLOCKED; S2 BLOCKED|S1 None; S2 None|38.8|S1 PASS; S2 PASS||
+|F01-02|net_now|1||True|True|S1 BLOCKED; S2 BLOCKED|S1 None; S2 None|40.3|S1 PASS; S2 PASS||
+|F01-03|net_now|1||True|True|S1 BLOCKED; S2 BLOCKED|S1 None; S2 None|40.3|S1 PASS; S2 PASS||
+|F01-04|net_now|1||True|True|S1 BLOCKED; S2 BLOCKED|S1 None; S2 None|40.3|S1 PASS; S2 PASS||
+|F01-05|net_now|1||True|True|S1 BLOCKED; S2 BLOCKED|S1 None; S2 None|40.3|S1 PASS; S2 PASS||
+|F02-01|net_stage|2|program|True|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED|16.3|S1 PASS; S2 PASS||
+|F02-02|net_stage|1|erase|True|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED|16.3|S1 PASS; S2 PASS||
+|F02-03|net_stage|2|verify|True|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED|16.4|S1 PASS; S2 PASS||
+|F02-04|net_stage|1|program|True|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED|16.7|S1 PASS; S2 PASS||
+|F02-05|net_stage|2|verify|True|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED|16.7|S1 PASS; S2 PASS||
+|F03-01|net_job|1||True|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED|26.4|S1 PASS; S2 PASS||
+|F03-02|net_job|1||True|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED|26.3|S1 PASS; S2 PASS||
+|F03-03|net_job|1||True|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED|26.3|S1 PASS; S2 PASS||
+|F03-04|net_job|1||True|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED|26.2|S1 PASS; S2 PASS||
+|F03-05|net_job|1||True|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED|26.4|S1 PASS; S2 PASS||
+|F04-01|cancel|1|program|True|True|S1 FAIL|S1 VERIFIED|4.3|S1 PASS; S2 PASS||
+|F04-02|cancel|2|erase|True|True|S2 FAIL|S2 VERIFIED|6.3|S1 PASS; S2 PASS||
+|F04-03|cancel|1|verify|True|True|S1 FAIL|S1 VERIFIED|4.8|S1 PASS; S2 PASS||
+|F04-04|cancel|2|program|True|True|S2 FAIL|S2 VERIFIED|6.7|S1 PASS; S2 PASS||
+|F04-05|cancel|1|verify|True|True|S1 FAIL|S1 VERIFIED|6.4|S1 PASS; S2 PASS||
+|F05-01|stop_openocd|2|program|True|True|S1 PASS; S2 FAIL|S1 VERIFIED; S2 VERIFIED|179.5|S1 PASS; S2 PASS||
+|F05-02|stop_openocd|1|erase|True|True|S1 FAIL; S2 PASS|S1 VERIFIED; S2 VERIFIED|181.0|S1 PASS; S2 PASS||
+|F05-03|stop_openocd|2|verify|True|True|S1 PASS; S2 FAIL|S1 VERIFIED; S2 VERIFIED|177.4|S1 PASS; S2 PASS||
+|F05-04|stop_openocd|1|program|True|True|S1 FAIL; S2 PASS|S1 VERIFIED; S2 VERIFIED|178.6|S1 PASS; S2 PASS||
+|F05-05|stop_openocd|2|verify|True|True|S1 PASS; S2 FAIL|S1 VERIFIED; S2 VERIFIED|177.7|S1 PASS; S2 PASS||
+|F06-01|kill_server|1|program|True|True|S1 FAIL; S2 FAIL|S1 NOT_VERIFIED; S2 NOT_VERIFIED|35.6|S1 PASS; S2 PASS||
+|F06-02|kill_server|1|erase|True|True|S1 FAIL; S2 FAIL|S1 NOT_VERIFIED; S2 NOT_VERIFIED|37.0|S1 PASS; S2 PASS||
+|F06-03|kill_server|1|verify|True|True|S1 FAIL; S2 FAIL|S1 NOT_VERIFIED; S2 NOT_VERIFIED|37.2|S1 PASS; S2 PASS||
+|F06-04|kill_server|1|program|True|True|S1 FAIL; S2 FAIL|S1 NOT_VERIFIED; S2 NOT_VERIFIED|36.6|S1 PASS; S2 PASS||
+|F06-05|kill_server|1|verify|True|True|S1 FAIL; S2 FAIL|S1 NOT_VERIFIED; S2 NOT_VERIFIED|37.1|S1 PASS; S2 PASS||
+|F07-01|kill_worker|1|program|True|True|S1 FAIL; S2 FAIL|S1 NOT_VERIFIED; S2 NOT_VERIFIED|68.3|S1 PASS; S2 PASS||
+|F07-02|kill_worker|1|erase|True|True|S1 FAIL; S2 FAIL|S1 NOT_VERIFIED; S2 NOT_VERIFIED|69.6|S1 PASS; S2 PASS||
+|F07-03|kill_worker|1|verify|True|True|S1 FAIL; S2 FAIL|S1 NOT_VERIFIED; S2 NOT_VERIFIED|35.2|S1 PASS; S2 PASS||
+|F07-04|kill_worker|1|program|True|True|S1 FAIL; S2 FAIL|S1 NOT_VERIFIED; S2 NOT_VERIFIED|98.8|S1 PASS; S2 PASS||
+|F07-05|kill_worker|1|verify|True|True|S1 FAIL; S2 FAIL|S1 NOT_VERIFIED; S2 NOT_VERIFIED|67.0|S1 PASS; S2 PASS||
+|F08-01|manager|1|program|True|True|S1 OUTCOME_UNKNOWN|S1 None|112.2|S2 PASS||
+|F08-02|manager|2|program|True|True|S2 OUTCOME_UNKNOWN|S2 None|139.3|||
+|F09-01|kill_openocd|2|erase|True|True|S1 PASS; S2 FAIL|S1 VERIFIED; S2 NOT_VERIFIED|38.2|S1 PASS; S2 PASS||
+|F09-02|kill_openocd|1|verify|True|True|S1 FAIL; S2 PASS|S1 NOT_VERIFIED; S2 VERIFIED|19.3|S1 PASS; S2 PASS||
+|F09-03|kill_openocd|2|program|True|True|S1 PASS; S2 FAIL|S1 VERIFIED; S2 NOT_VERIFIED|61.3|S1 PASS; S2 PASS||
+|F09-04|kill_openocd|1|erase|True|True|S1 FAIL; S2 PASS|S1 NOT_VERIFIED; S2 VERIFIED|40.1|S1 PASS; S2 PASS||
+|F09-05|kill_openocd|2|verify|True|True|S1 PASS; S2 FAIL|S1 VERIFIED; S2 NOT_VERIFIED|14.3|S1 PASS; S2 PASS||
+|F09-06|kill_openocd|1|program|True|True|S1 FAIL; S2 PASS|S1 NOT_VERIFIED; S2 VERIFIED|54.5|S1 PASS; S2 PASS||
+|F09-07|kill_openocd|2|erase|True|True|S1 PASS; S2 FAIL|S1 VERIFIED; S2 NOT_VERIFIED|34.7|S1 PASS; S2 PASS||
+|F09-08|kill_openocd|1|verify|True|True|S1 FAIL; S2 PASS|S1 NOT_VERIFIED; S2 VERIFIED|9.5|S1 PASS; S2 PASS||
+|F09-09|kill_openocd|2|program|True|True|S1 PASS; S2 FAIL|S1 VERIFIED; S2 NOT_VERIFIED|49.3|S1 PASS; S2 PASS||
+|F09-10|kill_openocd|1|erase|True|True|S1 FAIL; S2 PASS|S1 NOT_VERIFIED; S2 VERIFIED|60.7|S1 PASS; S2 PASS||
+|F14-01|io|1||True|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED|21.2|S1 PASS; S2 PASS||
+|F14-02|io|1||True|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED|23.2|S1 PASS; S2 PASS||
+|F14-03|io|1||True|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED|23.2|S1 PASS; S2 PASS||
+|F14-04|io|1||True|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED|23.2|S1 PASS; S2 PASS||
+|F14-05|io|1||True|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED|23.2|S1 PASS; S2 PASS||
+|P-00|none|1||False|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED||S1 PASS; S2 PASS||
+|P-01|none|1||False|True|S1 PASS; S2 PASS|S1 VERIFIED; S2 VERIFIED||S1 PASS; S2 PASS||

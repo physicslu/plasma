@@ -1,0 +1,632 @@
+{
+ "bundle": "bsw01-B",
+ "retry_limit": 0,
+ "scenarios": [
+  {
+   "id": "P-00",
+   "group": "P",
+   "kind": "none",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null
+  },
+  {
+   "id": "P-01",
+   "group": "P",
+   "kind": "none",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null
+  },
+  {
+   "id": "F01-01",
+   "group": "F01",
+   "kind": "net_now",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null,
+   "param": 40,
+   "max_s": 200
+  },
+  {
+   "id": "F01-02",
+   "group": "F01",
+   "kind": "net_now",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null,
+   "param": 40,
+   "max_s": 200
+  },
+  {
+   "id": "F01-03",
+   "group": "F01",
+   "kind": "net_now",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null,
+   "param": 40,
+   "max_s": 200
+  },
+  {
+   "id": "F01-04",
+   "group": "F01",
+   "kind": "net_now",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null,
+   "param": 40,
+   "max_s": 200
+  },
+  {
+   "id": "F01-05",
+   "group": "F01",
+   "kind": "net_now",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null,
+   "param": 40,
+   "max_s": 200
+  },
+  {
+   "id": "F02-01",
+   "group": "F02",
+   "kind": "net_stage",
+   "site": 2,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "program",
+   "param": 15
+  },
+  {
+   "id": "F02-02",
+   "group": "F02",
+   "kind": "net_stage",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "erase",
+   "param": 15
+  },
+  {
+   "id": "F02-03",
+   "group": "F02",
+   "kind": "net_stage",
+   "site": 2,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "verify",
+   "param": 15
+  },
+  {
+   "id": "F02-04",
+   "group": "F02",
+   "kind": "net_stage",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "program",
+   "param": 15
+  },
+  {
+   "id": "F02-05",
+   "group": "F02",
+   "kind": "net_stage",
+   "site": 2,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "verify",
+   "param": 15
+  },
+  {
+   "id": "F03-01",
+   "group": "F03",
+   "kind": "net_job",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null,
+   "param": 25
+  },
+  {
+   "id": "F03-02",
+   "group": "F03",
+   "kind": "net_job",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null,
+   "param": 25
+  },
+  {
+   "id": "F03-03",
+   "group": "F03",
+   "kind": "net_job",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null,
+   "param": 25
+  },
+  {
+   "id": "F03-04",
+   "group": "F03",
+   "kind": "net_job",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null,
+   "param": 25
+  },
+  {
+   "id": "F03-05",
+   "group": "F03",
+   "kind": "net_job",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null,
+   "param": 25
+  },
+  {
+   "id": "F04-01",
+   "group": "F04",
+   "kind": "cancel",
+   "site": 1,
+   "sites": [
+    1
+   ],
+   "stage": "program"
+  },
+  {
+   "id": "F04-02",
+   "group": "F04",
+   "kind": "cancel",
+   "site": 2,
+   "sites": [
+    2
+   ],
+   "stage": "erase"
+  },
+  {
+   "id": "F04-03",
+   "group": "F04",
+   "kind": "cancel",
+   "site": 1,
+   "sites": [
+    1
+   ],
+   "stage": "verify"
+  },
+  {
+   "id": "F04-04",
+   "group": "F04",
+   "kind": "cancel",
+   "site": 2,
+   "sites": [
+    2
+   ],
+   "stage": "program"
+  },
+  {
+   "id": "F04-05",
+   "group": "F04",
+   "kind": "cancel",
+   "site": 1,
+   "sites": [
+    1
+   ],
+   "stage": "verify"
+  },
+  {
+   "id": "F09-01",
+   "group": "F09",
+   "kind": "kill_openocd",
+   "site": 2,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "erase"
+  },
+  {
+   "id": "F09-02",
+   "group": "F09",
+   "kind": "kill_openocd",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "verify"
+  },
+  {
+   "id": "F09-03",
+   "group": "F09",
+   "kind": "kill_openocd",
+   "site": 2,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "program"
+  },
+  {
+   "id": "F09-04",
+   "group": "F09",
+   "kind": "kill_openocd",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "erase"
+  },
+  {
+   "id": "F09-05",
+   "group": "F09",
+   "kind": "kill_openocd",
+   "site": 2,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "verify"
+  },
+  {
+   "id": "F09-06",
+   "group": "F09",
+   "kind": "kill_openocd",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "program"
+  },
+  {
+   "id": "F09-07",
+   "group": "F09",
+   "kind": "kill_openocd",
+   "site": 2,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "erase"
+  },
+  {
+   "id": "F09-08",
+   "group": "F09",
+   "kind": "kill_openocd",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "verify"
+  },
+  {
+   "id": "F09-09",
+   "group": "F09",
+   "kind": "kill_openocd",
+   "site": 2,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "program"
+  },
+  {
+   "id": "F09-10",
+   "group": "F09",
+   "kind": "kill_openocd",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "erase"
+  },
+  {
+   "id": "F05-01",
+   "group": "F05",
+   "kind": "stop_openocd",
+   "site": 2,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "program",
+   "max_s": 700
+  },
+  {
+   "id": "F05-02",
+   "group": "F05",
+   "kind": "stop_openocd",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "erase",
+   "max_s": 700
+  },
+  {
+   "id": "F05-03",
+   "group": "F05",
+   "kind": "stop_openocd",
+   "site": 2,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "verify",
+   "max_s": 700
+  },
+  {
+   "id": "F05-04",
+   "group": "F05",
+   "kind": "stop_openocd",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "program",
+   "max_s": 700
+  },
+  {
+   "id": "F05-05",
+   "group": "F05",
+   "kind": "stop_openocd",
+   "site": 2,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "verify",
+   "max_s": 700
+  },
+  {
+   "id": "F06-01",
+   "group": "F06",
+   "kind": "kill_server",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "program"
+  },
+  {
+   "id": "F06-02",
+   "group": "F06",
+   "kind": "kill_server",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "erase"
+  },
+  {
+   "id": "F06-03",
+   "group": "F06",
+   "kind": "kill_server",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "verify"
+  },
+  {
+   "id": "F06-04",
+   "group": "F06",
+   "kind": "kill_server",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "program"
+  },
+  {
+   "id": "F06-05",
+   "group": "F06",
+   "kind": "kill_server",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "verify"
+  },
+  {
+   "id": "F07-01",
+   "group": "F07",
+   "kind": "kill_worker",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "program"
+  },
+  {
+   "id": "F07-02",
+   "group": "F07",
+   "kind": "kill_worker",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "erase"
+  },
+  {
+   "id": "F07-03",
+   "group": "F07",
+   "kind": "kill_worker",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "verify"
+  },
+  {
+   "id": "F07-04",
+   "group": "F07",
+   "kind": "kill_worker",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "program"
+  },
+  {
+   "id": "F07-05",
+   "group": "F07",
+   "kind": "kill_worker",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": "verify"
+  },
+  {
+   "id": "F14-01",
+   "group": "F14",
+   "kind": "io",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null,
+   "param": 4,
+   "max_s": 240
+  },
+  {
+   "id": "F14-02",
+   "group": "F14",
+   "kind": "io",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null,
+   "param": 4,
+   "max_s": 240
+  },
+  {
+   "id": "F14-03",
+   "group": "F14",
+   "kind": "io",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null,
+   "param": 4,
+   "max_s": 240
+  },
+  {
+   "id": "F14-04",
+   "group": "F14",
+   "kind": "io",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null,
+   "param": 4,
+   "max_s": 240
+  },
+  {
+   "id": "F14-05",
+   "group": "F14",
+   "kind": "io",
+   "site": 1,
+   "sites": [
+    1,
+    2
+   ],
+   "stage": null,
+   "param": 4,
+   "max_s": 240
+  },
+  {
+   "id": "F08-01",
+   "group": "F08",
+   "kind": "manager",
+   "site": 1,
+   "sites": [
+    1
+   ],
+   "stage": "program",
+   "next": [
+    2
+   ]
+  },
+  {
+   "id": "F08-02",
+   "group": "F08",
+   "kind": "manager",
+   "site": 2,
+   "sites": [
+    2
+   ],
+   "stage": "program",
+   "next": []
+  }
+ ]
+}
