@@ -1,0 +1,23 @@
+OK   order created 0
+FAIL lot, ICPN, firmware 79f50adb82c78ecc46878248a46e6296e9b09a318e4a895a8157c77103eabaf8 (other hash)
+OK   same order again: same order, no second one
+OK   same ID with other firmware refused 4 work_order_conflict: this ID is in use with another binding; use a new Work Order; nothing was started
+OK   Batch with other firmware refused 4 work_order_binding_mismatch: ICPN, operations, Profile or firmware differ from the Work Order; nothing was started
+OK   no Job by the refused calls
+21:29:28 p3/cli-batch-1 PASS exit 0 batch 2fb18ef6 jobs ['f0c7c78d', 'a8d51fea'] ms [5713, 5437] sync SYNCED new -1.738 ms no fpga load GATE PASS
+OK   Batch 1: gate, count 2 {'attempts': 2, 'blocked': 0, 'fail': 0, 'pass': 2, 'unknown': 0} OPEN blocked Sites [] [] exit 0
+21:29:44 p3/cli-batch-2 PASS exit 0 batch e06d3bdc jobs ['bcb81196', '68ab63ef'] ms [5554, 5647] sync SYNCED reused -1.738 ms no fpga load GATE PASS
+OK   Batch 2: gate, count 4 {'attempts': 4, 'blocked': 0, 'fail': 0, 'pass': 4, 'unknown': 0} OPEN blocked Sites [] [] exit 0
+OK   same load again refused, no Job 4 work_order_load_repeated: load_seq must rise for each PPU; this load was sent before; nothing was started
+21:30:00 p3/cli-batch-3 PASS exit 0 batch f18d87e0 jobs ['9a518402', 'dd3773a9'] ms [5654, 5603] sync SYNCED reused -1.738 ms no fpga load GATE PASS
+OK   Batch 3: gate, count 6 {'attempts': 6, 'blocked': 0, 'fail': 0, 'pass': 6, 'unknown': 0} OPEN blocked Sites [] [] exit 0
+21:30:16 p3/cli-batch-4 PASS exit 0 batch 7b00f826 jobs ['9b3b519f', '54dd3814'] ms [5571, 5680] sync SYNCED reused -1.738 ms no fpga load GATE PASS
+OK   Batch 4: gate, count 8 {'attempts': 8, 'blocked': 0, 'fail': 0, 'pass': 8, 'unknown': 0} OPEN blocked Sites [] [] exit 0
+21:30:31 p3/cli-batch-5 PARTIAL exit 1 batch f04425fa jobs ['1e7042d3'] ms [5088] sync SYNCED reused -1.738 ms no fpga load GATE PASS
+OK   Batch 5: gate, count 9 {'attempts': 9, 'blocked': 1, 'fail': 0, 'pass': 9, 'unknown': 0} COMPLETED blocked Sites [2] ['WORK_ORDER_QUOTA_RESERVED'] exit 1
+OK   Batch after the target refused, no Job 4 work_order_ended: this Work Order has ended; nothing was started
+OK   final result 0 COMPLETED {'attempts': 9, 'blocked': 1, 'fail': 0, 'pass': 9, 'unknown': 0} missing 0
+OK   Machine view equals CLI view
+failed 1
+exit 1
+NOTE: the one FAIL was a wrong expectation of the test. source_sha256 of an order is the SHA-256 of the submitted file (programming_batch.py:1755), here the Bundle 79f50adb..., as expected for Bundle D. The firmware hash is checked per Job in every Receipt (gate "firmware and readback"). Not rerun.

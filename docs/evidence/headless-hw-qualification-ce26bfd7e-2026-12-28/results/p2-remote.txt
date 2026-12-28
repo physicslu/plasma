@@ -1,0 +1,35 @@
+21:43:03 p1/remote-1 PASS exit 0 batch 2a52ce5b jobs ['f6ba0e2b', 'd0f7dd12'] ms [5710, 5669] sync SYNCED new 2.902 ms no fpga load GATE PASS
+21:43:04 OK   remote CLI 1: receipt over HTTPS exit 0
+21:43:38 p1/remote-2 PASS exit 0 batch 3b7533ae jobs ['035d79b6', '8a8a4d25'] ms [8899, 8876] sync SYNCED new 6.475 ms no fpga load GATE PASS
+21:43:38 OK   remote CLI 2: receipt over HTTPS exit 0
+21:44:11 p1/remote-3 PASS exit 0 batch d02e5eb5 jobs ['04d3bc30', '498a9614'] ms [6100, 5957] sync SYNCED new 32.677 ms no fpga load GATE PASS
+21:44:13 OK   remote CLI 3: receipt over HTTPS exit 0
+21:44:14 OK   remote CLI: wrong ICPN refused 4
+21:44:16 OK   remote CLI: Site 2 with a credential for Site 1 refused 4 machine_scope_denied: a PPU, Site or operation is outside the scope of this credential; nothing was started
+21:44:33 p2/rest-1 PASS exit None batch b155f67d jobs ['93446240', 'de965d7a'] ms [5630, 5617] sync SYNCED new -7.363 ms no fpga load GATE PASS
+21:44:33 OK   REST 1 submit ms 996.8
+21:44:37 OK   same request again: no second Batch, no Job 409 {'code': 'programming_start_not_startable', 'message': 'this start ID is unknown, was already used, was voided or expired; nothing was started'}
+21:45:10 p2/rest-2-lost PASS exit None batch 0284620c jobs ['63355974', '33f89ba8'] ms [9018, 8967] sync SYNCED new 25.383 ms no fpga load GATE PASS
+21:45:10 OK   REST 2: answer lost, original Batch found by its start ID, nothing resent ['ACCEPTED_RUNNING']
+21:45:13 OK   a blind resend would not program again 409 {'code': 'programming_start_not_startable', 'message': 'this start ID is unknown, was already used, was voided or expired; nothing was started'}
+21:45:45 p2/rest-3 PASS exit None batch 36ce0062 jobs ['a94f4459', '886092e8'] ms [5972, 5866] sync SYNCED new 24.1 ms no fpga load GATE PASS
+21:45:45 OK   REST 3
+21:45:46 OK   REST order created 200 None
+21:45:47 OK   same order again: same order
+21:45:47 OK   same ID with another Bundle refused work_order_conflict
+21:46:04 p3/rest-batch-1 PASS exit None batch 44993eaa jobs ['df01087d', '5aaa9612'] ms [5736, 5639] sync SYNCED new -7.588 ms no fpga load GATE PASS
+21:46:05 OK   REST order Batch 1: count 2 {'pass': 2, 'fail': 0, 'unknown': 0, 'blocked': 0, 'attempts': 2} OPEN blocked []
+21:46:21 p3/rest-batch-2 PASS exit None batch d2f7e086 jobs ['9c28bd4f', '624c08c8'] ms [5671, 5552] sync SYNCED reused -7.588 ms no fpga load GATE PASS
+21:46:22 OK   REST order Batch 2: count 4 {'pass': 4, 'fail': 0, 'unknown': 0, 'blocked': 0, 'attempts': 4} OPEN blocked []
+21:46:23 OK   same load again refused, no Job work_order_load_repeated
+21:46:40 p3/rest-batch-3 PASS exit None batch 98165351 jobs ['60fd12c5', 'a79481d2'] ms [5761, 5622] sync SYNCED reused -7.588 ms no fpga load GATE PASS
+21:46:40 OK   REST order Batch 3: count 6 {'pass': 6, 'fail': 0, 'unknown': 0, 'blocked': 0, 'attempts': 6} OPEN blocked []
+21:46:56 p3/rest-batch-4 PASS exit None batch cb110cfc jobs ['f4110f65', '149173c5'] ms [5615, 5608] sync SYNCED reused -7.588 ms no fpga load GATE PASS
+21:46:57 OK   REST order Batch 4: count 8 {'pass': 8, 'fail': 0, 'unknown': 0, 'blocked': 0, 'attempts': 8} OPEN blocked []
+21:47:11 p3/rest-batch-5 PARTIAL exit None batch db40b6ed jobs ['b96e0904'] ms [5123] sync SYNCED reused -7.588 ms no fpga load GATE PASS
+21:47:11 OK   REST order Batch 5: count 9 {'pass': 9, 'fail': 0, 'unknown': 0, 'blocked': 1, 'attempts': 9} COMPLETED blocked [2]
+21:47:13 OK   Batch after the target refused, no Job work_order_ended
+21:47:14 OK   order COMPLETED with 9, 9 attempts {'pass': 9, 'fail': 0, 'unknown': 0, 'blocked': 1, 'attempts': 9}
+21:47:14 OK   REST, local CLI and remote CLI show the same order 0 0
+21:47:15 OK   the Owner's order is not visible to the machine 404
+failed 0
