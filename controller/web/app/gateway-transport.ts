@@ -21,7 +21,6 @@ let uninstallTransport: (() => void) | null = null;
 const gatewayPathPrefixes = [
   "/api/status",
   "/api/jobs",
-  "/api/settings/gateway",
   "/api/mock/runtime",
   "/api/engineering",
   "/api/health",

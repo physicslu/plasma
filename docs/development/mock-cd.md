@@ -140,7 +140,7 @@ The acceptance scenarios are:
    - one Manager Batch over `ppu-a` + `ppu-b` with a shared Image (E/P/V) and one Erase-only Batch complete on both PPUs, each with its own Job / Binding;
    - ABORT is whole-Batch STOP QUEUING: started Jobs complete PASS, queued Cycles are never submitted. The stop relay reads the Batch and then POSTs stop in one Worker request; the HTTP/1.0 Manager now declares `Connection: close` on every response, so the runtime never reuses a closed connection for the POST (previously an intermittent 503 `manager_unavailable`).
 
-7. **Mock runtime settings** are written through the Manager relay (the G13 Gateway refuses an unsigned direct write) and EMode System Configuration shows the applied revision.
+7. **Mock runtime settings** are written through the Manager relay (the G13 Gateway refuses an unsigned direct write) and the Mock Demo settings show the applied revision.
 
 8. **Programming Job parity**: PMode and EMode present one Programming Job contract at 1200 px and 1680 px.
 

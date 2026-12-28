@@ -30,7 +30,6 @@ test("EMode exposes PPU Overview, Platform, Registration, and Sites as separate 
   for (const label of ["Overview", "Platform", "Registration", "Sites"]) {
     assert.match(page, new RegExp(`engineeringNavLabel">${label}<`));
   }
-  assert.match(page, /settingsSubgroupLabels/);
   assert.match(page, /navGroupLabels/);
 });
 

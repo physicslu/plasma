@@ -10,7 +10,6 @@ const ppuSiteDesired = await readFile(new URL("../app/engineering/ppu-site-desir
 const ppuSiteDesiredCore = await readFile(new URL("../app/engineering/ppu-site-desired-configuration-core.tsx", import.meta.url), "utf8");
 const ppuRuntimeActivation = await readFile(new URL("../app/engineering/ppu-runtime-activation.tsx", import.meta.url), "utf8");
 const ppuUiState = await readFile(new URL("../app/engineering/ppu-ui-state.ts", import.meta.url), "utf8");
-const ppuNetwork = await readFile(new URL("../app/engineering/ppu-network-configuration.tsx", import.meta.url), "utf8");
 const registryApi = await readFile(new URL("../app/engineering/ppu-registry-api.ts", import.meta.url), "utf8");
 const managerBff = await readFile(new URL("../../../controller/bff/src/manager-bff.ts", import.meta.url), "utf8");
 const managedSelectionRoute = await readFile(new URL("../app/api/manager/ppu/route.ts", import.meta.url), "utf8");
@@ -163,40 +162,14 @@ test("controlled PPU-level runtime activation remains explicit", () => {
   assert.match(ppuRuntimeActivation, /Server-authoritative admission gate/);
 });
 
-test("network commissioning is preserved as a Registration/onboarding operation", () => {
-  assert.match(registration, /import PpuNetworkConfiguration/);
-  assert.match(registration, /selectedEntry\.lifecycle === "commissioned"/);
-  assert.match(registration, /<PpuNetworkConfiguration entry=\{selectedEntry\} hasActiveExecution=\{selectedHasActiveExecution\} \/>/);
-  assert.match(registration, /Operational network commissioning remains locked until programming Registration is complete/);
-  assert.match(ppuNetwork, /PPU Network Configuration/);
-  assert.match(ppuNetwork, /ppuNetworkCompactSummary/);
-  assert.match(ppuNetwork, /Configure Network/);
-  assert.match(ppuNetwork, /detailsOpen/);
-  assert.match(ppuNetwork, /Save Desired Network/);
-  assert.match(ppuNetwork, /Commission Static Network/);
+test("the Console has no PPU network page; the Manager still owns commissioning and its admission", () => {
+  for (const source of [registration, registryApi]) {
+    assert.doesNotMatch(source, /PpuNetwork|network-commissioning|\/api\/settings\/ppu-network/);
+  }
   assert.match(managerServer, /PPU must complete Validate & Enable before network commissioning/);
 });
 
-test("PPU network UI distinguishes Linux Default Gateway from the Plasma Gateway service", () => {
-  assert.match(ppuNetwork, /<span>Default Gateway<\/span>/);
-  assert.match(ppuNetwork, /aria-label="PPU static default gateway"/);
-  assert.match(ppuNetwork, /Default Gateway is the Linux Layer-3 next-hop router/);
-  assert.match(ppuNetwork, /It is not the Plasma Gateway service running on this PPU/);
-  assert.doesNotMatch(ppuNetwork, /<span>Gateway<\/span>/);
-});
-
-test("Browser never sequences the PPU network activation API directly", () => {
-  assert.match(registryApi, /getManagerPpuNetwork/);
-  assert.match(registryApi, /saveManagerPpuNetwork/);
-  assert.match(registryApi, /commissionManagerPpuStaticNetwork/);
-  assert.match(registryApi, /\/network-commissioning/);
-  assert.match(registryApi, /Idempotency-Key/);
-  assert.doesNotMatch(ppuNetwork, /\/api\/settings\/ppu-network\/activation/);
-  assert.doesNotMatch(ppuNetwork, /fetch\(/);
-  assert.match(ppuNetwork, /one Manager-owned transaction/);
-});
-
-test("browser registry client exposes bounded inventory, network, Site, activation, and selection APIs", () => {
+test("browser registry client exposes bounded inventory, Site, activation, and selection APIs", () => {
   assert.match(registryApi, /\/api\/manager\/registry/);
   assert.match(registryApi, /getManagerPpuSites/);
   assert.match(registryApi, /saveManagerPpuSite/);

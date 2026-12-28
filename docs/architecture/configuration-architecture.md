@@ -220,7 +220,7 @@ Once a job is accepted, the server-side job record is authoritative for that exe
 3. code defaults: 10-second PPU request timeout and 3 retries
 ```
 
-The `--gateway-settings` option and `gateway-settings.yaml` filename are retained implementation identifiers. The resource is edited through `EMode -> Settings -> Plasma Gateway` and shared by PMode and EMode. Each Batch freezes a policy revision at START; updates affect only future Batches.
+The `--gateway-settings` option and `gateway-settings.yaml` filename are retained implementation identifiers. The resource is REST-only: the Console has no page for it, and it does not affect Batches, which the Manager runs. Only the development option `--engineering-mock` reads it.
 
 The writable persistent fields are `ppu_request_timeout_ms` and `ppu_retry_count`; `revision` is server-owned. The complete observation budget `ppu_response_budget_ms` is calculated by the Plasma Gateway from configured attempts plus communication backoff. It is read-only, not persisted, and must not be treated as a third operator setting.
 

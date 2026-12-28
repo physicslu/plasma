@@ -22,7 +22,7 @@ for (const width of [1200, 1440, 1680]) {
           await commitProductionSites(page, "mock-facility-01", "mock-facility-01-ppu-01", [1, 2, 3, 4, 5, 6, 7, 8]);
           await chooseTestTarget(page);
         } else {
-          await page.locator(".engineeringWorkspace nav button").nth(2).click();
+          await page.locator(".engineeringSidebar nav").getByRole("button", { name: /^(Programming|燒錄)$/ }).click();
           await expect(page.getByLabel("Engineering PPU", { exact: true })).toBeVisible();
           await chooseTestTarget(page, "engineering");
         }

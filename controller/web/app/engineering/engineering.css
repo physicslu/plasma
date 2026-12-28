@@ -95,53 +95,6 @@
   background: var(--panel-3);
 }
 
-/* Settings is an operator configuration surface. Keep it near the top of the
- * workspace rather than vertically centering a short panel in the 620 px shell. */
-.engineeringCanvas.settingsActive {
-  place-items: start stretch;
-  padding: 18px clamp(24px, 5vw, 72px) 48px;
-}
-
-.engineeringPlaceholder {
-  width: min(760px, 100%);
-  border: 1px dashed var(--line-strong);
-  border-radius: 10px;
-  padding: 28px;
-  background: var(--panel-3);
-}
-
-.engineeringPlaceholder small {
-  color: var(--cyan);
-  font: 9px var(--font-mono);
-  letter-spacing: .14em;
-}
-
-.engineeringPlaceholder h2 {
-  margin: 8px 0;
-  font-size: 24px;
-}
-
-.engineeringPlaceholder p {
-  margin: 0;
-  color: var(--muted);
-  line-height: 1.7;
-  font-size: 12px;
-}
-
-.engineeringSlotGrid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-top: 24px;
-}
-
-.engineeringSlotGrid span {
-  min-height: 90px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: linear-gradient(145deg, var(--panel), var(--panel-2));
-}
-
 .engineeringLogCard pre span {
   display: block;
 }
@@ -168,19 +121,11 @@
     white-space: nowrap;
   }
 
-  .engineeringSlotGrid {
-    grid-template-columns: 1fr;
-  }
-
   .engineeringCanvas.programmingActive {
     padding: 8px;
   }
 
   .engineeringCanvas.ppuSitesActive {
-    padding: 12px;
-  }
-
-  .engineeringCanvas.settingsActive {
     padding: 12px;
   }
 }

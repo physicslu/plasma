@@ -26,45 +26,6 @@ export type ManagedPpuSelectionPayload = {
   ppu_alias: string;
 };
 
-export type PPUNetworkMode = "dhcp" | "static";
-
-export type PPUNetworkSettings = {
-  revision: number;
-  interface: "eth0";
-  mode: PPUNetworkMode;
-  address: string | null;
-  prefix_length: number | null;
-  gateway: string | null;
-  dns_servers: string[];
-};
-
-export type PPUNetworkActivation = {
-  supported: boolean;
-  state: string;
-  activation_id?: string | null;
-  revision?: number | null;
-  ppu_id?: string | null;
-  deadline_epoch_s?: number | null;
-  committed_revision?: number | null;
-  reason?: string | null;
-  error?: string | null;
-};
-
-export type PPUNetworkPayload = {
-  ok: true;
-  rest_contract_version: string;
-  ppu_network_settings: PPUNetworkSettings;
-  activation: PPUNetworkActivation;
-};
-
-export type PPUNetworkDesiredInput = {
-  mode: PPUNetworkMode;
-  address: string | null;
-  prefix_length: number | null;
-  gateway: string | null;
-  dns_servers: string[];
-};
-
 export type PPUSiteDesired = {
   enabled: boolean;
   interface: string;
@@ -116,45 +77,6 @@ export type PPURuntimeActivationPayload = {
     reconciliation?: string;
     site_configuration?: PPUSiteConfigurationPayload["site_configuration"];
   };
-};
-
-export type ManagerNetworkCommissioningState =
-  | "requested"
-  | "desired_saved"
-  | "apply_requested"
-  | "reconnecting"
-  | "identity_verified"
-  | "activation_committed"
-  | "registry_reconciled"
-  | "rollback_wait"
-  | "completed"
-  | "rolled_back"
-  | "failed"
-  | "recovery_required";
-
-export type ManagerNetworkCommissioning = {
-  transaction_id: string;
-  request_key: string;
-  request_fingerprint: string;
-  alias: string;
-  state: ManagerNetworkCommissioningState;
-  old_endpoint: string;
-  candidate_endpoint: string | null;
-  ppu_id: string | null;
-  desired_revision: number | null;
-  activation_id: string | null;
-  rollback_timeout_s: number;
-  rollback_deadline_epoch_s: number | null;
-  started_at: string;
-  updated_at: string;
-  error_code: string | null;
-  error_message: string | null;
-};
-
-export type ManagerNetworkCommissioningPayload = {
-  ok: true;
-  commissioning: ManagerNetworkCommissioning;
-  registry?: ManagerRegistryPayload;
 };
 
 type RegistryMutationPayload = {
@@ -249,23 +171,6 @@ export function removeManagerPpu(alias: string): Promise<RegistryRemovePayload> 
   });
 }
 
-export function getManagerPpuNetwork(alias: string): Promise<PPUNetworkPayload> {
-  return jsonRequest<PPUNetworkPayload>(`/api/manager/registry/${encodeURIComponent(alias)}/network`);
-}
-
-export function saveManagerPpuNetwork(
-  alias: string,
-  settings: PPUNetworkDesiredInput,
-): Promise<PPUNetworkPayload> {
-  return jsonRequest<PPUNetworkPayload>(`/api/manager/registry/${encodeURIComponent(alias)}/network`, {
-    method: "POST",
-    headers: {
-      "Idempotency-Key": `ppu-network-desired-${crypto.randomUUID()}`,
-    },
-    body: JSON.stringify(settings),
-  });
-}
-
 const inFlightSites = new Map<string, Promise<PPUSiteConfigurationPayload>>();
 
 /** The Sites page observes one PPU from two cards; simultaneous reads are one request. */
@@ -335,37 +240,4 @@ export function activateManagerPpuSiteDesired(
       }),
     },
   ));
-}
-
-export async function getManagerPpuNetworkCommissioning(
-  alias: string,
-): Promise<ManagerNetworkCommissioning | null> {
-  const response = await fetch(
-    `/api/manager/registry/${encodeURIComponent(alias)}/network-commissioning`,
-    { cache: "no-store", headers: { Accept: "application/json" } },
-  );
-  if (response.status === 404) return null;
-  const payload = await response.json().catch(() => null) as (ManagerNetworkCommissioningPayload & ErrorPayload) | null;
-  if (!response.ok || payload == null) throw requestError(response.status, payload);
-  return payload.commissioning;
-}
-
-export function commissionManagerPpuStaticNetwork(
-  alias: string,
-  settings: PPUNetworkDesiredInput,
-  rollbackTimeoutSeconds = 20,
-): Promise<ManagerNetworkCommissioningPayload> {
-  return jsonRequest<ManagerNetworkCommissioningPayload>(
-    `/api/manager/registry/${encodeURIComponent(alias)}/network-commissioning`,
-    {
-      method: "POST",
-      headers: {
-        "Idempotency-Key": `ppu-network-commissioning-${crypto.randomUUID()}`,
-      },
-      body: JSON.stringify({
-        desired: settings,
-        rollback_timeout_s: rollbackTimeoutSeconds,
-      }),
-    },
-  );
 }

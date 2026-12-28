@@ -21,8 +21,15 @@ function reads(page: Page, pattern: RegExp) {
 
 const BOOTSTRAP = /\/registry\/[^/]+\/bootstrap$/;
 
-async function openPpu(page: Page, section: RegExp) {
+async function openPpu(page: Page, section: RegExp, seen?: number[]) {
   await page.goto("/engineering");
+  if (seen) {
+    // EMode opens on Programming, which reads the status once. Count the PPU pages apart from it.
+    await expect.poll(() => seen.length).toBeGreaterThan(0);
+    await page.waitForTimeout(1_500);
+    expect(seen).toHaveLength(1);
+    seen.length = 0;
+  }
   await page.getByRole("button", { name: "PPU", exact: true }).click();
   await page.getByRole("button", { name: section }).last().click(); // the PPU section, below the global one
 }
@@ -50,14 +57,14 @@ async function settledThenManual(page: Page, seen: number[], control: RegExp) {
 test("an open Platform page reads a settled PPU once, then only on request", async ({ page }) => {
   await mockManager(page, { ppus: [{ ...Z2, operationState: "IDLE" }] });
   const seen = reads(page, BOOTSTRAP);
-  await openPpu(page, /^Platform/);
+  await openPpu(page, /^Platform/, seen);
   await settledThenManual(page, seen, /Refresh Status/);
 });
 
 test("an open Overview reads the Platform status once, then only on request", async ({ page }) => {
   await mockManager(page, { ppus: [{ ...Z2, operationState: "IDLE" }] });
   const seen = reads(page, BOOTSTRAP);
-  await openPpu(page, /^Overview/);
+  await openPpu(page, /^Overview/, seen);
   await settledThenManual(page, seen, /^Refresh$/);
 });
 

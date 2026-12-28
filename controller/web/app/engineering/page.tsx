@@ -3,7 +3,6 @@
 import { Fragment, useState, useSyncExternalStore } from "react";
 import { useI18n } from "../i18n";
 import { useWorkspaceSession } from "../workspace-session";
-import GatewaySettingsPanel from "./gateway-settings";
 import LoopbackTest from "./loopback-test";
 import OpenOcdControlPlaneTest from "./openocd-control-plane-test";
 import PpuOverviewPage from "./ppu-overview-page";
@@ -20,23 +19,14 @@ import "./engineering-nav-groups.css";
 import "./ppu-site-registry-live.css";
 
 const sections = [
-  ["overview", "engineering.overview", "⌂"],
-  ["ppu-sites", "engineering.ppuSites", "▤"],
   ["programming", "engineering.programming", "▶"],
+  ["ppu-sites", "engineering.ppuSites", "▤"],
   ["diagnostics", "engineering.diagnostics", "∿"],
-  ["logs", "engineering.logs", "▧"],
-  ["tools", "engineering.tools", "⌘"],
-  ["settings", "engineering.settings", "⚙"],
 ] as const;
 
 const navGroupLabels = {
-  overview: { "zh-TW": "主要工作", "en-US": "WORKFLOW" },
+  programming: { "zh-TW": "主要工作", "en-US": "WORKFLOW" },
   diagnostics: { "zh-TW": "疑難排解", "en-US": "TROUBLESHOOTING" },
-  tools: { "zh-TW": "進階設定", "en-US": "ADVANCED" },
-} as const;
-
-const settingsSubgroupLabels = {
-  communication: { "zh-TW": "通訊政策", "en-US": "COMMUNICATION POLICY" },
 } as const;
 
 type PpuSection = "overview" | "platform" | "registration" | "sites";
@@ -53,14 +43,11 @@ export default function EngineeringPage() {
   const [ppuExpanded, setPpuExpanded] = useState(false);
   const [diagnosticsSection, setDiagnosticsSection] = useState<DiagnosticsSection>("loopback");
   const [diagnosticsExpanded, setDiagnosticsExpanded] = useState(false);
-  const [settingsExpanded, setSettingsExpanded] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const active = emodeSection;
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
   const diagnosticsSurfaceActive = active === "diagnostics";
-  const settingsSurfaceActive = active === "settings";
   const ppuSurfaceActive = active === "ppu-sites";
-  const settingsLabel = locale === "zh-TW" ? "系統設定" : "System Configuration";
 
   function selectSection(id: (typeof sections)[number][0]) {
     if (id === "ppu-sites") {
@@ -71,11 +58,6 @@ export default function EngineeringPage() {
     if (id === "diagnostics") {
       setEmodeSection("diagnostics");
       setDiagnosticsExpanded(value => active === "diagnostics" ? !value : true);
-      return;
-    }
-    if (id === "settings") {
-      setEmodeSection("settings");
-      setSettingsExpanded(value => active === "settings" ? !value : true);
       return;
     }
     setEmodeSection(id);
@@ -109,7 +91,7 @@ export default function EngineeringPage() {
 
             <nav aria-label={t("engineering.title")} aria-busy={!hydrated}>
               {sections.map(([id, key, icon]) => {
-                const groupLabel = id === "overview" || id === "diagnostics" || id === "tools"
+                const groupLabel = id === "programming" || id === "diagnostics"
                   ? navGroupLabels[id][locale]
                   : null;
                 return (
@@ -215,39 +197,6 @@ export default function EngineeringPage() {
                           </div>
                         )}
                       </div>
-                    ) : id === "settings" ? (
-                      <div className="engineeringNavTreeGroup">
-                        <button
-                          type="button"
-                          disabled={!hydrated}
-                          className={active === id ? "active" : ""}
-                          aria-pressed={active === id}
-                          aria-expanded={settingsExpanded}
-                          title={settingsLabel}
-                          onClick={() => selectSection(id)}
-                        >
-                          <span className="engineeringNavIcon" aria-hidden="true">{icon}</span>
-                          <span className="engineeringNavLabel">{settingsLabel}</span>
-                          <span className="engineeringNavDisclosure" aria-hidden="true">{settingsExpanded ? "⌄" : "›"}</span>
-                        </button>
-                        {settingsExpanded && (
-                          <div className="engineeringNavChildren" role="group" aria-label={settingsLabel}>
-                            <div className="engineeringNavSubgroupLabel" data-settings-group="communication" aria-hidden="true">
-                              {settingsSubgroupLabels.communication[locale]}
-                            </div>
-                            <button
-                              type="button"
-                              disabled={!hydrated}
-                              className={settingsSurfaceActive ? "active" : ""}
-                              aria-pressed={settingsSurfaceActive}
-                              onClick={() => setEmodeSection("settings")}
-                            >
-                              <span className="engineeringNavTreeBranch" aria-hidden="true">└</span>
-                              <span className="engineeringNavLabel">Plasma Gateway</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
                     ) : (
                       <button
                         type="button"
@@ -278,7 +227,7 @@ export default function EngineeringPage() {
             </button>
           </aside>
 
-          <section className={`engineeringCanvas ${active === "programming" ? "programmingActive" : diagnosticsSurfaceActive ? "diagnosticsActive" : settingsSurfaceActive ? "settingsActive" : ppuSurfaceActive ? "ppuSitesActive" : ""}`}>
+          <section className={`engineeringCanvas ${active === "programming" ? "programmingActive" : diagnosticsSurfaceActive ? "diagnosticsActive" : ppuSurfaceActive ? "ppuSitesActive" : ""}`}>
             {active === "programming" ? (
               <ManagedProgrammingWorkspace />
             ) : active === "ppu-sites" && ppuSection === "platform" ? (
@@ -289,23 +238,10 @@ export default function EngineeringPage() {
               <PpuSitesPage />
             ) : active === "ppu-sites" ? (
               <PpuOverviewPage onNavigate={selectPpuSection} />
-            ) : active === "diagnostics" && diagnosticsSection === "openocd" ? (
+            ) : diagnosticsSection === "openocd" ? (
               <OpenOcdControlPlaneTest />
-            ) : active === "diagnostics" && diagnosticsSection === "loopback" ? (
-              <LoopbackTest />
-            ) : active === "settings" ? (
-              <GatewaySettingsPanel />
             ) : (
-              <div className="engineeringPlaceholder">
-                <small>{t("engineering.comingSoon")}</small>
-                <h2>{active === "settings" ? settingsLabel : t(sections.find(([sectionId]) => sectionId === active)?.[1] ?? "engineering.overview")}</h2>
-                <p>{t("engineering.placeholder")}</p>
-                <div className="engineeringSlotGrid" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                </div>
-              </div>
+              <LoopbackTest />
             )}
           </section>
         </div>

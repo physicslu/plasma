@@ -4,11 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observeManagerEvents } from "../manager-events";
 import {
   getManagerRegistry,
-  type ManagerRegistryEntry,
   type ManagerRegistryPayload,
 } from "./ppu-registry-api";
 import PpuRuntimeDeployment from "./ppu-runtime-deployment";
-import BundleProgramming from "./bundle-programming";
 
 export default function PpuRuntimeDeploymentPage() {
   const [registry, setRegistry] = useState<ManagerRegistryPayload | null>(null);
@@ -114,10 +112,6 @@ export default function PpuRuntimeDeploymentPage() {
           <h3>{loading ? "Loading PPU inventory..." : "No known PPU connection"}</h3>
           <p>Add a PPU connection from Registration before Platform inspection or maintenance. Programming Registration itself is not required.</p>
         </section>
-      )}
-
-      {selectedEntry?.alias && selectedEntry.lifecycle === "commissioned" && (
-        <BundleProgramming key={`programming-${selectedEntry.alias}`} alias={selectedEntry.alias} />
       )}
     </section>
   );

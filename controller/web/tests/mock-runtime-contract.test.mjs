@@ -15,12 +15,9 @@ test("Mock runtime settings are server-owned and exposed only in Mock Demo", () 
   assert.match(apiSource, /method: "POST"/);
   assert.doesNotMatch(pageSource, /\["mock", "engineering\.settings",\s*"◇"\]/);
   assert.doesNotMatch(pageSource, /MockRuntimeSettingsPanel|settingsSection|mockLabel|data-settings-group="simulation"/);
-  assert.match(pageSource, /<GatewaySettingsPanel \/>/);
   assert.match(mockPage, /<MockRuntimeSettingsPanel onAppliedSettings=/);
   assert.match(apiSource, /\?scope=mock-fleet/);
   assert.match(pageSource, /className="engineeringNavTreeGroup"/);
-  assert.match(pageSource, /aria-expanded=\{settingsExpanded\}/);
-  assert.match(pageSource, /settingsSurfaceActive = active === "settings"/);
 });
 
 test("Mock Demo UI preserves 0.1 percent resolution and its 1 MiB image limit", () => {
@@ -48,7 +45,7 @@ test("Mock settings page includes operator explanation and test methods", () => 
   assert.match(panelSource, /不能宣稱 Z2、FPGA、socket、OpenOCD 或真實 IC programming 已驗證/);
 });
 
-test("Mock and Gateway test methods share one explicit numbering contract", () => {
+test("Mock test methods use one explicit numbering contract", () => {
   assert.match(sharedSettingsCss, /counter-reset:\s*settings-test-step/);
   assert.match(sharedSettingsCss, /counter-increment:\s*settings-test-step/);
   assert.match(sharedSettingsCss, /content:\s*counter\(settings-test-step\)\s*"："/);

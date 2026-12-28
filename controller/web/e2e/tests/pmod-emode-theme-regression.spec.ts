@@ -101,7 +101,7 @@ test("Pmod Facility packs different-width PPU cards without changing Site card d
 test("Emode managed backend status and EMode label retain readable Light and Dark theme colors", async ({ page }) => {
   await installMockProvider(page);
   await page.goto("/engineering");
-  await page.locator(".engineeringWorkspace nav button").nth(2).click();
+  await page.locator(".engineeringSidebar nav").getByRole("button", { name: /^(Programming|燒錄)$/ }).click();
   const gateway = page.locator(".engineeringProgrammingV2Header .engineeringGateway");
   await expect(gateway).toBeVisible();
   await expect(gateway.getByTestId("managed-backend")).toContainText("ONLINE");
@@ -145,7 +145,7 @@ test("Emode v2 keeps workspace density while Programming Job follows the shared 
   await page.goto("/engineering");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator(".engineeringSidebar")).toBeVisible();
-  await page.locator(".engineeringWorkspace nav button").nth(2).click();
+  await page.locator(".engineeringSidebar nav").getByRole("button", { name: /^(Programming|燒錄)$/ }).click();
   const ppuSelect = page.getByLabel("Engineering PPU", { exact: true });
   await expect(ppuSelect).toBeVisible();
 

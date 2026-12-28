@@ -133,7 +133,8 @@ consumption; no production UI or deployment configuration changes here.
 
 ### Phase 1C — shared Controller live observation (candidate)
 
-Engineering Settings → Controller Live Updates admits the separately provisioned
+The Console has no control for this: no installer provisions the two SSE
+credentials, so an installed product observes by REST polling. A client admits the
 SSE read credential via the Phase 1B POST endpoint. One native EventSource per
 browser tab is shared across EMode/PMode and observes only `fleet`, `batch`,
 `cycle`, and `resync` invalidations. The credential is held only in tab memory

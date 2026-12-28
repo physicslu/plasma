@@ -123,17 +123,17 @@ The backend/domain enum remains the full canonical name (`ERASE`, `PROGRAM`, `VE
 
 Engineering Mode remains an extensible engineering workspace rather than a second copy of the Production Console.
 
-Extension areas are:
+Its areas are:
 
 ```text
-Overview
-PPU / Sites
 Programming
+PPU / Sites
 Diagnostics
-Logs
-Tools
-Settings
 ```
+
+EMode opens on `Programming`. An area gets a navigation entry only when it has a
+working function; there are no placeholder pages. Opening or switching a page
+never starts a Job or a diagnostic.
 
 `Programming` is the first implemented engineering work area. It provides a single-target programming workbench based on canonical:
 
