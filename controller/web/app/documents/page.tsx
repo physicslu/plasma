@@ -450,10 +450,6 @@ function PpuSetupExampleRail({ zh }: { zh: boolean }) {
             <div><small>Authorization</small><strong>Authorized</strong></div>
             <div><small>Runtime</small><strong>Active</strong></div>
             <div><small>Platform Release</small><strong>0.2.1</strong></div>
-            <div><small>PS Loop</small><strong>Available</strong></div>
-          </div>
-          <div className="documentMockForm">
-            <div className="documentMockActions"><span>Run PS Loop Test</span></div>
           </div>
         </div>
       </section>
@@ -923,7 +919,7 @@ function TopicContent({ topic, zh }: { topic: Topic; zh: boolean }) {
 
             <section className="documentProcedureSection">
               <DocumentSectionHeading number={5} title={zh ? "Platform 維護" : "Maintain the Platform"} summary={zh ? "使用獨立的 Platform Maintenance boundary 維護 Bootstrap 與 Runtime。" : "Use the separate Platform Maintenance boundary for Bootstrap and Runtime maintenance."} />
-              <p>{zh ? "進入 PPU → Platform。此頁負責 Bootstrap、Runtime、Platform Release、Platform Maintenance authorization 與 PS Loop Test；與 Programming Registration lifecycle 分離。" : "Open PPU → Platform. This surface owns Bootstrap, Runtime, Platform Release, Platform Maintenance authorization, and the PS Loop Test; it is separate from the Programming Registration lifecycle."}</p>
+              <p>{zh ? "進入 PPU → Platform。此頁負責 Bootstrap、Runtime、Platform Release 與 Platform Maintenance authorization；與 Programming Registration lifecycle 分離。" : "Open PPU → Platform. This surface owns Bootstrap, Runtime, Platform Release, and Platform Maintenance authorization; it is separate from the Programming Registration lifecycle."}</p>
               <div className="documentCompactProcedure">
                 {(zh ? [
                   "選擇已知 PPU 並確認 Bootstrap / Platform capability",
@@ -931,14 +927,14 @@ function TopicContent({ topic, zh }: { topic: Topic; zh: boolean }) {
                   "選擇 Platform Release package 與 SHA-256 sidecar",
                   "確認 PPU ID / Facility ID / Display Name",
                   "按 Update with the PPU Release package",
-                  "等待 Runtime Active，必要時執行 Run PS Loop Test",
+                  "等待 Runtime Active，必要時到 Diagnostics 選擇這台 PPU 並測試",
                 ] : [
                   "Select a known PPU and confirm Bootstrap / Platform capability",
                   "Enter the Platform Maintenance Pairing Token and select Authorize Platform Maintenance",
                   "Select the Platform Release package and SHA-256 sidecar",
                   "Confirm PPU ID / Facility ID / Display Name",
                   "Select Update with the PPU Release package",
-                  "Wait for Runtime Active and run the PS Loop Test when needed",
+                  "Wait for Runtime Active; when needed, choose this PPU in Diagnostics and test it",
                 ]).map((step, index) => <div key={step}><span>{index + 1}</span><p>{step}</p></div>)}
               </div>
               <DocumentCallout label={zh ? "Platform Maintenance · Not Supported" : "Platform Maintenance · Not Supported"}>

@@ -3,8 +3,7 @@
 import { Fragment, useState, useSyncExternalStore } from "react";
 import { useI18n } from "../i18n";
 import { useWorkspaceSession } from "../workspace-session";
-import LoopbackTest from "./loopback-test";
-import OpenOcdControlPlaneTest from "./openocd-control-plane-test";
+import DiagnosticsPage from "./diagnostics-page";
 import PpuOverviewPage from "./ppu-overview-page";
 import PpuRegistrationPage from "./ppu-registration-page";
 import PpuRuntimeDeploymentPage from "./ppu-runtime-deployment-page";
@@ -30,7 +29,6 @@ const navGroupLabels = {
 } as const;
 
 type PpuSection = "overview" | "platform" | "registration" | "sites";
-type DiagnosticsSection = "loopback" | "openocd";
 
 function subscribeHydration(): () => void {
   return () => {};
@@ -41,8 +39,6 @@ export default function EngineeringPage() {
   const { emodeSection, setEmodeSection } = useWorkspaceSession();
   const [ppuSection, setPpuSection] = useState<PpuSection>("overview");
   const [ppuExpanded, setPpuExpanded] = useState(false);
-  const [diagnosticsSection, setDiagnosticsSection] = useState<DiagnosticsSection>("loopback");
-  const [diagnosticsExpanded, setDiagnosticsExpanded] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const active = emodeSection;
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
@@ -55,11 +51,6 @@ export default function EngineeringPage() {
       setPpuExpanded(value => active === "ppu-sites" ? !value : true);
       return;
     }
-    if (id === "diagnostics") {
-      setEmodeSection("diagnostics");
-      setDiagnosticsExpanded(value => active === "diagnostics" ? !value : true);
-      return;
-    }
     setEmodeSection(id);
   }
 
@@ -69,11 +60,6 @@ export default function EngineeringPage() {
     setEmodeSection("ppu-sites");
   }
 
-  function selectDiagnosticsSection(id: DiagnosticsSection) {
-    setDiagnosticsSection(id);
-    setDiagnosticsExpanded(true);
-    setEmodeSection("diagnostics");
-  }
 
   return (
     <main className={`engineeringPage ${sidebarCollapsed ? "sidebarCollapsed" : ""}`}>
@@ -157,46 +143,6 @@ export default function EngineeringPage() {
                           </div>
                         )}
                       </div>
-                    ) : id === "diagnostics" ? (
-                      <div className="engineeringNavTreeGroup">
-                        <button
-                          type="button"
-                          disabled={!hydrated}
-                          className={active === id ? "active" : ""}
-                          aria-pressed={active === id}
-                          aria-expanded={diagnosticsExpanded}
-                          title={t(key)}
-                          onClick={() => selectSection(id)}
-                        >
-                          <span className="engineeringNavIcon" aria-hidden="true">{icon}</span>
-                          <span className="engineeringNavLabel">{t(key)}</span>
-                          <span className="engineeringNavDisclosure" aria-hidden="true">{diagnosticsExpanded ? "⌄" : "›"}</span>
-                        </button>
-                        {diagnosticsExpanded && (
-                          <div className="engineeringNavChildren" role="group" aria-label="Diagnostics">
-                            <button
-                              type="button"
-                              disabled={!hydrated}
-                              className={diagnosticsSurfaceActive && diagnosticsSection === "loopback" ? "active" : ""}
-                              aria-pressed={diagnosticsSurfaceActive && diagnosticsSection === "loopback"}
-                              onClick={() => selectDiagnosticsSection("loopback")}
-                            >
-                              <span className="engineeringNavTreeBranch" aria-hidden="true">├</span>
-                              <span className="engineeringNavLabel">{locale === "zh-TW" ? "Loopback 測試" : "Loopback Test"}</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={!hydrated}
-                              className={diagnosticsSurfaceActive && diagnosticsSection === "openocd" ? "active" : ""}
-                              aria-pressed={diagnosticsSurfaceActive && diagnosticsSection === "openocd"}
-                              onClick={() => selectDiagnosticsSection("openocd")}
-                            >
-                              <span className="engineeringNavTreeBranch" aria-hidden="true">└</span>
-                              <span className="engineeringNavLabel">OpenOCD Control Plane</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
                     ) : (
                       <button
                         type="button"
@@ -238,10 +184,8 @@ export default function EngineeringPage() {
               <PpuSitesPage />
             ) : active === "ppu-sites" ? (
               <PpuOverviewPage onNavigate={selectPpuSection} />
-            ) : diagnosticsSection === "openocd" ? (
-              <OpenOcdControlPlaneTest />
             ) : (
-              <LoopbackTest />
+              <DiagnosticsPage />
             )}
           </section>
         </div>

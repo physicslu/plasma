@@ -4,6 +4,8 @@ import test from "node:test";
 
 const engineering = await readFile(new URL("../app/engineering/page.tsx", import.meta.url), "utf8");
 const loopback = await readFile(new URL("../app/engineering/loopback-test.tsx", import.meta.url), "utf8");
+const diagnosticsPage = await readFile(new URL("../app/engineering/diagnostics-page.tsx", import.meta.url), "utf8");
+const registryRoute = await readFile(new URL("../app/api/manager/registry/[...path]/route.ts", import.meta.url), "utf8");
 const api = await readFile(new URL("../app/engineering/diagnostics-api.ts", import.meta.url), "utf8");
 const managerBff = await readFile(new URL("../app/api/manager/diagnostics/loopback/route.ts", import.meta.url), "utf8");
 const managedBff = await readFile(new URL("../../../controller/bff/src/manager-bff.ts", import.meta.url), "utf8");
@@ -14,22 +16,21 @@ const css = await readFile(new URL("../app/engineering/loopback-test.css", impor
 const evidenceCss = await readFile(new URL("../app/engineering/diagnostics-evidence.css", import.meta.url), "utf8");
 const resultCss = await readFile(new URL("../app/engineering/loopback-test-results.css", import.meta.url), "utf8");
 
-test("Diagnostics exposes Loopback Test as an EMode tree child", () => {
-  assert.match(engineering, /type DiagnosticsSection = "loopback"/);
-  assert.match(engineering, /<LoopbackTest \/>/);
-  assert.match(engineering, /engineeringNavTreeGroup/);
-  assert.match(engineering, /Loopback Test/);
+test("Diagnostics is one page with an explicit target PPU that is never preselected", () => {
+  assert.match(engineering, /<DiagnosticsPage \/>/);
+  assert.doesNotMatch(engineering, /DiagnosticsSection|<LoopbackTest|<OpenOcdControlPlaneTest/);
+  assert.match(diagnosticsPage, /const \[alias, setAlias\] = useState\(""\)/);
+  assert.equal((diagnosticsPage.match(/setAlias\(/g) ?? []).length, 1); // only the operator's choice
+  assert.match(diagnosticsPage, /disabled=\{!ppus \|\| running\}/);
+  assert.match(diagnosticsPage, /key=\{target\.alias\}/);
 });
 
-test("loopback path keeps Control Console and Plasma Manager fixed while endpoints fill upstream nodes", () => {
-  assert.match(loopback, /endpointIndex: Record<LoopbackEndpoint, number> = \{ ps: 2, pl: 3, ic: 4 \}/);
+test("loopback path shows only the nodes this test crosses; PL and IC are not offered", () => {
   assert.match(loopback, /\{ label: "CONTROL CONSOLE", detail: "Operator UI" \}/);
   assert.match(loopback, /\{ label: "PLASMA MANAGER", detail: "Fleet control plane" \}/);
-  assert.match(loopback, /\{ label: "PS", detail: "Processing System", endpoint: "ps" \}/);
-  assert.match(loopback, /\{ label: "PL", detail: "Programmable Logic", endpoint: "pl" \}/);
-  assert.match(loopback, /\{ label: "IC", detail: "Diagnostic FW", endpoint: "ic" \}/);
-  assert.match(loopback, /index <= selectedIndex \? "active" : ""/);
-  assert.match(loopback, /Control Console → Plasma Manager → PS → PL → IC → PL → PS → Plasma Manager → Control Console/);
+  assert.match(loopback, /\{ label: "PS", detail: "Processing System" \}/);
+  assert.doesNotMatch(loopback, /label: "PL"|label: "IC"|setEndpoint|LoopbackEndpoint/);
+  assert.match(loopback, /Control Console → Plasma Manager → PPU \{alias\} PS → Plasma Manager → Control Console/);
   assert.doesNotMatch(loopback, /endpoint: "manager"|endpoint: "control-console"/);
   assert.doesNotMatch(loopback, /Disable/);
   assert.doesNotMatch(loopback, /\bNC\b|\bNO\b/);
@@ -74,8 +75,13 @@ test("Manager BFF namespace stays in Vinext", () => {
   assert.doesNotMatch(vite, /proxy:|PLASMA_GATEWAY_PROXY_URL|localGatewayProxyTarget/);
 });
 
-test("PS loopback uses the same workspace API base and shared Manager BFF relay as Programming", () => {
-  assert.match(api, /fetch\(`\$\{apiBase\}\/api\/engineering\/diagnostics\/loopback`/);
+test("PS loopback names its PPU and uses the shared Manager BFF relay, never the hidden managed selection", () => {
+  assert.match(api, /fetch\(`\/api\/manager\/registry\/\$\{encodeURIComponent\(alias\)\}\/diagnostics\/loopback`/);
+  assert.match(api, /success\.manager\.ppu_alias !== alias/);
+  assert.match(api, /diagnostic_target_mismatch/);
+  assert.doesNotMatch(loopback + api + diagnosticsPage, /apiBase|useWorkspaceSession/);
+  assert.match(registryRoute, /relayManagerPpuAliasRequest\(request, parsed\.alias, `\/api\/engineering\/diagnostics\/\$\{parsed\.diagnostic\}`\)/);
+  assert.match(registryRoute, /parts\[2\] === "loopback" \|\| parts\[2\] === "openocd-control-plane"/);
   assert.doesNotMatch(api, /fetch\("\/api\/manager\/diagnostics\/loopback"/);
   assert.match(api, /success\.manager\?\.relay !== "pass-through"/);
   assert.match(api, /manager_relay_unverified/);
@@ -91,10 +97,9 @@ test("PS loopback uses the same workspace API base and shared Manager BFF relay 
   assert.match(loopback, /Control Console \(Browser\) → Web BFF → Plasma Manager → PPU REST Gateway → Plasma Server → PS/);
 });
 
-test("Phase 0 still executes only the PS production real path and defaults to the executable endpoint", () => {
-  assert.match(loopback, /useState<LoopbackEndpoint>\("ps"\)/);
-  assert.match(loopback, /setEndpoint\("ps"\)/);
-  assert.match(loopback, /endpoint !== "ps"/);
+test("only the PS production real path is executed", () => {
+  assert.match(api, /endpoint: "ps";/);
+  assert.match(loopback, /endpoint: "ps",/);
   assert.match(loopback, /executePsLoopbackCase/);
   assert.match(loopback, /does not use MockInterface/);
   assert.match(loopback, /never falls back to Mock/);

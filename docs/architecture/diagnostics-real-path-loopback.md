@@ -45,7 +45,7 @@ Plasma Gateway
 Plasma Server
 ```
 
-PMode, EMode and Loopback share the Workspace API base. When Manager routing is configured, that base is the same-origin Managed PPU BFF path. Managed Mode never silently falls back to a stored direct Plasma Gateway Endpoint.
+EMode -> Diagnostics is one page. The operator chooses the target PPU there: nothing is preselected, choosing a PPU starts nothing, and every request and result names the PPU. The Console's managed PPU selection does not decide the target. Managed Mode never silently falls back to a stored direct Plasma Gateway Endpoint.
 
 ### Loopback selected
 
@@ -106,10 +106,11 @@ The Managed Mode request reaches this same production PPU endpoint through BFF a
 Managed browser request:
 
 ```text
-POST <workspace-api-base>/api/engineering/diagnostics/loopback
+POST /api/manager/registry/{alias}/diagnostics/loopback
+POST /api/manager/registry/{alias}/diagnostics/openocd-control-plane
 ```
 
-For a Managed Workspace base, the same-origin BFF forwards the request to the configured Manager. Manager resolves the configured PPU alias from its registry and forwards only the explicitly allowlisted PPU diagnostic route.
+The same-origin BFF forwards the request to the configured Manager for the PPU named in the path. Manager resolves that alias from its registry, requires a registered (`commissioned`) PPU and forwards only the explicitly allowlisted PPU diagnostic route. A PPU that is paired but not registered has one PS test, `POST /api/manager/registry/{alias}/bootstrap/ps-loopback`, which the maintenance authorization admits; the same page offers it.
 
 Neither BFF nor Manager accepts a caller-controlled destination URL.
 
@@ -172,7 +173,7 @@ Managed Mode success additionally carries Manager relay evidence:
 
 ```text
 manager.relay          pass-through
-manager.ppu_alias      configured selected PPU
+manager.ppu_alias      the PPU that answered
 manager.manager_rtt_ms observed Manager relay RTT
 ```
 
@@ -181,7 +182,7 @@ manager.manager_rtt_ms observed Manager relay RTT
 The browser independently checks all of the following before displaying PASS:
 
 1. HTTP request completed successfully.
-2. Manager relay evidence is present and identifies the configured managed PPU.
+2. Manager relay evidence is present and names the PPU the operator chose.
 3. response `endpoint == ps` and `source == ps`.
 4. `test_id` and `sequence` match the request.
 5. transform is `echo`.

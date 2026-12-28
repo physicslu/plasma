@@ -40,10 +40,10 @@ type ErrorPayload = {
 };
 
 export async function executeOpenOcdControlPlane(
-  apiBase: string,
+  alias: string,
   request: OpenOcdControlPlaneRequest,
 ): Promise<OpenOcdControlPlaneResponse> {
-  const response = await fetch(`${apiBase}/api/engineering/diagnostics/openocd-control-plane`, {
+  const response = await fetch(`/api/manager/registry/${encodeURIComponent(alias)}/diagnostics/openocd-control-plane`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
@@ -73,6 +73,11 @@ export async function executeOpenOcdControlPlane(
       502,
       "openocd_control_plane_unverified",
       false,
+    );
+  }
+  if (success.manager.ppu_alias !== alias) {
+    throw new PlasmaApiError(
+      `The answer is from another PPU: ${success.manager.ppu_alias}`, 502, "diagnostic_target_mismatch", false,
     );
   }
   return success;

@@ -194,7 +194,7 @@ test("Manager registry BFF remains loopback-only and commissioning remains a Man
 test("registry BFF keeps desired-state relay, runtime activation, commissioning, and Bootstrap explicit", () => {
   assert.match(registryRoute, /export async function GET/);
   assert.match(registryRoute, /export async function POST/);
-  assert.match(registryEntryRoute, /"entry" \| "network" \| "network-commissioning" \| "sites" \| "site" \| "site-activation" \| "bootstrap"/);
+  assert.match(registryEntryRoute, /"entry" \| "network" \| "network-commissioning" \| "sites" \| "site" \| "site-activation" \| "diagnostics" \| "bootstrap"/);
   assert.match(registryEntryRoute, /relayManagerPpuAliasRequest\(request, parsed\.alias, "\/api\/settings\/ppu-network"\)/);
   assert.match(registryEntryRoute, /relayManagerPpuAliasRequest\(request, parsed\.alias, "\/api\/settings\/sites"\)/);
   assert.match(registryEntryRoute, /\/api\/settings\/sites\/activation/);
