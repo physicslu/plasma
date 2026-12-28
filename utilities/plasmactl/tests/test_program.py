@@ -944,3 +944,14 @@ def test_an_incomplete_event_sends_nothing(manager, args):
 def test_incomplete_order_reference_or_profile_sends_nothing(manager, tmp_path, image, extra):
     assert submit(manager, tmp_path, image, *extra) == 2
     assert manager.posts == [] and not (tmp_path / "journal.json").exists()
+
+
+def test_a_source_over_the_bundle_limit_is_refused_before_it_is_read(tmp_path):
+    source = tmp_path / "b.zip"
+    with source.open("wb") as stream:
+        stream.truncate(programming.MAX_SOURCE_BYTES)
+    assert len(programming._read_source(source)) == 21 * 1024 * 1024
+    with source.open("ab") as stream:
+        stream.write(b"x")
+    with pytest.raises(programming.FleetError, match="at most 21 MiB"):
+        programming._read_source(source)
