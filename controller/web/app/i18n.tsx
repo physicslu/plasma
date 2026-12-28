@@ -1,12 +1,15 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { ppuZh } from "./engineering/ppu-zh";
 
 export type Locale = "zh-TW" | "en-US";
+export type Translate = (key: string, values?: Record<string, string | number>) => string;
 type Catalog = Record<string, string>;
 
 const catalogs: Record<Locale, Catalog> = {
   "zh-TW": {
+    ...ppuZh,
     "programming.fileMissingBundle": "請選擇 Canonical Bundle v3（.zip）。",
     "programming.fileMissingImage": "請選擇 Programming Image（.bin）。",
     "programming.fileEmpty": "所選檔案為空檔案。",
@@ -335,7 +338,7 @@ const catalogs: Record<Locale, Catalog> = {
   },
 };
 
-type I18nContextValue = { locale: Locale; setLocale: (locale: Locale) => void; t: (key: string) => string };
+type I18nContextValue = { locale: Locale; setLocale: (locale: Locale) => void; t: Translate };
 const I18nContext = createContext<I18nContextValue | null>(null);
 const STORAGE_KEY = "plasma-locale";
 
@@ -375,7 +378,10 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => { document.documentElement.lang = locale; }, [locale]);
-  const value = useMemo<I18nContextValue>(() => ({ locale, setLocale, t: (key: string) => catalogs[locale][key] ?? catalogs["en-US"][key] ?? key }), [locale, setLocale]);
+  const value = useMemo<I18nContextValue>(() => ({ locale, setLocale, t: (key, values = {}) => Object.entries(values).reduce(
+    (text, [name, value]) => text.replaceAll(`{${name}}`, () => String(value)),
+    catalogs[locale][key] ?? catalogs["en-US"][key] ?? key,
+  ) }), [locale, setLocale]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 

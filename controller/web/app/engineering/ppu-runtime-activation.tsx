@@ -7,6 +7,7 @@ import {
   OperatorCard,
   OperatorMessage,
 } from "../operator-ui/operator-surface";
+import { useI18n } from "../i18n";
 import {
   activateManagerPpuSiteDesired,
   type ManagerRegistryEntry,
@@ -30,6 +31,7 @@ type P3Configuration = PPUSiteConfigurationPayload["site_configuration"] & {
 };
 
 export default function PpuRuntimeActivation({ entry, hasActiveExecution, tick }: Props) {
+  const { t } = useI18n();
   const alias = entry.alias;
   const [capability, setCapability] = useState<RuntimeActivationCapability | null>(null);
   const [payload, setPayload] = useState<PPUSiteConfigurationPayload | null>(null);
@@ -133,12 +135,12 @@ export default function PpuRuntimeActivation({ entry, hasActiveExecution, tick }
       <OperatorCard className="ppuSiteCard ppuCapabilitySummaryCard" ariaLabel="Site Desired Runtime Activation">
         <div className="ppuCapabilityCompactRow">
           <div>
-            <small>CAPABILITY</small>
-            <strong>Runtime Activation</strong>
+            <small>{t("CAPABILITY")}</small>
+            <strong>{t("Runtime Activation")}</strong>
           </div>
-          <span className="ppuReconciliationBadge" data-tone="muted">Not Supported</span>
+          <span className="ppuReconciliationBadge" data-tone="muted">{t("Not Supported")}</span>
         </div>
-        <p className="ppuCapabilityBoundaryNote">Runtime Activation is not supported by this PPU profile. This is a capability boundary, not a runtime fault.</p>
+        <p className="ppuCapabilityBoundaryNote">{t("Runtime Activation is not supported by this PPU profile. This is a capability boundary, not a runtime fault.")}</p>
       </OperatorCard>
     );
   }
@@ -147,46 +149,40 @@ export default function PpuRuntimeActivation({ entry, hasActiveExecution, tick }
     <OperatorCard className="ppuSiteCard" ariaLabel="Site Desired Runtime Activation">
       <header className="ppuSiteCardHeader">
         <div>
-          <h3>Runtime Activation</h3>
+          <h3>{t("Runtime Activation")}</h3>
           <p className="ppuSiteHeaderNote">
-            Activation is PPU-level. It quiesces new Job admission, restarts only the Plasma Server, reloads the canonical Site Desired configuration, then verifies the same PPU identity and Runtime reconciliation.
+            {t("Activation is PPU-level. It quiesces new Job admission, restarts only the Plasma Server, reloads the canonical Site Desired configuration, then verifies the same PPU identity and Runtime reconciliation.")}
           </p>
         </div>
         <span className="ppuReconciliationBadge" data-tone={badgeTone}>
-          {badgeLabel}
+          {t(badgeLabel)}
         </span>
       </header>
 
-      {capabilityUnsupported ? (
-        <OperatorMessage className="ppuRegistryMessage warning" tone="warning" role="status">
-          <strong>Runtime Activation:</strong> Not supported by this PPU profile. This is a capability boundary, not a runtime fault.
-        </OperatorMessage>
-      ) : (
-        <OperatorMessage className="ppuRegistryMessage warning" tone="warning" role="status">
-          <strong>All-Site impact:</strong> activating saved Desired configuration restarts the PPU programming server. It never applies unsaved Browser Drafts, and it is rejected if execution is active or the saved Desired revision changes before activation.
-        </OperatorMessage>
-      )}
-      {error && <OperatorMessage className="ppuRegistryMessage error" tone="error" role="alert">{error}</OperatorMessage>}
-      {notice && <OperatorMessage className="ppuRegistryMessage success" tone="success" role="status">{notice}</OperatorMessage>}
+      <OperatorMessage className="ppuRegistryMessage warning" tone="warning" role="status">
+        <strong>{t("All-Site impact:")}</strong> {t("activating saved Desired configuration restarts the PPU programming server. It never applies unsaved Browser Drafts, and it is rejected if execution is active or the saved Desired revision changes before activation.")}
+      </OperatorMessage>
+      {error && <OperatorMessage className="ppuRegistryMessage error" tone="error" role="alert">{t(error)}</OperatorMessage>}
+      {notice && <OperatorMessage className="ppuRegistryMessage success" tone="success" role="status">{t(notice)}</OperatorMessage>}
 
       {!capabilityUnsupported && (
         <div className="ppuConfigurationStateFlow" aria-label="Desired runtime activation flow">
           <article className="ppuConfigurationStateStep" data-tone="info">
-            <small>Desired Revision</small>
-            <strong>{desiredRuntimeRevision ? desiredRuntimeRevision.slice(0, 18) + "…" : "Unavailable"}</strong>
-            <span>Aggregate revision is derived from all canonical per-Site Desired revisions.</span>
+            <small>{t("Desired Revision")}</small>
+            <strong>{desiredRuntimeRevision ? desiredRuntimeRevision.slice(0, 18) + "…" : t("Unavailable")}</strong>
+            <span>{t("Aggregate revision is derived from all canonical per-Site Desired revisions.")}</span>
           </article>
           <span className="ppuConfigurationStateArrow" aria-hidden="true">→</span>
           <article className="ppuConfigurationStateStep" data-tone={hasActiveExecution ? "danger" : "healthy"}>
-            <small>Execution Gate</small>
-            <strong>{hasActiveExecution ? "Busy" : "Quiesce on activation"}</strong>
-            <span>Server-authoritative admission gate closes the idle-check → restart race.</span>
+            <small>{t("Execution Gate")}</small>
+            <strong>{t(hasActiveExecution ? "Busy" : "Quiesce on activation")}</strong>
+            <span>{t("Server-authoritative admission gate closes the idle-check → restart race.")}</span>
           </article>
           <span className="ppuConfigurationStateArrow" aria-hidden="true">→</span>
           <article className="ppuConfigurationStateStep" data-tone={reconciliation === "in_sync" ? "healthy" : "warning"}>
-            <small>Runtime</small>
-            <strong>{reconciliation === "in_sync" ? "In Sync" : "Reconcile after restart"}</strong>
-            <span>Identity and Desired revision are revalidated after Plasma Server restart.</span>
+            <small>{t("Runtime")}</small>
+            <strong>{t(reconciliation === "in_sync" ? "In Sync" : "Reconcile after restart")}</strong>
+            <span>{t("Identity and Desired revision are revalidated after Plasma Server restart.")}</span>
           </article>
         </div>
       )}
@@ -197,13 +193,13 @@ export default function PpuRuntimeActivation({ entry, hasActiveExecution, tick }
           variant="primary"
           type="button"
           disabled={Boolean(blockReason) || activating}
-          title={blockReason ?? "Apply saved Site Desired configuration by controlled Plasma Server restart"}
+          title={t(blockReason ?? "Apply saved Site Desired configuration by controlled Plasma Server restart")}
           onClick={() => void activate()}
         >
-          {activating ? "Activating…" : "Activate Desired Configuration"}
+          {t(activating ? "Activating…" : "Activate Desired Configuration")}
         </OperatorButton>
       </OperatorActions>
-      {blockReason && <p className="ppuSiteNote"><strong>Activation status:</strong> {blockReason}</p>}
+      {blockReason && <p className="ppuSiteNote"><strong>{t("Activation status:")}</strong> {t(blockReason)}</p>}
     </OperatorCard>
   );
 }

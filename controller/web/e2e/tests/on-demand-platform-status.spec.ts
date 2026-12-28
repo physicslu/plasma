@@ -150,7 +150,7 @@ test("the two Sites cards share one timer and one request", async ({ page }) => 
         actual: { enabled: true, interface: "openocd", target: null, state: "idle", current_job_id: null } }] } } }));
   const seen = reads(page, /\/registry\/[^/]+\/sites$/);
   await openPpu(page);
-  await page.locator("summary", { hasText: "Sites" }).click();
+  await page.getByLabel("Site Configuration", { exact: true }).locator("summary").first().click();
   await expect(page.getByLabel("Site Desired Runtime Activation")).toBeVisible();
   await expect(page.getByLabel("Programming Site Configuration")).toBeVisible();
   await page.waitForTimeout(1_000);

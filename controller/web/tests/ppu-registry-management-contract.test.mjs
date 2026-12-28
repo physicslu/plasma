@@ -24,8 +24,12 @@ test("PPU is one EMode page without subpages", () => {
 });
 
 test("the PPU page shows identity, class, health and Site counts of the chosen PPU", () => {
-  for (const text of ["PPU ID", "Display Name", "Facility", "Class", "Connectivity", "Health", "MOCK PPU"]) assert.ok(ppuPage.includes(text), text);
-  assert.match(ppuPage, /\{sites\.total\} reported · \{sites\.ready\} ready · \{sites\.busy\} busy · \{sites\.fault\} fault/);
+  for (const text of ["PPU ID", "Connectivity", "Health", "MOCK PPU"]) assert.ok(ppuPage.includes(text), text);
+  for (const text of ["PPU ID", "Display Name", "Facility", "Class"]) assert.ok(deployment.includes(text), text);
+  assert.match(ppuPage, /\{total\} reported · \{ready\} ready · \{busy\} busy · \{fault\} fault/);
+  // One status card: the state names are in the table, the Platform data in this card.
+  assert.equal((ppuPage + deployment).match(/aria-label="Selected PPU"/g).length, 1);
+  assert.doesNotMatch(deployment, /Platform Summary/);
   assert.match(ppuUiState, /A canonical PPU identity conflict was detected/);
   assert.match(ppuUiState, /explicit Force Deployment under Update/);
 });
@@ -49,10 +53,13 @@ test("the page owns the connection and Registration; pairing and deployment stay
   // Disable and Remove stay blocked while a Job runs; the choice of PPU is fixed while an operation runs.
   assert.equal((ppuPage.match(/disabled=\{!registryMutable \|\| activeExecution \|\| busy\}/g) ?? []).length, 2);
   assert.match(ppuPage, /disabled=\{busy\} onClick=\{\(\) => setSelectedAlias/);
+  // Both are in the collapsed connection area, away from Register and Update.
+  const connection = ppuPage.slice(ppuPage.indexOf('aria-label="Connection Management"'));
+  for (const text of ["Disable Registration", "Remove Connection", "Confirm Remove"]) assert.ok(connection.includes(text), text);
 });
 
 test("Registration keeps Lifecycle, Connectivity, and Health as orthogonal observations", () => {
-  assert.match(ppuPage, /<th>Registration<\/th><th>Connectivity<\/th><th>Health<\/th>/);
+  assert.match(ppuPage, /"Registration", "Connectivity", "Health"/);
   assert.match(ppuPage, /\[lifecycleState\(item\), connectivityState\(itemView\), healthState\(itemView\)\]/);
   assert.match(ppuUiState, /entry\.lifecycle === "commissioned"/);
   assert.match(ppuUiState, /fleetView\.transport_state === "unreachable"/);
@@ -98,15 +105,15 @@ test("PPU topology remains observed while Site desired configuration is PPU-owne
   assert.match(ppuSiteDesiredCore, /Desired Enabled/);
   assert.match(ppuSiteDesiredCore, /Desired Interface/);
   assert.doesNotMatch(ppuSiteDesiredCore, /Desired Target/); // ICPN is selected per Job
-  assert.match(ppuSiteDesiredCore, /<th>Runtime<\/th>/);
-  assert.match(ppuSiteDesiredCore, /<th>Reconciliation<\/th>/);
+  assert.match(ppuSiteDesiredCore, /<th>\{t\("Runtime"\)\}<\/th>/);
+  assert.match(ppuSiteDesiredCore, /<th>\{t\("Reconciliation"\)\}<\/th>/);
   assert.match(ppuSiteDesiredCore, /Stop or cancel active Jobs before changing Site desired configuration/);
 });
 
 test("Site UI separates browser Draft, persisted Desired, and observed Runtime without hard-coding topology", () => {
-  assert.match(ppuSiteDesiredCore, />Draft</);
-  assert.match(ppuSiteDesiredCore, />Desired</);
-  assert.match(ppuSiteDesiredCore, />Runtime</);
+  assert.match(ppuSiteDesiredCore, /<small>\{t\("Draft"\)\}</);
+  assert.match(ppuSiteDesiredCore, /<small>\{t\("Desired"\)\}</);
+  assert.match(ppuSiteDesiredCore, /<small>\{t\("Runtime"\)\}</);
   assert.match(ppuSiteDesiredCore, /Unsaved Draft/);
   assert.match(ppuSiteDesiredCore, /Saving updates Desired configuration only; Runtime remains separately reconciled/);
   assert.match(ppuSiteDesiredCore, /Topology is discovered from the PPU/);

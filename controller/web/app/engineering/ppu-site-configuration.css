@@ -94,7 +94,9 @@ button.ppuIdLink {
   cursor: pointer;
 }
 
-.ppuPlatformCard > .ppuRegistryMessage {
+.ppuSiteCard > .ppuRegistryMessage,
+.ppuPlatformSection > .ppuRegistryMessage,
+.ppuPageDetails > .ppuRegistryMessage {
   margin: 14px 14px 0;
 }
 
@@ -106,6 +108,10 @@ li.ppuPlatformMetric > * {
   display: block;
   font-size: 11px;
   line-height: 1.5;
+}
+
+.ppuPlatformAdvanced > summary .ppuPlatformStatusPill {
+  margin-left: 10px;
 }
 
 .ppuPlatformAdvanced > summary {
@@ -122,14 +128,48 @@ li.ppuPlatformMetric > * {
   font-size: 11px;
 }
 
-.ppuPageDetails {
-  display: grid;
-  gap: 14px;
-}
-
 .ppuPageDetails > summary {
   cursor: pointer;
-  font-weight: 800;
+  padding: 12px 16px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ppuSiteStates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 9px;
+  margin: 0;
+  padding: 12px 16px;
+  list-style: none;
+}
+
+.ppuSiteStates li,
+.ppuConnectionAction {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ppuSiteStates li {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 8px 10px;
+  background: var(--panel);
+  font-size: 11px;
+}
+
+.ppuConnectionAction {
+  padding: 0 16px 12px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ppuTransactionDetails > summary {
+  cursor: pointer;
+  font-size: 11px;
 }
 
 .ppuRemoveConfirm {
@@ -376,7 +416,6 @@ li.ppuPlatformMetric > * {
     flex-direction: column;
   }
 }
-
 
 /* Platform workspace composition.
  * Inputs/buttons intentionally consume shared operator-surface primitives;
@@ -684,13 +723,10 @@ li.ppuPlatformMetric > * {
   padding: 12px 16px;
 }
 
-.ppuRegistrationIdentityGrid .wide {
-  grid-column: span 2;
-}
-
 .ppuSitesWorkflow {
   display: grid;
   gap: 14px;
+  padding: 0 16px 16px;
 }
 
 .ppuSitesWorkflow .ppuConfigurationStateFlow {
@@ -712,14 +748,6 @@ li.ppuPlatformMetric > * {
   margin-bottom: 10px;
 }
 
-.ppuPlatformSummaryActions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
 @media (max-width: 1180px) {
 
   .ppuRegistrationIdentityGrid {
@@ -732,15 +760,7 @@ li.ppuPlatformMetric > * {
     grid-template-columns: 1fr;
   }
 
-  .ppuRegistrationIdentityGrid .wide {
-    grid-column: span 1;
-  }
-
-  .ppuPlatformSummaryActions {
-    justify-content: flex-start;
-  }
 }
-
 
 /* Capability-aware cleanup: unsupported is a product capability boundary, not a fault surface. */
 .ppuCapabilitySummaryCard {
@@ -845,7 +865,4 @@ li.ppuPlatformMetric > * {
     flex-direction: column;
   }
 
-  .ppuPlatformCapabilityBoundary .ppuPlatformSummaryActions {
-    justify-content: flex-start;
-  }
 }

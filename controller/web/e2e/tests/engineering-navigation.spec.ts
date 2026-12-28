@@ -19,7 +19,8 @@ test("EMode opens on Programming and offers no empty page, Gateway setting or se
   await expect(page.getByRole("region", { name: "PPU Platform Release", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Bundle Programming" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Start Programming", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Disable Registration" })).toBeVisible();
+  await page.getByLabel("Connection Management", { exact: true }).locator("summary").click();
+  await expect(page.getByRole("button", { name: "停用註冊" })).toBeVisible();
   await expect(page.getByText("PPU Network Configuration")).toHaveCount(0);
 });
 
@@ -37,8 +38,8 @@ test("opening EMode, visiting every page and choosing a PPU starts no Job and no
   await sidebar(page).getByRole("button", { name: "PPU", exact: true }).click();
   await page.getByRole("button", { name: "z3", exact: true }).click();
   await expect(page.getByLabel("Selected PPU", { exact: true }).getByRole("heading", { name: "z3" })).toBeVisible();
-  await page.locator("summary", { hasText: "Sites" }).click();
-  await page.getByText("Advanced Engineering Diagnostics").click();
+  await page.getByLabel("Site Configuration", { exact: true }).locator("summary").first().click();
+  await page.getByText("進階工程診斷").click();
   await sidebar(page).getByRole("button", { name: "Diagnostics", exact: true }).click();
   await page.getByLabel("目標 PPU").selectOption("z3");
   await expect(page.getByRole("heading", { name: "OpenOCD Control Plane Test", exact: true })).toBeVisible();

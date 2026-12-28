@@ -70,6 +70,7 @@ async function open(page: Page, ppus: MockPpu[], options: { bootstrap?: "missing
   return { counters, writes };
 }
 
+const connection = (page: Page) => page.getByLabel("Connection Management", { exact: true });
 const lifecycleWrites = (writes: Array<[string, unknown]>) => writes.filter(([name]) => /^(PATCH|DELETE)/.test(name));
 
 test("a new PPU is added, paired and registered on one page", async ({ page }) => {
@@ -96,6 +97,9 @@ test("a new PPU is added, paired and registered on one page", async ({ page }) =
 test("Disable and Remove act on the chosen PPU, and Remove asks first", async ({ page }) => {
   const { writes } = await open(page, [{ ...Z2, operationState: "IDLE" }, { ...Z2, alias: "z3", ppuId: "z3-hil", operationState: "IDLE" }]);
   await page.getByRole("button", { name: "z3", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Disable Registration" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Remove Connection" })).toBeHidden();
+  await connection(page).locator("summary").click();
   await page.getByRole("button", { name: "Disable Registration" }).click();
   await expect(page.getByRole("row", { name: /z3/ })).toContainText("Registered / Disabled");
   await page.getByRole("button", { name: "Remove Connection" }).click();
@@ -109,7 +113,8 @@ test("Disable and Remove act on the chosen PPU, and Remove asks first", async ({
 
 test("a PPU with a running Job can be neither disabled nor removed", async ({ page }) => {
   await open(page, [{ ...Z2, busySites: [2], operationState: "BUSY" }]);
-  await expect(page.getByLabel("Selected PPU", { exact: true })).toContainText("1 busy");
+  await expect(page.getByLabel("PPU Sites")).toContainText("1 busy");
+  await connection(page).locator("summary").click();
   await expect(page.getByRole("button", { name: "Disable Registration" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Remove Connection" })).toBeDisabled();
 });
@@ -157,8 +162,45 @@ test("the chosen PPU cannot change while an operation runs", async ({ page }) =>
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
   await open(page, [{ ...Z2, lifecycle: "pending", paired: false, operationState: "IDLE" }, { ...Z2, alias: "z3", ppuId: "z3-hil", operationState: "IDLE" }], { hold });
+  await connection(page).locator("summary").click();
   await page.getByRole("button", { name: "Register — Start PPU Button Enrollment" }).click();
   for (const name of ["z3", "Remove Connection", "Refresh"]) await expect(page.getByRole("button", { name, exact: true })).toBeDisabled();
   release();
   await expect(page.getByRole("button", { name: "z3", exact: true })).toBeEnabled();
+});
+
+test("Register is collapsed for a registered PPU and open for one that needs it", async ({ page }) => {
+  await open(page, [{ ...Z2, operationState: "IDLE" }, { ...Z2, alias: "z3", ppuId: "z3-hil", paired: false, operationState: "IDLE" },
+    { ...Z2, alias: "z4", ppuId: "z4-hil", lifecycle: "pending", operationState: "IDLE" }]);
+  const register = platform(page).locator("details", { hasText: "Programming Registration" });
+  await expect(register.locator("summary")).toContainText("Registered");
+  await expect(register).not.toHaveAttribute("open");
+  await register.locator("summary").click();
+  await expect(page.getByRole("button", { name: "Register", exact: true })).toBeDisabled();
+  // Registered, but no longer paired: that needs the operator.
+  await page.getByRole("button", { name: "z3", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Register — Start PPU Button Enrollment" })).toBeVisible();
+  await page.getByRole("button", { name: "z4", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Register", exact: true })).toBeEnabled();
+});
+
+test("the state of every Site is shown without opening or reading the configuration", async ({ page }) => {
+  await open(page, [{ ...Z2, busySites: [2], operationState: "BUSY" }]);
+  const reads: string[] = [];
+  page.on("request", request => { if (/\/registry\/[^/]+\/sites$/.test(new URL(request.url()).pathname)) reads.push(request.url()); });
+  const states = page.getByLabel("Site states").locator("li");
+  await expect(states).toHaveCount(8);
+  await expect(states.nth(1)).toHaveText("SITE2Busy");
+  await page.waitForTimeout(3_000);
+  expect(reads).toEqual([]);
+});
+
+test("the PPU page is Chinese by default", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "zh-TW"));
+  await open(page, [{ ...Z2, operationState: "IDLE" }]);
+  await expect(page.getByLabel("Selected PPU", { exact: true })).toContainText("維護授權已配對");
+  await expect(page.getByRole("row", { name: /z2/ })).toContainText("已註冊");
+  await expect(platform(page).getByRole("button", { name: "更新", exact: true })).toBeVisible();
+  await connection(page).locator("summary").click();
+  await expect(page.getByRole("button", { name: "停用註冊" })).toBeEnabled();
 });

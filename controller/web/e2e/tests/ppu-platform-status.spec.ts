@@ -25,6 +25,7 @@ const bootstrapStatus = {
 const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
 
 test("Platform observes an existing transaction through disconnect and reconnect without a deployment write", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
   await mockManager(page);
   const transactionId = "7".repeat(32);
   let disconnected = false;
@@ -49,7 +50,9 @@ test("Platform observes an existing transaction through disconnect and reconnect
   await page.getByRole("button", { name: "PPU", exact: true }).click();
   const platform = page.getByRole("region", { name: "PPU Platform Release", exact: true });
   const deployment = platform.getByRole("region", { name: "Platform deployment status" });
-  await expect(deployment).toContainText(transactionId);
+  await expect(deployment.getByText(transactionId)).toBeHidden(); // a detail
+  await deployment.getByText("Transaction details").click();
+  await expect(deployment.getByText(transactionId)).toBeVisible();
   const details = page.getByRole("region", { name: "PPU maintenance details" });
   await details.getByText("Component Inventory", { exact: true }).click();
   await expect(details.getByText("Authenticated device declaration")).toBeVisible();
@@ -59,6 +62,7 @@ test("Platform observes an existing transaction through disconnect and reconnect
   await expect(deployment).toContainText(transactionId);
   await expect(deployment).toContainText("Last observed: running (not current)");
   // Both primary operations stay disabled without a current authoritative status.
+  await platform.locator("summary", { hasText: "Register" }).click();
   await expect(platform.getByRole("button", { name: /^Register/ })).toBeDisabled();
   await expect(platform.getByRole("button", { name: "Update", exact: true })).toBeDisabled();
   disconnected = false;
