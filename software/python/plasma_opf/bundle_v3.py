@@ -946,7 +946,7 @@ def build_image_bundle(
     """Build Provider -> Profile -> Image Bundle v3 bytes; no I/O, no deployment."""
     _need(isinstance(route, ProgrammingRoute), "ROUTE_REQUIRED")
     _need(type(image) is bytes and len(image) > 0, "IMAGE_EMPTY")
-    # Before the size: an encoded file is larger than the firmware it holds.
+    # Before the size: an encoded file is larger than its decoded Image.
     _need(image_format in IMAGE_FORMATS, "IMAGE_ASSET_FORMAT_UNSUPPORTED")
     _need(len(image) <= route.max_image_bytes, "IMAGE_EXCEEDS_PROFILE_MAX_IMAGE")
     if route.flash_profile is not None:
