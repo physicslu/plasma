@@ -697,6 +697,38 @@ def test_only_the_named_handler_reports_events(shop):
     assert shop.site() == site
 
 
+def test_a_handler_finds_the_orders_that_name_it(tmp_path):
+    shop = Shop(tmp_path, aliases=("a", "b", "z2"), sites=(1,))
+    shop.order(5, caller=machine("mes"), targets=[one("a", 1)])
+    shop.order(5, caller=machine("mes"), targets=[one("b", 1)], work_order_id="WO-2",
+               handler="other")
+    shop.order(5, targets=[one("z2", 1)], work_order_id="WO-3")
+
+    def seen(caller):
+        return [o["work_order_id"] for o in shop.batches.work_orders(None, caller)["work_orders"]]
+
+    everyone = ((HANDLER, ["WO-1", "WO-3"]), (machine("other"), ["WO-2"]),
+                (machine("mes"), ["WO-1", "WO-2"]), (machine("stranger"), []))
+    for _ in range(2):
+        assert seen(None) == ["WO-1", "WO-2", "WO-3"]
+        assert all(seen(caller) == orders for caller, orders in everyone)
+        shop.restart()
+    listed = shop.batches.work_orders(None, HANDLER)["work_orders"][0]
+    assert listed == shop.batches.work_orders("WO-1", HANDLER)["work_order"] and listed["sites"]
+    # To read is not to own: only the submitter ends an order. An ended one is not listed.
+    assert refusal(shop.batches.close_work_order, "WO-1", CLOSE, HANDLER) == (
+        404, "work_order_not_found")
+    shop.batches.close_work_order("WO-1", CLOSE, machine("mes"))
+    assert seen(HANDLER) == ["WO-3"]
+
+
+def test_an_order_without_a_handler_is_listed_for_its_submitter_only(tmp_path):
+    shop = OrderShop(tmp_path)
+    shop.order(5, caller=machine("mes"))
+    assert [len(shop.batches.work_orders(None, caller)["work_orders"])
+            for caller in (None, machine("mes"), HANDLER)] == [1, 1, 0]
+
+
 def test_the_routes(tmp_path):
     rig = Rig(tmp_path)
     handler = rig.issue("handler")

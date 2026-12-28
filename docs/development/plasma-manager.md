@@ -225,8 +225,8 @@ refused (`403 browser_write_refused`): browsers write through the BFF.
 Every other route is `403 machine_action_denied`, Manual Continue and UNKNOWN
 acknowledgement included. The scope names PPUs, their Sites and the operations;
 one target outside it refuses the whole Batch (`403 machine_scope_denied`). A
-machine sees only the starts, Batches, Cycles and history it submitted;
-another client's look like unknown IDs. Its records carry `submitted_by:
+machine sees only the starts, Batches, Cycles and history it submitted, and the
+Work Orders it submitted or is the Handler of; another client's look like unknown IDs. Its records carry `submitted_by:
 "machine:<id>"`, taken from the credential; Owner records carry no such field.
 
 Credentials live in `machine-credentials.json` next to the registry state (0600,
@@ -283,7 +283,7 @@ POST /api/programming/work-orders
  "operations": ["erase", "program", "verify"], "source_sha256": "<firmware>",
  "targets": [{"ppu_alias": "ppu-01", "site_ids": [1, 2]}],
  "target_quantity": 1000, "max_makeup": 20}
-GET  /api/programming/work-orders            open orders
+GET  /api/programming/work-orders            open orders this caller may read
 GET  /api/programming/work-orders/{id}       counts; also the result after the end
 POST /api/programming/work-orders/{id}/close {"close": "CLOSE_WORK_ORDER"}
 ```
@@ -375,7 +375,8 @@ POST /api/programming/work-orders/{id}/site-cleared    Owner only
   `"duplicate": true` and changes nothing. Any other `cycle_id`, or a second IC,
   is `409 handler_event_stale`. After a lost answer: read the order, send again.
 - **`PresentationReady` refused** with `handler_session_not_open` (or the order
-  has ended): PLASMA never had this IC. Take it out again; it was not programmed.
+  has ended): PLASMA never had this IC; it was not programmed. Before you take it
+  out, [wait for late messages](handler-integration.md).
 - **Two statements.** `site_released` means that the PPU showed, not more than
   3 s ago, this Site idle, without a Job, not sealed and under this session's
   Reservation. `electrical_safe_to_unload` is always `false` until AF-06. Only

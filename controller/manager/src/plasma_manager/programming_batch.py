@@ -1865,10 +1865,9 @@ class ProgrammingBatchCoordinator:
             with self._lock:
                 return {"ok": True, "work_orders": [
                     self._order_view(order) for order in self._orders.values()
-                    if order["state"] == "OPEN" and owned(order, caller)]}
+                    if order["state"] == "OPEN" and work_orders.readable(order, caller)]}
         order = self._find_order(order_id)
-        if order is None or not (owned(order, caller)
-                                 or caller.credential_id == order.get("handler")):
+        if order is None or not work_orders.readable(order, caller):
             raise ProgrammingError(404, "work_order_not_found", "no such Work Order")
         with self._lock:
             return {"ok": True, "work_order": self._order_view(order)}
@@ -1883,8 +1882,7 @@ class ProgrammingBatchCoordinator:
                                    f"{work_orders.READY} or {work_orders.UNLOADED}")
         order = self._find_order(order_id)
         with self._lock:
-            if order is None or not (owned(order, caller)
-                                     or caller.credential_id == order.get("handler")):
+            if order is None or not work_orders.readable(order, caller):
                 raise ProgrammingError(404, "work_order_not_found", "no such Work Order")
             if caller is None or caller.credential_id != order.get("handler"):
                 raise ProgrammingError(403, "handler_credential_required",
