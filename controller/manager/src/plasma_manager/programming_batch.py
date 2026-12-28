@@ -707,6 +707,8 @@ class ProgrammingBatchCoordinator:
         self.spawn = spawn or (lambda target: threading.Thread(
             target=target, name="plasma-programming-batch", daemon=True).start())
         self.poll_interval_s = poll_interval_s
+        # (Work Order, PPU) -> (Runtime epoch, its good time sync). Memory only.
+        self._order_syncs: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
         self.monotonic = monotonic
         self.release_wait_s = release_wait_s
         self._lock = _BatchLock()
@@ -2690,14 +2692,31 @@ class ProgrammingBatchCoordinator:
                                        "warning_code": "NO_BATCH_RESERVATION",
                                        "observed_at_utc": _now()}
                     else:
-                        observation = self.workflow.pre_start_time_sync(
-                            alias, batch["batch_id"], session["reservation"]["ppu_id"])
+                        # The loads of one Work Order may be one Batch each: they
+                        # share its first good sync while the PPU keeps running.
+                        order_id = (batch.get(ORDER_KEY) or {}).get("work_order_id")
+                        epoch = session["reservation"].get("epoch")
+                        with self._lock:
+                            known = self._order_syncs.get((order_id, alias))
+                        if known is not None and known[0] == epoch:
+                            observation = {**known[1], "reused": True}
+                        else:
+                            observation = self.workflow.pre_start_time_sync(
+                                alias, batch["batch_id"], session["reservation"]["ppu_id"])
+                            with self._lock:
+                                self._order_syncs = {
+                                    key: value for key, value in self._order_syncs.items()
+                                    if (self._orders.get(key[0]) or {}).get("state") == "OPEN"}
+                                if (order_id is not None and epoch is not None
+                                        and observation["status"] in ("SYNCED", "CORRECTED")):
+                                    self._order_syncs[order_id, alias] = epoch, observation
                     with self._lock:
                         batch.setdefault("time_sync", {})[alias] = observation
                         batch["updated_at"] = _now()
                         self._emit_locked([self._batch_event(
                             batch, "BATCH.TIME_SYNC", _words(
                                 f"PPU {alias}", observation.get("status"),
+                                observation.get("reused") and "REUSED",
                                 observation.get("service"),
                                 observation.get("after_offset_ms") is not None
                                 and f"OFFSET {observation['after_offset_ms']} ms",

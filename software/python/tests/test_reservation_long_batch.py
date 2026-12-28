@@ -134,7 +134,7 @@ def test_long_batch_keeps_ttl_lease_and_clock_rules(tmp_path):
             finish(manager, token, index)
         # Clock correction stays refused after the Batch's first Job.
         synced = manager.pre_start_time_sync(owner_id="batch-1", token=token,
-                                             threshold_ms=100, budget_ms=100)
+                                             threshold_ms=100, budget_ms=100, adjust_ms=0)
         assert synced["status"] == "SKIPPED_BUSY"
         # A running Job still holds the lease and prevents the release.
         request = SimpleNamespace(job_id="running", site_id=1, metadata={

@@ -98,7 +98,7 @@ class Ppu:
 
     def sync(self, token=None):
         return self.ask("pre_start_time_sync", owner_id="batch-1", token=token,
-                        threshold_ms=100, budget_ms=1000)
+                        threshold_ms=100, budget_ms=1000, adjust_ms=0)
 
     def state(self):
         return self.manager.admission_snapshot()["resource_reservation"]["state"]
@@ -270,7 +270,7 @@ def test_a_failed_clock_correction_ends_its_exclusion(tmp_path, monkeypatch):
     unit = Ppu(tmp_path)
     Slow(monkeypatch, unit.manager, "clock", fail=RuntimeError("clock"))
     with pytest.raises(RuntimeError):
-        unit.manager.pre_start_time_sync(owner_id="batch-1", token=None, threshold_ms=100, budget_ms=1000)
+        unit.manager.pre_start_time_sync(owner_id="batch-1", token=None, threshold_ms=100, budget_ms=1000, adjust_ms=0)
     assert not _m3_b3_refused(unit.manager)
 
 

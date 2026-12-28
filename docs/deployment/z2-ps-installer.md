@@ -369,18 +369,17 @@ The deployment result still reports `control_plane.bootstrap_service_restart_req
 ## OS dependency provisioning and clean ARMv7 acceptance
 
 The Z2 base OS owns System Python, systemd, apt/dpkg and the existing
-runtime library prerequisites. The PS kit supplies Chrony and its resolved
-offline dependencies in `artifacts/os-dependencies/`, covered by the
-existing kit SHA256SUMS. The Coordinator's `OS_REQUIRED_PACKAGES` contains
-only Chrony. Existing Python and OpenOCD compatibility probes are unchanged.
-Before those installers execute, the kit backend provisions missing Chrony
-packages under the existing Coordinator lock and Job exclusion. The package
-architecture and APT dependency plan must be compatible; the Ubuntu CI
-codename is not a runtime admission rule. Installed packages are reused;
-unrelated OS upgrades/removal are refused. APT sources are disabled on the
-PPU. Existing NTP configuration is preserved. OS provisioning is independent
-of Runtime rollback; activation records Chrony readiness in the existing
-install evidence.
+runtime library prerequisites. The Kit ships no OS package and installs none;
+Python and OpenOCD compatibility probes are unchanged.
+
+The Controller sets the PPU's clock
+([time sync](../architecture/pre-start-time-sync-v1.md)). Under the Coordinator
+lock and Job exclusion, the installation therefore turns `chrony.service` and
+`systemd-timesyncd.service` off, reads the state back and records it as
+`os_dependencies.ntp_services` in the install evidence. Nothing is uninstalled,
+an existing NTP configuration is kept, and no other service is touched. This is
+independent of a Runtime rollback; an older release turns an installed chrony on
+again.
 
 The same step turns off automatic APT updates on the PPU (#1939): it disables
 and stops `apt-daily.timer` and `apt-daily-upgrade.timer`, reads the state back,
@@ -396,16 +395,16 @@ again; `sudo systemctl enable --now apt-daily.timer apt-daily-upgrade.timer` doe
 
 Hosted CI tests the exact assembled, hash-verified kit in a fresh ARMv7
 Ubuntu 22.04 container with networking disabled, with the pre-existing
-runtime library prerequisites but without Chrony or Plasma artifacts. It
+runtime library prerequisites but without Plasma artifacts. It
 runs the kit-local `plasmactl install z2-ps` path, installs actual
-Chrony/Python/OpenOCD/PPU files,
+Python/OpenOCD/PPU files, proves that no OS package was added or removed,
 checks executables, Python imports, library resolution and package/account
 state. Only systemd activation, gateway health and Bootstrap restart are
 test fixtures: Docker user-mode QEMU is not a running PYNQ kernel/systemd.
 The disposable CI receipt is software-installation evidence only. Actual
-service start, NTP source, clock correction, hardware and programming remain
-NOT_RUN until real Z2. Local `verify z2-ps` checks Chrony binaries, daemon and
-read-only tracking as `plasma`; no additional privilege is granted.
+service start, clock correction, hardware and programming remain
+NOT_RUN until real Z2. Local `verify z2-ps` fails while an NTP client still
+sets the PPU clock.
 
 ## Installation on a clean Z2
 

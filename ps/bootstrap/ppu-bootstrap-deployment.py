@@ -1030,153 +1030,61 @@ def runtime_down_hardware_blockers() -> list[str]:
     return blockers
 
 
-# Provision only Chrony and its resolved dependencies. Existing Python and
-# OpenOCD installers retain their own runtime compatibility probes.
-OS_REQUIRED_PACKAGES = ("chrony",)
-# Unattended APT work writes to the SD card during production (#1939). Only
-# the schedule is turned off: manual updates still work.
+# Units an installed PPU keeps off; nothing is uninstalled and every other unit
+# is left alone. Unattended APT work writes to the SD card during production
+# (#1939); only its schedule is turned off, manual updates still work. The
+# Controller sets the PPU's clock (#1904), so no NTP client may set it as well.
 APT_TIMERS = ("apt-daily.timer", "apt-daily-upgrade.timer")
+NTP_SERVICES = ("chrony.service", "systemd-timesyncd.service")
 
 
-def _installed_os_packages(runner=None) -> dict[str, str]:
-    result = (runner or subprocess.run)(
-        ["dpkg-query", "-W", "-f=${Package}\\t${db:Status-Status}\\t${Version}\\n"],
-        capture_output=True, text=True, check=True)
-    packages = {}
-    for line in result.stdout.splitlines():
-        fields = line.split("\t")
-        if len(fields) == 3 and fields[1] == "installed":
-            packages[fields[0]] = fields[2]
-    return packages
-
-
-def _chrony_ready() -> bool:
-    return (shutil.which("chronyc") is not None
-            and shutil.which("chronyd") is not None
-            and subprocess.run(["systemctl", "is-active", "--quiet", "chrony.service"],
-                               check=False).returncode == 0
-            and subprocess.run(["systemctl", "is-enabled", "--quiet", "chrony.service"],
-                               check=False).returncode == 0)
-
-
-def _apt_timer_states(runner=None) -> dict[str, str]:
-    """``absent``, ``off``, or the systemd state of a timer that can still run."""
+def _unit_states(names: Sequence[str], runner=None) -> dict[str, str]:
+    """``absent``, ``off``, or the systemd state of a unit that can still run."""
     states = {}
-    for timer in APT_TIMERS:
+    for name in names:
         result = (runner or subprocess.run)(
-            ["systemctl", "show", "-p", "LoadState,UnitFileState,ActiveState", timer],
+            ["systemctl", "show", "-p", "LoadState,UnitFileState,ActiveState", name],
             capture_output=True, text=True, check=False)
         shown = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
         load, unit, active = (shown.get(key) for key in ("LoadState", "UnitFileState", "ActiveState"))
         if result.returncode or not load or not active:
-            raise DeploymentError(f"cannot read the state of {timer}")
+            raise DeploymentError(f"cannot read the state of {name}")
         if load == "not-found" and active == "inactive":
-            states[timer] = "absent"
-        elif unit in {"disabled", "masked"} and active == "inactive":
-            states[timer] = "off"
+            states[name] = "absent"
+        elif unit in {"disabled", "masked"} and active in {"inactive", "failed"}:
+            states[name] = "off"
         else:
-            states[timer] = f"{unit or load}/{active}"
+            states[name] = f"{unit or load}/{active}"
     return states
 
 
-def _timers_on(states: Mapping[str, str]) -> list[str]:
-    return [timer for timer, state in states.items() if state not in {"absent", "off"}]
+def _units_on(states: Mapping[str, str]) -> list[str]:
+    return [name for name, state in states.items() if state not in {"absent", "off"}]
 
 
 def _os_dependency_evidence(runner=None) -> dict[str, Any]:
-    installed = _installed_os_packages(runner)
-    missing = sorted(set(OS_REQUIRED_PACKAGES) - installed.keys())
-    if missing or not _chrony_ready():
-        raise DeploymentError("OS dependencies not ready: " + ", ".join(missing or ["chrony.service"]))
-    timers = _apt_timer_states(runner)
-    if _timers_on(timers):
+    timers, clocks = _unit_states(APT_TIMERS, runner), _unit_states(NTP_SERVICES, runner)
+    if _units_on(timers):
         raise DeploymentError(f"automatic APT updates are still on: {timers}")
-    return {"packages": {name: installed[name] for name in OS_REQUIRED_PACKAGES},
-            "chrony": {"service": "active", "chronyc": "available",
-                       "synchronization": "NOT_VERIFIED"},
-            "automatic_apt": timers}
+    if _units_on(clocks):
+        raise DeploymentError(f"another service still sets the PPU clock: {clocks}")
+    return {"automatic_apt": timers, "ntp_services": clocks}
 
 
-class OSProvisioningRefused(DeploymentError):
-    """A verified OS preflight refusal before any package/service mutation."""
-
-
-def _provision_os_dependencies(packages: Path, *, runner=None,
+def _provision_os_dependencies(*, runner=None,
                                before_mutation: Callable[[], None] = lambda: None) -> dict[str, Any]:
-    """Install missing Kit OS packages before the Python/OpenOCD probes.
-
-    Under the existing Coordinator lock and, when needed, the existing
-    connection-held Job exclusion. OS packages remain distro-owned.
-    """
-    runner = runner or subprocess.run
-    env = {**os.environ, "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive",
-           "NEEDRESTART_MODE": "l"}
-
-    def run(*argv: str, preflight: bool = False):
-        result = runner(list(argv), check=False, capture_output=True, text=True, env=env)
-        if result.returncode:
-            error = OSProvisioningRefused if preflight else DeploymentError
-            raise error(f"OS dependency provisioning failed: {argv[0]}: "
-                                  f"{(result.stderr or result.stdout)[-1200:]}")
-        return result
-
-    installed = _installed_os_packages(runner)
-    required_missing = set(OS_REQUIRED_PACKAGES) - installed.keys()
+    """Turn those units off, under the Coordinator lock and Job exclusion."""
     action = "reused"
-    if required_missing:
-        if run("dpkg", "--print-architecture", preflight=True).stdout.strip() != "armhf":
-            raise OSProvisioningRefused("Kit OS dependencies require ARMhf package architecture")
-        files = sorted(packages.glob("*.deb"))
-        if not files or packages.is_symlink() or any(p.is_symlink() or not p.is_file() for p in files):
-            raise OSProvisioningRefused("verified Kit OS dependency package set missing or invalid")
-        candidates: dict[str, Path] = {}
-        for path in files:
-            name = run("dpkg-deb", "-f", str(path), "Package", preflight=True).stdout.strip()
-            architecture = run("dpkg-deb", "-f", str(path), "Architecture", preflight=True).stdout.strip()
-            if (not re.fullmatch(r"[a-z0-9][a-z0-9+.-]+", name) or name in candidates
-                    or architecture not in {"armhf", "all"}):
-                raise OSProvisioningRefused("invalid or duplicate Kit OS dependency")
-            candidates[name] = path
-        if required_missing - candidates.keys():
-            raise OSProvisioningRefused("verified Kit missing OS dependencies: "
-                                  + ", ".join(sorted(required_missing - candidates.keys())))
-        # Do not downgrade or force-upgrade installed OS packages.
-        missing = {name: path for name, path in candidates.items() if name not in installed}
-        # Jammy APT --no-download can drop absolute paths of local .deb files.
-        # Empty sources permit only local Kit files and installed packages.
-        args = ["apt-get", "--no-install-recommends", "-y",
-                "-o", "Dir::Etc::sourcelist=/dev/null", "-o", "Dir::Etc::sourceparts=-",
-                "-o", "Dpkg::Options::=--force-confold", "install",
-                *(str(path) for path in missing.values())]
-        plan = run(args[0], "-s", *args[1:], preflight=True).stdout
-        for line in plan.splitlines():
-            fields = line.split()
-            if len(fields) < 2:
-                continue
-            name = fields[1].split(":", 1)[0]
-            if ((fields[0] == "Inst" and name not in missing)
-                    or (fields[0] in {"Remv", "Purg"} and name not in
-                        {"systemd-timesyncd", "ntp", "ntpsec", "openntpd"})):
-                raise OSProvisioningRefused("OS dependency installation would change unrelated OS packages: " + line)
-        before_mutation()
-        run(*args)
-        action = "installed"
-    if not _chrony_ready():
-        before_mutation()
-        run("systemctl", "enable", "--now", "chrony.service")
-        if action == "reused":
-            action = "enabled"
-    # Only verify package consistency after a mutating OS operation. This
-    # is not a new OS-version or general product admission requirement.
-    if action != "reused" and run("dpkg", "--audit").stdout.strip():
-        raise DeploymentError("OS dependency provisioning left dpkg audit findings")
-    timers = _timers_on(_apt_timer_states(runner))
-    if timers:
+    units = _units_on(_unit_states((*APT_TIMERS, *NTP_SERVICES), runner))
+    if units:
         before_mutation()
         # Stops the schedule only. An APT job that already runs is not killed.
-        run("systemctl", "disable", "--now", *timers)
-        if action == "reused":
-            action = "configured"
+        result = (runner or subprocess.run)(["systemctl", "disable", "--now", *units],
+                                            capture_output=True, text=True, check=False)
+        if result.returncode:
+            raise DeploymentError("OS provisioning failed: systemctl: "
+                                  f"{(result.stderr or result.stdout)[-1200:]}")
+        action = "configured"
     return {"action": action, **_os_dependency_evidence(runner)}
 
 
@@ -1821,7 +1729,7 @@ class DeploymentCoordinator:
                      else nullcontext())
             try:
                 with lease:
-                    result = _provision_os_dependencies(packages, before_mutation=before_mutation)
+                    result = _provision_os_dependencies(before_mutation=before_mutation)
             except Exception as exc:
                 if record is not None:
                     self.journal.write(record, "recovery_required",
@@ -4235,7 +4143,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--mock-windows-instance")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    os_provision = sub.add_parser("provision-os", help="install the Kit's offline OS dependencies")
+    os_provision = sub.add_parser("provision-os", help="turn off automatic APT updates and NTP clients")
     os_provision.add_argument("--packages", type=Path, required=True)
     os_provision.add_argument("--api-transaction-id", help="Bootstrap API correlation ID; not authority")
 
@@ -4356,11 +4264,6 @@ def _main_locked(args: argparse.Namespace, paths: DeploymentPaths) -> int:
             result = DeploymentCoordinator(paths=paths, installer=installer,
                                             runtime_control_socket=args.runtime_control_socket).provision_os(
                                                 args.packages, api_transaction_id=args.api_transaction_id)
-        except OSProvisioningRefused as exc:
-            print("PLASMA_PREINSTALL_REFUSAL=" + json.dumps({
-                "component": "os-provisioning", "code": "OS_PREFLIGHT_REFUSED",
-                "mutation": False, "message": str(exc)[:300]}, sort_keys=True), file=sys.stderr)
-            return 3
         except (DeploymentError, OSError, subprocess.SubprocessError, installer.Z2InstallerError) as exc:
             print(f"ppu-bootstrap-deployment: OS provisioning failed: {exc}", file=sys.stderr)
             return 2

@@ -102,7 +102,7 @@ class MultiplexGateway(FakeGateway):
                              'message': 'Site is disabled', 'recoverable': False}
         self.resource_reservation = None
         self.reservation_calls = []
-        self.time_sync_calls = []
+        self.time_sync_calls, self.clock_offset_ms = [], 0
 
     def relay(self, method, path, **kwargs):
         if method == "GET" and path.endswith("/receipt"):
@@ -115,12 +115,12 @@ class MultiplexGateway(FakeGateway):
             if method == 'POST' and path == '/api/pre-start-time-sync':
                 request = json.loads(kwargs['body'])
                 self.time_sync_calls.append(request)
+                moved = request['adjust_ms']
+                self.clock_offset_ms += moved
                 return self._resp(200, {'time_sync': {
-                    'ppu_id': self.ppu_id, 'status': 'SYNCED', 'source': 'chronyd',
-                    'service': 'chrony', 'before_offset_ms': 1.0,
-                    'after_offset_ms': 1.0, 'uncertainty_ms': 1.0,
-                    'elapsed_ms': 1.0, 'adjustment_performed': False,
-                    'warning_code': None, 'observed_at_utc': '2026-11-20T00:00:00+00:00'}})
+                    'ppu_id': self.ppu_id, 'status': 'ADJUSTED' if moved else 'OBSERVED',
+                    'adjustment_performed': bool(moved), 'warning_code': None,
+                    'ppu_utc_ms': int(time.time() * 1000 + self.clock_offset_ms)}})
             if method == 'POST' and path == '/api/resource-reservations':
                 request = json.loads(kwargs['body'])
                 self.reservation_calls.append(request['action'])

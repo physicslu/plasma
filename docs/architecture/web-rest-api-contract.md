@@ -500,5 +500,6 @@ Root admits no Site before an Image was loaded in this boot, and no load before
 this boot loaded Golden. A Reservation whose file cannot be written is refused
 with `PPU_BUSY`. Storage errors are logged with their errno name.
 
-Clock correction itself remains the best-effort PR #1525 pre-start sync
+Clock correction itself remains the best-effort pre-start sync, with the
+Controller as the time base
 ([pre-start time sync](pre-start-time-sync-v1.md)); no time service is added.

@@ -649,6 +649,10 @@ def _render_base_systemd_units(
             "[Service]",
             "Type=simple",
             *common,
+            # The pre-start time sync sets the system clock (#1904). This is
+            # the only privilege of the unprivileged ``plasma`` account.
+            "AmbientCapabilities=CAP_SYS_TIME",
+            "CapabilityBoundingSet=CAP_SYS_TIME",
             f"ReadWritePaths={paths.state_root} {paths.log_root}",
             f"ExecStart={python_runtime.path} {app} server --config {config}",
             "",

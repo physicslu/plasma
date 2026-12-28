@@ -244,6 +244,10 @@ def test_systemd_units_bind_absolute_isolated_python_and_keep_ps_only_boundary(t
     assert "--plasma-host 127.0.0.1 --plasma-port 9900" in gateway
     assert "NoNewPrivileges=true" in server
     assert "ProtectSystem=strict" in server
+    # One capability for the one service that sets the clock (#1904).
+    assert "User=plasma\n" in server
+    assert "AmbientCapabilities=CAP_SYS_TIME\nCapabilityBoundingSet=CAP_SYS_TIME\n" in server
+    assert "Capabilit" not in gateway
 
     config = installer.render_ppu_config(
         ppu_id="z2-dev-01",

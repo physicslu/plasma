@@ -1727,7 +1727,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
     post_runner: Callable[[], dict[str, Any]] | None = None
     last_post: dict[str, Any] | None = None
     last_runtime: dict[str, Any] | None = None
-    _last_recovery_post = 0.0
+    _last_recovery_post = -RECOVERY_POST_RETRY_S  # monotonic: a clock step never delays it
     _recovery_basis: tuple[Any, list[dict[str, Any]]] | None = None
 
     @functools.cached_property
@@ -2151,8 +2151,8 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                         if not (self.deployment_thread is not None and self.deployment_thread.is_alive()):
                             gate.transition("BOOTING", owner_id=owner.get("id"),
                                             reason="deployment ownership expired without execution")
-        elif state == "RECOVERY" and now - self._last_recovery_post >= RECOVERY_POST_RETRY_S:
-            self._last_recovery_post = now
+        elif state == "RECOVERY" and time.monotonic() - self._last_recovery_post >= RECOVERY_POST_RETRY_S:
+            self._last_recovery_post = time.monotonic()
             with self.mutation_lock:
                 if not (self.deployment_thread is not None and self.deployment_thread.is_alive()):
                     _settle_activated_bundle(self.bootstrap_paths,

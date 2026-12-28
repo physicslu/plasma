@@ -35,7 +35,7 @@ from .execution_router import RoutedProgrammingHandler, SiteExecutionRouter
 from .job_manager import JobRegistry, JobRuntime
 from .runtime_control import RuntimeQuiesceGate
 from .site_worker import SiteWorker
-from .time_sync import ChronyTimeSync
+from .time_sync import SystemClock
 
 InterfaceFactory = Callable[[SiteConfig], BaseInterface]
 # OFE-1B Job Image source (Gateway-validated, PPU re-verified at admission).
@@ -194,7 +194,7 @@ class SiteManager:
         # DPS-01: Bootstrap's published PPU Operation State (None: no Bootstrap
         # authority wired, e.g. an in-process host test Runtime).
         self.operation_state_path: Path | None = None
-        self._time_sync = ChronyTimeSync()
+        self._time_sync = SystemClock()
         # Production Stage C wiring supplies the root Site Worker status.
         self._site_worker_status_reader: Callable[[float], dict[str, Any]] | None = None
         self._site_worker_verifier: Callable[[int, float], Any] | None = None
@@ -1013,12 +1013,13 @@ class SiteManager:
             return self._reservation_view(self._reservation_now())
 
     def pre_start_time_sync(self, *, owner_id: str, token: str | None,
-                            threshold_ms: int, budget_ms: int) -> dict[str, Any]:
-        """Exclude all PPU admissions from a bounded clock correction.
+                            threshold_ms: int, budget_ms: int,
+                            adjust_ms: int) -> dict[str, Any]:
+        """Read this PPU's UTC (``adjust_ms`` 0) or move it by a difference.
 
         A Batch may use only its own Resource Reservation before its first
         Job. The Runtime quiesce, taken in the same locked step as the check
-        and held through chronyc, closes the check-to-adjust race.
+        and held until the clock is set, closes the check-to-adjust race.
         """
         started = time.monotonic()
         self._validate_execution_owner(owner_id, "owner_id")
@@ -1026,6 +1027,12 @@ class SiteManager:
             raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "invalid time sync threshold")
         if type(budget_ms) is not int or not 100 <= budget_ms <= 5000:
             raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "invalid time sync budget")
+        if type(adjust_ms) is not int or 0 < abs(adjust_ms) <= threshold_ms:
+            raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "invalid time sync difference")
+
+        def answer(status: str, warning: str) -> dict[str, Any]:
+            return {"status": status, "warning_code": warning,
+                    "adjustment_performed": False, "ppu_utc_ms": None}
         with self._execution_lock:
             reservation = self._reservation_now()
             busy = (self._runtime_quiesce.active() or self._execution_lease is not None
@@ -1041,28 +1048,25 @@ class SiteManager:
             self._clock_correction |= not busy
         try:
             if busy or self._site_worker_proof(0.15) is None:
-                return {"ppu_id": self.config.ppu.id, "status": "SKIPPED_BUSY",
-                        "source": "chronyd", "service": "chrony",
-                        "before_offset_ms": None, "after_offset_ms": None,
-                        "uncertainty_ms": None, "adjustment_performed": False,
-                        "warning_code": "PPU_BUSY_OR_ROOT_OWNERSHIP_UNVERIFIED",
-                        "elapsed_ms": round((time.monotonic() - started) * 1000, 3),
-                        "observed_at_utc": iso_now()}
-            result = self._time_sync.execute(ppu_id=self.config.ppu.id,
-                                             threshold_ms=threshold_ms,
-                                             budget_ms=budget_ms)
+                result = answer("SKIPPED_BUSY", "PPU_BUSY_OR_ROOT_OWNERSHIP_UNVERIFIED")
+            elif adjust_ms and self._site_worker_status_reader is None:
+                # An all-Mock PPU runs on somebody's host and never sets its clock.
+                result = answer("UNSUPPORTED", "MOCK_PPU_KEEPS_HOST_CLOCK")
+            elif time.monotonic() - started > budget_ms / 1000:
+                result = answer("TIMEOUT", "PPU_TIME_SYNC_BUDGET_SPENT")
+            else:
+                result = self._time_sync.execute(adjust_ms=adjust_ms)
         finally:
             if quiesce is not None:
                 with self._execution_lock:
                     self._runtime_quiesce.release(quiesce)
                     self._clock_correction = False
         self.server_log.event(
-            "INFO" if result["status"] in {"SYNCED", "CORRECTED"} else "WARNING",
+            "INFO" if result["warning_code"] is None else "WARNING",
             "pre_start_time_sync", ppu_id=self.config.ppu.id,
             owner_id=owner_id, status=result["status"],
-            warning_code=result["warning_code"],
-            adjustment_performed=result["adjustment_performed"])
-        return result
+            warning_code=result["warning_code"], adjust_ms=adjust_ms)
+        return {"ppu_id": self.config.ppu.id, **result}
 
     @staticmethod
     def _worker_sites(value: Any) -> set[int]:

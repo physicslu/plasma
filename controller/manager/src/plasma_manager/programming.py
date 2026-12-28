@@ -620,6 +620,7 @@ class BundleProgrammingWorkflow:
         self.journal_path = journal_path
         self.sleep = sleep
         self.monotonic = monotonic
+        self.utc_ms: Callable[[], float] = lambda: time.time() * 1000
         self.spawn = spawn or (lambda target: threading.Thread(
             target=target, name="plasma-bundle-programming", daemon=True).start())
         self.deployment_deadline_s = deployment_deadline_s
@@ -1318,14 +1319,20 @@ class BundleProgrammingWorkflow:
             raise ProgrammingError(503, "resource_reservation_untrusted", "PPU did not confirm the release")
 
     def pre_start_time_sync(self, alias: str, owner_id: str, ppu_id: str) -> dict[str, Any]:
-        """One optional PPU observation; it never changes Programming Admission."""
+        """Bring one PPU to this Controller's UTC; never changes Programming Admission.
+
+        Offsets are PPU minus Controller, taken at the middle of a request and
+        uncertain by half its duration. Only an offset beyond threshold plus
+        uncertainty is corrected, by a difference and never by a time.
+        """
         started = self.monotonic()
         result: dict[str, Any] = {
-            "ppu_id": ppu_id, "status": "UNAVAILABLE", "source": None,
+            "ppu_id": ppu_id, "status": "UNAVAILABLE", "source": "controller",
             "service": None, "before_offset_ms": None, "after_offset_ms": None,
             "uncertainty_ms": None, "adjustment_performed": False,
             "warning_code": "PPU_TIME_SYNC_UNAVAILABLE", "observed_at_utc": _now(),
         }
+        adjusting = False
         try:
             threshold_ms = int(os.environ.get("PLASMA_PRESTART_TIME_SYNC_THRESHOLD_MS", "100"))
             budget_ms = int(os.environ.get("PLASMA_PRESTART_TIME_SYNC_BUDGET_MS", "1000"))
@@ -1338,32 +1345,50 @@ class BundleProgrammingWorkflow:
             signer = getattr(self.coordinator, "gateway_signer", None)
             if signer is not None and hasattr(client, "write_signer"):
                 client.write_signer = signer(alias)
-            status, _headers, payload = client.relay(
-                "POST", "/api/pre-start-time-sync",
-                headers={"Accept": "application/json", "Content-Type": "application/json"},
-                body=json.dumps({"owner_id": owner_id, "token": token,
-                                 "threshold_ms": threshold_ms, "budget_ms": budget_ms},
-                                sort_keys=True).encode(),
-                timeout_s=budget_ms / 1000 + 0.2,
-                max_response_bytes=65536)
-            answer = json.loads(payload)
-            observed = answer.get("time_sync") if status == 200 and isinstance(answer, dict) else None
-            if (not isinstance(observed, dict) or observed.get("ppu_id") != ppu_id
-                    or observed.get("status") not in {"SYNCED", "CORRECTED", "SKIPPED_BUSY",
-                                                       "UNAVAILABLE", "UNTRUSTED_SOURCE", "TIMEOUT",
-                                                       "FAILED", "UNSUPPORTED"}
-                    or type(observed.get("adjustment_performed")) is not bool):
-                raise ValueError("untrusted PPU time sync response")
-            if observed["status"] in {"SYNCED", "CORRECTED"}:
-                after = observed.get("after_offset_ms")
-                before = observed.get("before_offset_ms")
-                adjusted = observed["adjustment_performed"]
-                if (type(before) not in (float, int) or type(after) not in (float, int)
-                        or abs(after) > threshold_ms
-                        or adjusted != (observed["status"] == "CORRECTED")
-                        or observed.get("source") != "chronyd"):
-                    raise ValueError("unverified PPU time sync success")
-            result = observed
+
+            def ask(adjust_ms: int) -> tuple[str, float | None, float]:
+                """One request: its status, the PPU's offset and the uncertainty."""
+                sent_utc_ms, sent = self.utc_ms(), time.monotonic()
+                status, _headers, payload = client.relay(
+                    "POST", "/api/pre-start-time-sync",
+                    headers={"Accept": "application/json", "Content-Type": "application/json"},
+                    body=json.dumps({"owner_id": owner_id, "token": token,
+                                     "threshold_ms": threshold_ms, "budget_ms": budget_ms,
+                                     "adjust_ms": adjust_ms}, sort_keys=True).encode(),
+                    timeout_s=budget_ms / 1000 + 0.2,
+                    max_response_bytes=65536)
+                half_ms = (time.monotonic() - sent) * 500
+                answer = json.loads(payload)
+                seen = answer.get("time_sync") if status == 200 and isinstance(answer, dict) else None
+                done = "ADJUSTED" if adjust_ms else "OBSERVED"
+                if (not isinstance(seen, dict) or seen.get("ppu_id") != ppu_id
+                        or seen.get("status") not in {done, "SKIPPED_BUSY", "TIMEOUT",
+                                                      "FAILED", "UNSUPPORTED"}
+                        or seen.get("adjustment_performed") is not (seen["status"] == "ADJUSTED")):
+                    raise ValueError("untrusted PPU time sync response")
+                if seen["status"] != done:
+                    result.update(status=seen["status"], warning_code=seen.get("warning_code"))
+                    return seen["status"], None, half_ms
+                if type(seen.get("ppu_utc_ms")) is not int:
+                    raise ValueError("PPU time sync response has no time")
+                return done, seen["ppu_utc_ms"] - sent_utc_ms - half_ms, half_ms
+
+            status, before, uncertainty = ask(0)
+            if status == "OBSERVED":
+                result.update(before_offset_ms=round(before, 3), uncertainty_ms=round(uncertainty, 3))
+                if abs(round(before)) <= threshold_ms + uncertainty:
+                    result.update(status="SYNCED", after_offset_ms=round(before, 3), warning_code=None)
+                else:
+                    adjusting = True
+                    status, after, uncertainty = ask(-round(before))
+                    adjusting = False
+                    if status == "ADJUSTED":
+                        held = abs(after) <= threshold_ms + uncertainty
+                        result.update(status="CORRECTED" if held else "FAILED",
+                                      after_offset_ms=round(after, 3),
+                                      uncertainty_ms=round(uncertainty, 3),
+                                      adjustment_performed=True,
+                                      warning_code=None if held else "OFFSET_REMAINS_HIGH")
         except TimeoutError as exc:
             result.update(status="TIMEOUT", warning_code=type(exc).__name__.upper())
         except PPUTransportError as exc:
@@ -1374,7 +1399,9 @@ class BundleProgrammingWorkflow:
                           warning_code="PPU_TIME_SYNC_TIMEOUT" if timed_out
                           else "PPU_TIME_SYNC_TRANSPORT_ERROR")
         except Exception as exc:  # noqa: BLE001 - optional observation only
-            result.update(warning_code=type(exc).__name__.upper())
+            result.update(status="UNAVAILABLE", warning_code=type(exc).__name__.upper())
+        if adjusting:  # sent, but no proven answer: the clock may have moved or not
+            result["warning_code"] = "ADJUSTMENT_UNCONFIRMED"
         result["elapsed_ms"] = round((self.monotonic() - started) * 1000, 3)
         return result
 
