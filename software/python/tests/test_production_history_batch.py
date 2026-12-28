@@ -221,11 +221,12 @@ def test_every_failed_attempt_keeps_its_evidence_after_the_log_is_gone(tmp_path,
     if case == "UNKNOWN":
         unit, = batch["units"]
         s.batches.acknowledge(unit["ppu_alias"], unit["attempts"][-1]["run_id"], ACK)
-    # The PPU's exact Job is there, but only a Job that may be ACKed has RUN.EVIDENCE.
+    # The PPU's exact Job is there, as RUN.EVIDENCE: the base of its ACK (#1987).
     raw = [d.get("ppu_job") or (d.get("evidence") or {}).get("job") for d in whole.values()]
     assert [job["job_id"] for job in raw if job] == ([] if case == "UNKNOWN" else [
         next(d["set"]["job"]["job_id"] for d in whole.values() if "set" in d)])
-    assert any("ppu_job" in d for d in whole.values()) == case.startswith("SAFE_OFF")
+    assert any("evidence" in d for d in whole.values()) == (case != "UNKNOWN")
+    assert not any("ppu_job" in d for d in whole.values())
     name = log._file
     assert name not in rotations(log)
     assert failures(log.history) == whole

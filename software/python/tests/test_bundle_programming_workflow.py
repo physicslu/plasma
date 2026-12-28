@@ -2463,9 +2463,11 @@ def test_untrusted_terminal_evidence_is_never_acknowledged(tmp_path):
     _, result = run_once(workflow)
     assert result["outcome"] != "PASS"
     assert not result["receipt"]["evidence_ack_pending"]
-
-
+    logged = {item["event"]: item["data"] for item in lines(workflow.journal_path)}
+    assert logged["RUN.RESULT"]["ppu_job"]["job_id"] == result["receipt"]["job_id"]  # kept, no ACK base
+    assert "RUN.EVIDENCE" not in logged
     assert acks == []
+
 
 @pytest.mark.parametrize("behaviour", [{}, {"job_final": "failed", "safe_off": False}])
 def test_terminal_persistence_failure_prevents_evidence_ack(tmp_path, behaviour):
