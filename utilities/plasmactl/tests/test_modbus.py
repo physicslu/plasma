@@ -284,7 +284,7 @@ def test_any_part_of_an_area_is_the_same_as_the_whole(rig):
 
 # --------------------------------------------------------------- age and failures
 def test_one_picture_serves_many_reads_but_never_an_old_one(rig, monkeypatch):
-    manager, plc = rig(order(site()))
+    manager, plc = rig(order(site(), site(2)))
     now = [100.0]
     monkeypatch.setattr(modbus.time, "monotonic", lambda: now[0])
     for _ in range(8):
@@ -294,10 +294,23 @@ def test_one_picture_serves_many_reads_but_never_an_old_one(rig, monkeypatch):
     assert plc.read(5, 1) == (90,) and manager.reads == 1
     now[0] += .02
     assert plc.read(4, 2) == (2, 0) and manager.reads == 2
-    manager.orders = [order(site(state="LOADED"))]
+    manager.orders = [order(site(state="LOADED"), site(2, state="LOADED"))]
     plc.write(1, plc.block(1, 1, 7))
     now[0] += .001
-    assert plc.site(1)["state"] == 2 and manager.reads == 3    # a command: the old picture is gone
+    assert plc.site(2)["state"] == 1 and manager.reads == 2    # another Site: still at most 100 ms old
+    assert plc.read(4, 1) == (2,) and manager.reads == 2       # the head shows no Site
+    assert plc.site(1)["state"] == 2 and manager.reads == 3    # its own command: the old picture is gone
+    assert plc.site(2)["state"] == 2 and manager.reads == 3
+    for shows_site_1 in (lambda: plc.mask(28), lambda: plc.read(1000, 120), lambda: plc.read(10000, 8)):
+        plc.write(1, plc.block(1, 1, 7))
+        now[0] += .001
+        reads = manager.reads
+        shows_site_1()
+        assert manager.reads == reads + 1
+    plc.write(1, plc.block(1, 1, 7))
+    now[0] += .11
+    reads = manager.reads
+    assert plc.site(2)["state"] == 2 and manager.reads == reads + 1    # 100 ms hold for every Site
 
 
 @pytest.mark.parametrize("failure, link, code", [
@@ -342,7 +355,7 @@ def test_two_orders_for_one_site_are_not_chosen_between(rig):
 def test_load_seq_above_32_bits_and_numbers_that_wrap(rig):
     manager, plc = rig(order(site(load_seq=2**40)))
     assert plc.site(1)["load_seq"] == 0xFFFFFFFF
-    manager.adapter._heartbeat, manager.adapter._changed = 65535, time.monotonic()
+    manager.adapter._heartbeat, manager.adapter._at = 65535, float("-inf")
     assert plc.read(4, 1) == (0,)
 
 
@@ -429,22 +442,22 @@ def test_never_more_than_eight_commands_on_their_way(rig, monkeypatch):
 
 def test_the_time_of_the_last_command_never_goes_back(rig, monkeypatch):
     """One command is stopped between its look at the clock and the mark; the other must not pass it."""
-    manager, plc = rig(order(site(1), site(2)))
-    plc.site(1)
-    clock, first, marks = time.monotonic, threading.Event(), []
+    manager, plc = rig(order(site()))
+    first, marks = threading.Event(), []
 
-    class Adapter(modbus.Adapter):
-        def __setattr__(self, name, value):
-            if name == "_changed":
-                if not first.is_set():
-                    first.set()
-                    time.sleep(.1)
-                marks.append(value)
-            super().__setattr__(name, value)
+    class Marks(dict):
+        def __setitem__(self, number, value):
+            if not first.is_set():
+                first.set()
+                time.sleep(.1)
+            marks.append(value)
+            super().__setitem__(number, value)
 
-    manager.adapter.__class__ = Adapter
-    plc.write(1, plc.block(1, 1, 7), plc.block(2, 1, 7))
-    assert len(marks) == 2 and marks == sorted(marks) and marks[-1] <= clock()
+    manager.adapter._changed = Marks()
+    blocks = [plc.block(1, 1, 7), plc.block(1, 1, 7)]
+    with ThreadPoolExecutor(2) as two:                      # the same Site over two connections
+        list(two.map(lambda block: plc.write(1, block), blocks))
+    assert len(marks) == 2 and marks == sorted(marks)
 
 
 # --------------------------------------------------------------------- the network

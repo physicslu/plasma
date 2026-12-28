@@ -14,7 +14,7 @@ import struct
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
@@ -70,18 +70,20 @@ class Adapter:
         self._lock, self._mark = threading.Lock(), threading.Lock()
         self._pool = ThreadPoolExecutor(AT_ONCE)
         self._link, self._heartbeat = 0, 0
-        self._at = self._changed = float("-inf")
+        self._at = float("-inf")
+        self._changed: dict[int, float] = {}                 # Site number -> end of its last command
         self._sites: dict[int, tuple[dict, dict]] = {}       # Site number -> order, Site
         self._answers: dict[int, tuple[int, int]] = {}       # Site number -> command_seq, answer_code
 
     # ------------------------------------------------------------------ Manager
-    def view(self) -> tuple[int, int, int, dict[int, tuple[dict, dict]]]:
+    def view(self, numbers: Iterable[int] = ()) -> tuple[int, int, int, dict[int, tuple[dict, dict]]]:
         """Link, heartbeat, age in ms and all Sites, from one answer of the Manager.
-        Read again if it is too old or a command was sent since. Nothing old is
-        kept after a failure."""
+        Read again if it is too old, or older than the last command of one of these
+        Sites. Nothing old is kept after a failure."""
         asked = time.monotonic()
         with self._lock:
-            if self._at < asked - MAX_AGE_S or self._at <= self._changed:   # equal: a coarse clock
+            if self._at < asked - MAX_AGE_S or any(     # equal: a coarse clock
+                    self._at <= self._changed.get(number, self._at - 1) for number in numbers):
                 link, why, sites, at = OK, "", {}, time.monotonic()
                 try:
                     for order in api.manager_call(self.url, "GET", ORDERS, timeout=MANAGER_S)["work_orders"]:
@@ -135,7 +137,7 @@ class Adapter:
             return NO_ANSWER
         finally:
             with self._mark:        # never back in time: an older picture would count as new
-                self._changed = time.monotonic()
+                self._changed[number] = time.monotonic()
 
     # ---------------------------------------------------------------- registers
     @staticmethod
@@ -191,7 +193,8 @@ class Adapter:
         if area == NAMES:
             data = b"".join(_text((self.ppus + [""] * 8)[slot - 1], 32) for slot in numbers)
         else:
-            link, heartbeat, age, sites = self.view()
+            shown = numbers if area != OVERVIEW else range(1, SITES + 1) if first + count > 8 else ()
+            link, heartbeat, age, sites = self.view(shown)
             if area == ORDER:
                 data = b"".join(self._order(sites.get(number)) for number in numbers)
             else:

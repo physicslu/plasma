@@ -202,10 +202,11 @@ Each Site on its own:
 | Time | Value |
 |---|---|
 | PLC reads | At least twice a second. This is its sign of life; there is no register for it |
-| Data | At most 100 ms old when the read arrives, otherwise the adapter asks the Manager first |
+| Data | At most 100 ms old when the read arrives, and a Site never older than its own last command; otherwise the adapter asks the Manager first |
 | Manager silent | After 1 s all Sites are `UNAVAILABLE`. No old value is shown |
 | Commands of one write | Sent at the same time, at most 8 on their way for all connections; the write is answered when all have ended. 2 s together; the rest is `NOT_SENT` |
 | PLC waits for an answer | 3 s, then it closes the connection and connects again. One request at a time |
+| More than 2 PPUs | Use up to 4 connections, each for its own PPUs (8 PPUs: 2 each). One connection visits them in turn, so every answer waits for the round. All commands of one Site go over the same connection. With all 4 in use, a new connection after a broken cable can be refused for up to 10 s, until the old one is closed: try again |
 | Connection without a request | Closed after 10 s |
 | PLC silent | No state changes. A Job that runs ends normally, the Site waits, others go on |
 
