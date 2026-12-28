@@ -195,12 +195,16 @@ test("the state of every Site is shown without opening or reading the configurat
   expect(reads).toEqual([]);
 });
 
-test("the PPU page is Chinese by default", async ({ page }) => {
+test("the PPU page is Chinese by default", async ({ page }, testInfo) => {
   await page.addInitScript(() => localStorage.setItem("plasma-locale", "zh-TW"));
   await open(page, [{ ...Z2, operationState: "IDLE" }]);
   await expect(page.getByLabel("Selected PPU", { exact: true })).toContainText("維護授權已配對");
   await expect(page.getByRole("row", { name: /z2/ })).toContainText("已註冊");
   await expect(platform(page).getByRole("button", { name: "更新", exact: true })).toBeVisible();
+  await testInfo.attach("ppu-page-zh", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
   await connection(page).locator("summary").click();
   await expect(page.getByRole("button", { name: "停用註冊" })).toBeEnabled();
+  await platform(page).locator("summary", { hasText: "註冊" }).click();
+  for (const name of ["元件清單", "進階工程診斷"]) await page.getByText(name, { exact: true }).click();
+  await testInfo.attach("ppu-page-zh-open", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
 });
