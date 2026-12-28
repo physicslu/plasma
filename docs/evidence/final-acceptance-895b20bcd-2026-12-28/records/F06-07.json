@@ -1,0 +1,175 @@
+{
+ "scenario": {
+  "id": "F06-07",
+  "group": "F06",
+  "kind": "kill_server",
+  "site": 1,
+  "sites": [
+   1,
+   2
+  ],
+  "stage": "erase"
+ },
+ "started_at": "2026-12-28T03:19:32.205769+00:00",
+ "z2_minus_controller_s": -8.305,
+ "ppu_end_events": [],
+ "outcomes": {
+  "1": "FAIL",
+  "2": "FAIL"
+ },
+ "reasons": {
+  "1": "SAFE_OFF_NOT_VERIFIED",
+  "2": "SAFE_OFF_NOT_VERIFIED"
+ },
+ "batch_reason": "SAFE_OFF_NOT_VERIFIED",
+ "job_states": {
+  "1": "aborted",
+  "2": "aborted"
+ },
+ "safe_off": {
+  "1": "NOT_VERIFIED",
+  "2": "NOT_VERIFIED"
+ },
+ "release": {
+  "result": "NOT_CONFIRMED",
+  "detail": "PPU refused Resource Reservation: reservation expired or owner/token changed",
+  "reason": "RESOURCE_RESERVATION_REFUSED"
+ },
+ "manager_jobs": [
+  "job-20261228-031945-1161306c",
+  "job-20261228-031945-a5c841c3"
+ ],
+ "ppu_jobs": [
+  [
+   "job-20261228-031945-1161306c",
+   "1"
+  ],
+  [
+   "job-20261228-031945-a5c841c3",
+   "2"
+  ]
+ ],
+ "hit": true,
+ "injected_at": 1798427990.6164,
+ "evidence_ack": {
+  "1": "ACKNOWLEDGED",
+  "2": "ACKNOWLEDGED"
+ },
+ "open_receipts": 41,
+ "new_open_receipts": [],
+ "recovered_after_s": 35.9,
+ "ppu_job_end_after_s": [],
+ "seal_changes_after_s": [
+  [
+   -12.98,
+   []
+  ],
+  [
+   -2.57,
+   [
+    "site1.sealed"
+   ]
+  ],
+  [
+   -2.29,
+   [
+    "site1.sealed",
+    "site2.sealed"
+   ]
+  ],
+  [
+   7.62,
+   [
+    "site2.sealed"
+   ]
+  ],
+  [
+   7.94,
+   []
+  ]
+ ],
+ "manager_run_end_after_s": [
+  11.11,
+  11.31
+ ],
+ "process_changes_after_s": [
+  [
+   "server",
+   0.11,
+   []
+  ],
+  [
+   "server",
+   2.62,
+   [
+    26467
+   ]
+  ],
+  [
+   "gateway",
+   2.62,
+   []
+  ],
+  [
+   "gateway",
+   2.96,
+   [
+    26469
+   ]
+  ]
+ ],
+ "status": {
+  "reads": 52,
+  "failed": 11,
+  "p50": 17.1,
+  "max": 133.5
+ },
+ "write_state_ms": [
+  18.5,
+  21.0
+ ],
+ "health": [],
+ "before_next_state": {
+  "op": "IDLE",
+  "res": "NONE",
+  "busy": false,
+  "sealed": {},
+  "sites": {
+   "1": [
+    "idle",
+    null,
+    null,
+    null
+   ],
+   "2": [
+    "idle",
+    null,
+    null,
+    null
+   ]
+  },
+  "reason": null
+ },
+ "next": {
+  "outcomes": {
+   "1": "PASS",
+   "2": "PASS"
+  },
+  "batch_id": "d0ea1eb4ec5c845986827351987bc4ae"
+ },
+ "verdict": {
+  "one Batch POST at most": true,
+  "no Job twice, none unknown to the Manager": true,
+  "every Run submitted at most once": true,
+  "no false PASS": true,
+  "interrupted Jobs are FAIL, never PASS": true,
+  "recovered without a person": true,
+  "#1987: every PASS and FAIL is acknowledged": true,
+  "#1987: no new open Receipt except of an UNKNOWN": true,
+  "old Receipts unchanged": true,
+  "PPU healthy afterwards": true,
+  "next ordinary Batch PASS": true
+ },
+ "ok": true,
+ "finished_at": "2026-12-28T03:21:02.355277+00:00"
+}
