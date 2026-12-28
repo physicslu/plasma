@@ -17,12 +17,14 @@ from types import SimpleNamespace
 import pytest
 
 from pl.hil import fpga_image_guard as guard
+from plasma_core import job_logging
+from plasma_core.errors import PlasmaError
 from plasma_server.package_actions import PackageActionRuntime
 
 from . import test_ppu_stage_c3_site_worker as c3
 from .ppu_control_plane_fixture import staged_control_plane
 from .test_reservation_worker_proof import CLEAN, acquire, isolate, log, state
-from .test_runtime_activation import _m3_manager
+from .test_runtime_activation import _m3_b3_refused, _m3_manager, _m3_outcome
 
 worker = c3.worker
 pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux") or os.geteuid() == 0,
@@ -333,6 +335,60 @@ def test_a_worker_crash_during_a_job_ends_without_a_person(tmp_path):
         assert probe(rig)["ok"] is True
     finally:
         rig.close()
+
+
+def test_an_evidence_ack_opens_nothing_and_a_verification_acknowledges_nothing(tmp_path):
+    """#1987: custody of the evidence and safety of the Site are separate."""
+    manager, _identity, expected = isolate(tmp_path / "ppu")
+    rig = c3.Rig(tmp_path, Adapter())
+    try:
+        seal(rig)
+        output, other = manager.output, "job-other"
+        for job_id in ("job-bad", other):
+            job = {"job_id": job_id, "site_id": 1, "operation": "programming", "state": "failed",
+                   "job_binding": {"ppu_id": manager.config.ppu.id}}
+            output.write_state(job_id, job)
+            job_logging.atomic_write_json(output.root / job_id / "result.json", job)
+
+        def seen():
+            return (manager.resource_reservation_snapshot(), sealed(rig), _m3_b3_refused(manager),
+                    manager._job_safe_off_proven("job-bad"), manager.registry.get("job-bad").result)
+        before = seen()
+        assert before[0]["state"] == "RECOVERY_REQUIRED" and before[1:4] == ([2], True, False)
+        assert asyncio.run(manager.acknowledge_evidence(
+            manager.config.ppu.id, 1, "job-bad", verified_outcome="FAIL", safe_off_verified=False,
+            debug_evidence_sha256="a" * 64)) == "ACKNOWLEDGED"
+        assert seen() == before
+        with pytest.raises(PlasmaError, match="RECOVERY_REQUIRED"):
+            acquire(manager, expected, "batch-2")
+        wire(manager, rig)
+        manager.settle_expired_reservation()  # the Worker's proof ends the isolation, not the ACK
+        assert state(manager) == "NONE" and sealed(rig) == [2]
+        one_round(manager)
+        assert sealed(rig) == [] and output.measure_receipts().names == {other}
+    finally:
+        rig.close()
+
+
+def test_an_evidence_ack_does_not_admit_the_next_job_of_an_unproven_site(tmp_path):
+    manager, _identity, expected = _m3_manager(tmp_path)
+    token = acquire(manager, expected)
+    _m3_outcome(manager, "job-bad", "outcome_unknown")
+    manager._site_jobs[1] = "job-bad"
+    job = {"job_id": "job-bad", "site_id": 1, "operation": "programming", "state": "failed",
+           "job_binding": {"ppu_id": manager.config.ppu.id}}
+    manager.output.write_state("job-bad", job)
+    job_logging.atomic_write_json(manager.output.root / "job-bad" / "result.json", job)
+    with manager._execution_lock:
+        reservation = manager._reservation_now()
+        assert reservation["token"] == token
+    for acknowledged in (False, True):
+        if acknowledged:
+            asyncio.run(manager.acknowledge_evidence(
+                manager.config.ppu.id, 1, "job-bad", verified_outcome="FAIL",
+                safe_off_verified=False, debug_evidence_sha256="a" * 64))
+        with pytest.raises(PlasmaError, match="SAFE_OFF of its last Job is not proven"):
+            manager._require_site_released(1, reservation)
 
 
 def test_a_failed_verification_keeps_only_its_site_closed_with_its_reason(tmp_path):

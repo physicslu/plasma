@@ -550,9 +550,14 @@ class OutcomeRetentionTests(unittest.TestCase):
             self.receipt(state + "-young", state, age=29)
         for job, state in (("unacknowledged", "success"), ("active", "running"), ("unknown", "failed")):
             self.receipt(job, state, age=60, ack=False)
-        for change in ({"safe_off_verified": False}, {"debug_evidence_sha256": ""}):
+        for outcome, change in (("FAIL", {"debug_evidence_sha256": ""}), ("OUTCOME_UNKNOWN", {}),
+                                *(("FAIL", {"safe_off_verified": value}) for value in (None, 0, 1, "false"))):
             with self.assertRaises(ValueError):
-                self.ack("unknown", "FAIL", **change)
+                self.ack("unknown", outcome, **change)
+        with self.assertRaises(ValueError):  # a PASS needs the proof
+            self.ack("unacknowledged", "PASS", safe_off_verified=False)
+        with self.assertRaises(ValueError):  # and a Job that has ended
+            self.ack("active", "FAIL", safe_off_verified=False)
         self.assertEqual(self.output.maintain_receipts(now=self.now)["retired"], 3)
         self.assertEqual(self.names(), sorted(["unacknowledged", "active", "unknown"] + [
             f".diag-{state}-young" for state in ("failed", "timeout", "aborted")]))
@@ -560,6 +565,32 @@ class OutcomeRetentionTests(unittest.TestCase):
         for years in (-5, 5):
             self.output.maintain_receipts(now=self.now + years * 365 * 86400)
         self.assertLessEqual({"unacknowledged", "active", "unknown"}, set(self.names()))
+
+    def test_repeated_unproven_fails_never_become_open_receipts_again(self):
+        """#1987: the ACK hands the evidence over; what stays is a bounded diagnostic."""
+        import os
+        from plasma_core.job_logging import OutputManager
+        from unittest.mock import patch
+        old = [self.receipt(f"old-{index}", "failed", age=60, ack=False) for index in range(3)]
+        before = [(path / "result.json").read_bytes() for path in old]
+        self.output.max_receipts = 30
+        for index in range(60):
+            job = f"fault-{index:03d}"
+            self.receipt(job, "failed" if index % 2 else "error", ack=False, events=True)
+            outcome = "FAIL" if index % 3 else "BLOCKED"
+            self.assertEqual(self.ack(job, outcome, safe_off_verified=False), "ACKNOWLEDGED")
+            self.assertEqual(self.ack(job, outcome, safe_off_verified=False), "EXPIRED")
+            self.assertTrue((self.kept(job) / "events.jsonl").is_file())
+            self.output.maintain_receipts(admission=True, now=self.now)
+        for output in (self.output, OutputManager(self.output.root, max_receipts=30)):  # and after a restart
+            output.maintain_receipts(now=self.now)
+            looked, real = [], os.scandir
+            with patch.object(os, "scandir", lambda path=".": looked.append(Path(path).name) or real(path)):
+                use = output.measure_receipts()
+            self.assertEqual(use.names, {"old-0", "old-1", "old-2"})
+            self.assertLessEqual(len(use.names) + use.diagnostics, 30)
+            self.assertEqual(set(looked), use.names)  # no look at any diagnostic
+        self.assertEqual([(path / "result.json").read_bytes() for path in old], before)
 
     def test_job_events_leave_with_a_confirmed_pass_and_stay_with_a_fail(self):
         import os

@@ -225,7 +225,7 @@ written.
 | `RUN.ACCEPTED` | `image_sha256`: also for a Run that ends without a Receipt |
 | `RUN.INTENT` of a Work Order | `reservation`: order, revision, load and unit |
 | `WORK_ORDER.ACCEPTED`, `REVISED`, `COMPLETED`, `CLOSED` | `record`: the order with its counts |
-| `RUN.RESULT`, not PASS | `set`, whole: outcome, reason, steps, Job and the full Receipt; `ppu_job`: the PPU's exact Job when no `RUN.EVIDENCE` holds it (SAFE_OFF not verified, identity mismatch). It is never a base for an ACK |
+| `RUN.RESULT`, not PASS | `set`, whole: outcome, reason, steps, Job and the full Receipt; `ppu_job`: the PPU's exact Job when no `RUN.EVIDENCE` holds it (the PPU did not confirm the Job Binding or plan). It is never a base for an ACK |
 | `RUN.EVIDENCE`, not PASS or with a failed attempt in the PPU's `attempt_history` | `evidence` and `evidence_sha256`, whole |
 | `RUN.SUBMIT_UNANSWERED`, `RUN.EVIDENCE_INVALID`, `BATCH.RESOURCE_ACTIVATION` that did not pass | the detail, whole |
 | `RUN.UNKNOWN_ACKNOWLEDGED` | the Run and its acknowledgement |

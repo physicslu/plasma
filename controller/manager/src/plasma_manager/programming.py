@@ -3274,8 +3274,10 @@ class BundleProgrammingWorkflow:
                        "PASS" if read_output and read_output["available"] else "FAIL",
                        persist=False, bytes=length, sha256=evidence.get("sha256"))
         self._step(run, "VERIFY_RECEIPT", outcome, persist=False, failed_checks=failed)
+        # Custody only (#1987): the ACK hands the evidence of a trusted Job over.
+        # Whether SAFE_OFF was proven is stated in it, never required by it.
         receipt["evidence_ack_pending"] = bool(
-            binding_confirmed and plan_confirmed and safe_off is True
+            binding_confirmed and plan_confirmed
             and job.get("site_id") == run.site
             and job.get("operation") == plan.operation
             and job.get("state") in JOB_TERMINAL
@@ -3399,7 +3401,7 @@ class BundleProgrammingWorkflow:
         receipt = run.receipt
         if self._journal_failure is not None:
             return
-        if (run.outcome not in {"PASS", "FAIL"} or not isinstance(receipt, dict)
+        if (run.outcome not in {"PASS", "FAIL", "BLOCKED"} or not isinstance(receipt, dict)
                 or receipt.get("evidence_ack_pending") is not True):
             return
         try:

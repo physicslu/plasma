@@ -113,11 +113,13 @@ def test_cr08_c_evidence_changed_after_a_verified_retry_is_never_acked(tmp_path)
     assert workflow._runs[run["run_id"]].receipt["evidence_ack_pending"] is True
 
 
+@pytest.mark.parametrize("behaviour", [{}, {"job_final": "failed", "safe_off": False}],
+                         ids=["pass", "unproven_fail"])
 @pytest.mark.parametrize("damage", ["missing", "digest", "identity", "none"])
-def test_cr08_d_evidence_across_rotation_and_restart(tmp_path, damage):
+def test_cr08_d_evidence_across_rotation_and_restart(tmp_path, damage, behaviour):
     """After a rotation and a Manager restart the ACK reads the evidence
     from its HISTORY file; lost or altered evidence is never ACKed."""
-    gateway = FakeGateway(image=image())
+    gateway = FakeGateway(image=image(), **behaviour)
     workflow, _, _ = make(tmp_path, gateway=gateway)
     sent = _acks(gateway, [True])
     _, run = run_once(workflow)
