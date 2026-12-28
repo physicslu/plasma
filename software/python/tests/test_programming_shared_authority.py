@@ -1,4 +1,5 @@
 """Host-only source-boundary proofs for WP01 G0/G1/G2. No remote sockets."""
+import base64
 import threading
 from types import SimpleNamespace
 
@@ -313,3 +314,93 @@ def test_workflow_shared_latch_refuses_new_batch_before_consuming_token(tmp_path
     assert caught.value.status == 503
     assert workflow._starts[request['start_id']]['state'] == 'ISSUED'
     assert not batches._batches and not gateways['z2'].posts
+
+
+# ----------------------------------- a wrong request is not a shared failure (#2009)
+BAD_REQUESTS = {
+    'unsupported IC': ({'icpn': 'STM32F103C8T9'}, 'programming_route_not_found'),
+    'firmware larger than the flash': (
+        {'image_base64': base64.b64encode(b'\x01' * (65536 + 1)).decode()}, 'bundle_incompatible'),
+    'Bundle is not a ZIP file': (
+        {'image_base64': None, 'image_filename': None,
+         'bundle_base64': base64.b64encode(b'not a zip archive').decode()}, 'bundle_incompatible'),
+    'erase beyond the flash': (
+        {'image_base64': None, 'image_filename': None, 'operations': ['erase'],
+         'address': 0x08010000, 'length': 1024}, 'job_binding_invalid'),
+}
+
+
+def wrong(workflow, change, *targets):
+    request = {**with_start(workflow, list(targets)), **change}
+    return {key: value for key, value in request.items() if value is not None}
+
+
+@pytest.mark.parametrize('change, code', BAD_REQUESTS.values(), ids=BAD_REQUESTS)
+def test_a_wrong_request_is_refused_alone(tmp_path, change, code):
+    held = []
+    batches, workflow, gateways, _ = rig(tmp_path, aliases=('z2', 'peer'), spawn_batch=held.append)
+    producing = batches.start_batch(with_start(workflow, [one('peer', 2, 3)]))['batch']
+    request = wrong(workflow, change, one('z2', 2))
+    with pytest.raises(ProgrammingError) as caught:
+        batches.start_batch(request)
+    assert (caught.value.status, caught.value.code) == (422, code)
+    # Nothing was accepted: no Batch, no use of the start, no Job, no reservation.
+    assert list(batches._batches) == [producing['batch_id']] and len(held) == 1
+    assert workflow._starts[request['start_id']]['state'] == 'ISSUED'
+    assert not gateways['z2'].posts and not gateways['z2'].reservation_calls
+    assert batches._control_failure is None and workflow._control_failure is None
+    # The other PPU goes on, and the corrected request may use the same start.
+    fixed = with_start(workflow, [one('z2', 2)], start_id=request['start_id'])
+    corrected = batches.start_batch(fixed)['batch']
+    for run in held:
+        run()
+    assert [batches.status_batch(b['batch_id'])['batch']['outcome']
+            for b in (producing, corrected)] == ['PASS', 'PASS']
+
+
+def test_unreadable_routes_refuse_new_work_until_they_are_back(tmp_path):
+    batches, workflow, gateways, _ = rig(tmp_path)
+    root = workflow.routes_root
+    request = with_start(workflow, [one('z2', 2)])
+    root.rename(root.with_name('away'))
+    for _ in range(2):
+        with pytest.raises(ProgrammingError) as caught:
+            batches.start_batch(request)
+        assert (caught.value.status, caught.value.code) == (503, 'programming_routes_unavailable')
+    assert not batches._batches and not gateways['z2'].posts
+    root.with_name('away').rename(root)
+    batch = batches.start_batch(request)['batch']
+    assert batch['outcome'] == 'PASS'
+
+
+@pytest.mark.parametrize('replace', ['another Route', 'nothing'])
+def test_a_route_replaced_after_the_check_is_never_programmed(tmp_path, replace):
+    held = []
+    batches, workflow, gateways, _ = rig(tmp_path, spawn_batch=held.append)
+    batch_id = batches.start_batch(with_start(workflow, [one('z2', 2)]))['batch']['batch_id']
+    path = next(workflow.routes_root.glob('*.json'))
+    checked = path.read_text(encoding='utf-8')
+    if replace == 'another Route':
+        path.write_text(checked.replace('STM32F103C8T6', 'STM32F103CBT6'), encoding='utf-8')
+    else:
+        path.unlink()
+    held.pop()()
+    batch = batches.status_batch(batch_id)['batch']
+    assert batch['outcome'] == 'BLOCKED' and not gateways['z2'].posts
+    assert workflow._control_failure is None
+    path.write_text(checked, encoding='utf-8')
+    again = batches.start_batch(with_start(workflow, [one('z2', 2)]))['batch']
+    held.pop()()
+    assert batches.status_batch(again['batch_id'])['batch']['outcome'] == 'PASS'
+
+
+def test_an_unexpected_error_in_a_running_batch_still_stops_everything(tmp_path, monkeypatch):
+    batches, workflow, gateways, _ = rig(tmp_path, aliases=('z2', 'peer'))
+    monkeypatch.setattr(batches, '_run_units', lambda *_: fail())
+    batch = batches.start_batch(with_start(workflow, [one('z2', 2)]))['batch']
+    assert batch['failure_domain'] == 'SHARED_CONTROL_FAILURE'
+    monkeypatch.undo()
+    with pytest.raises(ProgrammingError) as caught:
+        batches.start_batch(with_start(workflow, [one('peer', 2)]))
+    assert caught.value.code == 'manager_shared_control_failure'
+    assert all(not g.posts for g in gateways.values())

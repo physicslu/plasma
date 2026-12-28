@@ -1395,18 +1395,22 @@ class ProgrammingBatchCoordinator:
         # happens to be unready, so an unusable Image can never be mistaken
         # for a legitimately BLOCKED Batch.
         parsed = self.workflow.validate_specification(plan_body)
+        # An unknown or unauthorised Target refuses the WHOLE Batch and
+        # leaves the start_id unconsumed, so the operator may correct the
+        # request and resend the same token.
+        for alias in aliases:
+            self.workflow._require_commissioned(alias)
+        # Built-in Mock PPU isolation (D3): a Batch is wholly Mock or wholly
+        # not, by each PPU's enrollment-proven class. Refused before the
+        # start is consumed and before any PPU is read or reserved.
+        ppu_class = batch_ppu_class({alias: self.workflow.ppu_class(alias) for alias in aliases})
+        # The IC, Route, Profile and Bundle or Image are part of validity too
+        # (#2009). The run uses this very preparation; it is made outside the
+        # lock, so a wrong or large request delays no running Batch.
+        preparation = BatchPreparation(mock=ppu_class == PPU_CLASS_MOCK)
+        self.workflow._prepared_for(preparation, {**plan_body, "site_id": 1}, parsed)
         with self._lock:
             self._require_control()
-            # An unknown or unauthorised Target refuses the WHOLE Batch and
-            # leaves the start_id unconsumed, so the operator may correct the
-            # request and resend the same token.
-            for alias in aliases:
-                self.workflow._require_commissioned(alias)
-            # Built-in Mock PPU isolation (D3): a Batch is wholly Mock or wholly
-            # not, by each PPU's enrollment-proven class. Refused before the
-            # start is consumed and before any PPU is read or reserved.
-            classes = {alias: self.workflow.ppu_class(alias) for alias in aliases}
-            ppu_class = batch_ppu_class(classes)
             batch_id = secrets.token_hex(16)
             mock_settings_path = os.environ.get("PLASMA_MOCK_RUNTIME_PROFILE_PATH")
             mock_runtime = None
@@ -1504,7 +1508,7 @@ class ProgrammingBatchCoordinator:
                 del self._batches[batch["batch_id"]]
                 self._history_lines.pop(batch["batch_id"], None)
                 raise
-        self.spawn(lambda: self._execute(batch, plan_body))
+        self.spawn(lambda: self._execute(batch, plan_body, preparation))
         return self.status_batch(batch["batch_id"])
 
     def _require_control(self) -> None:
@@ -2265,9 +2269,10 @@ class ProgrammingBatchCoordinator:
                 "missing_records": len(page) - len(records), "missing_files": missing}
 
     # ---------------------------------------------------------------- execution
-    def _execute(self, batch: dict[str, Any], plan_body: Mapping[str, Any]) -> None:
+    def _execute(self, batch: dict[str, Any], plan_body: Mapping[str, Any],
+                 preparation: BatchPreparation) -> None:
         try:
-            self._run_units(batch, plan_body)
+            self._run_units(batch, plan_body, preparation)
         except _SharedControlFailure as exc:
             self._shared_failure(batch, str(exc))
         except Exception as exc:  # noqa: BLE001 - never retried, never a guessed result
@@ -2449,7 +2454,8 @@ class ProgrammingBatchCoordinator:
             return "STOP_POLICY_FAILED_SITES_THRESHOLD_REACHED"
         return None
 
-    def _run_units(self, batch: dict[str, Any], plan_body: Mapping[str, Any]) -> None:
+    def _run_units(self, batch: dict[str, Any], plan_body: Mapping[str, Any],
+                   preparation: BatchPreparation) -> None:
         """One bounded host worker per admitted lane, using the canonical workflow.
 
         Target Set limits bound host scheduling, not qualified hardware capacity.
@@ -2500,17 +2506,17 @@ class ProgrammingBatchCoordinator:
         platforms = {}
         time_syncs: dict[str, Future] = {}
         lanes = []
-        # Batch-once immutable preparation (WO-2 F2 M2), shared by every lane
-        # of this Batch run and by none other. It carries no PPU state.
-        mock = batch.get("ppu_class") == PPU_CLASS_MOCK
-        preparation = BatchPreparation(mock=mock)
+        # Batch-once immutable preparation (WO-2 F2 M2), made before acceptance
+        # and shared by every lane of this Batch run and by none other. It
+        # carries no PPU state.
+        mock = preparation.mock
         # The Job requirement the loaded FPGA Image must satisfy (ADR-0004).
         operations = (list(plan_body["operations"]) if "operations" in plan_body
                       else [plan_body["operation"]])
         owner_id = batch["batch_id"]
         blocks: dict[str, tuple[str, str]] = {}
         self._reservation_blocks[owner_id] = blocks
-        prepared = self.workflow._prepared_for(preparation, {**plan_body, "site_id": 1})
+        prepared = preparation.prepared
         resource, resource_sha, bundle, _, _ = prepared.resources
         fpga_asset_set = bundle.archive_sha256 if resource["fpga_package"] is not None else None
         reserved: list[str] = []
