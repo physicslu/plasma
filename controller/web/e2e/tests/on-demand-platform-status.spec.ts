@@ -21,17 +21,16 @@ function reads(page: Page, pattern: RegExp) {
 
 const BOOTSTRAP = /\/registry\/[^/]+\/bootstrap$/;
 
-async function openPpu(page: Page, section: RegExp, seen?: number[]) {
+async function openPpu(page: Page, seen?: number[]) {
   await page.goto("/engineering");
   if (seen) {
-    // EMode opens on Programming, which reads the status once. Count the PPU pages apart from it.
+    // EMode opens on Programming, which reads the status once. Count the PPU page apart from it.
     await expect.poll(() => seen.length).toBeGreaterThan(0);
     await page.waitForTimeout(1_500);
     expect(seen).toHaveLength(1);
     seen.length = 0;
   }
   await page.getByRole("button", { name: "PPU", exact: true }).click();
-  await page.getByRole("button", { name: section }).last().click(); // the PPU section, below the global one
 }
 
 async function openEmode(page: Page) {
@@ -54,18 +53,29 @@ async function settledThenManual(page: Page, seen: number[], control: RegExp) {
   await expect.poll(() => seen.length).toBe(opened + 1);
 }
 
-test("an open Platform page reads a settled PPU once, then only on request", async ({ page }) => {
+test("an open PPU page reads a settled PPU once, then only on request", async ({ page }) => {
   await mockManager(page, { ppus: [{ ...Z2, operationState: "IDLE" }] });
   const seen = reads(page, BOOTSTRAP);
-  await openPpu(page, /^Platform/, seen);
-  await settledThenManual(page, seen, /Refresh Status/);
+  const sites = reads(page, /\/registry\/[^/]+\/sites$/);
+  await openPpu(page, seen);
+  await settledThenManual(page, seen, /^Refresh$/);
+  expect(sites).toEqual([]); // Sites are read only once opened
 });
 
-test("an open Overview reads the Platform status once, then only on request", async ({ page }) => {
-  await mockManager(page, { ppus: [{ ...Z2, operationState: "IDLE" }] });
+test("an open PPU page reads the Platform status again when the PPU leaves IDLE or returns", async ({ page }) => {
+  const ppus: MockPpu[] = [{ ...Z2, operationState: "IDLE" }];
+  await mockManager(page, { ppus });
   const seen = reads(page, BOOTSTRAP);
-  await openPpu(page, /^Overview/, seen);
-  await settledThenManual(page, seen, /^Refresh$/);
+  await openPpu(page, seen);
+  await expect.poll(() => seen.length).toBeGreaterThan(0);
+  await page.waitForTimeout(1_500);
+  for (const [state, text] of [["RECOVERY", "Recovery Required"], ["IDLE", "Healthy"]] as const) {
+    const before = seen.length;
+    ppus[0].operationState = state;
+    await expect(page.getByLabel("Known PPUs")).toContainText(text, { timeout: 10_000 });
+    await page.waitForTimeout(4_000);
+    expect(seen.length).toBe(before + 1);
+  }
 });
 
 test("EMode reads once, on Recheck and when the PPU leaves IDLE or returns", async ({ page }) => {
@@ -90,7 +100,7 @@ test("a deployment is followed until it is finished", async ({ page }) => {
   const ppus: MockPpu[] = [{ ...Z2, operationState: "DEPLOYMENT" }];
   await mockManager(page, { ppus });
   const seen = reads(page, BOOTSTRAP);
-  await openPpu(page, /^Platform/);
+  await openPpu(page);
   await expect.poll(() => seen.length, { timeout: 12_000 }).toBeGreaterThan(3);
   ppus[0].operationState = "IDLE";
   await page.waitForTimeout(5_000);
@@ -102,14 +112,14 @@ test("a deployment is followed until it is finished", async ({ page }) => {
 for (const [state, label] of [
   ["RECOVERY", "RECOVERY REQUIRED"], ["DEPLOYMENT", "PPU MAINTENANCE"], ["BOOTING", "PPU MAINTENANCE"],
 ] as const) {
-  test(`${state} is never shown as Ready in EMode, PMode or Overview`, async ({ page }) => {
+  test(`${state} is never shown as Ready in EMode, PMode or the PPU page`, async ({ page }) => {
     await mockManager(page, { ppus: [{ ...Z2, operationState: state }] });
     const foot = await openEmode(page);
     await expect(foot).toContainText(`Platform ${label}`);
     await expect(page.getByLabel("Engineering PPU", { exact: true })).toContainText(label);
     await expect(foot).not.toContainText("READY");
-    await openPpu(page, /^Overview/);
-    const snapshot = page.getByLabel("PPU operational snapshot");
+    await openPpu(page);
+    const snapshot = page.getByLabel("Known PPUs");
     await expect(snapshot).toContainText(state === "RECOVERY" ? "Recovery Required" : "Maintenance");
     await expect(snapshot).not.toContainText("Healthy");
   });
@@ -139,7 +149,8 @@ test("the two Sites cards share one timer and one request", async ({ page }) => 
         desired: { enabled: true, interface: "openocd" },
         actual: { enabled: true, interface: "openocd", target: null, state: "idle", current_job_id: null } }] } } }));
   const seen = reads(page, /\/registry\/[^/]+\/sites$/);
-  await openPpu(page, /^Sites/);
+  await openPpu(page);
+  await page.locator("summary", { hasText: "Sites" }).click();
   await expect(page.getByLabel("Site Desired Runtime Activation")).toBeVisible();
   await expect(page.getByLabel("Programming Site Configuration")).toBeVisible();
   await page.waitForTimeout(1_000);

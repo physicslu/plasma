@@ -64,13 +64,13 @@ test("EMode PPU setup guide documents the current management boundaries and setu
   assert.match(documents, /PPU Connection \/ Registration/);
   assert.match(documents, /Platform Maintenance/);
   assert.match(documents, /Site Configuration/);
-  assert.match(documents, /Validate & Register for Programming/);
-  assert.match(documents, /Use for Managed Operations/);
+  assert.match(documents, /Register — Start PPU Button Enrollment/);
+  assert.doesNotMatch(documents, /Use for Managed Operations|Validate & Register|Pairing Token|PPU → (?:Platform|Registration|Sites)/);
   assert.match(documents, /Plasma Gateway Endpoint/);
   assert.match(documents, /Default Gateway/);
   assert.doesNotMatch(documents, /Configure Network|Static IPv4|Gateway Settings/);
-  assert.match(documents, /Authorize Platform Maintenance/);
-  assert.match(documents, /Update with the PPU Release package/);
+  assert.match(documents, /If it is not paired yet, pair it with Register first/);
+  assert.match(documents, /On a first install, confirm PPU ID/);
   assert.match(documents, /choose this PPU in Diagnostics and test it/i);
   assert.match(documents, /Draft → Desired → Runtime/);
   assert.match(documents, /Activate Desired Configuration/);
@@ -92,13 +92,12 @@ test("PPU Setup is the first structured document-layout migration", () => {
     "PpuSetupExampleRail",
   ]) assert.match(documents, new RegExp(primitive));
 
-  assert.match(documents, /設定總覽　共 6 個大步驟/);
-  assert.match(documents, /Setup overview · 6 major steps/);
+  assert.match(documents, /設定總覽　共 5 個大步驟/);
+  assert.match(documents, /Setup overview · 5 major steps/);
   for (const step of [
     "連線 PPU",
     "確認 PPU 狀態",
     "註冊燒錄權限",
-    "選擇受管操作",
     "Platform 維護",
     "Site 設定與就緒",
   ]) assert.match(documents, new RegExp(step));
@@ -108,15 +107,13 @@ test("PPU Setup is the first structured document-layout migration", () => {
   assert.match(documents, /documentExampleRail/);
   assert.doesNotMatch(documents, /On this page/);
 
-  for (let step = 1; step <= 6; step += 1) {
+  for (let step = 1; step <= 5; step += 1) {
     assert.match(documents, new RegExp(`data-step="${step}"`));
   }
 
   for (const action of [
-    "Validate &amp; Register for Programming",
-    "Use for Managed Operations",
-    "Authorize Platform Maintenance",
-    "Update with the PPU Release package",
+    "<strong>Register</strong>",
+    "<strong>Update</strong>",
     "Activate Desired Configuration",
   ]) assert.match(documents, new RegExp(action));
 

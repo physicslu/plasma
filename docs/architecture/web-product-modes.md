@@ -127,7 +127,7 @@ Its areas are:
 
 ```text
 Programming
-PPU / Sites
+PPU
 Diagnostics
 ```
 

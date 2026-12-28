@@ -202,9 +202,6 @@ export default function PpuRuntimeActivation({ entry, hasActiveExecution, tick }
         >
           {activating ? "Activating…" : "Activate Desired Configuration"}
         </OperatorButton>
-        <OperatorButton className="ppuSiteButton" type="button" disabled={activating} onClick={() => void refresh()}>
-          Refresh Runtime State
-        </OperatorButton>
       </OperatorActions>
       {blockReason && <p className="ppuSiteNote"><strong>Activation status:</strong> {blockReason}</p>}
     </OperatorCard>

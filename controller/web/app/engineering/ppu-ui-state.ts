@@ -19,20 +19,20 @@ export type PpuValidationPrerequisite = {
 export function lifecycleState(entry: ManagerRegistryEntry): PpuDimensionState {
   if (entry.lifecycle === "commissioned") {
     return {
-      label: "Commissioned",
+      label: "Registered",
       reason: "Registry admission is complete and the PPU may be used for managed operations.",
       tone: "healthy",
     };
   }
   if (entry.lifecycle === "disabled") {
     return {
-      label: "Disabled",
+      label: "Registered / Disabled",
       reason: "The PPU remains registered but is disabled for managed operations.",
       tone: "muted",
     };
   }
   return {
-    label: "Pending",
+    label: "Not Registered",
     reason: "Registry admission is not complete. Validation prerequisites must pass before enablement.",
     tone: "warning",
   };
@@ -92,7 +92,7 @@ export function healthState(fleetView: FleetPPUView | null): PpuDimensionState {
   if (fleetView.operation_state === "RECOVERY") {
     return {
       label: "Recovery Required",
-      reason: "The PPU requires explicit recovery in Platform; it admits no Programming.",
+      reason: "The PPU requires an explicit Force Deployment under Update; it admits no Programming.",
       tone: "danger",
     };
   }
@@ -174,15 +174,6 @@ export function validationPrerequisites(fleetView: FleetPPUView | null): PpuVali
   ];
 }
 
-export function canValidateAndEnable(fleetView: FleetPPUView | null): boolean {
-  return validationPrerequisites(fleetView).every(item => item.passed);
-}
-
-export function validationBlockSummary(fleetView: FleetPPUView | null): string {
-  const failed = validationPrerequisites(fleetView).filter(item => !item.passed);
-  return failed.length ? failed.map(item => item.label).join(", ") : "None";
-}
-
 // --- DEP-B: Register readiness and Update submission reconciliation ----------
 //
 // Projections of authoritative backend state only (Manager registry, MACed
@@ -203,7 +194,7 @@ export type RegisterInput = {
 };
 
 export type RegisterStep = {
-  key: "identity" | "runtime" | "compatibility" | "registration";
+  key: string;
   label: string;
   state: "done" | "todo" | "blocked";
   detail: string;
@@ -245,13 +236,27 @@ export function registerPlan(input: RegisterInput): RegisterPlan {
     ? { key: "registration", label: "Programming Registration", state: "done", detail: "Registered for managed programming operations." }
     : { key: "registration", label: "Programming Registration", state: "todo", detail: "Manager validates live readiness before registration." };
   const steps = [identity, runtime, compatibility, registration];
-  if (input.recoveryRequired) return { steps, next: "blocked", reason: "Recovery required; resolve it before registering." };
   if (input.deploymentInFlight) return { steps, next: "blocked", reason: "A Platform transaction is in progress." };
+  // Pairing comes before recovery: only a paired Console can repair the PPU.
   if (identity.state !== "done") return { steps, next: "enroll", reason: identity.detail };
+  if (input.recoveryRequired) return { steps, next: "blocked", reason: "Recovery required; resolve it before registering." };
   const blocked = steps.find(step => step.state === "blocked");
   if (blocked) return { steps, next: "blocked", reason: blocked.detail };
   if (registration.state !== "done") return { steps, next: "register", reason: "Ready to register; no reinstall is needed." };
   return { steps, next: "registered", reason: "Registered. Physical Site/IC qualification is a separate state." };
+}
+
+/** A PPU without the Bootstrap route cannot be paired: the Fleet observation decides, and the Manager checks again. */
+export function fleetRegisterPlan(lifecycle: string, fleetView: FleetPPUView | null): RegisterPlan {
+  const checks = validationPrerequisites(fleetView);
+  const steps: RegisterStep[] = checks.map(item => ({
+    key: item.key, label: item.label, state: item.passed ? "done" : "blocked", detail: item.detail,
+  }));
+  if (lifecycle === "commissioned") return { steps, next: "registered", reason: "Registered." };
+  const failed = checks.filter(item => !item.passed).map(item => item.label);
+  return failed.length
+    ? { steps, next: "blocked", reason: `Failing prerequisites: ${failed.join(", ")}.` }
+    : { steps, next: "register", reason: "Ready to register." };
 }
 
 export type PendingSubmission = { uploadId: string; failedAtMs: number };

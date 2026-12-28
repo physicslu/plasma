@@ -17,7 +17,7 @@ test("Mock runtime settings are server-owned and exposed only in Mock Demo", () 
   assert.doesNotMatch(pageSource, /MockRuntimeSettingsPanel|settingsSection|mockLabel|data-settings-group="simulation"/);
   assert.match(mockPage, /<MockRuntimeSettingsPanel onAppliedSettings=/);
   assert.match(apiSource, /\?scope=mock-fleet/);
-  assert.match(pageSource, /className="engineeringNavTreeGroup"/);
+  assert.doesNotMatch(pageSource, /mock/i);
 });
 
 test("Mock Demo UI preserves 0.1 percent resolution and its 1 MiB image limit", () => {

@@ -244,9 +244,6 @@ export default function PpuSiteDesiredConfiguration({ entry, hasActiveExecution,
               {overallLabel(payload.site_configuration.reconciliation)}
             </span>
           )}
-          <OperatorButton className="ppuSiteButton" type="button" disabled={loading || savingSite !== null} onClick={() => void refresh()}>
-            Refresh
-          </OperatorButton>
         </OperatorActions>
       </header>
 

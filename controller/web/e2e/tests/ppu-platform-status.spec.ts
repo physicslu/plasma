@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { mockManager } from "./managed-programming-helpers";
 
-// Host-only Console acceptance of PPU -> Platform. The Manager BFF is mocked at
+// Host-only Console acceptance of the PPU page. The Manager BFF is mocked at
 // the Browser boundary; this is NOT physical evidence.
 
 const ALIAS = "z2";
@@ -47,12 +47,13 @@ test("Platform observes an existing transaction through disconnect and reconnect
   });
   await page.goto("/engineering");
   await page.getByRole("button", { name: "PPU", exact: true }).click();
-  await page.getByRole("button", { name: "Platform", exact: true }).click();
   const platform = page.getByRole("region", { name: "PPU Platform Release", exact: true });
   const deployment = platform.getByRole("region", { name: "Platform deployment status" });
   await expect(deployment).toContainText(transactionId);
-  await expect(platform.getByText("Authenticated device declaration")).toBeVisible();
-  await expect(platform.getByText("xc7z020clg400-1", { exact: true })).toBeVisible();
+  const details = page.getByRole("region", { name: "PPU maintenance details" });
+  await details.getByText("Component Inventory", { exact: true }).click();
+  await expect(details.getByText("Authenticated device declaration")).toBeVisible();
+  await expect(details.getByText("xc7z020clg400-1", { exact: true })).toBeVisible();
   disconnected = true;
   await expect(platform.getByText("Reconnecting — current Platform status unavailable")).toBeVisible({ timeout: 15000 });
   await expect(deployment).toContainText(transactionId);
@@ -65,7 +66,7 @@ test("Platform observes an existing transaction through disconnect and reconnect
   state = "succeeded";
   await expect(deployment).toContainText("succeeded", { timeout: 15000 });
   await expect(deployment).toContainText(transactionId);
-  await expect(platform.getByText("Not verified", { exact: true })).toBeVisible();
-  await expect(platform.getByText("xc7z020clg400-1", { exact: true })).toHaveCount(0);
+  await expect(details.getByText("Not verified", { exact: true })).toBeVisible();
+  await expect(details.getByText("xc7z020clg400-1", { exact: true })).toHaveCount(0);
   expect(writes).toBe(0);
 });
