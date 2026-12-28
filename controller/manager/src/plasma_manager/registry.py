@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
+import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -10,6 +13,7 @@ from threading import RLock
 from typing import Callable
 
 from .config import PPURegistryEntry, normalize_endpoint
+from .production_log import _fsync_directory
 
 
 REGISTRY_STATE_SCHEMA_VERSION = 1
@@ -23,6 +27,39 @@ REGISTRY_LIFECYCLES = frozenset(
         REGISTRY_LIFECYCLE_DISABLED,
     }
 )
+
+
+def write_state(path: Path, text: str, *, private: bool = False) -> None:
+    """Replace one Manager state file; return only once a power cut keeps it.
+
+    Order: file content, rename, directory. Any ``OSError`` means "not
+    confirmed": when the directory sync fails the new file is already in place,
+    but may be gone after a power cut, so the caller must report a failure.
+    ``private`` adds the service-only Windows ACL; POSIX files are always 0600.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        from plasma_core import windows_state
+    if private and sys.platform == "win32":
+        temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+        fd = windows_state.open_private(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    else:
+        fd, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        temporary = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if sys.platform == "win32":
+            windows_state.replace(temporary, path)  # write-through
+        else:
+            os.replace(temporary, path)
+            _fsync_directory(path.parent)
+    except BaseException:
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
+        raise
 
 
 class RegistryStateError(RuntimeError):
@@ -310,24 +347,10 @@ class PPURegistryStore:
             "schema_version": REGISTRY_STATE_SCHEMA_VERSION,
             "ppus": [record.as_dict() for record in self._records],
         }
-        parent = self._state_path.parent
-        temporary_path: Path | None = None
         try:
-            parent.mkdir(parents=True, exist_ok=True)
-            fd, temporary_name = tempfile.mkstemp(prefix=f".{self._state_path.name}.", suffix=".tmp", dir=parent)
-            temporary_path = Path(temporary_name)
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
-                handle.write("\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(temporary_path, self._state_path)
+            write_state(self._state_path,
+                        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
         except OSError as exc:
-            if temporary_path is not None:
-                try:
-                    temporary_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
             raise RegistryStateError(f"cannot persist Manager runtime PPU registry: {self._state_path}") from exc
 
     @classmethod

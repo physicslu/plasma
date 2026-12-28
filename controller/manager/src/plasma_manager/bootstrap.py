@@ -3,9 +3,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
-import tempfile
 import sys
-import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,7 +15,7 @@ from . import bootstrap_request_auth as request_auth
 from .shared_control import shared_boundary
 from .client import PPUHTTPError, PPUHttpClient
 from .config import normalize_endpoint
-from .registry import PPURegistryStore, RegistryEntryNotFound, normalize_registry_alias
+from .registry import PPURegistryStore, RegistryEntryNotFound, normalize_registry_alias, write_state
 from .owner_authorization import (
     RUNTIME_DEPLOY,
     ADMIT,
@@ -244,33 +242,9 @@ def ppu_class_from_status(payload: Mapping[str, Any]) -> str:
 
 def persist_private_json(path: Path, payload: Mapping[str, Any]) -> None:
     """Replace a private (0600) JSON file atomically and durably."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary: Path | None = None
     try:
-        if sys.platform == "win32":
-            from plasma_core import windows_state
-            temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-            fd = windows_state.open_private(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
-        else:
-            fd, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
-            temporary = Path(name)
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(payload, stream, indent=2, sort_keys=True)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.chmod(0o600)
-        if sys.platform == "win32":
-            windows_state.replace(temporary, path)
-        else:
-            os.replace(temporary, path)
-        path.chmod(0o600)
+        write_state(path, json.dumps(payload, indent=2, sort_keys=True) + "\n", private=True)
     except OSError as exc:
-        if temporary is not None:
-            try:
-                temporary.unlink(missing_ok=True)
-            except OSError:
-                pass
         raise BootstrapCredentialError(f"cannot persist Bootstrap credentials: {path}") from exc
 
 
