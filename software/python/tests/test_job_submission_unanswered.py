@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from http.client import HTTPConnection
 from types import SimpleNamespace
 
 import pytest
@@ -288,3 +289,23 @@ def test_a_failure_of_the_signed_post_is_unknown_and_names_its_error(tmp_path, t
     plan = workflow.plan(ALIAS, plan_body())["plan"]
     workflow.start(ALIAS, {"plan_id": plan["plan_id"], "confirm": CONFIRM_TOKEN})
     assert len(gateway.posts) == int(sent) + 1
+
+
+def test_a_foreign_error_is_logged_by_its_type_only(tmp_path):
+    """http.client quotes a refused header, so its text can hold a secret."""
+    class BadHeader(FakeGateway):
+        def relay(self, method, path, **kwargs):
+            if method == "POST" and path == "/api/jobs":
+                connection = HTTPConnection("127.0.0.1", 9)
+                connection.putrequest("POST", path)
+                connection.putheader("CF-Access-Client-Secret", "top-secret\nvalue")
+            return super().relay(method, path, **kwargs)
+
+    workflow, _c, gateway = make(tmp_path, gateway=BadHeader(image=image()))
+    _plan, run = run_once(workflow)
+    assert (run["outcome"], run["reason"]) == ("OUTCOME_UNKNOWN", UNKNOWN) and gateway.posts == []
+    [step] = [s for s in run["steps"] if s["step"] == "PROGRAMMING_SUBMIT"]
+    assert (step["result"], step["error"], step["detail"]) == ("UNKNOWN", "ValueError", None)
+    workflow.flush_log()
+    stored = b"".join(f.read_bytes() for f in tmp_path.rglob("*") if f.is_file())
+    assert b"PROGRAMMING_SUBMIT" in stored and b"top-secret" not in stored
