@@ -761,6 +761,83 @@ def test_batch_refuses_a_stale_mismatched_or_unpermitted_profile(tmp_path, catal
     assert not [post for post in gateway.posts if "job_binding" in post]
 
 
+# ------------------- who may be programmed: the Route decides, not the Catalog
+CUSTOMER = "ACME-F103-64K"                       # in no Official Catalog, at no level
+
+
+def customer_route() -> dict:
+    data = json.loads((ROUTES / f"{PHYSICAL}.json").read_text())
+    data["route_id"] = "acme-f103-64k"
+    data["profile"]["id"] = "acme-f103-64k-profile"
+    data["profile"]["capabilities"]["target"] = CUSTOMER
+    data["profile"]["flash_profile"]["icpn"] = CUSTOMER
+    return data
+
+
+@pytest.mark.parametrize("content", ["image", "bundle"])
+@pytest.mark.parametrize("own_profile", [False, True], ids=["route profile", "custom profile"])
+@pytest.mark.parametrize("icpn", [ICPN, CUSTOMER], ids=["official IC", "customer IC"])
+def test_an_ic_with_a_route_is_programmed_whoever_owns_it(
+        tmp_path, catalog_db, icpn, own_profile, content):
+    from .test_bundle_programming_workflow import register_resource
+    from .test_programming_batch_targets import image
+
+    base = route() if icpn == ICPN else bundle_v3.parse_route(customer_route())
+    document = edited(base, clock=2_000_000)
+    used = profile_v2.apply_profile(base, snapshot(document)) if own_profile else base
+    batches, workflow, gateway = batch_rig(tmp_path, catalog_db, register_resource(used))
+    (workflow.routes_root / "acme.json").write_text(json.dumps(customer_route()))
+    body = _batch_body(workflow, None, icpn=icpn)
+    del body["profile"]
+    if own_profile:
+        created = workflow.profiles.create({"display_name": "Own", "profile": document,
+                                            "base_route_id": base.route_id})["profile"]
+        assert created["catalog"] == ("PRESENT" if icpn == ICPN else "ABSENT")
+        body["profile"] = {"profile_id": created["profile_id"], "revision": 1}
+    if content == "bundle":
+        del body["image_base64"], body["image_filename"]
+        body["bundle_base64"] = base64.b64encode(bundle_v3.build_image_bundle(
+            used, image(), image_filename="app.bin", asset_package_id="acme-app",
+            bundle_name="acme-app").archive).decode()
+    batch = batches.start_batch(body)["batch"]
+    assert batch["outcome"] == "PASS", json.dumps(batch)[:2000]
+    assert {post["job_binding"]["icpn"] for post in gateway.posts} == {icpn}
+
+
+def test_a_customer_ic_without_a_matching_route_bundle_or_profile_is_refused_alone(
+        tmp_path, catalog_db):
+    from .test_programming_batch_targets import image
+
+    batches, workflow, gateway = batch_rig(
+        tmp_path, catalog_db, bundle_v3.resource_set_sha256(bundle_v3.resource_set_descriptor(route())))
+
+    def refused(**changes):
+        body = {**_batch_body(workflow, None), "icpn": CUSTOMER, **changes}
+        body = {key: value for key, value in body.items() if value is not None}
+        with pytest.raises(ProgrammingError) as caught:
+            batches.start_batch(body)
+        assert workflow._starts[body["start_id"]]["state"] == "ISSUED"
+        return caught.value.status, caught.value.code
+
+    assert refused() == (422, "programming_route_not_found")
+    (workflow.routes_root / "acme.json").write_text(json.dumps(customer_route()))
+    official = base64.b64encode(bundle_v3.build_image_bundle(
+        route(), image(), image_filename="app.bin", asset_package_id="app",
+        bundle_name="app").archive).decode()
+    assert refused(bundle_base64=official, image_base64=None, image_filename=None) == (
+        422, "bundle_incompatible")
+    own = bundle_v3.parse_route(customer_route())
+    profile = workflow.profiles.create({"display_name": "Own", "base_route_id": own.route_id,
+                                        "profile": edited(own)})["profile"]
+    assert refused(icpn=ICPN, profile={"profile_id": profile["profile_id"], "revision": 1}) == (
+        422, "profile_icpn_mismatch")
+    assert not batches._batches and not gateway.posts
+    # The Manager still works.
+    body = _batch_body(workflow, None)
+    del body["profile"]
+    assert batches.start_batch(body)["batch"]["outcome"] == "PASS"
+
+
 # ------------------------- Phase 4: the frozen revision under every lifecycle path
 
 TWO_PPUS = [{"ppu_alias": "z2", "site_ids": [2, 3]}, {"ppu_alias": "z2b", "site_ids": [2]}]
