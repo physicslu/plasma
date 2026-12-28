@@ -30,9 +30,10 @@ unload while it is `false`, whatever `site_released` says.
 - A machine credential for your Sites and operations, with the actions `observe`
   and `submit`. Send it as `Authorization: Bearer …` with each request, never in
   an address or a log.
-- The ID of a Work Order whose `handler` is the ID of that credential. The MES or
-  the Owner makes the order and opens a session for each PPU. The machine may do
-  both itself if the order is its own.
+- A Work Order whose `handler` is the ID of that credential.
+  `GET /programming/work-orders` lists the open ones. The MES or the Owner makes
+  the order and opens a session for each PPU. The machine may do both itself if
+  the order is its own.
 
 ## The loop
 
@@ -84,7 +85,7 @@ no place was left. The order ends when all its sockets are empty.
 | No answer, 5xx | Unknown | Send the **same** message again, or read the order |
 | 409 `handler_event_stale` | Not the current load of this Site | Read the order. Never send with a new `cycle_id` for the same IC |
 | 409 `handler_load_seq_not_rising` | Number already used | Read `load_seq`, use a higher one |
-| 409 `handler_session_not_open` | PLASMA did not take this IC | It was not programmed. Keep it for the next session or take it out |
+| 409 `handler_session_not_open` | PLASMA did not take this IC | It was not programmed. Keep it for the next session, or take it out [after the wait](#before-you-take-out-an-ic-that-plasma-never-took) |
 | 409 `handler_unload_not_permitted` | Reported empty without permission; an alarm stays on this load | Stop this Site. An IC may have been pulled during a Job |
 | 401, 403, 404 | Credential, scope, or not your order | Stop, call the Owner |
 
@@ -92,7 +93,7 @@ no place was left. The order ends when all its sockets are empty.
 
 - **The machine restarts.** Read the order. If a Site shows `EMPTY` but the sensor
   sees an IC, and the machine does not know that it loaded it for this
-  `cycle_id`, that IC goes to the reject bin.
+  `cycle_id`, that IC goes to the reject bin, after the wait below.
 - **The Manager restarts.** Permissions disappear until a new session is open and
   the PPU has shown the release again. This can take about 90 seconds.
 - **`OUTCOME_UNKNOWN`.** The Site is `HELD`. Only a person takes this IC out, and
@@ -100,6 +101,23 @@ no place was left. The order ends when all its sockets are empty.
   with which a machine can do this.
 - **Time.** PLASMA has no time limit for loading or unloading. `since` shows how
   long a Site has been in its state; the machine raises its own alarm.
+
+## Before you take out an IC that PLASMA never took
+
+A message can arrive late. If the Site still shows `EMPTY` with the same
+`cycle_id`, a late copy of `PresentationReady` is accepted as soon as a session is
+open, and a Job starts on a socket that you have just emptied.
+
+So before the machine takes out an IC while the Site shows `EMPTY`:
+
+1. Send nothing more for this Site, and wait 5 seconds after the last message.
+2. Read the order again.
+3. Still `EMPTY` with the same `cycle_id`: take the IC out. Any other state: PLASMA
+   has this IC now; follow the table above.
+
+This does not help if a message is held up for more than 5 seconds, for example in
+a host that was asleep. PLASMA cannot see that. It must be solved before a real
+machine is used (AF-06).
 
 ## Try it by hand
 

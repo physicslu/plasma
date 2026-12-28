@@ -10,7 +10,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
-from .machine_auth import _ID, _ORDER as ID
+from .machine_auth import _ID, _ORDER as ID, Machine, owned
 from .programming import ProgrammingError
 
 MAX_QUANTITY = 10_000_000
@@ -74,6 +74,11 @@ def parse(body: Any, targets: list[dict[str, Any]]) -> dict[str, Any]:
         raise ProgrammingError(400, "invalid_request",
                                "a Work Order programs and verifies (with or without erase)")
     return order
+
+
+def readable(order: Mapping[str, Any], caller: Machine | None) -> bool:
+    """Whoever submitted an order reads it, and so does the Handler it names."""
+    return owned(order, caller) or caller.credential_id == order.get("handler")
 
 
 def same_binding(order: Mapping[str, Any], stated: Mapping[str, Any]) -> bool:
