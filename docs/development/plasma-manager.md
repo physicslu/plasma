@@ -402,8 +402,11 @@ POST /api/programming/work-orders/{id}/site-cleared    Owner only
 reports an exchange that did not happen, the same IC is programmed and counted
 again. That needs a socket sensor or an IC identity.
 
-Machines on other hosts cannot send these events yet, and `plasmactl` has no
-command for them.
+A machine on another host sends the same events to
+`/api/machine/programming/work-orders/{id}/handler-events`; `plasmactl work-order
+event` does it from a shell. `site-cleared` has neither: the Owner sends it on
+the Manager's host. For the builder of a machine:
+[Handler integration](handler-integration.md).
 
 **Going back to an older Manager.** An older Manager does not know the Handler
 events and would accept a load without them: end every order that has a

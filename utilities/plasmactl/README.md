@@ -38,6 +38,7 @@ scripts/plasmactl help                           # checkout: also deployment pro
 | `work-order submit --work-order ID --revision N --lot L --icpn … --target … (--image \| --bundle) --target-quantity N --max-makeup N [--profile ID:REV]` | create an order, or state it again with the next revision and new quantities | one `POST /api/programming/work-orders` |
 | `work-order show --work-order ID` / `work-order list` | counts, missing units and state, also of an ended order / open orders | none |
 | `work-order close --work-order ID` | end an order before its target | one close POST |
+| `work-order event --work-order ID --event PresentationReady\|UnloadAcknowledged --site PPU:SITE --cycle-id ID [--load-seq N]` | one event of the order's Handler | one `POST …/handler-events` |
 | `program stop --batch-id ID` | existing `STOP_QUEUING`; running Jobs finish, nothing is cancelled | one stop POST |
 | `deploy status --ppu A [--ppu B]` | Manager Bootstrap pairing/deployment/runtime state | none |
 | `install\|deploy\|verify\|status\|logs\|restart PROFILE` | existing backend of `integration`, `local-control-station`, `z2-ps` | backend-owned |
@@ -115,6 +116,19 @@ plasmactl work-order show --work-order WO-1
   after exit 3 the same command may be repeated.
 * `--profile ID:REVISION` and `--target-finalization` belong to the binding:
   give the same ones in the order and in every Batch.
+
+An order with `--handler CREDENTIAL_ID` is loaded one Site at a time by that
+machine (Mock PPUs only, see [Handler integration](../../docs/development/handler-integration.md)).
+Its `program submit` has no `--load-seq`, names Sites of one PPU and opens a
+session; add `--no-wait`. `work-order show` lists each Site with its `cycle_id`.
+
+```bash
+plasmactl work-order event --work-order WO-2 --event PresentationReady \
+  --site ppu-01:1 --cycle-id 0123456789abcdef0123456789abcdef --load-seq 1 --credential-file cell-1.token
+```
+
+`event` exits 0 accepted (also when it was sent before), 4 refused, 3 answer
+lost. After 3, give the same command again: it cannot start a second Job.
 
 ### Manual Repeat
 

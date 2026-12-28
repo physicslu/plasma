@@ -478,7 +478,7 @@ this host. The Manager and the Console stay on loopback. Off by default.
 
    ```text
    machine.example.com {
-       @machine path_regexp ^/api/machine/([a-z0-9/]+|programming/work-orders(/[A-Za-z0-9][A-Za-z0-9._-]{0,63}(/close)?)?)$
+       @machine path_regexp ^/api/machine/([a-z0-9/]+|programming/work-orders(/[A-Za-z0-9][A-Za-z0-9._-]{0,63}(/(close|handler-events))?)?)$
        handle @machine {
            request_body {
                max_size 29MB
@@ -495,6 +495,9 @@ this host. The Manager and the Console stay on loopback. Off by default.
    ```bash
    plasmactl diagnose --all --manager-url https://machine.example.com --credential-file cell-1.token
    ```
+
+An installation made before the Handler events has a rule without
+`handler-events`: its front answers 404 until the line above replaces it.
 
 Rules for any front:
 
@@ -515,6 +518,7 @@ Rules for any front:
   /api/machine/%2e%2e/manager/registry
   /api/machine/%252e%252e/manager/registry
   /api/machine/programming/work-orders/%252e%252e/%252e%252e/%252e%252e/manager/registry
+  /api/machine/programming/work-orders/WO-1/site-cleared
   ```
 - Do not publish the Console under any other name. It has no login.
 
