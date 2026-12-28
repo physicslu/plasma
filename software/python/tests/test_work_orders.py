@@ -6,6 +6,7 @@ PPUs were sent and answered, never from the Manager's own counters.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import random
@@ -191,6 +192,21 @@ def test_an_order_runs_to_its_target_and_no_further(shop):
     assert done["counts"]["blocked"] == 1 and done["resource_set_sha256"]
     assert shop.truth()["pass"] == 3
     assert refusal(shop.run) == (409, "work_order_ended")
+
+
+def test_firmware_that_does_not_fit_uses_nothing_of_the_order(shop):
+    """#2009: the order takes only a hash, so its first Batch finds the misfit."""
+    broken = b"not a zip archive"
+    before = shop.order(2, source_sha256=hashlib.sha256(broken).hexdigest())
+    request = shop.request()
+    del request["image_base64"], request["image_filename"]
+    request["bundle_base64"] = base64.b64encode(broken).decode()
+    for _ in range(2):                              # the very same load again
+        assert refusal(shop.batches.start_batch, request) == (422, "bundle_incompatible")
+    assert shop.view() == before and shop.truth()["pass"] == 0
+    shop.batches.close_work_order("WO-1", CLOSE)
+    shop.order(2, order_id="WO-2")
+    assert shop.run(order_id="WO-2")["outcome"] == "PASS"
 
 
 def test_the_same_statement_again_never_produces_again(shop):
