@@ -38,6 +38,7 @@
 - **Current** — [FPGA / PL domain contract](development/plasma-fpga.md)
 - **Current** — [Embedded / Z2 PS domain contract](development/plasma-embedded.md)
 - **Current** — [Manager / Gateway / backend domain contract](development/plasma-manager.md)
+- **Current** — [Handler integration](development/handler-integration.md)：給機台廠商的上下料握手說明（REST，僅限 Mock PPU）
 - **Current** — [Web UI domain contract](development/plasma-web.md)
 - **Current** — [Former monolithic contract — entry stub linking the contracts above](development/plasma-autonomous-development-contract-full.md)
 - **Current** — [Documentation maintenance rules — statuses, placement, source priority](development/documentation-maintenance.md)

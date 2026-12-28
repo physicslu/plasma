@@ -9,10 +9,10 @@ const cwd = fileURLToPath(new URL("..", import.meta.url));
 const listen = server => new Promise(done => server.listen(0, "127.0.0.1", () => done(server.address().port)));
 
 /** Send exact bytes; fetch() would tidy the header variants. */
-function raw(port, head, host = `127.0.0.1:${port}`) {
+function raw(port, head, host = `127.0.0.1:${port}`, body = "") {
   return new Promise(done => {
     let answer = "";
-    const socket = connect(port, "127.0.0.1", () => socket.write(`${head}\r\nHost: ${host}\r\nConnection: close\r\n\r\n`));
+    const socket = connect(port, "127.0.0.1", () => socket.write(`${head}\r\nHost: ${host}\r\nConnection: close\r\n\r\n${body}`));
     socket.on("data", data => { answer += data; });
     socket.on("error", () => {});
     socket.on("close", () => done(answer));
@@ -69,7 +69,7 @@ for (const [name, command] of [
 test("product server: no encoded path leads from the machine API to an Owner route, whatever the TLS front passes on", { timeout: 120_000 }, async t => {
   const token = `Authorization: Bearer plasma_mc_cell-1.${"A".repeat(43)}`;
   const { seen, port } = await start(t, () => ["dist/standalone/server.js"], { PLASMA_MACHINE_API_ORIGIN: "https://machine.example.test" });
-  const status = async (head, host) => Number(/^HTTP\/1\.1 (\d{3})/.exec(await raw(port, head, host))?.[1]);
+  const status = async (head, host, body) => Number(/^HTTP\/1\.1 (\d{3})/.exec(await raw(port, head, host, body))?.[1]);
   const up = ["..", "%2e%2e", "%252e%252e", "%25252e%25252e", ".%252e", "%252E."];
   const owner = ["manager/registry", "manager/programming/work-orders", "manager/programming/history"];
   const paths = ["", "programming/work-orders/", "programming/work-orders/WO-1/"].flatMap(at => up.flatMap(dots => ["/", "%2f", "%252f", "%5c", "%255c"].flatMap(slash =>
@@ -92,6 +92,10 @@ test("product server: no encoded path leads from the machine API to an Owner rou
     assert.equal(await status(`GET /api/machine/programming/work-orders/${id} HTTP/1.1\r\nX-Forwarded-Proto: https`, "machine.example.test"), 401);
     assert.equal(await status(`PUT /api/machine/programming/work-orders/${id} HTTP/1.1\r\n${front}\r\nContent-Length: 0`, "machine.example.test"), 405);
   }
+  // A Handler reports its events here; only the Owner states that a held Site is empty.
+  for (const [action, code] of [["handler-events", 200], ["site-cleared", 404]]) {
+    assert.equal(await status(`POST /api/machine/programming/work-orders/WO-1/${action} HTTP/1.1\r\n${front}\r\nContent-Length: 2`, "machine.example.test", "{}"), code);
+  }
   assert.equal(await status("GET /api/manager/programming/profiles HTTP/1.1"), 200);
-  assert.deepEqual(seen, [...["WO-1", "WO-1.rsc", "WO.css", "WO-1.json", "close"].map(id => `/api/programming/work-orders/${id}`), "/api/programming/profiles"]);
+  assert.deepEqual(seen, [...["WO-1", "WO-1.rsc", "WO.css", "WO-1.json", "close", "WO-1/handler-events"].map(id => `/api/programming/work-orders/${id}`), "/api/programming/profiles"]);
 });

@@ -490,16 +490,19 @@ def require_order_id(value: str) -> str:
 
 
 def work_order(url: str, order_id: str, body: dict | None = None, *, close: bool = False,
-               timeout: float = 10.0) -> tuple[dict, int]:
-    """Show an order, state one (create or revise) or close it: one request.
+               event: dict | None = None, timeout: float = 10.0) -> tuple[dict, int]:
+    """Show an order, state one (create or revise), close it or send one event
+    of its Handler: one request.
 
-    The Manager alone decides and counts. The same statement or close may be
-    given again after a lost answer; it never starts a unit by itself.
+    The Manager alone decides and counts. The same statement, close or event may
+    be given again after a lost answer; it never starts a second unit.
     """
     route = f"{ORDERS}/{require_order_id(order_id)}"
     try:
         if close:
             answer = manager_call(url, "POST", route + "/close", {"close": CLOSE_TOKEN}, timeout=timeout)
+        elif event is not None:
+            answer = manager_call(url, "POST", route + "/handler-events", event, timeout=timeout)
         elif body is not None:
             answer = manager_call(url, "POST", ORDERS, body, timeout=timeout)
         else:
@@ -510,10 +513,18 @@ def work_order(url: str, order_id: str, body: dict | None = None, *, close: bool
     except ManagerUnknown as exc:
         return {"schema": ORDER_SCHEMA, "work_order_id": order_id, "result": "OUTCOME_UNKNOWN",
                 "reason": str(exc)}, EXIT_UNKNOWN
+    answer = {key: value for key, value in answer.items() if key != "ok"}
+    if event is not None:
+        site = answer.get("site")
+        if not isinstance(site, dict) or any(site.get(k) != event[k] for k in ("ppu_alias", "site_id")):
+            # Sent and perhaps accepted: unknown, never "invalid input".
+            return {"schema": ORDER_SCHEMA, "work_order_id": order_id, "result": "OUTCOME_UNKNOWN",
+                    "reason": "the answer does not name this Site"}, EXIT_UNKNOWN
+        return {"schema": ORDER_SCHEMA, "work_order_id": order_id, "result": "ACCEPTED",
+                **answer}, EXIT_PASS
     order = answer.get("work_order")
     if not isinstance(order, dict) or order.get("work_order_id") != order_id:
         raise FleetError("Manager Work Order identity or response contract mismatch")
-    answer = {key: value for key, value in answer.items() if key != "ok"}
     return ({"schema": ORDER_SCHEMA, "result": "OBSERVED" if body is None and not close else "ACCEPTED",
              **answer}, EXIT_PASS if body is not None or close
             else _ORDER_EXIT.get(order.get("status"), EXIT_UNKNOWN))

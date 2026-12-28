@@ -39,6 +39,7 @@ class FakeManager:
         self.lock = threading.Lock()
         self.gets = []
         self.orders: dict[str, dict] = {}
+        self.answered_site: dict = {}  # what an event answer says differently
 
     # -- model ---------------------------------------------------------------
     def admit(self, body: dict) -> dict:
@@ -165,6 +166,10 @@ def make_handler(manager: FakeManager):
                         return self.refuse(409, "work_order_conflict")
                     if manager.fault == "lose_after_admit":
                         return self.reply(502, {"ok": False})
+                    if self.path.endswith("/handler-events"):
+                        site = {**{k: body[k] for k in ("ppu_alias", "site_id")}, "state": "LOADED"}
+                        return self.reply(200, {"ok": True, "duplicate": False,
+                                                "site": {**site, **manager.answered_site}})
                     closed = self.path.removeprefix(ORDERS + "/").removesuffix("/close")
                     order = ({**body, "status": "OPEN"} if self.path == ORDERS
                              else {**manager.orders[closed], "status": "CLOSED"})
@@ -888,7 +893,52 @@ def test_batch_names_its_order_and_profile_and_the_journal_keeps_them(manager, t
     assert {key: policy[key] for key in named} == named
 
 
-@pytest.mark.parametrize("extra", [REFERENCE[:2], REFERENCE[:4], REFERENCE[2:], (*REFERENCE, "--repeat", "2"),
+# ------------------------------------------------------------ Handler (AF-03)
+CYCLE = "c" * 32
+EVENTS = f"{ORDERS}/WO-1.a/handler-events"
+LOADED = ("--event", "PresentationReady", "--site", "z2:2", "--cycle-id", CYCLE, "--load-seq", "4")
+TAKEN = ("--event", "UnloadAcknowledged", *LOADED[2:6])
+
+
+def test_an_order_names_its_handler_and_a_session_has_no_load_seq(manager, tmp_path, image, capsys):
+    assert state(manager, image, "--handler", "cell-1") == 0
+    assert manager.posts.pop()[1]["handler"] == "cell-1"
+    assert submit(manager, tmp_path, image, *REFERENCE[:4]) == 0
+    body = manager.posts[1][1]
+    assert body["work_order"] == {"work_order_id": "WO-1", "revision": 2} and "repeat" not in body
+
+
+@pytest.mark.parametrize("args, load", [(LOADED, {"load_seq": 4}), (TAKEN, {})])
+def test_an_event_is_one_request_with_exactly_its_fields(manager, capsys, args, load):
+    assert order(manager, "event", *args) == 0
+    assert manager.posts == [(EVENTS, {"event": args[1], "ppu_alias": "z2", "site_id": 2, "cycle_id": CYCLE, **load})]
+    answer = output(capsys)
+    assert (answer["result"], answer["duplicate"], answer["site"]["state"]) == ("ACCEPTED", False, "LOADED")
+    assert manager.gets == []
+
+
+@pytest.mark.parametrize("fault, site, code, result", [
+    ("refuse", {}, 4, "REFUSED"), ("lose_after_admit", {}, 3, "OUTCOME_UNKNOWN"),
+    (None, {"site_id": 1}, 3, "OUTCOME_UNKNOWN"), (None, {"ppu_alias": "ppu-b"}, 3, "OUTCOME_UNKNOWN")])
+def test_an_event_is_never_sent_twice_and_a_foreign_answer_is_not_accepted(manager, capsys, fault, site, code, result):
+    manager.fault, manager.answered_site = fault, site
+    assert order(manager, "event", *LOADED) == code
+    assert output(capsys)["result"] == result and len(manager.posts) == 1
+
+
+@pytest.mark.parametrize("args", [
+    LOADED[:6], (*TAKEN, "--load-seq", "4"), ("--event", "SiteCleared", *TAKEN[2:]),
+    ("--event", "PresentationReady", "--site", "z2:1,2", *LOADED[4:]), ("--event", "PresentationReady", "--site", "z2", *LOADED[4:]),
+    (*LOADED[:4], "--cycle-id", "C" * 32, *LOADED[6:]), (*LOADED[:4], "--cycle-id", "c", *LOADED[6:])])
+def test_an_incomplete_event_sends_nothing(manager, args):
+    try:
+        code = order(manager, "event", *args)
+    except SystemExit as exc:
+        code = exc.code
+    assert code == 2 and manager.posts == [] and manager.gets == []
+
+
+@pytest.mark.parametrize("extra", [REFERENCE[:2], REFERENCE[2:4], REFERENCE[2:], REFERENCE[4:], (*REFERENCE, "--repeat", "2"),
                                    ("--work-order", "../x", *REFERENCE[2:]), ("--profile", "p"), ("--profile", ":1"),
                                    ("--profile", "p:x")])
 def test_incomplete_order_reference_or_profile_sends_nothing(manager, tmp_path, image, extra):

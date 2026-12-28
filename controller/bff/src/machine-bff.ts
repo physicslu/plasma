@@ -9,7 +9,7 @@ const ORDER_ID = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}";
 const MACHINE_PREFIX = "/api/machine/";
 const MACHINE_ROUTES: Record<string, RegExp> = {
   GET: new RegExp(`^(fleet|devices/search|programming/(history|batches/${HEX_ID}(/cycles)?|starts/${HEX_ID}|work-orders(/${ORDER_ID})?))$`),
-  POST: new RegExp(`^programming/(starts(/${HEX_ID}/void)?|batches(/${HEX_ID}/stop)?|work-orders(/${ORDER_ID}/close)?)$`),
+  POST: new RegExp(`^programming/(starts(/${HEX_ID}/void)?|batches(/${HEX_ID}/stop)?|work-orders(/${ORDER_ID}/(close|handler-events))?)$`),
 };
 const MACHINE_BEARER = /^Bearer plasma_mc_[a-z0-9-]{1,32}\.[A-Za-z0-9_-]{43}$/;
 

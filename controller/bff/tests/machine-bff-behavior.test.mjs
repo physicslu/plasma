@@ -69,6 +69,8 @@ test("only the listed routes and methods are relayed, and they are the Manager's
       `programming/batches/${HEX.slice(1)}`, `programming/batches/${HEX}/`, `programming/batches/${HEX}%2fcontinue`,
       "programming/work-orders", "programming/work-orders/WO-1", "programming/work-orders/WO.1_a-b/close", "programming/work-orders/close",
       "programming/work-orders/", "programming/work-orders/WO-1/", "programming/work-orders/WO-1/close/", "programming/work-orders/WO-1/acknowledge",
+      "programming/work-orders/WO-1/handler-events", "programming/work-orders/WO-1/handler-events/", "programming/work-orders/WO-1%2fhandler-events",
+      "programming/work-orders/WO-1/site-cleared", "programming/work-orders/handler-events",
       "programming/work-orders/.WO", "programming/work-orders/WO%2D1", "programming/work-orders/WO-1%2fclose", "programming/work-orders/WO-1%0a",
       "programming/work-orders/%252e%252e/starts", "programming/work-orders/WO 1", `programming/work-orders/${"A".repeat(64)}`, `programming/work-orders/${"A".repeat(65)}`]) {
       sent = [];
@@ -81,7 +83,9 @@ test("only the listed routes and methods are relayed, and they are the Manager's
       } else await refused(response, 404, "machine_route_not_allowed");
     }
   }
-  assert.equal(allowed.length, 16);
+  assert.equal(allowed.length, 18);
+  assert.deepEqual(allowed.filter(route => /handler-events|site-cleared/.test(route)),
+    ["GET programming/work-orders/handler-events", "POST programming/work-orders/WO-1/handler-events"]);
 });
 
 test("the Manager gets the credential, the query and the body, and no other claim", async () => {

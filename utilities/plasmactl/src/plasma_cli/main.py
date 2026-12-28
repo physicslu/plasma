@@ -32,7 +32,9 @@ Programming (Manager Batch API only; never a direct PPU write):
   plasmactl program reconcile (--journal FILE | --start-id ID)
   plasmactl program history --date YYYY-MM-DD
   plasmactl work-order submit|show|list|close ...   (then: program submit --work-order ID
-      --work-order-revision N --load-seq N)
+      --work-order-revision N --load-seq N; without --load-seq: a session for its Handler)
+  plasmactl work-order event --work-order ID --event PresentationReady|UnloadAcknowledged
+      --site PPU:SITE --cycle-id ID [--load-seq N]   (credential of the Handler)
 
 Safety boundary: z2-full remains reserved for PS + PL + Site/Programming
 qualification; `z2` is intentionally not accepted. No profile alone proves PL, FPGA, Site electrical, real-IC
@@ -203,7 +205,8 @@ def build_parser() -> argparse.ArgumentParser:
     submit.add_argument("--work-order", metavar="ID", help="make these units for an open Work Order")
     submit.add_argument("--work-order-revision", type=int, metavar="N")
     submit.add_argument("--load-seq", type=int, metavar="N",
-                        help="number of this load of ICs; rises for each PPU of the order")
+                        help="number of this load of ICs; rises for each PPU of the order. "
+                             "Left out only for a session of an order with --handler")
     submit.add_argument("--address", type=_int, help="erase-only range start")
     submit.add_argument("--length", type=_int, help="erase-only range length")
     submit.add_argument("--retry-limit", type=int, default=0, choices=range(0, 6), metavar="0..5",
@@ -265,7 +268,14 @@ def build_parser() -> argparse.ArgumentParser:
     state.add_argument("--target-quantity", type=int, required=True, help="good units to make")
     state.add_argument("--max-makeup", type=int, required=True,
                        help="further units allowed to replace FAIL and UNKNOWN ones")
-    for command in (state, osub.add_parser("show", help="counts and state, or the permanent result"),
+    state.add_argument("--handler", metavar="CREDENTIAL_ID",
+                       help="the machine that loads and unloads this order (Mock PPUs only)")
+    event = osub.add_parser("event", help="send one event of the order's Handler")
+    event.add_argument("--event", required=True, choices=("PresentationReady", "UnloadAcknowledged"))
+    event.add_argument("--site", required=True, metavar="PPU:SITE")
+    event.add_argument("--cycle-id", required=True, help="of this Site, from `work-order show`")
+    event.add_argument("--load-seq", type=int, metavar="N", help="with PresentationReady only")
+    for command in (state, event, osub.add_parser("show", help="counts and state, or the permanent result"),
                     osub.add_parser("close", help="end an order before its target")):
         command.add_argument("--work-order", required=True, metavar="ID")
         _manager(command, 30.0)
@@ -341,8 +351,10 @@ def _program(args: argparse.Namespace) -> int:
     if action == "submit":
         targets = parse_targets(args.target)
         reference = (args.work_order, args.work_order_revision, args.load_seq)
-        if None in reference and reference != (None, None, None):
-            raise FleetError("--work-order, --work-order-revision and --load-seq belong together")
+        if (args.work_order is None) != (args.work_order_revision is None) or (
+                args.work_order is None and args.load_seq is not None):
+            raise FleetError("--work-order and --work-order-revision belong together, "
+                             "and --load-seq needs them")
         body, source = programming.build_request(
             icpn=args.icpn, operations=programming.parse_operations(args.operations),
             targets=targets, image=args.image, bundle=args.bundle,
@@ -350,8 +362,9 @@ def _program(args: argparse.Namespace) -> int:
             stop_after_failed_sites=args.stop_after_failed_sites,
             repeat=args.repeat, replace_ic=args.replace_ic == "yes",
             profile=args.profile, target_finalization=args.target_finalization,
-            work_order=None if args.work_order is None else dict(
-                zip(("work_order_id", "revision", "load_seq"), reference)))
+            work_order=None if args.work_order is None else {
+                key: value for key, value in zip(("work_order_id", "revision", "load_seq"), reference)
+                if value is not None})
         result, code = programming.submit(url, body, source, args.journal, timeout=timeout)
         if code == EXIT_PASS and not args.no_wait:
             try:
@@ -410,7 +423,14 @@ def _work_order(args: argparse.Namespace) -> int:
     if args.order_command == "list":
         _emit(manager_call(url, "GET", programming.ORDERS, timeout=timeout))
         return EXIT_PASS
-    body = None
+    body = event = None
+    if args.order_command == "event":
+        target = parse_targets([args.site])[0]
+        if len(target.site_ids) != 1 or (args.load_seq is None) == (args.event == "PresentationReady"):
+            raise FleetError("an event names one Site; PresentationReady, and only it, has --load-seq")
+        event = {"event": args.event, "ppu_alias": target.ppu_alias, "site_id": target.site_ids[0],
+                 "cycle_id": require_id(args.cycle_id, "Cycle ID"),
+                 **({} if args.load_seq is None else {"load_seq": args.load_seq})}
     if args.order_command == "submit":
         batch, source = programming.build_request(
             icpn=args.icpn, operations=programming.parse_operations(args.operations),
@@ -419,9 +439,10 @@ def _work_order(args: argparse.Namespace) -> int:
         body = {"work_order_id": args.work_order, "revision": args.revision, "lot": args.lot,
                 "target_quantity": args.target_quantity, "max_makeup": args.max_makeup,
                 "source_sha256": source["sha256"],
+                **({} if args.handler is None else {"handler": args.handler}),
                 **{key: batch[key] for key in ("icpn", "operations", "targets", "profile",
                                                "target_finalization") if key in batch}}
-    response, code = programming.work_order(url, args.work_order, body, timeout=timeout,
+    response, code = programming.work_order(url, args.work_order, body, event=event, timeout=timeout,
                                             close=args.order_command == "close")
     _emit(response)
     return code
