@@ -21,6 +21,7 @@ from typing import Any
 from . import engine, equipment, rest, scenario
 
 NAME, LIMIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}"), 256 * 1024
+NEW_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)     # Windows has no session of that kind
 KNOWN = {"GET": ("list", "scenario", "run"), "POST": ("save", "check", "start", "stop")}
 
 
@@ -54,7 +55,7 @@ class Desk:
             return True
 
     def _command(self, *words: str) -> dict[str, Any]:
-        return {"args": [sys.executable, "-m", "virtual_factory", *words, *self.options],
+        return {"args": [sys.executable, "-P", "-m", "virtual_factory", *words, *self.options],
                 "stdin": subprocess.DEVNULL, "stderr": subprocess.STDOUT,
                 "env": {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}}
 
@@ -91,7 +92,8 @@ class Desk:
                 raise ValueError(f"{run} is running, or it was refused and has no order to go on with")
         with open(folder / "output.txt", "ab") as output:       # its own session: it outlives this page
             command = self._command("run", str(plan), "--out", str(folder), *self.logs)
-            self.started[folder.name] = subprocess.Popen(**command, stdout=output, start_new_session=True)
+            self.started[folder.name] = subprocess.Popen(**command, stdout=output, start_new_session=True,
+                                                            creationflags=NEW_GROUP)
         return {"run": folder.name}
 
     def stop(self, run: str) -> None:

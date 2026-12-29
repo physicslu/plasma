@@ -10,6 +10,9 @@ on:
       - "software/python/pyproject.toml"
       - "software/python/tests/test_product_release.py"
       - "controller/web/package.json"
+      - "tools/engineering/virtual-factory/**"
+      - "software/python/tests/test_virtual_factory_package.py"
+      - "utilities/plasmactl/src/plasma_cli/api.py"
       - ".github/workflows/product-release.yml"
   pull_request:
     paths:
@@ -18,6 +21,9 @@ on:
       - "software/python/pyproject.toml"
       - "software/python/tests/test_product_release.py"
       - "controller/web/package.json"
+      - "tools/engineering/virtual-factory/**"
+      - "software/python/tests/test_virtual_factory_package.py"
+      - "utilities/plasmactl/src/plasma_cli/api.py"
       - ".github/workflows/product-release.yml"
 
 concurrency:
@@ -131,3 +137,42 @@ jobs:
           test -f ppu-clean/plasma-release/runtime/bin/plasma-runtime.txt
           test ! -e linux-clean/plasma-release/.git
           test ! -e linux-clean/plasma-release/node_modules
+
+  # One archive of the Virtual Factory, built once and started on each system.
+  virtual-factory-archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python tools/engineering/virtual-factory/package.py "$RUNNER_TEMP/dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: virtual-factory
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  virtual-factory:
+    needs: virtual-factory-archive
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: virtual-factory
+          path: dist
+      - run: python -m pip install pytest
+      - name: Start the installed package
+        shell: bash
+        run: >-
+          VIRTUAL_FACTORY_ARCHIVE="$(python -c 'from pathlib import Path; print(next(Path("dist").resolve().glob("*.tar.gz")))')"
+          python -m pytest -q --noconftest software/python/tests/test_virtual_factory_package.py

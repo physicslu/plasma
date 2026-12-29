@@ -10,7 +10,7 @@ from typing import Any
 from plasma_cli import api
 
 from .handler import BINS, read_lines
-from .rest import BATCHES, ORDERS
+from .rest import BATCHES, ORDERS, Refused
 
 #: Refusals that a correct machine gets: a session or the order ended a moment before.
 EXPECTED = {"ACCEPTED", "DUPLICATE", "NOT_KNOWN", "handler_session_not_open", "work_order_ended",
@@ -48,6 +48,22 @@ def ppu_jobs(folder: Path, batches: set[str]) -> Counter:
                     if said.get("execution_owner_id") in batches:
                         jobs[said["ppu_id"], int(said["site_id"]), said["job_id"]] += 1
     return jobs
+
+
+def witness(logs: Path, out: Path) -> int:
+    """What ``ppu_jobs`` needs of the logs, in a new folder, for ``report`` on another host."""
+    files, count = sorted(logs.glob("**/server.log*")), 0
+    if not files:
+        raise Refused(f"{logs}: no log of a Mock PPU")
+    out.mkdir(parents=True)
+    with open(out / "server.log", "x", encoding="utf-8") as copy:
+        for file in files:
+            with open(file, encoding="utf-8", errors="replace") as lines:
+                for line in lines:
+                    if " job_queued " in line:
+                        copy.write(line.rstrip("\n") + "\n")
+                        count += 1
+    return count
 
 
 def judge(order: dict[str, Any], book: list[dict[str, Any]], record: list[dict[str, Any]],
