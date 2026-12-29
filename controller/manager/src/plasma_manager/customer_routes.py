@@ -94,8 +94,7 @@ class CustomerRoutes:
             try:
                 frozen = self.freeze(path.stem)
                 route = parse_frozen(frozen)
-                entry.update(status="VALID", icpn=route.icpn, target=dict(route.target),
-                             route_sha256=frozen["route_sha256"])
+                entry.update(route.summary(), status="VALID", route_sha256=frozen["route_sha256"])
             except CustomerRouteError as exc:
                 entry.update(status="INVALID", reason=str(exc))
             found.append(entry)

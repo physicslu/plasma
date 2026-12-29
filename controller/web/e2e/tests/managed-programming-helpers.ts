@@ -213,6 +213,11 @@ const hex32 = (n: number) => n.toString(16).padStart(32, "0");
 export async function mockManager(page: Page, options: {
   ppus?: MockPpu[];
   routes?: unknown[];
+  /** #2012: customer Routes of the Controller, and ICs of the local list. */
+  customerRoutes?: Array<Record<string, unknown>>;
+  localIcs?: string[];
+  /** Fault injection: the Batch answer names another customer Route. */
+  answeredRoute?: string;
   routesStatus?: number;
   /** `attempt` is 1 for a single run and the attempt number inside a Batch. */
   script?: (alias: string, siteId: number, attempt: number) => RunScript;
@@ -315,7 +320,9 @@ export async function mockManager(page: Page, options: {
     summary: {}, manager: {}, ppus: ppus.map(fleetView) })));
   await page.route(/\/api\/manager\/devices\/search\?/, r => r.fulfill(json({
     ok: true, scope: "customer_ic_selector", query: "STM32", levels: [1, 2, 3], catalog_size: 1,
-    count: 1, total_count: 1, limit: 8, offset: 0, results: [device] })));
+    count: 1, total_count: 1, limit: 8, offset: 0, results: [device],
+    ...(options.localIcs ? { local_results: options.localIcs.map(identifier => ({ revision: 1, origin: "CUSTOMER", verification: "UNVERIFIED",
+      record: { vendor: "ACME", identifier, family: "ACME-F1", package: "LQFP48", flash_size: "64K" } })) } : {}) })));
   await page.route(/\/api\/manager\/registry\/[^/]+\/bootstrap$/, r => {
     const alias = new URL(r.request().url()).pathname.split("/")[4];
     const ppu = ppus.find(item => item.alias === alias);
@@ -396,7 +403,8 @@ export async function mockManager(page: Page, options: {
   });
   await page.route(/\/bootstrap\/programming\/routes$/, r => r.fulfill(options.routesStatus
     ? json({ ok: false, error: { code: "programming_routes_unavailable", message: "Programming Routes are unavailable: ROUTE_ROOT_UNAVAILABLE" } }, options.routesStatus)
-    : json({ ok: true, routes: options.routes ?? [operationsRoute()] })));
+    : json({ ok: true, routes: options.routes ?? [operationsRoute()],
+      ...(options.customerRoutes ? { customer_routes: options.customerRoutes } : {}) })));
 
   function makePlan(alias: string, body: Record<string, unknown>, attempt: number) {
     const siteId = Number(body.site_id);
@@ -766,7 +774,9 @@ export async function mockManager(page: Page, options: {
       targets: batch.body.targets, units,
       ppu_class: ppus.find(ppu => ppu.alias === batch.alias)?.ppuClass ?? "physical",
       // A Read Memory Batch (U2) carries `operation: "read"` and no operations list.
-      icpn: "STM32F103C8T6", operations: batch.body.operations ?? null, operation: batch.body.operation ?? null,
+      ...(batch.body.route_id ? { customer_route: { route_id: options.answeredRoute ?? batch.body.route_id, route_sha256: sha("d"),
+        qualification: "CUSTOMER / NOT QUALIFIED" } } : {}),
+      icpn: batch.body.icpn ?? "STM32F103C8T6", operations: batch.body.operations ?? null, operation: batch.body.operation ?? null,
       source: "bundle_base64" in batch.body ? "bundle" : "image_base64" in batch.body ? "image" : "range",
       policy: { repeat: 1, retry_limit: Number(batch.body.retry_limit ?? 0), stop_policy: batch.body.stop_policy ?? { kind: "never" } },
       started_at: options.batchTiming?.startedAt ?? "2026-11-16T12:00:00+00:00",

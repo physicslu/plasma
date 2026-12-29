@@ -1,0 +1,128 @@
+import { expect, test, type Page } from "@playwright/test";
+import { FIRMWARE, mockManager, operationsRoute, type MockPpu } from "./managed-programming-helpers";
+import { chooseTestTarget, commitProductionSites, programmingJob } from "./production-console-helpers";
+import { confirmProgrammingStart, programmingJobAction, programmingJobStatusValue } from "./programming-job-test-helpers";
+
+// #2012 phase B: customer Routes are chosen by name, on the Mock Console only.
+const IC = "ACME-F103-64K";
+const ROUTE = "customer.acme-f103";
+const MARK = "CUSTOMER / NOT QUALIFIED";
+const fleet: MockPpu[] = [
+  { alias: "real", ppuId: "real-1", facilityId: "mixed", siteCount: 1, enabledSites: [1], ppuClass: "physical" },
+  { alias: "mock", ppuId: "mock-1", facilityId: "mixed", siteCount: 2, enabledSites: [1, 2], ppuClass: "mock" },
+];
+const customer = (route_id: string, icpn: string) => ({ ...operationsRoute(), route_id, icpn,
+  qualification: MARK, status: "VALID", route_sha256: "d".repeat(64) });
+const customerRoutes = [customer(ROUTE, IC), customer("customer.own-c8", "STM32F103C8T6"),
+  { route_id: "customer.damaged", qualification: MARK, status: "INVALID", reason: "ROUTE_JSON_INVALID" }];
+
+async function open(page: Page, path: string, options: Parameters<typeof mockManager>[1] = {}) {
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "en-US"));
+  const counters = await mockManager(page, { ppus: fleet, customerRoutes, localIcs: [IC], ...options });
+  const timing = { error_rate_per_mille: 0, base_time_ms: 100, throughput_bytes_per_second: 65536, jitter_ms: 0 };
+  await page.route("**/api/mock/runtime?scope=mock-fleet", route => route.fulfill({ json: {
+    ok: true, mock_runtime: { profile_id: "t", revision: 1, enabled: true, default_image_size_bytes: 65536,
+      operations: { erase: timing, program: timing, verify: timing, read: timing }, seed: { mode: "fixed", fixed_seed: 1 } } } }));
+  await page.goto(path);
+  await expect(page.locator(".productionTreePpu")).toHaveCount(1);
+  return counters;
+}
+const resources = (page: Page) => page.getByLabel("Programming Resources", { exact: true });
+const options = (page: Page) => resources(page).locator("option").allTextContents();
+
+async function chooseCustomerIc(page: Page) {
+  await page.getByLabel("Target IC", { exact: true }).fill("ACME");
+  const found = page.getByRole("option", { name: new RegExp(IC) });
+  await expect(found).toContainText("CUSTOMER IC / UNVERIFIED");
+  await found.click();
+  await expect(page.getByLabel("Target IC", { exact: true })).toHaveValue(IC);
+}
+
+test("a customer IC runs only the customer Route the operator named", async ({ page }) => {
+  const counters = await open(page, "/fleet/mock");
+  await chooseCustomerIc(page);
+  const job = programmingJob(page);
+  expect(await options(page)).toEqual(["Select a customer Route", ROUTE, "customer.damaged · INVALID (ROUTE_JSON_INVALID)"]);
+  await expect(resources(page)).toHaveValue("");
+  await expect(programmingJobAction(job, "start")).toBeDisabled();
+
+  await resources(page).selectOption(ROUTE);
+  await expect(page.locator("[data-customer-route]")).toHaveText(MARK);
+  await expect(page.getByLabel("Production Programming Profile")).toHaveCount(0);
+  await page.getByLabel("Production Programming Image file").setInputFiles({
+    name: "own.bin", mimeType: "application/octet-stream", buffer: FIRMWARE });
+  await expect(programmingJobStatusValue(job)).toHaveText("MANAGER BATCH READY");
+  await programmingJobAction(job, "start").click();
+  await expect(page.getByRole("dialog")).toContainText(`${ROUTE} · ${MARK}`);
+  await expect(page.getByRole("dialog")).toContainText(IC);
+  await page.getByTestId("confirm-programming-start").click();
+  await expect.poll(() => counters.batches.length).toBe(1);
+  expect(counters.batches[0].body).toMatchObject({ icpn: IC, route_id: ROUTE, targets: [{ ppu_alias: "mock", site_ids: [1, 2] }] });
+  expect(counters.batches[0].body).not.toHaveProperty("profile");
+  await expect(programmingJobStatusValue(job)).toHaveText("SUCCESS", { timeout: 20_000 });
+  await expect(page.getByText(`${MARK} · ${ROUTE}`)).toBeVisible();
+});
+
+test("an official IC stays on its official Route until another is named, and again after an IC change", async ({ page }) => {
+  const counters = await open(page, "/fleet/mock");
+  await chooseTestTarget(page);
+  expect(await options(page)).toEqual(["Official", "customer.own-c8", "customer.damaged · INVALID (ROUTE_JSON_INVALID)"]);
+  await expect(resources(page)).toHaveValue("");
+  await resources(page).selectOption("customer.own-c8");
+  await chooseCustomerIc(page);
+  await expect(resources(page)).toHaveValue("");
+  await chooseTestTarget(page);
+  await expect(resources(page)).toHaveValue("");
+  await expect(page.getByLabel("Production Programming Profile")).toBeVisible();
+  await confirmProgrammingStart(programmingJobAction(programmingJob(page), "start"));
+  await expect.poll(() => counters.batches.length).toBe(1);
+  expect(counters.batches[0].body.icpn).toBe("STM32F103C8T6");
+  expect(counters.batches[0].body).not.toHaveProperty("route_id");
+  await expect(programmingJobStatusValue(programmingJob(page))).toHaveText("SUCCESS", { timeout: 20_000 });
+  await expect(page.getByText(MARK)).toHaveCount(0);
+});
+
+test("the physical Console offers no customer IC and no customer Route", async ({ page }) => {
+  await open(page, "/fleet");                    // even if a Manager answered with them
+  await commitProductionSites(page, "mixed", "real", [1]);
+  await chooseTestTarget(page);
+  await expect(resources(page)).toHaveCount(0);
+  await page.getByLabel("Target IC", { exact: true }).fill("ACME");
+  await expect(page.getByRole("option", { name: /STM32F103C8T6/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: new RegExp(IC) })).toHaveCount(0);
+});
+
+test("without customer Routes the Mock Console is unchanged", async ({ page }) => {
+  await open(page, "/fleet/mock", { customerRoutes: undefined, localIcs: undefined });
+  await chooseTestTarget(page);
+  await expect(page.getByLabel("Production Programming Profile")).toBeVisible();
+  await expect(resources(page)).toHaveCount(0);
+});
+
+test("a named customer Route that is gone blocks the start, never the official Route instead", async ({ page }) => {
+  const routes: Array<Record<string, unknown>> = [customer("customer.own-c8", "STM32F103C8T6")];
+  const counters = await open(page, "/fleet/mock", { customerRoutes: routes });
+  await page.goto("/demo");
+  await page.locator('a[href="/fleet/mock"]').click();
+  await resources(page).selectOption("customer.own-c8");
+  await expect(programmingJobStatusValue(programmingJob(page))).toHaveText("MANAGER BATCH READY");
+  await page.goBack();                           // the choice lives in the session
+  routes.length = 0;                             // removed on the Controller meanwhile
+  await page.locator('a[href="/fleet/mock"]').click();
+  await expect(resources(page)).toHaveValue("customer.own-c8");
+  await expect(programmingJobStatusValue(programmingJob(page))).toHaveText("CUSTOMER ROUTE UNAVAILABLE");
+  await expect(programmingJobAction(programmingJob(page), "start")).toBeDisabled();
+  await resources(page).selectOption("");
+  await expect(programmingJobStatusValue(programmingJob(page))).toHaveText("MANAGER BATCH READY");
+  expect(counters.batches).toEqual([]);
+});
+
+test("a Batch answer that names another customer Route is held, never resent", async ({ page }) => {
+  const counters = await open(page, "/fleet/mock", { answeredRoute: "customer.other" });
+  await chooseCustomerIc(page);
+  await resources(page).selectOption(ROUTE);
+  await confirmProgrammingStart(programmingJobAction(programmingJob(page), "start"));
+  await expect(page.getByTestId("managed-readiness")).toContainText("START RECONCILIATION REQUIRED");
+  await expect(programmingJobAction(programmingJob(page), "start")).toBeDisabled();
+  expect(counters.batches).toHaveLength(1);
+});

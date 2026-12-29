@@ -13,6 +13,7 @@ import {
   continueProgrammingBatch,
   getProgrammingBatch,
   getProgrammingRoutes,
+  type CustomerRoute,
   getProgrammingRun,
   getReadOutput,
   issueBatchStart,
@@ -257,11 +258,11 @@ export async function loadPlatformAvailability(alias: string): Promise<ManagedAv
   }
 }
 
-export type RoutesState = { routes: ProgrammingRoute[] | null; error: string | null };
+export type RoutesState = { routes: ProgrammingRoute[] | null; customerRoutes?: CustomerRoute[]; error: string | null };
 
 export async function loadProgrammingRoutes(alias: string): Promise<RoutesState> {
   try {
-    return { routes: await getProgrammingRoutes(alias), error: null };
+    return { ...await getProgrammingRoutes(alias), error: null };
   } catch (reason) {
     return { routes: null, error: reason instanceof Error ? reason.message : "Programming Routes unavailable" };
   }
@@ -637,7 +638,9 @@ export type ManagedBatchRequest =
     repeat?: number; replaceIc?: boolean;
     /** Programming Profile v2: the selected user Profile revision (absent: built-in)
      *  and this Batch's explicit Completion Policy (absent: NO_RESET). */
-    profile?: ProgrammingProfileReference | null; targetFinalization?: CompletionPolicy };
+    profile?: ProgrammingProfileReference | null; targetFinalization?: CompletionPolicy;
+    /** The customer Route the operator named (absent: the official Route). */
+    routeId?: string | null };
 
 export type ManagedBatchEvents = {
   onLocked?: (input: LockedInput) => void;
@@ -677,6 +680,7 @@ export async function runManagedBatch(
     repeat: request.repeat ?? 1, replaceIc: request.replaceIc ?? true,
     ...(request.targets ? { targets: request.targets } : {}),
     ...(request.profile ? { profile: request.profile } : {}),
+    ...(request.routeId ? { routeId: request.routeId } : {}),
     ...(request.targetFinalization ? { targetFinalization: request.targetFinalization } : {}),
   };
   const input: BatchInput = request.file === null
@@ -718,9 +722,10 @@ export async function runManagedBatch(
     targets.map(target => ({ ppu_alias: target.ppu_alias, site_ids: [...target.site_ids].sort((a, b) => a - b) }))
       .sort((a, b) => a.ppu_alias.localeCompare(b.ppu_alias)));
   if (batch.start_id !== startId || canonical(batch.targets) !== canonical(expectedTargets)
+      || (batch.customer_route?.route_id ?? null) !== (request.routeId ?? null)
       || batch.icpn !== request.icpn || JSON.stringify(batch.operations) !== JSON.stringify(request.operations)) {
     throw new ManagedStartOutcomeUnknown(startId,
-      "The Manager Batch reply does not match the locked Start/Target Set/IC/Operations; do not resubmit.",
+      "The Manager Batch reply does not match the locked Start/Target Set/IC/Route/Operations; do not resubmit.",
       { startId, kind: "batch", siteIds: [...request.siteIds], operation: "programming", jobBindingSha256: null });
   }
   events.onBatch?.(batch);
