@@ -112,6 +112,35 @@ def test_all_faults_mixed(way, floor, tmp_path, seed):  # noqa: F811
     assert len(factory.seen()) >= len(kinds) - 3
 
 
+@pytest.mark.parametrize("kind", ["message_old", "request_lost", "connection_cut", "restart"])
+def test_a_fault_is_done_and_not_only_written_down(wired, floor, tmp_path, monkeypatch, kind):  # noqa: F811
+    """Counted at the transport and at the connections, not in the journal."""
+    sent, closed, close = [], [], modbus.Line.close
+    factory = Troubled(floor(sites=(1, 2)), tmp_path / "run", 8, plan_of([kind], every=2))
+    send = factory.hands.transport.send
+    monkeypatch.setattr(factory.hands.transport, "send", lambda *m: (sent.append((m[0], m[2].cycle_id)), send(*m))[1])
+    monkeypatch.setattr(modbus.Line, "close", lambda line: (closed.append(line._peer), close(line))[1])
+    assert factory.run(ticks=200)["state"] == "COMPLETED"
+    settled(factory, 8)
+    done = len(factory.seen()[kind])
+    told = [line["answer"] for line in read_lines(factory.folder / "events.jsonl") if line["kind"] == "message"]
+    assert done >= 3
+    if kind == "message_old":
+        assert len(sent) - len(set(sent)) == done
+    elif kind == "request_lost":
+        assert told.count("NOT_KNOWN") == done == len(told) - len(sent)
+    else:                                                   # and nothing else closes a connection here
+        assert len([peer for peer in closed if peer is not None]) >= done
+
+
+def test_an_old_message_is_another_one(way, floor, tmp_path):  # noqa: F811
+    """A message that never arrived and is sent again is not an old one: PLASMA takes it, and is right."""
+    factory = Troubled(floor(("a", "b"), (1, 2)), tmp_path / "run", 14, plan_of(["request_lost", "message_old"], every=1))
+    assert factory.run(ticks=200)["state"] == "COMPLETED"
+    settled(factory, 14)
+    assert len(factory.seen()["message_old"]) >= 5
+
+
 def test_a_late_copy_of_a_refused_message_is_found(way, floor, tmp_path):  # noqa: F811
     """The known gap before AF-06: PLASMA takes the message for an IC that is in the socket. The judge says so."""
     shop = floor(sites=(1, 2))

@@ -95,7 +95,7 @@ class FaultyHandler(Handler):
     def _send(self, message: tuple[str, Key, Site]) -> str:
         event, key, site = message
         ic, send = self.ic_of.get(site.cycle_id, 0), self.transport.send       # no fault is planned for IC 0
-        if key in self.last:
+        if key in self.last and (self.last[key][0], self.last[key][2].cycle_id) != (event, site.cycle_id):
             self._do("message_old", ic, event, lambda _: send(*self.last[key]))
         self._do("wrong_site", ic, event, lambda _: send(event, (key[0], key[1] % 8 + 1), site))
         for kind in (*FRAMES, "connection_fifth", "connection_cut"):
