@@ -16,6 +16,15 @@ from .rest import BATCHES, ORDERS, Refused
 #: Refusals that a correct machine gets: a session or the order ended a moment before.
 EXPECTED = {"ACCEPTED", "DUPLICATE", "NOT_KNOWN", "handler_session_not_open", "work_order_ended",
             "work_order_not_found", "work_order_site_mismatch"}
+#: Answers to a planned fault, when it is one that must change nothing.
+NOTHING = {"NOT_KNOWN", "handler_event_stale", "handler_session_not_open", "work_order_ended", "work_order_not_found"}
+ALLOWED = {
+    **dict.fromkeys(("message_twice", "message_late", "message_old"), NOTHING | {"DUPLICATE"}),
+    **dict.fromkeys(("frame_length", "connection_fifth"), {"closed", "NOT_KNOWN"}),
+    "wrong_site": NOTHING | {"work_order_site_mismatch"}, "early_report": {"NOT_KNOWN", "handler_unload_not_permitted"},
+    "answer_lost": EXPECTED, "late_copy": EXPECTED, "order_twice": {"ACCEPTED"},
+    "order_revision": {"ACCEPTED", "work_order_ended"},
+    "credential_wrong": {"HTTP 401", "HTTP 403", "HTTP without an answer"}}
 CODES = {"PASS": 0, "FAIL": 1, "INCOMPLETE": 2, "NOT VERIFIED": 3}
 NOTE = "Mock PPUs. Not a hardware result."
 
@@ -164,12 +173,21 @@ def report(folder: Path, ppu_logs: Path | None = None) -> dict[str, Any]:
             open_ends.append(f"{line['id']}: {order['status']}")
     unexpected = {answer: n for answer, n in answers.items() if answer not in EXPECTED}
     broken += [f"K8 refusal nobody expects: {answer} x {n}" for answer, n in unexpected.items()]
+    faults: dict[str, Any] = {fault["kind"]: Counter() for fault in json.loads(
+        (folder / "scenario.json").read_text()).get("faults", ())}
+    for e in events:
+        if e["kind"] == "fault":
+            faults[e["fault"]][e["answer"] or "done"] += 1
+            if e["answer"] not in ALLOWED.get(e["fault"], {None}):
+                broken.append(f"K8 answer to {e['fault']} at IC {e['ic']}: {e['answer']}")
+    absent = [kind for kind, done in faults.items() if not done]
     stops = [e for e in events if e["kind"] == "incomplete"]
     broken += [f"K5 {e['why']}" for e in stops if e["rule_broken"]]
     missing = len(head["orders"]) - len(orders)
     verdict = ("FAIL" if broken else "INCOMPLETE" if open_ends or missing or not orders else
-               "NOT VERIFIED" if ppu_logs is None else "PASS")
+               "NOT VERIFIED" if ppu_logs is None or absent else "PASS")
     result = {"verdict": verdict, "note": NOTE, "broken": broken, "not_ended": open_ends,
+              "faults": faults, "faults_that_never_came": absent,
               "orders_not_started": missing, "stops": stops, "orders": orders, "answers": dict(answers),
               "message_ms": percentiles([e["ms"] for e in events if e["kind"] == "message"]),
               "sessions": len(sessions),

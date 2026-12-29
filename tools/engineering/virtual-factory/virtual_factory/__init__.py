@@ -8,7 +8,7 @@ It never makes a PASS.
 import sys
 from pathlib import Path
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 try:
     import plasma_cli  # noqa: F401

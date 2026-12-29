@@ -11,11 +11,17 @@ from typing import Any
 SCHEMA = "plasma.virtual-factory.scenario/1"
 #: Name -> default; None: must be stated.
 TOP = {"schema": None, "name": None, "seed": None, "orders": None, "handler": {}, "limits": {},
-       "controller": "http://127.0.0.1:18180", "transport": "rest", "image_bytes": 65536}
+       "controller": "http://127.0.0.1:18180", "transport": "rest", "image_bytes": 65536, "faults": []}
 ORDER = {"target": None, "make_up": 0, "ppus": 8, "sites": 8, "ic": "STM32F103C8T6",
          "operations": ["erase", "program", "verify"]}
 HANDLER = {"load_s": 0.5, "unload_s": 0.5, "arms": 0, "poll_s": 0.2, "settle_s": 5.0}
 LIMITS = {"max_minutes": 60, "stall_minutes": 5}
+
+#: Planned fault -> its default seconds; 0: it takes no time.
+FAULTS = {"jam": 3, "slow_hand": 5, "restart": 0, "ic_stays": 3, "early_report": 0, "wrong_site": 0,
+          "message_twice": 0, "message_late": 3, "message_old": 0, "request_lost": 0, "answer_lost": 0,
+          "mes_gone": 5, "order_twice": 0, "order_revision": 0, "credential_wrong": 0, "late_copy": 0}
+MODBUS_FAULTS = {"frame_partial": 0, "frame_length": 0, "connection_cut": 0, "line_silent": 3, "connection_fifth": 0}
 
 
 class ScenarioError(ValueError):
@@ -76,13 +82,38 @@ def parse(given: Any) -> dict[str, Any]:
     _number(handler["settle_s"], 0, 60, "handler.settle_s")
     for name in LIMITS:
         _number(limits[name], .01, 100_000, f"limits.{name}")
+    plan["faults"] = [_fault(fault, plan, f"faults[{i}]") for i, fault in enumerate(plan["faults"])]
     return plan
+
+
+def _fault(given: Any, plan: dict[str, Any], where: str) -> dict[str, Any]:
+    known = FAULTS if plan["transport"] == "rest" else {**FAULTS, **MODBUS_FAULTS}
+    kind = given.get("kind") if isinstance(given, dict) else None
+    if kind not in known:
+        raise ScenarioError(f"{where}: kind {kind!r}; this transport has {', '.join(known)}")
+    more = {"seconds": known[kind]} if known[kind] else {}
+    fault = _filled(given, {"kind": None, "every": 0, "at": 0, **more}, where)
+    for name in ("every", "at"):
+        _number(fault[name], 0, 10_000_000, f"{where}.{name}", int)
+    if bool(fault["every"]) == bool(fault["at"]):
+        raise ScenarioError(f"{where}: one IC in `every` N, or the IC `at` N")
+    _number(fault.get("seconds", 1), .1, 60, f"{where}.seconds")
+    return fault
+
+
+def has_fault(plan: dict[str, Any], order: int, number: int, ic: int) -> bool:
+    """Whether this fault comes with this IC: the same in every run of this seed."""
+    fault = plan["faults"][number]
+    if fault["at"]:
+        return ic == fault["at"]
+    block, place = divmod(ic - 1, fault["every"])
+    return place == random.Random(f"{plan['seed']}/{order}/fault/{number}/{block}").randrange(fault["every"])
 
 
 def plan_hash(plan: dict[str, Any]) -> str:
     """Of everything that decides what is done; not where, under which name and over which transport."""
     return hashlib.sha256(json.dumps({k: v for k, v in plan.items() if k not in (
-        "name", "controller", "transport")},
+        "name", "controller", "transport") and (k, v) != ("faults", [])},
                                      sort_keys=True).encode()).hexdigest()
 
 

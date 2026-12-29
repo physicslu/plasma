@@ -176,3 +176,28 @@ jobs:
         run: >-
           VIRTUAL_FACTORY_ARCHIVE="$(python -c 'from pathlib import Path; print(next(Path("dist").resolve().glob("*.tar.gz")))')"
           python -m pytest -q --noconftest software/python/tests/test_virtual_factory_package.py
+
+  virtual-factory-faults:
+    needs: virtual-factory-archive
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [faults, faults-modbus]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: virtual-factory
+          path: dist
+      - run: python -m pip install "./software/python[controller]"
+      - name: Run the installed package with planned faults against a real Manager and Mock PPUs
+        run: |
+          mkdir installed && tar xzf dist/*.tar.gz -C installed --strip-components=1
+          python tools/engineering/virtual-factory/mock_run.py "$PWD/installed/virtual-factory" \
+            installed/examples/${{ matrix.scenario }}.json "$RUNNER_TEMP/run" || code=$?
+          tail -n 80 "$RUNNER_TEMP/run/logs/tool.log"
+          exit "${code:-0}"
