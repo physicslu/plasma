@@ -6,12 +6,34 @@ import secrets
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from plasma_cli import api
 
-from . import __version__, checks, modbus, rest, scenario
+from . import __version__, equipment, modbus, rest, scenario
 from .handler import Handler, Journal, RuleBroken
+
+try:
+    import fcntl
+except ImportError:                     # Windows
+    import msvcrt
+    fcntl = None
+
+
+def lock(folder: Path, tries: int = 10) -> IO[bytes]:
+    """The one writer of a folder, until it is closed. The system frees the lock of a
+    process that is gone, so the file stays and nobody ever has to remove it."""
+    file = open(folder / "lock", "ab")
+    for left in reversed(range(tries)):
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB) if fcntl else (
+                msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1))
+            return file
+        except OSError:
+            if not left:
+                file.close()
+                raise rest.Refused(f"{folder}: another run is working in this folder") from None
+            time.sleep(.1)              # it may only be the page, which looks whether a run is alive
 
 
 def targets(order: dict[str, Any], ppus: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
@@ -42,6 +64,12 @@ def run(plan: dict[str, Any], folder: Path, ppu_logs: Path | None = None) -> dic
     """Run, or go on with a run that was killed; the report in the end."""
     head = check(plan)
     folder.mkdir(parents=True, exist_ok=True)
+    with lock(folder):
+        (folder / "stop").unlink(missing_ok=True)
+        return _run(plan, head, folder, ppu_logs)
+
+
+def _run(plan: dict[str, Any], head: dict[str, Any], folder: Path, ppu_logs: Path | None) -> dict[str, Any]:
     kept = folder / "run.json"
     if kept.exists():
         first = json.loads(kept.read_text())
@@ -62,7 +90,7 @@ def run(plan: dict[str, Any], folder: Path, ppu_logs: Path | None = None) -> dic
                 break
     finally:
         events.close()
-    return checks.report(folder, ppu_logs)
+    return equipment.report(folder, ppu_logs)
 
 
 def _order(plan: dict[str, Any], number: int, order: dict[str, Any], head: dict[str, Any],
@@ -96,6 +124,7 @@ def _order(plan: dict[str, Any], number: int, order: dict[str, Any], head: dict[
             if state != seen:
                 seen, since = state, now
             why = (f"the machine stopped: {broken[0]}" if broken else "time is over" if now > end else
+                   "stopped by the user" if (folder / "stop").exists() else
                    "nothing has changed for too long" if now - since > plan["limits"]["stall_minutes"] * 60 else None)
             if why:
                 break
@@ -108,6 +137,11 @@ def _order(plan: dict[str, Any], number: int, order: dict[str, Any], head: dict[
         transport.close()
         book.close()
     if why:
+        for _ in range(60):             # the Jobs that run come to their end, so that every record has them
+            mes.tick()
+            if not any(site["state"] in ("LOADED", "GRANTED", "RUNNING") for site in mes.view.get("sites", ())):
+                break
+            time.sleep(1)
         events.write(kind="incomplete", order=number, why=why, rule_broken=bool(broken) and isinstance(
             broken[0], RuleBroken), sites=[
                 {k: s.get(k) for k in ("ppu_alias", "site_id", "state", "result", "reason")}

@@ -1,4 +1,4 @@
-"""virtual-factory check | run | report"""
+"""virtual-factory check | run | report | ui"""
 from __future__ import annotations
 
 import argparse
@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, checks, engine, rest, scenario
+from . import __version__, checks, engine, equipment, rest, scenario, ui
 from plasma_cli import api
 
 
@@ -19,22 +19,28 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     for name, text in (("check", "check scenario, credential and PPUs; nothing is started"),
                        ("run", "run a scenario, or go on with a killed run in the same --out"),
-                       ("report", "judge the run in a folder again")):
+                       ("report", "judge the run in a folder again"),
+                       ("ui", "a page on this computer: scenarios, runs and the equipment view")):
         command = commands.add_parser(name, help=text)
-        command.add_argument("folder" if name == "report" else "scenario", type=Path)
+        command.add_argument("folder" if name in ("report", "ui") else "scenario", type=Path)
         command.add_argument("--credential-file", type=Path, required=True, help="machine credential, mode 0600")
         if name == "run":
             command.add_argument("--out", type=Path, help="folder of this run (default: virtual-factory-<time>)")
+        if name == "ui":
+            command.add_argument("--port", type=int, default=0, help="on 127.0.0.1 (default: a free one)")
         if name != "check":
             command.add_argument("--ppu-logs", type=Path, help="folder with the logs of the Mock PPUs on this "
                                  "host; without it the verdict is at best NOT VERIFIED")
     options = parser.parse_args(argv)
     try:
+        if options.command == "ui":
+            return ui.serve(options.folder, options.credential_file, options.ppu_logs, options.port)
         api.use_credential(options.credential_file)
         if getattr(options, "ppu_logs", None) and not any(options.ppu_logs.glob("**/server.log*")):
             raise rest.Refused(f"{options.ppu_logs}: no log of a Mock PPU")
         if options.command == "report":
-            result = checks.report(options.folder, options.ppu_logs)
+            with engine.lock(options.folder):
+                result = equipment.report(options.folder, options.ppu_logs)
         else:
             plan = scenario.load(options.scenario)
             if options.command == "check":

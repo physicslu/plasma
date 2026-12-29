@@ -7,10 +7,15 @@ from __future__ import annotations
 
 import ast
 import copy
+import http.client
 import json
+import os
 import random
+import re
+import signal
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -24,7 +29,7 @@ sys.path[:0] = [str(ROOT / "utilities/plasmactl/src"), str(ROOT / "tools/enginee
 from plasma_cli import api  # noqa: E402
 from virtual_factory import __main__ as command  # noqa: E402
 from plasma_cli import modbus as adapter  # noqa: E402
-from virtual_factory import checks, engine, modbus, rest, scenario  # noqa: E402
+from virtual_factory import checks, engine, equipment, modbus, rest, scenario, ui  # noqa: E402
 from virtual_factory.handler import READY, Handler, Journal, RuleBroken, Site, read_lines  # noqa: E402
 
 from .test_bundle_programming_workflow import ICPN, image  # noqa: E402
@@ -685,3 +690,264 @@ def test_a_refused_start_writes_nothing(tmp_path, capsys):
     out = tmp_path / "out"
     assert command.main(["run", str(tmp_path / "s.json"), "--credential-file", str(token), "--out", str(out)]) == 4
     assert "refused" in capsys.readouterr().err and not out.exists()
+
+
+# ------------------------------------------------ one writer, stop, equipment view, page
+TOOL = ROOT / "tools/engineering/virtual-factory"
+HOLD = ("import sys, time, pathlib; from virtual_factory import engine; "
+        "f = engine.lock(pathlib.Path(sys.argv[1])); print('has it', flush=True); time.sleep(60)")
+
+
+def tool(*words):
+    path = os.pathsep.join([str(TOOL), str(ROOT / "utilities/plasmactl/src")])
+    return subprocess.Popen([sys.executable, *map(str, words)], cwd=TOOL, env={**os.environ, "PYTHONPATH": path},
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+
+@pytest.fixture
+def small(floor, tmp_path, monkeypatch):  # noqa: F811
+    """The command on a small shop: run(), run("report"), run(out=another folder) -> the exit code."""
+    shop, out = floor(), tmp_path / "out"
+    ppu = {"alias": "z2", "ppu_class": "mock", "execution_ready": True, "sites": [{"site_id": 1}, {"site_id": 2}]}
+    monkeypatch.setattr(api, "manager_fleet", lambda url: {"contract_version": "1", "ppus": [ppu]})
+    monkeypatch.setattr(scenario, "image", lambda plan: image())
+    order = {"ppus": 1, "sites": 2, "ic": ICPN, "operations": FULL, "target": 3}
+    (tmp_path / "s.json").write_text(json.dumps({
+        **PLAN, "controller": shop.url, "orders": [order], "limits": {"max_minutes": 1},
+        "handler": {"load_s": 0, "unload_s": 0, "poll_s": .05, "settle_s": 0}}))
+
+    def run(what="run", out=out):
+        words = [what, str(out)] if what == "report" else [what, str(tmp_path / "s.json"), "--out", str(out)]
+        return command.main([*words, "--credential-file", str(tmp_path / "0.token")])
+
+    return shop, out, run
+
+
+@pytest.mark.parametrize("end", [signal.SIGKILL, signal.SIGTERM])
+def test_a_folder_has_one_writer_and_a_dead_one_blocks_nobody(small, tmp_path, capsys, end):
+    shop, out, run = small
+    out.mkdir()
+    (out / "events.jsonl").write_text('{"t": 1, "kind": "start"}\n')
+    (out / "stop").touch()
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    first = tool("-c", HOLD, out)
+    try:
+        assert first.stdout.readline() == "has it\n"
+        lock = (out / "lock").stat().st_ino
+        assert run() == 4 and run("report") == 4 and capsys.readouterr().err.count("another run") == 2
+        first.send_signal(signal.SIGSTOP)                   # it stands still, but it lives: the lock stays its own
+        assert run() == 4 and "another run" in capsys.readouterr().err
+        assert {p.name: p.read_bytes() for p in out.iterdir() if p.name != "lock"} == before and not jobs(shop)
+        assert run(out=tmp_path / "other") == 3 and len(jobs(shop)) == 3        # another folder is free
+    finally:
+        first.send_signal(signal.SIGCONT)
+        first.send_signal(end)
+        first.wait(10)
+    assert run() == 3 and len(jobs(shop)) == 6              # no log of the PPUs: at best NOT VERIFIED
+    assert (out / "lock").stat().st_ino == lock             # never removed, never replaced
+
+
+def test_stop_and_go_on(small, monkeypatch):
+    shop, out, run = small
+    submit = rest.Mes.submit
+    monkeypatch.setattr(rest.Mes, "submit", lambda mes: (submit(mes), (out / "stop").touch()))
+    assert run() == 2
+    assert [e["why"] for e in json.loads((out / "report.json").read_text())["stops"]] == ["stopped by the user"]
+    monkeypatch.setattr(rest.Mes, "submit", submit)
+    assert run() == 3 and len(jobs(shop)) == 3
+    view = json.loads((out / "report.json").read_text())["equipment"]
+    assert view["recorded"] and view["orders"][0]["bins"]["PASS"] == 3 and view["in_sockets"] == 0
+    assert "run stopped" in {alarm[0] for alarm in view["alarms"]}
+    assert sum(view["ms"].values()) == sum(sum(site["ms"].values()) for site in view["sites"]) > 0
+
+
+def test_a_stopped_run_waits_for_the_jobs_that_run(small, monkeypatch):
+    """Else the PPUs have Jobs that the Manager's record has not yet, and a right run gets FAIL."""
+    shop, out, run = small
+    submit, tick, late = rest.Mes.submit, rest.Mes.tick, []
+
+    def slow(mes):
+        tick(mes)
+        if (out / "stop").exists():
+            late.append(1)
+            mes.view = {**mes.view, "sites": [{"state": "RUNNING" if len(late) < 4 else "HELD"}]}
+        return True
+
+    monkeypatch.setattr(rest.Mes, "submit", lambda mes: (submit(mes), (out / "stop").touch()))
+    monkeypatch.setattr(rest.Mes, "tick", slow)
+    assert run() == 2 and len(late) >= 4
+
+
+def test_half_a_line_is_dropped_and_the_others_stay(tmp_path):
+    (tmp_path / "j").write_bytes(b'{"a":  1}\n{"b": ')
+    Journal(tmp_path / "j").close()
+    assert (tmp_path / "j").read_bytes() == b'{"a":  1}\n'
+
+
+def equip(*lines, target=9, now=None):
+    machine = equipment.Equipment([target])
+    for t, kind, *more in lines:
+        machine.add({"t": t, **({} if kind == "book" else {"kind": kind}), **(more[0] if more else {})})
+    return machine.view(now)
+
+
+def at(state, site=1, is_open=True, permitted=False, ic=True, hand="", starts=0):
+    return {"sites": [["p", site, state, is_open, permitted, ic, hand, starts]]}
+
+
+LOOK = {"sites": []}
+
+
+def test_every_millisecond_of_a_site_has_one_activity():
+    view = equip((1, "look", at("EMPTY", ic=False, hand="load", starts=3)), (4.5, "look", at("EMPTY")),
+                 (5, "look", at("LOADED")), (5.2, "look", at("GRANTED")), (5.75, "look", at("RUNNING")),
+                 (9, "look", at("UNLOAD")), (9.1, "look", at("UNLOAD", permitted=True, hand="unload", starts=9.1)),
+                 (10, "look", at("UNLOAD", permitted=True, ic=False)), (10.4, "look", at("EMPTY", is_open=False, ic=False)),
+                 (12.123, "ended"))
+    assert view["ms"] == {"waiting for an arm": 2000, "loading": 1500, "waiting to be taken over": 500,
+                          "waiting for PLASMA": 1150, "programming": 3250, "waiting for permission": 100,
+                          "unloading": 900, "no session": 1723}
+    assert sum(view["ms"].values()) == 11123 and view["sites"][0]["activity"] is None and not view["alarms"]
+
+
+@pytest.mark.parametrize("lines, now, unknown", [
+    ([(4, "blind", {"since": 2}), (8, "look", at("RUNNING"))], 9, 6000),            # no answer
+    ([(3, "look", LOOK), (8, "start"), (8, "look", at("RUNNING"))], 9, 5000),       # killed and started again
+    ([(3, "look", LOOK)], None, 0), ([(3, "look", LOOK)], 9, 0),                    # killed; quiet for 6 s
+    ([(3, "look", LOOK)], 60, 57000), ([(60, "look", LOOK)], 60, 59000),            # nobody looked
+    ([(3, "look", LOOK), (4, "incomplete", {"why": "x"})], None, 1000),             # stopped
+    ([(3, "look", at("SOMETHING NEW"))], 9, 6000)])
+def test_time_without_evidence_is_not_known(lines, now, unknown):
+    view = equip((1, "look", at("RUNNING")), *lines, now=now)
+    assert view["ms"].get("not known", 0) == unknown and sum(view["ms"].values()) == view["to"] - 1000
+    if now is None or unknown == 57000:                     # the last observed state stays, with its time
+        site = view["sites"][0]
+        assert (site["activity"], site["state"], site["seen"]) == ("not known", "RUNNING", 1000)
+
+
+def test_alarms_have_a_start_an_end_and_a_reason():
+    view = equip((1, "order", {"order": 0}), (1, "look", at("EMPTY", 2, is_open=False, ic=False)),
+                 (2, "book", {"ppu": "p", "site": 1, "ic": 1, "to": "SOCKET"}), (3, "look", at("HELD")),
+                 (8, "look", LOOK), (14, "look", at("EMPTY", 2)), (15, "blind", {"since": 14}), (16, "look", LOOK),
+                 (17, "blind", {"since": 17}), (22, "look", LOOK), (23, "session", {"ppu": "p", "refused": "no"}),
+                 (24, "message", {"ppu": "p", "site": 2, "answer": "odd"}),
+                 (24, "message", {"ppu": "p", "site": 2, "answer": "ACCEPTED"}))
+    assert [(a[0], a[2], a[3]) for a in view["alarms"]] == [
+        ("no session", 1000, 14000), ("no answer", 17000, 22000), ("session refused", 23000, 23000),
+        ("refusal nobody expects", 24000, 24000), ("Site held", 3000, None)]
+    lines = [(1, "order", {"order": 0}), (1, "look", at("EMPTY", is_open=False, ic=False)),
+             (2, "book", {"ppu": "p", "site": 2, "ic": 1, "to": "SOCKET"}), (14, "look", LOOK)]
+    assert not equip(*lines, target=1)["alarms"] and equip(*lines, target=2)["alarms"]
+
+
+def test_the_view_does_not_grow():
+    lines = [(1 + n, "message", {"ppu": "p", "site": 1, "answer": "odd"}) for n in range(5000)]
+    view = equip((1, "look", at("RUNNING")), *lines)
+    assert view["alarm_count"] == 5000 and len(view["alarms"]) == 200
+
+
+@pytest.fixture
+def desk(tmp_path):
+    """The page's server as a process: ask(path, body, **headers) -> status, answer."""
+    (tmp_path / "secret.token").write_text("plasma_mc_x.TOPSECRET")
+    server = tool("-m", "virtual_factory", "ui", tmp_path / "home", "--credential-file", tmp_path / "secret.token")
+    here, key = server.stdout.readline().strip().split("/#")
+    host = here.removeprefix("http://")
+
+    def ask(path, body=None, **headers):
+        peer = http.client.HTTPConnection(host, timeout=30)
+        data = b"" if body is None else body if isinstance(body, bytes) else json.dumps(body).encode()
+        given = {"X-Key": key, "Host": host, "Content-Length": str(len(data)), **({} if body is None else {"Origin": here}),
+                 **{name.replace("_", "-"): value for name, value in headers.items()}}
+        peer.putrequest("GET" if body is None else "POST", path, skip_host=True)
+        for name, value in given.items():
+            if value is not None:
+                peer.putheader(name, value)
+        peer.endheaders(data)
+        answer = peer.getresponse()
+        return answer.status, answer.read().decode()
+
+    ask.home, ask.port, ask.key = tmp_path / "home", int(host.rpartition(":")[2]), key
+    yield ask
+    server.kill()
+    server.wait()
+
+
+def test_the_page_answers_only_its_own_reader(desk):
+    assert desk("/api/list")[0] == 200 and desk("/")[0] == 200
+    assert desk.key not in desk("/")[1] and "Not a hardware result" in desk("/")[1]
+    for address in ("127.0.0.2", socket.gethostbyname(socket.gethostname())):
+        if address != "127.0.0.1":
+            with pytest.raises(OSError):
+                socket.create_connection((address, desk.port), 2)
+    for path, body in (("/api/list", None), ("/api/start", {"name": "x"})):
+        for wrong in ({"X_Key": None}, {"X_Key": "0" * 32}, {"X_Key": "é"}, {"Host": "evil.example"},
+                      {"Host": f"localhost:{desk.port}"}, {"Origin": "https://evil.example"}, {"Origin": "null"},
+                      *([] if body is None else [{"Origin": None}])):
+            assert desk(path, body, **wrong)[0] == 403, wrong
+    assert desk("/", Host="evil.example")[0] == 403 and not list((desk.home / "runs").iterdir())
+
+
+def test_no_name_leads_out_of_the_folder(desk, tmp_path):
+    (tmp_path / "s.json").write_text("{}")
+    (desk.home / "scenarios/link.json").symlink_to(tmp_path / "s.json")
+    (desk.home / "runs/link").symlink_to(tmp_path)
+    for name in ("../s", "..", ".", "", "/etc/passwd", "a/b", "a\\b", "%2e%2e%2fs", "a\0", "-x", "a\n", "link", "x" * 101):
+        for path, body in (("save", {"name": name, "text": json.dumps(PLAN)}), ("check", {"name": name}),
+                           ("start", {"name": name}), ("start", {"run": name}), ("stop", {"run": name})):
+            assert desk(f"/api/{path}", body)[0] == 400, (path, name)
+        if name.isprintable():
+            assert desk(f"/api/run/{name}")[0] == 400 and desk(f"/api/scenario/{name}")[0] == 400, name
+    assert (tmp_path / "s.json").read_text() == "{}"
+    for what in ("_alive", "__init__", "lock", "start", "serve"):
+        assert desk(f"/api/{what}")[0] == 404
+    for body in (b"no json", b"[]", b"1", b'{"name": 1, "text": ""}', b'{"x": 1}', b'{"name": "a", "text": "[]"}'):
+        assert desk("/api/save", body)[0] == 400, body
+    assert "too long" in desk("/api/save", b"", Content_Length="999999999")[1]
+
+
+def test_the_page_starts_the_command_and_a_live_run_only_once(desk):
+    plan = {**PLAN, "name": "<script>alert(1)</script>", "controller": "http://127.0.0.1:1"}
+    assert desk("/api/save", {"name": "a", "text": json.dumps({**plan, "orders": []})})[0] == 400
+    assert desk("/api/save", {"name": "a", "text": json.dumps(plan)})[0] == 200
+    said = [desk("/api/check", {"name": "a"})[1]]
+    run = json.loads(desk("/api/start", {"name": "a"})[1])["run"]
+    assert "is running" in desk("/api/start", {"name": "a"})[1]                 # the second click
+    end = time.monotonic() + 20
+    while json.loads(desk(f"/api/run/{run}")[1])["alive"] and time.monotonic() < end:
+        time.sleep(.1)
+    said += [desk(f"/api/run/{run}")[1], *(p.read_text() for p in desk.home.rglob("*") if p.is_file())]
+    assert "refused" in said[0] and "refused" in said[1] and "verdict" not in said[1]
+    assert not any("TOPSECRET" in text for text in said)
+    assert desk("/api/start", {"run": run})[0] == 400       # it was refused: no order to go on with
+    folder = desk.home / "runs" / run                       # now a run that somebody else started here
+    (folder / "scenario.json").write_text(json.dumps(plan))
+    with engine.lock(folder):
+        for body in ({"name": "a"}, {"run": run}):
+            assert "is running" in desk("/api/start", body)[1]
+        assert desk("/api/stop", {"run": run})[0] == 200 and (folder / "stop").exists()
+    assert desk("/api/stop", {"run": run})[0] == 400 and len(list((desk.home / "runs").iterdir())) == 1
+
+
+def test_an_old_or_changed_run_has_no_verdict_of_before(tmp_path):
+    folder = tmp_path / "home/runs/r"
+    folder.mkdir(parents=True)
+    (folder / "scenario.json").write_text(json.dumps(scenario.parse(PLAN)))
+    (folder / "run.json").write_text("{}")
+    (folder / "events.jsonl").write_text('{"t": 1, "kind": "start"}\n')
+    (folder / "report.json").write_text(json.dumps({"verdict": "PASS", "lines": 1}))
+    page = ui.Desk(tmp_path / "home", tmp_path / "t", None)
+    assert page.run("r")["verdict"] == "PASS" and page.run("r")["equipment"]["recorded"] is False
+    with engine.lock(folder):
+        assert "verdict" not in page.run("r")
+    with open(folder / "events.jsonl", "a") as events:      # it went on and was killed in the middle of a line
+        events.write('{"t": 2, "kind": "start"}\n{"t": 3, "ki')
+    assert "verdict" not in page.run("r")
+
+
+def test_a_name_with_html_stays_a_name():
+    evil = "</script><script>alert(1)</script><img src=x onerror=alert(1)>"
+    text = equipment.page({"name": evil})
+    data = text.partition('id="data">')[2].partition("</script>")[0]
+    assert evil not in text and json.loads(data) == {"name": evil} and text.count("<script") == 2
+    assert not re.search(r"innerHTML|outerHTML|insertAdjacent|document\.write|eval\(|https?://", text)
