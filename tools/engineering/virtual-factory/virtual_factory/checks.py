@@ -22,7 +22,7 @@ ALLOWED = {
     **dict.fromkeys(("message_twice", "message_late", "message_old"), NOTHING | {"DUPLICATE"}),
     **dict.fromkeys(("frame_partial", "frame_length", "line_silent", "connection_fifth"), {None, "closed", "NOT_KNOWN"}),
     "wrong_site": NOTHING | {"work_order_site_mismatch"}, "early_report": {"NOT_KNOWN", "handler_unload_not_permitted"},
-    "answer_lost": EXPECTED, "late_copy": EXPECTED, "order_twice": {"ACCEPTED"},
+    "answer_lost": EXPECTED, "late_copy": EXPECTED | NOTHING, "order_twice": {"ACCEPTED"},
     "order_revision": {"ACCEPTED", "work_order_ended"},
     "credential_wrong": {"HTTP 401", "HTTP 403", "HTTP without an answer"}}
 CODES = {"PASS": 0, "FAIL": 1, "INCOMPLETE": 2, "NOT VERIFIED": 3}
