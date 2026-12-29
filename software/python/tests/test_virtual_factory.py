@@ -286,6 +286,56 @@ def _job_for_an_unprocessed_ic(order, book, record, told):
     told["p", 5, "j5"] += 1
 
 
+def _put_in_twice(order, book, record, told):
+    book.insert(1, dict(book[0]))
+
+
+def _put_in_again_later(order, book, record, told):
+    book.append({**book[0], "site": 6})
+    book.append({**book[1], "site": 6})
+
+
+def _taken_out_twice(order, book, record, told):
+    book.insert(2, dict(book[1]))
+
+
+def _taken_out_before_it_was_in(order, book, record, told):
+    book[0], book[1] = book[1], book[0]
+
+
+def _taken_from_another_site(order, book, record, told):
+    book[1]["site"] = 2
+
+
+def _unknown_place(order, book, record, told):
+    book[9]["to"] = "FLOOR"
+
+
+def _two_in_one_site(order, book, record, told):
+    """IC 2 goes into Site 1 while IC 1 is in it; Manager and PPU agree with the place."""
+    for line in book[2:4]:
+        line["site"] = 1
+    book[1], book[2] = book[2], book[1]
+    record[1]["site_id"] = 1
+    told["p", 1, "j2"] = told.pop(("p", 2, "j2"))
+
+
+def _job_at_another_site(order, book, record, told):
+    """Manager and PPU agree on a place where the machine did not put the IC."""
+    record[0]["site_id"] = 6
+    told["p", 6, "j1"] = told.pop(("p", 1, "j1"))
+
+
+def _job_at_another_ppu(order, book, record, told):
+    record[0]["ppu_alias"] = "q"
+    told["q", 1, "j1"] = told.pop(("p", 1, "j1"))
+
+
+def _jobs_exchanged(order, book, record, told):
+    for one_, other in ((0, 1), (1, 0)):
+        record[one_]["cycle_id"] = f"c{other + 1}"
+
+
 def test_a_right_run_is_right(right):
     assert all(checks.judge(*right)[0].values())
 
@@ -304,11 +354,28 @@ def test_a_job_of_an_unknown_may_be_at_the_ppu_without_a_number(right):
 @pytest.mark.parametrize("wrong, rule", [
     (_wrong_bin, "K3"), (_false_pass, "K4"), (_second_job, "K2"), (_job_nobody_ordered, "K3"),
     (_job_that_never_ran, "K3"), (_one_too_many, "K4"), (_lost_ic, "K1"), (_ic_left_inside, "K7"),
-    (_taken_without_permission, "K5"), (_unknown_as_good, "K6"), (_job_for_an_unprocessed_ic, "K6")])
+    (_taken_without_permission, "K5"), (_unknown_as_good, "K6"), (_job_for_an_unprocessed_ic, "K6"),
+    (_put_in_twice, "K1"), (_put_in_again_later, "K1"), (_taken_out_twice, "K1"), (_taken_out_before_it_was_in, "K1"),
+    (_taken_from_another_site, "K1"), (_unknown_place, "K1"), (_two_in_one_site, "K1"),
+    (_job_at_another_site, "K3"), (_job_at_another_ppu, "K3"), (_jobs_exchanged, "K3")])
 def test_each_wrong_result_is_found(right, wrong, rule):
     *data, ended = copy.deepcopy(right)
     wrong(*data)
     assert rule in {name[:2] for name, ok in checks.judge(*data, ended)[0].items() if not ok}
+
+
+def test_a_site_is_used_again_after_every_legal_way_out(right):
+    """Site 1: an IC PLASMA never took, one a person took out, then a good one."""
+    order, _, record, told, _ = copy.deepcopy(right)
+    book = []
+    for ic, (to, more) in enumerate((("RETURNED", {}), ("BY_HAND", {}), ("PASS", {"cycle_id": "c3", "permitted": True})), 1):
+        place = {"ic": ic, "ppu": "p", "site": 1}
+        book += [{**place, "to": "SOCKET", "cycle_id": f"c{ic}", "permitted": False}, {**place, "to": to, **more}]
+    record = [{**record[0], "cycle_id": "c2", "outcome": "OUTCOME_UNKNOWN", "attempts": [{"job_id": "j1"}]},
+              {**record[0], "cycle_id": "c3", "attempts": [{"job_id": "j2"}]}]
+    order.update(target_quantity=1, counts={"pass": 1, "fail": 0, "unknown": 1})
+    told = Counter({("p", 1, "j1"): 1, ("p", 1, "j2"): 1})
+    assert all(checks.judge(order, book, record, told, True)[0].values())
 
 
 def test_the_record_of_a_ppu(tmp_path):

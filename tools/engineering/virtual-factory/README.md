@@ -64,9 +64,9 @@ parallel Jobs can differ, so compare outcomes, not time stamps.
 
 | | |
 |---|---|
-| K1 | Every IC is in one place |
+| K1 | Every IC went into one free socket once and came out of the same socket once; never two ICs in one |
 | K2 | No load has two Jobs |
-| K3 | The bins agree with the Manager, and the PPUs did these Jobs and no other |
+| K3 | The bins agree with the Manager, every Job ran at the PPU and Site where the machine put the IC, and the PPUs did these Jobs and no other |
 | K4 | Not more good units than the target |
 | K5 | No IC was taken out without permission |
 | K6 | No UNKNOWN reached a bin |

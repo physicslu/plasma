@@ -9,7 +9,7 @@ from typing import Any
 
 from plasma_cli import api
 
-from .handler import read_lines
+from .handler import BINS, read_lines
 from .rest import BATCHES, ORDERS
 
 #: Refusals that a correct machine gets: a session or the order ended a moment before.
@@ -53,14 +53,21 @@ def ppu_jobs(folder: Path, batches: set[str]) -> Counter:
 def judge(order: dict[str, Any], book: list[dict[str, Any]], record: list[dict[str, Any]],
           jobs: Counter | None, ended: bool) -> tuple[dict[str, bool | None], dict[str, Any]]:
     """The rules K1 to K7 for one order; None: could not be checked."""
-    put = {line["ic"]: line for line in book if line["to"] == "SOCKET"}
-    out: dict[int, list[dict[str, Any]]] = {}
-    for line in book:
-        if line["to"] != "SOCKET":
-            out.setdefault(line["ic"], []).append(line)
-    bins = Counter(line["to"] for lines in out.values() for line in lines)
+    put, out, sockets, legal = {}, {}, {}, True
+    for line in book:                                       # in the order in which the machine moved
+        ic, key = line["ic"], (line["ppu"], line["site"])
+        if line["to"] == "SOCKET":                          # the next new IC, into a free socket
+            legal = legal and ic == len(put) + 1 and key not in sockets
+            put[ic] = sockets[key] = line
+        elif sockets.get(key, {}).get("ic") == ic and line["to"] in BINS:
+            out[ic] = line
+            del sockets[key]
+        else:                                               # this IC is not in this socket
+            legal = False
+    bins = Counter(line["to"] for line in out.values())
     cycle_of = {ic: line["cycle_id"] for ic, line in put.items()}
-    binned = {name: {cycle_of[ic] for ic, lines in out.items() if lines[0]["to"] == name} for name in bins}
+    place_of = {line["cycle_id"]: (line["ppu"], line["site"]) for line in put.values()}
+    binned = {name: {cycle_of[ic] for ic, line in out.items() if line["to"] == name} for name in bins}
     results = {r["cycle_id"]: r["outcome"] for r in record}
     sent = [(r["ppu_alias"], r["site_id"], a["job_id"]) for r in record for a in r["attempts"] if a.get("job_id")]
     # Of an UNKNOWN the Manager may not know whether the PPU has the Job, or its number.
@@ -70,17 +77,17 @@ def judge(order: dict[str, Any], book: list[dict[str, Any]], record: list[dict[s
                  if r["outcome"] == "OUTCOME_UNKNOWN" for a in r["attempts"]}
     counts, by_hand = order["counts"], binned.get("BY_HAND", set())
     made = {name: {c for c, outcome in results.items() if outcome == name} for name in ("PASS", "FAIL", "OUTCOME_UNKNOWN")}
-    inside = len(put) - len(out)
     rules = {
-        "K1 every IC is in one place": set(put) == set(range(1, len(put) + 1)) and set(out) <= set(put)
-        and all(len(lines) == 1 for lines in out.values()) and len(set(cycle_of.values())) == len(put),
+        "K1 every IC is in one place, every socket has one IC": legal and len(place_of) == len(put),
         "K2 no load has two Jobs": len(results) == len(record) and len(set(sent)) == len(sent)
-        and all(len(r["attempts"]) == 1 for r in record) and set(results) <= set(cycle_of.values())
+        and all(len(r["attempts"]) == 1 for r in record)
         and (jobs is None or max(jobs.values(), default=1) == 1),
         "K3 the bins agree with the Manager": all(
             binned.get(name, set()) == made[name] - by_hand if ended
             else binned.get(name, set()) <= made[name] for name in ("PASS", "FAIL"))
         and not (binned.get("NOT_PROCESSED", set()) | binned.get("RETURNED", set())) & set(results),
+        "K3 every Job is where the machine put the IC": all(
+            place_of.get(r["cycle_id"]) == (r["ppu_alias"], r["site_id"]) for r in record),
         "K3 the PPUs did these Jobs and no other": None if jobs is None else (
             set(sent) - set(jobs) <= open_jobs
             and Counter(job[:2] for job in set(jobs) - set(sent)) <= unsure),
@@ -89,14 +96,14 @@ def judge(order: dict[str, Any], book: list[dict[str, Any]], record: list[dict[s
         and (not ended or [counts["pass"], counts["fail"], counts["unknown"]] == [
             len(made[name]) for name in ("PASS", "FAIL", "OUTCOME_UNKNOWN")]),
         "K5 no IC left without permission": all(
-            lines[0].get("permitted") and lines[0]["cycle_id"] == cycle_of[ic]
-            for ic, lines in out.items() if lines[0]["to"] in ("PASS", "FAIL", "NOT_PROCESSED")),
+            line.get("permitted") and line["cycle_id"] == cycle_of[ic]
+            for ic, line in out.items() if line["to"] in ("PASS", "FAIL", "NOT_PROCESSED")),
         "K6 no UNKNOWN in a bin": not made["OUTCOME_UNKNOWN"] & set().union(
             *(binned.get(name, set()) for name in ("PASS", "FAIL", "NOT_PROCESSED", "RETURNED"))),
-        "K7 the order ended and no IC is left inside": ended and not inside and order["state"] == "COMPLETED",
+        "K7 the order ended and no IC is left inside": ended and not sockets and order["state"] == "COMPLETED",
     }
     return rules, {"state": order["state"], "status": order["status"], "target": order["target_quantity"],
-                   "counts": counts, "taken": len(put), "bins": dict(bins), "in_sockets": inside,
+                   "counts": counts, "taken": len(put), "bins": dict(bins), "in_sockets": len(sockets),
                    "jobs_at_the_manager": len(sent), "jobs_at_the_ppus": None if jobs is None else sum(jobs.values())}
 
 
