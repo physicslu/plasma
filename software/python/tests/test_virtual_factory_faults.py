@@ -2,6 +2,7 @@
 over Modbus, the real adapter. The PPUs are fakes, nothing is programmed."""
 from __future__ import annotations
 
+import gc
 import json
 from collections import Counter
 
@@ -10,6 +11,7 @@ import pytest
 from .test_virtual_factory import (  # noqa: F401
     FULL, ICPN, PLAN, ROOT, Factory, Journal, api, checks, command, floor, image, modbus, read_lines, rest, scenario, serve, way)
 
+from plasma_manager import production_log  # noqa: E402
 from virtual_factory import faults  # noqa: E402  (found through test_virtual_factory)
 
 HASH = "8756e0392095b42d11dba265e812181d8f47f0df2e79d50cd6d222e7e70366d1"            # of version 0.4.0
@@ -19,6 +21,24 @@ SAID = {"message_twice": {"DUPLICATE", "handler_event_stale"}, "message_late": {
         "early_report": {"handler_unload_not_permitted"}, "answer_lost": {"ACCEPTED"},
         "frame_length": {"closed"}, "connection_fifth": {"closed"}, "order_twice": {"ACCEPTED"},
         "order_revision": {"ACCEPTED"}, "credential_wrong": {"HTTP 401"}}
+
+
+@pytest.fixture(autouse=True)
+def all_closed(monkeypatch, tmp_path):
+    """All tests of the suite share one process: no connection or file of a finished test stays open."""
+    made, init = [], Factory.__init__
+    monkeypatch.setattr(Factory, "__init__", lambda self, *a, **k: (made.append(self), init(self, *a, **k))[1])
+    yield
+    for factory in made:
+        for one in (factory.hands.transport, factory.hands.book, factory.book, factory.events):
+            one.close()
+        factory.hands._pool.shutdown()
+        factory.shop.turn = None
+    for name, log in list(production_log._OPEN.items()):
+        if name.startswith(str(tmp_path.resolve())):
+            log.close()
+    made.clear()
+    gc.collect()
 
 
 class Troubled(Factory):
