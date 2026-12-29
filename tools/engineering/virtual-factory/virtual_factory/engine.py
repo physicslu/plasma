@@ -10,7 +10,7 @@ from typing import Any
 
 from plasma_cli import api
 
-from . import __version__, checks, rest, scenario
+from . import __version__, checks, modbus, rest, scenario
 from .handler import Handler, Journal, RuleBroken
 
 
@@ -30,9 +30,12 @@ def targets(order: dict[str, Any], ppus: dict[str, dict[str, Any]]) -> list[dict
 def check(plan: dict[str, Any]) -> dict[str, Any]:
     """Everything that can be refused before the first request that writes."""
     ppus = rest.fleet(plan["controller"])
+    orders = [targets(order, ppus) for order in plan["orders"]]
+    if plan["transport"] != "rest":
+        modbus.check(plan["transport"], sorted({t["ppu_alias"] for order in orders for t in order}))
     return {"simulator": __version__, "contract": rest.CONTRACT, "controller": plan["controller"],
-            "plan_sha256": scenario.plan_hash(plan), "mock_ppus": list(ppus),
-            "orders": [targets(order, ppus) for order in plan["orders"]]}
+            "transport": plan["transport"], "plan_sha256": scenario.plan_hash(plan), "mock_ppus": list(ppus),
+            "orders": orders}
 
 
 def run(plan: dict[str, Any], folder: Path, ppu_logs: Path | None = None) -> dict[str, Any]:
@@ -42,8 +45,8 @@ def run(plan: dict[str, Any], folder: Path, ppu_logs: Path | None = None) -> dic
     kept = folder / "run.json"
     if kept.exists():
         first = json.loads(kept.read_text())
-        if (first["plan_sha256"], first["controller"]) != (head["plan_sha256"], head["controller"]):
-            raise rest.Refused(f"{folder} belongs to another plan or Controller")
+        if any(first.get(name) != head[name] for name in ("plan_sha256", "controller", "transport")):
+            raise rest.Refused(f"{folder} belongs to another plan, Controller or transport")
     else:
         first = {**head, "run": f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{secrets.token_hex(3)}"}
         kept.write_text(json.dumps(first, indent=1))
@@ -68,7 +71,9 @@ def _order(plan: dict[str, Any], number: int, order: dict[str, Any], head: dict[
     order_id = f"VF-{head['run']}-{number + 1}"
     mes = rest.Mes(plan["controller"], order_id, order, head["orders"][number], scenario.image(plan), events)
     book, setting = Journal(folder / f"ics-{number + 1}.jsonl"), plan["handler"]
-    machine = Handler(rest.RestTransport(plan["controller"], order_id), book, events, arms=setting["arms"],
+    transport = rest.RestTransport(plan["controller"], order_id) if plan["transport"] == "rest" else (
+        modbus.ModbusTransport(plan["transport"], order_id, [t["ppu_alias"] for t in head["orders"][number]]))
+    machine = Handler(transport, book, events, arms=setting["arms"],
                       settle_s=setting["settle_s"],
                       seconds=lambda ic, movement: scenario.seconds(plan, number, ic, movement))
     stop, broken = threading.Event(), []
@@ -100,6 +105,7 @@ def _order(plan: dict[str, Any], number: int, order: dict[str, Any], head: dict[
     finally:
         stop.set()
         hands.join(30)
+        transport.close()
         book.close()
     if why:
         events.write(kind="incomplete", order=number, why=why, rule_broken=bool(broken) and isinstance(
