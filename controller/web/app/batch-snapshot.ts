@@ -106,6 +106,8 @@ export type ServerBatchSnapshot = {
   customer_route?: string;
   /** The bytes of a HEX file that were not (or would not be) written. */
   truncation?: BatchTruncation;
+  /** What a PASS of a HEX file does not prove; shown after it. */
+  result_note?: string;
   asset: {
     name: string;
     asset_type: string;

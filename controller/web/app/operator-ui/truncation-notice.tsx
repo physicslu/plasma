@@ -1,7 +1,7 @@
 import type { BatchTruncation } from "../engineering/bundle-programming-api";
 import { useI18n } from "../i18n";
 
-const hex = (value: number) => `0x${value.toString(16).toUpperCase().padStart(8, "0")}`;
+export const hex = (value: number) => `0x${value.toString(16).toUpperCase().padStart(8, "0")}`;
 
 /** The parts of a HEX file outside the Flash window, as the PPU reported them. */
 export function droppedText({ dropped, dropped_bytes }: Pick<BatchTruncation, "dropped" | "dropped_bytes">): string {

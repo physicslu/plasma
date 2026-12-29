@@ -227,7 +227,8 @@ def _batch_detail(batch: Mapping[str, Any]) -> str:
     """BATCH.FINISHED summary: the Batch result and its Site totals."""
     outcomes = [unit.get("outcome") for unit in batch.get("units") or []]
     return _words(batch.get("outcome"),
-                  batch.get("outcome") == "PASS" and _batch_truncation(batch) and "— TRUNCATED",
+                  batch.get("outcome") == "PASS" and (note := _batch_image(batch).get("result_note"))
+                  and f"— {note}",
                   batch.get("reason"), f"SITES {len(outcomes)}",
                   *(f"{name} {outcomes.count(name)}" for name in
                     ("PASS", "FAIL", "PARTIAL", "BLOCKED", "OUTCOME_UNKNOWN")
@@ -594,24 +595,38 @@ def unit_statistics(unit: Mapping[str, Any]) -> dict[str, int]:
             "retry_attempts": retries}
 
 
-def _truncation(receipt: Mapping[str, Any]) -> dict[str, Any]:
-    """The bytes of a HEX file outside the Flash window, for the operator;
-    nothing for a Job whose whole file is written."""
+def _image_result(receipt: Mapping[str, Any]) -> dict[str, Any]:
+    """What an operator must see of a HEX file's Job: the bytes outside the
+    Flash window and what a PASS does not prove; nothing for any other Job."""
+    noted = {"result_note": receipt["result_note"]} if receipt.get("result_note") else {}
     dropped = (receipt.get("image_plan") or {}).get("dropped")
     if not dropped:
-        return {}
-    return {"truncation": {
+        return noted
+    return {**noted, "truncation": {
         "plan_sha256": receipt["image_plan_sha256"], "dropped": dropped,
         "dropped_bytes": sum(item["length"] for item in dropped),
         "accepted": receipt["truncation_approval"] == receipt["image_plan_sha256"]}}
 
 
-def _batch_truncation(batch: Mapping[str, Any]) -> dict[str, Any] | None:
+def _batch_image(batch: Mapping[str, Any]) -> dict[str, Any]:
     """Every Site runs the one file of the Batch: one statement for all."""
-    return next((record["truncation"] for unit in batch.get("units") or [] for record in (
+    records = [record for unit in batch.get("units") or [] for record in (
         *(unit.get("attempts") or []),
-        ((unit.get("cycle") or {}).get("last") or {}).get("receipt") or {})
-        if record.get("truncation")), None)
+        ((unit.get("cycle") or {}).get("last") or {}).get("receipt") or {})]
+    return {key: found for key in ("truncation", "result_note")
+            if (found := next((r[key] for r in records if r.get(key)), None))}
+
+
+def _verified_sections(receipt: Mapping[str, Any]) -> dict[str, Any]:
+    """The ranges a HEX Job read back, each with its SHA256: one hash of the
+    whole file does not exist, its decoded bytes are not contiguous."""
+    step = (receipt.get("observed_steps") or {}).get("verify") or {}
+    if receipt.get("image_plan") is None or receipt.get("flash_steps_verified") is not True \
+            or not step:
+        return {}
+    return {"verified_sections": [
+        {"address": address, "length": length, "sha256": digest}
+        for (address, length), digest in zip(step["verify_ranges"], step["readback_sha256s"])]}
 
 
 def _receipt_summary(run: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -637,7 +652,7 @@ def _receipt_summary(run: Mapping[str, Any] | None) -> dict[str, Any] | None:
         "readback_sha256": receipt.get("readback_sha256"),
         "bytes_verified": receipt.get("bytes_verified"),
         "elapsed_ms": receipt.get("elapsed_ms"),
-        **_truncation(receipt),
+        **_image_result(receipt), **_verified_sections(receipt),
     }
 
 
@@ -1232,7 +1247,7 @@ class ProgrammingBatchCoordinator:
             outcome=run.get("outcome"), reason=run.get("reason"),
             job_id=receipt.get("job_id") or job.get("job_id"),
             safe_off=receipt.get("safe_off"), safe_off_state=receipt.get("safe_off_state"),
-            finished_at=run.get("updated_at"), **_truncation(receipt))
+            finished_at=run.get("updated_at"), **_image_result(receipt))
         if run.get("acknowledged"):
             attempt["acknowledged"] = True
 
@@ -1295,8 +1310,7 @@ class ProgrammingBatchCoordinator:
             unit["cycle"]["settled"] >= unit["cycle"]["planned"] for unit in units)
         attempts = [] if observation else [attempt for unit in units for attempt in unit["attempts"]]
         outcomes = [unit.get("outcome") for unit in units]
-        cut = _batch_truncation(batch)
-        view = {**batch, "units": units, **({"truncation": cut} if cut else {}),
+        view = {**batch, "units": units, **_batch_image(batch),
                 # Historical records (before M2) carry no class: unknown.
                 "ppu_class": batch.get("ppu_class") or PPU_CLASS_UNKNOWN,
                 # The CURRENT Cycle's attempts of every Site (live detail);

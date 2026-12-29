@@ -212,6 +212,7 @@ export function managedProductionSnapshot(
       customer_route: `${batch.customer_route.qualification} · ${batch.customer_route.route_id}`,
     } : {}),
     ...(batch.truncation ? { truncation: batch.truncation } : {}),
+    ...(batch.result_note ? { result_note: batch.result_note } : {}),
     target_device: null, asset: null, read: { scope: "main_flash" },
     cancel_requested: batch.stop_requested,
     stop_reason: batch.stop_requested ? batch.reason : null,

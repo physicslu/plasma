@@ -193,8 +193,11 @@ export type ProgrammingRun = {
     observed_image_sha256: string | null;
     observed_image_size: number | null;
     /** Intel HEX only: the decoded ranges the PPU wrote and the ones it dropped. */
-    image_plan?: { dropped: Array<{ address: number; length: number }> } & Record<string, unknown>;
+    image_plan?: { sections: Array<{ address: number; length: number }>;
+      dropped: Array<{ address: number; length: number }> } & Record<string, unknown>;
     truncated?: boolean;
+    /** What a PASS of a HEX file does not prove, e.g. "NOT VERIFIED"; shown after it. */
+    result_note?: string;
     readback_sha256: string | null;
     bytes_verified: number | null;
     expected_resource_set_sha256: string;
@@ -463,6 +466,8 @@ export type ProgrammingBatch = {
   truncation_approval?: string;
   /** Present when the HEX file holds bytes outside the Flash window. */
   truncation?: BatchTruncation;
+  /** What a PASS of a HEX file does not prove, e.g. "NOT VERIFIED"; shown after it. */
+  result_note?: string;
   policy: BatchPolicy;
   state: string;
   execution_status: string;

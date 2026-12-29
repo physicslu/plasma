@@ -95,6 +95,7 @@ _EXCEPTION_TYPE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 
 _HEX_RECORD = re.compile(rb":(?:[0-9A-Fa-f]{2}){5,260}")
 _HEX_LENGTHS = {1: 0, 2: 2, 3: 4, 4: 2, 5: 4}  # record type -> its only data length
+_PADDED = re.compile(r"\bPadding (?:image section \d+ at 0x[0-9a-f]+ with )?(\d+) bytes\b")
 _HEX_SECTION = re.compile(r"address (0x[0-9a-f]{8}) length (0x[0-9a-f]{8})")
 
 
@@ -756,9 +757,10 @@ class Abi5OpenocdAdapter:
         """(step, code) of the first HEX step not proven by what OpenOCD did."""
         total = sum(len(data) for _, data in kept)
         if "program" in operations:
-            # OpenOCD counts its alignment padding, all inside the touched pages.
+            # OpenOCD skips bytes the real IC has no Flash for and says so only at
+            # debug level: its count must be the file plus the padding it reports.
             wrote = [int(n) for n in WROTE.findall(log)]
-            if len(wrote) != 1 or not total <= wrote[0] <= sum(size for *_, size in dumps):
+            if wrote != [total + sum(map(int, _PADDED.findall(log)))]:
                 return "program", "PROGRAM_RANGE_NOT_OBSERVED"
         if operations[-1] != "verify":
             return None

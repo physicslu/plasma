@@ -971,7 +971,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
       : serverBatchRunning && batchObservationState === "reconnecting"
         ? "RECONNECTING"
       : serverBatchState
-        ? serverBatchState.toUpperCase() + (serverBatchState === "success" && batchSnapshot?.truncation ? " — TRUNCATED" : "")
+        ? serverBatchState.toUpperCase() + (serverBatchState === "success" && batchSnapshot?.result_note ? ` — ${batchSnapshot.result_note}` : "")
         : batchReadiness.label;
 
   // Batch Statistics v1, shared with EMode. Same-IC Debug repeats one IC per
@@ -1338,7 +1338,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   function stateText(site: SiteRuntime): string {
     if (!site.enabled) return text.disabled;
     if (site.communicationState === "reconnecting") return "RECONNECTING";
-    return text[site.state] + (site.state === "success" && batchSnapshot?.truncation ? " — TRUNCATED" : "");
+    return text[site.state] + (site.state === "success" && batchSnapshot?.result_note ? ` — ${batchSnapshot.result_note}` : "");
   }
 
   const programmingUnavailable = !catalog && gatewayHealth === "online" && Boolean(providerError);

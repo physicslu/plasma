@@ -313,7 +313,7 @@ def _run_result_detail(run: "_Run") -> str:
     """RUN.RESULT summary: what the operator reads for one Job."""
     receipt, job = run.receipt or {}, run.job or {}
     job_id = receipt.get("job_id") or job.get("job_id")
-    return _words(run.outcome, run.outcome == "PASS" and receipt.get("truncated") and "— TRUNCATED",
+    return _words(run.outcome, receipt.get("result_note") and f"— {receipt['result_note']}",
                   run.reason, job_id and f"JOB {job_id}",
                   receipt.get("safe_off_state") and f"SAFE_OFF {receipt['safe_off_state']}")
 
@@ -3411,6 +3411,12 @@ class BundleProgrammingWorkflow:
                 refusal != TRUNCATION_REQUIRED or bool(dropped))
             outcome = "BLOCKED"
             failed = [refusal if refused else SITE_DENIED_BEFORE_HARDWARE]
+        if hexed and outcome == "PASS":
+            # What a plain PASS would hide; every display shows it as it is.
+            note = ", ".join(text for text, applies in (
+                ("TRUNCATED", dropped), ("NOT VERIFIED", "verify" not in operations)) if applies)
+            if note:
+                receipt["result_note"] = note
         if outcome == "PASS" and read_bytes is not None:
             try:
                 self._store_read_output(run, read_bytes)

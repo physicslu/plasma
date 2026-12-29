@@ -1064,6 +1064,48 @@ test("a HEX file that does not fit is refused, and runs only after the operator 
   expect(counters.batches[2].body).not.toHaveProperty("truncation_approval");
 });
 
+const SECTIONS = [{ address: 0x08000000, length: 100, sha256: "a".repeat(64) },
+  { address: 0x0800ffff, length: 1, sha256: "b".repeat(64) }];
+
+test("a verified HEX file shows its decoded ranges and readback hashes, never the size of the text", async ({ page }) => {
+  const options: Parameters<typeof mockManager>[1] = { hexSections: SECTIONS };
+  await mockManager(page, options);
+  const { workspace, job, start } = await configure(page);
+  await job.getByLabel("Engineering Programming Image file").setInputFiles(hexFile);
+  await confirmProgrammingStart(start);
+  await expect(workspace.locator("[data-result=PASS]")).toHaveText("PASS");
+  await page.getByRole("button", { name: "View receipt", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "View receipt" });
+  await dialog.getByRole("combobox").selectOption("0");
+  await expect(dialog.getByTestId("run-outcome")).toHaveText("PASS");
+  await expect(dialog.getByTestId("receipt-bytes")).toHaveText(`101 / 101 (decoded; HEX file ${hexFile.buffer.length} B)`);
+  const ranges = [`0x08000000–0x08000063 (100 B) ${"a".repeat(64)}`, `0x0800FFFF–0x0800FFFF (1 B) ${"b".repeat(64)}`];
+  await expect(dialog.getByTestId("receipt-readback").locator("div")).toHaveText(ranges);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  // The same proof after the Manager dropped the detailed Run.
+  options.archiveCompletedReceipts = true;
+  options.prunedReceiptAliases = ["z2"];
+  await page.getByRole("button", { name: "View receipt", exact: true }).click();
+  await dialog.getByRole("combobox").selectOption("0");
+  await expect(dialog.getByTestId("archived-readback").locator("div")).toHaveText(ranges);
+});
+
+test("a HEX file programmed without Verify never shows a plain PASS", async ({ page }) => {
+  await mockManager(page, { hexSections: SECTIONS, routes: [operationsRoute()] });
+  const { workspace, job, start } = await configure(page);
+  await job.getByLabel("Engineering Programming Image file").setInputFiles(hexFile);
+  for (const operation of ["erase", "verify"]) await job.locator(`[data-programming-job-operation="${operation}"]`).uncheck();
+  await confirmProgrammingStart(start);
+  await expect(workspace.locator("[data-result=PASS]")).toHaveText("PASS — NOT VERIFIED");
+  await page.getByRole("button", { name: "View receipt", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "View receipt" });
+  await dialog.getByRole("combobox").selectOption("0");
+  await expect(dialog.getByTestId("run-outcome")).toHaveText("PASS — NOT VERIFIED");
+  await expect(dialog.getByTestId("receipt-readback")).toHaveText("NOT VERIFIED");
+  await expect(dialog.getByTestId("receipt-bytes")).toContainText("0 / 101");
+});
+
 test("a truncation offer dies with its file or its settings, and Cancel starts nothing", async ({ page }) => {
   const counters = await mockManager(page, { truncation: CUT });
   const { workspace, job, start } = await configure(page);

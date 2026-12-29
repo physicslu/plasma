@@ -1341,7 +1341,7 @@ export default function ManagedProgrammingWorkspace() {
                       <td><div className="engineeringStageList" aria-label={`SITE ${site.site_id} programming stages`}>
                         {stages.map(item => <span key={item.name} className="engineeringStage" data-stage={item.name} data-state={item.state} aria-label={`${item.name} ${item.state}`}><i aria-hidden="true" />{item.name.toUpperCase()}</span>)}
                       </div></td>
-                      <td><b className="engineeringResult" data-result={rowVerdict ?? "—"}>{rowVerdict == null || rowVerdict === "RUNNING" ? "—" : rowVerdict.replace("_", " ") + (rowVerdict === "PASS" && batch?.truncation ? " — TRUNCATED" : "")}</b>{failDetail && <small data-site-fail-detail={site.site_id}>{failDetail}</small>}</td>
+                      <td><b className="engineeringResult" data-result={rowVerdict ?? "—"}>{rowVerdict == null || rowVerdict === "RUNNING" ? "—" : rowVerdict.replace("_", " ") + (rowVerdict === "PASS" && batch?.result_note ? ` — ${batch.result_note}` : "")}</b>{failDetail && <small data-site-fail-detail={site.site_id}>{failDetail}</small>}</td>
                       <td className="siteReadCell" data-testid={`site-read-${site.site_id}`}>
                         {canRead ? (
                           <button

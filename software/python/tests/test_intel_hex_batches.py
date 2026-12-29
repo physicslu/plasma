@@ -99,6 +99,18 @@ def receipts(workflow, batch):
     return [workflow._runs[unit["attempts"][-1]["run_id"]].receipt for unit in batch["units"]]
 
 
+def result_lines(root, batch):
+    """Every log line that states the result of this Batch or of its Jobs."""
+    lines = [line for path in sorted(root.rglob("*")) if path.is_file()
+             for line in path.read_text(errors="replace").splitlines()]
+    found = {"BATCH.FINISHED": [line for line in lines
+                                if "BATCH.FINISHED" in line and batch["batch_id"] in line],
+             "RUN.RESULT": [line for line in lines if "RUN.RESULT" in line and any(
+                 unit["attempts"][-1]["run_id"] in line for unit in batch["units"])]}
+    assert all(found.values()), found
+    return [line for group in found.values() for line in group]
+
+
 def test_a_file_inside_the_window_passes_and_keeps_two_different_hashes(tmp_path):
     batches, workflow, _ = bench(tmp_path)
     batch, raw = submit(batches, workflow, INSIDE)
@@ -110,6 +122,62 @@ def test_a_file_inside_the_window_passes_and_keeps_two_different_hashes(tmp_path
         assert receipt["observed_steps"]["verify"]["readback_sha256s"] == [
             hashlib.sha256(data).hexdigest() for _, data in INSIDE]
         assert receipt["truncated"] is False and receipt["image_plan"]["dropped"] == []
+        assert "result_note" not in receipt
+    # The Site's Cycle keeps the proof after its Run is pruned.
+    for unit in batch["units"]:
+        assert unit["cycle"]["last"]["receipt"]["verified_sections"] == [
+            {"address": address, "length": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            for address, data in INSIDE]
+
+
+@pytest.mark.parametrize("operations,filename,note", [
+    (["program"], "app.hex", "NOT VERIFIED"), (["erase", "program"], "app.hex", "NOT VERIFIED"),
+    (["program", "verify"], "app.hex", None), (["program"], "app.bin", None)])
+def test_a_hex_pass_without_readback_says_so_everywhere(tmp_path, operations, filename, note):
+    batches, workflow, _ = bench(tmp_path) if filename.endswith("hex") else rig(tmp_path)[:3]
+    raw = hex_file(INSIDE) if filename.endswith("hex") else b"firmware"
+    done = batches.start_batch(with_start(
+        workflow, [one("z2", 2)], operations=operations, image_filename=filename,
+        image_base64=base64.b64encode(raw).decode()))["batch"]
+    batch = batches.status_batch(done["batch_id"])["batch"]
+    assert batch["outcome"] == "PASS", batch
+    last = batch["units"][0]["cycle"]["last"]["receipt"]
+    assert [holder.get("result_note") for holder in (
+        batch, last, batch["units"][0]["attempts"][-1], *receipts(workflow, batch))] == [note] * 4
+    assert ("verified_sections" in last) is (filename.endswith("hex") and "verify" in operations)
+    for line in result_lines(tmp_path, batch):
+        assert ("NOT VERIFIED" in line.split("{")[0]) is (note is not None), line
+    shown = cli.summarize_batch(batch)
+    assert shown.get("display") == (note and f"PASS — {note}")
+    assert (f"z2:2 PASS — {note}" in cli._progress_line(batch)) is (note is not None)
+    after = restarted(tmp_path).status_batch(batch["batch_id"])["batch"]
+    assert after["outcome"] == "PASS" and after.get("result_note") == note
+
+
+def test_a_cut_file_that_is_not_read_back_says_both(tmp_path):
+    batches, workflow, _ = bench(tmp_path)
+    first, _ = submit(batches, workflow, CROSSING, sites=(2,), operations=["program"])
+    assert first["outcome"] == "BLOCKED" and "result_note" not in first
+    done, _ = submit(batches, workflow, CROSSING, sites=(2,), operations=["program"],
+                     truncation_approval=first["truncation"]["plan_sha256"])
+    assert (done["outcome"], done["result_note"]) == ("PASS", "TRUNCATED, NOT VERIFIED")
+
+
+def test_one_approval_covers_the_repeats_of_its_batch_with_one_frozen_plan(tmp_path):
+    """D2: every Job of the Batch carries the same file, Resources and plan."""
+    batches, workflow, gateways = bench(tmp_path)
+    first, _ = submit(batches, workflow, CROSSING, sites=(2,))
+    sha = first["truncation"]["plan_sha256"]
+    before = len(gateways["z2"].posts)
+    done, _ = submit(batches, workflow, CROSSING, sites=(2,), truncation_approval=sha,
+                     repeat=3, replace_ic_before_next_cycle=False)
+    assert done["outcome"] == "PASS" and done["cycles"]["pass"] == 3
+    posts = gateways["z2"].posts[before:]
+    assert len(posts) == 3
+    for post in posts:
+        assert post["job_binding"]["truncation_approval"] == sha
+        assert post["job_binding"] == posts[0]["job_binding"]
+        assert post["asset_base64"] == posts[0]["asset_base64"]
 
 
 @pytest.mark.parametrize("source", ["image", "bundle"])
@@ -229,7 +297,7 @@ def test_the_cli_shows_the_ranges_and_sends_only_an_explicit_approval(tmp_path):
     assert shown["display"] == "TRUNCATION_REQUIRED"
     assert "10 bytes" in shown["message"] and "0x08010000+8" in shown["message"]
     assert "--accept-truncation " + "a" * 64 in shown["message"]
-    done = {"outcome": "PASS", "truncation": {**cut, "accepted": True},
+    done = {"outcome": "PASS", "truncation": {**cut, "accepted": True}, "result_note": "TRUNCATED",
             "units": [{"ppu_alias": "z2", "site_id": 2, "outcome": "PASS"}]}
     assert cli.summarize_batch(done)["truncation"]["display"] == "PASS — TRUNCATED"
     assert "z2:2 PASS — TRUNCATED" in cli._progress_line(done)
@@ -265,11 +333,8 @@ def test_the_cut_survives_a_restart_and_the_log_never_says_plain_pass(tmp_path):
     first, _ = submit(batches, workflow, CROSSING, sites=(2,))
     done, _ = submit(batches, workflow, CROSSING, sites=(2,),
                      truncation_approval=first["truncation"]["plan_sha256"])
-    lines = [line for path in sorted(tmp_path.rglob("*")) if path.is_file()
-             for line in path.read_text(errors="replace").splitlines() if done["batch_id"] in line]
-    results = [line for line in lines if "RUN.RESULT" in line or "BATCH.FINISHED" in line]
-    assert len(results) >= 2 and all("PASS — TRUNCATED" in line or "PASS \\u2014 TRUNCATED" in line
-                                     for line in results), results
+    for line in result_lines(tmp_path, done):
+        assert "PASS — TRUNCATED" in line or "PASS \\u2014 TRUNCATED" in line, line
     after = restarted(tmp_path).status_batch(done["batch_id"])["batch"]
     assert after["outcome"] == "PASS" and after["truncation"] == done["truncation"]
     assert after["truncation_approval"] == done["truncation_approval"]

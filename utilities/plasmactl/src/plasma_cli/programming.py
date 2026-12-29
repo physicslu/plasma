@@ -358,12 +358,15 @@ def summarize_batch(batch: dict) -> dict:
     }
     if batch.get("customer_route") is not None:
         summary["customer_route"] = batch["customer_route"]
+    noted = f"{batch.get('outcome')} — {batch.get('result_note')}"
+    if batch.get("outcome") == "PASS" and batch.get("result_note"):
+        summary["display"] = noted  # a HEX file: cut, or not read back
     dropped = batch.get("truncation")
     if isinstance(dropped, dict):
         # Never an unqualified full-image result: the file was, or would be, cut.
         ranges = ", ".join(f"0x{item['address']:08x}+{item['length']}" for item in dropped["dropped"])
         summary["truncation"] = {
-            **dropped, "display": f"{batch.get('outcome')} — TRUNCATED" if dropped["accepted"]
+            **dropped, "display": noted if dropped["accepted"]
             else "TRUNCATION_REQUIRED",
             "message": f"{dropped['dropped_bytes']} bytes of the HEX file are outside the Flash "
                        f"window ({ranges})" + ("; they were accepted and not written"
@@ -431,8 +434,8 @@ def _progress_line(batch: dict) -> str:
                 stage, percent = f"WAITING {cycle.get('wait_reason')}", None
         parts.append(f"{unit.get('ppu_alias')}:{unit.get('site_id')}{counters} "
                      f"{unit.get('outcome') or stage}"
-                     + (" — TRUNCATED" if unit.get("outcome") == "PASS"
-                        and batch.get("truncation") else "")
+                     + (f" — {batch['result_note']}" if unit.get("outcome") == "PASS"
+                        and batch.get("result_note") else "")
                      + ("" if percent is None else f" {percent:.0f}%"))
     return f"[plasmactl] batch {batch.get('batch_id')} {batch.get('execution_status')}: " \
         + ", ".join(parts)

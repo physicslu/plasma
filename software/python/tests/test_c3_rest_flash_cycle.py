@@ -287,6 +287,7 @@ class FlashSim:
         self.hang = threading.Event()  # set -> OpenOCD never exits until killed
         self.erase_report: tuple[int, int] | None = None  # forged OpenOCD erase report
         self.write_skew = 0  # simulated write landing away from the command
+        self.flash_size = size  # what the IC really has; may be less than the Route states
         self.nor = False  # True: a write can only clear bits (real NOR Flash)
         # Command recorder: the -c commands OpenOCD actually reached, per run
         # (a failing command is recorded, nothing after it is).
@@ -302,6 +303,39 @@ class FlashSim:
                 f"address 0x{a:08x} length 0x{len(d):08x}\n" for a, d in ihex_records(raw)), "")
         out = 'PLASMA_SWD_SITE_ADMISSION={"pin_router_base": "none", "result": "SITE_ADMISSION_RECORD_ISSUED", "swd_route": "none"}' if argv[-2] == "admit" else "revoked"
         return subprocess.CompletedProcess(argv, 0, out, "")
+
+    def write_ihex(self, raw: bytes, page: int = 1024) -> bytes:
+        """``flash write_image`` of OpenOCD (flash/nor/core.c): it joins sections
+        without a whole page between them, pads to half-words, and drops what
+        the IC has no Flash for without a word in the log."""
+        todo = [(a - self.base, d) for a, d in sorted(ihex_records(raw))]
+        log, wrote = b"", 0
+        while todo:
+            start, data = todo.pop(0)
+            if start >= self.flash_size:
+                log += b"Warn : no flash bank found for address 0x%08x\n" % (self.base + start)
+                continue
+            while todo and start + len(data) < self.flash_size and todo[0][0] < self.flash_size:
+                gap = todo[0][0] - start - len(data)
+                if todo[0][0] // page - (start + len(data) - 1) // page > 1:
+                    break
+                if gap:
+                    log += b"Info : Padding image section 0 at 0x%08x with %d bytes\n" % (
+                        self.base + start + len(data), gap)
+                data += b"\xff" * gap + todo.pop(0)[1]
+            data = data[:self.flash_size - start]
+            if start % 2:
+                log += b"Warn : Padding 1 bytes from 0x%08x\n" % (self.base + start - 1)
+                start, data = start - 1, b"\xff" + data
+            if len(data) % 2:
+                log += (b"Info : Padding image section 0 at 0x%08x with 1 bytes "
+                        b"(bank write end alignment)\n" % (self.base + start + len(data)))
+                data += b"\xff"
+            at = start + self.write_skew
+            assert 0 <= at and at + len(data) <= len(self.memory)
+            self.memory[at:at + len(data)] = data
+            wrote += len(data)
+        return log + b"wrote %d bytes from file image in 0.1s\n" % wrote
 
     def popen(self, argv, **_kw):
         """Execute at the commanded absolute addresses and print OpenOCD's
@@ -342,13 +376,7 @@ class FlashSim:
                     rc = 5  # OpenOCD stops at the first failing command
                     break
                 if tail[1] == "ihex":
-                    total = 0
-                    for start, data in ihex_records(Path(path.group(1)).read_bytes()):
-                        start += self.write_skew - self.base
-                        assert 0 <= start and start + len(data) <= len(self.memory)
-                        self.memory[start:start + len(data)] = data
-                        total += len(data)
-                    log += b"wrote %d bytes from file image in 0.1s\n" % (total + total % 2)
+                    log += self.write_ihex(Path(path.group(1)).read_bytes())
                     continue
                 data, start = Path(path.group(1)).read_bytes(), address(tail[0])
                 start += self.write_skew

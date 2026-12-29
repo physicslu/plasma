@@ -149,6 +149,50 @@ def test_wrong_readback_is_never_a_pass(fault):
     assert job["state"] != "success" and "VERIFY_MISMATCH" in str(job["result"]["error"])
 
 
+def d(size, seed=1):
+    return bytes((i * 37 + seed) % 251 + 1 for i in range(size))
+
+
+#: name: sections (offset, bytes) and the Flash the IC really has. The same 16
+#: files were written by OpenOCD's own code (#2015, evidence i2015s2-hwplan).
+PROGRAM_ONLY = {
+    "sparse pages": ([(0, d(100)), (0x800, d(60)), (0xFC00, d(1024))], SIZE),
+    "gap in one page": ([(0x10, d(16)), (0x200, d(16))], SIZE),
+    "gap across neighbour pages": ([(0x3F0, d(5)), (0x404, d(7))], SIZE),
+    "one untouched page between": ([(0x3FF, d(1)), (0x800, d(1))], SIZE),
+    "last and first byte": ([(0x7FF, d(1)), (0xC00, d(1))], SIZE),
+    "odd address": ([(0x101, d(8))], SIZE),
+    "odd length": ([(0x100, d(7))], SIZE),
+    "odd both": ([(0x101, d(1))], SIZE),
+    "odd at both page edges": ([(0x401, d(1022))], SIZE),
+    "last byte of Flash": ([(0xFFFF, d(1))], SIZE),
+    "last bytes, odd start": ([(0xFFFD, d(3))], SIZE),
+    "whole Flash": ([(0, d(SIZE))], SIZE),
+    "33 sections": ([(i * 2048 + 1, d(3, i)) for i in range(32)] + [(0xFFFF, d(1))], SIZE),
+    "smaller IC, cut": ([(0x7F00, d(512))], SIZE // 2),
+    "smaller IC, cut, padding elsewhere":
+        ([(0, d(16)), (0x300, d(16)), (0x7F00, d(512))], SIZE // 2),
+    "smaller IC, skipped, padding elsewhere":
+        ([(0, d(16)), (0x300, d(16)), (0x9000, d(512))], SIZE // 2),
+}
+
+
+@pytest.mark.parametrize("name", PROGRAM_ONLY)
+def test_program_only_passes_only_when_every_byte_was_written(tmp_path, name):
+    """Nothing is read back: OpenOCD's own count is the only proof (F1)."""
+    sections, real = PROGRAM_ONLY[name]
+    adapter, bound, sim = direct(tmp_path, hexfile(*((BASE + a, data) for a, data in sections)))
+    sim.flash_size = real
+    result = adapter.run(2, "programming", operations=("program",), image=bound, deadline=1e12,
+                         cancel=threading.Event())
+    written = all(sim.memory[a:a + len(data)] == data for a, data in sections)
+    assert written is (real == SIZE)
+    if written:
+        assert result["result"] == "PASS", result
+    else:
+        assert (result["result"], result["code"]) == ("FAIL", "PROGRAM_RANGE_NOT_OBSERVED")
+
+
 # ------------------------------------------------------------------- truncation
 
 def test_dropped_bytes_need_the_exact_approval_and_are_never_written():
