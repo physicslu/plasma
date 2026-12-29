@@ -565,7 +565,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
             if asset.size != declared["size"]:
                 raise ValueError("image_asset size does not match decoded Image length")
             image, name = data, asset.name
-            if declared["format"] == "binary":  # Intel HEX: the Programmer parses it
+            if declared["format"] == "binary":  # Intel HEX: the Site Worker parses it
                 normalized = asset.normalize_image()
                 if normalized.data != data:
                     raise ValueError("Job Image normalization changed the payload")

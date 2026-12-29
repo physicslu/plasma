@@ -384,7 +384,7 @@ IMAGE_ASSET_SCHEMA = "plasma.opf.job-image-asset.v1"
 JOB_BINDING_SCHEMA = "plasma.opf.job-image-binding.v1"
 IMAGE_PLAN_SCHEMA = "plasma.opf.image-plan.v1"
 # Same vocabulary as plasma_core.assets.ProgrammingAssetFormat. Intel HEX is
-# parsed by the Programmer (OpenOCD) and never by the Controller.
+# parsed by the Site Worker (OpenOCD) and never by the Controller.
 IMAGE_FORMATS = frozenset({"binary", "intel_hex"})
 MAX_IMAGE_SECTIONS = 64
 # The format a file name declares. Any other name is raw binary; the content is
@@ -670,7 +670,7 @@ def _check_applicable(asset: Mapping[str, Any], resource: Mapping[str, Any]) -> 
     _need(asset["icpn"] == c["icpn"], "IMAGE_ASSET_TARGET_MISMATCH")
     if asset["format"] == "intel_hex":
         # The file names its own addresses: the Asset states only where the
-        # allowed window starts. Only a real Flash Programmer parses it.
+        # allowed window starts. Only a real Flash back end parses it.
         _need("flash_base" in c and resource["target"]["platform"] != "mock",
               "IMAGE_ASSET_FORMAT_UNSUPPORTED")
         _need(asset["load_address"] == c["flash_base"], "IMAGE_ASSET_ADDRESS_INVALID")
@@ -822,7 +822,7 @@ def verify_job_binding(binding: object, resource: object, asset: object | None =
     return sha256_hex(canonical_json(expected))
 
 
-# What one Intel HEX file does to one IC: computed by the Programmer before any
+# What one Intel HEX file does to one IC: computed by the Site Worker before any
 # hardware access, checked by the Runtime and the Controller, and named by its
 # SHA256 when an operator accepts its dropped bytes.
 def image_plan(sections: Iterable[tuple[int, bytes]], *, image_sha256: str,
@@ -1070,7 +1070,7 @@ def build_image_bundle(
     _need(type(image) is bytes and len(image) > 0, "IMAGE_EMPTY")
     # Before the size: an encoded file is larger than its decoded Image.
     _need(image_format in IMAGE_FORMATS, "IMAGE_ASSET_FORMAT_UNSUPPORTED")
-    # parse_route: max_image_bytes never exceeds the Flash size. The Programmer
+    # parse_route: max_image_bytes never exceeds the Flash size. The Site Worker
     # judges the decoded length of an encoded file.
     _need(image_format != "binary" or len(image) <= route.max_image_bytes,
           "IMAGE_EXCEEDS_PROFILE_MAX_IMAGE")
