@@ -72,6 +72,7 @@ from .bootstrap import (
     PPU_CLASS_MOCK, PPU_CLASS_UNKNOWN, BootstrapCredentialError, BootstrapManagerError, BootstrapRequestRefused,
 )
 from .client import PPUHTTPError, PPUTransportError
+from .customer_routes import CustomerRouteError, CustomerRoutes, parse_frozen
 from .machine_auth import Machine, owned
 
 ROUTES_ENV = "PLASMA_PROGRAMMING_ROUTES_ROOT"
@@ -617,6 +618,7 @@ class BundleProgrammingWorkflow:
         self.gate = gate
         self.request_timeout_s = request_timeout_s
         self.routes_root = routes_root
+        self.customer_routes = CustomerRoutes(journal_path)
         self.journal_path = journal_path
         self.sleep = sleep
         self.monotonic = monotonic
@@ -1211,6 +1213,7 @@ class BundleProgrammingWorkflow:
         between fails closed, and B3 needs the asset quiesce lease that a held
         Reservation refuses, so no activation can happen inside a Batch run.
         """
+        self.refuse_customer_route(prepared.parsed["customer_route"], alias=alias)
         resource, resource_sha, built, _image, _asset = prepared.resources
         observed = self._batch_resource_identity(alias, site)
         active, _ppu_id, report = observed
@@ -1481,6 +1484,20 @@ class BundleProgrammingWorkflow:
         return tuple(route for route in self.routes()
                      if (route.target.get("platform") == PPU_CLASS_MOCK) == mock)
 
+    def refuse_customer_route(self, route: bundle_v3.ProgrammingRoute | None, *,
+                              alias: str | None = None, mock: bool = False) -> None:
+        """A customer Route runs on a proven Mock PPU only (#2012): nothing
+        checks yet that its Flash size is that of the real IC. ``alias``: read
+        the class of this PPU now. An official Route is not touched here."""
+        if route is None:
+            return
+        if alias is not None:
+            mock = self.ppu_class(alias) == PPU_CLASS_MOCK
+        if not mock or route.target["platform"] != PPU_CLASS_MOCK:
+            raise ProgrammingError(403, "customer_route_requires_mock",
+                                   "a customer Programming Route runs on Mock PPUs only; "
+                                   "nothing was started")
+
     def list_routes(self, alias: str | None = None) -> dict[str, Any]:
         mock = alias is not None and self.ppu_class(alias) == PPU_CLASS_MOCK
         return {"ok": True, "routes": [r.summary() for r in self.routes_for(mock=mock)]}
@@ -1570,7 +1587,7 @@ class BundleProgrammingWorkflow:
         """
         allowed = {"icpn", "site_id", "operation", "operations", "image_base64",
                    "image_filename", "bundle_base64", "address", "length",
-                   "target_finalization", "profile"}
+                   "target_finalization", "profile", "route_id", "customer_route"}
         if not isinstance(body, Mapping) or not {"icpn", "site_id"} <= set(body) \
                 or len({"operation", "operations"} & set(body)) != 1 or set(body) - allowed:
             raise ProgrammingError(400, "invalid_request",
@@ -1619,6 +1636,18 @@ class BundleProgrammingWorkflow:
             from .programming_profiles import frozen_snapshot
             frozen_snapshot(body["profile"])
             profile = body["profile"]
+        # Which Programming Resources, apart from which IC. A customer Route
+        # arrives here only as the exact document a Batch froze at its start.
+        route_id = body.get("route_id")
+        if "route_id" in body and (type(route_id) is not str or "customer_route" in body
+                                   or bundle_v3.SAFE_NAME.fullmatch(route_id) is None):
+            raise ProgrammingError(400, "invalid_request", "route_id is invalid")
+        customer_route = None
+        if "customer_route" in body:
+            try:
+                customer_route = parse_frozen(body["customer_route"])
+            except (CustomerRouteError, bundle_v3.BundleBuildError) as exc:
+                raise ProgrammingError(422, "customer_route_invalid", str(exc)) from exc
         self._require_site(site)
         # The Operation is the user's choice; the Manager never rewrites it.
         if operations is None and (type(operation) is not str
@@ -1663,7 +1692,7 @@ class BundleProgrammingWorkflow:
                 "label": label, "image": image, "archive": archive,
                 "filename": body.get("image_filename"),
                 "address": address, "length": length, "target_finalization": finalization,
-                "profile": profile}
+                "profile": profile, "route_id": route_id, "customer_route": customer_route}
 
     @staticmethod
     def _require_site(site: object) -> int:
@@ -1711,7 +1740,11 @@ class BundleProgrammingWorkflow:
     def _prepare_parsed(self, spec: dict[str, Any], parsed: dict[str, Any],
                         fingerprint: str | None, *, mock: bool = False) -> _Prepared:
         icpn, operations = parsed["icpn"], parsed["operations"]
-        routes = self.routes_for(mock=mock)
+        customer = parsed["customer_route"]
+        self.refuse_customer_route(customer, mock=mock)
+        routes = (customer,) if customer is not None else tuple(
+            route for route in self.routes_for(mock=mock)
+            if parsed["route_id"] in (None, route.route_id))
         required = operations or [parsed["operation"]]
         if parsed["profile"] is not None:
             # The selected Profile names its base Route; it never re-resolves.
@@ -1805,6 +1838,7 @@ class BundleProgrammingWorkflow:
             self._require_commissioned(alias)
             prepared = self._prepared_for(preparation, body)
         parsed = prepared.parsed
+        self.refuse_customer_route(parsed["customer_route"], alias=alias)
         operations, operation = parsed["operations"], parsed["operation"]
         archive = parsed["archive"]
         address, length = parsed["address"], parsed["length"]
