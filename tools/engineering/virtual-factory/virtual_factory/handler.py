@@ -8,6 +8,7 @@ the answer.
 from __future__ import annotations
 
 import json
+import os
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 READY, UNLOADED = "PresentationReady", "UnloadAcknowledged"
+LOOK_S = 5.0                            # the journal shows at least this often that the machine still looks
 BINS = ("PASS", "FAIL", "NOT_PROCESSED", "RETURNED", "BY_HAND")
 Key = tuple[str, int]
 
@@ -37,8 +39,8 @@ class Journal:
 
     def __init__(self, path: Path):
         self.path, self.lines = path, read_lines(path)
-        with open(path, "wb") as clean:
-            clean.writelines(json.dumps(line).encode() + b"\n" for line in self.lines)
+        if path.exists():
+            os.truncate(path, path.read_bytes().rfind(b"\n") + 1)
         self._file = open(path, "a", encoding="utf-8", buffering=1)
 
     def write(self, **line: Any) -> dict[str, Any]:
@@ -67,7 +69,9 @@ class Handler:
         self.arms = [0.0] * arms                            # when each arm is free again
         self.sockets: dict[Key, dict[str, Any]] = {}
         self.taken = self.moves = 0
-        self._due: dict[Key, tuple[tuple[str, str], float]] = {}
+        self._due: dict[Key, tuple[tuple[str, str], float, float]] = {}
+        self._shown: dict[Key, tuple] = {}                  # what the journal says about each Site
+        self._looked = self._noted = 0.0                    # last answer, last line
         self._pool = ThreadPoolExecutor(16)
         for line in book.lines:
             self._apply(line)
@@ -101,6 +105,7 @@ class Handler:
         picture = self.transport.read()
         if picture is None:
             self._due.clear()                               # never move from an old picture
+            self._show(None, 0.0)
             return False
         now, messages = self.clock(), []
         for key, ic in list(self.sockets.items()):
@@ -113,7 +118,7 @@ class Handler:
             if not action:
                 self._due.pop(key, None)
                 continue
-            wanted, end = self._due.get(key, (None, 0.0))
+            wanted, start, end = self._due.get(key, (None, 0.0, 0.0))
             if wanted != (action, site.cycle_id):
                 start = now
                 if self.arms and action in ("load", "unload") and hand_s:
@@ -121,7 +126,7 @@ class Handler:
                     start = max(now, self.arms[arm])
                     self.arms[arm] = start + hand_s
                 end = start + hand_s
-                self._due[key] = (action, site.cycle_id), end
+                self._due[key] = (action, site.cycle_id), start, end
             if now < end:
                 continue
             del self._due[key]
@@ -136,8 +141,26 @@ class Handler:
                     raise RuleBroken(f"{key}: UNLOAD of {site} with IC {ic} in the socket")
                 self._move(key, ic["ic"], site.result, site)
             messages.append((UNLOADED if action == "unload" else READY, key, site))
+        self._show(picture, now)
         list(self._pool.map(self._send, messages))
         return True
+
+    def _show(self, picture: dict[Key, Site] | None, now: float) -> None:
+        """For the equipment view: what changed since the last look. It decides nothing."""
+        wall, before = time.time(), self._shown
+        due = wall - self._noted >= LOOK_S
+        self._shown = {} if picture is None else dict.fromkeys(before, (None, False, False, False, "", 0.0))
+        for key, site in (picture or {}).items():
+            (action, _), start, _ = self._due.get(key, (("", ""), 0.0, 0.0))
+            self._shown[key] = site.state, site.open, site.permitted, key in self.sockets, action, start
+        new = [[*key, *shown[:5], round(wall + shown[5] - now, 3) if shown[4] else 0]
+               for key, shown in self._shown.items() if before.get(key) != shown]
+        if picture is not None:
+            self._looked = round(wall, 3)
+        if new or due or (picture is None and before):
+            self._noted = wall
+            self.events.write(**({"kind": "look", "sites": new} if picture is not None else
+                                 {"kind": "blind", "since": self._looked or round(wall, 3)}))
 
     def _send(self, message: tuple[str, Key, Site]) -> None:
         event, key, site = message

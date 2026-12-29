@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-CODE_HASH';
+  style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>PLASMA Virtual Factory</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 12px auto; max-width: 1280px; color: #1b1f24; background: #fff }
+  table { border-collapse: collapse }
+  th, td { border: 1px solid #d1d9e0; padding: 3px 8px; text-align: left; vertical-align: top }
+  textarea { width: 100%; height: 280px; font-family: monospace }
+  pre { background: #f6f8fa; padding: 8px; overflow: auto; max-height: 200px }
+  .site { min-width: 104px; font-size: 12px }
+  .handling { border-left: 8px solid #2f6fb5 }
+  .waiting { border-left: 8px solid #e0a126 }
+  .working { border-left: 8px solid #2b8a57 }
+  .stopped { border-left: 8px solid #b3362c }
+  .unknown { border-left: 8px dotted #59636e }
+  .bad { color: #b3362c; font-weight: 600 }
+</style>
+<h1>PLASMA Virtual Factory: Mock PPUs. Not a hardware result.</h1>
+<p id="error" class="bad" role="alert"></p>
+<div id="desk" hidden>
+  <h2>Scenario</h2>
+  <select id="scenarios" aria-label="Scenario"></select>
+  <input id="name" placeholder="name" aria-label="Name to save as">
+  <button id="check">Save and check</button> <button id="start">Save and start</button>
+  <textarea id="text" spellcheck="false" aria-label="Scenario as JSON"></textarea>
+  <pre id="said"></pre>
+  <h2>Runs</h2>
+  <p>After a run its report is the file report.html in the folder of the run.</p>
+  <select id="runs" aria-label="Run"></select>
+  <button id="stop">Stop</button> <button id="go">Go on</button>
+</div>
+<div id="run"></div>
+<script type="application/json" id="data">null</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id), key = location.hash.slice(1);
+const BINS = ["PASS", "FAIL", "NOT_PROCESSED", "RETURNED", "BY_HAND"];
+
+// All text goes in as text: a name with HTML in it stays a name.
+function h(tag, props, ...kids) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+}
+const cell = value => value instanceof Node ? value : h("td", {}, value);
+const table = (head, rows) => h("table", {},
+  h("tr", {}, ...head.map(text => h("th", {}, text))),
+  ...rows.map(row => h("tr", {}, ...row.map(cell))));
+const clock = ms => ms ? new Date(ms).toLocaleTimeString() : "–";
+
+function equipment(e) {
+  if (!e.recorded) return [h("p", {}, "Equipment view: not recorded. A version without it made this run.")];
+  const css = name => (e.activities[name] ?? "").replace("not known", "unknown");
+  const all = Object.values(e.ms).reduce((sum, ms) => sum + ms, 0) || 1;
+  const site = s => h("td", { className: `site ${css(s.activity)}`, id: `${s.ppu}/${s.site}` },
+    h("b", {}, s.activity ?? "no order"), h("br"), `${s.state ?? "–"} ${clock(s.seen)}`);
+  const rows = [...new Set(e.sites.map(s => s.ppu))].map(ppu => [ppu, ...e.sites.filter(s => s.ppu === ppu).map(site)]);
+  return [
+    h("h2", {}, "Sites"),
+    h("p", {}, "Bold: the activity, derived. Below: the state that PLASMA showed, observed at that time. ",
+      "“not known”: there is no evidence."),
+    table(["PPU", ...new Set(e.sites.map(s => s.site))], rows),
+    h("h2", {}, "Where the time of the Sites goes"),
+    table(["Activity", "Group", "Time", "Share"], Object.entries(e.activities).map(([name, group]) => {
+      const ms = e.ms[name] ?? 0;
+      return [h("td", { className: css(name) }, name), group, `${ms / 1000} s`, `${(100 * ms / all).toFixed(1)} %`];
+    })),
+    h("p", {}, "“programming” is the state RUNNING of the Manager. Mock PPUs say nothing about the speed of a real line."),
+    h("h2", {}, `Alarms: ${e.alarm_count}`),
+    table(["Alarm", "Where", "From", "To", "Reason"], e.alarms.toReversed().map(
+      ([what, where, from, to, why]) => [what, where, clock(from), to ? clock(to) : "still open", why])),
+  ];
+}
+
+/** One run: of the live page, or of a report file. */
+function show(r) {
+  const e = r.equipment, parts = [];
+  const verdict = r.alive ? "RUNNING" : r.verdict ?? (e ? "NOT JUDGED: it did not end. Go on with it" : "REFUSED");
+  const why = [...(r.broken ?? []), ...(r.not_ended ?? []), ...(r.stops ?? []).map(stop => stop.why)];
+  parts.push(h("h2", {}, r.name ?? r.run.run, ": ", h("span", { id: "verdict" }, verdict)));
+  parts.push(...why.map(text => h("p", { className: "bad" }, text)));
+  if (e) {
+    if (!r.alive && r.verdict !== "PASS")
+      parts.push(h("p", {}, "An order that has not ended keeps its Sites. Settle what is named here, then go on."));
+    parts.push(h("p", {}, `${r.run.transport} · ${r.run.controller} · plan ${r.run.plan_sha256}`));
+    parts.push(table(["Order", "Target", ...BINS], e.orders.map(
+      (order, n) => [n + 1, order.target, ...BINS.map(bin => order.bins[bin] ?? 0)])));
+    parts.push(h("p", {}, `ICs in sockets: ${e.in_sockets}. Good units per hour: ${e.good_units_per_hour ?? "–"}. `,
+      `Answers: ${Object.entries(e.answers).map(([name, n]) => `${name} ${n}`).join(", ")}`));
+    parts.push(...equipment(e));
+  }
+  if (r.said) parts.push(h("pre", {}, r.said));
+  $("run").replaceChildren(...parts);
+}
+
+async function ask(what, body) {
+  const more = body ? { method: "POST", body: JSON.stringify(body) } : {};
+  const answer = await fetch(`/api/${what}`, { headers: { "X-Key": key }, ...more });
+  const said = await answer.json();
+  if (!answer.ok) throw new Error(said.error);
+  return said;
+}
+const act = work => async () => {
+  $("error").textContent = "";
+  try { await work(); } catch (error) { $("error").textContent = error.message; }
+};
+function fill(select, names) {
+  if (names.join() === [...select.options].map(option => option.value).join()) return;
+  const now = select.value;
+  select.replaceChildren(...names.map(name => h("option", { value: name }, name)));
+  if (names.includes(now)) select.value = now;
+}
+async function list() {
+  const { scenarios, runs } = await ask("list");
+  fill($("scenarios"), scenarios);
+  fill($("runs"), runs);
+}
+async function open() {
+  const name = $("scenarios").value;
+  if (name) $("text").value = (await ask(`scenario/${name}`)).text;
+  $("name").value = name;
+}
+async function save() {
+  const name = $("name").value;
+  await ask("save", { name, text: $("text").value });
+  await list();
+  $("scenarios").value = name;
+  return name;
+}
+async function begin(body) {
+  const { run } = await ask("start", body);
+  await list();
+  $("runs").value = run;
+}
+async function look() {
+  try {
+    if (!document.hidden) {
+      await list();
+      if ($("runs").value) show(await ask(`run/${$("runs").value}`));
+    }
+  } catch (error) { $("error").textContent = error.message; }
+  setTimeout(look, 1000);
+}
+
+const data = JSON.parse($("data").textContent);
+if (data) show(data);
+else {
+  $("desk").hidden = false;
+  $("scenarios").onchange = act(open);
+  $("check").onclick = act(async () => { $("said").textContent = (await ask("check", { name: await save() })).said; });
+  $("start").onclick = act(async () => begin({ name: await save() }));
+  $("go").onclick = act(() => begin({ run: $("runs").value }));
+  $("stop").onclick = act(() => ask("stop", { run: $("runs").value }));
+  act(async () => { await list(); await open(); })().then(look);
+}
+</script>
+</html>

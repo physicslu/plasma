@@ -9,7 +9,7 @@ It never makes a PASS. Each result is read from the Manager and compared with th
 machine's own account of its ICs and with the log of the Mock PPUs.
 
 The machine speaks REST or Modbus TCP; the MES always uses REST. This version has no
-planned faults and no Web UI.
+planned faults.
 
 ## Use
 
@@ -28,7 +28,18 @@ python -m virtual_factory report run-1 --credential-file cell.token --ppu-logs �
 ```
 
 `check` starts nothing. A killed `run` goes on with the same command and `--out`.
+A folder has one writer: a second `run` or `report` in it is refused before it writes.
+The system frees the lock of a process that is gone; never delete the file `lock`.
+A file named `stop` in the folder ends a run (Ctrl-C does the same). The Jobs that run
+come to their end first; the order stays open and keeps its Sites until `run` goes on.
 On another host: `"controller": "https://…"`.
+
+**The page.** `python -m virtual_factory ui my-factory --credential-file cell.token
+--ppu-logs …` prints an address with a key; open it on the same computer. It edits
+scenarios as JSON, starts the commands above, stops a run and goes on with it. It
+listens on 127.0.0.1 only and does not read the credential. A run lives on when the page
+or `ui` ends. Everything is in `my-factory/scenarios` and `my-factory/runs`; each run
+has a `report.html` that needs no network.
 
 **Over Modbus TCP.** Start the [adapter](../../../docs/deployment/modbus-adapter.md)
 with the same credential file and all PPUs of the scenario, and state its address:
@@ -67,6 +78,22 @@ IC is booked as `BY_HAND`.
 
 The same seed gives the same orders, firmware and times of the hand. The order of
 parallel Jobs can differ, so compare outcomes, not time stamps.
+
+## Equipment view
+
+`report.json` (`equipment`), `report.html` and the page say where the time of each Site
+went. It is added up from the journal and the books of the run, and decides nothing.
+
+| | |
+|---|---|
+| Observed | The state that PLASMA showed last, and when |
+| Derived | The activity: handling, waiting (for an arm, PLASMA, permission), working, stopped |
+| Missing | `not known`: no answer, no line for 15 s, the simulator was killed or stopped, or a state this version does not know |
+
+`programming` is the state RUNNING of the Manager. Alarms: Site held; no session for 10 s
+while ICs are needed; session refused; no answer for 3 s; a refusal nobody expects; run
+stopped. A run of a version before 0.3.0 is `not recorded`. This is not OEE, and times of
+Mock PPUs say nothing about a real line.
 
 ## Rules
 
