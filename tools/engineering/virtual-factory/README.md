@@ -79,6 +79,10 @@ Manager was stopped in the middle, is UNKNOWN. The simulator never decides about
 The Owner acknowledges it and clears the Site; then start the same `run` again. The
 IC is booked as `BY_HAND`.
 
+A Job on a PPU that is gone is RUNNING for some minutes before the Manager says UNKNOWN.
+A run that ends before that, because `stall_minutes` is much shorter than its default, can
+be `FAIL` by K3; `report` judges it again.
+
 | Verdict | Exit code | Meaning |
 |---|---|---|
 | `PASS` | 0 | All rules hold and all orders are complete |
