@@ -31,6 +31,8 @@ Programming (Manager Batch API only; never a direct PPU write):
   plasmactl program status|receipt|stop --batch-id ID
   plasmactl program reconcile (--journal FILE | --start-id ID)
   plasmactl program history --date YYYY-MM-DD
+  plasmactl route list|add --file JSON|remove --route-id ID   customer Programming Routes of
+      this Controller (never qualified; Mock PPUs only); then: program submit --route-id ID
   plasmactl work-order submit|show|list|close ...   (then: program submit --work-order ID
       --work-order-revision N --load-seq N; without --load-seq: a session for its Handler)
   plasmactl work-order event --work-order ID --event PresentationReady|UnloadAcknowledged
@@ -202,6 +204,9 @@ def build_parser() -> argparse.ArgumentParser:
     submit = psub.add_parser("submit", help="issue a start ID and submit ONE Batch (never resent)")
     _manager(submit, 10.0)
     _binding(submit)
+    submit.add_argument("--route-id", metavar="ID",
+                        help="program with this Programming Route, such as customer.NAME "
+                             "(default: the official Route of the IC)")
     submit.add_argument("--work-order", metavar="ID", help="make these units for an open Work Order")
     submit.add_argument("--work-order-revision", type=int, metavar="N")
     submit.add_argument("--load-seq", type=int, metavar="N",
@@ -293,6 +298,20 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--ppu", action="append", required=True, metavar="ALIAS",
                        help="repeat, in the order of the slots 1 to 8")
 
+    route = subs.add_parser("route", help="customer Programming Routes of the Controller on this host")
+    rsub = route.add_subparsers(dest="route_command", required=True, metavar="ACTION")
+    for name, text in (("list", "every customer Route and why an invalid one is not usable"),
+                       ("add", "check and keep one Route; an existing ID is never replaced"),
+                       ("remove", "past Batches keep their copy of the Route")):
+        command = rsub.add_parser(name, help=text)
+        command.add_argument("--manager-config", type=Path, default=None,
+                             help=f"controller configuration (default: ${operations.MANAGER_CONFIG_ENV}); "
+                                  "run as the user the Manager runs as")
+        if name == "add":
+            command.add_argument("--file", dest="value", type=Path, required=True, metavar="JSON")
+        elif name == "remove":
+            command.add_argument("--route-id", dest="value", required=True, metavar="ID")
+
     ppu = subs.add_parser("ppu", help="remote Update/Bundle directly to the PPU Bootstrap")
     actions = ppu.add_subparsers(dest="ppu_command", required=True, metavar="ACTION")
 
@@ -374,6 +393,7 @@ def _program(args: argparse.Namespace) -> int:
             stop_after_failed_sites=args.stop_after_failed_sites,
             repeat=args.repeat, replace_ic=args.replace_ic == "yes",
             profile=args.profile, target_finalization=args.target_finalization,
+            route_id=args.route_id,
             work_order=None if args.work_order is None else {
                 key: value for key, value in zip(("work_order_id", "revision", "load_seq"), reference)
                 if value is not None})
@@ -540,6 +560,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _work_order(args)
         if args.command == "modbus":
             modbus.serve(args.manager_url, args.listen, args.client, args.ppu)
+            return EXIT_PASS
+        if args.command == "route":
+            _emit(operations.customer_route(operations.manager_config_path(args.manager_config),
+                                            args.route_command, getattr(args, "value", None)))
             return EXIT_PASS
         if args.command == "ppu":
             return _ppu(args)

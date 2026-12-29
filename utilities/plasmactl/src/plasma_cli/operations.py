@@ -213,6 +213,26 @@ def manager_config_path(value: Path | None) -> Path:
     return value.resolve()
 
 
+def customer_route(manager_config: Path, action: str, value: Path | str | None) -> dict:
+    """Customer Programming Routes of the Controller on this host (#2012)."""
+    from .api import FleetError
+    try:
+        from plasma_manager.config import load_manager_config
+        from plasma_manager.customer_routes import CustomerRoutes
+    except ImportError as exc:
+        raise FleetError("the Controller library (plasma_manager) is unavailable") from exc
+    try:
+        routes = CustomerRoutes(load_manager_config(manager_config).registry_state_path)
+        if action == "add":
+            value = routes.add(value)
+        elif action == "remove":
+            routes.remove(value)
+        return {"ok": True, **({"routes": routes.list()} if action == "list"
+                               else {"route_id": value, "action": action})}
+    except (ValueError, OSError, RuntimeError) as exc:
+        raise FleetError(f"refused: {exc}") from exc
+
+
 def ppu_status(manager_config: Path, alias: str, *, timeout: float = 30.0) -> dict:
     return PPUBootstrap(manager_config, alias, timeout=timeout).status()
 
