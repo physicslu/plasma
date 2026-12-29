@@ -2,12 +2,13 @@
 Controller with Mock PPUs. A tool of its own; the Controller does not know it.
 
 It uses the public REST API with a machine credential, through the client of
-``plasmactl``, and nothing of the Manager. It never makes a PASS.
+``plasmactl``, and nothing of the Manager. The machine can speak Modbus TCP instead.
+It never makes a PASS.
 """
 import sys
 from pathlib import Path
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 try:
     import plasma_cli  # noqa: F401

@@ -8,7 +8,8 @@ and no result of it is a hardware result.
 It never makes a PASS. Each result is read from the Manager and compared with the
 machine's own account of its ICs and with the log of the Mock PPUs.
 
-This version: REST, no planned faults, no Web UI.
+The machine speaks REST or Modbus TCP; the MES always uses REST. This version has no
+planned faults and no Web UI.
 
 ## Use
 
@@ -29,6 +30,12 @@ python -m virtual_factory report run-1 --credential-file cell.token --ppu-logs â
 `check` starts nothing. A killed `run` goes on with the same command and `--out`.
 On another host: `"controller": "https://â€¦"`.
 
+**Over Modbus TCP.** Start the [adapter](../../../docs/deployment/modbus-adapter.md)
+with the same credential file and all PPUs of the scenario, and state its address:
+`"transport": "modbus://10.0.0.5:1502"`. Everything else stays as it is, also the plan
+hash, so both runs of a scenario can be compared. The simulator finds the slots by the
+PPU names and uses one connection for each PPU, at most 4.
+
 **`INCOMPLETE` with `HELD` Sites.** A Job without a known end, for example because the
 Manager was stopped in the middle, is UNKNOWN. The simulator never decides about it.
 The Owner acknowledges it and clears the Site; then start the same `run` again. The
@@ -48,6 +55,7 @@ IC is booked as `BY_HAND`.
 |---|---|---|
 | `schema`, `name`, `seed` | | `plasma.virtual-factory.scenario/1` |
 | `controller` | `http://127.0.0.1:18180` | |
+| `transport` | `rest` | Or `modbus://ADDRESS:PORT`: only the messages of the machine |
 | `orders[]` | | Run one after the other |
 | `.target`, `.make_up` | , 0 | Good units; more ICs allowed for FAIL and UNKNOWN |
 | `.ppus`, `.sites` | 8, 8 | A number, or the names of the PPUs; Sites 1 to n of each |

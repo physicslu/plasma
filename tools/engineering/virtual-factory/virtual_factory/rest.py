@@ -57,6 +57,9 @@ class RestTransport:
         except api.FleetError:
             return "NOT_KNOWN"
 
+    def close(self) -> None:
+        """Each request had its own connection."""
+
 
 class Mes:
     """One order: submits it, keeps a session where one is needed, reads its end."""
