@@ -11,6 +11,7 @@ only (``BundleProgrammingWorkflow.refuse_customer_route``).
 """
 from __future__ import annotations
 
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -86,6 +87,14 @@ class CustomerRoutes:
             raise CustomerRouteError("CUSTOMER_ROUTE_FILE_NAME_MISMATCH")
         return {"route_id": route_id, "route_sha256": _sha256(document), "document": document}
 
+    def valid(self) -> list[bundle_v3.ProgrammingRoute]:
+        """Every usable Route; a damaged file leaves out only itself."""
+        found = []
+        for path in sorted(self.root.glob("*.json")) if self.root else ():
+            with suppress(CustomerRouteError):
+                found.append(parse_frozen(self.freeze(path.stem)))
+        return found
+
     # ------------------------------------------------- administration on the host
     def list(self) -> list[dict[str, Any]]:
         found = []
@@ -104,10 +113,16 @@ class CustomerRoutes:
         """Check and keep one Route file. An existing ``route_id`` is never replaced."""
         document, route = _document(source)
         path = self._path(route.route_id)
-        if path.is_symlink() or path.exists():
-            raise CustomerRouteError("CUSTOMER_ROUTE_EXISTS")
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        persist_private_json(path, document)
+        try:
+            path.touch(mode=0o600, exist_ok=False)  # only one of two adds gets the name
+        except FileExistsError as exc:
+            raise CustomerRouteError("CUSTOMER_ROUTE_EXISTS") from exc
+        try:
+            persist_private_json(path, document)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
         return route.route_id
 
     def remove(self, route_id: str) -> None:

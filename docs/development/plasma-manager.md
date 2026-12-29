@@ -300,8 +300,18 @@ QUALIFIED`. `GET .../programming/routes` of a Mock PPU lists them as
 - A Batch reads the file once at its start. Its record keeps the Route, its
   SHA-256, the Bundle and FPGA Image hashes and `CUSTOMER / NOT QUALIFIED`; every
   Cycle of the permanent history names the Route.
-- Not possible: a Work Order with a `route_id`, and a saved Programming Profile
-  together with a customer Route.
+- A saved Programming Profile may have a customer Route as its base. The Batch
+  names both; the Profile alone never chooses the Route (`422
+  profile_route_unavailable`). The Web selects such a Profile but does not edit it:
+  create it with `POST .../programming/profiles`.
+- A Work Order may name a `route_id`; its Batches name the same one. The order
+  keeps the SHA-256 of a customer Route, so a Route removed and added again with
+  another content is refused (`409 work_order_binding_mismatch`).
+- `route add` never replaces a Route, also when two run at the same time. An add
+  cut off by a power loss leaves an INVALID entry; remove it and add again.
+- Every Route, official or customer: `target/stm32f1x.cfg` is one bank of at most
+  512 KiB. A larger STM32F103 names `target/plasma_stm32f103xl.cfg`, for which the
+  PPU compares the real size. For other ICs the size is as configured, not observed.
 
 ### Work Orders (AF-02)
 

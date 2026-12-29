@@ -90,11 +90,13 @@ export function selectedProfileOf(views: ProgrammingProfileView[], selection: Pr
 }
 
 export function ProgrammingProfileSelector({
-  mode, alias, icpn, disabled, selection, onSelect, finalization, onFinalization, onProfiles,
+  mode, alias, icpn, routeId = null, disabled, selection, onSelect, finalization, onFinalization, onProfiles,
 }: {
   mode: "engineering" | "production";
   alias: string | null;
   icpn: string | null;
+  /** The named customer Route: only its Profiles. Absent: only those of official Routes. */
+  routeId?: string | null;
   disabled: boolean;
   selection: ProfileSelection | null;
   onSelect: (selection: ProfileSelection | null) => void;
@@ -118,11 +120,12 @@ export function ProgrammingProfileSelector({
     if (!icpn) return { views: NO_VIEWS, error: null };
     try {
       const listed = await listProgrammingProfiles(alias, icpn);
-      return { views: [...listed.builtin, ...listed.profiles], error: null };
+      return { views: [...listed.builtin, ...listed.profiles].filter(({ base_route_id: base }) =>
+        routeId ? base === routeId : !base.startsWith("customer.")), error: null };
     } catch (reason) {
       return { views: NO_VIEWS, error: errorText(reason) };
     }
-  }, [alias, icpn]);
+  }, [alias, icpn, routeId]);
   const apply = useCallback((result: { views: ProgrammingProfileView[]; error: string | null }) => {
     setViews(result.views);
     onProfiles(result.views);
@@ -145,7 +148,7 @@ export function ProgrammingProfileSelector({
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [alias, icpn]);
+  }, [alias, icpn, routeId]);
 
   // A Profile list belongs to its IC: nothing is shown before one is chosen.
   const shown = icpn ? views : NO_VIEWS;

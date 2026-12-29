@@ -331,7 +331,8 @@ export async function mockManager(page: Page, options: {
   // Programming Profile v2 Phase 3: the Manager's Controller-local Profiles.
   // The built-in Profile is derived from each Route; saves are revisioned.
   const userProfiles = new Map<string, Record<string, unknown>>();
-  const profileRoutes = (options.routes ?? [operationsRoute()]) as Array<ReturnType<typeof operationsRoute>>;
+  const profileRoutes = [...(options.routes ?? [operationsRoute()]), ...(options.customerRoutes ?? [])
+    .filter(item => item.status === "VALID")] as Array<ReturnType<typeof operationsRoute>>;
   const constraintsOf = (r: ReturnType<typeof operationsRoute>) => ({
     base_route: { route_id: r.route_id, platform: r.target.platform, site_interface: r.site_interface,
       provider: r.provider, profile: r.profile, driver_abi: r.driver_abi, target_config: r.target_config },

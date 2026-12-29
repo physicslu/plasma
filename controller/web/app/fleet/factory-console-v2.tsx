@@ -905,9 +905,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     route.status === "VALID" && route.route_id === chosenRouteId ? [route] : [])[0] ?? null;
   // A named Route that is gone resolves to nothing, never to the official one.
   const usableRoutes = chosenRouteId ? customerRoute ? [customerRoute] : [] : managedRoutes?.routes ?? null;
-  // Saved Profiles belong to official Routes.
-  const selectedProfile = chosenRouteId ? null : selectedProfileOf(profileViews, profileSelection);
-  const chosenFinalization = chosenRouteId ? "NO_RESET" : finalization;
+  const selectedProfile = selectedProfileOf(profileViews, profileSelection);
   const mockGeneratedImage = mockOnly && programmingSource === "image" && !managedFile;
   const mockImageBytes = mockSettings?.default_image_size_bytes ?? 64 * 1024;
   // Both modes use one ordered E / P / V Operations List (never flash_cycle).
@@ -1122,7 +1120,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     }));
     const primary = targets[0];
     const profile = selectedProfile;
-    const profileFields = { profile: profile?.reference ?? null, targetFinalization: chosenFinalization, routeId: chosenRouteId };
+    const profileFields = { profile: profile?.reference ?? null, targetFinalization: finalization, routeId: chosenRouteId };
     // Generate ordinary binary input, never an alternate execution path.
     const imageFile = managedFile ?? (mockGeneratedImage && managedNeedsFile
       ? new File([Uint8Array.from({ length: mockImageBytes }, (_, index) => (index * 17 + 3) & 255)],
@@ -1489,7 +1487,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                       <label>
                         <span>{t("programming.resources")}</span>
                         <select aria-label="Programming Resources" value={chosenRouteId ?? ""} disabled={batchRunning}
-                          onChange={event => setCustomerRouteId(event.target.value || null)}>
+                          onChange={event => { setCustomerRouteId(event.target.value || null); setProfileSelection(null); }}>
                           <option value="">{managedRoutes?.routes?.some(route => route.icpn === icpn)
                             ? t("programming.officialResources") : t("programming.selectResources")}</option>
                           {customerRoutes.map(route => (
@@ -1504,17 +1502,18 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                     </div>
                   </div>
                 )}
-                {!chosenRouteId && <ProgrammingProfileSelector
+                <ProgrammingProfileSelector
                   mode="production"
                   alias={batchTargets[0]?.target.ppu_id ?? null}
                   icpn={icpn}
+                  routeId={chosenRouteId}
                   disabled={batchRunning}
                   selection={profileSelection}
                   onSelect={setProfileSelection}
                   finalization={finalization}
                   onFinalization={setFinalization}
                   onProfiles={setProfileViews}
-                />}
+                />
               </>)}
               imageLabel={t("programming.source")}
               source={{ value: programmingSource, disabled: batchRunning || recoveryPending, onChange: changeProgrammingSource }}
@@ -1588,7 +1587,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                 : text.start}
               startDisabled={waitingSites.length ? !continuingSites.length : !batchReadiness.ready || !policyValid}
               startConfirmation={waitingSites.length ? null : {
-                identity: JSON.stringify({ targets: batchTargets.map(item => [item.target.ppu_id, item.siteIds]), icpn, operations: managedChosen, source: programmingSource, generated: mockGeneratedImage ? mockImageBytes : null, repeat: repeatValue, retry: retryValue, stop: thresholdValue, replaceIc, profile: selectedProfile?.reference, route: customerRoute && [customerRoute.route_id, customerRoute.route_sha256], finalization: chosenFinalization, eraseRange: managedRoute ? [managedRoute.flash_base, managedRoute.flash_size] : null }),
+                identity: JSON.stringify({ targets: batchTargets.map(item => [item.target.ppu_id, item.siteIds]), icpn, operations: managedChosen, source: programmingSource, generated: mockGeneratedImage ? mockImageBytes : null, repeat: repeatValue, retry: retryValue, stop: thresholdValue, replaceIc, profile: selectedProfile?.reference, route: customerRoute && [customerRoute.route_id, customerRoute.route_sha256], finalization, eraseRange: managedRoute ? [managedRoute.flash_base, managedRoute.flash_size] : null }),
                 file: managedNeedsFile ? managedFile : null,
                 rows: [
                   [t("programming.targets"), `${batchCounts.ppus} PPU / ${batchCounts.sites} Sites · ${batchTargets.map(item => `${item.target.ppu_id}: ${item.siteIds.join(", ")}`).join("; ")}`],
@@ -1598,9 +1597,9 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                   [text.repeat, String(repeatValue ?? 1)], [text.retry, String(retryValue ?? 0)], [text.stopPolicy, thresholdValue == null ? text.never : String(thresholdValue)],
                   [t("programming.replaceIc"), replaceIc ? "YES" : "NO"],
                   ...(customerRoute ? [[t("programming.resources"),
-                    `${customerRoute.route_id} · ${customerRoute.qualification} · SHA256 ${customerRoute.route_sha256.slice(0, 12)}`] as [string, string]]
-                    : [[t("programming.profile"), selectedProfile?.view.display_name ?? "Default"] as [string, string]]),
-                  [t("programming.finalization"), chosenFinalization],
+                    `${customerRoute.route_id} · ${customerRoute.qualification} · SHA256 ${customerRoute.route_sha256.slice(0, 12)}`] as [string, string]] : []),
+                  [t("programming.profile"), selectedProfile?.view.display_name ?? "Default"],
+                  [t("programming.finalization"), finalization],
                 ],
               }}
               onStart={executeBatch}

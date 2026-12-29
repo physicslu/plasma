@@ -35,7 +35,7 @@ scripts/plasmactl help                           # checkout: also deployment pro
 | `program reconcile --journal F \| --start-id ID` | Start Outcome Reconciliation (`GET /api/programming/starts/{id}`) | none |
 | `program continue --batch-id ID [--site PPU:SITE …] [--seq N]` | Manual Repeat: the operator's Continue for each named waiting Site (IC replaced); `--site` optional only for a one-Site Batch | one `POST …/continue` per named waiting Site |
 | `program history --date YYYY-MM-DD [--offset N] [--limit N]` | permanent production history of one day | none |
-| `work-order submit --work-order ID --revision N --lot L --icpn … --target … (--image \| --bundle) --target-quantity N --max-makeup N [--profile ID:REV]` | create an order, or state it again with the next revision and new quantities | one `POST /api/programming/work-orders` |
+| `work-order submit --work-order ID --revision N --lot L --icpn … --target … (--image \| --bundle) --target-quantity N --max-makeup N [--profile ID:REV] [--route-id ID]` | create an order, or state it again with the next revision and new quantities | one `POST /api/programming/work-orders` |
 | `work-order show --work-order ID` / `work-order list` | counts, missing units and state, also of an ended order / open orders | none |
 | `work-order close --work-order ID` | end an order before its target | one close POST |
 | `work-order event --work-order ID --event PresentationReady\|UnloadAcknowledged --site PPU:SITE --cycle-id ID [--load-seq N]` | one event of the order's Handler | one `POST …/handler-events` |
