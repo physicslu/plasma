@@ -270,7 +270,7 @@ Unused starts: at most 16, of them 4 for one machine and 12 for all machines.
 More are refused (`429 programming_start_capacity`); none is dropped for another
 client. A client that will not use a start voids it; otherwise it ends after 30 minutes.
 
-### Customer Programming Routes (#2012, phase A: Mock PPUs only)
+### Customer Programming Routes (#2012: Mock PPUs only)
 
 `icpn` names the physical IC, `route_id` the resources that program it. A
 customer Route is one `plasma.opf.programming-route.v1` file whose `route_id`
@@ -285,6 +285,12 @@ plasmactl route remove --manager-config manager.yaml --route-id customer.my-rout
 plasmactl program submit --route-id customer.my-route --icpn MY-IC ...
 ```
 
+In the Web the choice is on the Mock Console (`/fleet/mock`) only: Target IC also
+offers the ICs of the local list, and Programming Resources offers the customer
+Routes of the chosen IC next to the official one, each marked `CUSTOMER / NOT
+QUALIFIED`. `GET .../programming/routes` of a Mock PPU lists them as
+`customer_routes`; for any other PPU that field is absent.
+
 - Without `route_id` only official Routes are considered. A customer Route is
   used only when a Batch names it, and never instead of an unknown one.
 - The Manager refuses it (`403 customer_route_requires_mock`) unless every PPU is
@@ -294,8 +300,18 @@ plasmactl program submit --route-id customer.my-route --icpn MY-IC ...
 - A Batch reads the file once at its start. Its record keeps the Route, its
   SHA-256, the Bundle and FPGA Image hashes and `CUSTOMER / NOT QUALIFIED`; every
   Cycle of the permanent history names the Route.
-- Not possible: a Work Order with a `route_id`, and a saved Programming Profile
-  together with a customer Route.
+- A saved Programming Profile may have a customer Route as its base. The Batch
+  names both; the Profile alone never chooses the Route (`422
+  profile_route_unavailable`). The Web selects such a Profile but does not edit it:
+  create it with `POST .../programming/profiles`.
+- A Work Order may name a `route_id`; its Batches name the same one. The order
+  keeps the SHA-256 of a customer Route, so a Route removed and added again with
+  another content is refused (`409 work_order_binding_mismatch`).
+- `route add` never replaces a Route, also when two run at the same time. An add
+  cut off by a power loss leaves an INVALID entry; remove it and add again.
+- Every Route, official or customer: `target/stm32f1x.cfg` is one bank of at most
+  512 KiB. A larger STM32F103 names `target/plasma_stm32f103xl.cfg`, for which the
+  PPU compares the real size. For other ICs the size is as configured, not observed.
 
 ### Work Orders (AF-02)
 

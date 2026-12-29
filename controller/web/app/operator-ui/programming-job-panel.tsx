@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import { batchReadinessGuidanceFromLabel } from "../batch-readiness";
 import type { DeviceSearchResult } from "../device-catalog-api";
-import { ICPickerField } from "../devices/ic-picker-field";
+import { ICPickerField, type ICPickerFieldProps } from "../devices/ic-picker-field";
 import { useI18n } from "../i18n";
 import { OperatorPanel, OperatorPanelToggle } from "./operator-panel";
 import type { ProgrammingSource } from "../engineering/bundle-programming-api";
@@ -106,6 +106,7 @@ export function ProgrammingJobPanel({
   targetPlaceholder,
   targetLabel,
   targetLevels,
+  customerIc,
   profile,
   imageLabel,
   image,
@@ -138,6 +139,7 @@ export function ProgrammingJobPanel({
   targetLabel: string;
   /** Catalog Levels offered by the IC Picker (display filter, never a gate). */
   targetLevels?: Array<1 | 2 | 3>;
+  customerIc?: ICPickerFieldProps["customerIc"];
   /**
    * Programming Profile v2: the Profile Selector (and, in EMode, its Editor),
    * between the selected IC and the rest of the Job. Part of field 2-1.
@@ -214,6 +216,7 @@ export function ProgrammingJobPanel({
               onChange={onTargetChange}
               disabled={targetDisabled}
               placeholder={targetPlaceholder}
+              customerIc={customerIc}
               levels={targetLevels}
             />
             {profile && <div className="programmingJobProfileSlot" data-programming-job-profile>{profile}</div>}

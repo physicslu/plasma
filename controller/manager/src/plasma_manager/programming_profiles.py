@@ -19,6 +19,7 @@ from typing import Any, Callable, Mapping
 
 from plasma_opf import bundle_v3, profile_v2
 
+from .customer_routes import is_customer
 from .programming import ProgrammingError
 
 ACTOR = "control-station-profile-editor"
@@ -93,12 +94,15 @@ class ProgrammingProfileService:
     def _routes(self, alias: str | None = None) -> dict[str, bundle_v3.ProgrammingRoute]:
         """Every Route, or only those a Batch on this PPU's class may resolve
         (a Mock Route never serves a Physical PPU and vice versa)."""
+        from .bootstrap import PPU_CLASS_MOCK
+        ppu_class = None if alias is None else self.workflow.ppu_class(alias)
         if alias is not None:
-            from .bootstrap import PPU_CLASS_MOCK
-            routes = self.workflow.routes_for(mock=self.workflow.ppu_class(alias) == PPU_CLASS_MOCK)
+            routes = self.workflow.routes_for(mock=ppu_class == PPU_CLASS_MOCK)
         else:
             routes = self.workflow.routes()
-        return {route.route_id: route for route in routes}
+        return {route.route_id: route for route in (
+            *routes, *(route for route in self.workflow.customer_routes.valid()
+                       if alias is None or route.target["platform"] == PPU_CLASS_MOCK == ppu_class))}
 
     def _official_icpns(self, records: list[Mapping[str, Any]]) -> frozenset[str] | None:
         """Which stored Profiles' exact ICPNs are Official (None: unreadable)."""
@@ -193,7 +197,8 @@ class ProgrammingProfileService:
                 self.validate(route, record["snapshot_json"], electrical)
             except ProgrammingError as exc:
                 errors.append(exc.message)
-        if catalog is not None and record["exact_icpn"].casefold() not in catalog:
+        if (catalog is not None and not is_customer(record["base_route_id"])
+                and record["exact_icpn"].casefold() not in catalog):
             errors.append("ICPN_NOT_IN_ACTIVE_CATALOG")
         return errors, route
 

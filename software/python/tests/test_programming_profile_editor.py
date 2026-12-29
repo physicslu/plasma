@@ -211,7 +211,7 @@ def test_xl_dual_bank_region_may_cross_the_bank_boundary():
     """Banks are not Regions: one legal window across both XL Banks stays one Region."""
     payload = json.loads((ROUTES / f"{PHYSICAL}.json").read_text())
     flash = payload["profile"]["flash_profile"]
-    flash.update(icpn="STM32F103ZGT6", flash_size=1024 * 1024, erase_granularity=2048)
+    flash.update(icpn="STM32F103ZGT6", target_config="target/plasma_stm32f103xl.cfg", flash_size=1024 * 1024, erase_granularity=2048)
     payload["profile"]["capabilities"].update(target="STM32F103ZGT6", max_image_bytes=1024 * 1024)
     base = bundle_v3.parse_route(payload)
     region = (BASE + 0x7F000, 0x2000)        # 512 KiB Bank 1 / Bank 2 boundary inside
@@ -359,7 +359,8 @@ def test_backup_and_restore_carry_every_profile_revision(catalog_db, tmp_path):
 
 def service(catalog_db, routes=None, *, electrical=BASELINE):
     routes = routes or (route(),)
-    workflow = SimpleNamespace(routes=lambda: tuple(routes))
+    workflow = SimpleNamespace(routes=lambda: tuple(routes),
+                               customer_routes=SimpleNamespace(valid=lambda: []))
     return ProgrammingProfileService(
         workflow, repository_path=lambda: catalog_db,
         electrical=lambda icpn: dict(electrical, operating_vdd_v={"min": 2.0, "max": 3.6})
@@ -543,7 +544,7 @@ def test_ordinary_reads_never_load_the_whole_catalog(manager, warm_catalog, path
 
     call, _workflow, _poller, _batches = manager
     BootstrapPlasmaManagerHandler.programming_workflow.profiles = ProgrammingProfileService(
-        SimpleNamespace(routes=lambda: (route(),)))
+        SimpleNamespace(routes=lambda: (route(),), customer_routes=SimpleNamespace(valid=lambda: [])))
     for _ in range(2):
         try:
             status, body = call("GET", path.format(pid=warm_catalog.pid))
@@ -567,7 +568,7 @@ def test_official_icpn_check_keeps_no_catalog_names(warm_catalog):
 
 
 def test_batch_freeze_does_not_load_the_catalog(warm_catalog):
-    svc = ProgrammingProfileService(SimpleNamespace(routes=lambda: (route(),)))
+    svc = ProgrammingProfileService(SimpleNamespace(routes=lambda: (route(),), customer_routes=SimpleNamespace(valid=lambda: [])))
     frozen = svc.freeze({"profile_id": warm_catalog.pid, "revision": 1}, icpn=ICPN,
                         target_finalization="NO_RESET")
     assert frozen["profile_id"] == warm_catalog.pid
@@ -585,7 +586,7 @@ def test_one_listing_resolves_each_icpn_once(warm_catalog, monkeypatch):
     original = selector._reads.run
     monkeypatch.setattr(selector._reads, "run",
                         lambda path, read: reads.append(1) or original(path, read))
-    svc = ProgrammingProfileService(SimpleNamespace(routes=lambda: (route(),)),
+    svc = ProgrammingProfileService(SimpleNamespace(routes=lambda: (route(),), customer_routes=SimpleNamespace(valid=lambda: [])),
                                     electrical=programming_profiles._default_electrical)
     assert len(svc.list(ICPN)["profiles"]) == 9
     assert len(reads) == 2  # the ICPN check and one electrical row, not one per Profile
@@ -617,7 +618,7 @@ def test_a_profile_write_never_hides_a_changed_catalog(manager, warm_catalog):
 
     call, _workflow, _poller, _batches = manager
     BootstrapPlasmaManagerHandler.programming_workflow.profiles = ProgrammingProfileService(
-        SimpleNamespace(routes=lambda: (route(),)))
+        SimpleNamespace(routes=lambda: (route(),), customer_routes=SimpleNamespace(valid=lambda: [])))
     repo = CatalogSqliteShadowRepository(warm_catalog.db)
     listing = "/api/programming/profiles?icpn=" + ICPN
     _save(repo, edited(route(), clock=2_000_000), name="untampered")

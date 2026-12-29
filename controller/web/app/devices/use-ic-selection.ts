@@ -162,20 +162,26 @@ export function useICSelection({
     // Only a fresh official Catalog result can be selected; MRU is a query hint.
     if (disabled || loading || !searchResult.results.includes(device)) return false;
     if (device.catalog_level !== undefined && !stableLevels.includes(device.catalog_level)) return false;
-    confirmSearch(device.icpn ?? device.identifier);
     if (compact) {
-      resetSearch();
-      setQuery(device.icpn ?? device.identifier);
-      closeSearch();
+      settle(device.icpn ?? device.identifier);
     } else {
+      confirmSearch(device.icpn ?? device.identifier);
       setSelected(device);
     }
     return true;
   }
 
+  /** Close the compact field on one chosen name. */
+  function settle(label: string) {
+    confirmSearch(label);
+    resetSearch();
+    setQuery(label);
+    closeSearch();
+  }
+
   return {
     query, searchResult, pageOffset, selected, catalogSize, loading, error, history,
-    historyIndex, showHistory, open, updateQuery, resetSearch, changePage, choose,
+    historyIndex, showHistory, open, updateQuery, resetSearch, changePage, choose, settle,
     chooseHistory, focusSearch, closeSearch, onSearchKeyDown,
     clearHistory: () => persistHistory([]),
     deleteHistory: (item: string) => persistHistory(removeSearch(readSearchHistory(history), item)),

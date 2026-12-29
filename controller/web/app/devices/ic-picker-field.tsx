@@ -13,6 +13,8 @@ export type ICPickerFieldProps = {
   placeholder?: string;
   /** Catalog Levels offered; display filter only, never an execution gate. */
   levels?: Array<1 | 2 | 3>;
+  /** Also offer the ICs of the local list. Only an ICPN: such an IC has no Catalog facts. */
+  customerIc?: { value: string | null; onChange: (icpn: string | null) => void };
 };
 
 export function ICPickerField({
@@ -21,21 +23,27 @@ export function ICPickerField({
   disabled = false,
   placeholder = "Search admitted ICPN...",
   levels = [2, 3],
+  customerIc,
 }: ICPickerFieldProps) {
   const { locale } = useI18n();
   const zh = locale === "zh-TW";
   const historyId = useId();
-  const selectedLabel = value?.icpn ?? value?.identifier ?? "";
-  const { query, searchResult: { results }, loading, open, error, history,
-    historyIndex, showHistory, updateQuery, choose, chooseHistory, focusSearch,
+  const selectedLabel = value?.icpn ?? value?.identifier ?? customerIc?.value ?? "";
+  const { query, searchResult: { results, local_results }, loading, open, error, history,
+    historyIndex, showHistory, updateQuery, choose, settle, chooseHistory, focusSearch,
     closeSearch, onSearchKeyDown, clearHistory, deleteHistory } = useICSelection({
     levels,
     pageSize: 8, compact: true, initialQuery: selectedLabel, selectedLabel, disabled,
-    onQueryChange: text => { if (text !== selectedLabel) onChange(null); },
+    onQueryChange: text => {
+      if (text === selectedLabel) return;
+      onChange(null);
+      customerIc?.onChange(null);
+    },
   });
+  const customerResults = customerIc ? local_results ?? [] : [];
 
   return (
-    <div className="icPicker" data-selected={value ? "true" : "false"} onBlur={event => {
+    <div className="icPicker" data-selected={selectedLabel ? "true" : "false"} onBlur={event => {
       if (!event.currentTarget.contains(event.relatedTarget)) closeSearch();
     }}>
       <div className="icPickerInput">
@@ -74,7 +82,7 @@ export function ICPickerField({
         </div>
       )}
       {!disabled && open && error && <div className="icPickerMenu" role="alert">{error}</div>}
-      {!disabled && open && results.length > 0 && !showHistory && (
+      {!disabled && open && results.length + customerResults.length > 0 && !showHistory && (
         <div className="icPickerMenu" role="listbox" aria-label="Target IC search results">
           {results.map(device => (
             <button
@@ -83,13 +91,31 @@ export function ICPickerField({
               aria-selected={value?.identifier === device.identifier && value?.vendor === device.vendor}
               key={`${device.vendor}:${device.identifier}`}
               onMouseDown={event => event.preventDefault()}
-              onClick={() => { if (choose(device)) onChange(device); }}
+              onClick={() => {
+                if (!choose(device)) return;
+                customerIc?.onChange(null);
+                onChange(device);
+              }}
             >
               <b>{device.icpn ?? device.identifier}</b>
               <span>{device.vendor} · {device.family}</span>
               <small>
                 L{device.catalog_level} · Exact ICPN · {device.backend.mapping_status === "mapped" ? "OCD Mapped" : device.backend.mapping_status}
               </small>
+            </button>
+          ))}
+          {customerResults.map(({ record }) => (
+            <button
+              type="button"
+              role="option"
+              aria-selected={customerIc?.value === record.identifier}
+              key={`customer:${record.vendor}:${record.identifier}`}
+              onMouseDown={event => event.preventDefault()}
+              onClick={() => { settle(record.identifier); onChange(null); customerIc?.onChange(record.identifier); }}
+            >
+              <b>{record.identifier}</b>
+              <span>{record.vendor} · {record.family}</span>
+              <small>CUSTOMER IC / UNVERIFIED</small>
             </button>
           ))}
         </div>

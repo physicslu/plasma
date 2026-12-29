@@ -101,6 +101,8 @@ export type ServerBatchSnapshot = {
   operations: Operation[];
   execution_policy: BatchExecutionPolicy;
   target_device: BatchTargetDeviceSnapshot | null;
+  /** Mark of a Batch that ran a customer Route; absent: official. */
+  customer_route?: string;
   asset: {
     name: string;
     asset_type: string;
