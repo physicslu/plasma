@@ -284,7 +284,10 @@ test("PMode discovers Manager Registry/Fleet and requires live Site interface ad
   assert.doesNotMatch(factory, /apiMode|const managed = /);
   assert.match(factory, /const nextCatalog: EngineeringTargetCatalog = managedFactoryCatalog\(restoredTopology\);/);
   assert.match(factoryBackend, /siteCapability\(site, routes, icpn\)/);
-  assert.match(factory, /const blocker = managedBatchBlocker\(managedTopology, managedRoutes\.routes, icpn,/);
+  assert.match(factory, /const blocker = managedBatchBlocker\(managedTopology, usableRoutes, icpn,/);
+  // #2012: a named customer Route never falls back to the official ones.
+  assert.match(factory, /const usableRoutes = chosenRouteId \? customerRoute \? \[customerRoute\] : \[\] : managedRoutes\?\.routes \?\? null;/);
+  assert.match(factory, /const chosenRouteId = mockOnly \? customerRouteId : null;/);
   assert.doesNotMatch(factoryBackend, /site_count[^\n]*programmable|siteCount[^\n]*programmable/);
 });
 

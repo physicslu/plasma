@@ -26,6 +26,12 @@ export type ProgrammingRoute = {
   flash_size: number;
 };
 
+/** A Route a customer added on the Controller; listed for Mock PPUs only. */
+export type CustomerRoute = { route_id: string; qualification: string } & (
+  | (ProgrammingRoute & { status: "VALID"; route_sha256: string })
+  | { status: "INVALID"; reason: string }
+);
+
 // The formal execution model is ONE programming Job that runs an ordered
 // `operations` list drawn from erase -> program -> verify: every legal E/P/V
 // selection (all three included) is that one Job with one Job ID, one Site
@@ -241,9 +247,12 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return payload;
 }
 
-export async function getProgrammingRoutes(alias: string): Promise<ProgrammingRoute[]> {
-  const payload = await request<{ ok: true; routes: ProgrammingRoute[] }>(`${base(alias)}/routes`);
-  return payload.routes;
+export async function getProgrammingRoutes(
+  alias: string,
+): Promise<{ routes: ProgrammingRoute[]; customerRoutes: CustomerRoute[] }> {
+  const payload = await request<{ ok: true; routes: ProgrammingRoute[]; customer_routes?: CustomerRoute[] }>(
+    `${base(alias)}/routes`);
+  return { routes: payload.routes, customerRoutes: payload.customer_routes ?? [] };
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {
@@ -434,6 +443,8 @@ export type ProgrammingBatch = {
   /** The user Profile revision frozen at Batch start; null: built-in Profile. */
   profile?: (ProgrammingProfileReference & { display_name: string; base_route_id: string;
     snapshot: ProfileDocument }) | null;
+  /** The customer Route frozen at Batch start; absent: an official Route. */
+  customer_route?: { route_id: string; route_sha256: string; qualification: string };
   policy: BatchPolicy;
   state: string;
   execution_status: string;
@@ -495,6 +506,8 @@ export type BatchInput = (
   replaceIc?: boolean;
   /** The selected user Programming Profile revision; absent: built-in. */
   profile?: ProgrammingProfileReference | null;
+  /** The named customer Route; absent: the official Route of the IC. */
+  routeId?: string | null;
   /** This Job's explicit Completion Policy; NO_RESET when absent. */
   targetFinalization?: CompletionPolicy;
 };
@@ -519,6 +532,7 @@ export async function startProgrammingBatch(
     start_id: startId,
     // The Manager freezes this exact revision once for the whole Batch.
     ...(input.profile ? { profile: { ...input.profile } } : {}),
+    ...(input.routeId ? { route_id: input.routeId } : {}),
     ...(input.targetFinalization && input.targetFinalization !== "NO_RESET"
       ? { target_finalization: input.targetFinalization } : {}),
   };

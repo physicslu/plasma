@@ -1500,7 +1500,12 @@ class BundleProgrammingWorkflow:
 
     def list_routes(self, alias: str | None = None) -> dict[str, Any]:
         mock = alias is not None and self.ppu_class(alias) == PPU_CLASS_MOCK
-        return {"ok": True, "routes": [r.summary() for r in self.routes_for(mock=mock)]}
+        answer = {"ok": True, "routes": [r.summary() for r in self.routes_for(mock=mock)]}
+        if mock:  # never offered for a Physical or UNKNOWN PPU (refuse_customer_route)
+            answer["customer_routes"] = [
+                entry for entry in self.customer_routes.list()
+                if entry["status"] != "VALID" or entry["target"]["platform"] == PPU_CLASS_MOCK]
+        return answer
 
     def _ppu_resources(self, alias: str, site: int) -> tuple[str, dict[str, Any]]:
         """PPU id + the Resource identity the PPU derived from its Active Set."""

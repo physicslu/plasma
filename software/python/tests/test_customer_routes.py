@@ -189,6 +189,27 @@ def test_no_physical_or_unknown_ppu_ever_gets_a_customer_route(tmp_path, ppu_cla
     assert batches._batches == {} and gateways["z2"].posts == []
 
 
+@pytest.mark.parametrize("ppu_class", [PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN])
+def test_the_console_is_offered_customer_routes_for_mock_ppus_only(tmp_path, ppu_class):
+    _b, workflow, *_ = bench(tmp_path, ppu_class)
+    before = workflow.list_routes("z2")
+    add(workflow, tmp_path)
+    add(workflow, tmp_path, route_id="customer.real", target={**MOCK_TARGET, "platform": "pynq-z2"})
+    (workflow.customer_routes.root / "customer.bad.json").write_text("{")
+    answer = workflow.list_routes("z2")
+    offered = answer.pop("customer_routes", None)
+    assert answer["routes"] == before["routes"]                # the official ones never change
+    if ppu_class != PPU_CLASS_MOCK:
+        assert offered is None
+        return
+    assert offered == [
+        {**bundle_v3.parse_route(document()).summary(), "status": "VALID",
+         "qualification": "CUSTOMER / NOT QUALIFIED",
+         "route_sha256": workflow.customer_routes.freeze(OWN)["route_sha256"]},
+        {"route_id": "customer.bad", "qualification": "CUSTOMER / NOT QUALIFIED",
+         "status": "INVALID", "reason": "ROUTE_JSON_INVALID"}]
+
+
 def test_a_customer_route_for_real_hardware_does_not_run_on_a_mock_ppu(tmp_path):
     batches, workflow, gateways, *_ = bench(tmp_path)
     add(workflow, tmp_path, target={**MOCK_TARGET, "platform": "pynq-z2"})

@@ -270,7 +270,7 @@ Unused starts: at most 16, of them 4 for one machine and 12 for all machines.
 More are refused (`429 programming_start_capacity`); none is dropped for another
 client. A client that will not use a start voids it; otherwise it ends after 30 minutes.
 
-### Customer Programming Routes (#2012, phase A: Mock PPUs only)
+### Customer Programming Routes (#2012: Mock PPUs only)
 
 `icpn` names the physical IC, `route_id` the resources that program it. A
 customer Route is one `plasma.opf.programming-route.v1` file whose `route_id`
@@ -284,6 +284,12 @@ plasmactl route list   --manager-config manager.yaml
 plasmactl route remove --manager-config manager.yaml --route-id customer.my-route
 plasmactl program submit --route-id customer.my-route --icpn MY-IC ...
 ```
+
+In the Web the choice is on the Mock Console (`/fleet/mock`) only: Target IC also
+offers the ICs of the local list, and Programming Resources offers the customer
+Routes of the chosen IC next to the official one, each marked `CUSTOMER / NOT
+QUALIFIED`. `GET .../programming/routes` of a Mock PPU lists them as
+`customer_routes`; for any other PPU that field is absent.
 
 - Without `route_id` only official Routes are considered. A customer Route is
   used only when a Batch names it, and never instead of an unknown one.
