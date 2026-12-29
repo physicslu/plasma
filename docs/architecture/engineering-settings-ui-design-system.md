@@ -33,7 +33,7 @@ Diagnostics 與 PPU/Site 也可以保留自己的 domain composition。Loopback 
 - `OperatorButton`：secondary / primary / danger action 的共同 button contract。
 - `OperatorMessage`：error / success / info / warning message 的共同 semantic wrapper。
 
-這些 primitives 不知道 Gateway、Mock、Loopback、PPU、Site、`desired_revision`、`If-Match`、runtime reconciliation 或 hardware topology。若 shared primitive 開始承載這些 domain nouns，代表 abstraction boundary 已經過寬，應回退到 domain component。
+這些 primitives 不知道 Mock、Loopback、PPU、Site、`desired_revision`、`If-Match`、runtime reconciliation 或 hardware topology。若 shared primitive 開始承載這些 domain nouns，代表 abstraction boundary 已經過寬，應回退到 domain component。
 
 目前 adoption：
 
@@ -41,7 +41,7 @@ Diagnostics 與 PPU/Site 也可以保留自己的 domain composition。Loopback 
 - Diagnostics：`DiagnosticsTestCard` 委派到 `OperatorCard`；Loopback-specific controls/path/result logic 保持在 diagnostics domain。
 - PPU/Site：Programming Site Desired configuration 的 Card、action group、buttons 與 messages 使用 operator primitives；Draft / Desired / Runtime、CAS conflict、reconciliation 與 table semantics 保持在 PPU/Site domain。
 
-這是 intentional incremental migration。PPU Registry / Network 等既有 surface 可以繼續使用 compatibility visual classes，但新增或重構共同 interaction 時應優先採用 operator primitives，而不是複製 markup/CSS。
+這是 intentional incremental migration。PPU Registry 等既有 surface 可以繼續使用 compatibility visual classes，但新增或重構共同 interaction 時應優先採用 operator primitives，而不是複製 markup/CSS。
 
 ## 3. Settings composition primitives
 
@@ -57,7 +57,7 @@ Settings-specific composition 仍由 `settings-ui.tsx` 擁有：
 - `SettingsMetaGrid`：server-authoritative revision/profile/seed 等摘要。
 - `SettingsGuide`：Operator Guide、測試方法、顯式 `1：2：3：` 號次與 caution。
 
-Gateway Settings 與 Mock Settings 必須使用 shared Settings UI。未來新增 Engineering Settings surface 也必須優先使用這些 primitives，不得自行複製一套 Card、Field、Action、Revision badge 或 Operator Guide 樣式。
+Mock Settings 必須使用 shared Settings UI。未來新增 Engineering Settings surface 也必須優先使用這些 primitives，不得自行複製一套 Card、Field、Action、Revision badge 或 Operator Guide 樣式。
 
 ## 4. Canonical visual contract
 
@@ -106,7 +106,7 @@ PPU/Site 可保留：
 - Site topology table；
 - Draft / Desired / Runtime reconciliation flow；
 - conflict / dirty badges；
-- PPU Network and registry-specific composition。
+- registry-specific composition。
 
 Local stylesheet 不應重新定義：
 
@@ -123,7 +123,6 @@ Local stylesheet 不應重新定義：
 
 UI 共用只處理 presentation 與 interaction pattern，不改變設定資料 ownership：
 
-- Gateway communication settings 仍由 Gateway server 保存，Batch START 時凍結 communication policy revision。
 - Mock Runtime settings 仍由 Gateway server 保存，Batch START 時凍結 Profile revision 與 resolved seed。
 - PPU Site Desired configuration 仍由 PPU canonical configuration 保存，CAS / `If-Match` ownership 不變。
 - UI draft 不等於 server source of truth；只有成功 Apply / Save 後的 server response 才是 authoritative Desired state。
@@ -156,7 +155,7 @@ Source contract 必須驗證：
 - `controller/web/tests/diagnostics-loopback-contract.test.mjs`
 - Site Desired CAS / UI contract tests。
 
-Browser regression 應比較 Gateway / Mock / Loopback / PPU-Site 的 shared Card 與 action computed style，避免「source 看似共用、實際 geometry 已漂移」的 regression。
+Browser regression 應比較 Mock / Loopback / PPU-Site 的 shared Card 與 action computed style，避免「source 看似共用、實際 geometry 已漂移」的 regression。
 
 ## 8. Review rule
 

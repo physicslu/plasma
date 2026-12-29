@@ -855,6 +855,25 @@ test("PMode START cancellation and operation-view settings preserve equipment se
 });
 
 
+// Moved from PPU -> Platform -> Bundle Programming when that second entry was removed.
+for (const [safeOff, label] of [[true, "VERIFIED"], [false, "NOT VERIFIED"]] as const) {
+  test(`the shared receipt shows full identities, verified bytes and SAFE_OFF ${label}`, async ({ page }) => {
+    await mockManager(page, { ppus: [Z2], script: () => safeOff ? {}
+      : { outcome: "FAIL", reason: "SAFE_OFF_NOT_VERIFIED", safeOff } });
+    const { start } = await prepare(page, [["z2", [2]]]);
+    await confirmProgrammingStart(start);
+    await finished(page);
+    await page.getByRole("button", { name: "View receipt", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "View receipt" });
+    await dialog.getByRole("combobox").selectOption("0");
+    await expect(dialog.getByTestId("receipt-safe-off")).toHaveText(label);
+    await expect(dialog.getByTestId("receipt-readback")).toHaveText(createHash("sha256").update(FIRMWARE).digest("hex"));
+    await expect(dialog.getByTestId("receipt-bytes")).toHaveText(`${FIRMWARE.length} / ${FIRMWARE.length}`);
+    await expect(dialog.getByTestId("receipt-resource-sha")).toHaveText(RESOURCE_SHA);
+    await expect(dialog.getByTestId("receipt-binding-sha")).toHaveText(/^\S{64}$/); // never truncated
+  });
+}
+
 test("completed PMode receipt is tied to the selected Site and lookup performs no writes", async ({ page }) => {
   const counters = await mockManager(page, { ppus: [Z2, LINE2] });
   const { start } = await prepare(page, [["z2", [2]], ["line2", [2]]]);

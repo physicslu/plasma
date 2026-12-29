@@ -5,7 +5,7 @@
 ## 模式與執行鎖定
 
 - **PMode**：跨 Facility／PPU 選定 Production Set，再執行一個 server-side Batch。
-- **EMode**：針對單一 PPU 的 Sites 進行工程操作、Mock 設定、診斷與 Plasma Gateway 設定。
+- **EMode**：針對單一 PPU 的 Sites 進行工程操作、PPU 管理與診斷。開啟後先顯示 Programming。
 - Batch 在 `QUEUED`、`RUNNING` 或 `STOPPING` 時，模式切換與 Batch membership 必須鎖定。
 - 只有在所有已接受 Job 都被觀察為 terminal，且 Batch 已進入 terminal state 後，才可解除模式鎖定。
 - 執行中只提供 whole-Batch **ABORT**；operator ABORT 會取消該 Batch 所有仍在執行的 Job。
@@ -65,19 +65,6 @@ PPU STATUS 可提供 `ppu.execution.busy / owner_kind / owner_id / active_job_co
 | `ERROR` | Plasma Gateway、PPU 通訊或 runtime 基礎設施異常；不計入 IC FAIL／Yield。 |
 | `STOPPED` | 因同 PPU 基礎設施錯誤或 Batch stop policy 未繼續執行；不是 IC FAIL。 |
 | `CANCELLED` | operator ABORT 或 cancel 已完成。 |
-
-## Plasma Gateway timeout 與 retry
-
-EMode 的 `Settings -> Plasma Gateway` 設定 PMode／EMode 共用政策：
-
-- Request Timeout：1–120 秒，預設 10 秒。
-- Retry Count：0–10 次，預設 3 次。
-- retry backoff：1、2、4 秒，後續維持 4 秒。
-- 預設完整 Plasma Gateway observation response budget 為 47 秒：4 次 × 10 秒 + 1/2/4 秒 backoff。
-- `ppu_response_budget_ms` 是 Plasma Gateway 計算的唯讀衍生值，不是第三個可寫設定。
-- Browser 的外層 HTTP watchdog 由 response budget 再加 transport margin 推導；它不是另一套 PPU timeout/retry policy。
-- 每個 Batch 在 START 時凍結 persistent policy revision；修改只影響下一個 Batch。
-- Job submission 不會因不確定結果而自動重送；已取得 Job ID 後的 status observation 才使用 Plasma Gateway retry，避免重複建立 Job。
 
 ## 通訊異常與復原
 

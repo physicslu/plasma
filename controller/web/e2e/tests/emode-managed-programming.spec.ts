@@ -1122,6 +1122,35 @@ test("a start refused by the Manager (unresolved OUTCOME_UNKNOWN latch) is a def
   expect(counters.polls).toBe(0);
 });
 
+// Moved from PPU -> Platform -> Bundle Programming when that second entry was removed.
+test("a Batch refused for missing Browser maintenance authorization is shown and never resent", async ({ page }) => {
+  const counters = await mockManager(page, { batchStatus: 403, batchError: {
+    code: "maintenance_authorization_required", message: "Browser maintenance authorization is required" } });
+  const { workspace, start } = await configure(page);
+  await confirmProgrammingStart(start);
+  await expect(workspace.getByTestId("managed-blocked")).toContainText("maintenance authorization is required");
+  await page.waitForTimeout(1500);
+  expect(counters.batches).toHaveLength(1);
+  expect(counters.starts).toHaveLength(0);
+  expect(counters.polls).toBe(0);
+});
+
+test("a READ the Manager refuses (Resources not active) shows the reason, saves nothing and is never resent", async ({ page }) => {
+  await stubSavePicker(page, "save");
+  const counters = await mockManager(page, { batchStatus: 409, batchError: {
+    code: "resource_activation_requires_image", message: "program an Image first" } });
+  const { workspace } = await configure(page);
+  await workspace.getByRole("button", { name: "Read SITE 2 Flash" }).click();
+  const status = workspace.getByRole("status", { name: "SITE 2 Read status" });
+  await expect(status).toHaveText("BLOCKED");
+  await expect(status).toHaveAttribute("title", /program an Image first/);
+  await page.waitForTimeout(1500);
+  expect(counters.batches).toHaveLength(1);
+  expect(counters.batches[0].body).not.toHaveProperty("image_base64");
+  expect(counters.starts).toHaveLength(0);
+  expect(counters.downloads).toHaveLength(0);
+});
+
 test("incomplete or invalid settings never reach the Manager", async ({ page }) => {
   const counters = await mockManager(page);
   const workspace = await open(page);

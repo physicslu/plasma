@@ -6,7 +6,7 @@ import ts from "typescript";
 const root = new URL("../app/", import.meta.url);
 const files = {
   page: new URL("engineering/page.tsx", root),
-  deploymentPage: new URL("engineering/ppu-runtime-deployment-page.tsx", root),
+  deploymentPage: new URL("engineering/ppu-page.tsx", root),
   deployment: new URL("engineering/ppu-runtime-deployment.tsx", root),
   api: new URL("engineering/ppu-bootstrap-api.ts", root),
   bff: new URL("../../../controller/bff/src/bootstrap-bff.ts", import.meta.url),
@@ -20,26 +20,23 @@ async function source(url) {
   return readFile(url, "utf8");
 }
 
-test("EMode exposes PPU Overview, Platform, Registration, and Sites as separate functional surfaces", async () => {
-  const page = await source(files.page);
-  assert.match(page, /type PpuSection = "overview" \| "platform" \| "registration" \| "sites"/);
-  assert.match(page, /<PpuOverviewPage onNavigate=\{selectPpuSection\} \/>/);
-  assert.match(page, /<PpuRuntimeDeploymentPage \/>/);
-  assert.match(page, /<PpuRegistrationPage \/>/);
-  assert.match(page, /<PpuSitesPage \/>/);
-  for (const label of ["Overview", "Platform", "Registration", "Sites"]) {
-    assert.match(page, new RegExp(`engineeringNavLabel">${label}<`));
+test("identity inputs a first install requires are in Update, not in the collapsed area", async () => {
+  const deployment = await source(files.deployment);
+  const update = deployment.slice(deployment.indexOf('id="platform-runtime-deployment-heading"'), deployment.indexOf('aria-label="Platform deployment status"'));
+  const advanced = deployment.slice(deployment.indexOf('<summary>{t("Advanced Engineering Diagnostics")}'));
+  for (const field of ["<span>PPU ID</span>", '<span>{t("Facility ID")}</span>', '<span>{t("Display Name")}</span>']) {
+    assert.ok(update.includes(field), field);
+    assert.ok(!advanced.includes(field), field);
   }
-  assert.match(page, /settingsSubgroupLabels/);
-  assert.match(page, /navGroupLabels/);
+  assert.match(update, /\{firstInstall && <>/);
+  assert.match(update, /Update needs a paired PPU\. Start with Register\./);
 });
 
-test("Platform surface is explicitly independent from programming Registration", async () => {
-  const platform = await source(files.deploymentPage);
-  assert.match(platform, /PPU Platform Release Workspace/);
-  assert.match(platform, /independently of programming Registration/);
-  assert.match(platform, /Operational Registration is a separate programming-management admission state/);
-  assert.doesNotMatch(platform, /PPU \/ Site Configuration/);
+test("Platform maintenance does not need Registration", async () => {
+  const [page, deployment] = await Promise.all([source(files.deploymentPage), source(files.deployment)]);
+  assert.match(page, /\{entry && \([\s\S]*<PpuRuntimeDeployment/);
+  const canDeploy = deployment.slice(deployment.indexOf("const canDeploy"), deployment.indexOf("const canAdmitBundle"));
+  assert.doesNotMatch(canDeploy, /lifecycle/);
 });
 
 test("Platform missing Bootstrap route is classified narrowly as unsupported capability", async () => {
@@ -66,7 +63,7 @@ test("Platform Release update follows the PPU Operation State, with Force Deploy
   assert.match(deployment, /\(operationIdle \|\| forceDeployment\)/);
   assert.match(deployment, /createManagerPpuBootstrapUpload\(alias, kit\.size, expected, force\)/);
   assert.match(deployment, /force: true as const/);
-  assert.match(deployment, /"Force Deployment" : "Update"}/);
+  assert.match(deployment, /"Force Deployment" : "Update"\)}/);
   assert.match(api, /force \? \{ size, sha256, force: true \} : \{ size, sha256 \}/);
   // No Console-side fleet idle proxy or Manager ownership remains.
   assert.doesNotMatch(deployment, /hasTrustedIdleObservation|hasActiveExecution/);
@@ -85,14 +82,15 @@ test("Platform Release update follows the PPU Operation State, with Force Deploy
 
 test("Local PPU enrollment replaces the pairing token and is separate from programming Registration", async () => {
   const deployment = await source(files.deployment);
-  assert.match(deployment, /Enroll with PPU Button/);
-  assert.match(deployment, /Complete Enrollment/);
+  assert.match(deployment, /Register — Start PPU Button Enrollment/);
+  assert.match(deployment, /Register — Complete Enrollment/);
+  assert.doesNotMatch(deployment, /Enroll with PPU Button/); // one button path: Register
   assert.match(deployment, /enrollManagerPpuBootstrap/);
   assert.match(deployment, /does not register the PPU for managed programming operations/);
   assert.doesNotMatch(deployment, /Pairing Token|pairManagerPpuBootstrap/);
 });
 
-test("Platform PS Loop Test reuses Runtime loopback without requiring programming Registration", async () => {
+test("PS Loop Test of an unregistered PPU moved to Diagnostics and keeps its maintenance admission", async () => {
   const [deployment, api, bff, bootstrapServer, managerServer] = await Promise.all([
     source(files.deployment),
     source(files.api),
@@ -100,10 +98,15 @@ test("Platform PS Loop Test reuses Runtime loopback without requiring programmin
     source(files.bootstrapServer),
     source(files.managerServer),
   ]);
-  assert.match(deployment, /Run PS Loop Test/);
-  assert.match(deployment, /runManagerPpuPlatformPsLoopback/);
-  assert.match(deployment, /runtime\?\.state === "runtime_active"/);
-  assert.match(deployment, /Programming Registration is not required/);
+  const [diagnosticsPage, loopTest] = await Promise.all([
+    source(new URL("engineering/diagnostics-page.tsx", root)), source(new URL("engineering/platform-ps-loop-test.tsx", root)),
+  ]);
+  assert.doesNotMatch(deployment, /PS Loop Test|runManagerPpuPlatformPsLoopback/);
+  assert.match(diagnosticsPage, /target\.lifecycle === "commissioned" \? \([\s\S]*\) : \(\s*<PlatformPsLoopTest/);
+  assert.match(loopTest, /Run PS Loop Test/);
+  assert.match(loopTest, /runManagerPpuPlatformPsLoopback\(alias\)/);
+  // Pairing is enforced by the Manager, not by the Browser.
+  assert.match(bootstrapServer, /pairing\.get\("paired"\) is not True or pairing\.get\("device_match"\) is not True/);
   assert.match(api, /\/ps-loopback/);
   assert.match(api, /endpoint: "ps"/);
   assert.match(bff, /\^ps-loopback\$/);
@@ -113,20 +116,16 @@ test("Platform PS Loop Test reuses Runtime loopback without requiring programmin
   assert.match(managerServer, /self\.command == "POST" and self\._registry_lifecycle\(alias\) != REGISTRY_LIFECYCLE_COMMISSIONED/);
 });
 
-test("Platform UI groups status, maintenance, loopback evidence, and deployment without changing API ownership", async () => {
+test("Platform UI groups status, maintenance, and deployment without changing API ownership", async () => {
   const [deployment, ppuCss] = await Promise.all([source(files.deployment), source(files.ppuCss)]);
   assert.match(deployment, /ppuPlatformSummaryGrid/);
   assert.match(deployment, /ppuPlatformActionGrid/);
-  assert.match(deployment, /ppuPlatformLoopbackResult/);
-  assert.match(deployment, /No test result yet/);
   assert.match(deployment, /ppuPlatformDeploymentForm/);
   assert.match(deployment, /ppuPlatformDeploymentStatus/);
   assert.match(deployment, /className="operatorField/);
   assert.match(deployment, /className="operatorButton/);
-  assert.doesNotMatch(deployment, /className="ppuRegistryAddForm" aria-label="Platform PS Loop Test"/);
   assert.match(ppuCss, /Platform workspace composition/);
   assert.match(ppuCss, /\.ppuPlatformSummaryGrid/);
-  assert.match(ppuCss, /\.ppuPlatformLoopbackResult/);
   assert.match(ppuCss, /\.ppuPlatformDeploymentForm/);
 });
 
@@ -163,8 +162,9 @@ test("Platform observation keeps operation errors and last transaction separate 
 test("Platform keeps observing the registry and never derives deployment admission from Fleet", async () => {
   const page = await source(files.deploymentPage);
   assert.match(page, /observeManagerEvents\(\["fleet"\], 2500/);
-  assert.match(page, /if \(readInFlight\.current\) return readInFlight\.current/);
-  assert.doesNotMatch(page, /getManagerFleet|trustedIdleObservation|activeExecution/);
+  const deployment = await source(files.deployment);
+  const canDeploy = deployment.slice(deployment.indexOf("const canDeploy"), deployment.indexOf("const canAdmitBundle"));
+  assert.doesNotMatch(canDeploy, /fleet|registryMutable/i);
   assert.match(page, /controller\.abort\(\)/);
 });
 
@@ -217,6 +217,36 @@ test("Register enrolls first, then registers a ready PPU without reinstalling", 
   assert.match(uiState.registerPlan({ ...ready, lifecycle: "commissioned" }).reason, /qualification is a separate state/);
 });
 
+test("Register opens by itself for an unregistered PPU or a proven loss of pairing only", () => {
+  const plan = next => ({ steps: [], next, reason: "" });
+  assert.equal(uiState.registerNeedsOperator("commissioned", plan("registered"), true), false);
+  assert.equal(uiState.registerNeedsOperator("commissioned", plan("blocked"), true), false);
+  assert.equal(uiState.registerNeedsOperator("commissioned", plan("enroll"), false), false); // status not read yet
+  assert.equal(uiState.registerNeedsOperator("commissioned", plan("enroll"), true), true);
+  for (const lifecycle of ["pending", "disabled"]) assert.equal(uiState.registerNeedsOperator(lifecycle, plan("register"), false), true);
+});
+
+test("Register pairs a PPU in recovery first: only a paired Console can repair it", () => {
+  const unpaired = { ...ready, paired: false, deviceAuthenticated: false };
+  assert.equal(uiState.registerPlan({ ...unpaired, recoveryRequired: true }).next, "enroll");
+  assert.equal(uiState.registerPlan({ ...unpaired, deploymentInFlight: true }).next, "blocked");
+});
+
+test("a PPU without the Bootstrap route registers on every Fleet prerequisite, never on some", () => {
+  const good = { observation: { state: "current", stale_age_s: 0 }, transport_state: "reachable", execution_state: "ready",
+    identity_conflict: false, degraded: false };
+  assert.equal(uiState.fleetRegisterPlan("pending", good).next, "register");
+  assert.equal(uiState.fleetRegisterPlan("disabled", good).next, "register");
+  assert.equal(uiState.fleetRegisterPlan("commissioned", good).next, "registered");
+  assert.equal(uiState.fleetRegisterPlan("pending", null).next, "blocked");
+  for (const [bad, name] of [[{ observation: { state: "stale", stale_age_s: 9 } }, /Observation current/], [{ transport_state: "unreachable" }, /Transport reachable/],
+    [{ execution_state: "unknown" }, /Execution ready/], [{ identity_conflict: true }, /No identity conflict/], [{ degraded: true }, /Not degraded/]]) {
+    const plan = uiState.fleetRegisterPlan("pending", { ...good, ...bad });
+    assert.equal(plan.next, "blocked");
+    assert.match(plan.reason, name);
+  }
+});
+
 test("Register never reports Ready from installation alone and names the exact blocker", () => {
   const cases = [
     [{ inventory: null }, /Inventory unavailable/],
@@ -251,14 +281,14 @@ test("a lost Update response stays UNKNOWN until the PPU's own record resolves i
     "not_accepted");
 });
 
-test("Platform normal use has exactly two primary operations; diagnostics are collapsed", async () => {
+test("Update is the primary operation; Register opens only when it is needed; diagnostics are collapsed", async () => {
   const deployment = await source(files.deployment);
-  assert.equal((deployment.match(/<small>PRIMARY OPERATION<\/small>/g) ?? []).length, 2);
-  assert.match(deployment, /id="platform-register-heading">Register</);
-  assert.match(deployment, /id="platform-runtime-deployment-heading">Update</);
-  assert.match(deployment, /<summary>Advanced Engineering Diagnostics<\/summary>/);
-  const advanced = deployment.slice(deployment.indexOf("<summary>Advanced Engineering Diagnostics"));
-  for (const tool of ["SHA-256 Sidecar", "Claim Ticket", "Run PS Loop Test", "Verify & Admit Bundle"]) {
+  assert.equal((deployment.match(/PRIMARY OPERATION/g) ?? []).length, 1);
+  assert.match(deployment, /<details [^>]*open=\{registerOpen\}>\s*<summary>\s*\{t\("Register"\)\}/);
+  assert.match(deployment, /id="platform-runtime-deployment-heading">\{t\("Update"\)\}</);
+  assert.match(deployment, /<details [^>]*>\s*<summary>\{t\("Advanced Engineering Diagnostics"\)\}<\/summary>/);
+  const advanced = deployment.slice(deployment.indexOf('<summary>{t("Advanced Engineering Diagnostics")}'));
+  for (const tool of ["SHA-256 Sidecar", "Claim Ticket", "Verify & Admit Bundle"]) {
     assert.ok(advanced.includes(tool), tool);
   }
   // One package for normal use; a producer sidecar, if supplied, is still checked.

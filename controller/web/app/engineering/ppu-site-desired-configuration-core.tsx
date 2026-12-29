@@ -7,6 +7,7 @@ import {
   OperatorCard,
   OperatorMessage,
 } from "../operator-ui/operator-surface";
+import { useI18n } from "../i18n";
 import {
   getManagerPpuSites,
   ManagerApiError,
@@ -58,6 +59,7 @@ function sameDesired(left: PPUSiteDesired, right: PPUSiteDesired): boolean {
 }
 
 export default function PpuSiteDesiredConfiguration({ entry, hasActiveExecution, tick }: Props) {
+  const { t } = useI18n();
   const alias = entry.alias;
   const [payload, setPayload] = useState<PPUSiteConfigurationPayload | null>(null);
   const [drafts, setDrafts] = useState<Record<number, PPUSiteDesired>>({});
@@ -185,7 +187,7 @@ export default function PpuSiteDesiredConfiguration({ entry, hasActiveExecution,
     setBaselineRevisions(current => ({ ...current, [siteId]: site.desired_revision }));
     clearDirty(siteId);
     clearConflict(siteId);
-    setNotice(`SITE${siteId} Draft reset to the latest saved Desired configuration.`);
+    setNotice(t("SITE{site} Draft reset to the latest saved Desired configuration.", { site: siteId }));
   }
 
   async function saveSite(siteId: number) {
@@ -213,7 +215,7 @@ export default function PpuSiteDesiredConfiguration({ entry, hasActiveExecution,
         setBaselineRevisions(current => ({ ...current, [siteId]: saved.desired_revision }));
       }
       const reconciliation = saved ? reconciliationLabel(saved.reconciliation) : overallLabel(next.site_configuration.reconciliation);
-      setNotice(`SITE${siteId} desired configuration saved. Runtime reconciliation: ${reconciliation}.`);
+      setNotice(t("SITE{site} desired configuration saved. Runtime reconciliation: {state}.", { site: siteId, state: t(reconciliation) }));
     } catch (requestError) {
       if (
         requestError instanceof ManagerApiError
@@ -221,10 +223,10 @@ export default function PpuSiteDesiredConfiguration({ entry, hasActiveExecution,
         && requestError.code === "site_desired_conflict"
       ) {
         setConflicts(current => new Set(current).add(siteId));
-        setError(`SITE${siteId} Desired changed elsewhere after this Draft was created. Reset Draft to the latest Desired state, then reapply and confirm the intended change.`);
+        setError(t("SITE{site} Desired changed elsewhere after this Draft was created. Reset Draft to the latest Desired state, then reapply and confirm the intended change.", { site: siteId }));
         void refresh(true);
       } else {
-        setError(requestError instanceof Error ? requestError.message : `SITE${siteId} save failed`);
+        setError(requestError instanceof Error ? requestError.message : t("SITE{site} save failed", { site: siteId }));
       }
     } finally {
       setSavingSite(null);
@@ -235,57 +237,55 @@ export default function PpuSiteDesiredConfiguration({ entry, hasActiveExecution,
     <OperatorCard className="ppuSiteCard" ariaLabel="Programming Site Configuration">
       <header className="ppuSiteCardHeader">
         <div>
-          <h3>Programming Site Configuration</h3>
-          <p className="ppuSiteHeaderNote">Site is the canonical independently controlled programming position inside a PPU. Topology is discovered from the PPU; this UI does not hard-code an eight-Site assumption.</p>
+          <h3>{t("Programming Site Configuration")}</h3>
+          <p className="ppuSiteHeaderNote">{t("Site is the canonical independently controlled programming position inside a PPU. Topology is discovered from the PPU; this UI does not hard-code an eight-Site assumption.")}</p>
         </div>
         <OperatorActions className="ppuSiteCardHeaderActions">
           {payload && (
             <span className="ppuReconciliationBadge" data-tone={overallTone(payload.site_configuration.reconciliation)}>
-              {overallLabel(payload.site_configuration.reconciliation)}
+              {t(overallLabel(payload.site_configuration.reconciliation))}
             </span>
           )}
-          <OperatorButton className="ppuSiteButton" type="button" disabled={loading || savingSite !== null} onClick={() => void refresh()}>
-            Refresh
-          </OperatorButton>
         </OperatorActions>
       </header>
 
-      {error && <OperatorMessage className="ppuRegistryMessage error" tone="error" role="alert">{error}</OperatorMessage>}
+      {error && <OperatorMessage className="ppuRegistryMessage error" tone="error" role="alert">{t(error)}</OperatorMessage>}
       {notice && <OperatorMessage className="ppuRegistryMessage success" tone="success" role="status">{notice}</OperatorMessage>}
-      {writeBlockReason && <OperatorMessage className="ppuRegistryMessage warning" tone="warning" role="status">{writeBlockReason}</OperatorMessage>}
+      {writeBlockReason && <OperatorMessage className="ppuRegistryMessage warning" tone="warning" role="status">{t(writeBlockReason)}</OperatorMessage>}
 
       {payload && (
         <div className="ppuConfigurationStateFlow" aria-label="Draft Desired Runtime configuration state">
           <article className="ppuConfigurationStateStep" data-tone={conflicts.size > 0 ? "danger" : dirty.size > 0 ? "warning" : "healthy"}>
-            <small>Draft</small>
-            <strong>{conflicts.size > 0 ? "Conflict" : dirty.size > 0 ? "Modified" : "Clean"}</strong>
-            <span>{conflicts.size > 0 ? `${conflicts.size} stale Site draft${conflicts.size === 1 ? "" : "s"} blocked from overwriting newer Desired state` : dirty.size > 0 ? `${dirty.size} Site draft${dirty.size === 1 ? "" : "s"} not saved` : "Browser edits match saved Desired state"}</span>
+            <small>{t("Draft")}</small>
+            <strong>{t(conflicts.size > 0 ? "Conflict" : dirty.size > 0 ? "Modified" : "Clean")}</strong>
+            <span>{conflicts.size > 0 ? t("{count} stale Site draft(s) blocked from overwriting newer Desired state", { count: conflicts.size })
+              : dirty.size > 0 ? t("{count} Site draft(s) not saved", { count: dirty.size }) : t("Browser edits match saved Desired state")}</span>
           </article>
           <span className="ppuConfigurationStateArrow" aria-hidden="true">→</span>
           <article className="ppuConfigurationStateStep" data-tone="info">
-            <small>Desired</small>
-            <strong>Saved</strong>
-            <span>{payload.site_configuration.sites.length} canonical Site record{payload.site_configuration.sites.length === 1 ? "" : "s"} persisted on the PPU</span>
+            <small>{t("Desired")}</small>
+            <strong>{t("Saved")}</strong>
+            <span>{t("{count} canonical Site record(s) persisted on the PPU", { count: payload.site_configuration.sites.length })}</span>
           </article>
           <span className="ppuConfigurationStateArrow" aria-hidden="true">→</span>
           <article className="ppuConfigurationStateStep" data-tone={overallTone(payload.site_configuration.reconciliation)}>
-            <small>Runtime</small>
-            <strong>{overallLabel(payload.site_configuration.reconciliation)}</strong>
-            <span>{observedRuntimeSites} of {payload.site_configuration.sites.length} Site runtime state{payload.site_configuration.sites.length === 1 ? "" : "s"} currently observable</span>
+            <small>{t("Runtime")}</small>
+            <strong>{t(overallLabel(payload.site_configuration.reconciliation))}</strong>
+            <span>{t("{count} of {total} Site runtime state(s) currently observable", { count: observedRuntimeSites, total: payload.site_configuration.sites.length })}</span>
           </article>
         </div>
       )}
 
       {dirty.size > 0 && (
         <p className="ppuDraftWarning" role="status">
-          <strong>{dirty.size} unsaved Draft change{dirty.size === 1 ? "" : "s"}.</strong>
-          Saving updates Desired configuration only; Runtime remains separately reconciled.
+          <strong>{t("{count} unsaved Draft change(s).", { count: dirty.size })}</strong>{" "}
+          {t("Saving updates Desired configuration only; Runtime remains separately reconciled.")}
         </p>
       )}
 
       {conflicts.size > 0 && (
         <OperatorMessage className="ppuRegistryMessage error" tone="error" role="alert">
-          <strong>Desired changed elsewhere.</strong> Stale Drafts are fail-closed and cannot overwrite the newer saved state. Reset the affected Draft to the latest Desired state before reapplying the intended change.
+          <strong>{t("Desired changed elsewhere.")}</strong> {t("Stale Drafts are fail-closed and cannot overwrite the newer saved state. Reset the affected Draft to the latest Desired state before reapplying the intended change.")}
         </OperatorMessage>
       )}
 
@@ -295,11 +295,11 @@ export default function PpuSiteDesiredConfiguration({ entry, hasActiveExecution,
             <thead>
               <tr>
                 <th>Site</th>
-                <th>Desired Enabled</th>
-                <th>Desired Interface</th>
-                <th>Runtime</th>
-                <th>Reconciliation</th>
-                <th>Action</th>
+                <th>{t("Desired Enabled")}</th>
+                <th>{t("Desired Interface")}</th>
+                <th>{t("Runtime")}</th>
+                <th>{t("Reconciliation")}</th>
+                <th>{t("Action")}</th>
               </tr>
             </thead>
             <tbody>
@@ -312,8 +312,8 @@ export default function PpuSiteDesiredConfiguration({ entry, hasActiveExecution,
                   <tr key={`${alias}-desired-site-${site.site_id}`} className={isDirty ? "ppuSiteDirtyRow" : ""}>
                     <td>
                       <span className="ppuIdLink">SITE{site.site_id}</span>
-                      {isDirty && <span className="ppuDirtyBadge">Unsaved Draft</span>}
-                      {isConflict && <span className="ppuReconciliationBadge" data-tone="danger">Desired changed elsewhere</span>}
+                      {isDirty && <span className="ppuDirtyBadge">{t("Unsaved Draft")}</span>}
+                      {isConflict && <span className="ppuReconciliationBadge" data-tone="danger">{t("Desired changed elsewhere")}</span>}
                     </td>
                     <td>
                       <input
@@ -337,12 +337,12 @@ export default function PpuSiteDesiredConfiguration({ entry, hasActiveExecution,
                     </td>
                     <td>
                       {site.actual
-                        ? `${site.actual.enabled ? "Enabled" : "Disabled"} · ${site.actual.interface ?? "—"}`
-                        : "Unavailable"}
+                        ? `${t(site.actual.enabled ? "Enabled" : "Disabled")} · ${site.actual.interface ?? "—"}`
+                        : t("Unavailable")}
                     </td>
                     <td>
                       <span className="ppuReconciliationBadge" data-tone={reconciliationTone(site.reconciliation)}>
-                        {reconciliationLabel(site.reconciliation)}
+                        {t(reconciliationLabel(site.reconciliation))}
                       </span>
                     </td>
                     <td>
@@ -352,13 +352,13 @@ export default function PpuSiteDesiredConfiguration({ entry, hasActiveExecution,
                           variant="primary"
                           type="button"
                           disabled={disabled || !isDirty || isConflict}
-                          title={isConflict ? "Reset Draft to the latest Desired state before saving" : undefined}
+                          title={isConflict ? t("Reset Draft to the latest Desired state before saving") : undefined}
                           onClick={() => void saveSite(site.site_id)}
                         >
-                          {savingSite === site.site_id ? "Saving..." : "Save Desired"}
+                          {t(savingSite === site.site_id ? "Saving..." : "Save Desired")}
                         </OperatorButton>
                         <OperatorButton className="ppuSiteButton" type="button" disabled={disabled || !isDirty} onClick={() => resetDraft(site.site_id)}>
-                          Reset Draft
+                          {t("Reset Draft")}
                         </OperatorButton>
                       </OperatorActions>
                     </td>
@@ -369,11 +369,11 @@ export default function PpuSiteDesiredConfiguration({ entry, hasActiveExecution,
           </table>
         </div>
       ) : (
-        <p className="ppuSiteNote">{loading ? "Loading PPU-owned Site desired configuration..." : "Site desired configuration is unavailable."}</p>
+        <p className="ppuSiteNote">{t(loading ? "Loading PPU-owned Site desired configuration..." : "Site desired configuration is unavailable.")}</p>
       )}
 
       <p className="ppuSiteNote">
-        <strong>Configuration boundary:</strong> Draft is browser-local, Desired is persisted in canonical PPU configuration, and Runtime is observed separately. Each Draft keeps the exact <code>desired_revision</code> it was based on and Save Desired sends it with <code>If-Match</code>; a stale Draft receives HTTP 412 and is blocked from silently overwriting newer Desired state. Save Desired persists configuration only; when Desired and Runtime differ, the API reports <code>restart_required</code>. Runtime application is a separate PPU-level controlled activation and is exposed only when the deployment reports <code>runtime_apply_supported=true</code>. The selected ICPN belongs to each Programming Job, not Site Desired configuration. Protocol v3.3 cannot observe a disabled Site&#39;s dormant interface binding.
+        <strong>{t("Configuration boundary:")}</strong> {t("Draft is browser-local, Desired is persisted in canonical PPU configuration, and Runtime is observed separately. Each Draft keeps the exact desired_revision it was based on and Save Desired sends it with If-Match; a stale Draft receives HTTP 412 and is blocked from silently overwriting newer Desired state. Save Desired persists configuration only; when Desired and Runtime differ, the API reports restart_required. Runtime application is a separate PPU-level controlled activation and is exposed only when the deployment reports runtime_apply_supported=true. The selected ICPN belongs to each Programming Job, not Site Desired configuration. Protocol v3.3 cannot observe a disabled Site's dormant interface binding.")}
       </p>
     </OperatorCard>
   );

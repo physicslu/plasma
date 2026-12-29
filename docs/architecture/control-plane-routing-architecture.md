@@ -162,7 +162,7 @@ PPU / Z2
 └── IC
 ```
 
-When Manager routing is configured, the shared Workspace API base is the same-origin managed BFF path. PMode, EMode and Loopback therefore use the same routing ownership.
+When Manager routing is configured, the shared Workspace API base is the same-origin managed BFF path. PMode, EMode and Loopback therefore use the same routing ownership. Diagnostics name their PPU in the path instead of using the managed selection.
 
 Manager failure in Managed Mode is fail-closed. The Console must not silently switch to a stored direct Plasma Gateway Endpoint.
 
@@ -271,7 +271,7 @@ Refactoring PMode to a pre-upload/reference-only Batch contract is not required 
 
 Loopback is a production-boundary diagnostic, not a parallel transport.
 
-Managed PS Loopback uses the same Workspace base and same BFF/Manager relay as Programming:
+Managed PS Loopback uses the same BFF/Manager relay as Programming:
 
 ```text
 Control Console

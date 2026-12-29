@@ -1,0 +1,228 @@
+{
+ "id": "F13-03",
+ "kind": "fpga",
+ "aim": 11,
+ "started_at": "2026-12-28T05:50:57.279191+00:00",
+ "boot_before": "ad3eb616-4f32-48d6-8cb1-1b45d1723511",
+ "switch_seen_at": 1798437079.877937,
+ "cue_at": 1798437090.8792698,
+ "contact_lost_at": 1798437094.6282809,
+ "answers_after_s": 123.8,
+ "idle_after_s": 132.3,
+ "boot_after": "f182975f-7b97-43b2-9474-d99310f3e23a",
+ "fpga_loads": [
+  [
+   131.147986,
+   "base.bin"
+  ]
+ ],
+ "idle_at_uptime_s": 98.9,
+ "z2_minus_controller_s": -3144.7,
+ "outcomes": {
+  "1": "BLOCKED",
+  "2": "BLOCKED"
+ },
+ "reasons": {
+  "1": "ADMISSION_FPGA_SWITCH_STATE_UNKNOWN_DO_NOT_RESUBMIT",
+  "2": "ADMISSION_FPGA_SWITCH_STATE_UNKNOWN_DO_NOT_RESUBMIT"
+ },
+ "batch_reason": "ADMISSION_FPGA_SWITCH_STATE_UNKNOWN_DO_NOT_RESUBMIT",
+ "jobs": [
+  null,
+  null
+ ],
+ "safe_off": {
+  "1": null,
+  "2": null
+ },
+ "evidence_ack": {
+  "1": null,
+  "2": null
+ },
+ "last_stage": {},
+ "hit": true,
+ "new_open_receipts": [],
+ "health": [],
+ "verdict": {
+  "the PPU really restarted": true,
+  "IDLE again without a person": true,
+  "Golden was the first FPGA load": true,
+  "one Batch POST, each Run submitted at most once": true,
+  "no false PASS": true,
+  "the Batch has an end": true,
+  "old Receipts unchanged": true,
+  "new open Receipts only of UNKNOWN results": true,
+  "PPU healthy (ext4, seals, processes)": true,
+  "next ordinary Batch PASS": true,
+  "no Site image before Golden": true
+ },
+ "fpga_loads_after": [
+  [
+   131.147986,
+   "base.bin"
+  ],
+  [
+   176.384832,
+   "plasma-swd-independent-d0add58c.bin"
+  ]
+ ],
+ "switch_records": [
+  {
+   "ev": "READY",
+   "t": 1798434226.2435951,
+   "api": [
+    "fpga-resolve",
+    "succeeded",
+    "4fdd7e456d9c4403a9fdaf0b89379020",
+    "c88e7641bde141c0888fd77f1e606224"
+   ]
+  },
+  {
+   "ev": "coordinator",
+   "t": 1798434226.2460232,
+   "v": [
+    "fpga-resolve",
+    "fpga_loaded",
+    "259279bb-e91b-4e52-891d-9c7aca2b9b70",
+    null
+   ]
+  },
+  {
+   "ev": "fpga",
+   "t": 1798434226.2462587,
+   "v": "operating"
+  },
+  {
+   "ev": "api",
+   "t": 1798434233.6294224,
+   "v": [
+    null,
+    "admitted",
+    "bbefcbde736a4c9d85f22318e3acb6c5",
+    null
+   ]
+  },
+  {
+   "ev": "api",
+   "t": 1798434234.968808,
+   "v": [
+    null,
+    "running",
+    "5884f3cc98874051a84ae39a77adb85d",
+    null
+   ]
+  },
+  {
+   "ev": "coordinator",
+   "t": 1798434236.6066146,
+   "v": [
+    "bundle",
+    "verifying",
+    "9e46a2f4-539f-4741-93f3-09ef06485dff",
+    null
+   ]
+  },
+  {
+   "ev": "coordinator",
+   "t": 1798434237.0153325,
+   "v": [
+    "bundle",
+    "staging",
+    "9e46a2f4-539f-4741-93f3-09ef06485dff",
+    null
+   ]
+  },
+  {
+   "ev": "coordinator",
+   "t": 1798434237.3219779,
+   "v": [
+    "bundle",
+    "bundle_installed",
+    "9e46a2f4-539f-4741-93f3-09ef06485dff",
+    null
+   ]
+  },
+  {
+   "ev": "coordinator",
+   "t": 1798434237.5349898,
+   "v": [
+    "bundle",
+    "activating",
+    "9e46a2f4-539f-4741-93f3-09ef06485dff",
+    null
+   ]
+  },
+  {
+   "ev": "coordinator",
+   "t": 1798434238.1494865,
+   "v": [
+    "bundle",
+    "asset_set_active",
+    "9e46a2f4-539f-4741-93f3-09ef06485dff",
+    null
+   ]
+  },
+  {
+   "ev": "api",
+   "t": 1798434240.102193,
+   "v": [
+    null,
+    "succeeded",
+    "5884f3cc98874051a84ae39a77adb85d",
+    null
+   ]
+  },
+  {
+   "ev": "api",
+   "t": 1798434242.66589,
+   "v": [
+    "fpga-resolve",
+    "fpga_planned",
+    "7af2ebdc30ae4247a05e2c97adbb4330",
+    null
+   ]
+  },
+  {
+   "ev": "api",
+   "t": 1798434245.5341632,
+   "v": [
+    "fpga-resolve",
+    "running",
+    "9a3c947284fa4462a168e25830e611dc",
+    "7af2ebdc30ae4247a05e2c97adbb4330"
+   ]
+  },
+  {
+   "ev": "coordinator",
+   "t": 1798434247.795578,
+   "v": [
+    "fpga-resolve",
+    "received",
+    "7cfb186f-7ef2-4e39-9c06-599491e58cd1",
+    null
+   ]
+  },
+  {
+   "ev": "coordinator",
+   "t": 1798434248.3067918,
+   "v": [
+    "fpga-resolve",
+    "fpga_loading",
+    "7cfb186f-7ef2-4e39-9c06-599491e58cd1",
+    null
+   ]
+  },
+  {
+   "ev": "coordinator",
+   "t": 1798434258.2711053,
+   "v": [
+    "fpga-resolve",
+    "fpga_loaded",
+    "7cfb186f-7ef2-4e39-9c06-599491e58cd1",
+    null
+   ]
+  }
+ ],
+ "ok": true,
+ "finished_at": "2026-12-28T05:55:35.139554+00:00"
+}

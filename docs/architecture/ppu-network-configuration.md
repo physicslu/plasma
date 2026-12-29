@@ -1,5 +1,10 @@
 # PPU Network Configuration
 
+**Console:** there is no page for this contract. The PPU installer does not pass
+`--network-activation-socket`, so an installed PPU answers `not_implemented` and
+nothing applies a saved value. The PPU address is set on its operating system.
+The REST contract below is kept.
+
 ## Purpose
 
 This document defines the PPU-owned network configuration contract used by the `PPU / SITE Configuration` commissioning workflow.
@@ -142,7 +147,7 @@ The panel displays:
 - last committed PPU activation revision when available;
 - latest Manager commissioning transaction state and candidate endpoint when present.
 
-The operator action **Save Desired Network** deliberately remains separate from **Commission Static Network**.
+**Save Desired Network** (`POST .../network`) deliberately remains separate from **Commission Static Network**.
 
 `Save Desired Network` means only:
 

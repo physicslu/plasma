@@ -194,8 +194,7 @@ function managedPpuResponse(response: Response, payload: ArrayBuffer, allowBinar
   });
 }
 
-async function readManagedBody(request: Request) {
-  const limit = MAX_MANAGED_REQUEST_BYTES;
+export async function readManagedBody(request: Request, limit = MAX_MANAGED_REQUEST_BYTES) {
   const declared = request.headers.get("content-length");
   if (!request.body) return undefined;
   if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > limit)) {

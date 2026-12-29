@@ -36,7 +36,7 @@ POST /api/settings/gateway
 
 The `/api/settings/gateway` path is retained as a compatibility-sensitive REST identifier. Its human-readable owner is the **Plasma Gateway**.
 
-EMode exposes the writable settings at `Settings -> Gateway`. PMode consumes the same Plasma Gateway-side policy and does not maintain a second PPU timeout/retry policy.
+The Console has no page for these settings, and they do not affect Batches, which the Manager runs. Only the development option `--engineering-mock` reads them.
 
 | Field | Default | Allowed range | Meaning |
 |---|---:|---:|---|

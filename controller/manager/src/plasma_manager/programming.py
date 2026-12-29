@@ -1680,19 +1680,22 @@ class BundleProgrammingWorkflow:
         """
         return self._parse_request({**dict(body), "site_id": 1})
 
-    def prepare(self, body: Mapping[str, Any], *, mock: bool = False) -> _Prepared:
-        """The Batch-once part of a plan. Touches no PPU and authorizes nothing."""
+    def prepare(self, body: Mapping[str, Any], *, mock: bool = False,
+                parsed: dict[str, Any] | None = None) -> _Prepared:
+        """The Batch-once part of a plan. Touches no PPU and authorizes nothing.
+
+        ``parsed``: this very body, already parsed by ``validate_specification``."""
         if not isinstance(body, Mapping):
             raise ProgrammingError(400, "invalid_request", "plan body must be an object")
         spec = {k: v for k, v in body.items() if k != "site_id"}
         # Fingerprint BEFORE loading: a Route edited in between only makes the
         # next Cycle prepare again, never reuse what it did not resolve.
         fingerprint = self._routes_fingerprint()
-        return self._prepare_parsed(spec, self._parse_request({**spec, "site_id": 1}),
+        return self._prepare_parsed(spec, parsed or self._parse_request({**spec, "site_id": 1}),
                                     fingerprint, mock=mock)
 
-    def _prepared_for(self, preparation: BatchPreparation,
-                      body: Mapping[str, Any]) -> _Prepared:
+    def _prepared_for(self, preparation: BatchPreparation, body: Mapping[str, Any],
+                      parsed: dict[str, Any] | None = None) -> _Prepared:
         """This Batch's preparation, prepared again only when it went stale."""
         spec = {k: v for k, v in body.items() if k != "site_id"}
         fingerprint = self._routes_fingerprint()
@@ -1700,7 +1703,7 @@ class BundleProgrammingWorkflow:
             prepared = preparation.prepared
             if (prepared is None or prepared.spec != spec
                     or prepared.routes_fingerprint != fingerprint):
-                prepared = self.prepare(body, mock=preparation.mock)
+                prepared = self.prepare(body, mock=preparation.mock, parsed=parsed)
                 preparation.prepared = prepared
                 preparation.preparations += 1
             return prepared
@@ -1746,6 +1749,14 @@ class BundleProgrammingWorkflow:
             code = ("bundle_resource_not_qualified"
                     if str(exc) == "BUNDLE_RESOURCE_NOT_ROUTE" else "bundle_incompatible")
             raise ProgrammingError(422, code, str(exc)) from exc
+        try:
+            # The range is judged here for any PPU and Site; each plan binds its own.
+            bundle_v3.job_image_binding(
+                resources[0], resources[4], ppu_id="any", site_id=1,
+                operation=parsed["operation"], address=parsed["address"],
+                length=parsed["length"], operations=operations)
+        except bundle_v3.BundleBuildError as exc:
+            raise ProgrammingError(422, "job_binding_invalid", str(exc)) from exc
         return _Prepared(spec, parsed, fingerprint, route, resources)
 
     def _batch_platform_proof(self, alias: str, evidence: Mapping[str, Any] | None):
@@ -2754,6 +2765,14 @@ class BundleProgrammingWorkflow:
             except (PPUHTTPError, TimeoutError, ConnectionError) as exc:
                 raise _SubmissionUnanswered(started, self.monotonic() - started, exc) from exc
             except Exception as exc:
+                # For the diagnosis only, logged with RUN.RESULT: one error type
+                # covers a Job never sent and an answer without a valid proof.
+                # Only our own fixed texts: others can quote a request header.
+                detail = str(exc)[:200] if isinstance(exc, BootstrapManagerError) else None
+                for run, plan, payload, _ in entries:
+                    self._step(run, f"{plan.operation.upper()}_SUBMIT", "UNKNOWN",
+                               job_id=payload["job_id"], error=type(exc).__name__, detail=detail,
+                               elapsed_ms=round((self.monotonic() - started) * 1000))
                 raise _OutcomeUnknown("JOB_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT") from exc
             finally:
                 _m0_timing("manager_submit_http", ppu_alias=alias,

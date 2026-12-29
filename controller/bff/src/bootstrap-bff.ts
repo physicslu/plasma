@@ -1,4 +1,4 @@
-import { managerApiBase, managerRoutingRequired, validPpuAlias } from "./manager-bff";
+import { managerApiBase, managerRoutingRequired, readManagedBody, validPpuAlias } from "./manager-bff";
 import {
   hasMaintenanceCapability,
   issueMaintenanceCapabilityCookie,
@@ -150,7 +150,7 @@ function programmingResourceAllowed(method: string, resource: string): boolean {
 }
 
 /** The PPUs a Batch request would operate, or null when it names none. */
-function targetAliases(body: ArrayBuffer): string[] | null {
+function targetAliases(body: Uint8Array): string[] | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(new TextDecoder().decode(body));
@@ -328,7 +328,7 @@ function aliasesOfTargets(targets: unknown): string[] {
  * alias-scoped `programming/starts` route enforced through its path.
  */
 async function authorizedAliases(
-  resource: string, body: ArrayBuffer | undefined, declared: string | null,
+  resource: string, body: Uint8Array | undefined, declared: string | null,
 ): Promise<string[] | null | "unreadable"> {
   if (resource === "batches") return body ? targetAliases(body) : null;
   // A Profile belongs to this Controller, not to a PPU. Its editor acts for
@@ -399,10 +399,18 @@ export async function relayManagerProgrammingRequest(
     });
   }
 
-  let body: ArrayBuffer | undefined;
+  let body: Awaited<ReturnType<typeof readManagedBody>>;
   if (request.method !== "GET") {
-    body = request.method === "DELETE" ? undefined : await request.arrayBuffer();
-    if (body && (body.byteLength <= 0 || body.byteLength > MAX_BOOTSTRAP_BROWSER_REQUEST_BYTES)) {
+    try {
+      maintenanceCapabilityConfigured();
+      if (!maintenanceMutationOriginAllowed(request)) return maintenanceCapabilityRequired();
+    } catch {
+      return maintenanceCapabilityMisconfigured();
+    }
+    // Only a Batch carries a Bundle: it alone has the Manager's own body limit.
+    body = request.method === "DELETE" ? undefined : await readManagedBody(
+      request, normalizedResource === "batches" ? undefined : MAX_BOOTSTRAP_BROWSER_REQUEST_BYTES);
+    if (request.method !== "DELETE" && !body) {
       return json(413, {
         ok: false,
         error: {
@@ -413,8 +421,6 @@ export async function relayManagerProgrammingRequest(
     }
     let aliases: string[] | null | "unreadable";
     try {
-      maintenanceCapabilityConfigured();
-      if (!maintenanceMutationOriginAllowed(request)) return maintenanceCapabilityRequired();
       // Declared by the caller, never forwarded to the Manager: it is a claim
       // about which PPU this Console acts for, and it only ever narrows.
       const claimed = new URL(request.url).searchParams.get("ppu_alias");
@@ -479,7 +485,7 @@ export async function relayManagerProgrammingRequest(
         return maintenanceCapabilityMisconfigured();
       }
       if (!actor) return maintenanceCapabilityRequired();
-      body = new TextEncoder().encode(JSON.stringify({ ...parsed, actor })).buffer as ArrayBuffer;
+      body = new TextEncoder().encode(JSON.stringify({ ...parsed, actor }));
     }
   }
 

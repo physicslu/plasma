@@ -206,6 +206,28 @@ test("Mock fleet control relays only start, stop and status from the same origin
   }
 });
 
+test("a named PPU is the diagnostic target even when the managed selection cookie names another", async (t) => {
+  const { relayManagerPpuAliasRequest } = await loadManagerBff();
+  const restoreEnvironment = withManagedEnvironment();
+  const urls = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    urls.push(String(url));
+    return Response.json({ ok: true });
+  });
+  try {
+    for (const name of ["loopback", "openocd-control-plane"]) {
+      const request = new Request(`http://localhost/api/manager/registry/ppu-b/diagnostics/${name}`, {
+        method: "POST", headers: { Cookie: "plasma-manager-ppu-alias=swpc-ppu" }, body: "{}",
+      });
+      assert.equal((await relayManagerPpuAliasRequest(request, "ppu-b", `/api/engineering/diagnostics/${name}`)).status, 200);
+      assert.match(urls.pop(), new RegExp(`/api/ppus/ppu-b/gateway/api/engineering/diagnostics/${name}$`));
+      assert.equal(urls.length, 0);
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
 test("managed relay forwards bounded request bytes and stops over-limit streams", async (t) => {
   const { relayManagerPpuAliasRequest } = await loadManagerBff();
   const restoreEnvironment = withManagedEnvironment();

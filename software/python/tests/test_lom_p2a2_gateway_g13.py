@@ -25,6 +25,7 @@ from plasma_manager.bootstrap import (
     BootstrapCredentialError,
     BootstrapCredentialStore,
     ControllerReplacedError,
+    BootstrapManagerError,
 )
 from plasma_manager.client import PPUHttpClient
 from plasma_manager.config import PPURegistryEntry
@@ -32,7 +33,9 @@ from plasma_manager.registry import PPURegistryStore
 from plasma_manager.server import _MANAGED_POST_PATTERNS
 from plasma_manager.verified_bootstrap import VerifiedManagerBootstrapCoordinator
 from plasma_web import gateway_phase3
-from plasma_web.controller_admission import ControllerWriteAdmissionMixin
+from plasma_web.controller_admission import (
+    AdmissionUnavailable, ControllerAdmissionConnection, ControllerWriteAdmissionMixin,
+)
 from .ppu_control_plane_fixture import control_plane_or_script, staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -313,6 +316,54 @@ def test_admission_unavailable_fails_closed(lab, tmp_path):
                            {"Content-Type": "application/json"})
     assert status == 403 or status == 503
     assert _Routes.recorded == []
+
+
+def test_a_burst_of_writes_waits_for_the_admission_service(lab):
+    """#2014: 8 Sites that finish together open a challenge and a write each.
+    With the stdlib queue of 5 a full Unix socket refused the next at once."""
+    ppu, gateway, paths, tmp_path = lab
+    _store, coordinator = _manager(tmp_path, ppu, gateway, "a")
+    coordinator.enrollment("z2", {"entry": "ticket", "ticket": _ticket(ppu)})
+    server = ppu.admission_server
+    assert server.request_queue_size == 64
+    server.shutdown()  # still listening, nothing accepts: every connection queues
+    waiting = [ControllerAdmissionConnection(paths.admission_socket) for _ in range(32)]
+    answers: list = []
+
+    def write():
+        try:
+            answers.append(_post(_gateway_client(coordinator, gateway), "/api/jobs")[0])
+        except Exception as exc:  # noqa: BLE001 - reported by the assertion
+            answers.append(exc)
+    writers = [threading.Thread(target=write) for _ in range(8)]
+    [t.start() for t in writers]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        assert all(c.call({"op": "challenge"})["ok"] is True for c in waiting)
+    finally:
+        [c.close() for c in waiting]
+        [t.join(15) for t in writers]
+    assert answers == [202] * 8 and len(_Routes.recorded) == 8
+
+
+def test_a_full_admission_queue_refuses_before_the_job_is_sent(lab):
+    """The refusal itself is unchanged: fail closed, and the text says why."""
+    ppu, gateway, paths, tmp_path = lab
+    _store, coordinator = _manager(tmp_path, ppu, gateway, "a")
+    coordinator.enrollment("z2", {"entry": "ticket", "ticket": _ticket(ppu)})
+    server, waiting = ppu.admission_server, []
+    server.shutdown()
+    try:
+        with pytest.raises(AdmissionUnavailable) as full:
+            for _ in range(server.request_queue_size + 2):
+                waiting.append(ControllerAdmissionConnection(paths.admission_socket))
+        assert isinstance(full.value.__cause__, BlockingIOError)
+        with pytest.raises(BootstrapManagerError, match="challenge is unavailable"):
+            _post(_gateway_client(coordinator, gateway), "/api/jobs")
+        assert _Routes.recorded == []
+    finally:
+        [c.close() for c in waiting]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
 # --- inventory -------------------------------------------------------------------------

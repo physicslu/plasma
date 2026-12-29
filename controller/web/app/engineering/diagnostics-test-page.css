@@ -4,6 +4,16 @@
   background: var(--panel-3);
 }
 
+.diagnosticsWorkspace {
+  display: grid;
+  gap: 28px;
+  width: 100%;
+}
+
+.diagnosticsTarget {
+  max-width: 480px;
+}
+
 .diagnosticsTestPage {
   display: grid;
   gap: 14px;

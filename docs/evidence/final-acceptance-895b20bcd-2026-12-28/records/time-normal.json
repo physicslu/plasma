@@ -1,0 +1,41 @@
+{
+ "case": "normal",
+ "started_at": "2026-12-28T07:40:54.239343+00:00",
+ "before": {
+  "offset_ms": 14.1,
+  "uncertainty_ms": 16.2
+ },
+ "after": {
+  "offset_ms": 13.9,
+  "uncertainty_ms": 16.2
+ },
+ "product": {
+  "ppu_id": "z2",
+  "status": "SYNCED",
+  "source": "controller",
+  "service": null,
+  "before_offset_ms": 46.177,
+  "after_offset_ms": 46.177,
+  "uncertainty_ms": 57.42,
+  "adjustment_performed": false,
+  "warning_code": null,
+  "observed_at_utc": "2026-12-28T07:41:19.739365+00:00",
+  "elapsed_ms": 114.911
+ },
+ "ntp": [
+  "inactive",
+  "inactive"
+ ],
+ "checks": {
+  "both Sites PASS, proved, acknowledged": true,
+  "each Job submitted once": true,
+  "status": true,
+  "source is the Controller": true,
+  "clock right afterwards (SSH)": true,
+  "product offset agrees with SSH": true,
+  "no NTP client": true,
+  "Receipts unchanged": true,
+  "healthy, idle": true
+ },
+ "finished_at": "2026-12-28T07:41:40.092129+00:00"
+}

@@ -4,7 +4,6 @@ import test from "node:test";
 
 const gateway = await readFile(new URL("../../../software/python/plasma_web/gateway.py", import.meta.url), "utf8");
 const communication = await readFile(new URL("../../../software/python/plasma_web/gateway_communication.py", import.meta.url), "utf8");
-const settingsApi = await readFile(new URL("../app/gateway-settings-api.ts", import.meta.url), "utf8");
 const plasmaApi = await readFile(new URL("../app/plasma-api.ts", import.meta.url), "utf8");
 const pmodConsole = await readFile(new URL("../app/fleet/factory-console-v2.tsx", import.meta.url), "utf8");
 const pmodRecovery = await readFile(new URL("../app/fleet/ppu-status-recovery.ts", import.meta.url), "utf8");
@@ -26,8 +25,6 @@ test("Gateway owns Engineering PPU status timeout and retry policy", () => {
 });
 
 test("Browser has no direct Gateway status watchdog: PMode status is the Manager Fleet observation (U10)", () => {
-  assert.match(settingsApi, /ppu_response_budget_ms\?: number/);
-  assert.doesNotMatch(settingsApi, /gatewayStatusObservationTimeoutMs|ensureGatewaySettings|cachedGatewaySettings/);
   assert.doesNotMatch(plasmaApi, /statusObservationTimeoutMs|ensureGatewaySettings|getPPUStatus/);
 
   assert.doesNotMatch(pmodConsole, /PPU_STATUS_REQUEST_TIMEOUT_MS/);

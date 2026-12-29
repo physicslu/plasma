@@ -37,7 +37,8 @@ JOURNAL_SCHEMA = "plasma.utility.program-journal.v1"
 RECEIPT_SCHEMA = "plasma.utility.program.v1"
 STOP_TOKEN = "STOP_QUEUING"
 VOID_TOKEN = "VOID_UNSTARTED_START"
-MAX_SOURCE_BYTES = 64 * 1024 * 1024
+#: The Manager's own Bundle limit; it keeps the smaller Image limit itself.
+MAX_SOURCE_BYTES = 21 * 1024 * 1024
 OPERATIONS = ("erase", "program", "verify")
 #: Manual Repeat: Cycles per selected Site (Manager contract, WP-02).
 MAX_REPEAT = 10000
@@ -62,7 +63,7 @@ def _read_source(path: Path) -> bytes:
     except OSError as exc:
         raise FleetError(f"programming source is not readable: {path}") from exc
     if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_SOURCE_BYTES:
-        raise FleetError("programming source must be a regular non-empty file within the size limit")
+        raise FleetError("programming source must be a regular non-empty file of at most 21 MiB")
     return path.read_bytes()
 
 

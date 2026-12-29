@@ -15,7 +15,6 @@ type Topic =
   | "emode-ppu-setup"
   | "emode-flow"
   | "emode-programming"
-  | "gateway-settings"
   | "mock-settings";
 
 type Section = "pmode" | "emode";
@@ -46,7 +45,6 @@ const NAVIGATION: Array<{
       { id: "emode-ppu-setup", label: "PPU Setup" },
       { id: "emode-flow", label: "Operation Flow" },
       { id: "emode-programming", label: "Programming" },
-      { id: "gateway-settings", label: "Gateway Settings" },
       { id: "mock-settings", label: "Mock Settings" },
     ],
   },
@@ -284,24 +282,6 @@ function DocumentTopicExampleRail({ topic, zh }: { topic: Topic; zh: boolean }) 
         secondaryAction: "Operator Log",
       },
     ];
-  } else if (topic === "gateway-settings") {
-    examples = [
-      {
-        title: zh ? "設定 Gateway 通訊政策" : "Configure Gateway communication policy",
-        caption: zh ? "目前 UI 直接提供 Request Timeout 與 Retry Count。" : "The current UI directly exposes Request Timeout and Retry Count.",
-        toolbar: "Plasma Gateway Settings",
-        toolbarMeta: "Settings",
-        fields: [["PPU Request Timeout", "10 sec"], ["PPU Retry Count", "3 times"]],
-        primaryAction: "Apply Settings",
-      },
-      {
-        title: zh ? "確認設定 Revision" : "Confirm the settings revision",
-        caption: zh ? "新的設定套用後確認 REV；已開始的 Batch 保留 START 時凍結的 policy。" : "Confirm REV after applying changes; a started Batch keeps the policy frozen at START.",
-        toolbar: "Gateway Policy",
-        toolbarMeta: "Applied",
-        summary: [["Request Timeout", "10 sec"], ["Retry Count", "3"], ["Revision", "REV + 1"], ["Scope", "Next Batch"]],
-      },
-    ];
   } else if (topic === "mock-settings") {
     examples = [
       {
@@ -391,14 +371,14 @@ function PpuSetupExampleRail({ zh }: { zh: boolean }) {
         <div>
           <small>{zh ? "操作畫面示例" : "OPERATION SCREEN EXAMPLES"}</small>
           <h2>{zh ? "操作畫面示例" : "Operation screen examples"}</h2>
-          <p>{zh ? "以下 1–7 對應左側 7 個大步驟；這些是操作畫面示意，不是即時系統狀態。" : "Examples 1–7 correspond to the seven major steps at left. These are illustrative operation screens, not live system state."}</p>
+          <p>{zh ? "以下 1–5 對應左側 5 個大步驟；這些是操作畫面示意，不是即時系統狀態。" : "Examples 1–5 correspond to the five major steps at left. These are illustrative operation screens, not live system state."}</p>
         </div>
       </header>
 
       <section className="documentOperationExample" data-step="1">
-        <header><span>1</span><div><strong>{zh ? "新增 PPU 連線" : "Add a PPU connection"}</strong><p>PPU → Registration → + Add PPU Connection</p></div></header>
+        <header><span>1</span><div><strong>{zh ? "新增 PPU 連線" : "Add a PPU connection"}</strong><p>PPU → + Add PPU</p></div></header>
         <div className="documentMockScreen" aria-label={zh ? "步驟 1：新增 PPU 連線操作畫面示例" : "Step 1 illustrative add PPU connection screen"}>
-          <div className="documentMockToolbar"><b>Registration</b><span>+ Add PPU Connection</span></div>
+          <div className="documentMockToolbar"><b>PPU</b><span>+ Add PPU</span></div>
           <div className="documentMockForm">
             <label><span>Console Alias</span><b>line1-ppu-a</b></label>
             <label><span>Plasma Gateway Endpoint</span><b>http://192.168.10.21:18080</b></label>
@@ -408,9 +388,9 @@ function PpuSetupExampleRail({ zh }: { zh: boolean }) {
       </section>
 
       <section className="documentOperationExample" data-step="2">
-        <header><span>2</span><div><strong>{zh ? "確認 PPU 狀態" : "Confirm PPU state"}</strong><p>{zh ? "註冊前確認 Connectivity、Health 與 Registration readiness。" : "Before Registration, confirm Connectivity, Health, and Registration readiness."}</p></div></header>
+        <header><span>2</span><div><strong>{zh ? "確認 PPU 狀態" : "Confirm PPU state"}</strong><p>{zh ? "註冊前確認 Connectivity 與 Health。" : "Before Registration, confirm Connectivity and Health."}</p></div></header>
         <div className="documentMockScreen" aria-label={zh ? "步驟 2：PPU 狀態操作畫面示例" : "Step 2 illustrative PPU state screen"}>
-          <div className="documentMockToolbar"><b>Known PPU Connections</b><span>Refresh</span></div>
+          <div className="documentMockToolbar"><b>PPU</b><span>Refresh</span></div>
           <div className="documentMockStatusRow"><b>line1-ppu-a</b><span data-tone="good">Online</span><span data-tone="good">Healthy</span></div>
           <div className="documentMockSummary">
             <div><small>PPU ID</small><strong>ppu-8f2c9d7e</strong></div>
@@ -422,86 +402,41 @@ function PpuSetupExampleRail({ zh }: { zh: boolean }) {
       </section>
 
       <section className="documentOperationExample" data-step="3">
-        <header><span>3</span><div><strong>{zh ? "註冊燒錄權限" : "Register programming admission"}</strong><p>{zh ? "Readiness 全部通過後執行 Validate & Register for Programming。" : "After all readiness checks pass, run Validate & Register for Programming."}</p></div></header>
+        <header><span>3</span><div><strong>{zh ? "註冊燒錄權限" : "Register programming admission"}</strong><p>{zh ? "按 Register 配對，檢查通過後再按 Register 註冊。" : "Select Register to pair; when the checks pass, select Register again."}</p></div></header>
         <div className="documentMockScreen" aria-label={zh ? "步驟 3：Programming Registration 操作畫面示例" : "Step 3 illustrative programming registration screen"}>
-          <div className="documentMockToolbar"><b>Registration Readiness</b><span>Ready</span></div>
+          <div className="documentMockToolbar"><b>Register</b><span>Action Required</span></div>
           <div className="documentMockSummary">
-            <div><small>Observation</small><strong>Current</strong></div>
-            <div><small>Transport</small><strong>Online</strong></div>
-            <div><small>Execution</small><strong>Ready</strong></div>
-            <div><small>Identity Conflict</small><strong>None</strong></div>
+            <div><small>Device identity</small><strong>Done</strong></div>
+            <div><small>Runtime</small><strong>Done</strong></div>
+            <div><small>Compatibility</small><strong>Done</strong></div>
+            <div><small>Programming Registration</small><strong>Pending</strong></div>
           </div>
           <div className="documentMockForm">
-            <div className="documentMockActions"><strong>Validate &amp; Register for Programming</strong></div>
+            <div className="documentMockActions"><strong>Register</strong></div>
           </div>
-          <div className="documentMockStatusRow"><b>Programming Registration</b><span data-tone="good">Registered</span><span>Commissioned</span></div>
+          <div className="documentMockStatusRow"><b>Programming Registration</b><span data-tone="good">Registered</span></div>
         </div>
       </section>
 
       <section className="documentOperationExample" data-step="4">
-        <header><span>4</span><div><strong>{zh ? "選擇受管操作 PPU" : "Select the Managed Operations PPU"}</strong><p>{zh ? "將已 Registered 的 PPU 指定為目前 managed workflow 目標。" : "Select a Registered PPU as the current managed-workflow target."}</p></div></header>
-        <div className="documentMockScreen" aria-label={zh ? "步驟 4：Managed Operations PPU 操作畫面示例" : "Step 4 illustrative Managed Operations PPU screen"}>
-          <div className="documentMockToolbar"><b>Known PPU Connections</b><span>Registered</span></div>
-          <div className="documentMockSummary">
-            <div><small>Console Alias</small><strong>line1-ppu-a</strong></div>
-            <div><small>Facility</small><strong>line-1</strong></div>
-            <div><small>Connectivity</small><strong>Online</strong></div>
-            <div><small>Health</small><strong>Healthy</strong></div>
-          </div>
+        <header><span>4</span><div><strong>{zh ? "Platform 維護" : "Maintain the Platform"}</strong><p>{zh ? "在 Update 選擇套件更新 Platform Release / Runtime。" : "Choose the package under Update to update the Platform Release / Runtime."}</p></div></header>
+        <div className="documentMockScreen" aria-label={zh ? "步驟 4：Platform Maintenance 操作畫面示例" : "Step 4 illustrative Platform Maintenance screen"}>
+          <div className="documentMockToolbar"><b>Update</b><span>Maintenance paired</span></div>
           <div className="documentMockForm">
-            <div className="documentMockActions"><strong>Use for Managed Operations</strong></div>
+            <label><span>Platform Release Package</span><b>plasma-z2-ps-kit-0.2.1-…tar.gz</b></label>
+            <div className="documentMockActions"><strong>Update</strong></div>
           </div>
-          <div className="documentMockStatusRow"><b>Managed Operations PPU</b><span data-tone="good">Selected</span><span>line1-ppu-a</span></div>
+          <div className="documentMockSummary">
+            <div><small>Maintenance Authorization</small><strong>Paired</strong></div>
+            <div><small>Runtime</small><strong>Active</strong></div>
+            <div><small>Platform Release</small><strong>0.2.1</strong></div>
+          </div>
         </div>
       </section>
 
       <section className="documentOperationExample" data-step="5">
-        <header><span>5</span><div><strong>{zh ? "設定 PPU 網路" : "Configure the PPU network"}</strong><p>{zh ? "查看 Desired Network，必要時進入 Configure Network。" : "Review Desired Network and open Configure Network when a change is required."}</p></div></header>
-        <div className="documentMockScreen" aria-label={zh ? "步驟 5：PPU Network Configuration 操作畫面示例" : "Step 5 illustrative PPU Network Configuration screen"}>
-          <div className="documentMockToolbar"><b>PPU Network Configuration</b><span>Configure Network</span></div>
-          <div className="documentMockSummary">
-            <div><small>Interface</small><strong>eth0</strong></div>
-            <div><small>Desired Mode</small><strong>DHCP</strong></div>
-            <div><small>Activation</small><strong>Not Supported</strong></div>
-            <div><small>Revision</small><strong>1</strong></div>
-          </div>
-          <div className="documentMockForm">
-            <label><span>Desired Mode</span><b>Static IPv4</b></label>
-            <label><span>IPv4 Address / Prefix</span><b>192.168.10.21 / 24</b></label>
-            <label><span>Default Gateway</span><b>192.168.10.1</b></label>
-            <label><span>DNS Servers</span><b>192.168.10.1</b></label>
-            <div className="documentMockActions"><span>Cancel</span><strong>Save Desired Network</strong></div>
-          </div>
-          <div className="documentMockStatusRow"><b>Activation capability</b><span>Not Supported</span><span>{zh ? "不是 Fault" : "Not a fault"}</span></div>
-        </div>
-      </section>
-
-      <section className="documentOperationExample" data-step="6">
-        <header><span>6</span><div><strong>{zh ? "Platform 維護" : "Maintain the Platform"}</strong><p>{zh ? "使用獨立的 Platform Maintenance 授權更新 Platform Release / Runtime。" : "Use the separate Platform Maintenance authorization to update Platform Release / Runtime."}</p></div></header>
-        <div className="documentMockScreen" aria-label={zh ? "步驟 6：Platform Maintenance 操作畫面示例" : "Step 6 illustrative Platform Maintenance screen"}>
-          <div className="documentMockToolbar"><b>Platform Maintenance</b><span>Bootstrap Supported</span></div>
-          <div className="documentMockForm">
-            <label><span>Pairing Token</span><b>••••••••••••</b></label>
-            <div className="documentMockActions"><strong>Authorize Platform Maintenance</strong></div>
-            <label><span>Platform Release Package</span><b>plasma-z2-ps-kit-0.2.1-…tar.gz</b></label>
-            <label><span>SHA-256 Sidecar</span><b>SHA256SUMS</b></label>
-            <div className="documentMockActions"><strong>Update with the PPU Release package</strong></div>
-          </div>
-          <div className="documentMockSummary">
-            <div><small>Authorization</small><strong>Authorized</strong></div>
-            <div><small>Runtime</small><strong>Active</strong></div>
-            <div><small>Platform Release</small><strong>0.2.1</strong></div>
-            <div><small>PS Loop</small><strong>Available</strong></div>
-          </div>
-          <div className="documentMockForm">
-            <div className="documentMockActions"><span>Run PS Loop Test</span></div>
-          </div>
-        </div>
-      </section>
-
-      <section className="documentOperationExample" data-step="7">
-        <header><span>7</span><div><strong>{zh ? "Site 設定與 Runtime 就緒" : "Configure Sites and confirm Runtime readiness"}</strong><p>{zh ? "保存 Site Desired Configuration，必要時再 Activate Desired Configuration。" : "Save Site Desired Configuration, then Activate Desired Configuration when required."}</p></div></header>
-        <div className="documentMockScreen" aria-label={zh ? "步驟 7：Site Configuration 與 Runtime Activation 操作畫面示例" : "Step 7 illustrative Site Configuration and Runtime Activation screen"}>
+        <header><span>5</span><div><strong>{zh ? "Site 設定與 Runtime 就緒" : "Configure Sites and confirm Runtime readiness"}</strong><p>{zh ? "保存 Site Desired Configuration，必要時再 Activate Desired Configuration。" : "Save Site Desired Configuration, then Activate Desired Configuration when required."}</p></div></header>
+        <div className="documentMockScreen" aria-label={zh ? "步驟 5：Site Configuration 與 Runtime Activation 操作畫面示例" : "Step 5 illustrative Site Configuration and Runtime Activation screen"}>
           <div className="documentMockToolbar"><b>Sites</b><span>8 Reported</span></div>
           <div className="documentMockStatusRow"><b>Site 1</b><span data-tone="good">Ready</span><span>Enabled</span></div>
           <div className="documentMockForm">
@@ -814,12 +749,10 @@ function TopicContent({ topic, zh }: { topic: Topic; zh: boolean }) {
       ["Targeting", "Facility / PPU / Site"],
       ["Programming", "共用 Programming Job 語意"],
       ["Diagnostics", "Site / Job / Operator Log"],
-      ["Settings", "Gateway / Mock"],
     ] : [
       ["Targeting", "Facility / PPU / Site"],
       ["Programming", "Shared Programming Job semantics"],
       ["Diagnostics", "Site / Job / Operator Log"],
-      ["Settings", "Gateway / Mock"],
     ];
 
     return (
@@ -827,11 +760,11 @@ function TopicContent({ topic, zh }: { topic: Topic; zh: boolean }) {
         <header className="documentGuideHeader">
           <p className="documentEyebrow">EMODE · ENGINEERING OPERATION</p>
           <h1>{zh ? "EMode 操作總覽" : "EMode Overview"}</h1>
-          <p className="documentLead">{zh ? "EMode 是 Engineering Mode（工程模式），用於工程開發、驗證、診斷與設定。它保留與 PMode 共用的 Programming Job 語意，但增加工程 targeting、單 Site 操作、診斷資訊、Gateway 與 Mock 設定。" : "EMode means Engineering Mode. It is used for engineering development, validation, diagnostics, and configuration while sharing Programming Job semantics with PMode and adding engineering targeting, direct Site actions, Gateway, and Mock settings."}</p>
+          <p className="documentLead">{zh ? "EMode 是 Engineering Mode（工程模式），用於工程開發、驗證、診斷與設定。它保留與 PMode 共用的 Programming Job 語意，但增加工程 targeting、單 Site 操作與診斷資訊。" : "EMode means Engineering Mode. It is used for engineering development, validation, diagnostics, and configuration while sharing Programming Job semantics with PMode and adding engineering targeting, direct Site actions, and diagnostics."}</p>
         </header>
 
         <DocumentSetupOverview
-          title={zh ? "EMode　4 個主要能力" : "EMode · 4 primary capabilities"}
+          title={zh ? "EMode　3 個主要能力" : "EMode · 3 primary capabilities"}
           subtitle={zh ? "Engineering mode 的差異在 targeting、診斷與直接操作，不是另一套 Programming Job 定義。" : "Engineering mode differs in targeting, diagnostics, and direct operations, not in creating a second Programming Job definition."}
           steps={overviewSteps}
         />
@@ -868,17 +801,13 @@ function TopicContent({ topic, zh }: { topic: Topic; zh: boolean }) {
     const setupSteps: Array<[string, string]> = zh ? [
       ["連線 PPU", "建立 PPU Connection"],
       ["確認 PPU 狀態", "確認身分與健康"],
-      ["註冊燒錄權限", "申請 Managed Programming admission"],
-      ["選擇受管操作", "指定 Managed Operations PPU"],
-      ["網路設定", "設定 Desired Network"],
+      ["註冊燒錄權限", "配對並註冊"],
       ["Platform 維護", "Bootstrap / Runtime 維護"],
       ["Site 設定與就緒", "設定 Sites 並確認 Runtime"],
     ] : [
       ["Connect PPU", "Create the PPU connection"],
       ["Confirm PPU state", "Verify identity and health"],
-      ["Register programming", "Admit Managed Programming"],
-      ["Select managed target", "Choose the Managed Operations PPU"],
-      ["Configure network", "Set Desired Network"],
+      ["Register programming", "Pair and register"],
       ["Maintain Platform", "Maintain Bootstrap / Runtime"],
       ["Configure Sites & ready", "Configure Sites and confirm Runtime"],
     ];
@@ -890,13 +819,13 @@ function TopicContent({ topic, zh }: { topic: Topic; zh: boolean }) {
           <h1>{zh ? "PPU 設定" : "PPU Setup"}</h1>
           <p className="documentLead">
             {zh
-              ? "PPU Setup 說明如何連線並註冊 PPU，以及設定網路、Platform 與 Sites。先看完整步驟，再依序完成每個設定；每一步的操作畫面示例顯示在右側。"
-              : "PPU Setup explains how to connect and register a PPU, then configure its network, Platform, and Sites. Review the complete flow first, then follow each step; operation-screen examples are shown at right."}
+              ? "PPU Setup 說明如何連線並註冊 PPU，以及設定 Platform 與 Sites。先看完整步驟，再依序完成每個設定；每一步的操作畫面示例顯示在右側。"
+              : "PPU Setup explains how to connect and register a PPU, then configure its Platform and Sites. Review the complete flow first, then follow each step; operation-screen examples are shown at right."}
           </p>
         </header>
 
         <DocumentSetupOverview
-          title={zh ? "設定總覽　共 7 個大步驟" : "Setup overview · 7 major steps"}
+          title={zh ? "設定總覽　共 5 個大步驟" : "Setup overview · 5 major steps"}
           subtitle={zh ? "先了解完整流程與工作量，再往下依序完成各步驟。" : "Review the whole flow and expected work before following the detailed procedure."}
           steps={setupSteps}
         />
@@ -905,7 +834,7 @@ function TopicContent({ topic, zh }: { topic: Topic; zh: boolean }) {
           <ul>
             <li>{zh ? "PPU Connection / Registration、Platform Maintenance 與 Site Configuration 是獨立管理領域。" : "PPU Connection / Registration, Platform Maintenance, and Site Configuration are separate management domains."}</li>
             <li>{zh ? "Healthy 不代表所有 capability 都存在；Not Supported 也不代表 PPU 故障。" : "Healthy does not mean every capability exists, and Not Supported does not mean the PPU is faulty."}</li>
-            <li>{zh ? "Registration 只控制 Managed Programming admission；Platform Maintenance 有獨立授權邊界。" : "Registration controls Managed Programming admission only; Platform Maintenance has a separate authorization boundary."}</li>
+            <li>{zh ? "配對授權 Platform Maintenance；Registration 另外控制 Managed Programming admission。兩者都從 Register 開始。" : "Pairing authorizes Platform Maintenance; Registration separately controls Managed Programming admission. Both start from Register."}</li>
           </ul>
         </DocumentCallout>
 
@@ -915,7 +844,7 @@ function TopicContent({ topic, zh }: { topic: Topic; zh: boolean }) {
               <DocumentSectionHeading number={1} title={zh ? "連線 PPU" : "Connect the PPU"} summary={zh ? "將 PPU 加入 Control Station，建立已知連線。" : "Add the PPU to the Control Station as a known connection."} />
               <div className="documentSubsection">
                 <h3><span>1.1</span>{zh ? "新增 PPU 連線" : "Add PPU Connection"}</h3>
-                <p>{zh ? "進入 Engineering Mode → PPU → Registration，按 + Add PPU Connection，輸入下列資訊後按 Add Connection。" : "Open Engineering Mode → PPU → Registration, select + Add PPU Connection, enter the following values, then select Add Connection."}</p>
+                <p>{zh ? "進入 Engineering Mode → PPU，按 + Add PPU，輸入下列資訊後按 Add Connection。" : "Open Engineering Mode → PPU, select + Add PPU, enter the following values, then select Add Connection."}</p>
                 <DocumentDataTable
                   headers={zh ? ["欄位", "說明", "範例"] : ["Field", "Description", "Example"]}
                   rows={[
@@ -946,58 +875,39 @@ function TopicContent({ topic, zh }: { topic: Topic; zh: boolean }) {
                 ]}
               />
               <DocumentCallout tone="success" label={zh ? "PPU 準備就緒" : "PPU readiness"}>
-                <p>{zh ? "所有 Registration prerequisites 都通過後，才能進入下一步。Stale 或 Unknown observation 不足以註冊。" : "All Registration prerequisites must pass before continuing. Stale or Unknown observations are not sufficient for Registration."}</p>
+                <p>{zh ? "Manager 註冊前會再檢查一次這些條件。Stale 或 Unknown observation 不足以註冊。" : "Manager checks these conditions again before it registers the PPU. Stale or Unknown observations are not sufficient for Registration."}</p>
               </DocumentCallout>
             </section>
 
             <section className="documentProcedureSection">
               <DocumentSectionHeading number={3} title={zh ? "註冊燒錄權限" : "Register programming admission"} summary={zh ? "將 PPU 納入 Managed Programming。" : "Admit the PPU to Managed Programming."} />
               <div className="documentSubsection">
-                <h3><span>3.1</span>{zh ? "Validate & Register for Programming" : "Validate & Register for Programming"}</h3>
-                <p>{zh ? "當 Registration Readiness 全部通過後，按 Validate & Register for Programming。成功後 lifecycle 會成為 Commissioned，UI 顯示 Registered。" : "When all Registration Readiness checks pass, select Validate & Register for Programming. The lifecycle becomes Commissioned and the UI reports Registered."}</p>
+                <h3><span>3.1</span>Register</h3>
+                <p>{zh ? "選擇 PPU 後按 Register — Start PPU Button Enrollment，按住 PPU 的配對按鈕 3 秒，再按 Register — Complete Enrollment。Runtime 與 Compatibility 通過後按 Register，畫面顯示 Registered。不支援配對的 PPU 直接依連線與健康狀態註冊。" : "Choose the PPU and select Register — Start PPU Button Enrollment, hold the PPU enrollment button for 3 seconds, then select Register — Complete Enrollment. When Runtime and Compatibility pass, select Register; the page reports Registered. A PPU that does not support pairing registers directly on its connectivity and health."}</p>
               </div>
-              <DocumentCallout tone="warning" label={zh ? "重要：Registration 與 Platform Maintenance 分離" : "Important — Registration is separate from Platform Maintenance"}>
-                <p>{zh ? "Registration 只控制 Managed Programming admission，不會授權 Platform Maintenance。" : "Registration controls Managed Programming admission only; it does not authorize Platform Maintenance."}</p>
+              <DocumentCallout tone="warning" label={zh ? "重要：配對與 Registration 是兩件事" : "Important — pairing and Registration are separate"}>
+                <p>{zh ? "配對只授權 Platform Maintenance，並取代先前的 Controller；完成 Registration 才能燒錄。" : "Pairing only authorizes Platform Maintenance and replaces any previous controller. Programming needs Registration as well."}</p>
               </DocumentCallout>
             </section>
 
             <section className="documentProcedureSection">
-              <DocumentSectionHeading number={4} title={zh ? "選擇受管操作 PPU" : "Select the Managed Operations PPU"} summary={zh ? "指定目前 Managed Programming 的目標 PPU。" : "Choose the current target PPU for Managed Programming."} />
-              <p>{zh ? "對已 Registered 的 PPU 按 Use for Managed Operations。之後 PMode / EMode 的 managed workflow 會透過 Manager 對這台 PPU 執行工作。" : "For a Registered PPU, select Use for Managed Operations. Managed PMode / EMode workflows then route through Manager to that PPU."}</p>
-            </section>
-
-            <section className="documentProcedureSection">
-              <DocumentSectionHeading number={5} title={zh ? "網路設定" : "Configure the PPU network"} summary={zh ? "設定 PPU Desired Network，並由 Manager 管理 Static IPv4 commissioning。" : "Configure Desired Network and let Manager own Static IPv4 commissioning."} />
-              <p>{zh ? "完成 Registration 後，可在 PPU Network Configuration 查看 Interface、Desired Mode、Activation、Revision 與 Manager Txn。需要修改時按 Configure Network。" : "After Registration, PPU Network Configuration shows Interface, Desired Mode, Activation, Revision, and Manager Txn. Select Configure Network to edit it."}</p>
-              <DocumentDataTable
-                headers={zh ? ["模式 / 狀態", "說明", "操作重點"] : ["Mode / State", "Description", "Operator note"]}
-                rows={[
-                  ["DHCP", zh ? "保存 DHCP Desired State。" : "Stores DHCP Desired State.", zh ? "是否立即套用取決於 Network Activation capability。" : "Immediate application depends on Network Activation capability."],
-                  ["Static IPv4", zh ? "設定 IPv4 Address、Prefix Length、Default Gateway 與 DNS Servers。" : "Configures IPv4 Address, Prefix Length, Default Gateway, and DNS Servers.", zh ? "由 Manager 擁有 commissioning transaction。" : "Manager owns the commissioning transaction."],
-                  ["Not Supported", zh ? "此 PPU Profile 沒有 Network Activation capability。" : "The PPU profile does not expose Network Activation capability.", zh ? "Capability boundary，不是 runtime fault。" : "Capability boundary, not a runtime fault."],
-                ]}
-              />
-              <p>{zh ? "Static IPv4 commissioning 流程為：保存 Desired → PPU 啟用候選位址 → Manager 重新連線候選 Endpoint → 驗證相同 ppu_id → PPU commit → Manager 更新 Plasma Gateway Endpoint。Browser 不直接改寫已註冊的 Endpoint。" : "Static IPv4 commissioning is Manager-owned: save Desired → PPU activates the candidate address → Manager reconnects to the candidate Endpoint → verifies the same ppu_id → PPU commits → Manager updates the Plasma Gateway Endpoint. The Browser does not directly rewrite the registered Endpoint."}</p>
-            </section>
-
-            <section className="documentProcedureSection">
-              <DocumentSectionHeading number={6} title={zh ? "Platform 維護" : "Maintain the Platform"} summary={zh ? "使用獨立的 Platform Maintenance boundary 維護 Bootstrap 與 Runtime。" : "Use the separate Platform Maintenance boundary for Bootstrap and Runtime maintenance."} />
-              <p>{zh ? "進入 PPU → Platform。此頁負責 Bootstrap、Runtime、Platform Release、Platform Maintenance authorization 與 PS Loop Test；與 Programming Registration lifecycle 分離。" : "Open PPU → Platform. This surface owns Bootstrap, Runtime, Platform Release, Platform Maintenance authorization, and the PS Loop Test; it is separate from the Programming Registration lifecycle."}</p>
+              <DocumentSectionHeading number={4} title={zh ? "Platform 維護" : "Maintain the Platform"} summary={zh ? "以一個套件安裝、更新或修復 Bootstrap 與 Runtime。" : "One package installs, updates or repairs Bootstrap and Runtime."} />
+              <p>{zh ? "在 PPU 頁選擇 PPU，使用 Update。PPU 必須已配對，但不必先註冊。" : "On the PPU page, choose the PPU and use Update. The PPU must be paired; it does not have to be registered."}</p>
               <div className="documentCompactProcedure">
                 {(zh ? [
                   "選擇已知 PPU 並確認 Bootstrap / Platform capability",
-                  "輸入 Platform Maintenance Pairing Token 並完成授權",
-                  "選擇 Platform Release package 與 SHA-256 sidecar",
-                  "確認 PPU ID / Facility ID / Display Name",
-                  "按 Update with the PPU Release package",
-                  "等待 Runtime Active，必要時執行 Run PS Loop Test",
+                  "尚未配對時，先用 Register 配對",
+                  "選擇 PPU Release Package",
+                  "首次安裝時，確認 PPU ID / Facility ID / Display Name",
+                  "按 Update",
+                  "等待 Runtime Active，必要時到 Diagnostics 選擇這台 PPU 並測試",
                 ] : [
                   "Select a known PPU and confirm Bootstrap / Platform capability",
-                  "Enter the Platform Maintenance Pairing Token and select Authorize Platform Maintenance",
-                  "Select the Platform Release package and SHA-256 sidecar",
-                  "Confirm PPU ID / Facility ID / Display Name",
-                  "Select Update with the PPU Release package",
-                  "Wait for Runtime Active and run the PS Loop Test when needed",
+                  "If it is not paired yet, pair it with Register first",
+                  "Select the PPU Release Package",
+                  "On a first install, confirm PPU ID / Facility ID / Display Name",
+                  "Select Update",
+                  "Wait for Runtime Active; when needed, choose this PPU in Diagnostics and test it",
                 ]).map((step, index) => <div key={step}><span>{index + 1}</span><p>{step}</p></div>)}
               </div>
               <DocumentCallout label={zh ? "Platform Maintenance · Not Supported" : "Platform Maintenance · Not Supported"}>
@@ -1006,10 +916,10 @@ function TopicContent({ topic, zh }: { topic: Topic; zh: boolean }) {
             </section>
 
             <section className="documentProcedureSection">
-              <DocumentSectionHeading number={7} title={zh ? "Site 設定與就緒確認" : "Configure Sites and confirm readiness"} summary={zh ? "設定 Site Desired Configuration，必要時套用 Runtime，再確認可進入 Programming。" : "Configure Site Desired State, apply Runtime when needed, then confirm Programming readiness."} />
+              <DocumentSectionHeading number={5} title={zh ? "Site 設定與就緒確認" : "Configure Sites and confirm readiness"} summary={zh ? "設定 Site Desired Configuration，必要時套用 Runtime，再確認可進入 Programming。" : "Configure Site Desired State, apply Runtime when needed, then confirm Programming readiness."} />
               <div className="documentSubsection">
-                <h3><span>7.1</span>{zh ? "Site Configuration" : "Site Configuration"}</h3>
-                <p>{zh ? "進入 PPU → Sites。Ready / Busy / Fault / Enabled Sites / Topology Source / Active Execution 是 Observed Runtime State；是否能修改 Site Desired Configuration 是另一個 capability。" : "Open PPU → Sites. Ready / Busy / Fault / Enabled Sites / Topology Source / Active Execution are Observed Runtime State. Site Desired Configuration write support is a separate capability."}</p>
+                <h3><span>5.1</span>{zh ? "Site Configuration" : "Site Configuration"}</h3>
+                <p>{zh ? "在 PPU 頁展開 Sites。Ready / Busy / Fault 是 Observed Runtime State；是否能修改 Site Desired Configuration 是另一個 capability。" : "On the PPU page, open Sites. Ready / Busy / Fault are Observed Runtime State. Site Desired Configuration write support is a separate capability."}</p>
                 <DocumentDataTable
                   headers={zh ? ["設定", "說明", "注意"] : ["Setting", "Description", "Note"]}
                   rows={[
@@ -1021,14 +931,14 @@ function TopicContent({ topic, zh }: { topic: Topic; zh: boolean }) {
                 <p>{zh ? "Plasma 明確區分 Draft → Desired → Runtime。Save 只更新 Desired Configuration，不代表 running Plasma Server 已套用。" : "Plasma explicitly separates Draft → Desired → Runtime. Save updates Desired Configuration only; it does not mean the running Plasma Server has applied it."}</p>
               </div>
               <div className="documentSubsection">
-                <h3><span>7.2</span>{zh ? "Runtime Activation" : "Runtime Activation"}</h3>
+                <h3><span>5.2</span>{zh ? "Runtime Activation" : "Runtime Activation"}</h3>
                 <p>{zh ? "若 PPU 支援 Runtime Activation，可按 Activate Desired Configuration。這是 PPU-level 操作；有 active Site execution 時會被拒絕。" : "If the PPU supports Runtime Activation, select Activate Desired Configuration. This is a PPU-level operation and is rejected while Site execution is active."}</p>
                 <DocumentCallout label={zh ? "Runtime Activation · Not Supported" : "Runtime Activation · Not Supported"}>
                   <p>{zh ? "表示目前 PPU Profile 沒有此 capability，而不是 runtime fault。" : "The current PPU profile does not expose this capability; it is not a runtime fault."}</p>
                 </DocumentCallout>
               </div>
               <div className="documentSubsection">
-                <h3><span>7.3</span>{zh ? "狀態判讀" : "State interpretation"}</h3>
+                <h3><span>5.3</span>{zh ? "狀態判讀" : "State interpretation"}</h3>
                 <DocumentDataTable
                   headers={zh ? ["狀態", "意義", "Operator 判讀"] : ["State", "Meaning", "Operator interpretation"]}
                   rows={[
@@ -1042,40 +952,38 @@ function TopicContent({ topic, zh }: { topic: Topic; zh: boolean }) {
                 />
               </div>
               <div className="documentSubsection">
-                <h3><span>7.4</span>{zh ? "初次設定路徑" : "First-time setup paths"}</h3>
+                <h3><span>5.4</span>{zh ? "初次設定路徑" : "First-time setup paths"}</h3>
                 <p>{zh ? "依 PPU 目前是否已安裝 Runtime，初次設定有兩條常見路徑；兩者最後都必須回到相同的 Registration、Site 與 Programming readiness 判定。" : "First-time setup normally follows one of two paths depending on whether Runtime is already installed. Both paths converge on the same Registration, Site, and Programming readiness gates."}</p>
                 <h4>{zh ? "已有 Runtime 的 PPU" : "Runtime-present PPU"}</h4>
                 <div className="documentCompactProcedure">
                   {(zh ? [
-                    "確認 PPU 網路可達並 Add PPU Connection",
+                    "確認 PPU 網路可達並 + Add PPU",
                     "確認 PPU ID / Connectivity / Health",
-                    "Validate & Register for Programming",
-                    "Use for Managed Operations",
-                    "視需要設定 Network 與 Site Desired Configuration",
+                    "Register",
+                    "視需要設定 Site Desired Configuration",
                     "必要時執行 Runtime Activation，最後進入 Programming 驗證",
                   ] : [
-                    "Confirm PPU network reachability and Add PPU Connection",
+                    "Confirm PPU network reachability and + Add PPU",
                     "Confirm PPU ID / Connectivity / Health",
-                    "Validate & Register for Programming",
-                    "Use for Managed Operations",
-                    "Configure Network and Site Desired Configuration when needed",
+                    "Register",
+                    "Configure Site Desired Configuration when needed",
                     "Run Runtime Activation when needed, then proceed to Programming validation",
                   ]).map((step, index) => <div key={step}><span>{index + 1}</span><p>{step}</p></div>)}
                 </div>
                 <h4>{zh ? "Bootstrap-only PPU" : "Bootstrap-only PPU"}</h4>
                 <div className="documentCompactProcedure">
                   {(zh ? [
-                    "完成 Bootstrap factory provisioning 並 Add PPU Connection",
-                    "進入 Platform 並 Authorize Platform Maintenance",
-                    "部署 PPU Platform Release / Runtime，確認 Runtime Active",
-                    "回到 Registration，Validate & Register for Programming",
+                    "完成 Bootstrap factory provisioning 並 + Add PPU",
+                    "用 Register 配對",
+                    "用 Update 安裝 PPU Platform Release / Runtime，確認 Runtime Active",
+                    "再按 Register 完成註冊",
                     "設定 Sites，必要時執行 Runtime Activation",
                     "完成 Programming qualification",
                   ] : [
-                    "Complete Bootstrap factory provisioning and Add PPU Connection",
-                    "Open Platform and Authorize Platform Maintenance",
-                    "Deploy the PPU Platform Release / Runtime and confirm Runtime Active",
-                    "Return to Registration and Validate & Register for Programming",
+                    "Complete Bootstrap factory provisioning and + Add PPU",
+                    "Pair it with Register",
+                    "Install the PPU Platform Release / Runtime with Update and confirm Runtime Active",
+                    "Select Register again to register it",
                     "Configure Sites and run Runtime Activation when needed",
                     "Complete Programming qualification",
                   ]).map((step, index) => <div key={step}><span>{index + 1}</span><p>{step}</p></div>)}
@@ -1230,57 +1138,6 @@ function TopicContent({ topic, zh }: { topic: Topic; zh: boolean }) {
       </article>
     );
   }
-
-  if (topic === "gateway-settings") {
-    const overviewSteps: Array<[string, string]> = zh ? [
-      ["Request Timeout", "單次 PPU request 等待時間"],
-      ["Retry Count", "暫時性通訊錯誤的追加重試"],
-    ] : [
-      ["Request Timeout", "Wait time for one PPU request"],
-      ["Retry Count", "Additional retries for transient communication errors"],
-    ];
-
-    return (
-      <article className="documentArticle documentArticleGuide">
-        <header className="documentGuideHeader">
-          <p className="documentEyebrow">EMODE · SETTINGS · GATEWAY</p>
-          <h1>{zh ? "Gateway 設定說明" : "Gateway Settings"}</h1>
-          <p className="documentLead">{zh ? "Gateway Settings 目前只提供兩個直接可修改欄位：PPU Request Timeout 與 PPU Retry Count。不要把 system-managed backoff 或其他 runtime 行為誤認為可設定項目。" : "Gateway Settings currently exposes only two directly editable fields: PPU Request Timeout and PPU Retry Count. Do not treat system-managed backoff or other runtime behavior as configurable fields."}</p>
-        </header>
-
-        <DocumentSetupOverview
-          title={zh ? "設定總覽　2 個可編輯欄位" : "Settings overview · 2 editable fields"}
-          subtitle={zh ? "設定面保持小而明確；只描述 UI 現在真的可以修改的 policy。" : "Keep the settings surface small and explicit; document only policy that the current UI actually edits."}
-          steps={overviewSteps}
-        />
-
-        <div className="documentGuideBody">
-          <div className="documentGuideMain">
-            <section className="documentProcedureSection">
-              <DocumentSectionHeading number={1} title={zh ? "可編輯設定" : "Editable settings"} summary={zh ? "這兩個欄位共同形成目前 Gateway 通訊 policy。" : "These two fields form the current Gateway communication policy."} />
-              <DocumentDataTable
-                headers={[zh ? "欄位" : "Field", zh ? "目前定義" : "Current definition"]}
-                rows={[
-                  ["PPU Request Timeout", zh ? "單次 PPU request 的等待時間。預設 10 秒，可設定 1–120 秒。" : "Wait time for one PPU request. Default 10 seconds; range 1–120 seconds."],
-                  ["PPU Retry Count", zh ? "暫時性 PPU 通訊錯誤的追加重試次數。預設 3，可設定 0–10；retry backoff 由系統自動管理，不可設定。" : "Additional retries for transient PPU communication errors. Default 3; range 0–10. Retry backoff is system-managed and is not configurable."],
-                ]}
-              />
-            </section>
-
-            <section className="documentProcedureSection">
-              <DocumentSectionHeading number={2} title={zh ? "Batch policy snapshot" : "Batch policy snapshot"} summary={zh ? "已 START 的 Batch 保留當時凍結的 Gateway policy；修改只影響下一個 Batch。" : "A started Batch keeps the Gateway policy frozen at START; later edits affect only the next Batch."} />
-              <DocumentCallout tone="warning" label={zh ? "修改不會回寫正在執行的 Batch" : "Edits do not rewrite a running Batch"}>
-                <p>{zh ? "套用設定後應確認 revision 更新；正在執行的 Batch 仍使用 START 時的 policy snapshot。" : "After applying settings, confirm the revision advances. A running Batch continues using the policy snapshot frozen at START."}</p>
-              </DocumentCallout>
-            </section>
-          </div>
-
-          <DocumentTopicExampleRail topic={topic} zh={zh} />
-        </div>
-      </article>
-    );
-  }
-
 
   return (
     <article className="documentArticle documentArticleGuide">

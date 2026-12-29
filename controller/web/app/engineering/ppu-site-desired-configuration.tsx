@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useI18n } from "../i18n";
 import {
   getManagerPpuSites,
   type ManagerRegistryEntry,
@@ -17,30 +18,31 @@ type Props = {
 type SiteDesiredCapabilityState = "checking" | "supported" | "unsupported";
 
 function SiteConfigurationCapabilitySummary({ state }: { state: Exclude<SiteDesiredCapabilityState, "supported"> }) {
+  const { t } = useI18n();
   const unsupported = state === "unsupported";
   return (
     <section className="ppuSiteCard ppuCapabilitySummaryCard" aria-label="Programming configuration capabilities">
       <header className="ppuSiteCardHeader">
         <div>
-          <small>CAPABILITIES</small>
-          <h3>Programming Configuration</h3>
-          <p className="ppuSiteHeaderNote">Observed Site topology is independent from configuration and Runtime-activation capability.</p>
+          <small>{t("CAPABILITIES")}</small>
+          <h3>{t("Programming Configuration")}</h3>
+          <p className="ppuSiteHeaderNote">{t("Observed Site topology is independent from configuration and Runtime-activation capability.")}</p>
         </div>
       </header>
       <div className="ppuCapabilitySummaryGrid">
         <div>
-          <span>Site Desired Configuration</span>
-          <strong>{unsupported ? "Not Supported" : "Checking"}</strong>
+          <span>{t("Site Desired Configuration")}</span>
+          <strong>{t(unsupported ? "Not Supported" : "Checking")}</strong>
         </div>
         <div>
-          <span>Runtime Activation</span>
-          <strong>{unsupported ? "Not Supported" : "Checking"}</strong>
+          <span>{t("Runtime Activation")}</span>
+          <strong>{t(unsupported ? "Not Supported" : "Checking")}</strong>
         </div>
       </div>
       <p className="ppuCapabilityBoundaryNote">
-        {unsupported
+        {t(unsupported
           ? "This PPU profile exposes observed Sites but not the Site-settings route. This is a capability boundary, not a runtime fault."
-          : "Checking whether this PPU profile exposes Site Desired Configuration and Runtime Activation."}
+          : "Checking whether this PPU profile exposes Site Desired Configuration and Runtime Activation.")}
       </p>
     </section>
   );

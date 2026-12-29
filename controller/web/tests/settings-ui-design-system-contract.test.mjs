@@ -7,7 +7,6 @@ const sharedCss = await readFile(new URL("../app/operator-ui/settings-ui.css", i
 const sharedSurfaceCss = await readFile(new URL("../app/operator-ui/operator-surface-primitives.css", import.meta.url), "utf8");
 const loopbackCss = await readFile(new URL("../app/engineering/loopback-test.css", import.meta.url), "utf8");
 const diagnosticsCss = await readFile(new URL("../app/engineering/diagnostics-test-page.css", import.meta.url), "utf8");
-const gateway = await readFile(new URL("../app/engineering/gateway-settings.tsx", import.meta.url), "utf8");
 const mock = await readFile(new URL("../app/engineering/mock-runtime-settings.tsx", import.meta.url), "utf8");
 const mockCss = await readFile(new URL("../app/engineering/mock-runtime-settings.css", import.meta.url), "utf8");
 const page = await readFile(new URL("../app/engineering/page.tsx", import.meta.url), "utf8");
@@ -30,10 +29,8 @@ test("Engineering Settings exposes one canonical shared primitive set", () => {
   assert.match(sharedCss, /@import "\.\/operator-surface-primitives\.css"/);
 });
 
-test("Gateway and Mock consume shared Settings UI instead of owning duplicate visual systems", () => {
-  assert.match(gateway, /from "\.\.\/operator-ui\/settings-ui"/);
+test("Mock Settings consume the shared Settings UI instead of owning a duplicate visual system", () => {
   assert.match(mock, /from "\.\.\/operator-ui\/settings-ui"/);
-  assert.doesNotMatch(gateway, /gateway-settings\.css/);
 
   for (const forbiddenLocalRule of [
     "mockRuntimeHeader",
@@ -48,24 +45,15 @@ test("Gateway and Mock consume shared Settings UI instead of owning duplicate vi
   assert.match(mockCss, /\.mockOperationTable/);
 });
 
-test("Gateway composition follows the approved shared Settings structure", () => {
+test("Mock Settings composition follows the approved shared Settings structure", () => {
   assert.match(mock, /title=\{text\.title\}/);
   assert.match(mock, /subtitle=\{text\.subtitle\}/);
   assert.match(mock, /<SettingsCard ariaLabel="Mock runtime controls">/);
   assert.match(mock, /<SettingsGrid columns=\{3\}>/);
-
-  assert.match(gateway, /title=\{text\.title\}/);
-  assert.match(gateway, /subtitle=\{text\.subtitle\}/);
-  assert.match(gateway, /<SettingsCard ariaLabel="Plasma Gateway Communication Settings">/);
-  assert.match(gateway, /<SettingsGrid columns=\{3\}>/);
-  assert.doesNotMatch(gateway, /SettingsTabs/);
 });
 
-test("Gateway stays in EMode and Mock has a separate entry while sharing visual primitives", () => {
+test("Mock Settings have a separate entry outside EMode navigation", () => {
   assert.doesNotMatch(page, /MockRuntimeSettingsPanel|settingsSection|mockLabel|data-settings-group="simulation"/);
-  assert.match(page, /<GatewaySettingsPanel \/>/);
-  assert.match(page, /settingsSurfaceActive = active === "settings"/);
-  assert.match(page, /settingsSurfaceActive \? "settingsActive"/);
   assert.doesNotMatch(page, /\["mock", "engineering\.settings"/);
 });
 

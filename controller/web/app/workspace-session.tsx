@@ -18,13 +18,9 @@ export type SelectionMap = Record<string, Record<string, number[]>>;
 export type ProductionSet = SelectionMap;
 export type BatchSelection = SelectionMap;
 export type EngineeringSection =
-  | "overview"
-  | "ppu-sites"
   | "programming"
-  | "diagnostics"
-  | "logs"
-  | "tools"
-  | "settings";
+  | "ppu-sites"
+  | "diagnostics";
 
 type WorkspaceSessionContextValue = {
   hydrated: boolean;
@@ -68,7 +64,7 @@ export function WorkspaceSessionProvider({ children }: { children: ReactNode }) 
   const [pmodBatchSelection, setPmodBatchSelection] = useState<BatchSelection>({});
   const [pmodSelectorCollapsed, setPmodSelectorCollapsed] = useState(false);
 
-  const [emodeSection, setEmodeSection] = useState<EngineeringSection>("overview");
+  const [emodeSection, setEmodeSection] = useState<EngineeringSection>("programming");
   // Written only by useJobSetting; never a Batch, run or lease state.
   const [jobSettings] = useState(() => new Map<string, unknown>());
 

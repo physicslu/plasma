@@ -99,10 +99,10 @@ def test_immutable_preparation_runs_once_per_batch_not_per_cycle(tmp_path, repea
     b = Counted(tmp_path, repeat=repeat)
     batch = b.run()
     assert batch["outcome"] == "PASS" and batch["cycles"]["pass"] == repeat
-    # Batch-once: one Route load / resolution, one Image decode for the
-    # preparation (+1 for the Batch specification check), one Bundle build.
+    # Batch-once, before acceptance: one Route load / resolution, one Image
+    # decode and one Bundle build, all used by the run.
     assert b.local["prepare"] == 1 and b.local["routes"] == 1
-    assert b.local["_parse_request"] == 2 and b.workflow._bundle_builds == 1
+    assert b.local["_parse_request"] == 1 and b.workflow._bundle_builds == 1
     # ...while every Cycle keeps its own plan, start, run, Binding and Job.
     attempts = b.cycles()
     assert len(attempts) == repeat
@@ -129,7 +129,7 @@ def test_per_cycle_call_counts_before_and_after(tmp_path, repeat):
     # POLL-01 D3: the same Status proves readiness; nothing asks for it twice.
     assert b.http["GET /api/health/ready"] == 0
     assert b.http["POST /api/resource-reservations"] == 2
-    assert b.local["routes"] == 1 and b.local["_parse_request"] == 2
+    assert b.local["routes"] == 1 and b.local["_parse_request"] == 1
 
 
 def test_two_sites_share_one_preparation_with_their_own_bindings(tmp_path):

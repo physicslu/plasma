@@ -11,9 +11,10 @@ const REGISTRY_BROWSER_PREFIX = "/api/manager/registry";
 
 type RegistryBrowserPath = {
   alias: string;
-  resource: "entry" | "network" | "network-commissioning" | "sites" | "site" | "site-activation" | "bootstrap";
+  resource: "entry" | "network" | "network-commissioning" | "sites" | "site" | "site-activation" | "diagnostics" | "bootstrap";
   siteId?: number;
   bootstrapAction?: string;
+  diagnostic?: string;
 };
 
 function registryPath(request: Request): RegistryBrowserPath | null {
@@ -41,6 +42,9 @@ function registryPath(request: Request): RegistryBrowserPath | null {
   if (parts.length > 3) return null;
   if (parts.length === 2 && parts[1] === "network") return { alias, resource: "network" };
   if (parts.length === 2 && parts[1] === "network-commissioning") return { alias, resource: "network-commissioning" };
+  if (parts.length === 3 && parts[1] === "diagnostics" && (parts[2] === "loopback" || parts[2] === "openocd-control-plane")) {
+    return { alias, resource: "diagnostics", diagnostic: parts[2] };
+  }
   if (parts.length === 2 && parts[1] === "sites") return { alias, resource: "sites" };
   if (parts.length === 3 && parts[1] === "sites" && parts[2] === "activation") {
     return { alias, resource: "site-activation" };
@@ -164,6 +168,15 @@ async function relayResource(request: Request): Promise<Response> {
   }
   if (parsed.resource === "network-commissioning") {
     return await relayManagerNetworkCommissioningRequest(request, parsed.alias);
+  }
+  if (parsed.resource === "diagnostics") {
+    if (request.method !== "POST") {
+      return Response.json(
+        { ok: false, error: { code: "method_not_allowed", message: "A PPU diagnostic supports POST only" } },
+        { status: 405, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    return await relayManagerPpuAliasRequest(request, parsed.alias, `/api/engineering/diagnostics/${parsed.diagnostic}`);
   }
   if (parsed.resource === "sites") {
     if (request.method !== "GET") {

@@ -481,7 +481,7 @@ this host. The Manager and the Console stay on loopback. Off by default.
        @machine path_regexp ^/api/machine/([a-z0-9/]+|programming/work-orders(/[A-Za-z0-9][A-Za-z0-9._-]{0,63}(/(close|handler-events))?)?)$
        handle @machine {
            request_body {
-               max_size 29MB
+               max_size 29MiB
            }
            reverse_proxy 127.0.0.1:18190
        }

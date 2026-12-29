@@ -249,14 +249,19 @@ export async function enableControllerLiveUpdates(page: Page) {
   const credential = process.env.PLASMA_CONTROLLER_SSE_READ_TOKEN;
   if (!credential) throw new Error("Mock CD SSE read credential is not configured");
   await page.goto("/engineering");
-  await page.getByRole("button", { name: /系統設定|System Configuration/ }).first().click();
-  await page.getByRole("button", { name: "Plasma Gateway", exact: true }).click();
-  await page.getByLabel("SSE Read Token", { exact: true }).fill(credential);
-  const admission = page.waitForResponse(response => new URL(response.url()).pathname === "/api/manager/events" && response.request().method() === "POST");
-  await page.getByRole("button", { name: "Enable SSE", exact: true }).click();
-  const result = await admission;
-  expect(result.status(), "SSE admission HTTP status").toBe(204);
-  await expect(page.getByTestId("controller-sse-status")).toHaveText("SSE LIVE", { timeout: 20_000 });
+  // The Console has no control for this. Admit the credential through the same
+  // BFF route, then reload: the Console resumes from the HttpOnly session.
+  const status = await page.evaluate(async token => {
+    const response = await fetch("/api/manager/events", {
+      method: "POST", headers: { Authorization: `Bearer ${token}` }, credentials: "same-origin", cache: "no-store",
+    });
+    if (response.status === 204) window.sessionStorage.setItem("plasma-sse-enabled-v1", "1");
+    return response.status;
+  }, credential);
+  expect(status, "SSE admission HTTP status").toBe(204);
+  await page.reload();
+  await expect(page.locator('[data-programming-backend="manager"]'))
+    .toHaveAttribute("data-manager-observation", "live", { timeout: 20_000 });
 }
 
 /** Real Mock CD uses the dedicated Mock Demo, never the physical EMode surface. */

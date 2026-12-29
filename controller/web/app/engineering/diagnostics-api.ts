@@ -1,10 +1,12 @@
 import { PlasmaApiError } from "../plasma-api";
 
-export type LoopbackEndpoint = "ps" | "pl" | "ic";
+/** One test on the Diagnostics page: `alias` is the chosen PPU, `busy` while any test runs. */
+export type DiagnosticsTestProps = { alias: string; busy: boolean; onRunningChange: (running: boolean) => void };
+
 export type LoopbackPattern = "prbs" | "increment" | "zero" | "ones" | "aa" | "55" | "walking1" | "walking0";
 
 export type LoopbackCaseRequest = {
-  endpoint: LoopbackEndpoint;
+  endpoint: "ps";
   test_id: string;
   sequence: number;
   pattern: LoopbackPattern;
@@ -49,10 +51,10 @@ type ErrorPayload = {
 };
 
 export async function executePsLoopbackCase(
-  apiBase: string,
+  alias: string,
   request: LoopbackCaseRequest,
 ): Promise<LoopbackCaseResponse> {
-  const response = await fetch(`${apiBase}/api/engineering/diagnostics/loopback`, {
+  const response = await fetch(`/api/manager/registry/${encodeURIComponent(alias)}/diagnostics/loopback`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
@@ -79,6 +81,11 @@ export async function executePsLoopbackCase(
       502,
       "manager_relay_unverified",
       false,
+    );
+  }
+  if (success.manager.ppu_alias !== alias) {
+    throw new PlasmaApiError(
+      `The answer is from another PPU: ${success.manager.ppu_alias}`, 502, "diagnostic_target_mismatch", false,
     );
   }
   return success;

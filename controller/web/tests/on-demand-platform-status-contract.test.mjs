@@ -7,21 +7,20 @@ const source = path => readFile(new URL(`../app/engineering/${path}`, import.met
 
 // POLL-01: a full Bootstrap status makes the PPU verify every installed Bundle.
 test("an open page never re-reads a settled Platform status on a timer", async () => {
-  const [platform, overview, workspace] = await Promise.all([
-    source("ppu-runtime-deployment.tsx"), source("ppu-overview-page.tsx"), source("managed-programming-workspace.tsx"),
+  const [platform, page, workspace] = await Promise.all([
+    source("ppu-runtime-deployment.tsx"), source("ppu-page.tsx"), source("managed-programming-workspace.tsx"),
   ]);
   assert.equal(platform.match(/setInterval/g).length, 1);
   assert.match(platform, /if \(!unsettled \|\| busy === "deploy" \|\| busy === "bundle"\) return;\s*const timer = window\.setInterval/);
   assert.match(platform, /unsettled = statusError !== null \|\| pendingSubmission !== null \|\| deploymentInFlight/);
-  assert.match(overview, /\[selectedAlias, platformRequest, connectivity\.label, health\.label\]/);
-  assert.doesNotMatch(overview, /\[selectedAlias, registry, fleet\]/);
+  assert.match(page, /statusKey=\{`\$\{statusRequest\}:\$\{connectivity\.label\}:\$\{health\.label\}`\}/);
+  assert.match(platform, /if \(readKey\.current === statusKey\) return;/);
   assert.match(workspace, /\["platform-unknown", "maintenance"\]\.includes\(availability\.code\)\) timer = setTimeout\(refresh, PLATFORM_RETRY_MS\)/);
   assert.match(workspace, /\[programmingAlias, fleetState, platformRequest\]/);
 });
 
 test("a Platform status shows when it was read and can be read again", async () => {
-  assert.match(await source("ppu-runtime-deployment.tsx"), /Last checked: \{checkedAt/);
-  assert.match(await source("ppu-overview-page.tsx"), /last checked: \{platformCheckedAt/);
+  assert.match(await source("ppu-runtime-deployment.tsx"), /Last checked: \{time\}", \{ time: checkedAt/);
   const workspace = await source("managed-programming-workspace.tsx");
   assert.match(workspace, /last checked \{platform\?\.alias === selectedAlias/);
   assert.match(workspace, />Recheck<\/button>/);

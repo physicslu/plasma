@@ -2,11 +2,10 @@
 
 import { useMemo, useState } from "react";
 import { PlasmaApiError } from "../plasma-api";
-import { useWorkspaceSession } from "../workspace-session";
 import { useI18n } from "../i18n";
 import {
   executePsLoopbackCase,
-  type LoopbackEndpoint,
+  type DiagnosticsTestProps,
   type LoopbackPattern,
 } from "./diagnostics-api";
 import {
@@ -37,21 +36,12 @@ type LoopbackResultRow = {
   status: LoopbackResultStatus;
   details: string;
 };
-type LoopbackPathNode = {
-  label: string;
-  detail: string;
-  endpoint?: LoopbackEndpoint;
-};
 
-const loopbackPathNodes: LoopbackPathNode[] = [
+const loopbackPathNodes = [
   { label: "CONTROL CONSOLE", detail: "Operator UI" },
   { label: "PLASMA MANAGER", detail: "Fleet control plane" },
-  { label: "PS", detail: "Processing System", endpoint: "ps" },
-  { label: "PL", detail: "Programmable Logic", endpoint: "pl" },
-  { label: "IC", detail: "Diagnostic FW", endpoint: "ic" },
+  { label: "PS", detail: "Processing System" },
 ];
-const endpointIndex: Record<LoopbackEndpoint, number> = { ps: 2, pl: 3, ic: 4 };
-const endpointLabel: Record<LoopbackEndpoint, string> = { ps: "PS", pl: "PL", ic: "IC" };
 const patternLabels: Record<LoopbackPattern, string> = {
   prbs: "PRBS (Pseudo Random Binary Sequence)",
   increment: "Incrementing byte (00, 01, 02 … FF)",
@@ -66,19 +56,17 @@ const patternLabels: Record<LoopbackPattern, string> = {
 const copy = {
   "zh-TW": {
     eyebrow: "EMODE / DIAGNOSTICS / LOOPBACK TEST",
-    title: "Loopback Test",
-    description: "Production real-path loopback 測試，用來驗證 Control Console 經 Plasma Manager 到 PPU 後的 PS → PL → IC 各層資料路徑完整性。",
+    title: "PS Loopback",
+    description: "Production real-path loopback 測試，用來驗證 Control Console 經 Plasma Manager 到所選 PPU 的 PS 的資料路徑完整性。",
     help: "說明",
     pathTitle: "Loopback Path",
-    pathDescription: "選擇本次要測到的最遠 endpoint；Control Console、Plasma Manager 與前級節點會自動包含在測試路徑中。",
-    currentSelection: "目前選擇",
-    loopbackAt: "Loopback at",
+    pathDescription: "本測試實際經過的節點。",
     effectivePath: "Effective Path",
     dataTitle: "測試資料設定",
     pattern: "Pattern",
     seed: "Seed (Hex)",
     seedHint: "僅 PRBS pattern 使用；固定 seed 讓測試可以完全重現。",
-    transformPrefix: "Response contract 由所選 endpoint 決定；只有真正抵達該 endpoint 才能 PASS。",
+    transformPrefix: "只有真正抵達 PS 並原樣返回才能 PASS。",
     payloadTitle: "Payload 長度設定",
     mode: "Mode",
     single: "Single Length",
@@ -102,7 +90,6 @@ const copy = {
     startTest: "Start Test",
     reset: "Reset",
     psReady: "PS production real-path 已透過 Manager Phase 0 pass-through 啟用：Control Console (Browser) → Web BFF → Plasma Manager → PPU REST Gateway → Plasma Server → PS → Plasma Server → PPU REST Gateway → Plasma Manager → Web BFF → Control Console。此路徑不使用 MockInterface，也不會 fallback 到 Mock。",
-    laterEndpoint: "PL / IC real-path 尚未實作；選擇這些 endpoint 時 Start Test 會保持停用，不會產生假的 PASS / FAIL。",
     running: "Production real-path test 執行中",
     resultStatus: "LOOPBACK RESULT",
     resultPassText: "PS real-path 驗證完成，所有測試案例通過。",
@@ -123,9 +110,7 @@ const copy = {
     psSource: "PS source",
     payloadEcho: "Payload echo",
     qualificationTitle: "QUALIFICATION BOUNDARY",
-    qualificationDesc: "目前僅 PS 的 real-path 可執行；PL / IC 尚未實作，不會產生 synthetic PASS / FAIL。",
-    ready: "READY",
-    notEnabled: "NOT ENABLED",
+    qualificationDesc: "PASS 只證明到 PS 的路徑正常，不代表 PL、Site 或 IC 已驗證。",
     resultsTitle: "詳細測試案例",
     noResults: "尚未執行 production real-path test。",
     resultLength: "Length (bytes)",
@@ -136,23 +121,21 @@ const copy = {
     rtt: "RTT (ms)",
     result: "Result",
     details: "Details",
-    helpText: "節點實心表示包含在本次測試路徑；空心表示不包含。Control Console 與 Plasma Manager 是固定路徑節點，不是 endpoint；可選 endpoint 只有 PS、PL、IC。目前只有 PS endpoint 可執行。PS PASS 必須是 Control Console 的 Browser payload 實際穿過 Web BFF、Plasma Manager、PPU REST Gateway 與 Plasma Protocol v3.3 TCP 連線，由 Plasma Server PS handler 回傳；Browser 還會獨立驗證 Manager pass-through proof、PS source、Test ID、sequence、payload 與 CRC。",
+    helpText: "PS PASS 必須是 Control Console 的 Browser payload 實際穿過 Web BFF、Plasma Manager、PPU REST Gateway 與 Plasma Protocol v3.3 TCP 連線，由 Plasma Server PS handler 回傳；Browser 還會獨立驗證 Manager pass-through proof、PS source、Test ID、sequence、payload 與 CRC。",
   },
   "en-US": {
     eyebrow: "EMODE / DIAGNOSTICS / LOOPBACK TEST",
-    title: "Loopback Test",
-    description: "Production real-path loopback test for the Control Console-through-Plasma Manager path into PPU PS → PL → IC data-path integrity.",
+    title: "PS Loopback",
+    description: "Production real-path loopback test of the data path from the Control Console through the Plasma Manager to the PS of the chosen PPU.",
     help: "Help",
     pathTitle: "Loopback Path",
-    pathDescription: "Select the farthest endpoint to test. Control Console, Plasma Manager and every preceding node are included automatically.",
-    currentSelection: "Current Selection",
-    loopbackAt: "Loopback at",
+    pathDescription: "The nodes this test really crosses.",
     effectivePath: "Effective Path",
     dataTitle: "Test Data Configuration",
     pattern: "Pattern",
     seed: "Seed (Hex)",
     seedHint: "Used by PRBS only. A fixed seed keeps every test reproducible.",
-    transformPrefix: "The selected endpoint defines the response contract. PASS requires proof that the endpoint actually handled the payload.",
+    transformPrefix: "PASS requires proof that the PS actually handled and returned the payload.",
     payloadTitle: "Payload Length Configuration",
     mode: "Mode",
     single: "Single Length",
@@ -176,7 +159,6 @@ const copy = {
     startTest: "Start Test",
     reset: "Reset",
     psReady: "The PS production real path now uses the Manager Phase 0 pass-through: Control Console (Browser) → Web BFF → Plasma Manager → PPU REST Gateway → Plasma Server → PS → Plasma Server → PPU REST Gateway → Plasma Manager → Web BFF → Control Console. This path does not use MockInterface and never falls back to Mock.",
-    laterEndpoint: "PL / IC real-path execution is not implemented yet. Start Test stays disabled for those endpoints and no synthetic PASS / FAIL is produced.",
     running: "Production real-path test is running",
     resultStatus: "LOOPBACK RESULT",
     resultPassText: "PS real-path verification completed; all test cases passed.",
@@ -197,9 +179,7 @@ const copy = {
     psSource: "PS source",
     payloadEcho: "Payload echo",
     qualificationTitle: "QUALIFICATION BOUNDARY",
-    qualificationDesc: "Only the PS real path is executable today. PL / IC are not implemented and never produce synthetic PASS / FAIL.",
-    ready: "READY",
-    notEnabled: "NOT ENABLED",
+    qualificationDesc: "PASS proves only the path to the PS. It does not verify the PL, a Site or an IC.",
     resultsTitle: "Detailed Test Cases",
     noResults: "No production real-path test has been executed yet.",
     resultLength: "Length (bytes)",
@@ -210,7 +190,7 @@ const copy = {
     rtt: "RTT (ms)",
     result: "Result",
     details: "Details",
-    helpText: "A filled node is included in the test path; an empty node is excluded. Control Console and Plasma Manager are fixed path nodes, not endpoints; only PS, PL and IC are selectable endpoints. Only the PS endpoint executes today. A PS PASS requires the Control Console Browser payload to traverse the Web BFF, Plasma Manager, PPU REST Gateway and Plasma Protocol v3.3 TCP connection, be returned by the Plasma Server PS handler, and then pass independent Browser verification of the Manager relay proof, PS source, Test ID, sequence, payload and CRC.",
+    helpText: "A PS PASS requires the Control Console Browser payload to traverse the Web BFF, Plasma Manager, PPU REST Gateway and Plasma Protocol v3.3 TCP connection, be returned by the Plasma Server PS handler, and then pass independent Browser verification of the Manager relay proof, PS source, Test ID, sequence, payload and CRC.",
   },
 } as const;
 
@@ -309,11 +289,9 @@ function formatAverageMs(value: number | null): string {
   return value === null ? "—" : `${value.toFixed(3)} ms`;
 }
 
-export default function LoopbackTest() {
+export default function LoopbackTest({ alias, busy, onRunningChange }: DiagnosticsTestProps) {
   const { locale } = useI18n();
-  const { apiBase } = useWorkspaceSession();
   const text = copy[locale];
-  const [endpoint, setEndpoint] = useState<LoopbackEndpoint>("ps");
   const [pattern, setPattern] = useState<LoopbackPattern>("prbs");
   const [seed, setSeed] = useState("0x12345678");
   const [lengthMode, setLengthMode] = useState<LengthMode>("boundary");
@@ -329,19 +307,6 @@ export default function LoopbackTest() {
   const [running, setRunning] = useState(false);
   const [results, setResults] = useState<LoopbackResultRow[]>([]);
   const [runError, setRunError] = useState<string | null>(null);
-
-  const selectedIndex = endpointIndex[endpoint];
-  const effectivePath = endpoint === "ps"
-    ? "Control Console → Plasma Manager → PS → Plasma Manager → Control Console"
-    : endpoint === "pl"
-      ? "Control Console → Plasma Manager → PS → PL → PS → Plasma Manager → Control Console"
-      : "Control Console → Plasma Manager → PS → PL → IC → PL → PS → Plasma Manager → Control Console";
-
-  const transformText = endpoint === "ps"
-    ? "PS: RX[i] = TX[i] (echo)"
-    : endpoint === "pl"
-      ? "PL: NOT_READY — real-path execution is not implemented"
-      : "IC: NOT_READY — real-path execution is not implemented";
 
   const actualLengths = useMemo(() => {
     if (lengthMode === "single") return [positiveInteger(singleLength, 1)];
@@ -362,8 +327,7 @@ export default function LoopbackTest() {
     && actualLengths[actualLengths.length - 1] + positiveInteger(rangeStep, 1) <= positiveInteger(rangeEnd, 1);
 
   function reset() {
-    if (running) return;
-    setEndpoint("ps");
+    if (busy) return;
     setPattern("prbs");
     setSeed("0x12345678");
     setLengthMode("boundary");
@@ -380,7 +344,7 @@ export default function LoopbackTest() {
   }
 
   async function runPsLoopback(): Promise<void> {
-    if (running || endpoint !== "ps") return;
+    if (busy) return;
     const parsedSeed = parseSeed(seed);
     if (pattern === "prbs" && parsedSeed === null) {
       setRunError("PRBS seed must be 1..8 hexadecimal digits, optionally prefixed with 0x.");
@@ -396,6 +360,7 @@ export default function LoopbackTest() {
     setRunError(null);
     setResults([]);
     setRunning(true);
+    onRunningChange(true);
 
     try {
       for (const length of actualLengths) {
@@ -405,7 +370,7 @@ export default function LoopbackTest() {
           const rowId = `${testId}-${sequence}`;
           const startedAt = performance.now();
           try {
-            const response = await executePsLoopbackCase(apiBase, {
+            const response = await executePsLoopbackCase(alias, {
               endpoint: "ps",
               test_id: testId,
               sequence,
@@ -476,6 +441,7 @@ export default function LoopbackTest() {
       }
     } finally {
       setRunning(false);
+      onRunningChange(false);
     }
   }
 
@@ -511,23 +477,13 @@ export default function LoopbackTest() {
       {helpOpen && <DiagnosticsTestNotice>{text.helpText}</DiagnosticsTestNotice>}
 
       <DiagnosticsTestCard title={text.pathTitle} description={text.pathDescription} className="loopbackPathCard">
-        <div className="loopbackPath" aria-label="Control Console to IC loopback path">
+        <div className="loopbackPath" aria-label="Control Console to PS loopback path">
           {loopbackPathNodes.map((node, index) => (
             <div className="loopbackPathItem" key={node.label}>
               <span className="loopbackNodeLabel">{node.label}</span>
               <div className="loopbackNodeRow">
-                {index > 0 && <span className={`loopbackSegment ${index <= selectedIndex ? "active" : ""}`} aria-hidden="true" />}
-                {node.endpoint ? (
-                  <button
-                    type="button"
-                    className={`loopbackNode ${index <= selectedIndex ? "active" : ""}`}
-                    aria-label={`${node.label} loopback endpoint`}
-                    aria-pressed={node.endpoint === endpoint}
-                    onClick={() => setEndpoint(node.endpoint!)}
-                  />
-                ) : (
-                  <span className="loopbackNode active" aria-label={`${node.label} included`} />
-                )}
+                {index > 0 && <span className="loopbackSegment active" aria-hidden="true" />}
+                <span className="loopbackNode active" aria-label={`${node.label} included`} />
               </div>
               <small>{node.detail}</small>
             </div>
@@ -535,8 +491,7 @@ export default function LoopbackTest() {
         </div>
 
         <DiagnosticsTestNotice>
-          <strong>{text.currentSelection}: {endpointLabel[endpoint]} ({text.loopbackAt} {endpointLabel[endpoint]})</strong>
-          <span>{text.effectivePath}: {effectivePath}</span>
+          <span>{text.effectivePath}: Control Console → Plasma Manager → PPU {alias} PS → Plasma Manager → Control Console</span>
         </DiagnosticsTestNotice>
       </DiagnosticsTestCard>
 
@@ -545,7 +500,7 @@ export default function LoopbackTest() {
           <div className="diagnosticsFieldStack">
             <label className="diagnosticsField">
               <span>{text.pattern}</span>
-              <select value={pattern} onChange={event => setPattern(event.target.value as LoopbackPattern)} disabled={running}>
+              <select value={pattern} onChange={event => setPattern(event.target.value as LoopbackPattern)} disabled={busy}>
                 {(Object.keys(patternLabels) as LoopbackPattern[]).map(value => (
                   <option key={value} value={value}>{patternLabels[value]}</option>
                 ))}
@@ -555,7 +510,7 @@ export default function LoopbackTest() {
               <span>{text.seed}</span>
               <input
                 value={seed}
-                disabled={pattern !== "prbs" || running}
+                disabled={pattern !== "prbs" || busy}
                 spellCheck={false}
                 onChange={event => setSeed(event.target.value)}
               />
@@ -564,7 +519,7 @@ export default function LoopbackTest() {
           </div>
           <DiagnosticsTestNotice>
             <span>{text.transformPrefix}</span>
-            <strong>{transformText}</strong>
+            <strong>PS: RX[i] = TX[i] (echo)</strong>
           </DiagnosticsTestNotice>
         </DiagnosticsTestCard>
 
@@ -576,7 +531,7 @@ export default function LoopbackTest() {
                 type="button"
                 className={lengthMode === mode ? "active" : ""}
                 aria-pressed={lengthMode === mode}
-                disabled={running}
+                disabled={busy}
                 onClick={() => setLengthMode(mode)}
               >
                 <span aria-hidden="true">{lengthMode === mode ? "●" : "○"}</span>
@@ -588,14 +543,14 @@ export default function LoopbackTest() {
           {lengthMode === "single" && (
             <label className="diagnosticsField diagnosticsNumberField">
               <span>{text.length}</span>
-              <div><input type="number" min="1" value={singleLength} disabled={running} onChange={event => setSingleLength(event.target.value)} /><em>{text.bytes}</em></div>
+              <div><input type="number" min="1" value={singleLength} disabled={busy} onChange={event => setSingleLength(event.target.value)} /><em>{text.bytes}</em></div>
             </label>
           )}
 
           {lengthMode === "boundary" && (
             <label className="diagnosticsField diagnosticsNumberField">
               <span>{text.boundaryN}</span>
-              <div><input type="number" min="1" value={boundary} disabled={running} onChange={event => setBoundary(event.target.value)} /><em>{text.bytes}</em></div>
+              <div><input type="number" min="1" value={boundary} disabled={busy} onChange={event => setBoundary(event.target.value)} /><em>{text.bytes}</em></div>
               <small>{text.boundaryHint}</small>
             </label>
           )}
@@ -604,15 +559,15 @@ export default function LoopbackTest() {
             <div className="loopbackRangeFields">
               <label className="diagnosticsField diagnosticsNumberField">
                 <span>{text.start}</span>
-                <div><input type="number" min="1" value={rangeStart} disabled={running} onChange={event => setRangeStart(event.target.value)} /><em>{text.bytes}</em></div>
+                <div><input type="number" min="1" value={rangeStart} disabled={busy} onChange={event => setRangeStart(event.target.value)} /><em>{text.bytes}</em></div>
               </label>
               <label className="diagnosticsField diagnosticsNumberField">
                 <span>{text.end}</span>
-                <div><input type="number" min="1" value={rangeEnd} disabled={running} onChange={event => setRangeEnd(event.target.value)} /><em>{text.bytes}</em></div>
+                <div><input type="number" min="1" value={rangeEnd} disabled={busy} onChange={event => setRangeEnd(event.target.value)} /><em>{text.bytes}</em></div>
               </label>
               <label className="diagnosticsField diagnosticsNumberField">
                 <span>{text.step}</span>
-                <div><input type="number" min="1" value={rangeStep} disabled={running} onChange={event => setRangeStep(event.target.value)} /><em>{text.bytes}</em></div>
+                <div><input type="number" min="1" value={rangeStep} disabled={busy} onChange={event => setRangeStep(event.target.value)} /><em>{text.bytes}</em></div>
               </label>
             </div>
           )}
@@ -627,30 +582,30 @@ export default function LoopbackTest() {
         <div className="loopbackExecutionGrid">
           <label className="diagnosticsField diagnosticsNumberField">
             <span>{text.repeat}</span>
-            <div><input type="number" min="1" value={repeatCount} disabled={running} onChange={event => setRepeatCount(event.target.value)} /></div>
+            <div><input type="number" min="1" value={repeatCount} disabled={busy} onChange={event => setRepeatCount(event.target.value)} /></div>
             <small>{text.repeatHint}</small>
           </label>
           <label className="diagnosticsField diagnosticsNumberField">
             <span>{text.timeout}</span>
-            <div><input type="number" min="100" value={timeoutMs} disabled={running} onChange={event => setTimeoutMs(event.target.value)} /><em>ms</em></div>
+            <div><input type="number" min="100" value={timeoutMs} disabled={busy} onChange={event => setTimeoutMs(event.target.value)} /><em>ms</em></div>
             <small>{text.timeoutHint}</small>
           </label>
           <label className="diagnosticsField diagnosticsNumberField">
             <span>{text.delay}</span>
-            <div><input type="number" min="0" value={packetDelayMs} disabled={running} onChange={event => setPacketDelayMs(event.target.value)} /><em>ms</em></div>
+            <div><input type="number" min="0" value={packetDelayMs} disabled={busy} onChange={event => setPacketDelayMs(event.target.value)} /><em>ms</em></div>
             <small>{text.delayHint}</small>
           </label>
           <div className="loopbackExecutionActions">
             <button
               type="button"
               className="primary"
-              disabled={running || endpoint !== "ps"}
-              title={endpoint === "ps" ? text.psReady : text.laterEndpoint}
+              disabled={busy}
+              title={text.psReady}
               onClick={() => void runPsLoopback()}
             >
               ▷ {running ? text.running : text.startTest}
             </button>
-            <button type="button" disabled={running} onClick={reset}>↻ {text.reset}</button>
+            <button type="button" disabled={busy} onClick={reset}>↻ {text.reset}</button>
           </div>
         </div>
         {running && <p className="loopbackExecutionState"><strong>{text.running}</strong> · {results.length} case(s) completed</p>}
@@ -662,7 +617,7 @@ export default function LoopbackTest() {
         <div className="diagnosticsEvidence loopbackResultEvidence">
           <div className="diagnosticsEvidenceHeadline" data-result={overallStatus}>
             <div>
-              <small>{text.resultStatus}</small>
+              <small>PPU {alias} · {text.resultStatus}</small>
               <strong>PS Real-Path Loopback</strong>
               <span>{overallStatus === "PASS" ? text.resultPassText : text.resultFailText}</span>
             </div>
@@ -733,23 +688,6 @@ export default function LoopbackTest() {
           <h4>{locale === "zh-TW" ? "能力與測試範圍" : "Capability & Test Boundary"}</h4>
           <p>{text.qualificationDesc}</p>
         </header>
-        <div className="diagnosticsEvidenceBoundaryGrid">
-          <div className="diagnosticsEvidenceBoundaryItem">
-            <span>PS</span>
-            <strong className="diagnosticsStatusBadge" data-tone="success">{text.ready}</strong>
-            <small>{locale === "zh-TW" ? "Production real-path 可執行。" : "Production real path is executable."}</small>
-          </div>
-          <div className="diagnosticsEvidenceBoundaryItem">
-            <span>PL</span>
-            <strong className="diagnosticsStatusBadge" data-tone="neutral">{text.notEnabled}</strong>
-            <small>{locale === "zh-TW" ? "Real-path 尚未實作。" : "Real-path execution is not implemented."}</small>
-          </div>
-          <div className="diagnosticsEvidenceBoundaryItem">
-            <span>IC</span>
-            <strong className="diagnosticsStatusBadge" data-tone="neutral">{text.notEnabled}</strong>
-            <small>{locale === "zh-TW" ? "Real-path 尚未實作。" : "Real-path execution is not implemented."}</small>
-          </div>
-        </div>
       </section>
 
       <DiagnosticsTestCard title={text.resultsTitle} className="loopbackResultsCard">

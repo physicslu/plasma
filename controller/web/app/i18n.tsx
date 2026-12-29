@@ -1,12 +1,15 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { ppuZh } from "./engineering/ppu-zh";
 
 export type Locale = "zh-TW" | "en-US";
+export type Translate = (key: string, values?: Record<string, string | number>) => string;
 type Catalog = Record<string, string>;
 
 const catalogs: Record<Locale, Catalog> = {
   "zh-TW": {
+    ...ppuZh,
     "programming.fileMissingBundle": "請選擇 Canonical Bundle v3（.zip）。",
     "programming.fileMissingImage": "請選擇 Programming Image（.bin）。",
     "programming.fileEmpty": "所選檔案為空檔案。",
@@ -62,7 +65,7 @@ const catalogs: Record<Locale, Catalog> = {
     "pmode.partial": "PARTIAL",
     "pmode.loadFailed": "PPU 狀態載入失敗",
     "pmode.batchSelectionLocked": "Batch 執行中，PPU / Site membership 已鎖定；只能使用整批 ABORT。",
-    "programming.fileSizeLimits": "Image（.bin）上限 1 MiB；Bundle（.zip）上限 1.25 MiB",
+    "programming.fileSizeLimits": "Image（.bin）上限 1 MiB；Bundle（.zip）上限 21 MiB",
     "programming.policyInvalid": "Repeat 1–10000；Retry 0–5；Stop threshold 不超過目標 Site 數",
     "programming.batchSummary": "批次摘要",
     "programming.policyDetails": "詳細策略說明",
@@ -136,7 +139,7 @@ const catalogs: Record<Locale, Catalog> = {
     "log.observationNote": "本版顯示 Manager 多 PPU observation 與 PPU latest-job 摘要；完整逐階段 programming event log transport 將另行擴充。",
     "log.event.fleetConnected": "多 PPU observation connected", "log.event.ppuChanged": "PPU 狀態變更", "log.event.siteChanged": "Site 狀態變更", "log.event.jobObserved": "Job 狀態更新",
     "fleet.connecting": "Connecting", "fleet.online": "Online", "fleet.disabled": "Disabled", "fleet.unavailable": "Unavailable", "fleet.disabledTitle": "量產模式的多 PPU 觀測未在此 Host 啟用", "fleet.unavailableTitle": "量產模式資料暫時無法取得", "fleet.managerIndependent": "Manager 的多 PPU 聚合不在本機 Site execution path；單機 PPU 仍可獨立運作。",
-    "engineering.title": "Engineering Mode", "engineering.subtitle": "工程工作台骨架；預留 IC、演算法、診斷與低階工具的擴充空間。", "engineering.overview": "Overview", "engineering.ppuSites": "PPU / Sites", "engineering.programming": "Programming", "engineering.diagnostics": "Diagnostics", "engineering.logs": "Logs", "engineering.tools": "Tools", "engineering.settings": "Settings", "engineering.placeholder": "此區先建立穩定的資訊架構與 extension slots，詳細工程功能將分階段加入。",
+    "engineering.title": "Engineering Mode", "engineering.subtitle": "工程工作台骨架；預留 IC、演算法、診斷與低階工具的擴充空間。", "engineering.ppuSites": "PPU", "engineering.programming": "Programming", "engineering.diagnostics": "Diagnostics",
     "engineeringProgramming.workspace": "Engineering Programming 工作台",
     "engineeringProgramming.title": "Single PPU Programming",
     "engineeringProgramming.subtitle": "Facility → PPU → Site；E/P/V/R 全部由 Python Engineering PPU Provider 執行。",
@@ -147,7 +150,6 @@ const catalogs: Record<Locale, Catalog> = {
     "engineeringProgramming.siteSelection": "Site 選擇",
     "engineeringProgramming.selected": "已選",
     "engineeringProgramming.imageAsset": "—",
-    "engineering.comingSoon": "即將推出",
     "demo.mock.simulated": "模擬",
     "engineeringProgramming.browse": "選擇燒錄檔",
     "engineeringProgramming.batchOperations": "批次操作",
@@ -227,7 +229,7 @@ const catalogs: Record<Locale, Catalog> = {
     "pmode.partial": "PARTIAL",
     "pmode.loadFailed": "PPU status load failed",
     "pmode.batchSelectionLocked": "Batch membership is locked while running; only whole-Batch ABORT is available.",
-    "programming.fileSizeLimits": "Image (.bin): max 1 MiB; Bundle (.zip): max 1.25 MiB",
+    "programming.fileSizeLimits": "Image (.bin): max 1 MiB; Bundle (.zip): max 21 MiB",
     "programming.policyInvalid": "Repeat 1–10000; Retry 0–5; Stop threshold cannot exceed the number of target Sites",
     "programming.batchSummary": "BATCH SUMMARY",
     "programming.policyDetails": "Policy details",
@@ -300,7 +302,7 @@ const catalogs: Record<Locale, Catalog> = {
     "log.observationNote": "This version displays Manager multi-PPU observations and safe PPU latest-job summaries. Full per-stage programming event-log transport will be added separately.",
     "log.event.fleetConnected": "Multi-PPU observation connected", "log.event.ppuChanged": "PPU state changed", "log.event.siteChanged": "Site state changed", "log.event.jobObserved": "Job state updated",
     "fleet.connecting": "Connecting", "fleet.online": "Online", "fleet.disabled": "Disabled", "fleet.unavailable": "Unavailable", "fleet.disabledTitle": "Multi-PPU observation is not enabled for Production Mode on this host", "fleet.unavailableTitle": "Production Mode data is unavailable", "fleet.managerIndependent": "Manager multi-PPU aggregation is outside the local Site execution path; single-PPU operation remains independent.",
-    "engineering.title": "Engineering Mode", "engineering.subtitle": "Engineering workspace foundation with room for IC, algorithm, diagnostics and low-level tools.", "engineering.overview": "Overview", "engineering.ppuSites": "PPU / Sites", "engineering.programming": "Programming", "engineering.diagnostics": "Diagnostics", "engineering.logs": "Logs", "engineering.tools": "Tools", "engineering.settings": "Settings", "engineering.placeholder": "This release establishes stable information architecture and extension slots. Detailed engineering capabilities will be added incrementally.",
+    "engineering.title": "Engineering Mode", "engineering.subtitle": "Engineering workspace foundation with room for IC, algorithm, diagnostics and low-level tools.", "engineering.ppuSites": "PPU", "engineering.programming": "Programming", "engineering.diagnostics": "Diagnostics",
     "engineeringProgramming.workspace": "Engineering Programming workspace",
     "engineeringProgramming.title": "Single PPU Programming",
     "engineeringProgramming.subtitle": "Facility → PPU → Site; E/P/V/R is executed by the Python Engineering PPU Provider.",
@@ -311,7 +313,6 @@ const catalogs: Record<Locale, Catalog> = {
     "engineeringProgramming.siteSelection": "Site Selection",
     "engineeringProgramming.selected": "Selected",
     "engineeringProgramming.imageAsset": "—",
-    "engineering.comingSoon": "Coming soon",
     "demo.mock.simulated": "Simulation",
     "engineeringProgramming.browse": "Select Programming File",
     "engineeringProgramming.batchOperations": "Batch Operations",
@@ -337,7 +338,7 @@ const catalogs: Record<Locale, Catalog> = {
   },
 };
 
-type I18nContextValue = { locale: Locale; setLocale: (locale: Locale) => void; t: (key: string) => string };
+type I18nContextValue = { locale: Locale; setLocale: (locale: Locale) => void; t: Translate };
 const I18nContext = createContext<I18nContextValue | null>(null);
 const STORAGE_KEY = "plasma-locale";
 
@@ -377,7 +378,10 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => { document.documentElement.lang = locale; }, [locale]);
-  const value = useMemo<I18nContextValue>(() => ({ locale, setLocale, t: (key: string) => catalogs[locale][key] ?? catalogs["en-US"][key] ?? key }), [locale, setLocale]);
+  const value = useMemo<I18nContextValue>(() => ({ locale, setLocale, t: (key, values = {}) => Object.entries(values).reduce(
+    (text, [name, value]) => text.replaceAll(`{${name}}`, () => String(value)),
+    catalogs[locale][key] ?? catalogs["en-US"][key] ?? key,
+  ) }), [locale, setLocale]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 

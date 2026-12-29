@@ -2,16 +2,15 @@
 
 import { useState } from "react";
 import { useI18n } from "../i18n";
-import { useWorkspaceSession } from "../workspace-session";
+import type { DiagnosticsTestProps } from "./diagnostics-api";
 import { DiagnosticsTestCard, DiagnosticsTestNotice, DiagnosticsTestPage } from "./diagnostics-test-page";
 import { executeOpenOcdControlPlane, type OpenOcdControlPlaneResponse } from "./openocd-control-plane-api";
 import "./diagnostics-test-page.css";
 import "./diagnostics-evidence.css";
 import "./openocd-control-plane-test.css";
 
-export default function OpenOcdControlPlaneTest() {
+export default function OpenOcdControlPlaneTest({ alias, busy, onRunningChange }: DiagnosticsTestProps) {
   const { locale } = useI18n();
-  const { apiBase } = useWorkspaceSession();
   const zh = locale === "zh-TW";
   const [siteId, setSiteId] = useState("1");
   const [timeoutMs, setTimeoutMs] = useState("5000");
@@ -20,7 +19,7 @@ export default function OpenOcdControlPlaneTest() {
   const [error, setError] = useState<string | null>(null);
 
   async function run(): Promise<void> {
-    if (running) return;
+    if (busy) return;
     const site = Number.parseInt(siteId, 10);
     const timeout = Number.parseInt(timeoutMs, 10);
     if (!Number.isInteger(site) || site < 1) {
@@ -33,14 +32,16 @@ export default function OpenOcdControlPlaneTest() {
     }
 
     setRunning(true);
+    onRunningChange(true);
     setResult(null);
     setError(null);
     try {
-      setResult(await executeOpenOcdControlPlane(apiBase, { site_id: site, timeout_ms: timeout }));
+      setResult(await executeOpenOcdControlPlane(alias, { site_id: site, timeout_ms: timeout }));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setRunning(false);
+      onRunningChange(false);
     }
   }
 
@@ -73,7 +74,7 @@ export default function OpenOcdControlPlaneTest() {
               min={1}
               step={1}
               value={siteId}
-              disabled={running}
+              disabled={busy}
               onChange={event => setSiteId(event.target.value)}
             />
           </label>
@@ -85,11 +86,11 @@ export default function OpenOcdControlPlaneTest() {
               max={30000}
               step={100}
               value={timeoutMs}
-              disabled={running}
+              disabled={busy}
               onChange={event => setTimeoutMs(event.target.value)}
             />
           </label>
-          <button className="operatorButton" type="button" disabled={running} onClick={() => void run()}>
+          <button className="operatorButton" type="button" disabled={busy} onClick={() => void run()}>
             {running ? (zh ? "執行中…" : "Running…") : (zh ? "開始測試" : "Start Test")}
           </button>
         </div>
@@ -103,7 +104,7 @@ export default function OpenOcdControlPlaneTest() {
           <div className="diagnosticsEvidence">
             <div className="diagnosticsEvidenceHeadline" data-result={result.result}>
               <div>
-                <small>{zh ? "控制面狀態" : "Control-plane status"}</small>
+                <small>PPU {result.manager.ppu_alias} · {zh ? "控制面狀態" : "Control-plane status"}</small>
                 <strong>OpenOCD Control Plane</strong>
                 <span>{zh ? "控制面驗證通過，worker 流程正常。" : "Control-plane validation passed and the worker lifecycle completed normally."}</span>
               </div>

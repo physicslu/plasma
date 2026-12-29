@@ -103,9 +103,9 @@ The Kit given to `--kit` is taken from the SWPC Release Archive (`<swpc-archive-
 
 ## Register and Update (Console, DEP-B)
 
-The Platform page has two primary operations; enrollment tickets, PS Loop Test, Bundle v3 admission and first-install identity inputs are under **Advanced Engineering Diagnostics**.
+The EMode **PPU** page lists the known PPUs and has two primary operations for the chosen one. The identity a first install needs is part of **Update**. Enrollment tickets, the SHA-256 sidecar and Bundle v3 admission are under **Advanced Engineering Diagnostics**; the PS Loop Test is on the Diagnostics page.
 
-- **Register** = physical-presence enrollment (button) → MAC-authenticated status and Platform Inventory (Runtime installed, integrity verified, services running; no failed compatibility check) → the existing Manager lifecycle gate (`commissioned`), which re-validates live readiness. Each blocked step names its reason; a ready PPU is never reinstalled. Registration does not claim physical Site/IC qualification.
+- **Register** = physical-presence enrollment (button) → MAC-authenticated status and Platform Inventory (Runtime installed, integrity verified, services running; no failed compatibility check) → the existing Manager lifecycle gate (`commissioned`), which re-validates live readiness. A PPU in RECOVERY can be paired, because only a paired Console can repair it, but not registered. A PPU without the Bootstrap route cannot be paired; it registers on its live Fleet state. Each blocked step names its reason; a ready PPU is never reinstalled. Registration does not claim physical Site/IC qualification.
 - **Update** = one `plasma-z2-ps-kit-*.tar.gz`. The browser digest binds every chunk and the commit; a producer `.sha256` sidecar is optional and still checked when supplied (SHA-256 is integrity, not publisher authenticity). The Coordinator reuses identical components, repairs a damaged same-release tree and changes only differing ones (`component_plan` in the result). Accepted is not Successful: the PPU deployment record is authoritative. If the submit response is lost the Console shows **UNKNOWN** and blocks resubmission until that record shows the upload accepted or, after it settles idle, not accepted.
 
 ## Single-Z2 R&D refresh (current development route)

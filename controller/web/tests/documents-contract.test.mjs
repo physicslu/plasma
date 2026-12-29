@@ -41,7 +41,7 @@ test("Documents reuses the EMode sidebar presentation instead of defining a seco
   assert.doesNotMatch(documentsCss, /\.engineeringSidebar\s*\{/);
 });
 
-test("Documents v1 covers PMode, EMode, Gateway and Mock operator reference", () => {
+test("Documents v1 covers PMode, EMode and Mock operator reference", () => {
   for (const required of [
     "pmode-overview",
     "pmode-flow",
@@ -51,7 +51,6 @@ test("Documents v1 covers PMode, EMode, Gateway and Mock operator reference", ()
     "emode-ppu-setup",
     "emode-flow",
     "emode-programming",
-    "gateway-settings",
     "mock-settings",
   ]) assert.match(documents, new RegExp(required));
 
@@ -65,15 +64,14 @@ test("EMode PPU setup guide documents the current management boundaries and setu
   assert.match(documents, /PPU Connection \/ Registration/);
   assert.match(documents, /Platform Maintenance/);
   assert.match(documents, /Site Configuration/);
-  assert.match(documents, /Validate & Register for Programming/);
-  assert.match(documents, /Use for Managed Operations/);
+  assert.match(documents, /Register — Start PPU Button Enrollment/);
+  assert.doesNotMatch(documents, /Use for Managed Operations|Validate & Register|Pairing Token|PPU → (?:Platform|Registration|Sites)/);
   assert.match(documents, /Plasma Gateway Endpoint/);
   assert.match(documents, /Default Gateway/);
-  assert.match(documents, /Configure Network/);
-  assert.match(documents, /Static IPv4 commissioning is Manager-owned/);
-  assert.match(documents, /Authorize Platform Maintenance/);
-  assert.match(documents, /Update with the PPU Release package/);
-  assert.match(documents, /run the PS Loop Test when needed/i);
+  assert.doesNotMatch(documents, /Configure Network|Static IPv4|Gateway Settings/);
+  assert.match(documents, /If it is not paired yet, pair it with Register first/);
+  assert.match(documents, /On a first install, confirm PPU ID/);
+  assert.match(documents, /choose this PPU in Diagnostics and test it/i);
   assert.match(documents, /Draft → Desired → Runtime/);
   assert.match(documents, /Activate Desired Configuration/);
   assert.match(documents, /Healthy (?:≠|does not mean) every capability exists/);
@@ -94,14 +92,12 @@ test("PPU Setup is the first structured document-layout migration", () => {
     "PpuSetupExampleRail",
   ]) assert.match(documents, new RegExp(primitive));
 
-  assert.match(documents, /設定總覽　共 7 個大步驟/);
-  assert.match(documents, /Setup overview · 7 major steps/);
+  assert.match(documents, /設定總覽　共 5 個大步驟/);
+  assert.match(documents, /Setup overview · 5 major steps/);
   for (const step of [
     "連線 PPU",
     "確認 PPU 狀態",
     "註冊燒錄權限",
-    "選擇受管操作",
-    "網路設定",
     "Platform 維護",
     "Site 設定與就緒",
   ]) assert.match(documents, new RegExp(step));
@@ -111,21 +107,17 @@ test("PPU Setup is the first structured document-layout migration", () => {
   assert.match(documents, /documentExampleRail/);
   assert.doesNotMatch(documents, /On this page/);
 
-  for (let step = 1; step <= 7; step += 1) {
+  for (let step = 1; step <= 5; step += 1) {
     assert.match(documents, new RegExp(`data-step="${step}"`));
   }
 
   for (const action of [
-    "Validate &amp; Register for Programming",
-    "Use for Managed Operations",
-    "Configure Network",
-    "Authorize Platform Maintenance",
-    "Update with the PPU Release package",
+    "<strong>Register</strong>",
+    "<strong>Update</strong>",
     "Activate Desired Configuration",
   ]) assert.match(documents, new RegExp(action));
 
   assert.match(documents, /Registration<\/small><strong>Not Registered/);
-  assert.match(documents, /Activation capability/);
   assert.match(documents, /Draft → Desired/);
   assert.match(documents, /not live system state/);
 
@@ -141,8 +133,8 @@ test("PPU Setup is the first structured document-layout migration", () => {
 });
 
 test("all operator documents use the approved structured guide layout", () => {
-  assert.equal((documents.match(/documentArticle documentArticleGuide/g) ?? []).length, 10);
-  assert.equal((documents.match(/<DocumentTopicExampleRail topic=\{topic\} zh=\{zh\} \/>/g) ?? []).length, 9);
+  assert.equal((documents.match(/documentArticle documentArticleGuide/g) ?? []).length, 9);
+  assert.equal((documents.match(/<DocumentTopicExampleRail topic=\{topic\} zh=\{zh\} \/>/g) ?? []).length, 8);
   assert.equal((documents.match(/<PpuSetupExampleRail zh=\{zh\} \/>/g) ?? []).length, 1);
   assert.doesNotMatch(documents, /<article className="documentArticle">/);
 
@@ -151,10 +143,9 @@ test("all operator documents use the approved structured guide layout", () => {
     "Production flow · 9 steps",
     "Programming Job · 4 configuration groups",
     "Result interpretation · 3 layers",
-    "EMode · 4 primary capabilities",
+    "EMode · 3 primary capabilities",
     "Engineering flow · 8 steps",
     "EMode Programming · 4 components",
-    "Settings overview · 2 editable fields",
     "Settings overview · 4 configuration groups",
   ]) assert.ok(documents.includes(marker), `missing structured-doc marker: ${marker}`);
 
@@ -177,17 +168,6 @@ test("Programming Job operation example mirrors the real checkbox control shape"
   ]) assert.ok(documents.includes(operation));
   assert.match(documents, /type="checkbox"/);
   assert.match(documentsCss, /\.documentMockOperationChecks/);
-});
-
-test("Gateway operator reference lists only currently editable settings", () => {
-  assert.match(documents, /\["PPU Request Timeout"/);
-  assert.match(documents, /\["PPU Retry Count"/);
-  assert.doesNotMatch(documents, /\["Retry Backoff"/);
-  assert.doesNotMatch(documents, /\["PPU Response Budget"/);
-  assert.doesNotMatch(documents, /\["Browser Watchdog"/);
-  assert.doesNotMatch(documents, /Default response budget|預設 response budget/);
-  assert.doesNotMatch(documents, /4 × 10 sec \+ 1 \+ 2 \+ 4 sec = 47 sec/);
-  assert.doesNotMatch(documents, /Job submission 不應因結果不確定而自動重送/);
 });
 
 test("Mock operator reference lists only currently editable settings", () => {

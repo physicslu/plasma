@@ -166,11 +166,8 @@ The Production mode-switch guard is fail-closed while a non-terminal Batch lease
 
 Every path that receives a terminal Batch snapshot, including ordinary polling, reconnect/restore, immediately terminal creation, and ABORT against an already-finished Batch, performs the same terminal cleanup: clear the stored Batch lease, release execution activity, notify the global navigation store, and stop the old observation generation. `SUCCESS`, `PARTIAL`, `ERROR`, and `CANCELLED` must all restore Production/Engineering mode switching.
 
-The communication policy is configured under `EMode -> Settings -> Gateway`,
-persisted by the Gateway, and frozen into each server Batch snapshot as
-`gateway_settings`. Defaults are a 10-second PPU request timeout and three
-retries with 1/2/4-second backoff. A retrying Site exposes `RECONNECTING` and
-its current retry number without being counted as an IC failure.
+The Manager owns Batch execution and its request timeout. The PPU Gateway policy
+(`/api/settings/gateway`) does not apply to a Batch and has no Console page.
 
 Infrastructure faults are isolated to the affected PPU. Its current Batch Jobs
 receive scoped cancellation and unfinished sibling Sites stop, while healthy

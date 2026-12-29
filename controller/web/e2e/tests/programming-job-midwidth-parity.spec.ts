@@ -30,7 +30,7 @@ for (const width of [1200, 1680]) {
     const pPresentation = await programmingJobPresentation(pPanel);
 
     await page.goto("/engineering");
-    await page.locator(".engineeringWorkspace nav button").nth(2).click();
+    await page.locator(".engineeringSidebar nav").getByRole("button", { name: /^(Programming|燒錄)$/ }).click();
     const ePanel = programmingJob(page, "engineering");
     await expectProgrammingJobContract(ePanel);
     const ePresentation = await programmingJobPresentation(ePanel);
