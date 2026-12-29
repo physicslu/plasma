@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import re
 from pathlib import Path
 from typing import Any
 
@@ -47,8 +48,8 @@ def parse(given: Any) -> dict[str, Any]:
     plan = _filled(given, TOP, "scenario")
     if plan["schema"] != SCHEMA:
         raise ScenarioError(f"schema {plan['schema']!r}; this version reads {SCHEMA}")
-    if plan["transport"] != "rest":
-        raise ScenarioError("transport: only rest in this version")
+    if plan["transport"] != "rest" and not re.fullmatch(r"modbus://[\w.-]+:[0-9]{1,5}", str(plan["transport"])):
+        raise ScenarioError("transport: rest, or modbus://ADDRESS:PORT of the Modbus adapter")
     if not isinstance(plan["orders"], list) or not plan["orders"]:
         raise ScenarioError("orders: at least one")
     _number(plan["seed"], 0, 2 ** 63, "seed", int)
@@ -79,8 +80,9 @@ def parse(given: Any) -> dict[str, Any]:
 
 
 def plan_hash(plan: dict[str, Any]) -> str:
-    """Of everything that decides what is done; not where and under which name."""
-    return hashlib.sha256(json.dumps({k: v for k, v in plan.items() if k not in ("name", "controller")},
+    """Of everything that decides what is done; not where, under which name and over which transport."""
+    return hashlib.sha256(json.dumps({k: v for k, v in plan.items() if k not in (
+        "name", "controller", "transport")},
                                      sort_keys=True).encode()).hexdigest()
 
 

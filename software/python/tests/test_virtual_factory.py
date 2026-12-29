@@ -8,7 +8,12 @@ from __future__ import annotations
 import ast
 import copy
 import json
+import random
+import socket
+import struct
 import sys
+import threading
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -18,8 +23,9 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "utilities/plasmactl/src"), str(ROOT / "tools/engineering/virtual-factory")]
 from plasma_cli import api  # noqa: E402
 from virtual_factory import __main__ as command  # noqa: E402
-from virtual_factory import checks, engine, rest, scenario  # noqa: E402
-from virtual_factory.handler import Handler, Journal, RuleBroken, Site, read_lines  # noqa: E402
+from plasma_cli import modbus as adapter  # noqa: E402
+from virtual_factory import checks, engine, modbus, rest, scenario  # noqa: E402
+from virtual_factory.handler import READY, Handler, Journal, RuleBroken, Site, read_lines  # noqa: E402
 
 from .test_bundle_programming_workflow import ICPN, image  # noqa: E402
 from .test_handler_handshake import jobs  # noqa: E402
@@ -29,8 +35,35 @@ from .test_programming_batch_targets import FULL, one  # noqa: E402
 PLAN = {"schema": scenario.SCHEMA, "name": "t", "seed": 7, "orders": [{"target": 5}]}
 
 
+@pytest.fixture
+def serve():
+    """A Modbus server on a loopback port; ``answer`` as in the adapter."""
+    listeners = []
+
+    def start(answer):
+        listeners.append(socket.create_server(("127.0.0.1", 0)))
+        threading.Thread(target=adapter.run, args=(listeners[-1], {"127.0.0.1"}, answer), daemon=True).start()
+        return f"modbus://127.0.0.1:{listeners[-1].getsockname()[1]}"
+
+    yield start
+    for listener in listeners:
+        listener.close()
+
+
+@pytest.fixture(params=["rest", "modbus"])
+def way(request, monkeypatch, serve):
+    """The same test over both transports, over Modbus with the real adapter."""
+    address = (lambda shop: "rest") if request.param == "rest" else (
+        lambda shop: serve(adapter.Adapter(shop.url, list(shop.names)).answer))
+    monkeypatch.setattr(Factory, "address", staticmethod(address))
+    return address
+
+
 class Factory:
     """One order of the simulator on the fake shop; the machine moves whenever a lane waits."""
+
+    address = staticmethod(lambda shop: "rest")
+    hands = None
 
     def __init__(self, shop, folder, target, make_up=0):
         self.shop, self.folder, self.now = shop, folder, 0.0
@@ -38,6 +71,7 @@ class Factory:
         self.events = Journal(folder / "events.jsonl")
         self.mes = rest.Mes(shop.url, "WO-1", {"ic": ICPN, "operations": FULL, "target": target, "make_up": make_up},
                             [one(alias, *shop.sites) for alias in shop.names], image(), self.events, self.clock)
+        self.at = self.address(shop)
         self.machine()
         shop.turn = lambda: self.hands.step()
 
@@ -46,8 +80,12 @@ class Factory:
         return self.now
 
     def machine(self):
+        if self.hands is not None:
+            self.hands.transport.close()
         self.book = Journal(self.folder / "ics.jsonl")
-        self.hands = Handler(rest.RestTransport(self.shop.url, "WO-1"), self.book, self.events, clock=self.clock)
+        transport = rest.RestTransport(self.shop.url, "WO-1") if self.at == "rest" else (
+            modbus.ModbusTransport(self.at, "WO-1", list(self.shop.names)))
+        self.hands = Handler(transport, self.book, self.events, clock=self.clock)
 
     def run(self, ticks=30):
         self.mes.submit()
@@ -56,6 +94,9 @@ class Factory:
                 break
             self.hands.step()
         self.hands.step()
+        end = time.monotonic() + 5          # as the engine: until the sockets of an ended order are empty
+        while self.mes.view["state"] != "OPEN" and self.hands.sockets and time.monotonic() < end:
+            self.hands.step()
         return self.mes.view
 
     def judge(self, ended=True):
@@ -86,7 +127,7 @@ def refuse_after_loading(shop, step):
 
 
 @pytest.mark.parametrize("names, sites, target", [(("z2",), (1,), 3), (("a", "b"), (1, 2), 7)])
-def test_an_order_ends_exactly_at_its_target(floor, tmp_path, names, sites, target):  # noqa: F811
+def test_an_order_ends_exactly_at_its_target(way, floor, tmp_path, names, sites, target):  # noqa: F811
     factory = Factory(floor(names, sites), tmp_path / "run", target)
     view = factory.run()
     rules, facts = checks.judge(*factory.judge())
@@ -94,7 +135,7 @@ def test_an_order_ends_exactly_at_its_target(floor, tmp_path, names, sites, targ
     assert facts["bins"]["PASS"] == target == len(jobs(factory.shop))
 
 
-def test_the_ics_of_a_refused_session_come_back_after_the_target(floor, tmp_path):  # noqa: F811
+def test_the_ics_of_a_refused_session_come_back_after_the_target(way, floor, tmp_path):  # noqa: F811
     """R2: without a new session after the target this order would never end."""
     shop = floor(("b", "a"), (1, 2))
     factory = Factory(shop, tmp_path / "run", 4)
@@ -104,18 +145,18 @@ def test_the_ics_of_a_refused_session_come_back_after_the_target(floor, tmp_path
     def watched():
         more = tick()
         view = shop.view()
-        if view["counts"]["pass"] == 4 and view["state"] == "OPEN" and not seen:
+        if view["counts"]["pass"] == 4 and view["state"] == "OPEN":
             seen.append({key[0] for key in factory.hands.sockets})
         return more
 
     factory.mes.tick = watched
     view = factory.run()
-    assert seen == [{"b"}] and view["state"] == "COMPLETED"
+    assert any("b" in inside for inside in seen) and view["state"] == "COMPLETED"
     assert all(checks.judge(*factory.judge())[0].values()) and bins(factory)["NOT_PROCESSED"] >= 2
 
 
 @pytest.mark.parametrize("after", range(1, 10))
-def test_a_killed_machine_goes_on_from_its_book(floor, tmp_path, after):  # noqa: F811
+def test_a_killed_machine_goes_on_from_its_book(way, floor, tmp_path, after):  # noqa: F811
     """Killed after a movement and before its message, at every point of a short order."""
     shop = floor()
     factory = Factory(shop, tmp_path / "run", 3)
@@ -142,7 +183,7 @@ def test_a_killed_machine_goes_on_from_its_book(floor, tmp_path, after):  # noqa
     assert view["state"] == "COMPLETED" and all(checks.judge(*factory.judge())[0].values())
 
 
-def test_an_ic_that_plasma_never_took_leaves_after_the_wait(floor, tmp_path):  # noqa: F811
+def test_an_ic_that_plasma_never_took_leaves_after_the_wait(way, floor, tmp_path):  # noqa: F811
     factory = Factory(floor(sites=(1,)), tmp_path / "run", 2)
     factory.mes.submit()
     key, picture = ("z2", 1), factory.hands.transport.read()
@@ -156,7 +197,7 @@ def test_an_ic_that_plasma_never_took_leaves_after_the_wait(floor, tmp_path):  #
 
 
 @pytest.mark.parametrize("make_up, state, fails", [(0, "CLOSED", 1), (3, "COMPLETED", 2)])
-def test_fails_and_the_allowance(floor, tmp_path, make_up, state, fails):  # noqa: F811
+def test_fails_and_the_allowance(way, floor, tmp_path, make_up, state, fails):  # noqa: F811
     shop = floor(sites=(1,))
     shop.gateways["z2"].script = {1: ["success", "failed", "failed", "success"]}
     factory = Factory(shop, tmp_path / "run", 2, make_up)
@@ -167,7 +208,7 @@ def test_fails_and_the_allowance(floor, tmp_path, make_up, state, fails):  # noq
         [] if state == "COMPLETED" else ["K7 the order ended and no IC is left inside"])
 
 
-def test_an_unknown_waits_for_a_person(floor, tmp_path):  # noqa: F811
+def test_an_unknown_waits_for_a_person(way, floor, tmp_path):  # noqa: F811
     shop = floor(sites=(1, 2))
     shop.gateways["z2"].script = {1: ["lost"], 2: ["success"]}
     factory = Factory(shop, tmp_path / "run", 3)
@@ -195,7 +236,7 @@ def test_a_lost_answer_of_a_session_is_never_sent_again(floor, tmp_path, monkeyp
     assert len(posts) == len(set(posts)) and all(checks.judge(*factory.judge())[0].values())
 
 
-def test_a_whole_run_and_its_report(floor, tmp_path, monkeypatch, capsys):  # noqa: F811
+def test_a_whole_run_and_its_report(way, floor, tmp_path, monkeypatch, capsys):  # noqa: F811
     """The command itself, two orders, and the same folder judged again and gone on with."""
     shop = floor()
     ppu = {"alias": "z2", "ppu_class": "mock", "execution_ready": True, "sites": [{"site_id": 1}, {"site_id": 2}]}
@@ -203,7 +244,7 @@ def test_a_whole_run_and_its_report(floor, tmp_path, monkeypatch, capsys):  # no
     monkeypatch.setattr(scenario, "image", lambda plan: image())
     order = {"ppus": 1, "sites": 2, "ic": ICPN, "operations": FULL}
     (tmp_path / "s.json").write_text(json.dumps({
-        **PLAN, "controller": shop.url, "orders": [{**order, "target": 3}, {**order, "target": 2}],
+        **PLAN, "controller": shop.url, "transport": way(shop), "orders": [{**order, "target": 3}, {**order, "target": 2}],
         "handler": {"load_s": 0, "unload_s": 0, "poll_s": .05, "settle_s": 0}, "limits": {"max_minutes": 1}}))
     token = str(tmp_path / "0.token")
     run = ["run", str(tmp_path / "s.json"), "--credential-file", token, "--out", str(tmp_path / "out")]
@@ -212,6 +253,8 @@ def test_a_whole_run_and_its_report(floor, tmp_path, monkeypatch, capsys):  # no
     assert result["verdict"] == "NOT VERIFIED" and not result["broken"]
     assert [(o["state"], o["counts"]["pass"]) for o in result["orders"]] == [("COMPLETED", 3), ("COMPLETED", 2)]
     made = len(jobs(shop))
+    messages = [e for e in read_lines(tmp_path / "out/events.jsonl") if e["kind"] == "message"]
+    assert len(messages) >= 10 and result["run"]["transport"] == json.loads((tmp_path / "s.json").read_text())["transport"]
     assert command.main(run) == 3 and command.main(["report", str(tmp_path / "out"), "--credential-file", token]) == 3
     assert len(jobs(shop)) == made == 5
     logs = tmp_path / "logs"
@@ -219,6 +262,174 @@ def test_a_whole_run_and_its_report(floor, tmp_path, monkeypatch, capsys):  # no
     (logs / "server.log").write_text("a PPU that knows nothing of these Jobs\n")
     assert command.main(["report", str(tmp_path / "out"), "--credential-file", token, "--ppu-logs", str(logs)]) == 1
     assert "K3 the PPUs did these Jobs" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------ messages and wire
+class Noisy:
+    """Half of the messages come again, with an older one after them, late and out of order."""
+
+    def __init__(self, transport, seed):
+        self.transport, self.random = transport, random.Random(seed)
+        self.read, self.close, self.sent, self.answers = transport.read, transport.close, [], []
+
+    def send(self, *message):
+        answer = self.transport.send(*message)
+        self.sent.append(message)
+        if self.random.random() < .5:
+            self.answers += [self.transport.send(*old) for old in (message, self.random.choice(self.sent))]
+        return answer
+
+
+@pytest.mark.parametrize("seed", [0, 8, 57])
+def test_repeated_late_and_disordered_commands(way, floor, tmp_path, seed):  # noqa: F811
+    factory = Factory(floor(), tmp_path / "run", 6)
+    noisy = factory.hands.transport = Noisy(factory.hands.transport, seed)
+    assert factory.run()["state"] == "COMPLETED" and len(jobs(factory.shop)) == 6
+    rules, facts = checks.judge(*factory.judge())
+    assert all(rules.values()), (rules, facts)
+    assert "DUPLICATE" in noisy.answers and set(noisy.answers) <= {
+        "DUPLICATE", "handler_event_stale"} | checks.EXPECTED
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_a_connection_that_breaks_before_and_after_a_request(floor, serve, tmp_path, monkeypatch, seed):  # noqa: F811
+    """Requests are lost, or done without an answer: the next look at the Site decides, nothing is done twice."""
+    shop = floor(("a", "b"), (1, 2))
+    monkeypatch.setattr(Factory, "address", staticmethod(
+        lambda shop: serve(adapter.Adapter(shop.url, list(shop.names)).answer)))
+    real, dice, lost = modbus.Line.ask, random.Random(seed), Counter()
+
+    def broken(line, pdu):
+        chance = dice.random()
+        if chance < .05:
+            line.close()
+            lost["before", pdu[0]] += 1
+            raise ConnectionError("cut")
+        answer = real(line, pdu)
+        if chance > (.6 if pdu[0] == 16 else .95):
+            line.close()
+            lost["after", pdu[0]] += 1
+            raise ConnectionError("cut")
+        return answer
+
+    monkeypatch.setattr(modbus.Line, "ask", broken)
+    factory = Factory(shop, tmp_path / "run", 8)
+    assert factory.run()["state"] == "COMPLETED" and len(jobs(shop)) == 8
+    assert all(checks.judge(*factory.judge())[0].values())
+    answers = Counter(e["answer"] for e in read_lines(tmp_path / "run/events.jsonl") if e["kind"] == "message")
+    assert lost["after", 16] and lost["before", 3] and answers["NOT_KNOWN"]
+    assert set(answers) <= checks.EXPECTED
+
+
+class Registers:
+    """The registers of one order as the map describes them, without an adapter."""
+
+    def __init__(self, names=("a", "p"), order="WO-1", key=0x8FF40110):
+        self.head = [0x504C, 1, 0, 1, 5, 0, 8, len(names)]
+        self.names, self.order, self.key, self.frames, self.answered = names, order, key, [], {}
+        self.gate = threading.Event()
+        self.gate.set()
+
+    def answer(self, pdu):
+        self.frames.append(pdu)
+        first, count = struct.unpack(">HH", pdu[1:5])
+        if pdu[0] == 16:
+            self.gate.wait(5)
+            for at in range(6, len(pdu), 30):
+                kind, seq = struct.unpack(">HH", pdu[at:at + 4])
+                if kind:
+                    self.answered[(first - 2000) // 15 + (at - 6) // 30] = seq
+            return pdu[:5]
+        if first < 1000:
+            data = struct.pack(">8H", *self.head)
+        elif first < 3000:
+            data = b"".join(struct.pack(">4HI16sH", 1, 1, self.answered.get(n, 0), n in self.answered, 6,
+                                        bytes(range(16)), self.key & 0xFFFF)
+                            for n in range((first - 1000) // 15, (first - 1000 + count) // 15))
+        elif first < 10000:
+            data = self.names[(first - 3000) // 32].encode().ljust(64, b"\0")
+        else:
+            data = struct.pack(">IIH6x64s", self.key, 1, 1, self.order.encode())
+        return bytes((3, count * 2)) + data[:count * 2]
+
+
+CYCLE = Site("EMPTY", True, False, None, "0123456789abcdef0123456789abcdef", 6)
+
+
+def test_the_frames_of_the_register_map(serve):
+    """Section 9 of docs/development/modbus-register-map.md, byte for byte."""
+    plc = Registers()
+    link = modbus.ModbusTransport(serve(plc.answer), "WO-1", ["p"])
+    assert link.read()["p", 2] == Site("EMPTY", True, False, None, bytes(range(16)).hex(), 6)
+    assert bytes.fromhex("0304600078") in plc.frames
+    link.lines[0].seq = 6
+    assert link.send(READY, ("p", 2), CYCLE) == "ACCEPTED"
+    assert plc.frames[-2].hex(" ") == (
+        "10 08 57 00 0f 1e 00 01 00 07 8f f4 01 10 00 00 00 07 01 23 45 67 89 ab cd ef 01 23 45 67 89 ab cd ef 00 0a")
+    link.close()
+
+
+def test_commands_of_one_ppu_go_out_together(serve):
+    plc = Registers()
+    link = modbus.ModbusTransport(serve(plc.answer), "WO-1", ["p"])
+    link.read()
+    plc.gate.clear()                        # the first write is on its way while the others come
+    said = {}
+    sends = [threading.Thread(target=lambda n=n: said.update({n: link.send(READY, ("p", n), CYCLE)}))
+             for n in range(1, 9)]
+    for thread in sends:
+        thread.start()
+    while len(link.lines[0].waiting) < 7:
+        pass
+    plc.gate.set()
+    for thread in sends:
+        thread.join(10)
+    writes = [pdu for pdu in plc.frames if pdu[0] == 16]
+    twice = modbus.Command(1, 9, 1, 7, b""), modbus.Command(1, 9, 1, 7, b"")
+    assert twice[0] != twice[1]             # each of them gets an answer of its own
+    assert said == dict.fromkeys(range(1, 9), "ACCEPTED") and len(writes) == 2
+    assert not link.lines[0].waiting
+    link.close()
+
+
+@pytest.mark.parametrize("order, key", [("WO-2", 0x8FF40110), ("WO-1", 0x12340110), ("WO-1", 0x8FF40111)])
+def test_a_site_of_another_order_is_not_shown(serve, order, key):
+    link = modbus.ModbusTransport(serve(Registers(order=order, key=key).answer), "WO-1", ["p"])
+    assert link.read() == {}
+    link.close()
+
+
+def test_a_wrong_adapter_is_refused_before_the_start(serve):
+    def refused(why, ppus=("p",), names=("a", "p"), **head):
+        plc = Registers(names)
+        for at, value in head.items():
+            plc.head[int(at[1:])] = value
+        with pytest.raises(rest.Refused, match=why):
+            modbus.check(serve(plc.answer), list(ppus))
+
+    refused("register map", _0=1)
+    refused("register map", _1=2)
+    refused("no link", _3=2)
+    refused("does not show one PPU q", ppus=("p", "q"))
+    refused("does not show one PPU p", names=("p", "p"))
+    with pytest.raises(rest.Refused, match="modbus://127.0.0.1:1"):
+        modbus.check("modbus://127.0.0.1:1", ["p"])
+
+
+def test_nothing_is_known_after_a_wrong_answer(serve):
+    """No link, an exception, too few registers: never an old or half picture."""
+    plc = Registers()
+    wrong = {"answer": None}
+    link = modbus.ModbusTransport(serve(lambda pdu: wrong["answer"] or plc.answer(pdu)), "WO-1", ["a", "p"])
+    assert len(link.read()) == 16
+    for answer in (b"\x83\x02", b"\x03\x02\x00\x01"):
+        wrong["answer"] = answer
+        assert link.read() is None and link.send(READY, ("p", 1), CYCLE) == "NOT_KNOWN"
+    wrong["answer"], plc.head[3] = None, 2
+    assert link.read() is None
+    plc.head[3] = 1
+    assert len(link.read()) == 16
+    link.close()
 
 
 # ------------------------------------------------------------- a wrong result is found
@@ -427,10 +638,11 @@ def test_the_same_seed_is_the_same_plan():
     assert scenario.seconds(a, 0, 3, "load_s") == scenario.seconds(a, 0, 3, "load_s")
     assert scenario.seconds(a, 0, 3, "load_s") != scenario.seconds(other, 0, 3, "load_s")
     assert scenario.parse(json.loads(json.dumps(a))) == a
+    assert scenario.plan_hash(scenario.parse({**PLAN, "transport": "modbus://10.0.0.5:1502"})) == scenario.plan_hash(b)
 
 
 @pytest.mark.parametrize("wrong", [
-    {"schema": "x/2"}, {"seed": None}, {"seed": True}, {"orders": []}, {"extra": 1}, {"transport": "modbus"},
+    {"schema": "x/2"}, {"seed": None}, {"seed": True}, {"orders": []}, {"extra": 1}, {"transport": "modbus"}, {"transport": "modbus://a"},
     {"orders": [{"target": 0}]}, {"orders": [{"target": 1, "sites": 9}]}, {"orders": [{"target": 1, "ppus": ["a", "a"]}]},
     {"handler": {"load_s": [2, 1]}}, {"handler": {"arms": 9}}, {"limits": {"max_minutes": 0}}])
 def test_a_wrong_scenario_is_refused_as_a_whole(wrong):

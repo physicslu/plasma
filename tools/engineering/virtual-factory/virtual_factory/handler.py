@@ -2,7 +2,8 @@
 
 A transport has ``read() -> {(ppu, site): Site} | None`` (None: nothing is known
 now) and ``send(event, key, site) -> str`` (ACCEPTED, DUPLICATE, NOT_KNOWN or the
-code of a refusal). The Sites of an order that has ended are not in the answer.
+code of a refusal), and ``close()``. The Sites of an order that has ended are not in
+the answer.
 """
 from __future__ import annotations
 
