@@ -58,7 +58,7 @@ test("a customer IC runs only the customer Route the operator named", async ({ p
   await expect(page.getByRole("dialog")).toContainText(IC);
   await page.getByTestId("confirm-programming-start").click();
   await expect.poll(() => counters.batches.length).toBe(1);
-  expect(counters.batches[0].body).toMatchObject({ icpn: IC, route_id: ROUTE, targets: [{ ppu_alias: "mock", site_ids: [1, 2] }] });
+  expect(counters.batches[0].body).toMatchObject({ icpn: IC, route_id: ROUTE, route_sha256: "d".repeat(64), targets: [{ ppu_alias: "mock", site_ids: [1, 2] }] });
   expect(counters.batches[0].body).not.toHaveProperty("profile");
   await expect(programmingJobStatusValue(job)).toHaveText("SUCCESS", { timeout: 20_000 });
   await expect(page.getByText(`${MARK} · ${ROUTE}`)).toBeVisible();
@@ -79,6 +79,7 @@ test("an official IC stays on its official Route until another is named, and aga
   await expect.poll(() => counters.batches.length).toBe(1);
   expect(counters.batches[0].body.icpn).toBe("STM32F103C8T6");
   expect(counters.batches[0].body).not.toHaveProperty("route_id");
+  expect(counters.batches[0].body).not.toHaveProperty("route_sha256");
   await expect(programmingJobStatusValue(programmingJob(page))).toHaveText("SUCCESS", { timeout: 20_000 });
   await expect(page.getByText(MARK)).toHaveCount(0);
 });
@@ -136,7 +137,7 @@ test("the physical Console runs the customer Route named there, and takes no cho
   await expect(page.getByRole("dialog")).toContainText(`${ROUTE} · ${MARK}`);
   await page.getByTestId("confirm-programming-start").click();
   await expect.poll(() => counters.batches.length).toBe(1);
-  expect(counters.batches[0].body).toMatchObject({ icpn: IC, route_id: ROUTE, targets: [{ ppu_alias: "real", site_ids: [1] }] });
+  expect(counters.batches[0].body).toMatchObject({ icpn: IC, route_id: ROUTE, route_sha256: "d".repeat(64), targets: [{ ppu_alias: "real", site_ids: [1] }] });
 });
 
 test("without customer Routes the Mock Console is unchanged", async ({ page }) => {
@@ -164,8 +165,24 @@ test("a named customer Route that is gone blocks the start, never the official R
   expect(counters.batches).toEqual([]);
 });
 
-test("a Batch answer that names another customer Route is held, never resent", async ({ page }) => {
-  const counters = await open(page, "/fleet/mock", { answeredRoute: "customer.other" });
+test("a Route replaced after the confirmation is refused by the Manager, shown and never resent", async ({ page }) => {
+  await open(page, "/fleet/mock");
+  const sent: string[] = [];
+  await page.route(/\/api\/manager\/programming\/batches$/, async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    sent.push(route.request().postDataJSON().route_sha256);
+    await route.fulfill({ status: 409, json: { ok: false, error: { code: "customer_route_changed", message: "the Route changed" } } });
+  });
+  await chooseCustomerIc(page);
+  await resources(page).selectOption(ROUTE);
+  await confirmProgrammingStart(programmingJobAction(programmingJob(page), "start"));
+  await expect(page.getByText(/the Route changed/).first()).toBeVisible();
+  await expect(page.getByText("START RECONCILIATION REQUIRED")).toHaveCount(0);
+  expect(sent).toEqual(["d".repeat(64)]);
+});
+
+for (const answer of [{ answeredRoute: "customer.other" }, { answeredRouteSha: "e".repeat(64) }]) test(`a Batch answer that names another customer Route is held, never resent (${Object.keys(answer)})`, async ({ page }) => {
+  const counters = await open(page, "/fleet/mock", answer);
   await chooseCustomerIc(page);
   await resources(page).selectOption(ROUTE);
   await confirmProgrammingStart(programmingJobAction(programmingJob(page), "start"));

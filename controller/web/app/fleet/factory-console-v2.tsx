@@ -1120,7 +1120,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     }));
     const primary = targets[0];
     const profile = selectedProfile;
-    const profileFields = { profile: profile?.reference ?? null, targetFinalization: finalization, routeId: chosenRouteId };
+    const profileFields = { profile: profile?.reference ?? null, targetFinalization: finalization, route: customerRoute };
     // Generate ordinary binary input, never an alternate execution path.
     const imageFile = managedFile ?? (mockGeneratedImage && managedNeedsFile
       ? new File([Uint8Array.from({ length: mockImageBytes }, (_, index) => (index * 17 + 3) & 255)],

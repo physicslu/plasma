@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import shutil
+import signal
+import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -154,6 +157,37 @@ def test_an_official_ic_keeps_its_official_route_unless_another_is_named(tmp_pat
     assert batch["outcome"] == "PASS" and batch["icpn"] == ICPN
     assert batch["customer_route"]["route_id"] == OWN
     assert gateways["z2"].posts[-1]["job_binding"]["resource_set_sha256"] == own != official
+
+
+@pytest.mark.parametrize("ppu_class,target", [(PPU_CLASS_MOCK, MOCK_TARGET), (PPU_CLASS_PHYSICAL, REAL_TARGET)])
+def test_a_batch_runs_only_the_route_content_that_was_confirmed(tmp_path, ppu_class, target):
+    batches, workflow, gateways, *_ = bench(tmp_path, ppu_class)
+    add(workflow, tmp_path, target=target)
+    reports(gateways, workflow, OWN, target=target)
+    shown = {entry["route_id"]: entry for entry in workflow.list_routes("z2")["customer_routes"]}
+    confirmed = {"icpn": CUSTOMER_IC, "route_id": OWN, "route_sha256": shown[OWN]["route_sha256"]}
+    batch = run(batches, workflow, **confirmed)
+    assert batch["outcome"] == "PASS"
+    assert batch["customer_route"]["route_sha256"] == confirmed["route_sha256"]
+    # The file is replaced between the confirmation and the start.
+    workflow.customer_routes.remove(OWN)
+    source = tmp_path / "source.json"
+    source.write_text(json.dumps({**document(target=target), "description": "changed"}))
+    workflow.customer_routes.add(source)
+    activated = []
+    workflow._activate_bundle = lambda *a, **k: activated.append(a)
+    _fresh((batches, workflow, gateways))
+    for stated in (confirmed["route_sha256"], "", None, 5, confirmed["route_sha256"].upper()):
+        assert refused(batches, workflow, gateways, **{**confirmed, "route_sha256": stated})[:2] == (
+            409, "customer_route_changed")
+    assert activated == []
+
+
+@pytest.mark.parametrize("extra", [{}, {"route_id": "mock-official"}])
+def test_a_route_hash_without_a_customer_route_is_refused(tmp_path, extra):
+    batches, workflow, gateways, *_ = bench(tmp_path)
+    assert refused(batches, workflow, gateways, route_sha256="a" * 64, **extra)[:2] == (
+        400, "invalid_request")
 
 
 def test_a_running_batch_keeps_the_route_it_started_with(tmp_path):
@@ -421,14 +455,68 @@ def test_of_two_simultaneous_adds_only_one_gets_the_name(tmp_path):
 def test_an_add_that_cannot_be_kept_leaves_the_name_free(tmp_path, monkeypatch):
     _b, workflow, *_ = bench(tmp_path)
 
-    def full(_path, _document):
+    def full(_fd):
         raise OSError("no space")
 
     with monkeypatch.context() as patch:
-        patch.setattr("plasma_manager.customer_routes.persist_private_json", full)
+        patch.setattr("plasma_manager.registry.os.fsync", full)
         with pytest.raises(OSError):
             add(workflow, tmp_path)
-    assert workflow.customer_routes.list() == [] and add(workflow, tmp_path) == OWN
+    assert list(workflow.customer_routes.root.iterdir()) == []
+    assert add(workflow, tmp_path) == OWN
+
+
+KILLED_ADD = """
+import os, signal, sys
+from pathlib import Path
+from plasma_manager import registry
+from plasma_manager.customer_routes import CustomerRoutes
+real = getattr(os, sys.argv[3])
+def killed(*args, **kw):
+    if sys.argv[4] == "after":
+        real(*args, **kw)
+    os.kill(os.getpid(), signal.SIGKILL)
+setattr(registry.os, sys.argv[3], killed)
+CustomerRoutes(Path(sys.argv[1])).add(Path(sys.argv[2]))
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signal")
+@pytest.mark.parametrize("call,moment,published", [
+    ("fsync", "before", False), ("link", "before", False), ("link", "after", True)])
+def test_an_add_that_is_killed_leaves_a_complete_route_or_none(tmp_path, call, moment, published):
+    source, state = tmp_path / "source.json", tmp_path / "registry.json"
+    source.write_text(json.dumps(document()))
+    done = subprocess.run([sys.executable, "-c", KILLED_ADD, state, source, call, moment],
+                          env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}, timeout=60)
+    assert done.returncode == -signal.SIGKILL
+    store = CustomerRoutes(state)
+    if published:
+        assert store.freeze(OWN)["document"] == document()
+        with pytest.raises(CustomerRouteError, match="CUSTOMER_ROUTE_EXISTS"):
+            store.add(source)
+    else:
+        assert store.list() == [] and store.add(source) == OWN
+    assert [entry["status"] for entry in store.list()] == ["VALID"]
+
+
+def test_an_add_never_replaces_a_route_published_while_it_was_writing(tmp_path, monkeypatch):
+    first, second = tmp_path / "a.txt", tmp_path / "b.txt"
+    first.write_text(json.dumps({**document(), "description": "first"}))
+    second.write_text(json.dumps({**document(), "description": "second"}))
+    store, real, once = CustomerRoutes(tmp_path / "registry.json"), os.link, []
+
+    def overtaken(source, path):
+        if not once:
+            once.append(1)
+            store.add(second)
+        real(source, path)
+
+    monkeypatch.setattr("plasma_manager.registry.os.link", overtaken)
+    with pytest.raises(CustomerRouteError, match="CUSTOMER_ROUTE_EXISTS"):
+        store.add(first)
+    assert store.freeze(OWN)["document"]["description"] == "second"
+    assert [path.name for path in store.root.iterdir()] == [f"{OWN}.json"]
 
 
 # ------------------------------------------------ the same Profiles and Work Orders
@@ -579,12 +667,45 @@ def test_a_work_order_for_physical_ppus_takes_a_physical_customer_route(tmp_path
 def test_an_f1_larger_than_one_bank_must_name_the_config_that_reads_the_real_size():
     large = document()
     large["profile"]["flash_profile"].update(flash_size=512 * 1024, erase_granularity=2048)
-    bundle_v3.parse_route(large)
+    bundle_v3.admit_route(large)
     large["profile"]["flash_profile"]["flash_size"] = 1024 * 1024
     with pytest.raises(bundle_v3.BundleBuildError, match="ROUTE_FLASH_PROFILE_INVALID"):
-        bundle_v3.parse_route(large)
+        bundle_v3.admit_route(large)
     large["profile"]["flash_profile"]["target_config"] = "target/plasma_stm32f103xl.cfg"
-    bundle_v3.parse_route(large)
+    bundle_v3.admit_route(large)
+
+
+@pytest.mark.parametrize("base,size,legal", [
+    (0x08000000, 0x80000, True), (0x08000000, 0x10000, True),
+    (0x08010000, 0x70000, True), (0x0807F800, 0x800, True),          # moved, still inside
+    (0x08010000, 0x80000, False), (0x0807F800, 0x1000, False),       # past the end
+    (0x08080000, 0x800, False), (0x07FFF800, 0x1000, False),         # behind, before
+    (0x07FFF800, 0x800, False), (0, 0x10000, False), (0x20000000, 0x800, False)])
+@pytest.mark.parametrize("route_id", ["official-f1", OWN])
+def test_a_route_of_the_one_bank_f1_config_lies_inside_that_bank(route_id, base, size, legal):
+    route = document(route_id)
+    route["profile"]["flash_profile"].update(flash_base=base, flash_size=size, erase_granularity=0x800)
+    route["profile"]["capabilities"]["max_image_bytes"] = size
+    assert route["profile"]["flash_profile"]["target_config"] == "target/stm32f1x.cfg"
+    if legal:
+        assert bundle_v3.admit_route(route).route_id == route_id
+    else:
+        with pytest.raises(bundle_v3.BundleBuildError, match="ROUTE_FLASH_PROFILE_INVALID"):
+            bundle_v3.admit_route(route)
+    # Only this config is meant: another one keeps its own rules.
+    route["profile"]["flash_profile"]["target_config"] = "target/other.cfg"
+    assert bundle_v3.admit_route(route).route_id == route_id
+
+
+def test_the_f1_bank_rule_changes_no_identity_the_ppu_derives():
+    """The PPU reads an installed Bundle with ``parse_route`` (``ppu_asset_set``)."""
+    route = document()
+    route["profile"]["flash_profile"].update(flash_size=1024 * 1024)
+    built = bundle_v3.build_user_image_bundle(bundle_v3.parse_route(route), image())
+    resource, _image = bundle_v3.identity_from_archive(built.archive)
+    assert bundle_v3.resource_set_sha256(resource) == built.resource_set_sha256
+    with pytest.raises(bundle_v3.BundleBuildError, match="ROUTE_FLASH_PROFILE_INVALID"):
+        bundle_v3.admit_route(route)
 
 
 def test_a_manager_without_a_state_directory_has_no_customer_routes(tmp_path):

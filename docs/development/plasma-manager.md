@@ -316,10 +316,14 @@ IC is in the socket.
 - A Work Order may name a `route_id`; its Batches name the same one. The order
   keeps the SHA-256 of a customer Route, so a Route removed and added again with
   another content is refused (`409 work_order_binding_mismatch`).
-- `route add` never replaces a Route, also when two run at the same time. An add
-  cut off by a power loss leaves an INVALID entry; remove it and add again.
-- Every Route, official or customer: `target/stm32f1x.cfg` is one bank of at most
-  512 KiB. A larger STM32F103 names `target/plasma_stm32f103xl.cfg`, for which the
+- A Batch may name the content it means as well: `route_sha256`, as the Route list
+  shows it. Another content is refused (`409 customer_route_changed`) before
+  anything starts. The Web always sends the hash the operator confirmed.
+- `route add` never replaces a Route, also when two run at the same time. A Route
+  appears complete or not at all; an add cut off by a power loss can leave a
+  hidden `.tmp` file, which is never read.
+- Every Route, official or customer: `target/stm32f1x.cfg` is one bank, 512 KiB
+  from `0x08000000`; base and end must lie inside it. A larger STM32F103 names `target/plasma_stm32f103xl.cfg`, for which the
   PPU compares the real size. For other ICs the size is as configured, not observed.
 
 ### Work Orders (AF-02)

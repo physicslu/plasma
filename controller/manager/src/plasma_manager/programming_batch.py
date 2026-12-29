@@ -139,6 +139,8 @@ PLAN_KEYS = frozenset({"icpn", "operations", "operation", "image_base64", "image
                        "target_finalization", "profile",
                        # Which Route programs the IC; absent: the official one.
                        "route_id"})
+#: Optional: the content of the customer Route the operator confirmed.
+ROUTE_SHA_KEY = "route_sha256"
 TARGET_KEY = "targets"
 POLICY_KEYS = frozenset({"retry_limit", "stop_policy", "repeat", "replace_ic_before_next_cycle"})
 START_KEYS = frozenset({"start_id"})
@@ -1376,7 +1378,7 @@ class ProgrammingBatchCoordinator:
 
     def _start(self, body: Mapping[str, Any], caller: Machine | None = None) -> dict[str, Any]:
         if (not isinstance(body, Mapping)
-                or set(body) - PLAN_KEYS - {TARGET_KEY, ORDER_KEY} - POLICY_KEYS - START_KEYS
+                or set(body) - PLAN_KEYS - {TARGET_KEY, ORDER_KEY, ROUTE_SHA_KEY} - POLICY_KEYS - START_KEYS
                 or len({"operations", "operation"} & set(body)) != 1
                 or TARGET_KEY not in body):
             raise ProgrammingError(
@@ -1407,7 +1409,15 @@ class ProgrammingBatchCoordinator:
         if is_customer(plan_body.get("route_id")):
             # Read ONCE, like a Profile: a file changed or removed later
             # changes nothing for this Batch.
-            plan_body["customer_route"] = self._freeze_route(plan_body.pop("route_id"))
+            frozen = self._freeze_route(plan_body.pop("route_id"))
+            if body.get(ROUTE_SHA_KEY, frozen["route_sha256"]) != frozen["route_sha256"]:
+                raise ProgrammingError(409, "customer_route_changed",
+                                       "the customer Programming Route is not the one that was "
+                                       "confirmed; reload the Routes and confirm again; nothing was started")
+            plan_body["customer_route"] = frozen
+        elif ROUTE_SHA_KEY in body:
+            raise ProgrammingError(400, "invalid_request",
+                                   "route_sha256 belongs to a customer route_id")
         aliases = [target["ppu_alias"] for target in targets]
         # Validity first (§5.3), and all of it before any PPU is read. A Batch
         # whose specification is illegal is refused even when every PPU in it
