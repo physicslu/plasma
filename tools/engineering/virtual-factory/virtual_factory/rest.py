@@ -123,7 +123,7 @@ class Mes:
             return
         body = {**self.job, **self.image, "start_id": start["start_id"],
                 "targets": [{"ppu_alias": target["ppu_alias"], "site_ids": [s["site_id"] for s in usable]}],
-                "work_order": {"work_order_id": self.view["work_order_id"], "revision": 1}}
+                "work_order": {"work_order_id": self.view["work_order_id"], "revision": self.order["revision"]}}
         try:
             batch = api.manager_call(self.url, "POST", BATCHES, body, timeout=10)["batch"]
         except api.ManagerRefused as exc:

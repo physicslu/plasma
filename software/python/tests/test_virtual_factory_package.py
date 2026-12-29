@@ -21,7 +21,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 TOOL = ROOT / "tools/engineering/virtual-factory"
-MODULES = {"__init__", "__main__", "checks", "engine", "equipment", "handler", "modbus", "rest", "scenario", "ui"}
+MODULES = {"__init__", "__main__", "checks", "engine", "equipment", "faults", "handler", "modbus", "rest", "scenario", "ui"}
 
 
 def make(folder):
@@ -128,7 +128,8 @@ def test_the_archive_holds_the_tool_and_nothing_else(archive, installed):
     assert (digest, name) == (hashlib.sha256(archive.read_bytes()).hexdigest(), archive.name)
     files = {p.relative_to(installed).as_posix() for p in installed.rglob("*") if p.is_file()}
     assert files == {"BUILD", "README.md", "SHA256SUMS", "virtual-factory", "virtual-factory.cmd",
-                     "examples/10000-jobs.json", "examples/64-sites.json", "lib/virtual_factory/page.html",
+                     "examples/10000-jobs.json", "examples/64-sites.json", "examples/faults.json",
+                     "examples/faults-modbus.json", "lib/virtual_factory/page.html",
                      "lib/plasma_cli/__init__.py", "lib/plasma_cli/api.py",
                      *(f"lib/virtual_factory/{module}.py" for module in MODULES)}
     sums = dict(reversed(line.split("  ")) for line in (installed / "SHA256SUMS").read_text().splitlines())
@@ -217,7 +218,8 @@ def test_a_run_of_the_page_lives_on_and_has_one_writer(installed, manager, token
     wait(lambda: (folder / "report.json").exists() and (folder / "report.json").read_text().endswith("}"))
     report = json.loads((folder / "report.json").read_text())
     assert report["verdict"] == "INCOMPLETE" and report["stops"][0]["why"] == "stopped by the user"
-    assert (folder / "events.jsonl").stat().st_size > before and (folder / "report.html").stat().st_size > 5000
+    assert (folder / "events.jsonl").stat().st_size > before
+    wait(lambda: (folder / "report.html").exists() and (folder / "report.html").stat().st_size > 5000)     # written after it
 
 
 def test_a_witness_is_the_jobs_and_nothing_else(installed, tmp_path):

@@ -162,9 +162,10 @@ class Handler:
             self.events.write(**({"kind": "look", "sites": new} if picture is not None else
                                  {"kind": "blind", "since": self._looked or round(wall, 3)}))
 
-    def _send(self, message: tuple[str, Key, Site]) -> None:
+    def _send(self, message: tuple[str, Key, Site]) -> str:
         event, key, site = message
         started = time.perf_counter()
         answer = self.transport.send(event, key, site)
         self.events.write(kind="message", event=event, ppu=key[0], site=key[1], cycle_id=site.cycle_id,
                           answer=answer, ms=round((time.perf_counter() - started) * 1000, 1))
+        return answer

@@ -61,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"refused: {exc}", file=sys.stderr)
         return 4
     print(json.dumps({k: result[k] for k in ("verdict", "note", "broken", "not_ended", "stops", "orders",
-                                             "answers", "message_ms", "seconds")}, indent=1))
+                                             "faults", "faults_that_never_came", "answers", "message_ms", "seconds")}, indent=1))
     return checks.CODES[result["verdict"]]
 
 

@@ -1,0 +1,24 @@
+{
+  "schema": "plasma.virtual-factory.scenario/1",
+  "name": "All planned faults on two PPUs, over Modbus TCP",
+  "seed": 5,
+  "transport": "modbus://127.0.0.1:1502",
+  "orders": [{"target": 96, "make_up": 10, "ppus": 2}],
+  "handler": {"load_s": [0, 0.4], "unload_s": [0, 0.4]},
+  "limits": {"max_minutes": 5, "stall_minutes": 1},
+  "faults": [
+    {"kind": "jam", "at": 40, "seconds": 2}, {"kind": "slow_hand", "every": 30, "seconds": 2},
+    {"kind": "restart", "every": 40}, {"kind": "ic_stays", "every": 30, "seconds": 1},
+    {"kind": "early_report", "every": 20}, {"kind": "wrong_site", "every": 15},
+    {"kind": "message_twice", "every": 12}, {"kind": "message_late", "every": 12, "seconds": 2},
+    {"kind": "message_old", "every": 12}, {"kind": "request_lost", "every": 15},
+    {"kind": "answer_lost", "every": 15}, {"kind": "mes_gone", "at": 50, "seconds": 3},
+    {"kind": "order_twice", "every": 40}, {"kind": "order_revision", "every": 45},
+    {"kind": "credential_wrong", "every": 40},
+    {"kind": "frame_partial", "every": 20},
+    {"kind": "frame_length", "every": 20},
+    {"kind": "connection_cut", "every": 15},
+    {"kind": "line_silent", "at": 60, "seconds": 2},
+    {"kind": "connection_fifth", "every": 40}
+  ]
+}

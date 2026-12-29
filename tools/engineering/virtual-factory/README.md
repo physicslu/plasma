@@ -8,8 +8,8 @@ and no result of it is a hardware result.
 It never makes a PASS. Each result is read from the Manager and compared with the
 machine's own account of its ICs and with the log of the Mock PPUs.
 
-The machine speaks REST or Modbus TCP; the MES always uses REST. This version has no
-planned faults.
+The machine speaks REST or Modbus TCP; the MES always uses REST. Both can do
+[planned faults](#planned-faults).
 
 ## Install
 
@@ -79,12 +79,16 @@ Manager was stopped in the middle, is UNKNOWN. The simulator never decides about
 The Owner acknowledges it and clears the Site; then start the same `run` again. The
 IC is booked as `BY_HAND`.
 
+A Job on a PPU that is gone is RUNNING for some minutes before the Manager says UNKNOWN.
+A run that ends before that, because `stall_minutes` is much shorter than its default, can
+be `FAIL` by K3; `report` judges it again.
+
 | Verdict | Exit code | Meaning |
 |---|---|---|
 | `PASS` | 0 | All rules hold and all orders are complete |
 | `FAIL` | 1 | A rule is broken; `broken` says which |
 | `INCOMPLETE` | 2 | Time is over, nothing changes any more, or a person must act; `stops` says where and why |
-| `NOT VERIFIED` | 3 | The rules hold, but there was no log of the PPUs (`--ppu-logs`) |
+| `NOT VERIFIED` | 3 | The rules hold, but there was no log of the PPUs (`--ppu-logs`), or a planned fault never came, as far as is known |
 | | 4 | Refused before anything was started. Or `is not judged`: the run is over, but the Manager did not answer the judge; use `report` |
 
 ## Scenario
@@ -102,9 +106,42 @@ IC is booked as `BY_HAND`.
 | `handler.arms` | 0 | 0: a hand for each Site. 1 to 8: arms that serve all Sites in turn |
 | `handler.poll_s`, `.settle_s` | 0.2, 5 | `settle_s`: [why](../../../docs/development/handler-integration.md) |
 | `limits.max_minutes`, `.stall_minutes` | 60, 5 | |
+| `faults[]` | none | [Planned faults](#planned-faults) |
 
 The same seed gives the same orders, firmware and times of the hand. The order of
 parallel Jobs can differ, so compare outcomes, not time stamps.
+
+## Planned faults
+
+`{"kind": "jam", "every": 500, "seconds": 2}`: once in each 500 ICs of an order, at a
+place that the seed gives; or `"at": 40`: at the 40th IC only. `seconds` is only for the
+kinds that show a time here. The same scenario has the same faults at the same ICs, and a
+run that goes on does no fault twice. Examples: `examples/faults.json`, `faults-modbus.json`.
+
+| Kind | What the machine or the MES does wrong |
+|---|---|
+| `jam` (3 s) | All hands stand still; no message goes out |
+| `slow_hand` (5 s), `ic_stays` (3 s) | The hand is late; the IC stays in the socket after its Job |
+| `restart` | The control program of the machine starts again and knows only its book |
+| `early_report` | Says "unloaded" while the IC is inside |
+| `wrong_site` | The message names the next Site |
+| `message_twice`, `message_late` (3 s), `message_old` | The same message at once again; much later again; the message before it again |
+| `request_lost`, `answer_lost` | The message does not arrive; its answer does not arrive |
+| `mes_gone` (5 s) | The MES does not look at its order |
+| `order_twice`, `order_revision` | The MES sends the order again; sends a new revision with one more IC allowed |
+| `credential_wrong` | A request with a credential that PLASMA does not know |
+| `late_copy` | A message that was refused arrives again when its IC is out and the session is open. **When PLASMA takes it, a Job runs on an empty socket and the run is `FAIL` (K3)**: a known gap, open before a real machine is used. It needs a load before the session of its PPU, so it comes only at the start |
+
+Only over Modbus TCP: `frame_partial` (half of a write, then closed), `frame_length` (a wrong
+length), `line_silent` (3 s; half of a header, then nothing), `connection_cut` (closed before the
+answer), `connection_fifth` (one connection more than the adapter serves).
+
+`faults` in the report says how often each kind was done and what PLASMA answered. An answer
+that such a fault must not get breaks K8. A fault makes no good unit: only K1 to K8 and the
+target decide.
+
+In the source tree, `mock_run.py` starts a real Manager with Mock PPUs, runs a scenario
+against it, and can stop or kill the Manager, the adapter, a PPU or the simulator meanwhile.
 
 ## Equipment view
 
@@ -133,7 +170,7 @@ Mock PPUs say nothing about a real line.
 | K5 | No IC was taken out without permission |
 | K6 | No UNKNOWN reached a bin |
 | K7 | The order ended and no IC is left inside |
-| K8 | No refusal that a correct machine does not get |
+| K8 | No refusal that a correct machine does not get, and no wrong answer to a planned fault |
 
 The Mock PPUs log which Jobs they took, not their results: a PASS that the PPU and
 the Manager both report wrongly is not found.

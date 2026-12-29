@@ -10,7 +10,7 @@ from typing import IO, Any
 
 from plasma_cli import api
 
-from . import __version__, equipment, modbus, rest, scenario
+from . import __version__, equipment, faults, modbus, rest, scenario
 from .handler import Handler, Journal, RuleBroken
 
 try:
@@ -101,7 +101,8 @@ def _order(plan: dict[str, Any], number: int, order: dict[str, Any], head: dict[
     book, setting = Journal(folder / f"ics-{number + 1}.jsonl"), plan["handler"]
     transport = rest.RestTransport(plan["controller"], order_id) if plan["transport"] == "rest" else (
         modbus.ModbusTransport(plan["transport"], order_id, [t["ppu_alias"] for t in head["orders"][number]]))
-    machine = Handler(transport, book, events, arms=setting["arms"],
+    Machine, more = (faults.FaultyHandler, (plan, number, mes)) if plan["faults"] else (Handler, ())
+    machine = Machine(transport, book, events, *more, arms=setting["arms"],
                       settle_s=setting["settle_s"],
                       seconds=lambda ic, movement: scenario.seconds(plan, number, ic, movement))
     stop, broken = threading.Event(), []
@@ -119,7 +120,7 @@ def _order(plan: dict[str, Any], number: int, order: dict[str, Any], head: dict[
     hands.start()
     seen, since, why = None, time.monotonic(), None
     try:
-        while mes.tick() or machine.sockets:
+        while (machine if plan["faults"] else mes).tick() or machine.sockets:
             now, state = time.monotonic(), (machine.moves, mes.view["counts"])
             if state != seen:
                 seen, since = state, now

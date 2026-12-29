@@ -48,7 +48,7 @@ class Line:
         self.waiting: list[Command] = []                    # that no write has taken yet
         self.seq = random.randrange(0xFFFF)                 # not the answer of a run before this one
         self._peer: socket.socket | None = None
-        self._count = 0
+        self._count, self.cut = 0, False                     # cut: a planned fault, before the answer
 
     def ask(self, pdu: bytes) -> bytes:
         try:
@@ -57,6 +57,9 @@ class Line:
                 self._peer.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self._count = (self._count + 1) & 0xFFFF
             self._peer.sendall(struct.pack(">HHHB", self._count, 0, len(pdu) + 1, 0xFF) + pdu)
+            if self.cut:
+                self.cut = False
+                raise ConnectionError("cut by the plan")
             transaction, protocol, length, _ = struct.unpack(">HHHB", self._receive(7))
             answer = self._receive(length - 1)
             if (transaction, protocol, answer[:1]) != (self._count, 0, pdu[:1]):
