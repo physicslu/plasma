@@ -104,7 +104,7 @@ from .bootstrap import (PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN,
                         BootstrapManagerError)
 from . import production_log, work_orders
 from .client import PPUHTTPError
-from .customer_routes import QUALIFICATION, CustomerRouteError, is_customer
+from .customer_routes import QUALIFICATION, CustomerRouteError, is_customer, parse_frozen
 from .machine_auth import ACTOR_PREFIX, Machine, owned
 
 BATCH_SCHEMA = "plasma.manager.programming-batch.v2"
@@ -1404,18 +1404,10 @@ class ProgrammingBatchCoordinator:
                 plan_body["profile"], icpn=plan_body.get("icpn"),
                 target_finalization=plan_body.get(
                     "target_finalization", "NO_RESET"))
-        if "route_id" in plan_body and ORDER_KEY in body:
-            raise ProgrammingError(422, "work_order_route_unsupported",
-                                   "a Work Order binds no route_id; its Batches use the "
-                                   "official Programming Route")
         if is_customer(plan_body.get("route_id")):
             # Read ONCE, like a Profile: a file changed or removed later
             # changes nothing for this Batch.
-            try:
-                plan_body["customer_route"] = self.workflow.customer_routes.freeze(
-                    plan_body.pop("route_id"))
-            except CustomerRouteError as exc:
-                raise ProgrammingError(422, "customer_route_unavailable", str(exc)) from exc
+            plan_body["customer_route"] = self._freeze_route(plan_body.pop("route_id"))
         aliases = [target["ppu_alias"] for target in targets]
         # Validity first (§5.3), and all of it before any PPU is read. A Batch
         # whose specification is illegal is refused even when every PPU in it
@@ -1778,13 +1770,16 @@ class ProgrammingBatchCoordinator:
             raise work_orders.refused("work_order_revision_stale",
                                       f"the Work Order is at revision {order['revision']}")
         source = parsed["image"] if parsed["image"] is not None else parsed["archive"]
+        frozen = plan_body.get("customer_route") or {}
         if (parsed["icpn"] != order["icpn"] or parsed["operations"] != order["operations"]
                 or parsed["target_finalization"] != order["target_finalization"]
                 or (plan_body.get("profile") or {}).get("snapshot_sha256")
                 != order["profile_snapshot_sha256"]
+                or (plan_body.get("route_id") or frozen.get("route_id")) != order.get("route_id")
+                or frozen.get("route_sha256") != order.get("route_sha256")
                 or source is None or hashlib.sha256(source).hexdigest() != order["source_sha256"]):
             raise work_orders.refused("work_order_binding_mismatch",
-                                      "ICPN, operations, Profile or firmware differ from the "
+                                      "ICPN, operations, Profile, Route or firmware differ from the "
                                       "Work Order")
         if not wanted <= {(t["ppu_alias"], site) for t in order["targets"]
                           for site in t["site_ids"]}:
@@ -1812,6 +1807,12 @@ class ProgrammingBatchCoordinator:
                     for t in order["targets"] for site in t["site_ids"]):
                 raise work_orders.refused(
                     "work_order_owns_site", "a Site belongs to an open Work Order")
+
+    def _freeze_route(self, route_id: str) -> dict[str, Any]:
+        try:
+            return self.workflow.customer_routes.freeze(route_id)
+        except CustomerRouteError as exc:
+            raise ProgrammingError(422, "customer_route_unavailable", str(exc)) from exc
 
     def submit_work_order(self, body: Any, caller: Machine | None = None) -> dict[str, Any]:
         """Create an order or give it a new revision; the same statement again
@@ -1842,8 +1843,14 @@ class ProgrammingBatchCoordinator:
                 self.workflow._require_commissioned(alias)
             ppu_class = batch_ppu_class({alias: self.workflow.ppu_class(alias)
                                          for alias, _ in wanted})
-            if not any(route.icpn == stated["icpn"] for route in self.workflow.routes_for(
-                    mock=ppu_class == PPU_CLASS_MOCK)):
+            mock, frozen = ppu_class == PPU_CLASS_MOCK, None
+            routes = [route for route in self.workflow.routes_for(mock=mock)
+                      if stated["route_id"] in (None, route.route_id)]
+            if is_customer(stated["route_id"]):
+                frozen = self._freeze_route(stated["route_id"])
+                routes = [parse_frozen(frozen)]
+                self.workflow.refuse_customer_route(routes[0], mock=mock)
+            if not any(route.icpn == stated["icpn"] for route in routes):
                 raise ProgrammingError(422, "programming_route_not_found",
                                        "no Programming Route declares this IC")
             if stated.get("handler") and ppu_class != PPU_CLASS_MOCK:
@@ -1858,6 +1865,7 @@ class ProgrammingBatchCoordinator:
                                           "a Batch still runs on a Site of this Work Order")
             order = {**stated, "state": "OPEN", "ppu_class": ppu_class,
                      "profile_snapshot_sha256": profile and profile["snapshot_sha256"],
+                     "route_sha256": frozen and frozen["route_sha256"],
                      "resource_set_sha256": None, "load_seq": {},
                      "counts": dict.fromkeys(work_orders.COUNTS, 0),
                      "created_at": _now(), "ended_at": None,

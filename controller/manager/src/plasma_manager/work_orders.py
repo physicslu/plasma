@@ -18,7 +18,7 @@ MAX_QUANTITY = 10_000_000
 QUANTITY = ("target_quantity", "max_makeup")
 #: What the client states. A different binding is a different Work Order.
 BINDING = ("work_order_id", "lot", "icpn", "operations", "target_finalization", "profile",
-           "source_sha256", "targets")
+           "route_id", "source_sha256", "targets")
 REQUIRED = {"work_order_id", "revision", "lot", "icpn", "operations", "source_sha256",
             "targets", "target_quantity"}
 #: Handler orders (AF-03). A Site of such an order is EMPTY, LOADED, TERMINAL (the
@@ -29,8 +29,8 @@ EVENTS = {READY: "PRESENTATION_READY", UNLOADED: "UNLOAD_ACKNOWLEDGED"}
 NOT_PROCESSED = "NOT_PROCESSED"
 COUNTS = ("pass", "fail", "unknown", "blocked", "attempts")
 RESULT = BINDING + QUANTITY + (
-    "revision", "state", "ppu_class", "profile_snapshot_sha256", "resource_set_sha256",
-    "counts", "load_seq", "handler", "submitted_by", "created_at", "ended_at")
+    "revision", "state", "ppu_class", "profile_snapshot_sha256", "route_sha256",
+    "resource_set_sha256", "counts", "load_seq", "handler", "submitted_by", "created_at", "ended_at")
 
 
 QUOTA_BLOCKS = ("WORK_ORDER_QUOTA_RESERVED", "WORK_ORDER_MAKEUP_EXHAUSTED")
@@ -52,11 +52,11 @@ def _count(value: Any, least: int) -> bool:
 def parse(body: Any, targets: list[dict[str, Any]]) -> dict[str, Any]:
     """The client's statement of one revision, complete and in one form."""
     if not isinstance(body, Mapping) or not REQUIRED <= set(body) <= REQUIRED | {
-            "max_makeup", "target_finalization", "profile", "handler"}:
+            "max_makeup", "target_finalization", "profile", "route_id", "handler"}:
         raise ProgrammingError(400, "invalid_request",
                                "a Work Order requires " + ", ".join(sorted(REQUIRED)))
-    order = {"max_makeup": 0, "target_finalization": "NO_RESET", "profile": None, **body,
-             "targets": targets}
+    order = {"max_makeup": 0, "target_finalization": "NO_RESET", "profile": None,
+             "route_id": None, **body, "targets": targets}
     operations, profile = order["operations"], order["profile"]
     if not (type(order["work_order_id"]) is str and re.fullmatch(ID, order["work_order_id"])
             and _text(order["lot"], 64) and _text(order["icpn"], 96)
@@ -66,6 +66,7 @@ def parse(body: Any, targets: list[dict[str, Any]]) -> dict[str, Any]:
             and _count(order["revision"], 1) and _count(order["target_quantity"], 1)
             and _count(order["max_makeup"], 0)
             and (profile is None or (profile and isinstance(profile, Mapping)))
+            and (order["route_id"] is None or _text(order["route_id"], 64))
             and ("handler" not in order or type(order["handler"]) is str
                  and re.fullmatch(_ID, order["handler"]))):
         raise ProgrammingError(400, "invalid_request", "a Work Order field is invalid")
@@ -82,7 +83,8 @@ def readable(order: Mapping[str, Any], caller: Machine | None) -> bool:
 
 
 def same_binding(order: Mapping[str, Any], stated: Mapping[str, Any]) -> bool:
-    return (all(order[name] == stated[name] for name in BINDING)
+    # ``get``: an order of an older version has no route_id.
+    return (all(order.get(name) == stated[name] for name in BINDING)
             and order.get("handler") == stated.get("handler"))
 
 

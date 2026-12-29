@@ -184,6 +184,9 @@ def _binding(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--profile", metavar="ID:REVISION", help="saved Programming Profile revision")
     parser.add_argument("--target-finalization", metavar="POLICY",
                         help="Completion Policy (Manager default: NO_RESET)")
+    parser.add_argument("--route-id", metavar="ID",
+                        help="program with this Programming Route, such as customer.NAME "
+                             "(default: the official Route of the IC)")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -204,9 +207,6 @@ def build_parser() -> argparse.ArgumentParser:
     submit = psub.add_parser("submit", help="issue a start ID and submit ONE Batch (never resent)")
     _manager(submit, 10.0)
     _binding(submit)
-    submit.add_argument("--route-id", metavar="ID",
-                        help="program with this Programming Route, such as customer.NAME "
-                             "(default: the official Route of the IC)")
     submit.add_argument("--work-order", metavar="ID", help="make these units for an open Work Order")
     submit.add_argument("--work-order-revision", type=int, metavar="N")
     submit.add_argument("--load-seq", type=int, metavar="N",
@@ -467,13 +467,14 @@ def _work_order(args: argparse.Namespace) -> int:
         batch, source = programming.build_request(
             icpn=args.icpn, operations=programming.parse_operations(args.operations),
             targets=parse_targets(args.target), image=args.image, bundle=args.bundle,
-            profile=args.profile, target_finalization=args.target_finalization)
+            profile=args.profile, target_finalization=args.target_finalization,
+            route_id=args.route_id)
         body = {"work_order_id": args.work_order, "revision": args.revision, "lot": args.lot,
                 "target_quantity": args.target_quantity, "max_makeup": args.max_makeup,
                 "source_sha256": source["sha256"],
                 **({} if args.handler is None else {"handler": args.handler}),
                 **{key: batch[key] for key in ("icpn", "operations", "targets", "profile",
-                                               "target_finalization") if key in batch}}
+                                               "target_finalization", "route_id") if key in batch}}
     response, code = programming.work_order(url, args.work_order, body, event=event, timeout=timeout,
                                             close=args.order_command == "close")
     _emit(response)

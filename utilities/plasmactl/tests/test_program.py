@@ -845,8 +845,9 @@ def test_order_statement_holds_exactly_what_was_given(manager, image, capsys):
               "targets": [{"ppu_alias": "z2", "site_ids": [1, 2]}],
               "source_sha256": hashlib.sha256(image.read_bytes()).hexdigest()}
     assert manager.posts == [(ORDERS, stated)] and output(capsys)["result"] == "ACCEPTED"
-    assert state(manager, image, "--profile", "p:1:3", "--target-finalization", "RESET_RUN") == 0
-    assert manager.posts[1] == (ORDERS, {**stated, "profile": {"profile_id": "p:1", "revision": 3},
+    assert state(manager, image, "--profile", "p:1:3", "--target-finalization", "RESET_RUN",
+                 "--route-id", "customer.own") == 0
+    assert manager.posts[1] == (ORDERS, {**stated, "route_id": "customer.own", "profile": {"profile_id": "p:1", "revision": 3},
                                          "target_finalization": "RESET_RUN"})
 
 

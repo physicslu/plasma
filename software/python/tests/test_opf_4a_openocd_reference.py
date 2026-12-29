@@ -534,6 +534,36 @@ def test_an_active_fpga_set_runs_only_on_its_own_loaded_image(monkeypatch, loade
         assert "open_job_session" not in env["worker_calls"]
 
 
+def test_a_job_for_another_ic_than_the_bundle_is_refused_before_a_session():
+    with installed_bundle(target_icpn="ACME-F103-64K") as env:
+        with pytest.raises(ValueError, match="^TARGET_MISMATCH$"):
+            _qualify(env, target=ICPN)
+        assert not env["core"]._sessions and not env["sim"].argvs
+
+
+def test_provider_options_the_reference_does_not_use_are_refused_not_ignored():
+    schema = {"schema": "plasma.ppu.provider-options.v1", "options": {
+        "type": "object", "properties": {"speed_khz": {"type": "integer", "minimum": 1, "maximum": 5000}}}}
+    with installed_bundle(options_schema=schema) as env:
+        with pytest.raises(ValueError, match="REFERENCE_OPTIONS_UNSUPPORTED"):
+            _qualify(env, selection={**env["selection"], "options": {"speed_khz": 100}})
+        assert not env["core"]._sessions and not env["sim"].argvs
+
+
+def test_a_profile_changed_after_the_set_was_verified_is_refused(monkeypatch):
+    with installed_bundle() as env:
+        monkeypatch.setattr(reference.ppu_asset_set, "read_active",
+                            lambda _root: dict(env["active_asset_set"]))
+        profile = next(_staged(env).rglob(reference.PROFILE_FILE))
+        profile.chmod(0o600)
+        profile.write_bytes(profile.read_bytes() + b" ")
+        with pytest.raises(ValueError, match="REFERENCE_PROFILE_CHANGED"):
+            reference.preflight_runtime_flash(
+                product_root=env["product_root"], active_asset_set=env["active_asset_set"],
+                target=ICPN, site_id=2, image_size=len(IMAGE),
+                job_binding=_binding(address=0x08000000, length=len(IMAGE)))
+
+
 def _staged(env):
     return env["product_root"] / "assets/staged" / env["asset_set_sha256"]
 

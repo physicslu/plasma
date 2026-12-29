@@ -369,6 +369,7 @@ def _denied(stack, body, expect):
     ("foreign_driver_abi", "JOB_BINDING_MISMATCH"),
     ("generation_moved", "JOB_RESOURCE_ACTIVE_SET_CHANGED"),
     ("provider_mismatch", "JOB_RESOURCE_PACKAGE_MISMATCH"),
+    ("another_ic", "JOB_TARGET_MISMATCH"),
     ("not_wired", "JOB_RESOURCE_IDENTITY_NOT_WIRED"),
     ("resolver_fails", "JOB_RESOURCE_IDENTITY_UNAVAILABLE"),
     # A single erase / program is never a Job of its own on C-3: they are
@@ -396,6 +397,9 @@ def test_unsafe_or_unproven_job_binding_never_opens_c3(case, expect):
                     body = job_body(stack_resource(driver_abi="plasma_swd:6"), FW_A)
                 elif case == "provider_mismatch":
                     body["provider"] = "openocd-platform-reference"
+                elif case == "another_ic":
+                    body = job_body({**resource, "constraints": {
+                        **resource["constraints"], "icpn": "ACME-F103-64K"}}, FW_A)
                 elif case == "not_wired":
                     stack.manager._active_resource_resolver = None
                 elif case == "resolver_fails":

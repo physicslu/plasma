@@ -9,7 +9,9 @@ import base64
 import json
 import shutil
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from types import SimpleNamespace
 
 import pytest
@@ -19,12 +21,14 @@ from plasma_manager import production_log
 from plasma_manager.bootstrap import PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN
 from plasma_manager.customer_routes import CustomerRouteError, CustomerRoutes
 from plasma_manager.programming import BatchPreparation, ProgrammingError
-from plasma_opf import bundle_v3
+from plasma_manager.programming_profiles import ProgrammingProfileService
+from plasma_opf import bundle_v3, profile_v2
 
 from .event_log_fixture import lines
 from .test_bundle_programming_workflow import (
     ICPN, ROUTES, custom_fpga_bundle, image, register_resource)
 from .test_programming_batch_targets import one, rig, with_start
+from .test_programming_profile_editor import catalog_db, catalog_template  # noqa: F401 - fixtures
 
 # The CLI is not a package of the Controller test environment.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "utilities/plasmactl/src"))
@@ -269,7 +273,6 @@ def test_a_ppu_that_stops_being_mock_after_the_start_gets_nothing(tmp_path, now,
     ({"icpn": CUSTOMER_IC, "route_id": ["customer.x"]}, "invalid_request"),
     ({"icpn": CUSTOMER_IC, "route_id": None}, "invalid_request"),
     ({"icpn": CUSTOMER_IC, "customer_route": {}}, "invalid_request"),  # only the Manager freezes
-    ({"icpn": CUSTOMER_IC, "route_id": OWN, "work_order": {}}, "work_order_route_unsupported"),
 ], ids=lambda value: value if isinstance(value, str) else None)
 def test_a_wrong_choice_is_refused_and_never_replaced_by_a_guess(tmp_path, extra, expected):
     batches, workflow, gateways, *_ = bench(tmp_path)
@@ -281,8 +284,10 @@ def test_a_wrong_choice_is_refused_and_never_replaced_by_a_guess(tmp_path, extra
     lambda d: d.update(target={**MOCK_TARGET, "board": "other-board"}),
     lambda d: d.update(target={**MOCK_TARGET, "fpga_part": "xc7z010"}),
     lambda d: d["profile"].update(version="9.9.9"),
-], ids=["board", "fpga part", "profile"])
-def test_a_bundle_of_other_resources_is_refused(tmp_path, change):
+    lambda d: (d["profile"]["capabilities"].update(target=ICPN),
+               d["profile"]["flash_profile"].update(icpn=ICPN)),
+], ids=["board", "fpga part", "profile", "another ic"])
+def test_a_bundle_of_other_resources_is_refused(tmp_path, change, request):
     batches, workflow, gateways, *_ = bench(tmp_path)
     add(workflow, tmp_path)
     other = document()
@@ -290,12 +295,14 @@ def test_a_bundle_of_other_resources_is_refused(tmp_path, change):
     archive = bundle_v3.build_image_bundle(
         bundle_v3.parse_route(other), image(), image_filename="app.bin",
         asset_package_id="acme-app", bundle_name="acme-app").archive
-    request = with_start(workflow, [one("z2", 2)], icpn=CUSTOMER_IC, route_id=OWN,
+    body = with_start(workflow, [one("z2", 2)], icpn=CUSTOMER_IC, route_id=OWN,
                          bundle_base64=base64.b64encode(archive).decode())
-    del request["image_base64"], request["image_filename"]
+    del body["image_base64"], body["image_filename"]
     with pytest.raises(ProgrammingError) as caught:
-        batches.start_batch(request)
+        batches.start_batch(body)
     assert caught.value.code in ("bundle_incompatible", "bundle_resource_not_qualified")
+    if request.node.callspec.id == "another ic":
+        assert caught.value.message == "BUNDLE_IC_MISMATCH"
     assert batches._batches == {} and gateways["z2"].posts == []
 
 
@@ -360,6 +367,190 @@ def test_the_files_are_private_survive_a_new_release_and_are_never_replaced(tmp_
     path.unlink()
     path.symlink_to(tmp_path / "source.json")
     assert again.list()[0]["reason"] == "ROUTE_FILE_UNTRUSTED"
+
+
+def test_of_two_simultaneous_adds_only_one_gets_the_name(tmp_path):
+    for number in range(50):
+        root, sources = tmp_path / str(number), []
+        root.mkdir()
+        for name in "ab":
+            sources.append(root / f"{name}.txt")
+            sources[-1].write_text(json.dumps({**document(), "description": name}))
+        together = Barrier(2)
+
+        def one_add(source):
+            store = CustomerRoutes(root / "registry.json")          # each in its own process
+            together.wait()
+            try:
+                return store.add(source) and source.stem
+            except CustomerRouteError as exc:
+                return str(exc)
+
+        with ThreadPoolExecutor(2) as pool:
+            answers = list(pool.map(one_add, sources))
+        winner, = set(answers) - {"CUSTOMER_ROUTE_EXISTS"}
+        assert len(set(answers)) == 2
+        assert CustomerRoutes(root / "registry.json").freeze(OWN)["document"]["description"] == winner
+
+
+def test_an_add_that_cannot_be_kept_leaves_the_name_free(tmp_path, monkeypatch):
+    _b, workflow, *_ = bench(tmp_path)
+
+    def full(_path, _document):
+        raise OSError("no space")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("plasma_manager.customer_routes.persist_private_json", full)
+        with pytest.raises(OSError):
+            add(workflow, tmp_path)
+    assert workflow.customer_routes.list() == [] and add(workflow, tmp_path) == OWN
+
+
+# ------------------------------------------------ the same Profiles and Work Orders
+
+@pytest.fixture
+def own_profile(tmp_path, catalog_db):
+    """A saved Profile whose base is the customer Route, and a bench for it."""
+    rigged = bench(tmp_path)
+    workflow = rigged[1]
+    workflow.profiles = ProgrammingProfileService(
+        workflow, repository_path=lambda: catalog_db, electrical=lambda _icpn: None)
+    add(workflow, tmp_path)
+    base = bundle_v3.parse_route(document())
+    wanted = profile_v2.builtin_profile(base).data
+    wanted["provider"]["settings"] = {"swd_clock_hz": 2_000_000}
+    view = workflow.profiles.create(
+        {"display_name": "own", "base_route_id": OWN, "profile": wanted})["profile"]
+    sha = register_resource(profile_v2.apply_profile(base, profile_v2.parse_profile_v2(wanted)))
+    for gateway in rigged[2].values():
+        gateway.resource_for = lambda _active: sha
+    return *rigged, view, {"profile_id": view["profile_id"], "revision": 1}
+
+
+def test_a_saved_profile_works_on_a_customer_route(tmp_path, own_profile):
+    batches, workflow, gateways, _c, proofs, view, reference = own_profile
+    assert (view["status"], view["errors"]) == ("VALID", [])
+    batch = run(batches, workflow, icpn=CUSTOMER_IC, route_id=OWN, profile=reference)
+    assert batch["outcome"] == "PASS", json.dumps(batch)[:2000]
+    assert (batch["profile"]["base_route_id"], batch["customer_route"]["route_id"]) == (OWN, OWN)
+    listed = workflow.profiles.list(CUSTOMER_IC, "z2")
+    assert [entry["base_route_id"] for entry in listed["builtin"] + listed["profiles"]] == [OWN, OWN]
+    # A damaged neighbour takes nothing away; no other class of PPU is offered it.
+    (workflow.customer_routes.root / "customer.bad.json").write_text("{")
+    assert workflow.profiles.list(CUSTOMER_IC, "z2") == listed
+    for other in (PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN):
+        proofs["z2"] = other
+        listed = workflow.profiles.list(CUSTOMER_IC, "z2")
+        assert listed["builtin"] == []
+        assert listed["profiles"][0]["errors"] == ["BASE_ROUTE_UNAVAILABLE"]
+        assert refused(*_fresh(own_profile), icpn=CUSTOMER_IC, route_id=OWN, profile=reference)[1] \
+            == "customer_route_requires_mock"
+
+
+def _fresh(rigged):
+    """The bench with the finished Batch and its Jobs forgotten."""
+    batches, workflow, gateways, *_ = rigged
+    batches._batches.clear()
+    for gateway in gateways.values():
+        gateway.posts.clear()
+        gateway.reservation_calls.clear()
+    return batches, workflow, gateways
+
+
+def test_a_profile_alone_never_chooses_its_customer_route(own_profile):
+    batches, workflow, gateways, *_, reference = own_profile
+    assert refused(batches, workflow, gateways, icpn=CUSTOMER_IC, profile=reference)[1] \
+        == "profile_route_unavailable"
+
+
+def order(**changes):
+    return {"work_order_id": "WO-1", "revision": 1, "lot": "L", "icpn": CUSTOMER_IC,
+            "operations": ["erase", "program", "verify"], "route_id": OWN,
+            "source_sha256": bundle_v3.sha256_hex(image()), "targets": [one("z2", 2)],
+            "target_quantity": 3, **changes}
+
+
+def load(workflow, number, **changes):
+    return with_start(workflow, [one("z2", 2)], **{
+        "icpn": CUSTOMER_IC, "operations": ["erase", "program", "verify"], "route_id": OWN,
+        "work_order": {"work_order_id": "WO-1", "revision": 1, "load_seq": number}, **changes})
+
+
+def test_a_work_order_keeps_the_customer_route_it_was_made_for(tmp_path):
+    batches, workflow, gateways, *_ = bench(tmp_path)
+    add(workflow, tmp_path)
+    reports(gateways, workflow, OWN)
+    kept = batches.submit_work_order(order())["work_order"]
+    route_sha = workflow.customer_routes.freeze(OWN)["route_sha256"]
+    assert (kept["route_id"], kept["route_sha256"]) == (OWN, route_sha)
+    assert batches.submit_work_order(order())["duplicate"] is True
+    first = batches.start_batch(load(workflow, 1))["batch"]["batch_id"]
+    assert batches.status_batch(first)["batch"]["outcome"] == "PASS"
+
+    jobs = len(gateways["z2"].posts)
+    unnamed = load(workflow, 2)
+    del unnamed["route_id"]
+    with pytest.raises(ProgrammingError) as caught:
+        batches.start_batch(unnamed)
+    assert caught.value.code == "programming_route_not_found"
+    # The same name with another content is not the Route of this order.
+    workflow.customer_routes.remove(OWN)
+    source = tmp_path / "source.json"
+    source.write_text(json.dumps({**document(), "description": "changed"}))
+    workflow.customer_routes.add(source)
+    with pytest.raises(ProgrammingError) as caught:
+        batches.start_batch(load(workflow, 2))
+    assert caught.value.code == "work_order_binding_mismatch"
+    with pytest.raises(ProgrammingError) as caught:
+        batches.submit_work_order(order(route_id=None))
+    assert caught.value.code == "work_order_conflict"
+    assert len(gateways["z2"].posts) == jobs
+
+
+def test_an_official_and_a_customer_route_of_one_ic_never_stand_in_for_each_other(tmp_path):
+    batches, workflow, gateways, *_ = bench(tmp_path)
+    add(workflow, tmp_path, icpn=ICPN)
+    reports(gateways, workflow)
+    batches.submit_work_order(order(icpn=ICPN, route_id=None))
+    with pytest.raises(ProgrammingError) as caught:
+        batches.start_batch(load(workflow, 1, icpn=ICPN))
+    assert caught.value.code == "work_order_binding_mismatch" and gateways["z2"].posts == []
+    # An order written before Work Orders had a Route.
+    for name in ("route_id", "route_sha256"):
+        del batches._orders["WO-1"][name]
+    assert batches.submit_work_order(order(icpn=ICPN, route_id=None))["duplicate"] is True
+    official = load(workflow, 1, icpn=ICPN)
+    del official["route_id"]
+    batch = batches.start_batch(official)["batch"]["batch_id"]
+    assert batches.status_batch(batch)["batch"]["outcome"] == "PASS"
+
+
+@pytest.mark.parametrize("classes,changes,expected", [
+    (PPU_CLASS_PHYSICAL, {}, "customer_route_requires_mock"),
+    (PPU_CLASS_UNKNOWN, {}, "customer_route_requires_mock"),
+    (PPU_CLASS_MOCK, {"route_id": "customer.nobody"}, "customer_route_unavailable"),
+    (PPU_CLASS_MOCK, {"route_id": "nobody"}, "programming_route_not_found"),
+    (PPU_CLASS_MOCK, {"icpn": ICPN}, "programming_route_not_found"),
+    (PPU_CLASS_MOCK, {"route_id": 5}, "invalid_request"),
+    (PPU_CLASS_MOCK, {"route_id": ""}, "invalid_request"),
+], ids=lambda value: value if isinstance(value, str) else None)
+def test_a_work_order_with_an_unusable_route_does_not_exist(tmp_path, classes, changes, expected):
+    batches, workflow, *_ = bench(tmp_path, classes=classes)
+    add(workflow, tmp_path)
+    with pytest.raises(ProgrammingError) as caught:
+        batches.submit_work_order(order(**changes))
+    assert caught.value.code == expected and batches._orders == {}
+
+
+def test_an_f1_larger_than_one_bank_must_name_the_config_that_reads_the_real_size():
+    large = document()
+    large["profile"]["flash_profile"].update(flash_size=512 * 1024, erase_granularity=2048)
+    bundle_v3.parse_route(large)
+    large["profile"]["flash_profile"]["flash_size"] = 1024 * 1024
+    with pytest.raises(bundle_v3.BundleBuildError, match="ROUTE_FLASH_PROFILE_INVALID"):
+        bundle_v3.parse_route(large)
+    large["profile"]["flash_profile"]["target_config"] = "target/plasma_stm32f103xl.cfg"
+    bundle_v3.parse_route(large)
 
 
 def test_a_manager_without_a_state_directory_has_no_customer_routes(tmp_path):

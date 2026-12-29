@@ -274,6 +274,9 @@ def parse_route(payload: object) -> ProgrammingRoute:
               and flash["flash_size"] % flash["erase_granularity"] == 0
               and caps["max_image_bytes"] <= flash["flash_size"],
               "ROUTE_FLASH_PROFILE_INVALID")
+        # One 512 KiB bank. A larger F1 names the XL config, whose guard reads the real size.
+        _need(flash["target_config"] != "target/stm32f1x.cfg" or flash["flash_size"] <= 512 * 1024,
+              "ROUTE_FLASH_PROFILE_INVALID")
         if "transport_settings" in flash:
             settings = flash["transport_settings"]
             _need(type(settings) is dict and set(settings) == {"protocol", "clock_hz"}

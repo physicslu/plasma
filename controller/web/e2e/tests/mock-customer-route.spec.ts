@@ -48,7 +48,8 @@ test("a customer IC runs only the customer Route the operator named", async ({ p
 
   await resources(page).selectOption(ROUTE);
   await expect(page.locator("[data-customer-route]")).toHaveText(MARK);
-  await expect(page.getByLabel("Production Programming Profile")).toHaveCount(0);
+  const profile = page.getByLabel("Production Programming Profile");
+  await expect(profile).toHaveValue(`builtin:${ROUTE}`);
   await page.getByLabel("Production Programming Image file").setInputFiles({
     name: "own.bin", mimeType: "application/octet-stream", buffer: FIRMWARE });
   await expect(programmingJobStatusValue(job)).toHaveText("MANAGER BATCH READY");
@@ -80,6 +81,36 @@ test("an official IC stays on its official Route until another is named, and aga
   expect(counters.batches[0].body).not.toHaveProperty("route_id");
   await expect(programmingJobStatusValue(programmingJob(page))).toHaveText("SUCCESS", { timeout: 20_000 });
   await expect(page.getByText(MARK)).toHaveCount(0);
+});
+
+test("a saved Profile is offered with its own Route only, and the Batch names both", async ({ page }) => {
+  const counters = await open(page, "/fleet/mock");
+  await chooseTestTarget(page);
+  const profile = page.getByLabel("Production Programming Profile");
+  await page.evaluate(async () => {
+    const listed = await (await fetch("/api/manager/programming/profiles?icpn=STM32F103C8T6")).json();
+    const own = listed.builtin.find((item: { base_route_id: string }) => item.base_route_id === "customer.own-c8");
+    await fetch("/api/manager/programming/profiles?ppu_alias=mock", { method: "POST",
+      body: JSON.stringify({ display_name: "Own speed", base_route_id: "customer.own-c8", profile: own.profile }) });
+  });
+  await resources(page).selectOption("customer.own-c8");
+  await expect(profile).toHaveValue("builtin:customer.own-c8");
+  const own = profile.locator("option", { hasText: "Own speed" });
+  await expect(own).toHaveCount(1);
+  await resources(page).selectOption("");
+  await expect(profile).toHaveValue("builtin:z2-site2-stm32f103c8t6-operations");
+  await expect(own).toHaveCount(0);
+  await expect(profile.locator("option", { hasText: "customer." })).toHaveCount(0);
+
+  await resources(page).selectOption("customer.own-c8");
+  await profile.selectOption(await own.getAttribute("value") ?? "");
+  await programmingJobAction(programmingJob(page), "start").click();
+  await expect(page.getByRole("dialog")).toContainText(`customer.own-c8 · ${MARK}`);
+  await expect(page.getByRole("dialog")).toContainText("Own speed");
+  await page.getByTestId("confirm-programming-start").click();
+  await expect.poll(() => counters.batches.length).toBe(1);
+  expect(counters.batches[0].body).toMatchObject({ icpn: "STM32F103C8T6", route_id: "customer.own-c8",
+    profile: { revision: 1 } });
 });
 
 test("the physical Console offers no customer IC and no customer Route", async ({ page }) => {
