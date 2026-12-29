@@ -1,0 +1,7 @@
+{
+  "schema": "plasma.virtual-factory.scenario/1",
+  "name": "8 x 8 Sites, one order, a hand for each Site",
+  "seed": 1,
+  "orders": [{"target": 512, "make_up": 50}],
+  "handler": {"load_s": [0.2, 0.8], "unload_s": [0.2, 0.8]}
+}
