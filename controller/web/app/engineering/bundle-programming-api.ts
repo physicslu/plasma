@@ -26,7 +26,10 @@ export type ProgrammingRoute = {
   flash_size: number;
 };
 
-/** A Route a customer added on the Controller; listed for Mock PPUs only. */
+/** One customer Route by name and content. */
+export type CustomerRouteReference = { route_id: string; route_sha256: string };
+
+/** A Route a customer added on the Controller; listed for PPUs of its class only. */
 export type CustomerRoute = { route_id: string; qualification: string } & (
   | (ProgrammingRoute & { status: "VALID"; route_sha256: string })
   | { status: "INVALID"; reason: string }
@@ -506,8 +509,8 @@ export type BatchInput = (
   replaceIc?: boolean;
   /** The selected user Programming Profile revision; absent: built-in. */
   profile?: ProgrammingProfileReference | null;
-  /** The named customer Route; absent: the official Route of the IC. */
-  routeId?: string | null;
+  /** The confirmed customer Route; absent: the official Route of the IC. */
+  route?: CustomerRouteReference | null;
   /** This Job's explicit Completion Policy; NO_RESET when absent. */
   targetFinalization?: CompletionPolicy;
 };
@@ -532,7 +535,8 @@ export async function startProgrammingBatch(
     start_id: startId,
     // The Manager freezes this exact revision once for the whole Batch.
     ...(input.profile ? { profile: { ...input.profile } } : {}),
-    ...(input.routeId ? { route_id: input.routeId } : {}),
+    // The Manager refuses the Batch when the file is not the confirmed one any more.
+    ...(input.route ? { route_id: input.route.route_id, route_sha256: input.route.route_sha256 } : {}),
     ...(input.targetFinalization && input.targetFinalization !== "NO_RESET"
       ? { target_finalization: input.targetFinalization } : {}),
   };

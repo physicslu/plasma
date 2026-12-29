@@ -6,18 +6,19 @@ a damaged one disables itself and nothing else. The prefix ``customer.`` is
 reserved for these Routes; without a ``route_id`` only official Routes are
 considered. No REST route writes here: ``plasmactl route`` runs on this host.
 
-A customer Route is never qualified by being here, and it runs on Mock PPUs
-only (``BundleProgrammingWorkflow.refuse_customer_route``).
+A customer Route is never qualified by being here, and it runs only on a PPU
+proven to be of its class (``BundleProgrammingWorkflow.refuse_customer_route``).
 """
 from __future__ import annotations
 
+import json
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, Mapping
 
 from plasma_opf import bundle_v3
 
-from .bootstrap import persist_private_json
+from .registry import write_state
 
 DIRECTORY = "customer-routes"
 QUALIFICATION = "CUSTOMER / NOT QUALIFIED"
@@ -34,7 +35,7 @@ def is_customer(route_id: object) -> bool:
 def _document(path: Path) -> tuple[dict[str, Any], bundle_v3.ProgrammingRoute]:
     try:
         document = bundle_v3.read_route_document(path)
-        route = bundle_v3.parse_route(document)
+        route = bundle_v3.admit_route(document)
         _sha256(document)
     except bundle_v3.BundleBuildError as exc:
         raise CustomerRouteError(str(exc)) from exc
@@ -55,7 +56,7 @@ def parse_frozen(frozen: object) -> bundle_v3.ProgrammingRoute:
             or not isinstance(frozen["document"], Mapping)
             or _sha256(frozen["document"]) != frozen["route_sha256"]):
         raise CustomerRouteError("CUSTOMER_ROUTE_NOT_FROZEN")
-    route = bundle_v3.parse_route(frozen["document"])
+    route = bundle_v3.admit_route(frozen["document"])
     if route.route_id != frozen["route_id"] or not is_customer(route.route_id):
         raise CustomerRouteError("CUSTOMER_ROUTE_NOT_FROZEN")
     return route
@@ -115,14 +116,10 @@ class CustomerRoutes:
         path = self._path(route.route_id)
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         try:
-            path.touch(mode=0o600, exist_ok=False)  # only one of two adds gets the name
+            write_state(path, json.dumps(document, indent=2, sort_keys=True) + "\n",
+                        private=True, replace=False)
         except FileExistsError as exc:
             raise CustomerRouteError("CUSTOMER_ROUTE_EXISTS") from exc
-        try:
-            persist_private_json(path, document)
-        except BaseException:
-            path.unlink(missing_ok=True)
-            raise
         return route.route_id
 
     def remove(self, route_id: str) -> None:

@@ -218,6 +218,7 @@ export async function mockManager(page: Page, options: {
   localIcs?: string[];
   /** Fault injection: the Batch answer names another customer Route. */
   answeredRoute?: string;
+  answeredRouteSha?: string;
   routesStatus?: number;
   /** `attempt` is 1 for a single run and the attempt number inside a Batch. */
   script?: (alias: string, siteId: number, attempt: number) => RunScript;
@@ -775,7 +776,7 @@ export async function mockManager(page: Page, options: {
       targets: batch.body.targets, units,
       ppu_class: ppus.find(ppu => ppu.alias === batch.alias)?.ppuClass ?? "physical",
       // A Read Memory Batch (U2) carries `operation: "read"` and no operations list.
-      ...(batch.body.route_id ? { customer_route: { route_id: options.answeredRoute ?? batch.body.route_id, route_sha256: sha("d"),
+      ...(batch.body.route_id ? { customer_route: { route_id: options.answeredRoute ?? batch.body.route_id, route_sha256: options.answeredRouteSha ?? sha("d"),
         qualification: "CUSTOMER / NOT QUALIFIED" } } : {}),
       icpn: batch.body.icpn ?? "STM32F103C8T6", operations: batch.body.operations ?? null, operation: batch.body.operation ?? null,
       source: "bundle_base64" in batch.body ? "bundle" : "image_base64" in batch.body ? "image" : "range",

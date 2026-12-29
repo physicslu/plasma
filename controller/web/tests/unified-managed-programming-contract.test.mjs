@@ -287,7 +287,10 @@ test("PMode discovers Manager Registry/Fleet and requires live Site interface ad
   assert.match(factory, /const blocker = managedBatchBlocker\(managedTopology, usableRoutes, icpn,/);
   // #2012: a named customer Route never falls back to the official ones.
   assert.match(factory, /const usableRoutes = chosenRouteId \? customerRoute \? \[customerRoute\] : \[\] : managedRoutes\?\.routes \?\? null;/);
-  assert.match(factory, /const chosenRouteId = mockOnly \? customerRouteId : null;/);
+  assert.match(factory, /const chosenRouteId = customerRouteId;/);
+  // Each Console keeps its own choice; a Mock choice never reaches the physical one.
+  assert.match(factory, /`\$\{jobMode\}\.customerIc`/);
+  assert.match(factory, /`\$\{jobMode\}\.customerRoute`/);
   assert.doesNotMatch(factoryBackend, /site_count[^\n]*programmable|siteCount[^\n]*programmable/);
 });
 

@@ -274,9 +274,6 @@ def parse_route(payload: object) -> ProgrammingRoute:
               and flash["flash_size"] % flash["erase_granularity"] == 0
               and caps["max_image_bytes"] <= flash["flash_size"],
               "ROUTE_FLASH_PROFILE_INVALID")
-        # One 512 KiB bank. A larger F1 names the XL config, whose guard reads the real size.
-        _need(flash["target_config"] != "target/stm32f1x.cfg" or flash["flash_size"] <= 512 * 1024,
-              "ROUTE_FLASH_PROFILE_INVALID")
         if "transport_settings" in flash:
             settings = flash["transport_settings"]
             _need(type(settings) is dict and set(settings) == {"protocol", "clock_hz"}
@@ -295,6 +292,20 @@ def parse_route(payload: object) -> ProgrammingRoute:
     )
 
 
+def admit_route(payload: object) -> ProgrammingRoute:
+    """``parse_route`` for a Route file of the Controller. The PPU derives the
+    identity of an installed Bundle with ``parse_route`` and has no such rule."""
+    route = parse_route(payload)
+    flash = route.flash_profile
+    # One bank, 512 KiB from 0x08000000. A larger F1 names the XL config, whose guard
+    # reads the real size.
+    _need(flash is None or flash["target_config"] != "target/stm32f1x.cfg"
+          or 0x08000000 <= flash["flash_base"]
+          and flash["flash_base"] + flash["flash_size"] <= 0x08080000,
+          "ROUTE_FLASH_PROFILE_INVALID")
+    return route
+
+
 def read_route_document(path: Path) -> dict[str, Any]:
     _need(isinstance(path, Path) and not path.is_symlink() and path.is_file()
           and 0 < path.stat().st_size <= MAX_ROUTE_BYTES, "ROUTE_FILE_UNTRUSTED")
@@ -307,7 +318,7 @@ def read_route_document(path: Path) -> dict[str, Any]:
 
 
 def load_route(path: Path) -> ProgrammingRoute:
-    return parse_route(read_route_document(path))
+    return admit_route(read_route_document(path))
 
 
 def load_routes(root: Path) -> tuple[ProgrammingRoute, ...]:

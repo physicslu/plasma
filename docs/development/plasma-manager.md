@@ -285,16 +285,25 @@ plasmactl route remove --manager-config manager.yaml --route-id customer.my-rout
 plasmactl program submit --route-id customer.my-route --icpn MY-IC ...
 ```
 
-In the Web the choice is on the Mock Console (`/fleet/mock`) only: Target IC also
-offers the ICs of the local list, and Programming Resources offers the customer
-Routes of the chosen IC next to the official one, each marked `CUSTOMER / NOT
-QUALIFIED`. `GET .../programming/routes` of a Mock PPU lists them as
-`customer_routes`; for any other PPU that field is absent.
+In the Web the choice is on both Consoles (`/fleet` and `/fleet/mock`), each with
+its own selection: Target IC also offers the ICs of the local list, and
+Programming Resources offers the customer Routes of the chosen IC next to the
+official one, each marked `CUSTOMER / NOT QUALIFIED`. `GET
+.../programming/routes` lists as `customer_routes` those for the class of that
+PPU; for a PPU of unknown class the field is absent.
+
+Before a customer Route runs on a real IC, the customer makes sure of what PLASMA
+does not check: that the Site supplies the voltage this IC needs, and that the
+Flash addresses, sizes and target configuration in the file are those of the IC.
+A wrong file can erase the wrong range or lock the IC. The PPU cannot prove which
+IC is in the socket.
 
 - Without `route_id` only official Routes are considered. A customer Route is
   used only when a Batch names it, and never instead of an unknown one.
-- The Manager refuses it (`403 customer_route_requires_mock`) unless every PPU is
-  a proven Mock PPU and the Route itself is for the Mock platform.
+- The Manager refuses it (`403 customer_route_ppu_class`) unless every PPU is
+  proven to be of its class: a Route for the Mock platform runs on Mock PPUs only,
+  any other on physical PPUs only, and none on a PPU of unknown class. This is
+  read again before a Bundle is activated and before every Job.
 - A damaged file refuses its own `route_id` only (`422 customer_route_unavailable`);
   `route list` shows why. A damaged official file still stops all programming.
 - A Batch reads the file once at its start. Its record keeps the Route, its
@@ -307,10 +316,14 @@ QUALIFIED`. `GET .../programming/routes` of a Mock PPU lists them as
 - A Work Order may name a `route_id`; its Batches name the same one. The order
   keeps the SHA-256 of a customer Route, so a Route removed and added again with
   another content is refused (`409 work_order_binding_mismatch`).
-- `route add` never replaces a Route, also when two run at the same time. An add
-  cut off by a power loss leaves an INVALID entry; remove it and add again.
-- Every Route, official or customer: `target/stm32f1x.cfg` is one bank of at most
-  512 KiB. A larger STM32F103 names `target/plasma_stm32f103xl.cfg`, for which the
+- A Batch may name the content it means as well: `route_sha256`, as the Route list
+  shows it. Another content is refused (`409 customer_route_changed`) before
+  anything starts. The Web always sends the hash the operator confirmed.
+- `route add` never replaces a Route, also when two run at the same time. A Route
+  appears complete or not at all; an add cut off by a power loss can leave a
+  hidden `.tmp` file, which is never read.
+- Every Route, official or customer: `target/stm32f1x.cfg` is one bank, 512 KiB
+  from `0x08000000`; base and end must lie inside it. A larger STM32F103 names `target/plasma_stm32f103xl.cfg`, for which the
   PPU compares the real size. For other ICs the size is as configured, not observed.
 
 ### Work Orders (AF-02)

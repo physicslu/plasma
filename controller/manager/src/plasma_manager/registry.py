@@ -29,13 +29,14 @@ REGISTRY_LIFECYCLES = frozenset(
 )
 
 
-def write_state(path: Path, text: str, *, private: bool = False) -> None:
+def write_state(path: Path, text: str, *, private: bool = False, replace: bool = True) -> None:
     """Replace one Manager state file; return only once a power cut keeps it.
 
     Order: file content, rename, directory. Any ``OSError`` means "not
     confirmed": when the directory sync fails the new file is already in place,
     but may be gone after a power cut, so the caller must report a failure.
     ``private`` adds the service-only Windows ACL; POSIX files are always 0600.
+    ``replace=False``: an existing file stays, ``FileExistsError``.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     if sys.platform == "win32":
@@ -52,9 +53,13 @@ def write_state(path: Path, text: str, *, private: bool = False) -> None:
             stream.flush()
             os.fsync(stream.fileno())
         if sys.platform == "win32":
-            windows_state.replace(temporary, path)  # write-through
+            windows_state.replace(temporary, path, replace_existing=replace)  # write-through
         else:
-            os.replace(temporary, path)
+            if replace:
+                os.replace(temporary, path)
+            else:
+                os.link(temporary, path)
+                temporary.unlink()
             _fsync_directory(path.parent)
     except BaseException:
         with suppress(OSError):

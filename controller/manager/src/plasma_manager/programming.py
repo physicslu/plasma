@@ -69,7 +69,7 @@ from plasma_core.models import new_job_id
 from . import production_log
 from .shared_control import SharedControlError, shared_boundary, shared_control_reason
 from .bootstrap import (
-    PPU_CLASS_MOCK, PPU_CLASS_UNKNOWN, BootstrapCredentialError, BootstrapManagerError, BootstrapRequestRefused,
+    PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN, BootstrapCredentialError, BootstrapManagerError, BootstrapRequestRefused,
 )
 from .client import PPUHTTPError, PPUTransportError
 from .customer_routes import CustomerRouteError, CustomerRoutes, parse_frozen
@@ -587,6 +587,12 @@ def _site_worker_failure(run: _Run, plan: _Plan, job: Mapping[str, Any],
                and worker.get("result") == "FAIL"
                and type(worker.get("safe_off")) is bool)
     return dict(worker) if trusted else {}
+
+
+def serves(route: bundle_v3.ProgrammingRoute, ppu_class: str) -> bool:
+    """A Mock Route for a proven Mock PPU, any other Route for a proven physical one."""
+    return ppu_class == (PPU_CLASS_MOCK if route.target["platform"] == PPU_CLASS_MOCK
+                         else PPU_CLASS_PHYSICAL)
 
 class BundleProgrammingWorkflow:
     def __init__(
@@ -1213,7 +1219,7 @@ class BundleProgrammingWorkflow:
         between fails closed, and B3 needs the asset quiesce lease that a held
         Reservation refuses, so no activation can happen inside a Batch run.
         """
-        self.refuse_customer_route(prepared.parsed["customer_route"], alias=alias)
+        self.refuse_customer_route(prepared.parsed["customer_route"], alias)
         resource, resource_sha, built, _image, _asset = prepared.resources
         observed = self._batch_resource_identity(alias, site)
         active, _ppu_id, report = observed
@@ -1484,27 +1490,22 @@ class BundleProgrammingWorkflow:
         return tuple(route for route in self.routes()
                      if (route.target.get("platform") == PPU_CLASS_MOCK) == mock)
 
-    def refuse_customer_route(self, route: bundle_v3.ProgrammingRoute | None, *,
-                              alias: str | None = None, mock: bool = False) -> None:
-        """A customer Route runs on a proven Mock PPU only (#2012): nothing
-        checks yet that its Flash size is that of the real IC. ``alias``: read
-        the class of this PPU now. An official Route is not touched here."""
-        if route is None:
-            return
-        if alias is not None:
-            mock = self.ppu_class(alias) == PPU_CLASS_MOCK
-        if not mock or route.target["platform"] != PPU_CLASS_MOCK:
-            raise ProgrammingError(403, "customer_route_requires_mock",
-                                   "a customer Programming Route runs on Mock PPUs only; "
-                                   "nothing was started")
+    def refuse_customer_route(self, route: bundle_v3.ProgrammingRoute | None, alias: str) -> None:
+        """A customer Route runs only on a PPU whose class is proven, read now,
+        and is that of the Route. An official Route is not touched here."""
+        if route is not None and not serves(route, self.ppu_class(alias)):
+            raise ProgrammingError(403, "customer_route_ppu_class",
+                                   "the PPU is not proven to be of the class this customer "
+                                   "Programming Route is for; nothing was started")
 
     def list_routes(self, alias: str | None = None) -> dict[str, Any]:
-        mock = alias is not None and self.ppu_class(alias) == PPU_CLASS_MOCK
+        ppu_class = PPU_CLASS_UNKNOWN if alias is None else self.ppu_class(alias)
+        mock = ppu_class == PPU_CLASS_MOCK
         answer = {"ok": True, "routes": [r.summary() for r in self.routes_for(mock=mock)]}
-        if mock:  # never offered for a Physical or UNKNOWN PPU (refuse_customer_route)
+        if ppu_class != PPU_CLASS_UNKNOWN:  # never offered without a proof (refuse_customer_route)
             answer["customer_routes"] = [
-                entry for entry in self.customer_routes.list()
-                if entry["status"] != "VALID" or entry["target"]["platform"] == PPU_CLASS_MOCK]
+                entry for entry in self.customer_routes.list() if entry["status"] != "VALID"
+                or (entry["target"]["platform"] == PPU_CLASS_MOCK) == mock]
         return answer
 
     def _ppu_resources(self, alias: str, site: int) -> tuple[str, dict[str, Any]]:
@@ -1746,7 +1747,6 @@ class BundleProgrammingWorkflow:
                         fingerprint: str | None, *, mock: bool = False) -> _Prepared:
         icpn, operations = parsed["icpn"], parsed["operations"]
         customer = parsed["customer_route"]
-        self.refuse_customer_route(customer, mock=mock)
         routes = (customer,) if customer is not None else tuple(
             route for route in self.routes_for(mock=mock)
             if parsed["route_id"] in (None, route.route_id))
@@ -1843,7 +1843,7 @@ class BundleProgrammingWorkflow:
             self._require_commissioned(alias)
             prepared = self._prepared_for(preparation, body)
         parsed = prepared.parsed
-        self.refuse_customer_route(parsed["customer_route"], alias=alias)
+        self.refuse_customer_route(parsed["customer_route"], alias)
         operations, operation = parsed["operations"], parsed["operation"]
         archive = parsed["archive"]
         address, length = parsed["address"], parsed["length"]

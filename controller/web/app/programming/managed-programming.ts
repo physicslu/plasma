@@ -22,6 +22,7 @@ import {
   voidStart,
   type BatchInput,
   type CompletionPolicy,
+  type CustomerRouteReference,
   type ProgrammingProfileReference,
   type ProgrammingBatch,
   type ProgrammingBatchUnit,
@@ -639,8 +640,8 @@ export type ManagedBatchRequest =
     /** Programming Profile v2: the selected user Profile revision (absent: built-in)
      *  and this Batch's explicit Completion Policy (absent: NO_RESET). */
     profile?: ProgrammingProfileReference | null; targetFinalization?: CompletionPolicy;
-    /** The customer Route the operator named (absent: the official Route). */
-    routeId?: string | null };
+    /** The customer Route the operator confirmed (absent: the official Route). */
+    route?: CustomerRouteReference | null };
 
 export type ManagedBatchEvents = {
   onLocked?: (input: LockedInput) => void;
@@ -680,7 +681,7 @@ export async function runManagedBatch(
     repeat: request.repeat ?? 1, replaceIc: request.replaceIc ?? true,
     ...(request.targets ? { targets: request.targets } : {}),
     ...(request.profile ? { profile: request.profile } : {}),
-    ...(request.routeId ? { routeId: request.routeId } : {}),
+    ...(request.route ? { route: request.route } : {}),
     ...(request.targetFinalization ? { targetFinalization: request.targetFinalization } : {}),
   };
   const input: BatchInput = request.file === null
@@ -722,7 +723,8 @@ export async function runManagedBatch(
     targets.map(target => ({ ppu_alias: target.ppu_alias, site_ids: [...target.site_ids].sort((a, b) => a - b) }))
       .sort((a, b) => a.ppu_alias.localeCompare(b.ppu_alias)));
   if (batch.start_id !== startId || canonical(batch.targets) !== canonical(expectedTargets)
-      || (batch.customer_route?.route_id ?? null) !== (request.routeId ?? null)
+      || batch.customer_route?.route_id !== request.route?.route_id
+      || batch.customer_route?.route_sha256 !== request.route?.route_sha256
       || batch.icpn !== request.icpn || JSON.stringify(batch.operations) !== JSON.stringify(request.operations)) {
     throw new ManagedStartOutcomeUnknown(startId,
       "The Manager Batch reply does not match the locked Start/Target Set/IC/Route/Operations; do not resubmit.",
