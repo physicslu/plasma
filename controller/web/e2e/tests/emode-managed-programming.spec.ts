@@ -272,7 +272,7 @@ test("the file picker shows the real name, size and format, truncates long names
   await workspace.getByLabel("Select SITE 2 for programming").check();
   const name = job.locator("[data-image-source]");
   const browse = job.locator(".programmingJobImageControl button");
-  await expect(name).toContainText("Select programming image (.bin)");
+  await expect(name).toContainText("Select programming image (.bin, .hex)");
   await expect(browse).toHaveText("Browse…");
   await expect(job.locator("[data-image-details]")).toHaveCount(0);
   const long = `${"very-long-customer-release-name-".repeat(8)}v1.2.3.bin`;
@@ -1020,14 +1020,76 @@ test("Bundle cache miss is admitted and activated by the Manager (B1/B2/B3) → 
   expect(counters.starts).toHaveLength(1);
 });
 
-test("a HEX file refused by the Manager starts nothing and says why", async ({ page }) => {
+test("a file format the Manager refuses starts nothing and says why", async ({ page }) => {
   const counters = await mockManager(page, { script: () => ({
     planError: { code: "image_format_unsupported", message: "IMAGE_ASSET_FORMAT_UNSUPPORTED" } }) });
   const { workspace, start } = await configure(page);
   await confirmProgrammingStart(start);
   const blocked = workspace.getByTestId("managed-blocked");
-  await expect(blocked).toContainText("HEX, S19 and ELF files are not supported");
+  await expect(blocked).toContainText("S19 and ELF files are not supported");
   expect(counters.starts).toHaveLength(0);
+});
+
+const CUT = { plan_sha256: "7".repeat(64), dropped: [{ address: 0x08010000, length: 24 }], dropped_bytes: 24 };
+const hexFile = { name: "app.hex", mimeType: "application/octet-stream", buffer: Buffer.from(":00000001FF\n") };
+
+test("a HEX file that does not fit is refused, and runs only after the operator accepts the exact cut", async ({ page }) => {
+  const counters = await mockManager(page, { truncation: CUT });
+  const { workspace, job, start } = await configure(page);
+  await job.getByLabel("Engineering Programming Image file").setInputFiles(hexFile);
+  await expect(job).toContainText("Intel HEX (.hex)");
+  await confirmProgrammingStart(start);
+  const notice = workspace.getByTestId("truncation-notice");
+  await expect(notice).toHaveAttribute("data-truncation", "required");
+  await expect(notice).toContainText("Nothing was erased or written");
+  await expect(notice).toContainText("24 B · 0x08010000–0x08010017 (24 B)");
+  await expect(jobLog(workspace)).toContainText("TRUNCATION_REQUIRED");
+  // Refused once: nothing follows without the operator.
+  expect(counters.batches).toHaveLength(1);
+  expect(counters.batches[0].body).not.toHaveProperty("truncation_approval");
+
+  await notice.getByTestId("truncation-accept").click();
+  await expect(page.getByTestId("truncation-confirmation")).toContainText("24 B · 0x08010000–0x08010017");
+  expect(counters.batches).toHaveLength(1);
+  await page.getByTestId("confirm-programming-start").click();
+  await expect(workspace.locator("[data-result=PASS]")).toHaveText("PASS — TRUNCATED");
+  expect(counters.batches).toHaveLength(2);
+  expect(counters.batches[1].body).toMatchObject({ truncation_approval: CUT.plan_sha256, image_filename: "app.hex" });
+  await expect(notice).toHaveAttribute("data-truncation", "accepted");
+
+  // The approval is used once: the next START asks again.
+  await expandProgrammingSettings(page);
+  await confirmProgrammingStart(start);
+  await expect(notice).toHaveAttribute("data-truncation", "required");
+  expect(counters.batches[2].body).not.toHaveProperty("truncation_approval");
+});
+
+test("a truncation offer dies with its file or its settings, and Cancel starts nothing", async ({ page }) => {
+  const counters = await mockManager(page, { truncation: CUT });
+  const { workspace, job, start } = await configure(page);
+  const image = job.getByLabel("Engineering Programming Image file");
+  await image.setInputFiles(hexFile);
+  await confirmProgrammingStart(start);
+  const accept = workspace.getByTestId("truncation-accept");
+  await expect(accept).toBeEnabled();
+  await expandProgrammingSettings(page);
+  await job.getByLabel("Site Retry Limit").fill("1");
+  await expect(accept).toBeDisabled();
+  await expect(workspace.getByTestId("truncation-notice")).toContainText("press START again");
+  await job.getByLabel("Site Retry Limit").fill("0");
+  await expect(accept).toBeEnabled();
+  await workspace.getByTestId("truncation-cancel").click();
+  await expect(workspace.getByTestId("truncation-notice")).toHaveCount(0);
+  expect(counters.batches).toHaveLength(1);
+
+  await confirmProgrammingStart(start);
+  await expect(accept).toBeEnabled();
+  expect(counters.batches).toHaveLength(2);
+  await expandProgrammingSettings(page);
+  // Another file, even of the same name and bytes, needs its own START.
+  await image.setInputFiles({ ...hexFile, buffer: Buffer.from(":00000001FF\n\n") });
+  await expect(accept).toHaveCount(0);
+  expect(counters.batches[1].body).not.toHaveProperty("truncation_approval");
 });
 
 test("incompatible Bundle fails closed: no run, no Job, exact reason", async ({ page }) => {

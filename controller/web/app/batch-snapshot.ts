@@ -3,6 +3,7 @@
  * Every Batch, including a single Programming (1 Site x 1 Cycle), is owned by
  * the Plasma Manager; the PPU runs no Batch (U10).
  */
+import type { BatchTruncation } from "./engineering/bundle-programming-api";
 import type { Operation } from "./plasma-api";
 
 export type ServerBatchState =
@@ -103,6 +104,8 @@ export type ServerBatchSnapshot = {
   target_device: BatchTargetDeviceSnapshot | null;
   /** Mark of a Batch that ran a customer Route; absent: official. */
   customer_route?: string;
+  /** The bytes of a HEX file that were not (or would not be) written. */
+  truncation?: BatchTruncation;
   asset: {
     name: string;
     asset_type: string;

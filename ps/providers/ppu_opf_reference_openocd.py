@@ -262,6 +262,13 @@ def job_operation_range(profile: Mapping[str, Any], *, profile_package: str, sit
     return {"address": checked.address, "length": checked.length}
 
 
+def _job_size(image: bytes, job_binding: Mapping[str, Any] | None) -> int:
+    """The bytes the Job may write: the Image, or the allowed window of a HEX file."""
+    if (job_binding or {}).get("image_format") == "intel_hex":
+        return job_binding["range"]["length"]
+    return len(image)
+
+
 def job_flash_window(profile: Mapping[str, Any], *, profile_package: str, site_id: int,
                      image_size: int, job_binding: Mapping[str, Any] | None,
                      operation: str = PROGRAMMING) -> dict[str, int]:
@@ -503,6 +510,7 @@ async def execute_reference_flash(
     # An erase-only or read Job carries no Image; every other Job needs its bytes.
     _need(type(image) is bytes and (len(image) > 0) == image_operation,
           "REFERENCE_IMAGE_INVALID")
+    size = _job_size(image, job_binding)
     selected = parse_programming_selection(selection, policy=policy)
     _need(type(job_timeout_s) in (int, float)
           and math.isfinite(job_timeout_s)
@@ -516,12 +524,12 @@ async def execute_reference_flash(
         "qualify_reference", qualify_reference_cached,
         product_root=product_root, asset_set_sha256=asset_set_sha256,
         selection=selection, policy=policy, target=target, site_id=site_id,
-        image_size=len(image), hardware=hardware,
+        image_size=size, hardware=hardware,
         engine_record=engine_record, engine_base=engine_base, require_root=require_root,
         operation=operation, operations=operations)
     if image_operation:
         window = job_flash_window(binding.profile, profile_package=binding.route.profile_package,
-                                  site_id=site_id, image_size=len(image),
+                                  site_id=site_id, image_size=size,
                                   job_binding=job_binding, operation=operation)
     else:
         job_range = job_operation_range(
@@ -530,13 +538,18 @@ async def execute_reference_flash(
 
     worker_receipt: ppu_opf_site_session.BoundSession | None = None
 
+    hex_image = ({"resource_set_sha256": job_binding["resource_set_sha256"],
+                  "truncation_approval": job_binding["truncation_approval"],
+                  "erase_unit": binding.profile["erase_granularity"]}
+                 if image_operation and job_binding.get("image_format") == "intel_hex" else None)
+
     def open_session() -> dict[str, Any]:
         nonlocal worker_receipt
         bound = ppu_opf_site_session.open_provider_job_session(
             client, product_root=product_root, asset_set_sha256=asset_set_sha256,
             selection=selection, policy=policy, job_id=job_id, target=target,
             operation=operation, operations=operations,
-            site_id=site_id, image_size=len(image),
+            site_id=site_id, image_size=size,
             hardware=hardware, job_deadline_monotonic=job_deadline_monotonic,
             job_timeout_s=job_timeout_s, profile=binding.profile,
             expected_engine_selection_sha256=binding.engine.record_sha256,
@@ -554,10 +567,11 @@ async def execute_reference_flash(
             image_root=image_root, max_runtime_s=math.ceil(job_timeout_s),
             session_factory=open_session,
             address=window["load_address"] if image_operation else job_range["address"],
-            length=len(image) if image_operation else job_range["length"],
+            length=size if image_operation else job_range["length"],
             erase_range=((window["load_address"], window["erase_length"])
-                         if image_operation else None), attempt=attempt,
+                         if image_operation and hex_image is None else None), attempt=attempt,
             stage_event=stage_event,
+            hex_image=hex_image,
             # The PPU-admitted Completion Policy (SiteManager Execution Plan);
             # an admitted Binding without one requests no reset.
             finalization=(job_binding or {}).get("target_finalization", "NO_RESET"))
@@ -610,7 +624,7 @@ async def execute_runtime_flash(
         pinned_profile = await job_timing.in_thread(
             "preflight", preflight_runtime_flash,
             product_root=product_root, active_asset_set=active_asset_set,
-            target=request.target, site_id=request.site_id, image_size=len(request.image),
+            target=request.target, site_id=request.site_id, image_size=_job_size(request.image, job_binding),
             job_binding=job_binding,
             provider=request.metadata.get("provider"), profile=request.metadata.get("profile"),
             operation=operation)

@@ -32,6 +32,7 @@ from typing import Any, Awaitable, Callable, Mapping
 
 from plasma_core import job_timing
 from plasma_core.errors import ErrorCode, PlasmaError
+from plasma_opf import bundle_v3
 from plasma_opf.bundle_v3 import COMPLETION_POLICIES
 from plasma_opf.site_safety import closed_session_context
 
@@ -241,9 +242,23 @@ FINALIZATIONS = COMPLETION_POLICIES
 
 def _steps_error(operations: tuple[str, ...], result: Mapping[str, Any], *, address: int,
                  length: int, erase_range: tuple[int, int] | None,
-                 digest: str | None) -> str | None:
+                 digest: str | None, icpn: str,
+                 hex_image: Mapping[str, Any] | None = None) -> str | None:
     """Runtime-side re-check of the Worker ``programming`` receipt (None: proven)."""
     steps = result.get("steps")
+    if hex_image is not None:
+        plan = result.get("image_plan")
+        try:
+            plan_sha = bundle_v3.check_image_plan(
+                plan, image_sha256=str(digest), icpn=icpn,
+                resource_set_sha256=hex_image["resource_set_sha256"],
+                window=(address, length), erase_unit=hex_image["erase_unit"])
+        except bundle_v3.BundleBuildError as exc:
+            return str(exc)
+        return None if (
+            result.get("operations") == list(operations)
+            and hex_image["truncation_approval"] == (plan_sha if plan["dropped"] else None)
+            and steps == bundle_v3.image_plan_steps(plan, operations)) else "HEX plan"
     if (result.get("operations") != list(operations) or not isinstance(steps, dict)
             or set(steps) != set(operations)
             or not all(isinstance(steps[op], dict) for op in operations)):
@@ -284,6 +299,7 @@ async def run_job_operations(
     attempt: int = 1,
     stage_event: Callable[[str, str, dict[str, Any]], Awaitable[None]] | None = None,
     finalization: str = "NO_RESET",
+    hex_image: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """One ``programming`` Job (ordered erase / program / verify list) or one
     independent ``read`` Job, in ONE C-3 session.
@@ -297,6 +313,9 @@ async def run_job_operations(
     Job Image; erase-only and read bind the exact Job range and stage nothing.
     A ``read`` returns its bytes under ``data`` only after length and SHA256
     are proven.
+
+    ``hex_image`` (``resource_set_sha256``, ``truncation_approval``, ``erase_unit``): the Image
+    is an Intel HEX file and address / length are the window it may write.
     """
     if operation == PROGRAMMING:
         steps = tuple(operations or ())
@@ -313,7 +332,8 @@ async def run_job_operations(
         raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED,
                           f"C-3 {operation} cannot finalize with {finalization}")
     image_operation = "program" in steps or "verify" in steps
-    if image_operation != bool(image) or (image_operation and len(image) != length):
+    if image_operation != bool(image) or (
+            image_operation and hex_image is None and len(image) != length):
         raise PlasmaError(ErrorCode.INVALID_ARGUMENT,
                           f"C-3 {operation} Image does not match the Job range")
     writes = "erase" in steps or "program" in steps
@@ -334,9 +354,14 @@ async def run_job_operations(
             if image_operation:
                 bound = await job_timing.in_thread(
                     "bind_image", client.call, "bind_image", session_id=session_id,
-                    image_sha256=digest, image_size=length, load_address=address)
+                    image_sha256=digest, image_size=len(image), load_address=address,
+                    **({} if hex_image is None else {
+                        "hex_image": {
+                        "window": length,
+                        "resource_set_sha256": hex_image["resource_set_sha256"],
+                        "truncation_approval": hex_image["truncation_approval"]}}))
                 bound_ok = (bound.get("load_address") == address
-                            and bound.get("image_size") == length
+                            and bound.get("image_size") == len(image)
                             and bound.get("image_sha256") == digest
                             and (erase_range is None
                                  or (bound.get("erase_address"), bound.get("erase_length"))
@@ -407,7 +432,7 @@ async def run_job_operations(
             mismatch = _steps_error(
                 steps, result, address=address, length=length,
                 erase_range=erase_range if image_operation else (address, length),
-                digest=digest)
+                digest=digest, icpn=icpn, hex_image=hex_image)
         final = result.get("finalization") if isinstance(result.get("finalization"), dict) else {}
         if mismatch is None and (
                 final.get("requested") != finalization

@@ -971,7 +971,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
       : serverBatchRunning && batchObservationState === "reconnecting"
         ? "RECONNECTING"
       : serverBatchState
-        ? serverBatchState.toUpperCase()
+        ? serverBatchState.toUpperCase() + (serverBatchState === "success" && batchSnapshot?.truncation ? " — TRUNCATED" : "")
         : batchReadiness.label;
 
   // Batch Statistics v1, shared with EMode. Same-IC Debug repeats one IC per
@@ -1107,7 +1107,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
 
   // PR-D: ONE canonical Manager-owned Batch across every selected PPU/Site.
   // The Browser never sequences Site Jobs and never automatically retries a lost Start.
-  async function executeManagedBatch() {
+  async function executeManagedBatch(truncationApproval?: string) {
     if (!catalog || batchRunning || recoveryPending || managedStartLock.current) return;
     if (!managedReadiness.ready || !icpn || !managedChosen || !managedRoute || !batchTargets.length
         || (managedNeedsFile && !managedFile && !mockGeneratedImage)) {
@@ -1120,7 +1120,8 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     }));
     const primary = targets[0];
     const profile = selectedProfile;
-    const profileFields = { profile: profile?.reference ?? null, targetFinalization: finalization, route: customerRoute };
+    const profileFields = { profile: profile?.reference ?? null, targetFinalization: finalization, route: customerRoute,
+      ...(truncationApproval ? { truncationApproval } : {}) };
     // Generate ordinary binary input, never an alternate execution path.
     const imageFile = managedFile ?? (mockGeneratedImage && managedNeedsFile
       ? new File([Uint8Array.from({ length: mockImageBytes }, (_, index) => (index * 17 + 3) & 255)],
@@ -1309,12 +1310,12 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     }
   }
 
-  async function executeBatch() {
+  async function executeBatch(truncationApproval?: string) {
     if (waitingSites.length) {
       await continueManagedSites();
       return;
     }
-    await executeManagedBatch();
+    await executeManagedBatch(truncationApproval);
   }
 
   async function abortBatch() {
@@ -1337,7 +1338,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   function stateText(site: SiteRuntime): string {
     if (!site.enabled) return text.disabled;
     if (site.communicationState === "reconnecting") return "RECONNECTING";
-    return text[site.state];
+    return text[site.state] + (site.state === "success" && batchSnapshot?.truncation ? " — TRUNCATED" : "");
   }
 
   const programmingUnavailable = !catalog && gatewayHealth === "online" && Boolean(providerError);
@@ -1603,6 +1604,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                 ],
               }}
               onStart={executeBatch}
+              truncation={batchRunning ? null : batchSnapshot?.truncation}
               statusLabel={text.batchStatus}
               statusValue={batchStatusLabel}
               statusClassName={`state-${batchStatusState}`}

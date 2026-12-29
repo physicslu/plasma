@@ -313,7 +313,8 @@ def _run_result_detail(run: "_Run") -> str:
     """RUN.RESULT summary: what the operator reads for one Job."""
     receipt, job = run.receipt or {}, run.job or {}
     job_id = receipt.get("job_id") or job.get("job_id")
-    return _words(run.outcome, run.reason, job_id and f"JOB {job_id}",
+    return _words(run.outcome, run.outcome == "PASS" and receipt.get("truncated") and "— TRUNCATED",
+                  run.reason, job_id and f"JOB {job_id}",
                   receipt.get("safe_off_state") and f"SAFE_OFF {receipt['safe_off_state']}")
 
 
@@ -355,7 +356,8 @@ def _receipt_from_job(verdict: Mapping[str, Any], job: Mapping[str, Any]) -> dic
             keys = STEP_FIELDS.get(name, ())
             if name == "erase" and operations == ["erase"]:
                 keys += ("blank_verified", "bytes_verified")
-            observed_steps[name] = {key: step.get(key) for key in keys}
+            observed_steps[name] = (dict(step) if "image_plan" in source
+                                    else {key: step.get(key) for key in keys})
     verify = steps.get("verify") if isinstance(steps.get("verify"), dict) else {}
     checked = operations is not None and "verify" in operations
     receipt = {
@@ -390,6 +392,8 @@ def _receipt_from_job(verdict: Mapping[str, Any], job: Mapping[str, Any]) -> dic
                  "execution_plan_sha256", "image_sha256", "image_size"):
         receipt[f"expected_{name}"] = receipt[f"observed_{name}"]
     receipt["expected_steps"] = observed_steps
+    if "image_plan" in source:
+        receipt["image_plan"] = source["image_plan"]
     receipt.update((key, value) for key, value in verdict.items() if key != FROM_EVIDENCE)
     return receipt
 
@@ -510,6 +514,11 @@ def _strict_base64(value: object, field: str = "image") -> bytes:
 #: (plasma_opf.site_safety), also used by the PPU Runtime.
 #: A Run whose Job the Site Worker refused before any hardware access.
 SITE_DENIED_BEFORE_HARDWARE = "SITE_DENIED_BEFORE_HARDWARE"
+#: The same proof of an untouched Site, when the Image itself was refused: the
+#: operator must decide about the file, so Continue cannot help and none waits.
+TRUNCATION_REQUIRED = "TRUNCATION_REQUIRED"
+IMAGE_REFUSALS = frozenset({TRUNCATION_REQUIRED, "IMAGE_HEX_REFUSED",
+                            "TRUNCATION_APPROVAL_UNEXPECTED"})
 #: Receipt ``safe_off_state``: what is known about the Site's end state,
 #: kept apart from the programming result.
 SAFE_OFF_VERIFIED = "VERIFIED"
@@ -1574,7 +1583,9 @@ class BundleProgrammingWorkflow:
         resource = built.resource_set if built else bundle_v3.resource_set_descriptor(route)
         resource_sha = built.resource_set_sha256 if built else bundle_v3.resource_set_sha256(resource)
         if derived is not None:
-            image_asset = bundle_v3.image_asset_descriptor(resource, derived)
+            image_asset = bundle_v3.image_asset_descriptor(
+                resource, derived,
+                image_format=bundle_v3.named_image_format(built.image_filename))
         value = (resource, resource_sha, built, derived, image_asset)
         with self._lock:
             self._bundle_builds += 1
@@ -1593,7 +1604,8 @@ class BundleProgrammingWorkflow:
         """
         allowed = {"icpn", "site_id", "operation", "operations", "image_base64",
                    "image_filename", "bundle_base64", "address", "length",
-                   "target_finalization", "profile", "route_id", "customer_route"}
+                   "target_finalization", "profile", "route_id", "customer_route",
+                   "truncation_approval"}
         if not isinstance(body, Mapping) or not {"icpn", "site_id"} <= set(body) \
                 or len({"operation", "operations"} & set(body)) != 1 or set(body) - allowed:
             raise ProgrammingError(400, "invalid_request",
@@ -1648,6 +1660,11 @@ class BundleProgrammingWorkflow:
         if "route_id" in body and (type(route_id) is not str or "customer_route" in body
                                    or bundle_v3.SAFE_NAME.fullmatch(route_id) is None):
             raise ProgrammingError(400, "invalid_request", "route_id is invalid")
+        # The plan SHA256 of the dropped bytes the operator accepted (Intel HEX).
+        approval = body.get("truncation_approval")
+        if "truncation_approval" in body and (
+                type(approval) is not str or bundle_v3.HEX64.fullmatch(approval) is None):
+            raise ProgrammingError(400, "invalid_request", "truncation_approval is invalid")
         customer_route = None
         if "customer_route" in body:
             try:
@@ -1698,7 +1715,8 @@ class BundleProgrammingWorkflow:
                 "label": label, "image": image, "archive": archive,
                 "filename": body.get("image_filename"),
                 "address": address, "length": length, "target_finalization": finalization,
-                "profile": profile, "route_id": route_id, "customer_route": customer_route}
+                "profile": profile, "route_id": route_id, "customer_route": customer_route,
+                "truncation_approval": approval}
 
     @staticmethod
     def _require_site(site: object) -> int:
@@ -1793,7 +1811,8 @@ class BundleProgrammingWorkflow:
             bundle_v3.job_image_binding(
                 resources[0], resources[4], ppu_id="any", site_id=1,
                 operation=parsed["operation"], address=parsed["address"],
-                length=parsed["length"], operations=operations)
+                length=parsed["length"], operations=operations,
+                truncation_approval=parsed["truncation_approval"])
         except bundle_v3.BundleBuildError as exc:
             raise ProgrammingError(422, "job_binding_invalid", str(exc)) from exc
         return _Prepared(spec, parsed, fingerprint, route, resources)
@@ -1908,7 +1927,8 @@ class BundleProgrammingWorkflow:
         try:
             binding = bundle_v3.job_image_binding(
                 resource, image_asset, ppu_id=ppu_id, site_id=site, operation=operation,
-                address=address, length=length, operations=operations)
+                address=address, length=length, operations=operations,
+                truncation_approval=parsed["truncation_approval"])
         except bundle_v3.BundleBuildError as exc:
             raise ProgrammingError(422, "job_binding_invalid", str(exc)) from exc
         binding_sha = bundle_v3.sha256_hex(bundle_v3.canonical_json(binding))
@@ -3238,6 +3258,26 @@ class BundleProgrammingWorkflow:
                                             "readback_sha256": expected_sha}
                 observed_steps["verify"] = {k: step("verify").get(k)
                                             for k in expected_steps["verify"]}
+        # Intel HEX: only the Programmer decodes the file, so the expected ranges
+        # come from its plan, judged against this Job's own frozen facts.
+        denial = result["error"]["context"]["site_worker_safety"] if safety else {}
+        hexed = (plan.payload.get("image_asset") or {}).get("format") == "intel_hex"
+        image_plan = plan_sha = None
+        if hexed:
+            try:
+                image_plan = source.get("image_plan") or (
+                    denial.get("image_plan") if denial.get("code") == TRUNCATION_REQUIRED else None)
+                plan_sha = bundle_v3.check_image_plan(
+                    image_plan, image_sha256=expected_sha, icpn=plan.route.icpn,
+                    resource_set_sha256=plan.resource_set_sha256, window=(address, length),
+                    erase_unit=plan.route.flash_profile["erase_granularity"])
+            except bundle_v3.BundleBuildError:
+                image_plan = None
+            expected_steps = ({name: None for name in operations} if image_plan is None
+                              else bundle_v3.image_plan_steps(image_plan, operations))
+            observed_steps = {name: step(name) for name in operations}
+        approval = binding.get("truncation_approval")
+        dropped = image_plan["dropped"] if image_plan else []
         read_output: dict[str, Any] | None = None
         read_error: str | None = None
         read_bytes: bytes | None = None
@@ -3318,6 +3358,10 @@ class BundleProgrammingWorkflow:
             "attempts": result.get("attempts"), "error": result.get("error"),
             "elapsed_ms": result.get("elapsed_ms"),
         }
+        if hexed:
+            # The file's SHA256 above, the decoded content here: never one value.
+            receipt.update(image_plan=image_plan, image_plan_sha256=plan_sha,
+                           truncated=bool(dropped), truncation_approval=approval)
         # An erase-only / read Job carries no Image: the PPU reports none.
         image_ok = (result.get("image_sha256") == expected_sha
                     and (result.get("image_size") == expected_size
@@ -3345,6 +3389,9 @@ class BundleProgrammingWorkflow:
                 (evidence.get("operations") == operations and set(steps) == set(operations),
                  "OPERATIONS_MISMATCH"),
                 ("erase" not in operations or erase_length is not None, "ERASE_RANGE_UNSUPPORTED"),
+                (not hexed or (image_plan is not None
+                               and approval == (plan_sha if dropped else None)),
+                 "IMAGE_PLAN_NOT_CONFIRMED"),
                 *[(observed_steps[name] == expected_steps[name],
                    f"{name.upper()}_EVIDENCE_MISMATCH") for name in operations],
             ]
@@ -3359,7 +3406,11 @@ class BundleProgrammingWorkflow:
         if safety == PRE_HARDWARE_DENIED and job.get("state") in ("failed", "error"):
             # Nothing was executed on the Site: not a programming FAIL and no
             # Cycle result. The Batch pauses it for the operator (no resend).
-            outcome, failed = "BLOCKED", [SITE_DENIED_BEFORE_HARDWARE]
+            refusal = str(denial.get("code")).partition(":")[0]
+            refused = hexed and refusal in IMAGE_REFUSALS and (
+                refusal != TRUNCATION_REQUIRED or bool(dropped))
+            outcome = "BLOCKED"
+            failed = [refusal if refused else SITE_DENIED_BEFORE_HARDWARE]
         if outcome == "PASS" and read_bytes is not None:
             try:
                 self._store_read_output(run, read_bytes)

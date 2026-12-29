@@ -285,7 +285,8 @@ def test_firmware_substitution_in_archive_is_detected():
     ({"load_address": 0x08000000 - 1024}, "IMAGE_ASSET_ADDRESS_INVALID"),
     ({"load_address": 0x08000000 + 65536}, "IMAGE_ASSET_ADDRESS_INVALID"),
     ({"icpn": "STM32F103CBT6"}, "IMAGE_ASSET_TARGET_MISMATCH"),
-    ({"format": "intel_hex"}, "IMAGE_ASSET_FORMAT_UNSUPPORTED"),
+    ({"format": "srec"}, "IMAGE_ASSET_FORMAT_UNSUPPORTED"),
+    ({"format": "intel_hex", "load_address": 0x08000400}, "IMAGE_ASSET_ADDRESS_INVALID"),
     ({"size": True}, "IMAGE_ASSET_FIELDS_INVALID"),
     ({"extra": 1}, "IMAGE_ASSET_FIELDS_INVALID"),
 ])
@@ -704,17 +705,28 @@ def test_user_bundle_still_passes_host_only_b3_verifier(tmp_path):
 
 
 @pytest.mark.parametrize("name, declared", [
-    ("app.hex", "intel_hex"), ("APP.HEX", "intel_hex"), ("app.v1.ihex", "intel_hex"),
     ("app.s19", "srec"), ("app.srec", "srec"), ("app.mot", "srec"),
     ("app.elf", "elf"), ("app.axf", "elf"),
 ])
-def test_a_named_format_reaches_the_contract_and_is_refused_there(name, declared, monkeypatch):
+def test_a_named_format_reaches_the_contract_and_is_refused_there(name, declared):
     assert bundle_v3.named_image_format(name) == declared
     with pytest.raises(bundle_v3.BundleBuildError, match="IMAGE_ASSET_FORMAT_UNSUPPORTED"):
         bundle_v3.build_user_image_bundle(route(), FW_A, filename=name)
-    # The contract decides, not the name: a format it supports is let through.
-    monkeypatch.setattr(bundle_v3, "IMAGE_FORMATS", frozenset({"binary", declared}))
-    assert bundle_v3.build_user_image_bundle(route(), FW_A, filename=name)
+
+
+@pytest.mark.parametrize("name, kept", [
+    ("app.hex", "app.hex"), ("APP.HEX", "image.hex"), ("app.v1.ihex", "image.hex")])
+def test_intel_hex_is_accepted_only_by_a_real_flash_programmer(name, kept):
+    assert bundle_v3.named_image_format(name) == "intel_hex"
+    built = bundle_v3.build_user_image_bundle(route(), FW_A, filename=name)
+    assert built.image_filename == kept
+    asset = bundle_v3.image_asset_descriptor(built.resource_set, FW_A, image_format="intel_hex")
+    assert built.image_asset_sha256 == bundle_v3.image_asset_sha256(asset)
+    # The Mock executor stores bytes and parses nothing.
+    simulated = {**built.resource_set,
+                 "target": {**built.resource_set["target"], "platform": "mock"}}
+    with pytest.raises(bundle_v3.BundleBuildError, match="IMAGE_ASSET_FORMAT_UNSUPPORTED"):
+        bundle_v3.image_asset_descriptor(simulated, FW_A, image_format="intel_hex")
 
 
 @pytest.mark.parametrize("name", [

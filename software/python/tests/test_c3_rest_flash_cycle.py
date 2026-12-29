@@ -263,6 +263,19 @@ def test_canonical_job_id_rule_is_shared_by_rest_and_c3():
 
 # --- live REST -> C3 integration -------------------------------------------------------
 
+def ihex_records(raw: bytes):
+    """(address, bytes) per data record, as OpenOCD reads a well-formed file."""
+    base = 0
+    for line in raw.split():
+        record = bytes.fromhex(line[1:].decode())
+        if record[3] == 1:
+            return
+        if record[3] == 0:
+            yield base + int.from_bytes(record[1:3], "big"), record[4:-1]
+        elif record[3] in (2, 4):
+            base = int.from_bytes(record[4:-1], "big") << (4 if record[3] == 2 else 16)
+
+
 class FlashSim:
     """Fake admission + OpenOCD for the ABI-v5 adapter (argv-driven)."""
 
@@ -281,6 +294,12 @@ class FlashSim:
         self.fail_finalization = False  # the post-operation reset command fails
 
     def run(self, argv, **_kw):
+        parse = next((a for a in argv if a.startswith("puts [test_image ")), None)
+        if parse is not None:
+            self.parses = getattr(self, "parses", 0) + 1
+            raw = Path(re.search(r"\{([^{}]+)\}", parse).group(1)).read_bytes()
+            return subprocess.CompletedProcess(argv, 0, "".join(
+                f"address 0x{a:08x} length 0x{len(d):08x}\n" for a, d in ihex_records(raw)), "")
         out = 'PLASMA_SWD_SITE_ADMISSION={"pin_router_base": "none", "result": "SITE_ADMISSION_RECORD_ISSUED", "swd_route": "none"}' if argv[-2] == "admit" else "revoked"
         return subprocess.CompletedProcess(argv, 0, out, "")
 
@@ -322,6 +341,15 @@ class FlashSim:
                 if self.fail_at == "write":
                     rc = 5  # OpenOCD stops at the first failing command
                     break
+                if tail[1] == "ihex":
+                    total = 0
+                    for start, data in ihex_records(Path(path.group(1)).read_bytes()):
+                        start += self.write_skew - self.base
+                        assert 0 <= start and start + len(data) <= len(self.memory)
+                        self.memory[start:start + len(data)] = data
+                        total += len(data)
+                    log += b"wrote %d bytes from file image in 0.1s\n" % (total + total % 2)
+                    continue
                 data, start = Path(path.group(1)).read_bytes(), address(tail[0])
                 start += self.write_skew
                 current = bytes(self.memory[start:start + len(data)])
@@ -340,6 +368,14 @@ class FlashSim:
             elif command.startswith("verify_image "):
                 # OpenOCD core verify: a mismatch fails the command and stops
                 # the chain before anything after it.
+                if tail[1] == "ihex":
+                    records = list(ihex_records(Path(path.group(1)).read_bytes()))
+                    if any(self.memory[a - self.base:a - self.base + len(d)] != d
+                           for a, d in records):
+                        rc = 5
+                        break
+                    log += b"verified %d bytes in 0.1s\n" % sum(len(d) for _, d in records)
+                    continue
                 data, start = Path(path.group(1)).read_bytes(), address(tail[0])
                 if self.memory[start:start + len(data)] != data:
                     rc = 5
@@ -510,7 +546,7 @@ class Stack:
                                          (os.getpid(), os.getuid(), os.getgid()), "control",
                                          stage_event)
                 if not reply["ok"]:
-                    raise SiteWorkerRefused(reply["error"])
+                    raise SiteWorkerRefused(reply["error"], reply.get("safety"))
                 return reply["result"]
 
             async def worker_wait(op, *, stage_event=None, **fields):

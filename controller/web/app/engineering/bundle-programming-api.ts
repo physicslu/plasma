@@ -192,6 +192,9 @@ export type ProgrammingRun = {
     expected_image_size: number | null;
     observed_image_sha256: string | null;
     observed_image_size: number | null;
+    /** Intel HEX only: the decoded ranges the PPU wrote and the ones it dropped. */
+    image_plan?: { dropped: Array<{ address: number; length: number }> } & Record<string, unknown>;
+    truncated?: boolean;
     readback_sha256: string | null;
     bytes_verified: number | null;
     expected_resource_set_sha256: string;
@@ -412,6 +415,14 @@ export type ProgrammingBatchUnitProgress = {
   progress_percent: number | null;
 };
 
+/** The bytes of a HEX file outside the Flash window; `accepted`: the operator approved this exact plan. */
+export type BatchTruncation = {
+  plan_sha256: string;
+  dropped: Array<{ address: number; length: number }>;
+  dropped_bytes: number;
+  accepted: boolean;
+};
+
 export type ProgrammingBatch = {
   schema: "plasma.manager.programming-batch.v1";
   batch_id: string;
@@ -448,6 +459,10 @@ export type ProgrammingBatch = {
     snapshot: ProfileDocument }) | null;
   /** The customer Route frozen at Batch start; absent: an official Route. */
   customer_route?: { route_id: string; route_sha256: string; qualification: string };
+  /** The plan the operator approved for a truncated HEX file; absent: none. */
+  truncation_approval?: string;
+  /** Present when the HEX file holds bytes outside the Flash window. */
+  truncation?: BatchTruncation;
   policy: BatchPolicy;
   state: string;
   execution_status: string;
@@ -513,6 +528,8 @@ export type BatchInput = (
   route?: CustomerRouteReference | null;
   /** This Job's explicit Completion Policy; NO_RESET when absent. */
   targetFinalization?: CompletionPolicy;
+  /** The refused plan the operator approved: program this HEX file without its dropped bytes. */
+  truncationApproval?: string;
 };
 
 /**
@@ -539,6 +556,7 @@ export async function startProgrammingBatch(
     ...(input.route ? { route_id: input.route.route_id, route_sha256: input.route.route_sha256 } : {}),
     ...(input.targetFinalization && input.targetFinalization !== "NO_RESET"
       ? { target_finalization: input.targetFinalization } : {}),
+    ...(input.truncationApproval ? { truncation_approval: input.truncationApproval } : {}),
   };
   const body = "image" in input
     ? { ...common, image_base64: bytesToBase64(input.image), image_filename: input.filename }

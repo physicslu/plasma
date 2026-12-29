@@ -27,7 +27,7 @@ import stat
 import zipfile
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 BUNDLE_SCHEMA = "plasma.ppu.bundle.v3"
 ROUTE_SCHEMA = "plasma.opf.programming-route.v1"
@@ -62,7 +62,7 @@ SITE_INTERFACE_BY_PROFILE_ABI: dict[tuple[str, str], str] = {
 # Same identifier/version grammar as the PPU Bundle v3 verifier.
 SAFE_NAME = re.compile(r"[a-z][a-z0-9_.-]{0,63}\Z")
 SAFE_VERSION = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}\Z")
-SAFE_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}\.bin\Z")
+SAFE_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}\.(?:bin|hex)\Z")
 MAX_IMAGE_BYTES = 1024 * 1024
 MAX_ROUTE_BYTES = 16 * 1024
 #: Reserved for Routes a customer added to a Controller; no official Route has it.
@@ -355,10 +355,10 @@ def user_image_identity(image_sha256: str, profile_id: str) -> tuple[str, str]:
 
 
 def safe_image_filename(filename: object) -> str:
-    """Keep a user's ``*.bin`` name when it is a plain safe name, else ``image.bin``."""
+    """Keep a user's plain safe name, else a name that declares the same format."""
     if type(filename) is str and SAFE_FILENAME.fullmatch(filename):
         return filename
-    return "image.bin"
+    return "image.hex" if named_image_format(filename) == "intel_hex" else "image.bin"
 
 
 def named_image_format(filename: object) -> str:
@@ -382,9 +382,11 @@ def named_image_format(filename: object) -> str:
 RESOURCE_SET_SCHEMA = "plasma.opf.programming-resource-set.v2"
 IMAGE_ASSET_SCHEMA = "plasma.opf.job-image-asset.v1"
 JOB_BINDING_SCHEMA = "plasma.opf.job-image-binding.v1"
-# Same vocabulary as plasma_core.assets.ProgrammingAssetFormat; only raw binary
-# has a validated Image normalizer and a single contiguous segment today.
-IMAGE_FORMATS = frozenset({"binary"})
+IMAGE_PLAN_SCHEMA = "plasma.opf.image-plan.v1"
+# Same vocabulary as plasma_core.assets.ProgrammingAssetFormat. Intel HEX is
+# parsed by the Programmer (OpenOCD) and never by the Controller.
+IMAGE_FORMATS = frozenset({"binary", "intel_hex"})
+MAX_IMAGE_SECTIONS = 64
 # The format a file name declares. Any other name is raw binary; the content is
 # not inspected, so a renamed file is not recognized.
 NAMED_IMAGE_FORMATS = {
@@ -666,6 +668,13 @@ def parse_image_asset(payload: object) -> dict[str, Any]:
 def _check_applicable(asset: Mapping[str, Any], resource: Mapping[str, Any]) -> None:
     c = resource["constraints"]
     _need(asset["icpn"] == c["icpn"], "IMAGE_ASSET_TARGET_MISMATCH")
+    if asset["format"] == "intel_hex":
+        # The file names its own addresses: the Asset states only where the
+        # allowed window starts. Only a real Flash Programmer parses it.
+        _need("flash_base" in c and resource["target"]["platform"] != "mock",
+              "IMAGE_ASSET_FORMAT_UNSUPPORTED")
+        _need(asset["load_address"] == c["flash_base"], "IMAGE_ASSET_ADDRESS_INVALID")
+        return
     _need(asset["size"] <= c["max_image_bytes"], "IMAGE_ASSET_EXCEEDS_PROFILE_MAX_IMAGE")
     if "memory_base" in c:
         offset = asset["load_address"] - c["memory_base"]
@@ -721,7 +730,10 @@ def _job_range(parsed: Mapping[str, Any], operation: str, asset: Mapping[str, An
     if operation in IMAGE_OPERATIONS or (
             operations is not None and operations_take_image(operations)):
         _need(asset is not None, "JOB_IMAGE_ASSET_REQUIRED")
-        derived = {"address": asset["load_address"], "length": asset["size"]}
+        # Intel HEX: the window the Profile allows, not the written range.
+        derived = {"address": asset["load_address"],
+                   "length": (c["max_image_bytes"] if asset["format"] == "intel_hex"
+                              else asset["size"])}
         _need(address is None and length is None
               or address == derived["address"] and length == derived["length"]
               and _is_int(address) and _is_int(length), "JOB_RANGE_MISMATCH")
@@ -744,7 +756,8 @@ def job_image_binding(resource: object, asset: object | None = None, *,
                       ppu_id: str, site_id: int, operation: str,
                       address: int | None = None,
                       length: int | None = None,
-                      operations: object | None = None) -> dict[str, Any]:
+                      operations: object | None = None,
+                      truncation_approval: object | None = None) -> dict[str, Any]:
     """Exact Resource + Operation + range + Image + PPU + Site + Profile binding.
 
     ``operation == "programming"`` binds the ordered ``operations`` list (each
@@ -756,6 +769,9 @@ def job_image_binding(resource: object, asset: object | None = None, *,
     ``program``/``verify`` require an applicable Image Asset and
     act on exactly its range; ``erase``/``read`` take an explicit range and no
     Image Asset. No I/O; a valid Binding authorizes nothing by itself.
+
+    ``truncation_approval``: the SHA256 of the one Image plan (``image_plan``)
+    whose dropped bytes the operator accepted; Intel HEX only.
     """
     parsed = parse_resource_set(resource)
     steps = None
@@ -770,6 +786,9 @@ def job_image_binding(resource: object, asset: object | None = None, *,
     image = None if asset is None else parse_image_asset(asset)
     if image is not None:
         _check_applicable(image, parsed)
+    _need(truncation_approval is None or image is not None
+          and image["format"] == "intel_hex" and type(truncation_approval) is str
+          and HEX64.fullmatch(truncation_approval) is not None, "TRUNCATION_APPROVAL_INVALID")
     job_range = _job_range(parsed, operation, image, address, length, steps)
     _need(type(ppu_id) is str and SAFE_PPU_ID.fullmatch(ppu_id) is not None,
           "JOB_BINDING_PPU_INVALID")
@@ -784,20 +803,101 @@ def job_image_binding(resource: object, asset: object | None = None, *,
         "icpn": parsed["constraints"]["icpn"], "profile": profile["id"],
         # Only a ``programming`` Binding carries the list.
         **({} if steps is None else {"operations": steps}),
+        **({} if truncation_approval is None else {"truncation_approval": truncation_approval}),
     }
 
 
 def verify_job_binding(binding: object, resource: object, asset: object | None = None, *,
                        ppu_id: str, site_id: int, operation: str,
                        address: int | None = None, length: int | None = None,
-                       operations: object | None = None) -> str:
+                       operations: object | None = None,
+                       truncation_approval: object | None = None) -> str:
     """Return the binding SHA256 only for the exact expected tuple."""
     expected = job_image_binding(resource, asset, ppu_id=ppu_id, site_id=site_id,
                                  operation=operation, address=address, length=length,
-                                 operations=operations)
+                                 operations=operations,
+                                 truncation_approval=truncation_approval)
     _need(type(binding) is dict and canonical_json(binding) == canonical_json(expected),
           "JOB_BINDING_MISMATCH")
     return sha256_hex(canonical_json(expected))
+
+
+# What one Intel HEX file does to one IC: computed by the Programmer before any
+# hardware access, checked by the Runtime and the Controller, and named by its
+# SHA256 when an operator accepts its dropped bytes.
+def image_plan(sections: Iterable[tuple[int, bytes]], *, image_sha256: str,
+               icpn: str, resource_set_sha256: str, window: tuple[int, int],
+               erase_unit: int) -> tuple[dict[str, Any], list[tuple[int, bytes]]]:
+    """(plan, retained sections) of sorted, disjoint decoded ``sections``."""
+    start, end = window[0], window[0] + window[1]
+    kept, dropped = [], []
+    for address, data in sections:
+        last = address + len(data)
+        low, high = min(max(address, start), last), max(min(last, end), address)
+        if low < high:
+            kept.append((low, data[low - address:high - address]))
+            parts = [(address, low), (high, last)]
+        else:
+            parts = [(address, last)]
+        dropped += [{"address": a, "length": z - a} for a, z in parts if a < z]
+    return {
+        "schema": IMAGE_PLAN_SCHEMA, "format": "intel_hex", "image_sha256": image_sha256,
+        "icpn": icpn, "resource_set_sha256": resource_set_sha256,
+        "window": {"address": start, "length": window[1]}, "erase_unit": erase_unit,
+        "sections": [{"address": a, "length": len(d), "sha256": sha256_hex(d)} for a, d in kept],
+        "dropped": dropped,
+    }, kept
+
+
+def check_image_plan(plan: object, *, image_sha256: str, icpn: str, resource_set_sha256: str,
+                     window: tuple[int, int], erase_unit: int) -> str:
+    """The SHA256 of a well-formed plan for exactly this Job, else an error."""
+    fixed = image_plan((), image_sha256=image_sha256, icpn=icpn,
+                       resource_set_sha256=resource_set_sha256, window=window,
+                       erase_unit=erase_unit)[0]
+    _need(type(plan) is dict and set(plan) == set(fixed)
+          and all(plan[k] == v for k, v in fixed.items() if k not in ("sections", "dropped"))
+          and type(plan["sections"]) is list and type(plan["dropped"]) is list
+          and 0 < len(plan["sections"]) <= MAX_IMAGE_SECTIONS
+          and len(plan["dropped"]) <= MAX_IMAGE_SECTIONS + 1, "IMAGE_PLAN_INVALID")
+    start, end = window[0], window[0] + window[1]
+    for name, keys in (("sections", {"address", "length", "sha256"}),
+                       ("dropped", {"address", "length"})):
+        last = 0
+        for item in plan[name]:
+            _need(type(item) is dict and set(item) == keys and _is_int(item["address"])
+                  and _is_int(item["length"]) and item["length"] > 0
+                  and item["address"] >= last, "IMAGE_PLAN_INVALID")
+            last = item["address"] + item["length"]
+            _need(start <= item["address"] and last <= end
+                  and type(item["sha256"]) is str and HEX64.fullmatch(item["sha256"]) is not None
+                  if name == "sections" else last <= start or item["address"] >= end,
+                  "IMAGE_PLAN_INVALID")
+    return sha256_hex(canonical_json(plan))
+
+
+def image_plan_steps(plan: Mapping[str, Any], operations: Iterable[str]) -> dict[str, Any]:
+    """Exactly what each step of a proven Job reports for this plan."""
+    base, unit = plan["window"]["address"], plan["erase_unit"]
+    pages: list[list[int]] = []
+    for item in plan["sections"]:
+        offset = item["address"] - base
+        first = base + offset // unit * unit
+        last = base - (-(offset + item["length"]) // unit) * unit
+        if pages and first <= pages[-1][0] + pages[-1][1]:
+            pages[-1][1] = last - pages[-1][0]
+        else:
+            pages.append([first, last - first])
+    ranges = [[item["address"], item["length"]] for item in plan["sections"]]
+    total = sum(length for _, length in ranges)
+    steps = {
+        "erase": {"erase_ranges": pages},
+        "program": {"write_ranges": ranges, "bytes_written": total,
+                    "image_sha256": plan["image_sha256"]},
+        "verify": {"verify_ranges": ranges, "bytes_verified": total,
+                   "readback_sha256s": [item["sha256"] for item in plan["sections"]]},
+    }
+    return {name: steps[name] for name in operations}
 
 
 def identity_from_manifest(manifest: object, read_file) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -880,8 +980,9 @@ def identity_from_manifest(manifest: object, read_file) -> tuple[dict[str, Any],
           and files[0].get("executable") is False
           and type(files[0].get("path")) is str
           and files[0]["path"].startswith(f"payload/packages/{fw_pkg.get('id')}/data/")
-          and files[0]["path"].endswith(".bin"), "BUNDLE_IMAGE_PACKAGE_INVALID")
-    return resource, image_asset_descriptor(resource, read(files[0]))
+          and files[0]["path"].endswith((".bin", ".hex")), "BUNDLE_IMAGE_PACKAGE_INVALID")
+    return resource, image_asset_descriptor(
+        resource, read(files[0]), image_format=named_image_format(files[0]["path"]))
 
 
 def identity_from_archive(archive: bytes) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -969,11 +1070,13 @@ def build_image_bundle(
     _need(type(image) is bytes and len(image) > 0, "IMAGE_EMPTY")
     # Before the size: an encoded file is larger than its decoded Image.
     _need(image_format in IMAGE_FORMATS, "IMAGE_ASSET_FORMAT_UNSUPPORTED")
-    _need(len(image) <= route.max_image_bytes, "IMAGE_EXCEEDS_PROFILE_MAX_IMAGE")
-    if route.flash_profile is not None:
-        _need(len(image) <= route.flash_profile["flash_size"], "IMAGE_EXCEEDS_FLASH_SIZE")
+    # parse_route: max_image_bytes never exceeds the Flash size. The Programmer
+    # judges the decoded length of an encoded file.
+    _need(image_format != "binary" or len(image) <= route.max_image_bytes,
+          "IMAGE_EXCEEDS_PROFILE_MAX_IMAGE")
     _need(type(image_filename) is str and SAFE_FILENAME.fullmatch(image_filename)
-          is not None, "IMAGE_FILENAME_INVALID")
+          is not None and named_image_format(image_filename) == image_format,
+          "IMAGE_FILENAME_INVALID")
     for value in (asset_package_id, bundle_name):
         _need(type(value) is str and SAFE_NAME.fullmatch(value) is not None,
               "PACKAGE_OR_BUNDLE_ID_INVALID")
@@ -1062,7 +1165,8 @@ def route_bundle_from_archive(route: ProgrammingRoute,
             rebuilt = build_image_bundle(
                 route, image, image_filename=path.rsplit("/", 1)[1],
                 asset_package_id=image_pkg["id"], bundle_name=manifest["name"],
-                version=manifest["version"], fpga=fpga, fpga_members=fpga_members)
+                version=manifest["version"], fpga=fpga, fpga_members=fpga_members,
+                image_format=named_image_format(path))
     except BundleBuildError:
         raise
     except (zipfile.BadZipFile, KeyError, IndexError, StopIteration, TypeError,

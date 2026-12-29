@@ -129,7 +129,7 @@ json
 pem
 ```
 
-Only `image + binary` normalization is implemented today. Unsupported type/format combinations must fail closed until a real parser/consumer is implemented and validated.
+Only `image + binary` normalization is implemented today; Intel HEX is decoded by the Programmer of a physical PPU (#2015). Unsupported type/format combinations must fail closed until a real parser/consumer is implemented and validated.
 
 `serial_number` is a per-device identity Asset and is distinct from a security key. It may eventually come from MES, database, API, allocation service, operator input or a file. Do not give Serial Number the PPU-wide sharing semantics of an Image merely because both are Assets.
 

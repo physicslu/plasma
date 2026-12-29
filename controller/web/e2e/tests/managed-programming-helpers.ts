@@ -219,6 +219,8 @@ export async function mockManager(page: Page, options: {
   /** Fault injection: the Batch answer names another customer Route. */
   answeredRoute?: string;
   answeredRouteSha?: string;
+  /** A HEX file that does not fit: refused as the PPU does until exactly this plan is approved. */
+  truncation?: { plan_sha256: string; dropped: Array<{ address: number; length: number }>; dropped_bytes: number };
   routesStatus?: number;
   /** `attempt` is 1 for a single run and the attempt number inside a Batch. */
   script?: (alias: string, siteId: number, attempt: number) => RunScript;
@@ -267,7 +269,7 @@ export async function mockManager(page: Page, options: {
   const startRecords = new Map<string, StartRecord>();
   const pendingBatchStarts = new Set<string>();
   const plans = new Map<string, { alias: string; siteId: number; body: Record<string, unknown>; script: RunScript; payload: Record<string, unknown> }>();
-  const runs = new Map<string, { alias: string; planId: string; polls: number; acknowledged: boolean; logged?: boolean }>();
+  const runs = new Map<string, { alias: string; planId: string; polls: number; acknowledged: boolean; logged?: boolean; approval?: string }>();
   let sequence = 0;
 
   page.on("request", request => {
@@ -462,7 +464,9 @@ export async function mockManager(page: Page, options: {
     const planned = plans.get(state.planId)!;
     const script = planned.script;
     const finished = state.polls > (script.runningPolls ?? 1);
-    const outcome = finished ? script.outcome ?? "PASS" : null;
+    const cut = options.truncation;
+    const refused = cut != null && state.approval !== cut.plan_sha256;
+    const outcome = finished ? refused ? "BLOCKED" as const : script.outcome ?? "PASS" : null;
     const activation = Boolean(planned.payload.activation_required);
     const asset = planned.payload.image_asset as { sha256: string; size: number } | null;
     const imageSha = asset?.sha256 ?? null;
@@ -506,7 +510,7 @@ export async function mockManager(page: Page, options: {
       ...(outcome === "PASS" || outcome === "FAIL" ? [{ step: "VERIFY_RECEIPT", result: outcome, at: "t" }] : []),
     ];
     const safeOff = script.safeOff ?? true;
-    const reason = outcome === "PASS" ? null : outcome ? script.reason ?? `${outcome}_REASON` : null;
+    const reason = outcome === "PASS" ? null : outcome ? refused ? "TRUNCATION_REQUIRED" : script.reason ?? `${outcome}_REASON` : null;
     if (outcome && !state.logged) {
       state.logged = true;
       managerLog(outcome === "PASS" ? "INFO" : outcome === "OUTCOME_UNKNOWN" ? "ERROR" : "WARN", "PPU", "RUN.RESULT",
@@ -522,6 +526,7 @@ export async function mockManager(page: Page, options: {
         progress_percent: outcome ? 100 : 40, attempt: 1, stage_events: stageEvents },
       receipt: outcome === "PASS" || outcome === "FAIL" ? {
         schema: "plasma.manager.programming-receipt.v3", job_id: jobId, job_state: "success", operation: kind,
+        ...(cut ? { image_plan: { dropped: cut.dropped }, truncated: true } : {}),
         operations, observed_operations: operations ? script.observedOperations ?? operations : null,
         expected_steps: operations ? expectedSteps : null, observed_steps: operations ? observedSteps : null,
         range, read_output: kind === "read" ? { address: range.address, bytes: range.length, sha256: readSha,
@@ -590,7 +595,8 @@ export async function mockManager(page: Page, options: {
 
   function submitAttempt(batch: MockBatch, unit: MockUnit, planId: string) {
     const runId = hex32(0xb000 + runs.size + 1);
-    runs.set(runId, { alias: unit.alias, planId, polls: 0, acknowledged: false });
+    runs.set(runId, { alias: unit.alias, planId, polls: 0, acknowledged: false,
+      approval: batch.body.truncation_approval as string | undefined });
     unit.attempts.push({ attempt: unit.attempts.length + 1, planId, runId, retry: null });
     batch.lastRunId = runId;
     unit.status = "RUNNING";
@@ -778,6 +784,9 @@ export async function mockManager(page: Page, options: {
       // A Read Memory Batch (U2) carries `operation: "read"` and no operations list.
       ...(batch.body.route_id ? { customer_route: { route_id: options.answeredRoute ?? batch.body.route_id, route_sha256: options.answeredRouteSha ?? sha("d"),
         qualification: "CUSTOMER / NOT QUALIFIED" } } : {}),
+      ...(batch.body.truncation_approval ? { truncation_approval: batch.body.truncation_approval } : {}),
+      ...(options.truncation && batch.outcome ? { truncation: { ...options.truncation,
+        accepted: batch.body.truncation_approval === options.truncation.plan_sha256 } } : {}),
       icpn: batch.body.icpn ?? "STM32F103C8T6", operations: batch.body.operations ?? null, operation: batch.body.operation ?? null,
       source: "bundle_base64" in batch.body ? "bundle" : "image_base64" in batch.body ? "image" : "range",
       policy: { repeat: 1, retry_limit: Number(batch.body.retry_limit ?? 0), stop_policy: batch.body.stop_policy ?? { kind: "never" } },

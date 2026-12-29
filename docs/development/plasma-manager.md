@@ -270,7 +270,7 @@ Unused starts: at most 16, of them 4 for one machine and 12 for all machines.
 More are refused (`429 programming_start_capacity`); none is dropped for another
 client. A client that will not use a start voids it; otherwise it ends after 30 minutes.
 
-### Customer Programming Routes (#2012: Mock PPUs only)
+### Customer Programming Routes (#2012)
 
 `icpn` names the physical IC, `route_id` the resources that program it. A
 customer Route is one `plasma.opf.programming-route.v1` file whose `route_id`
@@ -325,6 +325,44 @@ IC is in the socket.
 - Every Route, official or customer: `target/stm32f1x.cfg` is one bank, 512 KiB
   from `0x08000000`; base and end must lie inside it. A larger STM32F103 names `target/plasma_stm32f103xl.cfg`, for which the
   PPU compares the real size. For other ICs the size is as configured, not observed.
+
+### Intel HEX files (#2015)
+
+`image_filename` declares the format: `.hex` / `.ihex` is Intel HEX, `.s19`, `.elf`
+and the like are refused, any other name is raw binary. The Manager stores and hashes
+the file as it is and parses nothing. A Mock PPU refuses HEX (`422
+image_format_unsupported`), as does a PPU older than this format. Official and
+customer Routes are treated the same.
+
+- The Job Binding names the Flash window of the Route. The Site Worker decodes the
+  file before any Site access: it checks every record, asks OpenOCD for the sections
+  (`test_image`) and goes on only when both agree. A malformed, empty, overlapping
+  or fully outside file, more than 64 sections, or a page that leaves the window is
+  refused (`IMAGE_HEX_REFUSED`); no approval changes that.
+- Only the pages that hold bytes of the file are erased; the rest of the Flash keeps
+  its content. A page is erased as a whole.
+- Bytes outside the window: the Batch ends `BLOCKED` with `TRUNCATION_REQUIRED`
+  before any erase or write. `truncation` of the Batch lists the dropped ranges, their
+  byte count and `plan_sha256`. To accept, start a new Batch with the same file and
+  settings and `truncation_approval` = that `plan_sha256` (Web: Accept truncation;
+  CLI: `--accept-truncation`). The plan covers the file SHA256, the Resource Set, the
+  window and every range, so any change needs a new approval, and an approval for a
+  file that needs none is refused (`TRUNCATION_APPROVAL_UNEXPECTED`).
+- OpenOCD gets a file that holds the kept bytes only; it never decides what is dropped.
+- The Receipt keeps the SHA256 of the original file, `image_plan` (sections kept and
+  dropped), its SHA256, `truncated` and `truncation_approval`. The result is shown as
+  `PASS — TRUNCATED` in the Web, the CLI and the log; `outcome` stays `PASS`.
+
+Three different proofs: the Bundle SHA256 (the package is intact), the file SHA256 (it
+is the operator's file) and the readback SHA256 of each section (the IC holds the
+decoded bytes). A HEX file's SHA256 is never compared with a readback.
+
+Rollback: a PPU version from before this format reports no Resource identity while a
+Bundle with a HEX file is active, so it refuses every Job. The next Batch with a BIN file
+activates its own Bundle and ends that; an erase-only Batch cannot.
+
+Limits: 1 MiB of HEX text (about 370 KB of Flash content). A HEX file renamed `.bin`,
+or sent without a name, is programmed as raw binary; the content is not inspected.
 
 ### Work Orders (AF-02)
 

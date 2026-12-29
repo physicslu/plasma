@@ -191,7 +191,7 @@ function formatBytes(bytes: number): string {
 function fileFormat(file: File, source: ProgrammingSource): string {
   const extension = /\.([A-Za-z0-9]{1,8})$/.exec(file.name)?.[1]?.toLowerCase();
   if (source === "bundle") return extension === "zip" ? "Canonical Bundle v3 (.zip)" : `Bundle (.${extension ?? "?"})`;
-  return extension === "bin" ? "Raw binary (.bin)" : `Binary image (.${extension ?? "no extension"})`;
+  return extension === "bin" ? "Raw binary (.bin)" : extension === "hex" ? "Intel HEX (.hex)" : `Binary image (.${extension ?? "no extension"})`;
 }
 
 /** Wall-clock time of a user action (Start); never read while rendering. */
@@ -748,7 +748,7 @@ export default function ManagedProgrammingWorkspace() {
     }
   }
 
-  async function start() {
+  async function start(truncationApproval?: string) {
     if (awaitingUnits(batch).length) {
       await continueSites();
       return;
@@ -772,6 +772,7 @@ export default function ManagedProgrammingWorkspace() {
         alias: ppu.alias, siteIds: started, icpn, operations: ["erase"], source, file: null,
         range: eraseRange, ...policy, ...profileFields,
       };
+    if (truncationApproval) request.truncationApproval = truncationApproval;
     const context: RunContext = { alias: ppu.alias, siteIds: started, startedAt: wallClock(), finishedAt: null };
     const abort = new AbortController();
     abortRef.current = abort;
@@ -1198,6 +1199,7 @@ export default function ManagedProgrammingWorkspace() {
                 ],
               }}
               onStart={start}
+              truncation={active ? null : batch?.truncation}
               statusLabel={t("pmode.batchStatus")}
               statusValue={phaseLabel}
               statusClassName={`readiness-${readiness.ready ? "batch-ready" : phase !== "idle" ? "running" : "programming-unavailable"}`}
@@ -1339,7 +1341,7 @@ export default function ManagedProgrammingWorkspace() {
                       <td><div className="engineeringStageList" aria-label={`SITE ${site.site_id} programming stages`}>
                         {stages.map(item => <span key={item.name} className="engineeringStage" data-stage={item.name} data-state={item.state} aria-label={`${item.name} ${item.state}`}><i aria-hidden="true" />{item.name.toUpperCase()}</span>)}
                       </div></td>
-                      <td><b className="engineeringResult" data-result={rowVerdict ?? "—"}>{rowVerdict == null || rowVerdict === "RUNNING" ? "—" : rowVerdict.replace("_", " ")}</b>{failDetail && <small data-site-fail-detail={site.site_id}>{failDetail}</small>}</td>
+                      <td><b className="engineeringResult" data-result={rowVerdict ?? "—"}>{rowVerdict == null || rowVerdict === "RUNNING" ? "—" : rowVerdict.replace("_", " ") + (rowVerdict === "PASS" && batch?.truncation ? " — TRUNCATED" : "")}</b>{failDetail && <small data-site-fail-detail={site.site_id}>{failDetail}</small>}</td>
                       <td className="siteReadCell" data-testid={`site-read-${site.site_id}`}>
                         {canRead ? (
                           <button

@@ -1,14 +1,17 @@
 import { useRef, useState } from "react";
-import { getProgrammingBatch, type ProgrammingBatch, type ProgrammingBatchUnit, type ProgrammingRun } from "../engineering/bundle-programming-api";
+import { getProgrammingBatch, type BatchTruncation, type ProgrammingBatch, type ProgrammingBatchUnit, type ProgrammingRun } from "../engineering/bundle-programming-api";
 import { useI18n } from "../i18n";
 import { BootstrapApiError } from "../engineering/ppu-bootstrap-api";
 import { loadAttemptRun, runProgressPercent, runVerdict } from "../programming/managed-programming";
+import { droppedText } from "./truncation-notice";
 import { safeOffLabel } from "../programming/batch-statistics";
 import "./programming-source-selector.css";
 
 function verdictLabel(run: ProgrammingRun, verdict: string): string {
   if (verdict === "OUTCOME_UNKNOWN") return "OUTCOME UNKNOWN";
   if (verdict === "RUNNING") return run.state.toUpperCase();
+  // Verified, but only the part of the HEX file inside the Flash window.
+  if (verdict === "PASS" && run.receipt?.truncated) return "PASS — TRUNCATED";
   return verdict;
 }
 
@@ -34,6 +37,9 @@ export function ProgrammingRunView({
   const plan = run.plan?.plan_id && run.plan.route && run.plan.job_binding ? run.plan : null;
   const hex = (value: number) => `0x${value.toString(16).toUpperCase().padStart(8, "0")}`;
   const steps = receipt?.operations ?? [];
+  const dropped = receipt?.image_plan?.dropped ?? [];
+  const droppedPart = dropped.length
+    ? { dropped, dropped_bytes: dropped.reduce((total, item) => total + item.length, 0) } : null;
   return (
     <section aria-label={ariaLabel} className="ppuSiteCard programmingRunView">
       <h4 data-testid="run-outcome" data-run-verdict={verdict}>{verdictLabel(run, verdict)}</h4>
@@ -74,6 +80,8 @@ export function ProgrammingRunView({
             </div>
           ))}
           <dt>Range</dt><dd data-testid="receipt-range">{receipt.range ? `${hex(receipt.range.address)} + ${receipt.range.length} B` : "—"}</dd>
+          {droppedPart && <><dt>Not written (outside the Flash window)</dt>
+            <dd data-testid="receipt-dropped">{droppedText(droppedPart)}</dd></>}
           <dt>Expected Image</dt><dd><code>{receipt.expected_image_sha256 ?? "—"}</code></dd>
           <dt>PPU Observed Image</dt><dd><code>{receipt.observed_image_sha256 ?? "—"}</code></dd>
           <dt>Readback SHA256</dt><dd data-testid="receipt-readback"><code>{receipt.readback_sha256 ?? "—"}</code></dd>
@@ -122,6 +130,7 @@ type LastCycleReceipt = NonNullable<NonNullable<NonNullable<ProgrammingBatchUnit
   job_binding_sha256?: string | null;
   resource_set_sha256?: string | null;
   bytes_verified?: number | null;
+  truncation?: BatchTruncation;
 };
 
 function receiptTarget(batch: ProgrammingBatch, unit: ProgrammingBatchUnit) {
@@ -252,7 +261,8 @@ export function ProgrammingBatchReceiptLookup({ batchId }: { batchId: string }) 
         {archived && <section aria-label={t("programming.receiptArchived")} data-testid="archived-receipt">
           <p>{t("programming.receiptArchived")}</p>
           <dl>
-            <dt>Outcome</dt><dd>{archived.outcome ?? "—"}</dd>
+            <dt>Outcome</dt><dd>{archived.outcome ?? "—"}{archived.outcome === "PASS" && archived.receipt.truncation ? " — TRUNCATED" : ""}</dd>
+            {archived.receipt.truncation && <><dt>Not written (outside the Flash window)</dt><dd>{droppedText(archived.receipt.truncation)}</dd></>}
             <dt>Run ID</dt><dd>{archived.receipt.run_id ?? "—"}</dd>
             <dt>Job ID</dt><dd>{archived.receipt.job_id ?? "—"}</dd>
             <dt>Job state</dt><dd>{archived.receipt.job_state ?? "—"}</dd>

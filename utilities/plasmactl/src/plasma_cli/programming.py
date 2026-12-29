@@ -81,7 +81,8 @@ def build_request(*, icpn: str, operations: list[str], targets: tuple[Target, ..
                   retry_limit: int = 0, stop_after_failed_sites: int | None = None,
                   repeat: int = 1, replace_ic: bool = True, profile: str | None = None,
                   target_finalization: str | None = None, work_order: dict | None = None,
-                  route_id: str | None = None) -> tuple[dict, dict]:
+                  route_id: str | None = None,
+                  accept_truncation: str | None = None) -> tuple[dict, dict]:
     """The Batch body (without start_id) and its journal-safe description.
 
     Only syntax is checked here; the Manager remains the sole validator of
@@ -105,6 +106,10 @@ def build_request(*, icpn: str, operations: list[str], targets: tuple[Target, ..
     body.update(binding(profile, target_finalization))
     if route_id is not None:
         body["route_id"] = route_id
+    if accept_truncation is not None:
+        if re.fullmatch(r"[0-9a-f]{64}", accept_truncation) is None:
+            raise FleetError("--accept-truncation must be the plan SHA256 of the refused Batch")
+        body["truncation_approval"] = accept_truncation
     if work_order is not None:
         # One unit per Site: the Manager refuses any `repeat` in such a Batch.
         if repeat > 1:
@@ -212,7 +217,8 @@ def submit(url: str, body: dict, source: dict, journal_path: Path, *,
         "operations": body["operations"], "targets": body["targets"], "source": source,
         "policy": {k: body[k] for k in ("repeat", "replace_ic_before_next_cycle",
                                         "retry_limit", "stop_policy", "profile",
-                                        "target_finalization", "work_order", "route_id") if k in body},
+                                        "target_finalization", "work_order", "route_id",
+                                        "truncation_approval") if k in body},
         "start_post_count": 1, "start_id": None, "batch_post_count": 0,
         "submission": "NOT_SUBMITTED", "batch_id": None, "reason": None})
     try:
@@ -352,6 +358,18 @@ def summarize_batch(batch: dict) -> dict:
     }
     if batch.get("customer_route") is not None:
         summary["customer_route"] = batch["customer_route"]
+    dropped = batch.get("truncation")
+    if isinstance(dropped, dict):
+        # Never an unqualified full-image result: the file was, or would be, cut.
+        ranges = ", ".join(f"0x{item['address']:08x}+{item['length']}" for item in dropped["dropped"])
+        summary["truncation"] = {
+            **dropped, "display": f"{batch.get('outcome')} — TRUNCATED" if dropped["accepted"]
+            else "TRUNCATION_REQUIRED",
+            "message": f"{dropped['dropped_bytes']} bytes of the HEX file are outside the Flash "
+                       f"window ({ranges})" + ("; they were accepted and not written"
+                       if dropped["accepted"] else "; nothing was erased or written. To program "
+                       "only the other bytes, submit the same file again with "
+                       f"--accept-truncation {dropped['plan_sha256']}")}
     if _repeat_of(batch) > 1:
         # Manual Repeat only, so a one-Cycle Batch reads exactly as before.
         policy = batch.get("policy") if isinstance(batch.get("policy"), dict) else {}
@@ -413,6 +431,8 @@ def _progress_line(batch: dict) -> str:
                 stage, percent = f"WAITING {cycle.get('wait_reason')}", None
         parts.append(f"{unit.get('ppu_alias')}:{unit.get('site_id')}{counters} "
                      f"{unit.get('outcome') or stage}"
+                     + (" — TRUNCATED" if unit.get("outcome") == "PASS"
+                        and batch.get("truncation") else "")
                      + ("" if percent is None else f" {percent:.0f}%"))
     return f"[plasmactl] batch {batch.get('batch_id')} {batch.get('execution_status')}: " \
         + ", ".join(parts)

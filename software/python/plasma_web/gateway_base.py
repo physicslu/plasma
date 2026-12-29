@@ -564,13 +564,15 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                 asset_format=declared["format"], data=data, sha256=declared["sha256"])
             if asset.size != declared["size"]:
                 raise ValueError("image_asset size does not match decoded Image length")
-            normalized = asset.normalize_image()
-            if normalized.data != data:
-                raise ValueError("Job Image normalization changed the payload")
-            image = normalized.data
+            image, name = data, asset.name
+            if declared["format"] == "binary":  # Intel HEX: the Programmer parses it
+                normalized = asset.normalize_image()
+                if normalized.data != data:
+                    raise ValueError("Job Image normalization changed the payload")
+                image, name = normalized.data, normalized.name
             metadata.update({
                 "job_image_asset": declared,
-                "image_name": normalized.name,
+                "image_name": name,
                 "source_asset_name": asset.name,
                 "source_asset_sha256": asset.sha256,
                 "source_asset_type": asset.asset_type.value,

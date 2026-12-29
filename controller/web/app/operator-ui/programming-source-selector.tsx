@@ -7,7 +7,7 @@ export const PROGRAMMING_SOURCES: Array<{ value: ProgrammingSource; label: strin
 ];
 
 export const PROGRAMMING_SOURCE_ACCEPT: Record<ProgrammingSource, string> = {
-  image: ".bin,application/octet-stream",
+  image: ".bin,.hex,application/octet-stream",
   bundle: ".zip,application/zip",
 };
 
