@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import tarfile
@@ -47,9 +48,9 @@ def installed(archive, tmp_path):
     return home
 
 
-def start(home, *words, **more):
+def start(home, *words, env=None, **more):
     """The installed command, in another folder and without anything of this source tree."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")} | {"COLUMNS": "200"}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")} | {"COLUMNS": "200"} | (env or {})
     command = [str(home / "virtual-factory.cmd")] if os.name == "nt" else [sys.executable, str(home / "virtual-factory")]
     return subprocess.Popen([*command, *map(str, words)], cwd=home.parents[1], env=env, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **more)
@@ -151,7 +152,7 @@ def test_the_controller_has_nothing_of_it():
 def test_an_installation_says_what_it_is_and_what_is_missing(installed, token, tmp_path):
     status, said = say(installed, "--version")
     build = (installed / "BUILD").read_text().strip()
-    assert status == 0 and build in said and "Manager contract 1; register map 1; plasma.virtual-factory.scenario/1" in said
+    assert len(build) == 40 and status == 0 and build in said and "Manager contract 1; register map 1; plasma.virtual-factory.scenario/1" in said
     (tmp_path / "s.json").write_text(plan("http://127.0.0.1:1"))
     (tmp_path / "bad.json").write_text("{}")
     (tmp_path / "wire.json").write_text(plan("http://127.0.0.1:1", transport="modbus://nowhere"))
@@ -167,6 +168,13 @@ def test_an_installation_says_what_it_is_and_what_is_missing(installed, token, t
     assert {p.name for p in tmp_path.iterdir()} == {"apps", "cell.token", "s.json", "bad.json", "wire.json"}
 
 
+def test_it_uses_its_own_client(installed, tmp_path):
+    (tmp_path / "other/plasma_cli").mkdir(parents=True)
+    (tmp_path / "other/plasma_cli/__init__.py").write_text("raise SystemExit('the client of somebody else')")
+    process = start(installed, "--version", env={"PYTHONPATH": str(tmp_path / "other")})
+    assert "Manager contract 1" in process.communicate(timeout=60)[0] and process.returncode == 0
+
+
 def test_an_older_python_is_refused(installed):
     text = (installed / "virtual-factory").read_text().replace("(3, 12)", "(99, 0)")
     (installed / "virtual-factory").write_text(text)
@@ -178,7 +186,7 @@ def test_a_run_of_the_page_lives_on_and_has_one_writer(installed, manager, token
     decoy = tmp_path / "virtual_factory"                    # in the folder where the command is typed
     decoy.mkdir()
     (decoy / "__init__.py").write_text("raise SystemExit('the wrong tool')")
-    page = start(installed, "ui", tmp_path / "home", "--credential-file", token)
+    page = start(installed, "ui", tmp_path / "home", "--credential-file", token, start_new_session=True)
     here, key = page.stdout.readline().strip().split("/#")
 
     def ask(path, body):
@@ -199,7 +207,7 @@ def test_a_run_of_the_page_lives_on_and_has_one_writer(installed, manager, token
                                      f"{here.rpartition(':')[2]}).OwningProcess"], capture_output=True, text=True, check=True)
         subprocess.run(["taskkill", "/F", "/PID", urllib_pid.stdout.strip()], check=True)
     else:
-        page.kill()
+        os.killpg(page.pid, signal.SIGKILL)                 # as Ctrl-C and a closed terminal: the whole group
     page.wait(10)
     before = (folder / "events.jsonl").stat().st_size
     run = ("run", folder / "scenario.json", "--credential-file", token, "--out", folder)

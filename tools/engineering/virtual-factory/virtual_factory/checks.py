@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -19,12 +20,23 @@ CODES = {"PASS": 0, "FAIL": 1, "INCOMPLETE": 2, "NOT VERIFIED": 3}
 NOTE = "Mock PPUs. Not a hardware result."
 
 
+def _read(call: Any, *words: Any, **more: Any) -> Any:
+    """A read of the judge: a lost answer is asked again, a refusal is not."""
+    for wait in (1, 2, 4, 8, 0):
+        try:
+            return call(*words, **more)
+        except api.FleetError as exc:
+            if not wait or isinstance(exc, api.ManagerRefused):
+                raise
+            time.sleep(wait)
+
+
 def cycles(url: str, batch_id: str) -> list[dict[str, Any]]:
     """Every load of a session that got a Job: settled ones from the permanent record,
     and those that ended the session as UNKNOWN from the Batch (they never settle)."""
     found, offset = [], 0
     while True:
-        page = api.manager_call(url, "GET", f"{BATCHES}/{batch_id}/cycles?offset={offset}&limit=1000", timeout=30)
+        page = _read(api.manager_call, url, "GET", f"{BATCHES}/{batch_id}/cycles?offset={offset}&limit=1000", timeout=30)
         found += [r for r in page["records"] if any(a.get("job_id") for a in r.get("attempts") or ())]
         if page["next_offset"] <= offset or page["next_offset"] >= page["total"]:
             break
@@ -33,7 +45,7 @@ def cycles(url: str, batch_id: str) -> list[dict[str, Any]]:
     return found + [
         {"ppu_alias": u["ppu_alias"], "site_id": u["site_id"], "cycle_id": u["cycle"]["cycle_id"],
          "outcome": u["outcome"], "attempts": u["attempts"][-1:]}
-        for u in api.manager_batch(url, batch_id, timeout=30)["units"]
+        for u in _read(api.manager_batch, url, batch_id, timeout=30)["units"]
         if u.get("outcome") == "OUTCOME_UNKNOWN" and u["attempts"] and u["cycle"]["cycle_id"] not in settled]
 
 
@@ -136,7 +148,7 @@ def report(folder: Path, ppu_logs: Path | None = None) -> dict[str, Any]:
     sessions = {e["batch"] for e in events if e["kind"] == "session" and e.get("batch")}
     for line in {e["id"]: e for e in events if e["kind"] == "order"}.values():
         number = line["order"]
-        order = api.manager_call(head["controller"], "GET", f"{ORDERS}/{line['id']}", timeout=30)["work_order"]
+        order = _read(api.manager_call, head["controller"], "GET", f"{ORDERS}/{line['id']}", timeout=30)["work_order"]
         aliases = [t["ppu_alias"] for t in head["orders"][number]]
         record = [r for batch in _of(events, number, sessions) for r in cycles(head["controller"], batch)]
         jobs = None if ppu_logs is None else ppu_jobs(ppu_logs, _of(events, number, sessions))

@@ -85,7 +85,7 @@ IC is booked as `BY_HAND`.
 | `FAIL` | 1 | A rule is broken; `broken` says which |
 | `INCOMPLETE` | 2 | Time is over, nothing changes any more, or a person must act; `stops` says where and why |
 | `NOT VERIFIED` | 3 | The rules hold, but there was no log of the PPUs (`--ppu-logs`) |
-| | 4 | Refused before anything was started |
+| | 4 | Refused before anything was started. Or `is not judged`: the run is over, but the Manager did not answer the judge; use `report` |
 
 ## Scenario
 
