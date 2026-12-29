@@ -218,7 +218,8 @@ def test_a_run_of_the_page_lives_on_and_has_one_writer(installed, manager, token
     wait(lambda: (folder / "report.json").exists() and (folder / "report.json").read_text().endswith("}"))
     report = json.loads((folder / "report.json").read_text())
     assert report["verdict"] == "INCOMPLETE" and report["stops"][0]["why"] == "stopped by the user"
-    assert (folder / "events.jsonl").stat().st_size > before and (folder / "report.html").stat().st_size > 5000
+    assert (folder / "events.jsonl").stat().st_size > before
+    wait(lambda: (folder / "report.html").exists() and (folder / "report.html").stat().st_size > 5000)     # written after it
 
 
 def test_a_witness_is_the_jobs_and_nothing_else(installed, tmp_path):
