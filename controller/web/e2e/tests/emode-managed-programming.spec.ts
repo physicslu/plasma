@@ -1020,6 +1020,16 @@ test("Bundle cache miss is admitted and activated by the Manager (B1/B2/B3) → 
   expect(counters.starts).toHaveLength(1);
 });
 
+test("a HEX file refused by the Manager starts nothing and says why", async ({ page }) => {
+  const counters = await mockManager(page, { script: () => ({
+    planError: { code: "image_format_unsupported", message: "IMAGE_ASSET_FORMAT_UNSUPPORTED" } }) });
+  const { workspace, start } = await configure(page);
+  await confirmProgrammingStart(start);
+  const blocked = workspace.getByTestId("managed-blocked");
+  await expect(blocked).toContainText("HEX, S19 and ELF files are not supported");
+  expect(counters.starts).toHaveLength(0);
+});
+
 test("incompatible Bundle fails closed: no run, no Job, exact reason", async ({ page }) => {
   const counters = await mockManager(page, { script: () => ({
     planError: { code: "bundle_resource_not_qualified", message: "BUNDLE_RESOURCE_NOT_ROUTE" } }) });

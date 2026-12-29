@@ -340,6 +340,11 @@ def safe_image_filename(filename: object) -> str:
     return "image.bin"
 
 
+def named_image_format(filename: object) -> str:
+    suffix = Path(filename).suffix.lower() if type(filename) is str else ""
+    return NAMED_IMAGE_FORMATS.get(suffix, "binary")
+
+
 # --------------------------------------------------------------------------
 # OFE-1A identity contract (docs/architecture/opf-resource-image-identity-v1.md)
 #
@@ -359,6 +364,13 @@ JOB_BINDING_SCHEMA = "plasma.opf.job-image-binding.v1"
 # Same vocabulary as plasma_core.assets.ProgrammingAssetFormat; only raw binary
 # has a validated Image normalizer and a single contiguous segment today.
 IMAGE_FORMATS = frozenset({"binary"})
+# The format a file name declares. Any other name is raw binary; the content is
+# not inspected, so a renamed file is not recognized.
+NAMED_IMAGE_FORMATS = {
+    ".hex": "intel_hex", ".ihex": "intel_hex", ".ihx": "intel_hex",
+    ".s19": "srec", ".s28": "srec", ".s37": "srec", ".srec": "srec", ".mot": "srec",
+    ".elf": "elf", ".axf": "elf",
+}
 # User-selectable programming Operations: exactly the programming members of
 # plasma_core.enums.Operation (status/cancel are control operations). A Profile
 # declares the subset it supports; declaring one here grants NO execution: the
@@ -929,10 +941,13 @@ def build_image_bundle(
     version: str = "1.0.0",
     fpga: dict[str, Any] | None = None,
     fpga_members: Mapping[str, bytes] | None = None,
+    image_format: str = "binary",
 ) -> ProgrammingBundle:
     """Build Provider -> Profile -> Image Bundle v3 bytes; no I/O, no deployment."""
     _need(isinstance(route, ProgrammingRoute), "ROUTE_REQUIRED")
     _need(type(image) is bytes and len(image) > 0, "IMAGE_EMPTY")
+    # Before the size: an encoded file is larger than its decoded Image.
+    _need(image_format in IMAGE_FORMATS, "IMAGE_ASSET_FORMAT_UNSUPPORTED")
     _need(len(image) <= route.max_image_bytes, "IMAGE_EXCEEDS_PROFILE_MAX_IMAGE")
     if route.flash_profile is not None:
         _need(len(image) <= route.flash_profile["flash_size"], "IMAGE_EXCEEDS_FLASH_SIZE")
@@ -966,7 +981,7 @@ def build_image_bundle(
         ],
     }
     archive = canonical_zip({"manifest.json": canonical_json(manifest), **members})
-    asset = image_asset_descriptor(resource, image)
+    asset = image_asset_descriptor(resource, image, image_format=image_format)
     return ProgrammingBundle(
         archive=archive, archive_sha256=sha256_hex(archive),
         bundle_name=bundle_name, version=version, target=dict(route.target),
@@ -1044,4 +1059,5 @@ def build_user_image_bundle(route: ProgrammingRoute, image: bytes, *,
     asset, name = user_image_identity(sha256_hex(image), route.profile_id)
     return build_image_bundle(
         route, image, image_filename=safe_image_filename(filename),
-        asset_package_id=asset, bundle_name=name)
+        asset_package_id=asset, bundle_name=name,
+        image_format=named_image_format(filename))

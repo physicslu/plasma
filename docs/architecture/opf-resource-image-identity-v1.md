@@ -94,7 +94,10 @@ covers them.
 vocabulary as `plasma_core.assets.ProgrammingAssetFormat.BINARY`, the only
 validated Image normalizer); a raw binary is one contiguous segment at
 `load_address`, so no segment list exists in v1. HEX/SREC/ELF segments require a
-new contract version. `verify_image_asset` fails closed unless the bytes
+new contract version. A submitted file whose name declares one of them
+(`NAMED_IMAGE_FORMATS`) is refused with `IMAGE_ASSET_FORMAT_UNSUPPORTED` before a
+Batch exists; any other name is `binary`. The content is not inspected: an encoded
+file renamed to `.bin` is not detected. `verify_image_asset` fails closed unless the bytes
 match `sha256`/`size` and the declaration fits the Resource constraints:
 same ICPN, `size ≤ max_image_bytes`, `load_address` inside flash and aligned
 to `erase_granularity`, end within `flash_size`.
