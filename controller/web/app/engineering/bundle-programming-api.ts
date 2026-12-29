@@ -26,7 +26,7 @@ export type ProgrammingRoute = {
   flash_size: number;
 };
 
-/** A Route a customer added on the Controller; listed for Mock PPUs only. */
+/** A Route a customer added on the Controller; listed for PPUs of its class only. */
 export type CustomerRoute = { route_id: string; qualification: string } & (
   | (ProgrammingRoute & { status: "VALID"; route_sha256: string })
   | { status: "INVALID"; reason: string }

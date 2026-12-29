@@ -6,8 +6,8 @@ a damaged one disables itself and nothing else. The prefix ``customer.`` is
 reserved for these Routes; without a ``route_id`` only official Routes are
 considered. No REST route writes here: ``plasmactl route`` runs on this host.
 
-A customer Route is never qualified by being here, and it runs on Mock PPUs
-only (``BundleProgrammingWorkflow.refuse_customer_route``).
+A customer Route is never qualified by being here, and it runs only on a PPU
+proven to be of its class (``BundleProgrammingWorkflow.refuse_customer_route``).
 """
 from __future__ import annotations
 

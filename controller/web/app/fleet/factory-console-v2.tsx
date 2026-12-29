@@ -325,10 +325,10 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   const [gatewayHealth, setGatewayHealth] = useState<GatewayHealthState>("connecting");
   const [runtimes, setRuntimes] = useState<Record<string, PPURuntime>>({});
   const [targetDevice, setTargetDevice] = useJobSetting<DeviceSearchResult | null>(`${jobMode}.targetDevice`, null);
-  // #2012, Mock Console only: an IC of the local list, and the customer Route
+  // #2012: an IC of the local list, and the customer Route
   // the operator named for the Target IC (null: official resources).
-  const [customerIc, setCustomerIc] = useJobSetting<string | null>("pmodeMock.customerIc", null);
-  const [customerRouteId, setCustomerRouteId] = useJobSetting<string | null>("pmodeMock.customerRoute", null);
+  const [customerIc, setCustomerIc] = useJobSetting<string | null>(`${jobMode}.customerIc`, null);
+  const [customerRouteId, setCustomerRouteId] = useJobSetting<string | null>(`${jobMode}.customerRoute`, null);
   const [operatorWarning, setOperatorWarning] = useState<string | null>(null);
   const [batchCommandState, setBatchCommandState] = useState<BatchCommandState>("idle");
   const [batchObservationState, setBatchObservationState] = useState<BatchObservationState>("connected");
@@ -896,11 +896,11 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
       : "Gateway CONNECTING";
 
   // Managed readiness: ONLINE and Programming capability are separate facts.
-  const icpn = targetDevice?.icpn ?? targetDevice?.identifier ?? (mockOnly ? customerIc ?? "STM32F103C8T6" : null);
+  const icpn = targetDevice?.icpn ?? targetDevice?.identifier ?? customerIc ?? (mockOnly ? "STM32F103C8T6" : null);
   // A damaged Route names no IC, so it is shown (disabled) for every IC.
-  const customerRoutes = mockOnly
-    ? (managedRoutes?.customerRoutes ?? []).filter(route => route.status === "INVALID" || route.icpn === icpn) : [];
-  const chosenRouteId = mockOnly ? customerRouteId : null;
+  const customerRoutes = (managedRoutes?.customerRoutes ?? [])
+    .filter(route => route.status === "INVALID" || route.icpn === icpn);
+  const chosenRouteId = customerRouteId;
   const customerRoute = customerRoutes.flatMap(route =>
     route.status === "VALID" && route.route_id === chosenRouteId ? [route] : [])[0] ?? null;
   // A named Route that is gone resolves to nothing, never to the official one.
@@ -1475,7 +1475,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
               collapseLabel={text.hideSelection}
               targetDevice={targetDevice}
               onTargetChange={device => { setTargetDevice(device); setCustomerRouteId(null); }}
-              customerIc={mockOnly ? { value: customerIc, onChange: value => { setCustomerIc(value); setCustomerRouteId(null); } } : undefined}
+              customerIc={{ value: customerIc, onChange: value => { setCustomerIc(value); setCustomerRouteId(null); } }}
               targetDisabled={batchRunning}
               targetLabel={text.targetIc}
               targetPlaceholder={mockOnly ? "Mock Default · STM32F103C8T6 (optional override)" : undefined}

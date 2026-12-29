@@ -3,7 +3,7 @@ import { FIRMWARE, mockManager, operationsRoute, type MockPpu } from "./managed-
 import { chooseTestTarget, commitProductionSites, programmingJob } from "./production-console-helpers";
 import { confirmProgrammingStart, programmingJobAction, programmingJobStatusValue } from "./programming-job-test-helpers";
 
-// #2012 phase B: customer Routes are chosen by name, on the Mock Console only.
+// #2012 phase B: customer Routes are chosen by name, on either Console.
 const IC = "ACME-F103-64K";
 const ROUTE = "customer.acme-f103";
 const MARK = "CUSTOMER / NOT QUALIFIED";
@@ -113,14 +113,30 @@ test("a saved Profile is offered with its own Route only, and the Batch names bo
     profile: { revision: 1 } });
 });
 
-test("the physical Console offers no customer IC and no customer Route", async ({ page }) => {
-  await open(page, "/fleet");                    // even if a Manager answered with them
+test("the physical Console runs the customer Route named there, and takes no choice from the Mock Console", async ({ page }) => {
+  const counters = await open(page, "/fleet/mock");
+  await page.goto("/demo");
+  await page.locator('a[href="/fleet/mock"]').click();
+  await chooseCustomerIc(page);
+  await resources(page).selectOption(ROUTE);
+  await page.goBack();                           // the choice lives in the session
+  await page.locator('a[href="/fleet"]').first().click();
   await commitProductionSites(page, "mixed", "real", [1]);
-  await chooseTestTarget(page);
-  await expect(resources(page)).toHaveCount(0);
-  await page.getByLabel("Target IC", { exact: true }).fill("ACME");
-  await expect(page.getByRole("option", { name: /STM32F103C8T6/ })).toBeVisible();
-  await expect(page.getByRole("option", { name: new RegExp(IC) })).toHaveCount(0);
+  await expect(page.getByLabel("Target IC", { exact: true })).toHaveValue("");
+  await expect(page.locator("[data-customer-route]")).toHaveCount(0);
+
+  await chooseCustomerIc(page);
+  await expect(resources(page)).toHaveValue("");
+  await expect(programmingJobAction(programmingJob(page), "start")).toBeDisabled();
+  await resources(page).selectOption(ROUTE);
+  await expect(page.locator("[data-customer-route]")).toHaveText(MARK);
+  await page.getByLabel("Production Programming Image file").setInputFiles({
+    name: "own.bin", mimeType: "application/octet-stream", buffer: FIRMWARE });
+  await programmingJobAction(programmingJob(page), "start").click();
+  await expect(page.getByRole("dialog")).toContainText(`${ROUTE} · ${MARK}`);
+  await page.getByTestId("confirm-programming-start").click();
+  await expect.poll(() => counters.batches.length).toBe(1);
+  expect(counters.batches[0].body).toMatchObject({ icpn: IC, route_id: ROUTE, targets: [{ ppu_alias: "real", site_ids: [1] }] });
 });
 
 test("without customer Routes the Mock Console is unchanged", async ({ page }) => {

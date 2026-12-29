@@ -1423,6 +1423,8 @@ class ProgrammingBatchCoordinator:
         # not, by each PPU's enrollment-proven class. Refused before the
         # start is consumed and before any PPU is read or reserved.
         ppu_class = batch_ppu_class({alias: self.workflow.ppu_class(alias) for alias in aliases})
+        for alias in aliases:
+            self.workflow.refuse_customer_route(parsed["customer_route"], alias)
         # The IC, Route, Profile and Bundle or Image are part of validity too
         # (#2009). The run uses this very preparation; it is made outside the
         # lock, so a wrong or large request delays no running Batch.
@@ -1849,7 +1851,8 @@ class ProgrammingBatchCoordinator:
             if is_customer(stated["route_id"]):
                 frozen = self._freeze_route(stated["route_id"])
                 routes = [parse_frozen(frozen)]
-                self.workflow.refuse_customer_route(routes[0], mock=mock)
+                for alias in {alias for alias, _ in wanted}:
+                    self.workflow.refuse_customer_route(routes[0], alias)
             if not any(route.icpn == stated["icpn"] for route in routes):
                 raise ProgrammingError(422, "programming_route_not_found",
                                        "no Programming Route declares this IC")

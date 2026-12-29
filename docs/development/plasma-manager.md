@@ -285,16 +285,25 @@ plasmactl route remove --manager-config manager.yaml --route-id customer.my-rout
 plasmactl program submit --route-id customer.my-route --icpn MY-IC ...
 ```
 
-In the Web the choice is on the Mock Console (`/fleet/mock`) only: Target IC also
-offers the ICs of the local list, and Programming Resources offers the customer
-Routes of the chosen IC next to the official one, each marked `CUSTOMER / NOT
-QUALIFIED`. `GET .../programming/routes` of a Mock PPU lists them as
-`customer_routes`; for any other PPU that field is absent.
+In the Web the choice is on both Consoles (`/fleet` and `/fleet/mock`), each with
+its own selection: Target IC also offers the ICs of the local list, and
+Programming Resources offers the customer Routes of the chosen IC next to the
+official one, each marked `CUSTOMER / NOT QUALIFIED`. `GET
+.../programming/routes` lists as `customer_routes` those for the class of that
+PPU; for a PPU of unknown class the field is absent.
+
+Before a customer Route runs on a real IC, the customer makes sure of what PLASMA
+does not check: that the Site supplies the voltage this IC needs, and that the
+Flash addresses, sizes and target configuration in the file are those of the IC.
+A wrong file can erase the wrong range or lock the IC. The PPU cannot prove which
+IC is in the socket.
 
 - Without `route_id` only official Routes are considered. A customer Route is
   used only when a Batch names it, and never instead of an unknown one.
-- The Manager refuses it (`403 customer_route_requires_mock`) unless every PPU is
-  a proven Mock PPU and the Route itself is for the Mock platform.
+- The Manager refuses it (`403 customer_route_ppu_class`) unless every PPU is
+  proven to be of its class: a Route for the Mock platform runs on Mock PPUs only,
+  any other on physical PPUs only, and none on a PPU of unknown class. This is
+  read again before a Bundle is activated and before every Job.
 - A damaged file refuses its own `route_id` only (`422 customer_route_unavailable`);
   `route list` shows why. A damaged official file still stops all programming.
 - A Batch reads the file once at its start. Its record keeps the Route, its

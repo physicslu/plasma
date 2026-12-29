@@ -20,7 +20,7 @@ from typing import Any, Callable, Mapping
 from plasma_opf import bundle_v3, profile_v2
 
 from .customer_routes import is_customer
-from .programming import ProgrammingError
+from .programming import ProgrammingError, serves
 
 ACTOR = "control-station-profile-editor"
 #: Site hardware adapters this release does not have. The installed Provider
@@ -102,7 +102,7 @@ class ProgrammingProfileService:
             routes = self.workflow.routes()
         return {route.route_id: route for route in (
             *routes, *(route for route in self.workflow.customer_routes.valid()
-                       if alias is None or route.target["platform"] == PPU_CLASS_MOCK == ppu_class))}
+                       if alias is None or serves(route, ppu_class)))}
 
     def _official_icpns(self, records: list[Mapping[str, Any]]) -> frozenset[str] | None:
         """Which stored Profiles' exact ICPNs are Official (None: unreadable)."""
