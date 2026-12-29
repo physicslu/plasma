@@ -6,20 +6,21 @@ from __future__ import annotations
 import base64
 import copy
 import hashlib
+import heapq
 import json
 from collections import Counter
+from contextlib import suppress
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from . import checks
 from .handler import LOOK_S
 
 ARM, PLASMA, PERMISSION = "waiting for an arm", "waiting for PLASMA", "waiting for permission"
 NO_SESSION, NOT_KNOWN = "no session", "not known"
-#: Activity -> its group.
 ACTIVITIES = {"loading": "handling", "unloading": "handling", ARM: "waiting", "waiting to be taken over": "waiting",
               PLASMA: "waiting", PERMISSION: "waiting", "programming": "working",
-              NO_SESSION: "stopped", "held": "stopped", NOT_KNOWN: "not known"}
+              NO_SESSION: "stopped", "held": "stopped", NOT_KNOWN: "not known"}     # activity -> its group
 ALARMS = 200                            # the last ones; more are only counted
 SILENT = int(LOOK_S * 3000)             # ms without a line of the machine: nobody was looking
 
@@ -171,17 +172,16 @@ class Run:
         self.files = {folder / "events.jsonl": -1, **{folder / f"ics-{n + 1}.jsonl": n for n in range(len(orders))}}
         self.read = dict.fromkeys(self.files, 0)
 
+    def _new(self, path: Path, order: int) -> Iterator[tuple[dict[str, Any], int]]:
+        with suppress(FileNotFoundError), open(path, "rb") as file:
+            file.seek(self.read[path])
+            for line in file:
+                if line.endswith(b"\n"):                    # not the half line of a killed or a busy run
+                    self.read[path] += len(line)
+                    yield json.loads(line), order
+
     def look(self) -> Equipment:
-        new = []
-        for path, order in self.files.items():
-            if path.exists():
-                with open(path, "rb") as file:
-                    file.seek(self.read[path])
-                    whole = file.read()
-                whole = whole[:whole.rfind(b"\n") + 1]      # not the half line of a killed or a busy run
-                self.read[path] += len(whole)
-                new += [(json.loads(line), order) for line in whole.splitlines()]
-        for line, order in sorted(new, key=lambda item: item[0]["t"]):
+        for line, order in heapq.merge(*(self._new(*file) for file in self.files.items()), key=lambda new: new[0]["t"]):
             self.machine.add(line, order)
             self.lines += order < 0
         return self.machine
