@@ -189,6 +189,8 @@ def test_the_report_judges_the_faults(floor, tmp_path, monkeypatch, capsys):  # 
     events = tmp_path / "out/events.jsonl"
     lines = [json.loads(line) for line in events.read_text().splitlines()]
     more = {"t": lines[-1]["t"], "kind": "fault", "fault": "answer_lost", "n": 1, "order": 0, "ic": 3}
+    events.write_text("".join(json.dumps(line) + "\n" for line in [*lines, {**more, "answer": "NOT_KNOWN"}]))
+    assert checks.report(tmp_path / "out", tmp_path)["verdict"] == "NOT VERIFIED"      # nobody knows that it came
     events.write_text("".join(json.dumps(line) + "\n" for line in [*lines, {**more, "answer": "ACCEPTED"}]))
     assert checks.report(tmp_path / "out", tmp_path)["verdict"] == "PASS"
     events.write_text("".join(json.dumps(line) + "\n" for line in [*lines, {**more, "answer": "HTTP 500"}]))

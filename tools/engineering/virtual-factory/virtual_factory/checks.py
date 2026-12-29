@@ -21,6 +21,7 @@ NOTHING = {"NOT_KNOWN", "handler_event_stale", "handler_session_not_open", "work
 ALLOWED = {
     **dict.fromkeys(("message_twice", "message_late", "message_old"), NOTHING | {"DUPLICATE"}),
     **dict.fromkeys(("frame_length", "connection_fifth"), {"closed", "NOT_KNOWN"}),
+    **dict.fromkeys(("frame_partial", "line_silent"), {None, "NOT_KNOWN"}),
     "wrong_site": NOTHING | {"work_order_site_mismatch"}, "early_report": {"NOT_KNOWN", "handler_unload_not_permitted"},
     "answer_lost": EXPECTED, "late_copy": EXPECTED, "order_twice": {"ACCEPTED"},
     "order_revision": {"ACCEPTED", "work_order_ended"},
@@ -180,7 +181,7 @@ def report(folder: Path, ppu_logs: Path | None = None) -> dict[str, Any]:
             faults[e["fault"]][e["answer"] or "done"] += 1
             if e["answer"] not in ALLOWED.get(e["fault"], {None}):
                 broken.append(f"K8 answer to {e['fault']} at IC {e['ic']}: {e['answer']}")
-    absent = [kind for kind, done in faults.items() if not done]
+    absent = [kind for kind, done in faults.items() if not set(done) - {"NOT_KNOWN"}]
     stops = [e for e in events if e["kind"] == "incomplete"]
     broken += [f"K5 {e['why']}" for e in stops if e["rule_broken"]]
     missing = len(head["orders"]) - len(orders)
