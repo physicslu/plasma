@@ -104,6 +104,7 @@ from .bootstrap import (PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN,
                         BootstrapManagerError)
 from . import production_log, work_orders
 from .client import PPUHTTPError
+from .customer_routes import QUALIFICATION, CustomerRouteError, is_customer
 from .machine_auth import ACTOR_PREFIX, Machine, owned
 
 BATCH_SCHEMA = "plasma.manager.programming-batch.v2"
@@ -135,7 +136,9 @@ PLAN_KEYS = frozenset({"icpn", "operations", "operation", "image_base64", "image
                        # Programming Profile v2: the explicit Completion Policy
                        # of every Job, and the user Profile revision (frozen
                        # once at Batch start; absent: the built-in Profile).
-                       "target_finalization", "profile"})
+                       "target_finalization", "profile",
+                       # Which Route programs the IC; absent: the official one.
+                       "route_id"})
 TARGET_KEY = "targets"
 POLICY_KEYS = frozenset({"retry_limit", "stop_policy", "repeat", "replace_ic_before_next_cycle"})
 START_KEYS = frozenset({"start_id"})
@@ -164,7 +167,7 @@ UNIT_STATE = ("status", "outcome", "reason", "failure_domain")
 BATCH_FIXED = frozenset({"schema", "batch_id", "start_id", "targets", "operations",
                          "operation", "source", "icpn", "target_finalization", "profile",
                          "ppu_class", "mock_runtime", "policy", "created_at", "started_at",
-                         "units", "submitted_by", "work_order"})
+                         "units", "submitted_by", "work_order", "customer_route"})
 #: Events that carry a Batch's Cycle History record.
 CYCLE_EVENTS = ("CYCLE.SETTLED", "BATCH.CONTINUE", "BATCH.BLOCKED_DISPATCH")
 #: Events that carry a Production History record.
@@ -509,6 +512,15 @@ def _source_of(body: Mapping[str, Any]) -> str:
     if "bundle_base64" in body:
         return "bundle"
     return "image" if "image_base64" in body else "range"
+
+
+def _customer_provenance(frozen: Mapping[str, Any], resources: tuple) -> dict[str, Any]:
+    """What a Batch with a customer Route ran, kept after the Route is removed."""
+    resource, resource_sha, built = resources[:3]
+    return {**frozen, "qualification": QUALIFICATION, "resource_set_sha256": resource_sha,
+            "bundle_sha256": None if built is None else built.archive_sha256,
+            "fpga_package": next((package for package in resource["packages"]
+                                  if package["kind"] == "fpga-image"), None)}
 
 
 def _unit_status(outcome: str | None, *, stopped: bool = False) -> str:
@@ -891,6 +903,9 @@ class ProgrammingBatchCoordinator:
         Site change it explains, in one line."""
         record = {**record, "planned_cycles": (batch.get("policy") or {}).get("repeat", 1),
                   **{key: batch[key] for key in ("submitted_by", "work_order") if batch.get(key)}}
+        if batch.get("customer_route"):
+            record["customer_route"] = {key: batch["customer_route"][key] for key in (
+                "route_id", "route_sha256", "qualification")}
         if unit is None:
             return production_log.event(
                 name, f"BATCH {batch['batch_id']} " + _history_detail(
@@ -1389,6 +1404,18 @@ class ProgrammingBatchCoordinator:
                 plan_body["profile"], icpn=plan_body.get("icpn"),
                 target_finalization=plan_body.get(
                     "target_finalization", "NO_RESET"))
+        if "route_id" in plan_body and ORDER_KEY in body:
+            raise ProgrammingError(422, "work_order_route_unsupported",
+                                   "a Work Order binds no route_id; its Batches use the "
+                                   "official Programming Route")
+        if is_customer(plan_body.get("route_id")):
+            # Read ONCE, like a Profile: a file changed or removed later
+            # changes nothing for this Batch.
+            try:
+                plan_body["customer_route"] = self.workflow.customer_routes.freeze(
+                    plan_body.pop("route_id"))
+            except CustomerRouteError as exc:
+                raise ProgrammingError(422, "customer_route_unavailable", str(exc)) from exc
         aliases = [target["ppu_alias"] for target in targets]
         # Validity first (§5.3), and all of it before any PPU is read. A Batch
         # whose specification is illegal is refused even when every PPU in it
@@ -1477,6 +1504,9 @@ class ProgrammingBatchCoordinator:
                 "started_at": accepted_at, "finished_at": None,
                 # A verified machine only; local trust is not an identity.
                 **({"submitted_by": caller.actor} if caller else {}),
+                **({"customer_route": _customer_provenance(
+                    plan_body["customer_route"], preparation.prepared.resources)}
+                   if "customer_route" in plan_body else {}),
                 **({ORDER_KEY: {**body[ORDER_KEY], "lot": order["lot"]}} if order else {}),
             }
             # Admission is journalled first: from here on the start can

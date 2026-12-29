@@ -65,6 +65,8 @@ SAFE_VERSION = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}\Z")
 SAFE_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}\.bin\Z")
 MAX_IMAGE_BYTES = 1024 * 1024
 MAX_ROUTE_BYTES = 16 * 1024
+#: Reserved for Routes a customer added to a Controller; no official Route has it.
+CUSTOMER_ROUTE_PREFIX = "customer."
 
 
 class BundleBuildError(ValueError):
@@ -290,16 +292,19 @@ def parse_route(payload: object) -> ProgrammingRoute:
     )
 
 
-def load_route(path: Path) -> ProgrammingRoute:
+def read_route_document(path: Path) -> dict[str, Any]:
     _need(isinstance(path, Path) and not path.is_symlink() and path.is_file()
           and 0 < path.stat().st_size <= MAX_ROUTE_BYTES, "ROUTE_FILE_UNTRUSTED")
     try:
-        payload = json.loads(path.read_bytes(), object_pairs_hook=_unique_pairs)
+        return json.loads(path.read_bytes(), object_pairs_hook=_unique_pairs)
     except BundleBuildError:
         raise
-    except (ValueError, UnicodeError) as exc:
+    except (ValueError, UnicodeError, RecursionError) as exc:
         raise BundleBuildError("ROUTE_JSON_INVALID") from exc
-    return parse_route(payload)
+
+
+def load_route(path: Path) -> ProgrammingRoute:
+    return parse_route(read_route_document(path))
 
 
 def load_routes(root: Path) -> tuple[ProgrammingRoute, ...]:
@@ -308,6 +313,8 @@ def load_routes(root: Path) -> tuple[ProgrammingRoute, ...]:
           "ROUTE_ROOT_UNAVAILABLE")
     routes = tuple(load_route(path) for path in sorted(root.glob("*.json")))
     _need(len({r.route_id for r in routes}) == len(routes), "ROUTE_ID_DUPLICATE")
+    _need(not any(r.route_id.startswith(CUSTOMER_ROUTE_PREFIX) for r in routes),
+          "ROUTE_ID_RESERVED")
     return routes
 
 

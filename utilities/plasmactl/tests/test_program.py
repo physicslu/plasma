@@ -539,6 +539,15 @@ def test_program_without_source_or_with_symlink_source_fails_closed(manager, tmp
     assert manager.posts == []
 
 
+def test_a_named_route_is_sent_and_its_record_is_shown(manager, tmp_path, image, capsys):
+    assert submit(manager, tmp_path, image, "--route-id", "customer.acme", "--no-wait") == 0
+    assert manager.posts[1][1]["route_id"] == "customer.acme"
+    assert json.loads((tmp_path / "journal.json").read_text())["policy"]["route_id"] == "customer.acme"
+    kept = {"route_id": "customer.acme", "qualification": "CUSTOMER / NOT QUALIFIED"}
+    assert programming.summarize_batch({"customer_route": kept})["customer_route"] == kept
+    assert "customer_route" not in programming.summarize_batch({})
+
+
 def test_unreachable_manager_never_reports_pass(tmp_path, image, capsys):
     code = main(["program", "submit", "--manager-url", "http://127.0.0.1:9", "--icpn", "X",
                  "--target", "z2:1", "--image", str(image),
