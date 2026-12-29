@@ -1746,8 +1746,9 @@ class BundleProgrammingWorkflow:
                 route, image=parsed["image"], archive=parsed["archive"],
                 filename=parsed["filename"])
         except bundle_v3.BundleBuildError as exc:
-            code = ("bundle_resource_not_qualified"
-                    if str(exc) == "BUNDLE_RESOURCE_NOT_ROUTE" else "bundle_incompatible")
+            code = {"BUNDLE_RESOURCE_NOT_ROUTE": "bundle_resource_not_qualified",
+                    "IMAGE_ASSET_FORMAT_UNSUPPORTED": "image_format_unsupported",
+                    }.get(str(exc), "bundle_incompatible")
             raise ProgrammingError(422, code, str(exc)) from exc
         try:
             # The range is judged here for any PPU and Site; each plan binds its own.

@@ -321,6 +321,12 @@ BAD_REQUESTS = {
     'unsupported IC': ({'icpn': 'STM32F103C8T9'}, 'programming_route_not_found'),
     'firmware larger than the flash': (
         {'image_base64': base64.b64encode(b'\x01' * (65536 + 1)).decode()}, 'bundle_incompatible'),
+    'HEX file': ({'image_filename': 'app.hex'}, 'image_format_unsupported'),
+    'S19 file': ({'image_filename': 'app.s19'}, 'image_format_unsupported'),
+    'ELF file': ({'image_filename': 'app.elf'}, 'image_format_unsupported'),
+    'HEX file larger than the flash': (
+        {'image_filename': 'app.hex', 'image_base64': base64.b64encode(b':' * (65536 + 1)).decode()},
+        'image_format_unsupported'),
     'Bundle is not a ZIP file': (
         {'image_base64': None, 'image_filename': None,
          'bundle_base64': base64.b64encode(b'not a zip archive').decode()}, 'bundle_incompatible'),

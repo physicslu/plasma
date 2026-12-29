@@ -701,3 +701,26 @@ def test_user_bundle_still_passes_host_only_b3_verifier(tmp_path):
         path, expected_sha256=built.archive_sha256, target_profile=route().target)
     assert [p.kind for p in verified.packages] == [
         "platform-provider", "programming-profile", "firmware-asset"]
+
+
+@pytest.mark.parametrize("name, declared", [
+    ("app.hex", "intel_hex"), ("APP.HEX", "intel_hex"), ("app.v1.ihex", "intel_hex"),
+    ("app.s19", "srec"), ("app.srec", "srec"), ("app.mot", "srec"),
+    ("app.elf", "elf"), ("app.axf", "elf"),
+])
+def test_a_named_format_reaches_the_contract_and_is_refused_there(name, declared, monkeypatch):
+    assert bundle_v3.named_image_format(name) == declared
+    with pytest.raises(bundle_v3.BundleBuildError, match="IMAGE_ASSET_FORMAT_UNSUPPORTED"):
+        bundle_v3.build_user_image_bundle(route(), FW_A, filename=name)
+    # The contract decides, not the name: a format it supports is let through.
+    monkeypatch.setattr(bundle_v3, "IMAGE_FORMATS", frozenset({"binary", declared}))
+    assert bundle_v3.build_user_image_bundle(route(), FW_A, filename=name)
+
+
+@pytest.mark.parametrize("name", [
+    None, 7, "", "app", "hex", "app.bin", "APP.BIN", "app.hex.bin", "app.img", "app.dat"])
+def test_any_other_name_stays_raw_binary(name):
+    built = bundle_v3.build_user_image_bundle(route(), FW_A, filename=name)
+    asset = bundle_v3.image_asset_descriptor(built.resource_set, FW_A)
+    assert asset["format"] == "binary"
+    assert built.image_asset_sha256 == bundle_v3.image_asset_sha256(asset)
