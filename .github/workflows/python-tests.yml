@@ -65,6 +65,7 @@ on:
       - "!scripts/tests/test-ci-domain-boundaries.py"
       - "tools/engineering/cloud/codex-cloud-*.sh"
       - "tools/engineering/diagnostics/plasma_engineering_hil.py"
+      - "tools/engineering/virtual-factory/**"
       - ".github/workflows/python-tests.yml"
   pull_request:
     paths:
@@ -128,6 +129,7 @@ on:
       - "!scripts/tests/test-ci-domain-boundaries.py"
       - "tools/engineering/cloud/codex-cloud-*.sh"
       - "tools/engineering/diagnostics/plasma_engineering_hil.py"
+      - "tools/engineering/virtual-factory/**"
       - ".github/workflows/python-tests.yml"
 
 concurrency:

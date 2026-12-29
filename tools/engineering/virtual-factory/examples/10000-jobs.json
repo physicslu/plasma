@@ -1,0 +1,8 @@
+{
+  "schema": "plasma.virtual-factory.scenario/1",
+  "name": "10,000 good units on 64 Sites",
+  "seed": 2026,
+  "orders": [{"target": 10000, "make_up": 1000}],
+  "handler": {"load_s": [0.2, 0.8], "unload_s": [0.2, 0.8]},
+  "limits": {"max_minutes": 90}
+}

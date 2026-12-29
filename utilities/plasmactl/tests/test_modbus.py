@@ -12,6 +12,7 @@ import socket
 import struct
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -39,7 +40,7 @@ def order(*sites, name="WO-1", **changes):
 
 
 class Manager:
-    """Stands in for ``api.manager_call``; ``answers`` are used up one by one."""
+    """Stands in for ``api.manager_call``; ``answers`` are used up one by one, or are by Site."""
 
     def __init__(self, *orders):
         self.orders, self.reads, self.posts, self.answers = list(orders), 0, [], []
@@ -54,7 +55,9 @@ class Manager:
                 raise self.down
             return json.loads(json.dumps({"ok": True, "work_orders": self.orders}))
         self.posts.append((route, body))
-        answer = self.answers.pop(0) if self.answers else {"ok": True, "duplicate": False}
+        fine = {"ok": True, "duplicate": False}
+        answer = (self.answers.get(body["site_id"], fine) if isinstance(self.answers, dict)
+                  else self.answers.pop(0) if self.answers else fine)
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -163,6 +166,19 @@ def test_what_a_site_shows(rig, shown, state, flags):
                            "cycle_id": "0" * 32, "order_low": 0}
 
 
+def test_each_answer_of_the_manager_is_encoded_once(rig, monkeypatch):
+    """A PLC reads far more often than the data changes; that was most of the adapter's CPU."""
+    manager, plc = rig(order(*(site(n, p) for p in ("p1", "p2") for n in range(1, 9))))
+    encoded, encode = [], modbus.Adapter._status
+    monkeypatch.setattr(manager.adapter, "_status", lambda *args: encoded.append(1) or encode(*args))
+    monkeypatch.setattr(modbus, "MAX_AGE_S", 60)
+    for _ in range(5):
+        plc.read(0, 8), plc.read(1000, 120), plc.read(1120, 120), plc.read(0, 56), plc.read(10000, 120)
+    assert (manager.reads, len(encoded)) == (1, 16)
+    assert plc.send(3, 2) == 1 and plc.site(3)["seq"] == plc.seq        # the answer is not in the old block
+    assert (manager.reads, len(encoded)) == (2, 32)
+
+
 def test_the_overview_and_its_masks(rig):
     _, plc = rig(order(site(1), site(8, session=None), site(2, "p2", state="RUNNING"),
                        site(8, "p2", state="UNLOAD", result="PASS", unload_permitted=True)),
@@ -240,8 +256,7 @@ def test_what_the_adapter_refuses_itself(rig):
 
 def test_a_write_is_whole_or_nothing_and_each_site_has_its_answer(rig):
     manager, plc = rig(order(*(site(n) for n in range(1, 9))))
-    manager.answers = [{"ok": True, "duplicate": False}, refused(409, "handler_event_stale"),
-                       api.ManagerUnknown("lost")]
+    manager.answers = {3: refused(409, "handler_event_stale"), 4: api.ManagerUnknown("lost")}
     blocks = [plc.block(1, 1, 7), plc.block(2, 0, 5, site_number=99), plc.block(3, 1, 7), plc.block(4, 2)]
     good = b"".join(blocks)
     for first, data in ((2000, good[:-2]), (2001, good), (1999, good), (1985, good), (2945, good),
@@ -250,7 +265,7 @@ def test_a_write_is_whole_or_nothing_and_each_site_has_its_answer(rig):
         assert reply == b"\x90\x02", first
     assert manager.posts == []
     assert plc.write(1, *blocks) == struct.pack(">BHH", 16, 2000, 60)
-    assert [body["site_id"] for _, body in manager.posts] == [1, 3, 4]
+    assert sorted(body["site_id"] for _, body in manager.posts) == [1, 3, 4]
     assert [plc.site(n)["code"] for n in range(1, 5)] == [1, 0, 10, 30]
     assert plc.write(57, *(plc.block(n, 1, 7) for n in range(57, 65)))[0] == 16
     assert plc.site(64)["code"] == 15
@@ -282,7 +297,7 @@ def test_any_part_of_an_area_is_the_same_as_the_whole(rig):
 
 # --------------------------------------------------------------- age and failures
 def test_one_picture_serves_many_reads_but_never_an_old_one(rig, monkeypatch):
-    manager, plc = rig(order(site()))
+    manager, plc = rig(order(site(), site(2)))
     now = [100.0]
     monkeypatch.setattr(modbus.time, "monotonic", lambda: now[0])
     for _ in range(8):
@@ -292,10 +307,23 @@ def test_one_picture_serves_many_reads_but_never_an_old_one(rig, monkeypatch):
     assert plc.read(5, 1) == (90,) and manager.reads == 1
     now[0] += .02
     assert plc.read(4, 2) == (2, 0) and manager.reads == 2
-    manager.orders = [order(site(state="LOADED"))]
+    manager.orders = [order(site(state="LOADED"), site(2, state="LOADED"))]
     plc.write(1, plc.block(1, 1, 7))
     now[0] += .001
-    assert plc.site(1)["state"] == 2 and manager.reads == 3    # a command: the old picture is gone
+    assert plc.site(2)["state"] == 1 and manager.reads == 2    # another Site: still at most 100 ms old
+    assert plc.read(4, 1) == (2,) and manager.reads == 2       # the head shows no Site
+    assert plc.site(1)["state"] == 2 and manager.reads == 3    # its own command: the old picture is gone
+    assert plc.site(2)["state"] == 2 and manager.reads == 3
+    for shows_site_1 in (lambda: plc.mask(28), lambda: plc.read(1000, 120), lambda: plc.read(10000, 8)):
+        plc.write(1, plc.block(1, 1, 7))
+        now[0] += .001
+        reads = manager.reads
+        shows_site_1()
+        assert manager.reads == reads + 1
+    plc.write(1, plc.block(1, 1, 7))
+    now[0] += .11
+    reads = manager.reads
+    assert plc.site(2)["state"] == 2 and manager.reads == reads + 1    # 100 ms hold for every Site
 
 
 @pytest.mark.parametrize("failure, link, code", [
@@ -340,7 +368,7 @@ def test_two_orders_for_one_site_are_not_chosen_between(rig):
 def test_load_seq_above_32_bits_and_numbers_that_wrap(rig):
     manager, plc = rig(order(site(load_seq=2**40)))
     assert plc.site(1)["load_seq"] == 0xFFFFFFFF
-    manager.adapter._heartbeat, manager.adapter._changed = 65535, time.monotonic()
+    manager.adapter._heartbeat, manager.adapter._at = 65535, float("-inf")
     assert plc.read(4, 1) == (0,)
 
 
@@ -355,11 +383,94 @@ def test_the_time_of_one_write_is_limited(rig, monkeypatch):
         return inner(url, method, *args, **kwargs)
 
     monkeypatch.setattr(api, "manager_call", slow)
+    manager.adapter._pool = ThreadPoolExecutor(1)      # as if other connections used the rest
     plc.write(1, *(plc.block(n, 1, 7) for n in range(1, 9)))
     assert manager.reads == 1
     codes = [plc.site(n)["code"] for n in range(1, 9)]
     assert codes == [1] * len(manager.posts) + [31] * (8 - len(manager.posts))
     assert len(manager.posts) == 4 and now[0] < 103
+
+
+def test_the_sites_of_one_write_go_at_the_same_time_and_fail_alone(rig, monkeypatch):
+    manager, plc = rig(order(*(site(n) for n in range(1, 9))))
+    inner, together = manager.__call__, threading.Barrier(8)
+
+    def call(url, method, route, body=None, *, timeout):
+        if method == "POST":
+            together.wait(5)                                # broken if they came one by one
+            if body["site_id"] == 5:
+                raise api.ManagerUnknown("lost")
+            if body["site_id"] == 6:
+                raise RuntimeError("anything")
+        return inner(url, method, route, body, timeout=timeout)
+
+    monkeypatch.setattr(api, "manager_call", call)
+    blocks = [plc.block(n, 1, 7) for n in range(1, 9)]
+    assert plc.write(1, *blocks)[0] == 16
+    seen = [plc.site(n) for n in range(1, 9)]
+    assert [s["code"] for s in seen] == [1, 1, 1, 1, 30, 30, 1, 1]
+    assert [s["seq"] for s in seen] == list(range(1, 9))
+
+
+def test_a_write_is_answered_after_its_last_command_and_a_site_keeps_its_order(rig, monkeypatch):
+    manager, plc = rig(order(*(site(n) for n in range(1, 9))))
+    inner, ended, pick = manager.__call__, [], random.Random(1)
+
+    def call(url, method, route, body=None, *, timeout):
+        if method == "POST":
+            time.sleep(pick.random() / 100)
+            ended.append((body["site_id"], body["load_seq"]))
+        return inner(url, method, route, body, timeout=timeout)
+
+    monkeypatch.setattr(api, "manager_call", call)
+    for load in range(7, 27):
+        plc.write(1, *(plc.block(n, 1, load) for n in range(1, 9)))
+        assert len(ended) == (load - 6) * 8                 # none is still on its way
+    assert all([load for n, load in ended if n == number] == list(range(7, 27)) for number in range(1, 9))
+
+
+def test_never_more_than_eight_commands_on_their_way(rig, monkeypatch):
+    aliases = [f"p{slot}" for slot in range(1, 5)]
+    manager, plc = rig(order(*(site(n, alias) for alias in aliases for n in range(1, 9))), ppus=aliases)
+    inner, lock, now, most = manager.__call__, threading.Lock(), [0], [0]
+
+    def call(url, method, route, body=None, *, timeout):
+        if method == "POST":
+            with lock:
+                now[0] += 1
+                most[0] = max(most[0], now[0])
+            time.sleep(.02)
+            with lock:
+                now[0] -= 1
+        return inner(url, method, route, body, timeout=timeout)
+
+    monkeypatch.setattr(api, "manager_call", call)
+    blocks = {first: [plc.block(n, 1, 7) for n in range(first, first + 8)] for first in (1, 9, 17, 25)}
+    before = threading.active_count()
+    with ThreadPoolExecutor(4) as four:                     # as many as there are connections
+        assert all(reply[0] == 16 for reply in four.map(lambda first: plc.write(first, *blocks[first]), blocks))
+    assert most[0] == 8 and len(manager.posts) == 32 and threading.active_count() <= before + 8
+    assert {plc.site(n)["code"] for n in range(1, 33)} == {1}
+
+
+def test_the_time_of_the_last_command_never_goes_back(rig, monkeypatch):
+    """One command is stopped between its look at the clock and the mark; the other must not pass it."""
+    manager, plc = rig(order(site()))
+    first, marks = threading.Event(), []
+
+    class Marks(dict):
+        def __setitem__(self, number, value):
+            if not first.is_set():
+                first.set()
+                time.sleep(.1)
+            marks.append(value)
+            super().__setitem__(number, value)
+
+    manager.adapter._changed = Marks()
+    blocks = [plc.block(1, 1, 7), plc.block(1, 1, 7)]
+    with ThreadPoolExecutor(2) as two:                      # the same Site over two connections
+        list(two.map(lambda block: plc.write(1, block), blocks))
+    assert len(marks) == 2 and marks == sorted(marks)
 
 
 # --------------------------------------------------------------------- the network
@@ -607,3 +718,29 @@ def test_every_request_carries_the_credential(token, monkeypatch):
     server.shutdown()
     listeners[0].shutdown(socket.SHUT_RDWR)
     listeners[0].close()
+
+
+# ----------------------------------------------------------------- the Linux unit
+ROOT = Path(__file__).resolve().parents[3]
+UNIT = ROOT / "utilities/plasmactl/systemd/plasma-modbus@.service"
+
+
+def test_the_unit_and_the_example_of_the_guide_start_the_adapter(monkeypatch):
+    guide = (ROOT / "docs/deployment/modbus-adapter.md").read_text()
+    line = re.search(r"^ExecStart=/opt/plasma-modbus/bin/plasmactl (.+)$", UNIT.read_text(), re.M)[1]
+    argv = line.replace("$ARGS", re.search(r"^ARGS=(.+)$", guide, re.M)[1]).split()
+    started = []
+    monkeypatch.setattr(modbus, "serve", lambda *args: started.append(args))
+    monkeypatch.setattr("plasma_cli.main.use_credential", started.append)
+    assert main(argv) == 0
+    assert started == [Path("/etc/plasma-modbus/%i.token"), (
+        "http://127.0.0.1:18180", "192.168.50.1:502", ["192.168.50.10"], ["ppu-01", "ppu-02"])]
+
+
+def test_the_unit_reaches_nobody_and_no_installer_knows_it():
+    unit = UNIT.read_text().splitlines()
+    assert {"IPAddressDeny=any", "IPAddressAllow=localhost", "User=plasma-modbus",
+            "CapabilityBoundingSet=CAP_NET_BIND_SERVICE"} <= set(unit)
+    for path in [*ROOT.glob("utilities/plasmactl/backends/*"), *ROOT.glob("controller/packaging/**/*")]:
+        if path.is_file():
+            assert b"plasma-modbus" not in path.read_bytes(), path

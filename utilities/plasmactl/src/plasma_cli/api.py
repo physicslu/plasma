@@ -10,13 +10,14 @@ Every Manager response is classified exactly once:
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, OpenerDirector, ProxyHandler, Request, build_opener
 
 _MAX_BYTES = 8 * 1024 * 1024
 HEX32 = re.compile(r"[0-9a-f]{32}\Z")
@@ -47,6 +48,12 @@ class ManagerUnknown(FleetError):
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, msg, headers, newurl):
         return None
+
+
+@functools.cache
+def _opener(direct: bool) -> OpenerDirector:
+    """Built once: each build reads the proxy settings and the CA certificates again."""
+    return build_opener(_NoRedirect(), *([ProxyHandler({})] if direct else []))
 
 
 def use_credential(path: Path | None) -> None:
@@ -100,18 +107,18 @@ def manager_call(url: str, method: str, route: str, body: dict | None = None,
     headers = {"Accept": "application/json"}
     if data is not None:
         headers["Content-Type"] = "application/json"
-    handlers = [_NoRedirect()]
+    direct = False
     if _credential is not None:
         if origin.startswith("http:"):
             if urlsplit(origin).hostname not in ("127.0.0.1", "::1", "localhost"):
                 raise FleetError("a credential is sent to another host only over HTTPS")
-            handlers.append(ProxyHandler({}))
+            direct = True
         else:  # another host: its Console serves machines under this prefix
             route = "/api/machine" + route.removeprefix("/api")
         headers["Authorization"] = "Bearer " + _credential
     request = Request(origin + route, data=data, method=method, headers=headers)
     try:
-        with build_opener(*handlers).open(request, timeout=timeout) as response:
+        with _opener(direct).open(request, timeout=timeout) as response:
             raw = response.read(_MAX_BYTES + 1)
     except HTTPError as exc:
         payload = _decode(exc.read(_MAX_BYTES + 1)) if 400 <= exc.code < 500 else None
