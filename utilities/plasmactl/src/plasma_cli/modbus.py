@@ -14,7 +14,8 @@ import struct
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 from . import api
@@ -36,6 +37,7 @@ REFUSALS = {"handler_event_stale": 10, "work_order_site_mismatch": 10,
             "handler_unload_not_permitted": 13, "work_order_not_found": NOT_SERVED,
             "invalid_request": INVALID}
 MAX_AGE_S, MANAGER_S, WRITE_S, IDLE_S, MAX_CLIENTS = .1, 1.0, 2.0, 10.0, 4
+AT_ONCE = 8        # commands on their way to the Manager, of all connections together
 
 
 def log(text: str) -> None:
@@ -65,32 +67,36 @@ class Adapter:
             raise api.FleetError("the Modbus adapter needs a machine credential")
         self.url, self.ppus = url, ppus
         self.handler = api._credential.partition(".")[0].removeprefix("plasma_mc_")
-        self._lock = threading.Lock()
+        self._lock, self._mark = threading.Lock(), threading.Lock()
+        self._pool = ThreadPoolExecutor(AT_ONCE)
         self._link, self._heartbeat = 0, 0
-        self._at = self._changed = float("-inf")
-        self._sites: dict[int, tuple[dict, dict]] = {}       # Site number -> order, Site
+        self._at = float("-inf")
+        self._changed: dict[int, float] = {}                 # Site number -> end of its last command
+        #: Site number -> order, Site, and its registers: encoded once for each answer of the Manager.
+        self._sites: dict[int, tuple[dict, dict, bytes, bytes]] = {}
         self._answers: dict[int, tuple[int, int]] = {}       # Site number -> command_seq, answer_code
 
     # ------------------------------------------------------------------ Manager
-    def view(self) -> tuple[int, int, int, dict[int, tuple[dict, dict]]]:
+    def view(self, numbers: Iterable[int] = ()) -> tuple[int, int, int, dict[int, tuple]]:
         """Link, heartbeat, age in ms and all Sites, from one answer of the Manager.
-        Read again if it is too old or a command was sent since. Nothing old is
-        kept after a failure."""
+        Read again if it is too old, or older than the last command of one of these
+        Sites. Nothing old is kept after a failure."""
         asked = time.monotonic()
         with self._lock:
-            if self._at < asked - MAX_AGE_S or self._at <= self._changed:   # equal: a coarse clock
+            if self._at < asked - MAX_AGE_S or any(     # equal: a coarse clock
+                    self._at <= self._changed.get(number, self._at - 1) for number in numbers):
                 link, why, sites, at = OK, "", {}, time.monotonic()
                 try:
                     for order in api.manager_call(self.url, "GET", ORDERS, timeout=MANAGER_S)["work_orders"]:
                         if order.get("handler") != self.handler:
                             continue        # it submitted this one, another machine loads it
+                        block = self._order(order)
                         for site in order["sites"]:
                             if site["ppu_alias"] in self.ppus and 1 <= site["site_id"] <= 8:
                                 number = self.ppus.index(site["ppu_alias"]) * 8 + site["site_id"]
                                 if number in sites:
                                     raise api.FleetError("two open orders have the same Site")
-                                self._status(sites.setdefault(number, (order, site)))   # readable, or no view
-                                self._order(sites[number])
+                                sites[number] = order, site, self._status(order, site), block
                     self._heartbeat = (self._heartbeat + 1) & 0xFFFF
                 except Exception as exc:  # noqa: BLE001 - whatever it was, nothing is known now
                     link = CREDENTIAL if getattr(exc, "status", 0) in (401, 403) else NO_MANAGER
@@ -103,7 +109,7 @@ class Adapter:
             return self._link, self._heartbeat, min(age, 0xFFFF), self._sites
 
     def _command(self, number: int, block: bytes, deadline: float, link: int,
-                 sites: dict[int, tuple[dict, dict]]) -> int:
+                 sites: dict[int, tuple]) -> int:
         """One command of one Site; its answer_code."""
         command, _, key, load_seq, cycle, repeated = struct.unpack(">HHII16sH", block)
         if command not in (1, 2) or repeated != number or (command == 2 and load_seq):
@@ -112,7 +118,7 @@ class Adapter:
             return CREDENTIAL_REFUSED if link == CREDENTIAL else NOT_SENT
         if number not in sites:
             return NOT_SERVED
-        order, site = sites[number]
+        order, site, *_ = sites[number]
         if key != order_key(order["work_order_id"]):
             return ORDER_MISMATCH
         body = {"event": "PresentationReady", "load_seq": load_seq} if command == 1 else {
@@ -131,15 +137,13 @@ class Adapter:
         except Exception:  # noqa: BLE001 - sent, perhaps done
             return NO_ANSWER
         finally:
-            self._changed = time.monotonic()
+            with self._mark:        # never back in time: an older picture would count as new
+                self._changed[number] = time.monotonic()
 
     # ---------------------------------------------------------------- registers
     @staticmethod
-    def _status(served: tuple[dict, dict] | None, link: int = OK,
-                answer: tuple[int, int] = (0, 0)) -> bytes:
-        if served is None:              # none is known without a link
-            return struct.pack(">4H22x", 0 if link == OK else UNAVAILABLE, 0, *answer)
-        order, site = served
+    def _status(order: dict, site: dict) -> bytes:
+        """The block of a Site; the answer to its last command is added when it is read."""
         state, flags = STATES.get(site["state"]), RESULTS.get(site.get("result"))
         if state is None or flags is None:      # of a newer Manager: no permission from it
             state, flags = UNAVAILABLE, 0
@@ -150,22 +154,20 @@ class Adapter:
                             (ELECTRICAL_SAFE, site["electrical_safe_to_unload"] is True),
                             (ALARM, "alarm" in site)):
                 flags |= bit * on
-        return struct.pack(">4HI16sH", state, flags, *answer, min(site["load_seq"], 0xFFFFFFFF),
+        return struct.pack(">2H4xI16sH", state, flags, min(site["load_seq"], 0xFFFFFFFF),
                            bytes.fromhex(api.require_id(site["cycle_id"], "Cycle ID")),
                            order_key(order["work_order_id"]) & 0xFFFF)
 
     @staticmethod
-    def _order(served: tuple[dict, dict] | None) -> bytes:
-        if served is None:
-            return bytes(240)
-        order = served[0]
+    def _order(order: dict) -> bytes:
         return (struct.pack(">IIH6x", order_key(order["work_order_id"]), order["revision"],
                             order["ppu_class"] == "mock")
                 + _text(order["work_order_id"], 32) + _text(order["icpn"], 48) + _text(order["lot"], 32))
 
-    def _overview(self, link: int, heartbeat: int, age: int, status: list[bytes]) -> bytes:
+    @staticmethod
+    def _masks(status: list[bytes]) -> bytes:
         fields = [struct.unpack(">4H", block[:8]) for block in status]
-        return struct.pack(">8H16x", 0x504C, 1, 0, link, heartbeat, age, 8, len(self.ppus)) + b"".join(
+        return b"".join(
             _mask([bool(rule(state, flags, code)) for state, flags, _, code in fields]) for rule in (
                 lambda state, flags, code: state not in (0, UNAVAILABLE),
                 lambda state, flags, code: state == 1 and flags & SESSION_OPEN,
@@ -187,13 +189,18 @@ class Adapter:
         if area == NAMES:
             data = b"".join(_text((self.ppus + [""] * 8)[slot - 1], 32) for slot in numbers)
         else:
-            link, heartbeat, age, sites = self.view()
+            shown = numbers if area != OVERVIEW else range(1, SITES + 1) if first + count > 8 else ()
+            link, heartbeat, age, sites = self.view(shown)
             if area == ORDER:
-                data = b"".join(self._order(sites.get(number)) for number in numbers)
+                data = b"".join(sites[number][3] if number in sites else bytes(240) for number in numbers)
             else:
-                data = [self._status(sites.get(number), link, self._answers.get(number, (0, 0)))
-                        for number in (numbers if area == STATUS else range(1, SITES + 1))]
-                data = b"".join(data) if area == STATUS else self._overview(link, heartbeat, age, data)
+                none = struct.pack(">H28x", 0 if link == OK else UNAVAILABLE)    # none is known without a link
+                blocks = [(block := sites[number][2] if number in sites else none)[:4]
+                          + struct.pack(">2H", *self._answers.get(number, (0, 0))) + block[8:]
+                          for number in shown]
+                data = b"".join(blocks) if area == STATUS else struct.pack(
+                    ">8H16x", 0x504C, 1, 0, link, heartbeat, age, 8, len(self.ppus)) + (
+                    self._masks(blocks) if shown else b"")
         skip = (first - area - (numbers[0] - 1) * size) * 2
         return data[skip:skip + count * 2]
 
@@ -205,10 +212,15 @@ class Adapter:
         if offset or index < 0 or len(data) % 30 or index + len(blocks) > SITES:
             raise Refused(2)
         link, _, _, sites = self.view()     # whose order it is; what is true now, the Manager decides
-        for number, block in enumerate(blocks, index + 1):
+
+        def one(number: int, block: bytes) -> None:
             command, seq = struct.unpack(">HH", block[:4])
             if command:
                 self._answers[number] = seq, self._command(number, block, deadline, link, sites)
+
+        # Different Sites at the same time. All have ended before the PLC gets its
+        # reply, so the next command of a Site always comes after this one.
+        list(self._pool.map(one, range(index + 1, SITES + 1), blocks))
 
     def answer(self, pdu: bytes) -> bytes:
         """One request to one answer, or to a Modbus exception."""

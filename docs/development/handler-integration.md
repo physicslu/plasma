@@ -80,6 +80,34 @@ no place was left. The order ends when all its sockets are empty. An IC that was
 put in just then, and refused, is still in the machine: take it out, it was not
 programmed.
 
+## Sessions: the part of the MES
+
+Without a session on its PPU, a Site takes no IC and **gives none back**. A session
+can end or be refused at any time, for example while a PPU recovers from a fault.
+Whoever submitted the order (the MES, the Owner, or the machine itself) must then
+open a new one; PLASMA never does it alone. Read the order every few seconds, and
+for each PPU on which no Site shows a `session`:
+
+| The order | Do |
+|---|---|
+| `missing` is more than `running` | Open a session: more ICs are needed |
+| **A Site of this PPU is not `EMPTY`, also when the target is reached** | **Open a session: only then may its ICs come out** |
+| Neither | Nothing |
+
+- Name the Sites of this PPU, without those that are `HELD`: they need a person.
+- Refused, or ended at once: try again after 1, 2, 4 ... at most 30 seconds. After
+  5 minutes call a person, with the `reason` of the Batch.
+- No answer: do not send it again. `GET /programming/starts/{start_id}` says whether
+  a Batch was accepted. `ACCEPTANCE_PENDING`: `POST …/void` with
+  `{"void": "VOID_UNSTARTED_START"}`, then ask again; only after `NOT_ACCEPTED` open another.
+- An IC that never had a Job comes out as `NOT_PROCESSED`. One that was finished
+  before the session ended comes out with its own result. No IC gets a second Job.
+
+**If the order stays `OPEN` although its target is reached**, look for a Site that
+is not `EMPTY`: a new session on its PPU ends the order, or a person must clear a
+`HELD` Site. Do not take these ICs out by hand and do not close the order: closing
+is refused while a socket is in use.
+
 ## Answers
 
 | Answer | Meaning | Do |
@@ -97,7 +125,8 @@ programmed.
 - **The machine restarts.** Read the order. If a Site shows `EMPTY` but the sensor
   sees an IC, and the machine does not know that it loaded it for this
   `cycle_id`, that IC goes to the reject bin, after the wait below.
-- **The Manager restarts.** Permissions disappear until a new session is open and
+- **The Manager restarts.** Permissions disappear until
+  [a new session](#sessions-the-part-of-the-mes) is open and
   the PPU has shown the release again. This can take about 90 seconds.
 - **`OUTCOME_UNKNOWN`.** The Site is `HELD`. Only a person takes this IC out, and
   only the Owner frees the Site. It is never a good part. There is no message
@@ -134,5 +163,6 @@ plasmactl work-order event --work-order WO-1 --event PresentationReady --site pp
 
 On a Mock Fleet: each message twice; the machine stopped in each state and
 started again; the Manager restarted; a Site left loaded while others go on; a
-`HELD` Site. Compare the machine's own count of ICs in each bin with the counts
+`HELD` Site; a PPU whose session is refused after its Sites were loaded, while the
+other PPUs reach the target. Compare the machine's own count of ICs in each bin with the counts
 of the order. Not covered by any of this: real PPUs, clamps, sensors and power.

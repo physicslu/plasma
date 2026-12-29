@@ -202,16 +202,19 @@ Each Site on its own:
 | Time | Value |
 |---|---|
 | PLC reads | At least twice a second. This is its sign of life; there is no register for it |
-| Data | At most 100 ms old when the read arrives, otherwise the adapter asks the Manager first |
+| Data | At most 100 ms old when the read arrives, and a Site never older than its own last command; otherwise the adapter asks the Manager first |
 | Manager silent | After 1 s all Sites are `UNAVAILABLE`. No old value is shown |
-| Commands of one write | 2 s together; the rest is `NOT_SENT` |
+| Commands of one write | Sent at the same time, at most 8 on their way for all connections; the write is answered when all have ended. 2 s together; the rest is `NOT_SENT` |
 | PLC waits for an answer | 3 s, then it closes the connection and connects again. One request at a time |
+| More than 2 PPUs | Use up to 4 connections, each for its own PPUs (8 PPUs: 2 each). One connection visits them in turn, so every answer waits for the round. All commands of one Site go over the same connection. With all 4 in use, a new connection after a broken cable can be refused for up to 10 s, until the old one is closed: try again |
 | Connection without a request | Closed after 10 s |
 | PLC silent | No state changes. A Job that runs ends normally, the Site waits, others go on |
 
 After a restart of the adapter all answers are 0 and the states are read again.
-After a restart of the Manager a Site has no permission until the MES or the Owner
-opens a new session; a PLC cannot do that.
+After a restart of the Manager, and after a session was refused or ended, a Site has
+no permission until the MES or the Owner opens
+[a new session](handler-integration.md#sessions-the-part-of-the-mes); a PLC cannot do
+that. It waits, also when the target of the order is reached.
 
 ## 11. Starting the adapter
 
@@ -226,6 +229,7 @@ plasmactl modbus serve --manager-url http://127.0.0.1:18180 --credential-file ce
 - It does not start without a credential file (mode 0600), without `--client`, or
   with an address that is not private IPv4. At most 4 connections.
 - Port 502 needs a privilege on Linux. Another port is possible.
+- Service, network and firewall: [Modbus TCP adapter](../deployment/modbus-adapter.md).
 - Another host than the Controller: `--manager-url https://…`, as for the
   [machine API](../deployment/local-control-station.md).
 

@@ -21,8 +21,9 @@ from plasma_manager import asgi
 from plasma_manager.bootstrap_server import BootstrapManagerRequest
 from plasma_manager.machine_auth import MachineCredentials
 
-from .test_handler_handshake import READY, UNLOADED, Shop, jobs
+from .test_handler_handshake import READY, UNLOADED, Shop, jobs, refusal
 from .test_programming_batch_targets import one
+from .test_work_orders import CLOSE
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "utilities/plasmactl/src"))
 from plasma_cli import api, modbus  # noqa: E402
@@ -214,6 +215,65 @@ def test_a_fail_and_an_unknown(floor, transport):
     assert line.transport.send(UNLOADED, key, held["cycle_id"], 0) == "handler_unload_not_permitted"
     assert line.transport.send(READY, key, held["cycle_id"], 99) == "handler_event_stale"
     assert line.transport.read()[key]["state"] == "HELD" and shop.site()["alarm"]
+
+
+def test_the_ics_of_a_refused_session_come_out_with_a_new_one(floor, transport):
+    """The rule of handler-integration.md for the MES, also when the target is reached."""
+    shop = floor(("a", "b"))
+    shop.order(4)
+    line = Machine(transport(shop))
+
+    def refused():                                  # by the PPU, at the moment its Sites are loaded
+        shop.batches._reservation_blocks[shop.site(alias="b")["session"]]["b"] = (
+            "TARGET_NOT_READY", "RESOURCE_RESERVATION_REFUSED")
+        shop.turn = line.turn
+        line.turn()
+
+    shop.turn = refused
+    shop.session("b")
+    shop.session("a")
+    view = shop.view()
+    assert (view["counts"]["pass"], view["missing"], view["state"]) == (4, 0, "OPEN")
+    assert set(line.sockets) == {("b", 1), ("b", 2)}
+    time.sleep(.11)
+    seen = line.transport.read()
+    assert all((seen[key]["state"], seen[key]["permitted"], seen[key]["result"])
+               == ("TERMINAL", False, "NOT_PROCESSED") for key in line.sockets)
+    assert refusal(shop.batches.close_work_order, "WO-1", CLOSE) == (409, "work_order_in_use")
+    shop.gateways["b"].resource_reservation = None  # it is ready again
+    shop.session("b")
+    view = shop.view()
+    assert (view["state"], view["counts"]["pass"], len(jobs(shop))) == ("COMPLETED", 4, 4)
+    assert not line.sockets and line.bin("NOT_PROCESSED") == 2
+
+
+def test_a_restart_of_the_manager_after_the_target(floor, transport):
+    """Finished ICs are still inside: they keep their result and get no second Job."""
+    shop = floor()
+    shop.order(2)
+    line = Machine(transport(shop))
+
+    def stuck():                                    # the machine stands still after the last Job
+        if shop.view()["counts"]["pass"] < 2:
+            line.turn()
+            return
+        for blocks in shop.batches._reservation_blocks.values():
+            blocks["z2"] = ("TARGET_NOT_READY", "RESOURCE_RESERVATION_LOST")
+        shop.turn = lambda: None
+
+    shop.turn = stuck
+    shop.session()
+    inside = dict(line.sockets)
+    assert inside and shop.view()["counts"]["pass"] == 2 and len(jobs(shop)) == 2
+    shop.restart()
+    time.sleep(.11)
+    seen = line.transport.read()
+    assert all((seen[key]["state"], seen[key]["permitted"]) == ("TERMINAL", False) for key in inside)
+    made = len(jobs(shop))
+    shop.turn = line.turn
+    shop.session()
+    assert shop.view()["state"] == "COMPLETED" and len(jobs(shop)) == made
+    assert not line.sockets and line.bin("PASS") == 2
 
 
 def test_the_same_refusals(floor, transport):
