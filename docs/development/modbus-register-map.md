@@ -211,8 +211,10 @@ Each Site on its own:
 | PLC silent | No state changes. A Job that runs ends normally, the Site waits, others go on |
 
 After a restart of the adapter all answers are 0 and the states are read again.
-After a restart of the Manager a Site has no permission until the MES or the Owner
-opens a new session; a PLC cannot do that.
+After a restart of the Manager, and after a session was refused or ended, a Site has
+no permission until the MES or the Owner opens
+[a new session](handler-integration.md#sessions-the-part-of-the-mes); a PLC cannot do
+that. It waits, also when the target of the order is reached.
 
 ## 11. Starting the adapter
 
