@@ -166,6 +166,19 @@ def test_what_a_site_shows(rig, shown, state, flags):
                            "cycle_id": "0" * 32, "order_low": 0}
 
 
+def test_each_answer_of_the_manager_is_encoded_once(rig, monkeypatch):
+    """A PLC reads far more often than the data changes; that was most of the adapter's CPU."""
+    manager, plc = rig(order(*(site(n, p) for p in ("p1", "p2") for n in range(1, 9))))
+    encoded, encode = [], modbus.Adapter._status
+    monkeypatch.setattr(manager.adapter, "_status", lambda *args: encoded.append(1) or encode(*args))
+    monkeypatch.setattr(modbus, "MAX_AGE_S", 60)
+    for _ in range(5):
+        plc.read(0, 8), plc.read(1000, 120), plc.read(1120, 120), plc.read(0, 56), plc.read(10000, 120)
+    assert (manager.reads, len(encoded)) == (1, 16)
+    assert plc.send(3, 2) == 1 and plc.site(3)["seq"] == plc.seq        # the answer is not in the old block
+    assert (manager.reads, len(encoded)) == (2, 32)
+
+
 def test_the_overview_and_its_masks(rig):
     _, plc = rig(order(site(1), site(8, session=None), site(2, "p2", state="RUNNING"),
                        site(8, "p2", state="UNLOAD", result="PASS", unload_permitted=True)),

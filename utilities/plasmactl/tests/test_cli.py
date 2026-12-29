@@ -138,6 +138,14 @@ def test_manager_transport_only_uses_get():
     assert opener.request.full_url == "http://127.0.0.1:18280/api/fleet"
 
 
+def test_the_opener_is_built_once():
+    """Each build reads the CA certificates again, also for http."""
+    with patch("plasma_cli.api.build_opener", return_value=_Opener(fleet())) as build:
+        for _ in range(3):
+            manager_fleet("http://127.0.0.1:18280")
+    assert build.call_count == 1
+
+
 @pytest.mark.parametrize("url", [
     "file:///etc/passwd", "http://user:pass@host", "http://host/api/fleet",
     "http://host/?x=1", "http://host/#test", "http://host:invalid",
