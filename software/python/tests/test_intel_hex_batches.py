@@ -224,6 +224,29 @@ def test_dropped_bytes_block_the_batch_until_this_exact_plan_is_accepted(tmp_pat
     assert changed["truncation"]["plan_sha256"] != cut["plan_sha256"]
 
 
+def test_a_retry_runs_on_the_approval_and_the_plan_of_its_batch(tmp_path):
+    bad = {"steps": {}}  # the first Job of the approved Batch proves nothing: a definite FAIL
+    batches, workflow, gateways = bench(tmp_path)
+    first, _ = submit(batches, workflow, CROSSING, sites=(2,))
+    gateway, change = gateways["z2"], {}
+    answer_as_hex(gateways, change)
+    before, relay = len(gateway.posts), gateway.relay
+
+    def first_fails(method, path, **kwargs):
+        change.clear()
+        change.update(bad if len(gateway.posts) == before + 1 else {})
+        return relay(method, path, **kwargs)
+    gateway.relay = first_fails
+    done, _ = submit(batches, workflow, CROSSING, sites=(2,), retry_limit=1,
+                     truncation_approval=first["truncation"]["plan_sha256"])
+    posts = gateway.posts[before:]
+    assert done["outcome"] == "PASS" and done["cycles"]["retry_attempts"] == 1, done
+    assert [a["outcome"] for a in done["units"][0]["attempts"]] == ["FAIL", "PASS"]
+    assert len(posts) == 2 and posts[0]["job_binding"] == posts[1]["job_binding"]
+    assert posts[1]["job_binding"]["truncation_approval"] == first["truncation"]["plan_sha256"]
+    assert posts[0]["asset_base64"] == posts[1]["asset_base64"]
+
+
 def plan_with(**change):
     raw = hex_file(sorted(CROSSING))
     return bundle_v3.image_plan(
