@@ -8,12 +8,13 @@ from __future__ import annotations
 import base64
 import json
 import shutil
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 import yaml
 
-from plasma_cli.main import main as plasmactl
 from plasma_manager import production_log
 from plasma_manager.bootstrap import PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN
 from plasma_manager.customer_routes import CustomerRouteError, CustomerRoutes
@@ -24,6 +25,10 @@ from .event_log_fixture import lines
 from .test_bundle_programming_workflow import (
     ICPN, ROUTES, custom_fpga_bundle, image, register_resource)
 from .test_programming_batch_targets import one, rig, with_start
+
+# The CLI is not a package of the Controller test environment.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "utilities/plasmactl/src"))
+from plasma_cli.main import main as plasmactl  # noqa: E402
 
 CUSTOMER_IC, OWN = "ACME-F103-64K", "customer.acme-f103"
 MOCK_TARGET = {"platform": "mock", "board": "mock-site", "fpga_part": "none"}
