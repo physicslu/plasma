@@ -951,3 +951,32 @@ def test_a_name_with_html_stays_a_name():
     data = text.partition('id="data">')[2].partition("</script>")[0]
     assert evil not in text and json.loads(data) == {"name": evil} and text.count("<script") == 2
     assert not re.search(r"innerHTML|outerHTML|insertAdjacent|document\.write|eval\(|https?://", text)
+
+
+def test_the_judge_asks_again_when_an_answer_is_lost(monkeypatch):
+    naps, asked = [], []
+    monkeypatch.setattr(checks.time, "sleep", naps.append)
+
+    def lossy(lost, error=api.FleetError("lost")):
+        asked.append(1)
+        if len(asked) <= lost:
+            raise error
+        return "read"
+
+    assert checks._read(lossy, 4) == "read" and naps == [1, 2, 4, 8]
+    asked.clear()
+    with pytest.raises(api.FleetError):
+        checks._read(lossy, 9)
+    assert len(asked) == 5
+    asked.clear()
+    with pytest.raises(api.ManagerRefused):
+        checks._read(lossy, 9, error=api.ManagerRefused(404, "no", ""))
+    assert len(asked) == 1
+
+
+def test_a_run_that_could_not_be_judged_says_so(monkeypatch, tmp_path):
+    def gone(*_):
+        raise api.FleetError("Manager GET failed")
+    monkeypatch.setattr(checks, "report", gone)
+    with pytest.raises(api.FleetError, match="is not judged, use `report` later: Manager GET failed"):
+        equipment.report(tmp_path)

@@ -7,16 +7,22 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, checks, engine, equipment, rest, scenario, ui
+from . import __version__, checks, engine, equipment, modbus, rest, scenario, ui
 from plasma_cli import api
 
 
 def main(argv: list[str] | None = None) -> int:
+    build = Path(__file__).resolve().parents[2] / "BUILD"        # only in the package
     parser = argparse.ArgumentParser(prog="virtual-factory", description="Plays the MES and the loading machine "
                                      "around a PLASMA Controller. Mock PPUs only.")
     parser.add_argument("--version", action="version",
-                        version=f"{__version__}; Manager contract {rest.CONTRACT}; {scenario.SCHEMA}")
+                        version=f"{__version__} ({build.read_text().strip() if build.exists() else 'source tree'}); "
+                                f"Manager contract {rest.CONTRACT}; register map {modbus.MAP}; {scenario.SCHEMA}")
     commands = parser.add_subparsers(dest="command", required=True)
+    command = commands.add_parser("witness", help="on the host of the Mock PPUs: copy what their logs say about "
+                                  "accepted Jobs into a new folder, for --ppu-logs on another host")
+    command.add_argument("logs", type=Path)
+    command.add_argument("out", type=Path)
     for name, text in (("check", "check scenario, credential and PPUs; nothing is started"),
                        ("run", "run a scenario, or go on with a killed run in the same --out"),
                        ("report", "judge the run in a folder again"),
@@ -35,6 +41,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if options.command == "ui":
             return ui.serve(options.folder, options.credential_file, options.ppu_logs, options.port)
+        if options.command == "witness":
+            print(f"{checks.witness(options.logs, options.out)} Jobs")
+            return 0
         api.use_credential(options.credential_file)
         if getattr(options, "ppu_logs", None) and not any(options.ppu_logs.glob("**/server.log*")):
             raise rest.Refused(f"{options.ppu_logs}: no log of a Mock PPU")

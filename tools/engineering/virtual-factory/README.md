@@ -11,20 +11,42 @@ machine's own account of its ICs and with the log of the Mock PPUs.
 The machine speaks REST or Modbus TCP; the MES always uses REST. This version has no
 planned faults.
 
+## Install
+
+One archive for Linux, Windows and macOS. It needs Python 3.12 or newer and nothing
+else: no `plasmactl`, no source tree, no network. Check it, unpack it, start it:
+
+```bash
+sha256sum -c plasma-virtual-factory-<version>-<build>.tar.gz.sha256
+tar xzf plasma-virtual-factory-<version>-<build>.tar.gz
+plasma-virtual-factory-<version>-<build>/virtual-factory --version
+```
+
+On Windows the start command is `virtual-factory.cmd`; it starts the `python` of the
+`PATH`. macOS has `shasum -a 256 -c`. Nothing is written outside this folder, and no
+service is installed.
+
+- **Upgrade:** unpack the new version beside the old one. It goes on with a run that the
+  old one stopped.
+- **Remove:** delete the folder. Keep scenarios, runs and the credential elsewhere; they
+  are yours and stay.
+- **Build it** from a commit: `python tools/engineering/virtual-factory/package.py dist`.
+  The same commit gives the same archive.
+
 ## Use
 
-Python 3.12, a source tree, and on the Controller:
+`virtual-factory` is the installed command; in a source tree it is
+`python -m virtual_factory` in this folder. On the Controller:
 
 1. The Mock Fleet runs (the Owner starts it in the Console).
 2. A machine credential with the actions `observe` and `submit`, whose Sites are on
    Mock PPUs only. See [the Manager contract](../../../docs/development/plasma-manager.md).
 
 ```bash
-cd tools/engineering/virtual-factory
-python -m virtual_factory check  examples/64-sites.json --credential-file cell.token
-python -m virtual_factory run    examples/64-sites.json --credential-file cell.token \
+virtual-factory check  examples/64-sites.json --credential-file cell.token
+virtual-factory run    examples/64-sites.json --credential-file cell.token \
   --out run-1 --ppu-logs /path/to/mock-ppu-logs
-python -m virtual_factory report run-1 --credential-file cell.token --ppu-logs …
+virtual-factory report run-1 --credential-file cell.token --ppu-logs …
 ```
 
 `check` starts nothing. A killed `run` goes on with the same command and `--out`.
@@ -32,9 +54,14 @@ A folder has one writer: a second `run` or `report` in it is refused before it w
 The system frees the lock of a process that is gone; never delete the file `lock`.
 A file named `stop` in the folder ends a run (Ctrl-C does the same). The Jobs that run
 come to their end first; the order stays open and keeps its Sites until `run` goes on.
-On another host: `"controller": "https://…"`.
 
-**The page.** `python -m virtual_factory ui my-factory --credential-file cell.token
+**From another host:** `"controller": "https://…"`, the address for
+[machines](../../../docs/development/plasma-manager.md). The logs of the Mock PPUs are not
+there, so the verdict is at best `NOT VERIFIED`. After the run, on the Controller host:
+`virtual-factory witness /path/to/mock-ppu-logs witness-1`. Bring the folder over, then
+`virtual-factory report run-1 --credential-file cell.token --ppu-logs witness-1`.
+
+**The page.** `virtual-factory ui my-factory --credential-file cell.token
 --ppu-logs …` prints an address with a key; open it on the same computer. It edits
 scenarios as JSON, starts the commands above, stops a run and goes on with it. It
 listens on 127.0.0.1 only and does not read the credential. A run lives on when the page
@@ -58,7 +85,7 @@ IC is booked as `BY_HAND`.
 | `FAIL` | 1 | A rule is broken; `broken` says which |
 | `INCOMPLETE` | 2 | Time is over, nothing changes any more, or a person must act; `stops` says where and why |
 | `NOT VERIFIED` | 3 | The rules hold, but there was no log of the PPUs (`--ppu-logs`) |
-| | 4 | Refused before anything was started |
+| | 4 | Refused before anything was started. Or `is not judged`: the run is over, but the Manager did not answer the judge; use `report` |
 
 ## Scenario
 

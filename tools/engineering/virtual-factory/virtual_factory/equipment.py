@@ -13,6 +13,8 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Iterator
 
+from plasma_cli import api
+
 from . import checks
 from .handler import LOOK_S
 
@@ -189,7 +191,10 @@ class Run:
 
 def report(folder: Path, ppu_logs: Path | None = None) -> dict[str, Any]:
     """The judgement of ``checks``, with the equipment view beside it, as JSON and as one HTML file."""
-    result, run = checks.report(folder, ppu_logs), Run(folder)
+    try:
+        result, run = checks.report(folder, ppu_logs), Run(folder)
+    except api.FleetError as exc:
+        raise api.FleetError(f"{folder} is not judged, use `report` later: {exc}") from exc
     result.update(equipment=run.look().view(), lines=run.lines)
     (folder / "report.json").write_text(json.dumps(result, indent=1))
     (folder / "report.html").write_text(page(result), encoding="utf-8")
