@@ -196,3 +196,26 @@ def test_the_report_judges_the_faults(floor, tmp_path, monkeypatch, capsys):  # 
     events.write_text("".join(json.dumps(line) + "\n" for line in [*lines, {**more, "answer": "HTTP 500"}]))
     result = checks.report(tmp_path / "out", tmp_path)
     assert result["verdict"] == "FAIL" and result["broken"] == ["K8 answer to answer_lost at IC 3: HTTP 500"]
+
+
+@pytest.mark.parametrize("accepted_after", [True, False])
+def test_a_load_that_plasma_never_took_goes_to_the_next_ic(floor, tmp_path, monkeypatch, accepted_after):  # noqa: F811
+    """Its ID may come again. But only if PLASMA took the message of the IC that is inside, not a late one."""
+    factory = Factory(floor(sites=(1, 2)), tmp_path / "run", 4)
+    assert factory.run()["state"] == "COMPLETED"
+    folder, book = factory.folder, read_lines(factory.folder / "ics.jsonl")
+    first, at = book[0], book[0]["t"]
+    lost = [{**first, "t": at - 9}, {**first, "t": at - 5, "to": "RETURNED", "permitted": False}]
+    lines = read_lines(folder / "events.jsonl")
+    for line in lines:
+        if line.get("event") == "PresentationReady" and line["cycle_id"] == first["cycle_id"]:
+            line["t"] = at + 1 if accepted_after else at - 1
+    lines = [{"t": 1, "kind": "order", "order": 0, "id": "WO-1"}, *lines, {"t": 3, "kind": "ended", "order": 0, "state": "COMPLETED"}]
+    for name, content in (("ics-1.jsonl", [*lost, *({**line, "ic": line["ic"] + 1} for line in book)]), ("events.jsonl", lines),
+                          ("scenario.json", [PLAN]), ("run.json", [{
+                              "controller": factory.shop.url, "orders": [[{"ppu_alias": "z2"}]], "run": "r", "simulator": "0",
+                              "transport": "rest", "plan_sha256": "", "mock_ppus": ["z2"], "contract": "1"}])):
+        (folder / name).write_text("".join(json.dumps(line) + "\n" for line in content))
+    result = checks.report(folder)
+    assert (result["broken"] == []) is accepted_after, result["broken"]
+    assert accepted_after or any("K1" in rule for rule in result["broken"])

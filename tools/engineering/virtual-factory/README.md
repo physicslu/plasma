@@ -126,7 +126,7 @@ run that goes on does no fault twice. Examples: `examples/faults.json`, `faults-
 | `mes_gone` (5 s) | The MES does not look at its order |
 | `order_twice`, `order_revision` | The MES sends the order again; sends a new revision with one more IC allowed |
 | `credential_wrong` | A request with a credential that PLASMA does not know |
-| `late_copy` | A message that was refused arrives when the next IC is in the socket. **PLASMA takes it, and the run is `FAIL` (K3)**: a known gap, open before a real machine is used |
+| `late_copy` | A message that was refused arrives again when its IC is out and the session is open. **PLASMA takes it and starts a Job on an empty socket; the run is `FAIL` (K3)**: a known gap, open before a real machine is used. It needs a load before the session of its PPU, so it comes only at the start |
 
 Only over Modbus TCP: `frame_partial` (half of a write, then closed), `frame_length` (a wrong
 length), `line_silent` (3 s; half of a header, then nothing), `connection_cut` (closed before the

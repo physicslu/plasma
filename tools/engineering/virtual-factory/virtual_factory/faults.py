@@ -98,9 +98,8 @@ class FaultyHandler(Handler):
         if key in self.last:
             self._do("message_old", ic, event, lambda _: send(*self.last[key]))
         self._do("wrong_site", ic, event, lambda _: send(event, (key[0], key[1] % 8 + 1), site))
-        for kind in (*FRAMES, "connection_fifth"):
-            self._do(kind, ic, event, lambda fault: self._wire(fault, self.transport.line(key)))
-        self._do("connection_cut", ic, event, lambda _: setattr(self.transport.line(key), "cut", True))
+        for kind in (*FRAMES, "connection_fifth", "connection_cut"):
+            self._do(kind, ic, event, lambda fault: self._wire(fault, key[0]))
         self.last[key] = message
         if self._do("request_lost", ic, event) or self._do("answer_lost", ic, event, lambda _: send(*message)):
             self.events.write(kind="message", event=event, ppu=key[0], site=key[1], cycle_id=site.cycle_id,
@@ -121,8 +120,12 @@ class FaultyHandler(Handler):
             self.forget = True
         return answer
 
-    def _wire(self, fault: dict[str, Any], own: Any) -> str | None:
+    def _wire(self, fault: dict[str, Any], ppu: str) -> str | None:
         """On the connection of this PPU, which is new afterwards; or on one more than PLASMA serves."""
+        own = self.transport.lines[self.transport.ppus.index(ppu) % len(self.transport.lines)]
+        if fault["kind"] == "connection_cut":
+            own.cut = True                                  # at its next request
+            return None
         fifth, said, more = fault["kind"] == "connection_fifth", "NOT_KNOWN", []
         with ExitStack() as held:
             try:

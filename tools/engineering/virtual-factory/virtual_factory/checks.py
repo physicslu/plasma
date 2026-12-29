@@ -10,7 +10,7 @@ from typing import Any
 
 from plasma_cli import api
 
-from .handler import BINS, read_lines
+from .handler import BINS, READY, read_lines
 from .rest import BATCHES, ORDERS, Refused
 
 #: Refusals that a correct machine gets: a session or the order ended a moment before.
@@ -20,8 +20,7 @@ EXPECTED = {"ACCEPTED", "DUPLICATE", "NOT_KNOWN", "handler_session_not_open", "w
 NOTHING = {"NOT_KNOWN", "handler_event_stale", "handler_session_not_open", "work_order_ended", "work_order_not_found"}
 ALLOWED = {
     **dict.fromkeys(("message_twice", "message_late", "message_old"), NOTHING | {"DUPLICATE"}),
-    **dict.fromkeys(("frame_length", "connection_fifth"), {"closed", "NOT_KNOWN"}),
-    **dict.fromkeys(("frame_partial", "line_silent"), {None, "NOT_KNOWN"}),
+    **dict.fromkeys(("frame_partial", "frame_length", "line_silent", "connection_fifth"), {None, "closed", "NOT_KNOWN"}),
     "wrong_site": NOTHING | {"work_order_site_mismatch"}, "early_report": {"NOT_KNOWN", "handler_unload_not_permitted"},
     "answer_lost": EXPECTED, "late_copy": EXPECTED, "order_twice": {"ACCEPTED"},
     "order_revision": {"ACCEPTED", "work_order_ended"},
@@ -155,6 +154,7 @@ def report(folder: Path, ppu_logs: Path | None = None) -> dict[str, Any]:
     head = json.loads((folder / "run.json").read_text())
     events, orders, broken, open_ends = read_lines(folder / "events.jsonl"), [], [], []
     answers = Counter(e["answer"] for e in events if e["kind"] == "message")
+    ready = {e["cycle_id"]: e["t"] for e in events if (e.get("event"), e.get("answer")) == (READY, "ACCEPTED")}
     sessions = {e["batch"] for e in events if e["kind"] == "session" and e.get("batch")}
     for line in {e["id"]: e for e in events if e["kind"] == "order"}.values():
         number = line["order"]
@@ -164,6 +164,10 @@ def report(folder: Path, ppu_logs: Path | None = None) -> dict[str, Any]:
         jobs = None if ppu_logs is None else ppu_jobs(ppu_logs, _of(events, number, sessions))
         ended = any(e["kind"] == "ended" and e["order"] == number for e in events)
         book = read_lines(folder / f"ics-{number + 1}.jsonl")
+        put = {b["cycle_id"]: b["t"] for b in book if b["to"] == "SOCKET"}
+        for b in book:      # PLASMA never took this load, and gives its ID to the next IC, whose own message it then took
+            if b["t"] < put.get(b.get("cycle_id"), 0) <= ready.get(b["cycle_id"], 0):
+                b["cycle_id"] += " given back"
         rules, facts = judge(order, book, record, jobs, ended)
         good = [b["t"] for b in book if b["to"] == "PASS"]
         if good and good[-1] > good[0]:

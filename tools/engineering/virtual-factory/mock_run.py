@@ -64,7 +64,6 @@ try:
         elif not what.startswith("ppu"):
             start(what)
         print("FAULT", what, action, *seconds, flush=True)
-    status = last("tool").wait()
+    sys.exit(last("tool").wait())
 finally:
     cd.stop_processes(stack)
-sys.exit(status)

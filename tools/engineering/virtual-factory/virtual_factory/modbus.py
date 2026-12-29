@@ -165,12 +165,9 @@ class ModbusTransport:
                 self._mine.add(site)
         return site in self._mine
 
-    def line(self, key: Key) -> Line:
-        return self.lines[self.ppus.index(key[0]) % len(self.lines)]
-
     def send(self, event: str, key: Key, site: Site) -> str:
         """The commands that wait for the same PPU go out in one write, as a PLC does it."""
-        slot, line = self.slots[key[0]], self.line(key)
+        slot, line = self.slots[key[0]], self.lines[self.ppus.index(key[0]) % len(self.lines)]
         command = Command(slot, slot * 8 + key[1], *((1, site.load_seq + 1) if event == READY else (2, 0)),
                           bytes.fromhex(site.cycle_id))
         line.waiting.append(command)
