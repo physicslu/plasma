@@ -80,8 +80,8 @@ def build_request(*, icpn: str, operations: list[str], targets: tuple[Target, ..
                   address: int | None = None, length: int | None = None,
                   retry_limit: int = 0, stop_after_failed_sites: int | None = None,
                   repeat: int = 1, replace_ic: bool = True, profile: str | None = None,
-                  target_finalization: str | None = None, work_order: dict | None = None
-                  ) -> tuple[dict, dict]:
+                  target_finalization: str | None = None, work_order: dict | None = None,
+                  route_id: str | None = None) -> tuple[dict, dict]:
     """The Batch body (without start_id) and its journal-safe description.
 
     Only syntax is checked here; the Manager remains the sole validator of
@@ -103,6 +103,8 @@ def build_request(*, icpn: str, operations: list[str], targets: tuple[Target, ..
         # repeat=1 keeps the exact pre-Repeat request: one Cycle never pauses.
         body.update(repeat=repeat, replace_ic_before_next_cycle=bool(replace_ic))
     body.update(binding(profile, target_finalization))
+    if route_id is not None:
+        body["route_id"] = route_id
     if work_order is not None:
         # One unit per Site: the Manager refuses any `repeat` in such a Batch.
         if repeat > 1:
@@ -210,7 +212,7 @@ def submit(url: str, body: dict, source: dict, journal_path: Path, *,
         "operations": body["operations"], "targets": body["targets"], "source": source,
         "policy": {k: body[k] for k in ("repeat", "replace_ic_before_next_cycle",
                                         "retry_limit", "stop_policy", "profile",
-                                        "target_finalization", "work_order") if k in body},
+                                        "target_finalization", "work_order", "route_id") if k in body},
         "start_post_count": 1, "start_id": None, "batch_post_count": 0,
         "submission": "NOT_SUBMITTED", "batch_id": None, "reason": None})
     try:
@@ -348,6 +350,8 @@ def summarize_batch(batch: dict) -> dict:
             "progress": u.get("progress"),
         } for u in units if isinstance(u, dict)],
     }
+    if batch.get("customer_route") is not None:
+        summary["customer_route"] = batch["customer_route"]
     if _repeat_of(batch) > 1:
         # Manual Repeat only, so a one-Cycle Batch reads exactly as before.
         policy = batch.get("policy") if isinstance(batch.get("policy"), dict) else {}

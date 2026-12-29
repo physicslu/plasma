@@ -257,7 +257,7 @@ def parse_line(line: bytes) -> dict[str, Any]:
 #: did not PASS and the PPU's error.
 KEPT_BATCH = ("batch_id", "start_id", "icpn", "operation", "operations", "source", "policy",
               "ppu_class", "profile", "target_finalization", "targets", "started_at", "submitted_by",
-              "work_order")
+              "work_order", "customer_route")
 KEPT_ATTEMPT = ("attempt", "cycle_index", "run_id", "job_id", "outcome", "reason", "safe_off",
                 "safe_off_state", "retry", "started_at", "finished_at", "acknowledged")
 #: The whole detail of a failure. Not the entity it changes: nothing replays it.

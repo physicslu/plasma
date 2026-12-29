@@ -270,6 +270,33 @@ Unused starts: at most 16, of them 4 for one machine and 12 for all machines.
 More are refused (`429 programming_start_capacity`); none is dropped for another
 client. A client that will not use a start voids it; otherwise it ends after 30 minutes.
 
+### Customer Programming Routes (#2012, phase A: Mock PPUs only)
+
+`icpn` names the physical IC, `route_id` the resources that program it. A
+customer Route is one `plasma.opf.programming-route.v1` file whose `route_id`
+starts with `customer.`; no official Route may use that prefix. The files are in
+`customer-routes/` next to the registry state, so an update keeps them. They are
+managed on the Manager host, as the user the Manager runs as; no route of the API does it:
+
+```text
+plasmactl route add    --manager-config manager.yaml --file my-route.json
+plasmactl route list   --manager-config manager.yaml
+plasmactl route remove --manager-config manager.yaml --route-id customer.my-route
+plasmactl program submit --route-id customer.my-route --icpn MY-IC ...
+```
+
+- Without `route_id` only official Routes are considered. A customer Route is
+  used only when a Batch names it, and never instead of an unknown one.
+- The Manager refuses it (`403 customer_route_requires_mock`) unless every PPU is
+  a proven Mock PPU and the Route itself is for the Mock platform.
+- A damaged file refuses its own `route_id` only (`422 customer_route_unavailable`);
+  `route list` shows why. A damaged official file still stops all programming.
+- A Batch reads the file once at its start. Its record keeps the Route, its
+  SHA-256, the Bundle and FPGA Image hashes and `CUSTOMER / NOT QUALIFIED`; every
+  Cycle of the permanent history names the Route.
+- Not possible: a Work Order with a `route_id`, and a saved Programming Profile
+  together with a customer Route.
+
 ### Work Orders (AF-02)
 
 A Work Order is a number of good units to make on a set of Sites, over as many
