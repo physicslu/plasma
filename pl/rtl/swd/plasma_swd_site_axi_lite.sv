@@ -168,6 +168,13 @@ module plasma_swd_site_axi_lite #(
     wire [31:0] resp_data;
     wire [8:0] resp_attempts;
     wire [1:0] link_state;
+    // Target CTRL/STAT.ORUNDETECT, learned only from ACK OK transfers of
+    // CTRL/STAT (DP 0x4, DPBANKSEL 0). A line reset and MODE OFF do not change
+    // it in the target, so they do not change it here. Unknown after an FPGA
+    // reset: assume it is set until the first CTRL/STAT access.
+    logic orun_detect_q, dp_bank0_q;
+    logic [4:0] active_command_q; // {SWJ, A[3:2], RnW, APnDP}
+    logic [3:0] active_data_q;
     wire engine_clk, engine_out, engine_oe, swdio_in;
     wire normal_pad = s_axi_aresetn && (mode_q == MODE_NORMAL) &&
                       normal_enable_q;
@@ -194,7 +201,7 @@ module plasma_swd_site_axi_lite #(
         .cmd_half_period(cmd_head.half_period),
         .cmd_turnaround(3'd1),
         .cmd_idle_cycles(cmd_head.idle_cycles), .cmd_max_retries(8'd0),
-        .cmd_error_data_phase(1'b0),
+        .cmd_error_data_phase(orun_detect_q),
         .cmd_timeout_cycles(cmd_head.timeout),
         .busy(busy), .link_state(link_state),
         .resp_valid(resp_valid), .resp_ready(consume_q),
@@ -229,6 +236,8 @@ module plasma_swd_site_axi_lite #(
             data_q <= 32'd0; active_tag <= 16'd0;
             swj_stage_q <= 256'd0; swj_length_q <= 9'd0;
             idle_cycles_q <= 8'd8;
+            orun_detect_q <= 1'b1; dp_bank0_q <= 1'b1;
+            active_command_q <= 5'd0; active_data_q <= 4'd0;
         end else begin
             abort_q <= 1'b0; consume_q <= 1'b0;
             // A completion is copied into a separate retained response FIFO
@@ -245,6 +254,8 @@ module plasma_swd_site_axi_lite #(
             end
             if (cmd_dequeue) begin
                 active_tag <= cmd_head.tag;
+                active_command_q <= {cmd_head.command[8],cmd_head.command[3:0]};
+                active_data_q <= cmd_head.data[3:0];
                 cmd_rd_q <= cmd_rd_q + 4'd1;
             end
             if (cmd_flush) begin
@@ -263,6 +274,16 @@ module plasma_swd_site_axi_lite #(
                 resp_wr_q <= resp_wr_q + 4'd1;
                 consume_q <= 1'b1;
                 irq_pending_q <= 1'b1;
+                if (resp_status == 4'd0) begin
+                    case (active_command_q)
+                        5'b0_10_0_0: dp_bank0_q <= active_data_q == 4'd0;
+                        5'b0_01_0_0: if (dp_bank0_q)
+                            orun_detect_q <= active_data_q[0];
+                        5'b0_01_1_0: if (dp_bank0_q)
+                            orun_detect_q <= resp_data[0];
+                        default: ;
+                    endcase
+                end
             end else begin
                 consume_q <= 1'b0;
             end
