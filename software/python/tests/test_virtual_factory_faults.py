@@ -286,6 +286,7 @@ def added(log, line):
     ("one intent is missing", False), ("the intent of another Job", False), ("a line twice", False),
     ("no first lines", False), ("cut after the session start", False), ("cut before the order ended", False),
     ("no Sites in the session", False), ("another number in the session", False),
+    ("the intent is missing, only its number shows it", False), ("a group that is not whole", False),
     ("handler_load_seq_not_rising", False)])
 def test_a_stale_answer_needs_its_whole_proof(floor, tmp_path, monkeypatch, change, passes):  # noqa: F811
     """K8: expected only for a load that a session start voided, that came back and that never got a Job."""
@@ -310,12 +311,15 @@ def test_a_stale_answer_needs_its_whole_proof(floor, tmp_path, monkeypatch, chan
     intent = next(line for line in log if " RUN.INTENT " in line)
     log = added(log, intent.replace('"reservation"', '"other"'))            # a Job without an order
     load, bad = next(n for n, line in enumerate(log) if " WORK_ORDER.LOAD " in line), added(log, intent.replace(book[0]["cycle_id"], old.cycle_id))
+    group = re.search('"group":[^]]*', log[load])[0]
     log = {
         "an intent": bad, "an intent, half written": [*log, bad[-1][:-9]], "an intent without its line end": [*log, bad[-1][:-1]],
         "one intent is missing": [line for line in log if line != intent], "a line twice": [log[0], *log],
         "the intent of another Job": [line.replace(book[0]["cycle_id"], "6" * 32) if line == intent else line for line in log],
         "no first lines": log[load - 3:], "cut after the session start": log[:load + 1],
         "another number in the session": [line.replace('"cycle_id":"', '"cycle_id":"0') if " SITE.ACCEPTED " in line else line for line in log],
+        "the intent is missing, only its number shows it": [line for line in added(bad, log[-1]) if line != bad[-1]],
+        "a group that is not whole": [line.replace(group, group + "0") for line in log],        # ten times as many lines
         "not in one group": [line.replace('"group":[', '"group":[9') if " WORK_ORDER.LOAD " in line else line for line in log],
     }.get(change, log)
     gone = {"no session start": "BATCH.ACCEPTED", "no intents": "RUN.INTENT", "no Sites in the session": "SITE.ACCEPTED"}.get(change)
