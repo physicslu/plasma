@@ -41,7 +41,7 @@ ICPN Database 是獨立於 PLASMA 實作的 IC 知識資料庫。本節優先於
 5. L3 紀錄引用實機 Receipt 內既有的 OPF Resource Set SHA256，不建立第二套資源身分。Resource Set 不含 Engine 身分，FPGA Image 也可為空；因此紀錄保留既有的 `engine_id` 與 `fpga_image_id` 欄位，以區分不同組合。這些引用必須能對應到實機驗收當時使用的不可變 Artifact；依賴 FPGA 的 Route 若缺少 FPGA 身分，不得視為已驗證。
 6. 新資源尚未通過實機驗收，只代表**該組合**尚未 Qualified。相容性、執行資格與安全檢查由既有的 Engine pin、Route 驗收、Bundle 與 Runtime admission 負責，維持 fail-closed。
 
-目前程式尚未完全符合本節；差距與最小修正方案記錄於 #2039。
+實作：Catalog Publisher（PR #2042）與 L3 累加（PR #2043）已於 2026-12-30 合併。仍有兩項已知限制，記錄於 #1823。
 
 ### L2 Qualification — 統一 Source-only 適用性政策（Owner approved 2026-12-09）
 
