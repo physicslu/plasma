@@ -1519,10 +1519,6 @@ class ProgrammingBatchCoordinator:
                       "failure_domain": None, "attempts": [],
                       "cycle": new_cycle(policy["repeat"])}
                      for target in targets for site in target["site_ids"]]
-            for unit in units if handler else ():
-                site = order[_order_site(unit)]
-                if site["state"] == "EMPTY":  # its first load is this unit's first Cycle
-                    unit["cycle"]["cycle_id"] = site["cycle_id"]
             accepted_at = _now()
             batch = {
                 "schema": BATCH_SCHEMA, "batch_id": batch_id,
@@ -1566,6 +1562,14 @@ class ProgrammingBatchCoordinator:
             if order and not handler:
                 order["load_seq"] = {**order["load_seq"], **dict.fromkeys(
                     aliases, body[ORDER_KEY]["load_seq"])}
+            loads = ["load_seq"] if order and not handler else []
+            for unit in units if handler else ():
+                key = _order_site(unit)
+                if order[key]["state"] == "EMPTY":
+                    # Its first load is this unit's first Cycle, with a new number:
+                    # a message from before this session can start no Job in it.
+                    order[key] = {**order[key], "cycle_id": unit["cycle"]["cycle_id"]}
+                    loads.append(key)
             self._batches[batch["batch_id"]] = batch
             self._history_lines[batch["batch_id"]] = []      # indexed as it is written
             try:
@@ -1579,8 +1583,7 @@ class ProgrammingBatchCoordinator:
                         entity="unit", key=f"{batch_id}#{index}",
                         new=_unit_logged(unit, unit))
                     for index, unit in enumerate(units)]
-                    + ([self._order_event(order, "WORK_ORDER.LOAD", "load_seq")]
-                       if order and not handler else []),
+                    + ([self._order_event(order, "WORK_ORDER.LOAD", *loads)] if loads else []),
                     barrier=True)
             except BaseException:
                 del self._batches[batch["batch_id"]]

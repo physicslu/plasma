@@ -77,7 +77,7 @@ For lamps, screens and finding Sites with work. **Never move a clamp because of 
 | 2 | 1 | `answer_seq` | `command_seq` of the last command answered |
 | 3 | 1 | `answer_code` | Section 6 |
 | 4 | 2 | `load_seq` | u32, last accepted number |
-| 6 | 8 | `cycle_id` | The one-time number of this load |
+| 6 | 8 | `cycle_id` | The one-time number of this load. A new session gives an `EMPTY` Site a new one |
 | 14 | 1 | `order_low` | Low register of `order_key`. Changed: read the order block again before the next IC |
 
 | `state` | Name | The machine |
@@ -131,9 +131,9 @@ Bits 8 to 11: at most one, and none before the result. All others are 0.
 | 0 | none | | No command since the adapter started. Read the state |
 | 1 | `ACCEPTED` | 200, `duplicate` false | Goes on |
 | 2 | `DUPLICATE` | 200, `duplicate` true | Goes on |
-| 10 | `STALE` | `handler_event_stale`, `work_order_site_mismatch` | Reads the state. Never sends a new `cycle_id` for the same IC |
+| 10 | `STALE` | `handler_event_stale`, `work_order_site_mismatch` | Reads the state. Never sends a new `cycle_id` for the same IC: section 10, rule 4 |
 | 11 | `LOAD_SEQ_NOT_RISING` | `handler_load_seq_not_rising` | Uses a higher number |
-| 12 | `SESSION_NOT_OPEN` | `handler_session_not_open` | PLASMA did not take this IC. Waits, or section 10, rule 4 |
+| 12 | `SESSION_NOT_OPEN` | `handler_session_not_open` | PLASMA did not take this IC, and the next session does not take it with this `cycle_id`: section 10, rule 4 |
 | 13 | `UNLOAD_NOT_PERMITTED` | `handler_unload_not_permitted` | Stops this Site and calls a person |
 | 14 | `ORDER_MISMATCH` | adapter: `order_key` is not the order of this Site | Set-up is wrong. Reads the order block |
 | 15 | `NOT_SERVED` | adapter, or `work_order_not_found` | No open order has this Site |
@@ -192,11 +192,16 @@ Each Site on its own:
 2. Keep the `cycle_id` of the IC in each socket, and the `order_key` of the set-up,
    in memory that survives a power failure.
 3. Read the Site block immediately before each movement.
-4. Before taking out an IC while the Site shows `EMPTY`: send nothing for this Site
-   for 5 seconds, read again, and go on only if it is still `EMPTY` with the same
-   `cycle_id`. Reject bin. [Why](handler-integration.md). With `NOT_SERVED` and
-   `link` 1 the order has ended: take it out without waiting. This is normal at the
-   end of an order, on Sites that were loaded just before it.
+4. An IC that PLASMA never took (the Site shows `EMPTY`) comes out only if
+   `SESSION_OPEN` is 0, or if `cycle_id` is not the one that was sent for it. A
+   waiting time proves nothing. Otherwise: rule 5, or have the session stopped first.
+   It may be loaded again as a new load.
+   [Why, and what this does not permit](handler-integration.md#before-you-take-out-an-ic-that-plasma-never-took).
+   `UNAVAILABLE` is not `EMPTY`. With `NOT_SERVED` and `link` 1 the order has ended:
+   take it out. This is normal at the end of an order, on Sites that were loaded just
+   before it.
+   **`SESSION_OPEN` 0 alone is never a permission:** a Job may still run. On a real
+   machine no rule here permits a movement (AF-06).
 5. No answer, 30 or 31: send the same command again. It cannot start a second Job.
 
 | Time | Value |

@@ -130,46 +130,24 @@ def test_catalog_delta_accepts_only_an_additive_binding() -> None:
 
 
 def test_catalog_delta_accepts_only_the_bounded_provenance_rewrite() -> None:
-    runtime = _load("provenance_ast_runtime", ROOT / "controller/packaging/tools/control-station-runtime.py")
-    reader = b'''def locked_bytes(root, name, expected):
-    raw = (root / name).read_bytes()
-    _require(git_blob(raw) == expected, "source lock drift: " + name)
-    return raw
-'''
-    providers = b'''from catalog.qualification.data_qualification import (
-    load_qualification_providers, lpc_iap_programming,
-)
-class Bindings:
-    def pin(packet, q, locks):
-        qualified = ("probe", "erase", "program", "read", "verify")
-        a = load(_L4_ARTIFACTS, packet["engine_input_locks"]["artifact_pins_blob_sha1"])
-        b = json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))
-        prior, engine, artifact = (load(p, q["repo_locks"][p]) for p in (_S32K144_PRIOR, _L4_ENGINE, _L4_ARTIFACTS))
-        prior, engine, artifact = (load(p, q["repo_locks"][p]) for p in (_S32K146_PRIOR, _L4_ENGINE, _L4_ARTIFACTS))
-'''
-    after_reader = reader.replace(b'    _require(', b'''    if git_blob(raw) != expected and name == ARTIFACTS:
-        from catalog.catalog_engineering_repository import _equivalent_historical_engine_pin
-        return _equivalent_historical_engine_pin(root, raw, expected)
-    _require(''')
-    after_providers = providers.replace(b"load_qualification_providers, ", b"load_qualification_providers, locked_json, ")
-    after_providers = after_providers.replace(b'load(_L4_ARTIFACTS, packet', b'locked_json(root, _L4_ARTIFACTS, packet')
-    after_providers = after_providers.replace(b'json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))',
-                                              b'locked_json(root, _L4_ARTIFACTS, locks[_L4_ARTIFACTS])')
-    for prior in (b"_S32K144_PRIOR", b"_S32K146_PRIOR"):
-        after_providers = after_providers.replace(
-            b'prior, engine, artifact = (load(p, q["repo_locks"][p]) for p in (' + prior + b', _L4_ENGINE, _L4_ARTIFACTS))',
-            b'prior, engine = (load(p, q["repo_locks"][p]) for p in (' + prior + b', _L4_ENGINE))\n'
-            b'        artifact = locked_json(root, _L4_ARTIFACTS, q["repo_locks"][_L4_ARTIFACTS])')
-    baseline = (reader, providers)
+    runtime = _load("provenance_runtime", ROOT / "controller/packaging/tools/control-station-runtime.py")
     check = runtime._provenance_reader_rewrite
-    assert check(baseline, (after_reader, after_providers))
-    assert not check(baseline, (after_reader.replace(b'name == ARTIFACTS', b'True'), after_providers))
-    assert not check(baseline, (after_reader, after_providers.replace(b'"verify"', b'"unlock"')))
-    assert not check(baseline, (after_reader, after_providers.replace(b'q["repo_locks"]', b'packet')))
-    assert not check(baseline, (after_reader, after_providers + b'\ndef unexpected(): pass\n'))
+    before = b"""from plasma_web.runtime_evidence_root import x
+_require(_git_blob((root / path).read_bytes()) == expected, "source-only input drift: " + path)
+a = json.loads((root / SOURCE_ONLY_ARTIFACTS).read_bytes())["artifacts"]
+"""
+    after = b"""from catalog.qualification.data_qualification import locked_bytes, locked_json
+from plasma_web.runtime_evidence_root import x
+locked_bytes(root, path, expected)
+a = locked_json(root, SOURCE_ONLY_ARTIFACTS, packet["repo_locks"][SOURCE_ONLY_ARTIFACTS])["artifacts"]
+"""
+    assert check(before, after)
+    assert not check(before, before)
+    assert not check(before, after + b"unexpected = 1\n")
+    assert not check(before + before, after)
 
 
-def test_archive_only_engine_repin_reuses_accepted_qualification(tmp_path, monkeypatch) -> None:
+def test_new_engine_build_reuses_accepted_qualification(tmp_path, monkeypatch) -> None:
     """Catalog acceptance only: a new archive identity is not new IC evidence.
 
     Create a local synthetic commit from the actual checkout. The changed pin
@@ -260,16 +238,43 @@ def test_archive_only_engine_repin_reuses_accepted_qualification(tmp_path, monke
                 else before / ".catalog-engine-pin-history" / source_lock)
     assert history.read_bytes() == original.read_bytes()
 
-    # These are engineering dependencies, not the interchangeable archive.
+    # ADR-0002: evidence belongs to the Engine it was made with. A new build
+    # changes no Exact result and never becomes part of the old evidence.
     for field in ("binary_sha256", "build_inputs_sha256", "payload_sha256", "admission_sha256"):
         altered = json.loads(raw)
         altered["artifacts"]["armv7l"][field] = "a" * 64
         (after / pin).write_text(json.dumps(altered), encoding="utf-8")
-        with pytest.raises(DeviceCatalogIntegrityError, match="source lock drift"):
-            validate_accepted_catalog_delta(
-                before / runtime.CATALOG_MANIFEST_RELATIVE,
-                after / runtime.CATALOG_MANIFEST_RELATIVE, {pin})
+        assert validate_accepted_catalog_delta(
+            before / runtime.CATALOG_MANIFEST_RELATIVE,
+            after / runtime.CATALOG_MANIFEST_RELATIVE, {pin}) == result
     (after / pin).write_bytes(raw)
+    # Later receipts may be added; a receipt that a packet names may not change.
+    evidence = after / "release/openocd-qualification/engine-evidence-v1.json"
+    accepted = evidence.read_bytes()
+    table = json.loads(accepted)
+    table["route_acceptance"]["later_routes"] = {}
+    evidence.write_text(json.dumps(table), encoding="utf-8")
+    paths = {pin, evidence.relative_to(after).as_posix()}
+    assert validate_accepted_catalog_delta(
+        before / runtime.CATALOG_MANIFEST_RELATIVE,
+        after / runtime.CATALOG_MANIFEST_RELATIVE, paths) == result
+    table["route_acceptance"]["routes"]["nxp-lpc111x"]["report"]["result"] = "FORGED"
+    evidence.write_text(json.dumps(table), encoding="utf-8")
+    monkeypatch.undo()
+    with pytest.raises(DeviceCatalogIntegrityError):
+        validate_accepted_catalog_delta(
+            before / runtime.CATALOG_MANIFEST_RELATIVE,
+            after / runtime.CATALOG_MANIFEST_RELATIVE, paths)
+    evidence.write_bytes(accepted)
+    # The upstream source, driver and target list is a support condition.
+    support = after / "release/plasma-openocd-engine.json"
+    reviewed = support.read_bytes()
+    support.write_bytes(reviewed + b"\n")
+    with pytest.raises(DeviceCatalogIntegrityError, match="source lock drift"):
+        validate_accepted_catalog_delta(
+            before / runtime.CATALOG_MANIFEST_RELATIVE,
+            after / runtime.CATALOG_MANIFEST_RELATIVE, {pin})
+    support.write_bytes(reviewed)
     history.write_bytes(b"forged provenance")
     with pytest.raises(DeviceCatalogIntegrityError, match="source lock drift"):
         validate_accepted_catalog_delta(

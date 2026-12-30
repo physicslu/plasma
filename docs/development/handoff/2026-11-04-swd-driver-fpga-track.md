@@ -74,7 +74,7 @@
 - 非空轉證明：`test_site_checker_reports_mutated_rule` 對 RTL **暫存副本**做 6 個突變，各自被對應規則名稱抓到。只證明測試走過的路徑；形式驗證（SymbiYosys）未做。
 
 **發現與觀察（都未修）**
-1. **ORUNDETECT 資料相位缺失（影響實機）**：OpenOCD 的 `dap_dp_init` 會設 ORUNDETECT；ADIv5 規定此時 WAIT/FAULT 後 host 仍須送 33 clock 資料相位，但 engine 把 `cmd_error_data_phase` 固定為 0。模擬中 target 把後續 idle + 下一個 request 當成寫入資料吃掉（WDATAERR），下一筆 BAD_ACK、其餘 NEED_RESET；C 的 WAIT → ABORT → 重送路徑走不到。整批失敗但不亂序、不重送，重連可恢復。現況由 `wait_with_orundetect_has_no_data_phase_and_desynchronises` 記錄，RTL 修好後要改這個測試。
+1. **ORUNDETECT 資料相位缺失（影響實機）**：OpenOCD 的 `dap_dp_init` 會設 ORUNDETECT；ADIv5 規定此時 WAIT/FAULT 後 host 仍須送 33 clock 資料相位，但 engine 把 `cmd_error_data_phase` 固定為 0。模擬中 target 把後續 idle + 下一個 request 當成寫入資料吃掉（WDATAERR），下一筆 BAD_ACK、其餘 NEED_RESET；C 的 WAIT → ABORT → 重送路徑走不到。整批失敗但不亂序、不重送，重連可恢復。**2026-12-30：原始碼已由 #2039 修正（`pl/verification/test_swd_wait_recovery_rtl.py`）；新 Image 尚未實機驗收，現有已部署的 Image 仍有此缺陷。**
 2. **`fault_q` 跨 MODE OFF 保留**：只有 `ERROR` RW1C（且 MODE NORMAL、engine 不忙、命令 FIFO 空、無未收回應）或 AXI reset 能解鎖；產品路徑上只有 adapter（`take_one()`、`recover_off()`）會寫。但 MODE OFF 不清 `fault_q`，`recover_off()` 在 MODE 已是 0 時直接返回，`admit()` 也不檢查 STATUS bit3。若有程式沒清 `ERROR` 就關 MODE，下一個 owner 派送被鎖、輪詢逾時回報 BAD_RESPONSE。
 3. TIMEOUT 若發生在讀取資料相位中途，target 仍在驅動 SWDIO，下一個 line reset 會短暫對打。預設預算 1,000,000 FCLK（10 ms）且 SWCLK 由 RTL 自己產生，正常不會發生。
 

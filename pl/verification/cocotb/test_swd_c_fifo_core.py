@@ -226,18 +226,9 @@ async def wrong_site_window_bus_error_blocks_admission(dut):
 
 
 @cocotb.test()
-async def wait_with_orundetect_has_no_data_phase_and_desynchronises(dut):
-    """CHARACTERISATION of a known RTL gap (2026-11-04), not desired behaviour.
-
-    OpenOCD's dap_dp_init sets CTRL/STAT.ORUNDETECT. ADIv5 then requires a
-    33-clock data phase after every WAIT/FAULT, but the engine hard-wires
-    cmd_error_data_phase=0. The target consumes the following idle clocks
-    and request as write data (WDATAERR), the next transfer sees no ACK
-    (BAD_ACK) and the rest of the batch is refused with NEED_RESET. The C
-    WAIT -> ABORT -> re-push path is therefore not reached; the batch fails
-    without replay and an OpenOCD-style reconnect recovers. Update this test
-    when the RTL gains the ORUNDETECT data phase.
-    """
+async def wait_with_orundetect_is_retried_without_a_line_reset(dut):
+    """The same traffic desynchronised the link before #2039 (WDATAERR, no
+    ACK, NEED_RESET). More cases: test_swd_wait_recovery.py."""
     b = await bench(dut, ctrl=0x50000001)
     values = [0x61, 0x62, 0x63]
     results = (c_uint32 * len(values))()
@@ -245,16 +236,14 @@ async def wait_with_orundetect_has_no_data_phase_and_desynchronises(dut):
     b.target.ack_script.extend([1, 1, 1, 2])  # round 2 AP write: WAIT
     writes_before = len(b.target.writes)
     mark = len(b.log)
-    assert await b.call("plasma_swd_fifo_run") == BAD_RESPONSE
+    assert await b.call("plasma_swd_fifo_run") == OK
     done = [(st, ack) for _, st, ack in completions(b, mark)]
-    assert done[:5] == [(0, 1), (0, 1), (0, 1), (3, 2), (5, 7)], done
-    assert all(d == (2, 0) for d in done[5:]) and len(done) == 10, done
-    assert b.target.control & 0x82 == 0x82  # WDATAERR + STICKYORUN
-    assert b.target.writes[writes_before:] == [(True, 0, 0x61)]  # no replay
-    assert list(results) == [0] * len(values)
-    assert not b.fifo.blocked
-    assert await b.reconnect(ctrl=0x50000001) == 0x2BA01477
-    assert b.target.control & 0xB2 == 0  # ABORT cleared the sticky flags
+    # WAIT, five transfers refused behind it (STICKYORUN), ABORT, six repeats.
+    assert done == [(0, 1)] * 3 + [(3, 2)] + [(4, 4)] * 5 + [(0, 1)] * 7, done
+    assert b.target.writes[writes_before:] == [
+        (True, 0, 0x61), (False, 0, 0x10), (True, 0, 0x62), (True, 0, 0x63)]
+    assert list(results) == values
+    assert b.target.resets == 1 and b.target.control & 0xB2 == 0
     await b.quiesce()
 
 

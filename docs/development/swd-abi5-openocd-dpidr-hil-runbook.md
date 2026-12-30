@@ -222,9 +222,9 @@ ADI policy (reconnect, sticky-error handling, posted reads) stays in OpenOCD.
 | Duty | Behaviour |
 |---|---|
 | `read_reg`/`write_reg` | Queued (256 entries, one 1-KiB TAR block); a full queue is executed immediately, its failure is also returned by the next `run()` |
-| `run()` (PR #1287) | Pipelined: up to 16 commands outstanding in the RTL command FIFO, completions consumed in order. Mid-batch WAIT: drain, ABORT, re-push from the waited command (relies on ORUNDETECT; a later OK completion is reported, never retried). PARITY/TIMEOUT/ABORT: `CONTROL=4` discards unexecuted commands before RW1C `ERROR` |
+| `run()` (PR #1287) | Pipelined: up to 16 commands outstanding in the RTL command FIFO, completions consumed in order. Mid-batch WAIT: drain (with ORUNDETECT everything behind it gets FAULT), ABORT, re-push from the waited command; a later OK completion is reported, never retried. DPIDR and CTRL/STAT reads, ABORT writes and SWJ sequences are pushed only after everything before them is accepted. OK also means that all AP writes are finished: a DP RDBUFF read is added where the queue does not prove it (ARM IHI 0031G B4.2.7). PARITY/TIMEOUT/ABORT: `CONTROL=4` discards unexecuted commands before RW1C `ERROR` |
 | `ap_delay_hint` | AP transfers use `max(8, hint)` (≤ 255) trailing idle clocks via `0x68 IDLE_CYCLES`, written only on change |
-| ACK WAIT | Completion popped, DP ABORT `0x1E`, same transfer retried (64 max, then blocked) |
+| ACK WAIT | Completion popped, DP ABORT `0x10` (STICKYORUN only; WDATAERR, STICKYERR and STICKYCMP stay and turn the repeat into a FAULT), same transfer retried (64 max, then blocked). Not retried, but reported as WAIT, if the ABORT would lose the result of an accepted AP read that the caller wants. Needs an Image with the ORUNDETECT data phase (#2039); with an older one the link desynchronises and OpenOCD reconnects |
 | ACK FAULT, no ACK, NEED_RESET | Completion popped, error returned, Site stays usable so OpenOCD can reconnect |
 | PARITY / TIMEOUT / ABORT | As above, plus RW1C `ERROR` to clear the RTL fault latch |
 | No completion, tag mismatch, CONFIG, MMIO failure | Fail closed (Site blocked) |
