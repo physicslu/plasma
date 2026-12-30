@@ -147,14 +147,15 @@ def judge(order: dict[str, Any], book: list[dict[str, Any]], record: list[dict[s
 def voided(order: str, book: list[dict[str, Any]], logs: Path | None) -> set[tuple[str, int, str]]:
     """(PPU, Site, cycle_id) of each load that the log of the Manager shows EMPTY until the durable group of a
     session start gave its Site another number, that no RUN.INTENT has, and whose IC only came back."""
-    files = logs.glob("**/production-*/*.log") if logs else ()
-    lines = sorted({line for file in files for line in file.read_text(encoding="utf-8").splitlines() if "\t" in line})
+    files = logs.glob("**/production-log/*.log") if logs else ()
+    lines = sorted({line for file in files for line in file.read_text(encoding="utf-8").splitlines(True)
+                    if "\t" in line and line.endswith("\n")})     # the last one may be half written
     now, start, void, begun = {}, None, set(), set()
     for name, data in ((line.split(" ", 5)[4], json.loads(line.partition("\t")[2])) for line in lines):
         if name == "BATCH.ACCEPTED":
             start = data.get("group")
         elif name == "RUN.INTENT":
-            begun.add(data["reservation"].get("unit"))
+            begun.add((data.get("reservation") or {}).get("unit"))      # a Job without an order has none
         for key, site in (data.get("new") or data.get("set") or {}).items() if data.get("key") == order else ():
             if key.startswith("site:"):
                 if (name, now.get(key, {}).get("state")) == ("WORK_ORDER.LOAD", "EMPTY") and start == data.get("group") is not None:

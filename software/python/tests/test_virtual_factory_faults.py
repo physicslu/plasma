@@ -274,7 +274,8 @@ def test_a_load_that_plasma_never_took_goes_to_the_next_ic(floor, tmp_path, monk
 @pytest.mark.parametrize("change, passes", [
     ("nothing", True), ("another number", False), ("another Site", False), ("UnloadAcknowledged", False),
     ("not returned", False), ("no PPU log", False), ("a Job at a PPU", False), ("an intent", False),
-    ("no Manager log", False), ("no session start", False), ("not in one group", False)])
+    ("no Manager log", False), ("no session start", False), ("not in one group", False),
+    ("handler_load_seq_not_rising", False)])
 def test_a_stale_answer_needs_its_whole_proof(floor, tmp_path, monkeypatch, change, passes):  # noqa: F811
     """K8: expected only for a load that a session start voided, that came back and that never got a Job."""
     shop = floor(sites=(1,))
@@ -290,12 +291,15 @@ def test_a_stale_answer_needs_its_whole_proof(floor, tmp_path, monkeypatch, chan
     message = {"kind": "message", "event": "PresentationReady", "ppu": "z2", "site": 1, "cycle_id": old.cycle_id,
                "answer": said[0], "ms": 1, "t": 1}
     message.update({"another number": {"cycle_id": "7" * 32}, "another Site": {"site": 2},
-                    "UnloadAcknowledged": {"event": change}}.get(change, {}))
+                    "UnloadAcknowledged": {"event": change},
+                    "handler_load_seq_not_rising": {"answer": change}}.get(change, {}))
     logs = tmp_path / "logs/production-log"
     logs.mkdir(parents=True)
     log = "".join(file.read_text() for file in sorted(shop.path.glob("production-log/*.log"))).splitlines(True)
+    intent = next(line for line in log if " RUN.INTENT " in line)
+    log += [intent.replace('"reservation"', '"other"'), intent[:-9]]        # a Job without an order; a line half written
     if change == "an intent":
-        log.append(next(line for line in log if " RUN.INTENT " in line).replace(book[0]["cycle_id"], old.cycle_id))
+        log.insert(0, intent.replace(book[0]["cycle_id"], old.cycle_id))
     if change == "no session start":
         log = [line for line in log if " BATCH.ACCEPTED " not in line]
     if change == "not in one group":
