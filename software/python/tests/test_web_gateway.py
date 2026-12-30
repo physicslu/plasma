@@ -92,7 +92,10 @@ class WebGatewayTests(unittest.TestCase):
               patch.object(PlasmaWebHandler, "managed_mock_settings", object()),
               patch.object(FakeClient, "host", "127.0.0.1", create=True),
               patch("plasma_web.gateway_base._gateway_diagnostic") as trace):
+            written = threading.Event()
+            trace.side_effect = lambda *_args, **_kwargs: written.set()
             status, payload, _ = self.request("GET", "/api/status")
+            self.assertTrue(written.wait(10))  # only after the answer was sent (#2056)
         self.assertEqual(status, 200)
         self.assertTrue(payload["ok"])
         trace.assert_called_once_with("windows_mock_slow_status", runtime_host="127.0.0.1",
