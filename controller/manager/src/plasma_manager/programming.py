@@ -2054,8 +2054,11 @@ class BundleProgrammingWorkflow:
                                        f"run {latched.run_id} ended OUTCOME_UNKNOWN; reconcile and acknowledge first")
             # Backlog = durable ACK intents not being sent right now (lost or
             # failed). A first in-flight ACK per finished Site is not backlog.
+            # Per physical PPU (#1871): a failed or removed one stops no other,
+            # and a new alias gives the same one no new allowance.
             pending_ack = sum(
                 isinstance(r.receipt, dict) and r.receipt.get("evidence_ack_pending") is True
+                and r.receipt["ppu_id"] == plan.binding["ppu_id"]
                 and r.run_id not in self._ack_inflight for r in self._runs.values())
             if pending_ack >= MAX_RUNS_RETAINED:
                 raise ProgrammingError(503, "terminal_evidence_ack_backlog",
