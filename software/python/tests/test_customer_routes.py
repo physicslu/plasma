@@ -76,9 +76,13 @@ def test_the_real_launcher_manages_routes_without_the_opf_library_on_the_path(tm
     tools = tmp_path / "bin"
     tools.mkdir()
     python = tools / "python3"
-    python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    # -S: no installed package, as CI installs plasma_opf itself; only YAML stays.
+    python.write_text(f'#!/bin/sh\nexec "{sys.executable}" -S "$@"\n')
     python.chmod(0o755)
-    env = {"PATH": f"{tools}:/usr/bin:/bin", "HOME": str(tmp_path)}
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "yaml").symlink_to(Path(yaml.__file__).parent)
+    env = {"PATH": f"{tools}:/usr/bin:/bin", "HOME": str(tmp_path),
+           "PYTHONPATH": str(tmp_path / "lib")}
 
     def run(*command):
         return subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True,
