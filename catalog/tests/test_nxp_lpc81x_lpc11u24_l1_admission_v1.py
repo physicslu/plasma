@@ -184,6 +184,7 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
         from catalog.qualification.data_qualification import (
             ARTIFACTS, DIRECTORY, ENGINE, git_blob, load_qualification_family,
         )
+        from catalog.catalog_engineering_repository import _historical_engine_pin
         from plasma_web.device_catalog import DeviceCatalogIntegrityError
 
         descriptor = "nxp/lpc81x.json"
@@ -203,6 +204,11 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
                 target = isolated / rel
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes((ROOT / rel).read_bytes())
+            # Evidence keeps the Engine pin that it was made with (ADR-0002).
+            pin = packet["repo_locks"][ARTIFACTS]
+            history = isolated / ".catalog-engine-pin-history" / pin
+            history.parent.mkdir()
+            history.write_bytes(_historical_engine_pin(ROOT, pin))
             packet_path, descriptor_path = isolated / rules["packet"], isolated / desc_path
 
             def load():
