@@ -20,12 +20,13 @@ from swd_c_core_bridge import (ACK_FAULT, ACK_WAIT, AP0_R, AP0_W, BAD_RESPONSE,
 LIB = load_library()
 ORUN, NO_ORUN = 0x50000001, 0x50000000
 STICKY = 0xB2
+DRAIN = 934  # SWCLK periods: 16 transfers of 54, and the ABORT up to its ACK
 
 
-async def bench(dut, ctrl=ORUN, **target):
+async def bench(dut, ctrl=ORUN, half=4, **target):
     b = Bench(dut, LIB, BufferedTarget(**target))
     await b.start()
-    await b.connect(ctrl=ctrl)
+    await b.connect(half=half, ctrl=ctrl)
     return b
 
 
@@ -297,6 +298,117 @@ async def endless_wait_stops_at_the_retry_limit(dut):
     assert b.fifo.blocked and aborts(b, writes) == [0x10] * 64
     assert b.target.accepted == [1] and b.target.executed == []
     await b.quiesce()
+
+
+async def check_wait_lengths(dut, half, *cases):
+    """One AP access takes us microseconds. The limits of the C core are counts
+    of transfers, so a faster SWCLK leaves the target less time."""
+    for us, depth, expect in cases:
+        where = (half, us, depth)
+        b = await bench(dut, half=half, depth=depth, busy=us * 50 // half)
+        for v in (1, 2, 3):
+            await write(b, AP0_W, v)
+        assert await run(b) == expect, where
+        t = b.target
+        started = [t.active[2]] if t.active else []
+        assert t.accepted == t.executed + started + t.dropped, where
+        assert t.accepted == [1, 2, 3][:len(t.accepted)], where  # none twice
+        assert bool(t.dropped) == bool(t.control & 0x80), where
+        assert (expect == ACK_FAULT) == bool(t.dropped), where
+        assert (expect == OK) == (t.executed == [1, 2, 3]), where
+        assert b.fifo.blocked == (expect == ACK_WAIT), where
+        t.active = None
+        await b.quiesce()
+
+
+# Flash half-word of the STM32F103: 70 us at most (DS5319).
+@cocotb.test()
+async def waits_at_12_5_mhz_are_finished_or_reported(dut):
+    await check_wait_lengths(dut, 4, (20, 0, OK), (20, 1, OK), (70, 0, OK),
+                             (70, 1, OK), (100, 1, ACK_FAULT))
+
+
+@cocotb.test()
+async def long_waits_at_12_5_mhz_end_at_the_retry_limit(dut):
+    await check_wait_lengths(dut, 4, (300, 0, OK), (1000, 0, ACK_WAIT))
+
+
+@cocotb.test()
+async def waits_at_5_mhz_are_finished_or_reported(dut):
+    await check_wait_lengths(dut, 10, (70, 0, OK), (70, 1, OK),
+                             (250, 1, ACK_FAULT))
+
+
+@cocotb.test()
+async def waits_at_2_mhz_are_finished_or_reported(dut):
+    await check_wait_lengths(dut, 25, (70, 1, OK), (600, 1, ACK_FAULT))
+
+
+@cocotb.test()
+async def the_drain_is_the_same_number_of_clocks_at_every_clock(dut):
+    """The longest AP access behind which no buffered write is lost. The write
+    must only have started when the ABORT comes, so one access has to fit."""
+    async def lost(half, busy):
+        b = await bench(dut, half=half, depth=1, busy=busy)
+        await write(b, AP0_W, 1)
+        await write(b, AP0_W, 2)
+        rc, t = await run(b), b.target
+        assert t.executed + t.dropped == [1, 2] and rc in (OK, ACK_FAULT), busy
+        assert (rc == OK) == (not t.dropped), busy
+        t.active = None
+        await b.quiesce()
+        return rc != OK
+
+    for half in (4, 25):
+        assert not await lost(half, DRAIN), half
+        assert await lost(half, DRAIN + 1), half
+
+
+@cocotb.test()
+async def the_last_allowed_repeat_still_succeeds(dut):
+    for waits, expect in ((64, OK), (65, ACK_WAIT)):
+        b = await bench(dut)
+        writes = len(b.target.writes)
+        left, base = [waits], b.target._ack
+
+        def ack():
+            if b.target.request == (True, False, 0) and left[0] and \
+                    not b.target.control & STICKY:
+                left[0] -= 1
+                b.target.ack_script.append(2)
+            return base()
+        b.target._ack = ack
+        await write(b, AP0_W, 1)
+        assert await run(b) == expect and left == [0]
+        assert aborts(b, writes) == [0x10] * 64
+        assert b.target.executed == ([1] if expect == OK else [])
+        assert b.fifo.blocked == (expect != OK)
+        if expect != OK:  # the client cannot start a second round of repeats
+            assert await b.call("plasma_swd_fifo_queue_write", AP0_W, 1, 0) != OK
+        await b.quiesce()
+
+
+@cocotb.test()
+async def transfer_timeout_is_exact_and_nothing_is_sent_again(dut):
+    """The limit counts FPGA clocks, so it needs 54 SWCLK periods. Production:
+    1,000,000 clocks, which a transfer reaches below 5.4 kHz (idle 8)."""
+    for half in (4, 10, 25):
+        need = 54 * 2 * half
+        for budget, expect in ((need + 4, OK), (need - 2 * half, BAD_RESPONSE)):
+            b = await bench(dut, half=half)
+            await write(b, DP_SELECT_W, 0)
+            assert await run(b) == OK
+            assert await b.write(0x0C, budget) == 0
+            await write(b, AP0_W, 1)
+            await write(b, AP0_W, 2)
+            assert await run(b) == expect, (half, budget)
+            # Timed out in its idle clocks: 1 was written, the result is
+            # unknown, it is reported and neither 1 nor 2 is sent again.
+            assert b.target.executed == ([1, 2] if expect == OK else [1])
+            assert await b.write(0x0C, 1000000) == 0
+            assert await b.reconnect(ctrl=ORUN) == 0x2BA01477
+            assert b.target.executed == ([1, 2] if expect == OK else [1])
+            await b.quiesce()
 
 
 @cocotb.test()
