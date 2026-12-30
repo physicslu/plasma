@@ -46,16 +46,18 @@ ROUTE = Path(__file__).with_name("native_stm32f1_test_route.json")
 C_ROOT = ROOT / "software/native"
 
 
-@pytest.fixture(scope="session")
-def program_file(tmp_path_factory):
-    out = tmp_path_factory.mktemp("native") / "plasma-stm32f1"
+def build(out: Path, source: Path = C_ROOT / "stm32f1/plasma_stm32f1.c") -> Path:
     subprocess.run([CC, "-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
                     "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                    "-I", str(C_ROOT / "swd"), "-I", str(C_ROOT / "pin_router"),
-                    str(C_ROOT / "stm32f1/plasma_stm32f1.c"),
+                    "-I", str(C_ROOT / "swd"), "-I", str(C_ROOT / "pin_router"), str(source),
                     str(C_ROOT / "stm32f1/tests/plasma_stm32f1_sim.c"),
                     str(C_ROOT / "swd/plasma_swd_fifo_core.c"), "-o", str(out)], check=True)
     return out
+
+
+@pytest.fixture(scope="session")
+def program_file(tmp_path_factory):
+    return build(tmp_path_factory.mktemp("native") / "plasma-stm32f1")
 
 
 class Chip:
@@ -294,42 +296,70 @@ def half_words(chip) -> list[int]:
 
 
 @pytest.mark.parametrize("khz", [500, 2000, 5000, 12500])
-@pytest.mark.parametrize("size", [8, 32, 1500])  # 4 and 16 half-words, and two pages
-def test_a_busy_flash_refuses_and_every_half_word_arrives_once(tmp_path, chip, program_file, khz,
-                                                               size):
-    """No pause between half-words: the chip refuses the next one until it is ready."""
+@pytest.mark.parametrize("size", [1, 2, 8, 32, 1500])
+@pytest.mark.parametrize("slow", [1, 70, 5000])
+def test_the_next_half_word_waits_for_the_flash_to_be_ready(tmp_path, chip, program_file, khz,
+                                                            size, slow):
+    """PM0075 2.3.3. "early": sent before the answer BSY = 0, no error, was taken."""
+    chip.fault(f"slow-chip={slow}")
     adapter, _, _ = make_adapter(tmp_path, program_file, khz)
     result = go(adapter, bind(d(size)))
     assert (result["result"], result["safe_off"]) == ("PASS", True), result
     pages = (size + PAGE - 1) // PAGE * PAGE
     assert chip.memory == d(size) + b"\xff" * (pages - size) + OLD[pages:]
     assert half_words(chip) == list(range(0, size, 2))
-    assert not chip.did("dropped")
-    # A WAIT is answered with ABORT 0x10 only: it keeps the proof of a lost write.
-    # At 500 kHz one transfer takes longer than the chip needs, so there is no WAIT.
-    waits = khz > 500
-    assert bool(chip.did("wait")) == waits
-    assert ("0x00000010" in {line[1] for line in chip.did("abort")}) == waits
-    assert {line[1] for line in chip.did("abort")} <= {"0x0000001e", "0x00000010"}
+    assert not chip.did("early", "wait", "dropped", "lost")
 
 
-@pytest.mark.parametrize("khz", [2000, 5000, 12500])
-def test_a_chip_that_stays_busy_too_long_ends_as_a_fail(tmp_path, chip, program_file, khz):
-    """An accepted write that the port drops is seen (WDATAERR) and is never a PASS."""
-    chip.fault("slow-chip=5000")
-    adapter, _, _ = make_adapter(tmp_path, program_file, khz)
+@pytest.mark.parametrize("last", [0, 1, 511, 512, 749])  # of 750 half-words
+@pytest.mark.parametrize("fault,code", [("pgerr", "FLASH_PROGRAM_ERROR"),
+                                        ("program-hangs", "FLASH_BUSY_TIMEOUT")])
+def test_nothing_is_written_after_an_error_or_a_timeout(tmp_path, chip, program_file, fault, code,
+                                                        last):
+    chip.fault(f"{fault}={last}")
+    adapter, _, _ = make_adapter(tmp_path, program_file)
     result = go(adapter, bind(d(1500)), finalization="RESET_RUN")
     assert (result["result"], result["code"], result["failed_step"]) == (
-        "FAIL", "SWD_TRANSFER_FAILED", "program"), result
+        "FAIL", code, "program"), result
     assert result["safe_off"] is True
     assert result["finalization"]["execution"] == "NOT_EXECUTED"
-    written = half_words(chip)
-    assert len(written) == len(set(written)) < 750
-    assert int(chip.did("safe-off")[-1][2], 16) & 0x80, "the Flash stays unlocked"
+    written = last + (fault == "program-hangs")  # the one with the PGERR is not programmed
+    assert half_words(chip) == list(range(0, 2 * written, 2))
+    assert not chip.did("early")
+
+
+# What the program did before: it relied on the chip to hold the bus.
+READY = '''        if (flash_ready(100, "FLASH_PROGRAM_ERROR"))
+            return -1;
+    }
+'''
+UNCHECKED = "    }\n" + READY.replace("        if", "    if").replace("            r", "        r")[:-6]
+
+
+@pytest.mark.parametrize("nth,size", [(1, 4), (1, 1500), (2, 1500), (300, 1500)])  # (1, 4): the last one
+def test_the_model_catches_a_program_that_does_not_wait(tmp_path, chip, program_file, nth,
+                                                             size):
+    """The chip loses one half-word that arrives while it is busy, and reports no error."""
+    source = (C_ROOT / "stm32f1/plasma_stm32f1.c").read_text()
+    assert source.count(READY) == 1
+    (tmp_path / "old.c").write_text(source.replace(READY, UNCHECKED))
+    old = build(tmp_path / "old", tmp_path / "old.c")
+    chip.fault(f"lose-busy={nth}")
+    adapter, _, _ = make_adapter(tmp_path, old, 5000)
+    result = go(adapter, bind(d(size)))
+    assert (result["result"], result["code"]) == ("FAIL", "VERIFY_MISMATCH"), result
+    assert len(chip.did("early")) == size // 2 - 1 and len(chip.did("lost")) == 1
+    at = int(chip.did("lost")[0][1], 16) - BASE
+    assert chip.memory[:size] == d(size)[:at] + b"\xff\xff" + d(size)[at + 2:]
+    chip.log.unlink()
+    adapter, _, _ = make_adapter(tmp_path, program_file, 5000)
+    assert go(adapter, bind(d(size)))["result"] == "PASS"
+    assert chip.memory[:size] == d(size) and not chip.did("early", "lost")
 
 
 def test_an_fpga_image_without_the_data_phase_still_fails(tmp_path, chip, program_file):
-    chip.fault("old-ip")
+    """Nothing makes the chip send a WAIT any more; if one comes, the old IP ends the Job."""
+    chip.fault("old-ip,wait-at=1700")
     adapter, _, _ = make_adapter(tmp_path, program_file)
     result = go(adapter, bind(d(1500)))
     assert (result["result"], result["code"]) == ("FAIL", "SWD_TRANSFER_FAILED"), result
@@ -354,6 +384,7 @@ def test_a_wait_anywhere_is_recovered_and_nothing_is_done_twice(tmp_path, chip, 
         assert (result["result"], result["safe_off"]) == ("PASS", True), (at, result)
         assert chip.memory[:2 * PAGE] == d(1100) + b"\xff" * (2 * PAGE - 1100)
         assert half_words(chip) == list(range(0, 1100, 2)) and chip.did("erase") == erased
+        assert not chip.did("early")
     assert hidden <= 1
 
 
@@ -377,6 +408,7 @@ def test_a_wait_anywhere_in_a_sparse_hex_keeps_edges_and_neighbours(tmp_path, ch
         result = go(adapter, bind_hex(hexfile(*sections)), ["program"])
         assert (result["result"], result["safe_off"]) == ("PASS", True), (at, result)
         assert chip.memory == bytes(want) and half_words(chip) == written
+        assert not chip.did("early")
 
 
 @pytest.mark.parametrize("khz,half", [(100, 500), (500, 100), (1000, 50), (2000, 25), (3000, 17),
@@ -609,9 +641,9 @@ def test_a_refused_chip_is_a_failed_job(chip, program_file):
 
 
 def test_a_chip_that_stays_busy_is_a_failed_job_and_the_site_stays_usable(chip, program_file):
-    chip.fault("slow-chip=5000")
+    chip.fault("program-hangs=3")
     [(_, job)], _, _ = native_jobs(program_file, lambda r: ops_body(r, EPV, FW_A))
-    assert job["state"] != "success" and "SWD_TRANSFER_FAILED" in str(job["result"]["error"])
+    assert job["state"] != "success" and "FLASH_BUSY_TIMEOUT" in str(job["result"]["error"])
     assert chip.memory[:len(FW_A)] != FW_A
     chip.fault("")
     [(_, job)], _, _ = native_jobs(program_file, lambda r: ops_body(r, EPV, FW_A))

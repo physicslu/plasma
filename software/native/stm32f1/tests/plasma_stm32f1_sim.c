@@ -9,6 +9,12 @@
  * (issue 2031, seen with a logic analyzer): the next request is lost, and the
  * IP refuses everything until a line reset and a read of DPIDR.
  *
+ * A half-word that arrives while the Flash is busy waits on the bus, but the
+ * real chip can lose it without an error bit (issue 2031, seen with a logic
+ * analyzer): fault "lose-busy=N" loses the N-th one that has to wait. The trace
+ * says "early" for every half-word that is accepted before the program has taken
+ * the answer "not busy, no error" for the change before it.
+ *
  * PLASMA_SIM_FLASH   file with the real Flash (its size is the chip's size)
  * PLASMA_SIM_FAULT   comma-separated faults, see fault() calls below
  * PLASMA_SIM_TRACE   file that gets one line per change of the Flash and reset
@@ -70,7 +76,10 @@ static void note(const char *what, uint32_t a, uint32_t b)
 /* --- STM32F103 ------------------------------------------------------------ */
 static uint32_t cr = 0x80, sr, ar, keys, dhcsr, demcr, dbg_cr;
 static double flash_busy, bus_busy, reset_until = -1;
-static long programmed;
+static long programmed, waited;
+static bool posted_ready; /* the posted AP result says: not busy, no error */
+static bool seen_ready;   /* the program has taken such an answer */
+static unsigned changes;  /* an answer from before the last change does not count */
 
 static void core_reset(void)
 {
@@ -115,11 +124,19 @@ static bool bus_write(uint32_t a, uint32_t v, unsigned size)
         if (a - FLASH + size > flash_size || size != 2 || !(cr & 1u) || (cr & 0x80u))
             return false;
         /* The Flash holds the bus until the half-word before is finished. */
-        const double start = t_us > flash_busy ? t_us : flash_busy;
+        const bool waits = t_us < flash_busy;
+        const double start = waits ? flash_busy : t_us;
         bus_busy = start;
         long slow = (long)PROGRAM_US;
         fault("slow-chip", &slow);
-        flash_busy = start + (double)slow;
+        waited += waits;
+        if (waits && fault("lose-busy", &n) && waited == n) {
+            note("lost", a, v);
+            ++programmed;
+            return true;
+        }
+        n = 0;
+        flash_busy = fault("program-hangs", &n) && programmed == n ? 1e18 : start + (double)slow;
         const uint32_t offset = a - FLASH;
         const uint16_t half = (uint16_t)(v >> (8 * (a & 2u)));
         uint16_t old;
@@ -166,6 +183,7 @@ static bool bus_write(uint32_t a, uint32_t v, unsigned size)
             if (!(fault("erase-weak", &n) && (uint32_t)n == page))
                 memset(flash + page, 0xFF, 1024);
             note("erase", FLASH + page, 1024);
+            seen_ready = posted_ready = false, ++changes;
         }
         return true;
     case 0xE0042004: dbg_cr = v; return true;
@@ -190,12 +208,25 @@ static uint32_t held_value;
 static long transfers;
 static uint32_t half_period = 25, idle_clocks = 8;
 
+/* A half-word for the Flash is accepted now. */
+static void accept_write(void)
+{
+    if (tar < FLASH || tar >= FLASH + flash_size)
+        return;
+    if (!seen_ready)
+        note("early", tar, 0);
+    seen_ready = posted_ready = false, ++changes;
+}
+
+static bool answers_ready; /* this answer carries the state "not busy, no error" */
+
 /* returns the ACK: 1 OK, 2 WAIT, 4 FAULT, 7 none */
 static unsigned transfer(uint32_t cmd, uint32_t in, uint32_t *out)
 {
     const bool ap = cmd & 1u, read = cmd & 2u;
     const unsigned reg = (cmd >> 2 & 3u) * 4;
     long n = 0;
+    answers_ready = false;
     t_us += TRANSFER_CLOCKS * 2 * half_period / 100; /* the FPGA clock is 100 MHz */
     ++transfers;
     if (fault("dead", NULL) || (fault("lost", &n) && transfers > n))
@@ -244,6 +275,7 @@ static unsigned transfer(uint32_t cmd, uint32_t in, uint32_t *out)
     }
     n = 0;
     if (t_us < bus_busy && !held && ap && !read && reg == 12) {
+        accept_write();
         held = true, held_value = in; /* OK: accepted, not written yet */
         return 1;
     }
@@ -258,6 +290,7 @@ static unsigned transfer(uint32_t cmd, uint32_t in, uint32_t *out)
     }
     if (!ap) { /* RDBUFF */
         *out = posted;
+        answers_ready = posted_ready;
         return 1;
     }
     if (reg == 0 && !read) { csw = in; return 1; }
@@ -273,10 +306,14 @@ static unsigned transfer(uint32_t cmd, uint32_t in, uint32_t *out)
     if (read) {
         uint32_t v = 0;
         *out = posted;
+        answers_ready = posted_ready;
         ok = ok && bus_read(tar, &v);
         posted = v;
-    } else
+        posted_ready = ok && tar == 0x4002200C && !(v & 0x15u);
+    } else {
+        accept_write();
         ok = ok && bus_write(tar, in, size);
+    }
     if (!ok)
         sticky_error = true;
     if ((csw & 0x30u) == 0x10u) /* wraps inside 1 KiB */
@@ -285,7 +322,7 @@ static unsigned transfer(uint32_t cmd, uint32_t in, uint32_t *out)
 }
 
 /* --- register window of the SWD IP ----------------------------------------- */
-static struct { uint32_t meta, rx; } done[16];
+static struct { uint32_t meta, rx; bool ready; unsigned changes; } done[16];
 static unsigned head, count;
 static uint32_t mode, control, error, tx;
 static int ip_link; /* of the IP: 0 needs a line reset, 1 needs DPIDR, 2 connected */
@@ -343,11 +380,18 @@ static int wr(void *ctx, uint32_t address, uint32_t v)
         }
         const unsigned slot = (head + count++) % 16;
         done[slot].rx = rx;
+        done[slot].ready = ack == 1 && answers_ready;
+        done[slot].changes = changes;
         done[slot].meta = (v & 0xFFFF0000u) | (v & 2u && !(v & 0x100u) ? 0x80u : 0) | ack << 4 | status;
         return 0;
     }
     case 0x68: idle_clocks = v; return 0;
-    case 0x20: if (count) head = (head + 1) % 16, --count; return 0;
+    case 0x20:
+        if (count) {
+            seen_ready = seen_ready || (done[head].ready && done[head].changes == changes);
+            head = (head + 1) % 16, --count;
+        }
+        return 0;
     case 0x28: control = v & 1u; return 0;
     case 0x2C: error = 0; return 0;
     case 0x38: mode = v; return 0;

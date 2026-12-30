@@ -308,7 +308,12 @@ static int erase(uint32_t at, uint32_t length)
     return 0;
 }
 
-/* The Flash takes half-words. The other byte of an odd edge is written as 0xFF:
+/* ST PM0075, 2.3.3: one half-word, then wait for BSY = 0. The next one is not
+ * even queued before that answer is here: the chip can lose a half-word that
+ * arrives as BSY ends, without an error bit (issue 2031), and an ACK OK only
+ * says that the bus took it. unlock() and erase() end with the same check.
+ *
+ * The Flash takes half-words. The other byte of an odd edge is written as 0xFF:
  * the chip refuses (PGERR) a half-word that is not erased, so a programmed
  * neighbour cannot change. */
 static int program(uint32_t at, uint32_t length, const uint8_t *data)
@@ -316,20 +321,16 @@ static int program(uint32_t at, uint32_t length, const uint8_t *data)
     const uint32_t first = at & ~1u, last = (at + length + 1u) & ~1u;
     if (store(FLASH_CR, CR_PG))
         return fail("SWD_TRANSFER_FAILED");
-    for (uint32_t block = first; block < last;) {
-        const uint32_t room = block + (BLOCK - block % BLOCK), end = last < room ? last : room;
-        address(CSW_HALF, block);
-        for (uint32_t a = block; a < end; a += 2) {
-            const uint32_t low = a < at ? 0xFFu : data[a - at];
-            const uint32_t high = a + 1 < at + length ? data[a + 1 - at] : 0xFFu;
-            put(true, AP_DRW, (low | high << 8) << (8 * (a & 2u)));
-        }
+    for (uint32_t a = first; a < last; a += 2) {
+        const uint32_t low = a < at ? 0xFFu : data[a - at];
+        const uint32_t high = a + 1 < at + length ? data[a + 1 - at] : 0xFFu;
+        address(CSW_HALF, a);
+        put(true, AP_DRW, (low | high << 8) << (8 * (a & 2u)));
         get(false, DP_RDBUFF, NULL);
         if (flush())
             return fail("SWD_TRANSFER_FAILED");
         if (flash_ready(100, "FLASH_PROGRAM_ERROR"))
             return -1;
-        block = end;
     }
     if (store(FLASH_CR, 0))
         return fail("SWD_TRANSFER_FAILED");
