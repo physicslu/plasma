@@ -1103,7 +1103,10 @@ class SiteManager:
             if (worker["sessions"] == [] and sealed <= served
                     # What a killed operation left behind stays with its seal.
                     and self._worker_sites(worker["admission_record_sites"]) <= sealed
-                    and "not_ready" in worker and worker["not_ready"] is None
+                    and "not_ready" in worker and (worker["not_ready"] is None or any(
+                        row["driver_abi"] == "plasma_swd:5" and row["not_ready"] is None
+                        and physical <= self._worker_sites(row["supported_sites"])
+                        for row in worker.get("provider_adapters", ())))
                     and type(worker["epoch"]) is str and worker["epoch"]
                     and physical <= served
                     and all(sites[site] == "openocd" for site in physical)):
