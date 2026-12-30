@@ -640,8 +640,7 @@ class SiteWorkerCore:
             _, marker = recovery._marker(self.seal_dir, site)
             adapter = next((a for a in self._adapters if site in a.supported_sites
                             and a.name == (marker or {}).get("adapter")), None)
-            _require(adapter is not None or not getattr(self.adapter, "not_ready", None),
-                     "ENGINE_NOT_READY")
+            _require(not getattr(adapter or self.adapter, "not_ready", None), "ENGINE_NOT_READY")
             _require(adapter is not None, "SEAL_ADAPTER_UNKNOWN")
             _require(callable(getattr(adapter, "verify_safe_off", None)),
                      "SAFE_OFF_VERIFY_NOT_SUPPORTED")

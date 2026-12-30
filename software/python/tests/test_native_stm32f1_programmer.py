@@ -523,6 +523,33 @@ def test_a_refused_chip_is_a_failed_job(chip, program_file):
     assert chip.memory == OLD
 
 
+def test_a_sealed_site_is_proven_and_opened_by_the_program_that_sealed_it(chip, program_file):
+    async def scenario():
+        with native_stack(program_file) as (stack, resource, openocd):
+            async with stack:
+                await entered(stack, openocd)
+
+                def ask(op, **fields):
+                    return stack.core.handle({"protocol": worker.PROTOCOL, "op": op, **fields},
+                                             (os.getpid(), os.getuid(), os.getgid()), "control")
+                chip.fault("no-safe-off")
+                _, job = await submit(stack, ops_body(resource, EPV, FW_A))
+                assert job["state"] != "success"
+                assert ask("status")["result"]["sealed_sites"] == [2]
+                assert not ask("verify_site", site=2)["ok"]  # still unproven
+                chip.fault("")
+                native_adapter = stack.core._adapters[1]
+                native_adapter.not_ready = "X"
+                assert ask("verify_site", site=2)["error"] == "ENGINE_NOT_READY"
+                native_adapter.not_ready = None
+                reply = ask("verify_site", site=2)
+                assert reply["ok"], reply
+                assert ask("status")["result"]["sealed_sites"] == []
+                assert stack.sim.argvs == []
+                assert not any("=0x08" in part for part in stack.native_argvs[-1])
+    run(scenario())
+
+
 # ---------------------------------------------------------------- no fallback
 
 def test_without_the_program_the_route_is_refused_and_openocd_is_not_used(chip, program_file):
