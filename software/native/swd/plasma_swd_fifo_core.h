@@ -66,6 +66,8 @@ struct plasma_swd_fifo {
     bool discarded; /* a latched RTL error discarded unexecuted commands */
     bool admitted;
     bool blocked;
+    bool ap_write_open; /* an AP write is queued and not yet confirmed */
+    bool posted_read; /* the DP holds the result of an accepted AP read */
     /* Diagnostics of the last completion that ended a run (not authority). */
     uint32_t last_meta;
     uint32_t last_levels;
@@ -109,6 +111,9 @@ int plasma_swd_fifo_queue_line_reset(struct plasma_swd_fifo *s);
  * when MODE reads 0 afterwards (or already was). Never enables the Site. */
 int plasma_swd_fifo_recover_off(struct plasma_swd_fifo *s, int *recovered);
 
-/* Complete bounded ordered transfers; no auto-retry, no ACK fabrication. */
+/* Complete bounded ordered transfers. OK also means that every AP write is
+ * finished without an error: a DP RDBUFF read is added where the queue does
+ * not prove it. Only transfers refused with WAIT, and those refused behind
+ * it, are sent again (bounded); accepted ones never are. */
 int plasma_swd_fifo_run(struct plasma_swd_fifo *s);
 #endif

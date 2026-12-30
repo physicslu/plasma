@@ -23,7 +23,10 @@ struct fake_bus {
     uint32_t max_outstanding; /* completions + unexecuted, ever observed */
     bool latched;             /* PARITY/TIMEOUT/ABORT latch (fault_q) */
     bool no_orun;             /* target without ORUNDETECT */
-    bool orun;                /* DP overrun: WAIT every transfer until ABORT */
+    bool orun;                /* STICKYORUN: FAULT every transfer until ABORT */
+    uint32_t pushed[8];       /* the first commands */
+    uint32_t last_abort;      /* value of the last ABORT write */
+    uint32_t tx;
     uint32_t inject_at, inject_status, inject_ack; /* Nth push (1-based) */
 };
 
@@ -90,6 +93,8 @@ static int fake_write(void *ctx, uint32_t address, uint32_t v)
         } else
             f->status = v & 1u;
     }
+    if (off == 0x10u)
+        f->tx = v;
     if (off == 0x64u)
         f->swj_len = v;
     if (off == 0x2Cu && v == 1u) { /* RW1C needs an empty command FIFO */
@@ -101,8 +106,10 @@ static int fake_write(void *ctx, uint32_t address, uint32_t v)
         f->stage[(off - 0x44u) / 4u] = v;
     if (off == 0x14u) {
         f->pushed_cmd = v & 0x1FFu;
-        if (f->push_count < 8u)
+        if (f->push_count < 8u) {
             f->idle_at_push[f->push_count] = f->idle;
+            f->pushed[f->push_count] = f->pushed_cmd;
+        }
         ++f->push_count;
         const bool swj = (v & 0x100u) != 0;
         const bool reading = !swj && (v & 2u) != 0;
@@ -110,15 +117,18 @@ static int fake_write(void *ctx, uint32_t address, uint32_t v)
         if (f->latched) {
             ++f->unexecuted; /* dispatch stopped: no completion */
         } else {
-            if (abort)
+            if (abort) {
                 ++f->aborts;
+                f->last_abort = f->tx;
+            }
             uint32_t ack = f->ack ? f->ack : (swj ? 0u : 1u);
             uint32_t status = f->completion_status;
             if (!swj && !abort && (f->wait_left || f->orun)) {
-                if (!f->orun) /* overrun WAITs do not consume real WAITs */
+                /* ARM IHI 0031G B4.2.6: WAIT once, then FAULT. */
+                if (!f->orun)
                     --f->wait_left;
-                ack = 2u;
-                status = 3u;
+                ack = f->orun ? 4u : 2u;
+                status = f->orun ? 4u : 3u;
                 f->orun = !f->no_orun;
             }
             if (abort)
@@ -186,12 +196,14 @@ static void test_two_sites_ordered_reads_and_writes(void)
     assert(plasma_swd_fifo_run(&site1) == 0);
     assert(plasma_swd_fifo_run(&site2) == 0);
     assert(got1 == 0x1BA01477u && got2 == got1);
-    assert(a.push_count == 2u && b.push_count == 1u);
-    assert(a.pushed_cmd == 0x0Du && b.pushed_cmd == 0x02u);
+    /* The queue of a ends with an AP write: RDBUFF confirms it. */
+    assert(a.push_count == 3u && b.push_count == 1u);
+    assert(a.pushed[1] == 0x0Du && a.pushed[2] == 0x0Eu &&
+           b.pushed_cmd == 0x02u);
     assert(a.word_writes == a.barriers);
     assert(b.word_writes == b.barriers);
     assert(plasma_swd_fifo_run(&site1) == 0);
-    assert(a.push_count == 2u); /* no replay */
+    assert(a.push_count == 3u); /* no replay */
 }
 
 static void test_exact_atomic_swj_and_negative_inputs(void)
@@ -250,13 +262,13 @@ static void test_ap_delay_hint_programs_idle_cycles_only_on_change(void)
     assert(plasma_swd_fifo_queue_read(&t, 0x1Eu, &idr, 8u) == 0);
     assert(plasma_swd_fifo_queue_write(&t, 0x3Au, 1u, 8u) == 0);
     assert(plasma_swd_fifo_run(&t) == 0);
-    assert(g.idle_writes == 0u && g.push_count == 2u);
+    assert(g.idle_writes == 0u && g.push_count == 3u);
 }
 
 static void test_wait_is_retried_after_dp_abort(void)
 {
     /* STM32 AHB-AP may answer WAIT while the bus is busy: the transfer was
-     * not accepted, so clear sticky/overrun (ABORT 0x1E) and retry it. */
+     * not accepted, so clear the overrun only (ABORT 0x10) and retry it. */
     struct fake_bus f;
     struct plasma_swd_fifo s;
     setup(&f, &s, 2);
@@ -266,9 +278,10 @@ static void test_wait_is_retried_after_dp_abort(void)
     assert(plasma_swd_fifo_queue_write(&s, 0x3Au, 7u, 8u) == 0);
     assert(plasma_swd_fifo_run(&s) == 0);
     assert(v == 0x1BA01477u && !s.blocked);
-    /* Pipelined: the read WAITs, the already-pushed write is WAITed by the
-     * DP overrun (ORUNDETECT); each round = ABORT + both re-pushed. */
-    assert(f.aborts == 3u && f.push_count == 2u + 3u * (1u + 2u));
+    /* Pipelined: the read WAITs; the write and RDBUFF behind it get FAULT
+     * (STICKYORUN); each round = ABORT + all three re-pushed. */
+    assert(f.aborts == 3u && f.push_count == 3u + 3u * (1u + 3u));
+    assert(f.last_abort == 0x10u);
     assert(f.q_count == 0u);
     /* Persistent WAIT: bounded retries, then the Site is blocked. */
     f.wait_left = 1000u;
@@ -307,7 +320,7 @@ static void test_pipeline_error_mid_batch(void)
         for (unsigned int i = 0; i < 10u; ++i)
             assert(plasma_swd_fifo_queue_write(&s, 0x3Au, i, 8u) == 0);
         assert(plasma_swd_fifo_run(&s) == PLASMA_SWD_ACK_FAULT);
-        assert(f.push_count == 10u && f.q_count == 0u && !s.blocked);
+        assert(f.push_count == 11u && f.q_count == 0u && !s.blocked);
     }
     /* 3. WAIT without ORUNDETECT: a later transfer completed OK, i.e. ran
      * out of order -> reported, never retried. */
@@ -320,7 +333,7 @@ static void test_pipeline_error_mid_batch(void)
         assert(plasma_swd_fifo_queue_write(&s, 0x3Au, 1u, 8u) == 0);
         assert(plasma_swd_fifo_queue_write(&s, 0x3Au, 2u, 8u) == 0);
         assert(plasma_swd_fifo_run(&s) == PLASMA_SWD_BAD_RESPONSE);
-        assert(f.push_count == 2u && f.aborts == 0u && f.q_count == 0u);
+        assert(f.push_count == 3u && f.aborts == 0u && f.q_count == 0u);
     }
 }
 
@@ -337,7 +350,7 @@ static void test_half_period_program_and_bounds(void)
     const uint32_t pushes = f.push_count;
     assert(plasma_swd_fifo_queue_write(&s, 0x3Au, 1u, 0u) == 0);
     assert(plasma_swd_fifo_set_half_period(&s, 25u) == 0); /* flushes first */
-    assert(s.count == 0u && f.push_count == pushes + 1u);
+    assert(s.count == 0u && f.push_count == pushes + 2u); /* + RDBUFF */
 }
 
 static void test_discarded_read_runs_on_wire_without_publication(void)
@@ -372,10 +385,10 @@ static void test_wait_fault_no_replay_and_pointer_safety(void)
         assert(plasma_swd_fifo_run(&s) ==
                (mode ? PLASMA_SWD_ACK_FAULT : PLASMA_SWD_ACK_WAIT));
         assert(read_result == 0xC0FFEEu); /* not published on failure */
-        /* Pipelined: both were pushed; the write's completion (FAULT, or
+        /* Pipelined: both and RDBUFF were pushed; the write's completion (FAULT, or
          * WAIT) is drained, never re-pushed. WAIT adds one ABORT, which
          * itself WAITs here -> blocked. */
-        assert(f.push_count == (mode ? 2u : 3u) && f.q_count == 0u);
+        assert(f.push_count == (mode ? 3u : 4u) && f.q_count == 0u);
         if (mode) {
             /* FAULT is target-side: the Site stays usable so OpenOCD can
              * reconnect (line reset + DPIDR + ABORT). */
@@ -388,7 +401,7 @@ static void test_wait_fault_no_replay_and_pointer_safety(void)
         } else {
             /* WAIT on the DP ABORT itself is not recoverable -> blocked. */
             assert(plasma_swd_fifo_run(&s) == PLASMA_SWD_NOT_READY);
-            assert(f.push_count == 3u);
+            assert(f.push_count == 4u);
         }
     }
     /* No-ACK / parity / timeout: completion released, RTL latch cleared
@@ -449,7 +462,7 @@ static void test_fifo_queue_bounds_and_tags(void)
     assert(plasma_swd_fifo_queue_write(&s, 0x3Au, 0u, 0u) == 0);
     assert(plasma_swd_fifo_queue_write(&s, 0x3Au, 1u, 0u) == 0);
     assert(plasma_swd_fifo_run(&s) == 0);
-    assert(s.next_tag == 2u && f.push_count == base_push + 2u);
+    assert(s.next_tag == 3u && f.push_count == base_push + 3u);
     /* A failed automatic flush is reported by the next run(). */
     for (unsigned int i = 0; i < PLASMA_SWD_MAX_QUEUE; ++i)
         assert(plasma_swd_fifo_queue_write(&s, 0x3Au, i, 0u) == 0);
@@ -460,6 +473,28 @@ static void test_fifo_queue_bounds_and_tags(void)
     assert(!s.blocked && s.count == 0u); /* the triggering op is not queued */
     assert(plasma_swd_fifo_run(&s) == PLASMA_SWD_ACK_FAULT); /* deferred */
     assert(s.count == 0u && plasma_swd_fifo_run(&s) == 0);
+}
+
+static void test_full_queue_of_writes_is_confirmed_once(void)
+{
+    struct fake_bus f;
+    struct plasma_swd_fifo s;
+    setup(&f, &s, 1);
+    for (unsigned int i = 0; i < PLASMA_SWD_MAX_QUEUE; ++i)
+        assert(plasma_swd_fifo_queue_write(&s, 0x3Au, i, 0u) == 0);
+    assert(f.push_count == 0u);
+    assert(plasma_swd_fifo_run(&s) == 0); /* no room left for RDBUFF */
+    assert(f.push_count == PLASMA_SWD_MAX_QUEUE + 1u && f.pushed_cmd == 0x0Eu);
+    assert(plasma_swd_fifo_run(&s) == 0);
+    assert(f.push_count == PLASMA_SWD_MAX_QUEUE + 1u);
+    /* A failure is reported by this run() and only by this one. */
+    for (unsigned int i = 0; i < PLASMA_SWD_MAX_QUEUE; ++i)
+        assert(plasma_swd_fifo_queue_write(&s, 0x3Au, i, 0u) == 0);
+    f.ack = 4u;
+    f.completion_status = 4u;
+    assert(plasma_swd_fifo_run(&s) == PLASMA_SWD_ACK_FAULT);
+    const uint32_t pushes = f.push_count;
+    assert(plasma_swd_fifo_run(&s) == 0 && f.push_count == pushes);
 }
 
 static void test_new_fifo_rejects_prior_normal_mode_and_unknown_completion(void)
@@ -549,6 +584,7 @@ int main(void)
     test_discarded_read_runs_on_wire_without_publication();
     test_wait_fault_no_replay_and_pointer_safety();
     test_fifo_queue_bounds_and_tags();
+    test_full_queue_of_writes_is_confirmed_once();
     test_new_fifo_rejects_prior_normal_mode_and_unknown_completion();
     test_line_reset_encoding_and_stale_recover_off();
     puts("PLASMA_NATIVE_SWD_C_HOST_ONLY_PASS");

@@ -15,6 +15,7 @@ NOT ARMv7 access width, PS7/AXI Interconnect, Linux mapping or Z2 HIL.
 import ctypes
 import os
 import sys
+from collections import deque
 from ctypes import (CFUNCTYPE, POINTER, Structure, byref, c_bool, c_int,
                     c_size_t, c_uint, c_uint8, c_uint16, c_uint32, c_void_p)
 from pathlib import Path
@@ -55,7 +56,8 @@ class Fifo(Structure):
                 ("next_tag", c_uint32), ("count", c_uint32),
                 ("idle_cycles", c_uint32), ("deferred_rc", c_int),
                 ("discarded", c_bool), ("admitted", c_bool),
-                ("blocked", c_bool), ("last_meta", c_uint32),
+                ("blocked", c_bool), ("ap_write_open", c_bool),
+                ("posted_read", c_bool), ("last_meta", c_uint32),
                 ("last_levels", c_uint32),
                 ("pending", QueueOp * MAX_QUEUE)]
 
@@ -80,6 +82,102 @@ class EdgePhaseTarget(VirtualSWDTarget):
             self.pending.popleft()
         if self.after_response == "write":
             self.pending.extend([(False, 1, "turn_write")] * self.turnaround)
+
+
+class BufferedTarget(EdgePhaseTarget):
+    """A DP with an AP that needs time and a write buffer (ARM IHI 0031G
+    B4.2.7). Stricter than the base fixture, never more tolerant.
+
+    ``busy`` is the number of SWCLK edges one AP access takes (or a callable
+    that returns it) and ``depth`` the number of AP writes the DP buffers.
+    OK to a write means "accepted" only. A buffered write is dropped, with
+    WDATAERR, by a DPIDR or CTRL/STAT read, an ABORT write, or an access that
+    failed before it. The result of an AP read is lost by any write after it.
+    """
+
+    def __init__(self, depth=0, busy=0):
+        super().__init__()
+        self.depth, self.busy = depth, busy
+        self.active = None      # [clocks left, is read, value, lost]
+        self.buffer = deque()
+        self.accepted, self.executed, self.dropped = [], [], []
+        self.bus_errors = set()
+        self.read_values = None  # iterator: a new value for every AP read
+        self.dlcr = 0
+
+    @property
+    def idle(self):
+        return self.active is None and not self.buffer
+
+    def _start(self, read, value):
+        clocks = self.busy() if callable(self.busy) else self.busy
+        self.active = [clocks, read, value, False]
+        if not clocks:
+            self._finish()
+
+    def _finish(self):
+        _, read, value, lost = self.active
+        self.active = None
+        if read:
+            value = next(self.read_values) if self.read_values else self.scratch
+            self.posted = 0xDEADBEEF if lost else value
+        elif value in self.bus_errors:
+            self.control |= 32
+            self._drop()
+        else:
+            self.scratch = value
+            self.executed.append(value)
+
+    def _drop(self):
+        if self.buffer:
+            self.control |= 128
+            self.dropped.extend(self.buffer)
+            self.buffer.clear()
+
+    def rising(self, host_oe, host_value):
+        if self.active:
+            self.active[0] -= 1
+            if self.active[0] <= 0:
+                self._finish()
+        if self.active is None and self.buffer:
+            self._start(False, self.buffer.popleft())
+        return super().rising(host_oe, host_value)
+
+    def _ack(self):
+        ap, read, addr = self.request
+        if not self.ack_script:
+            if not ap and (addr == 0 or (read and addr == 4)):
+                self._drop()
+            elif not self.control & 0xB2 and not self.idle and not (
+                    ap and not read and len(self.buffer) < self.depth):
+                self.ack_script.append(2)
+        return super()._ack()
+
+    def _read_value(self):
+        if not self.request[0]:
+            return super()._read_value()
+        result = self.resend = self.posted
+        self.control |= 64
+        self._start(True, None)
+        return result
+
+    def _commit_write(self, data):
+        ap, _, addr = self.request
+        if self.active and self.active[1]:
+            self.active[3] = True
+        if not ap and addr == 4 and self.select & 15:
+            self.dlcr = data
+            self.posted = 0xDEADBEEF
+        elif ap:
+            self.writes.append((ap, addr, data))
+            self.accepted.append(data)
+            self.posted = 0xDEADBEEF
+            if self.idle:
+                self._start(False, data)
+            else:
+                self.buffer.append(data)
+        else:
+            super()._commit_write(data)
 
 
 def load_library():
@@ -139,10 +237,10 @@ AP0_R = swd_cmd(True, True, 0)
 class Bench:
     """AXI BFM + clocked SWD target + ctypes-bound production C core."""
 
-    def __init__(self, dut, lib):
+    def __init__(self, dut, lib, target=None):
         self.d = dut
         self.lib = lib
-        self.target = EdgePhaseTarget()
+        self.target = target or EdgePhaseTarget()
         self.log = []          # (op, offset, value, resp) for every MMIO
         self.errors = []       # exceptions raised inside C callbacks
         self.max_cmd_level = 0
