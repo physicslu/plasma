@@ -144,6 +144,28 @@ def judge(order: dict[str, Any], book: list[dict[str, Any]], record: list[dict[s
                    "jobs_at_the_manager": len(sent), "jobs_at_the_ppus": None if jobs is None else sum(jobs.values())}
 
 
+def voided(order: str, book: list[dict[str, Any]], logs: Path | None) -> set[tuple[str, int, str]]:
+    """(PPU, Site, cycle_id) of each load that the log of the Manager shows EMPTY until the durable group of a
+    session start gave its Site another number, that no RUN.INTENT has, and whose IC only came back."""
+    files = logs.glob("**/production-*/*.log") if logs else ()
+    lines = sorted({line for file in files for line in file.read_text(encoding="utf-8").splitlines() if "\t" in line})
+    now, start, void, begun = {}, None, set(), set()
+    for name, data in ((line.split(" ", 5)[4], json.loads(line.partition("\t")[2])) for line in lines):
+        if name == "BATCH.ACCEPTED":
+            start = data.get("group")
+        elif name == "RUN.INTENT":
+            begun.add(data["reservation"].get("unit"))
+        for key, site in (data.get("new") or data.get("set") or {}).items() if data.get("key") == order else ():
+            if key.startswith("site:"):
+                if (name, now.get(key, {}).get("state")) == ("WORK_ORDER.LOAD", "EMPTY") and start == data.get("group") is not None:
+                    ppu, _, number = key[5:].rpartition("#")
+                    void.add((ppu, int(number), now[key]["cycle_id"]))
+                now[key] = site
+    went = {ic: [b["to"] for b in book if b["ic"] == ic] for ic in {b["ic"] for b in book}}
+    back = {(b["ppu"], b["site"], b.get("cycle_id")) for b in book if went[b["ic"]] == ["SOCKET", "RETURNED"]}
+    return {load for load in void & back if load[2] not in begun}
+
+
 def percentiles(values: list[float]) -> dict[str, float] | None:
     values = sorted(values)
     return {f"p{p}": values[min(len(values) - 1, len(values) * p // 100)] for p in (50, 95, 99)} if values else None
@@ -153,6 +175,7 @@ def report(folder: Path, ppu_logs: Path | None = None) -> dict[str, Any]:
     """Judge a run, also one that was killed, and write report.json."""
     head = json.loads((folder / "run.json").read_text())
     events, orders, broken, open_ends = read_lines(folder / "events.jsonl"), [], [], []
+    void: set[tuple[str, int, str]] = set()
     answers = Counter(e["answer"] for e in events if e["kind"] == "message")
     ready = {e["cycle_id"]: e["t"] for e in events if (e.get("event"), e.get("answer")) == (READY, "ACCEPTED")}
     sessions = {e["batch"] for e in events if e["kind"] == "session" and e.get("batch")}
@@ -173,10 +196,15 @@ def report(folder: Path, ppu_logs: Path | None = None) -> dict[str, Any]:
         if good and good[-1] > good[0]:
             facts["good_units_per_hour"] = round((len(good) - 1) / (good[-1] - good[0]) * 3600)
         orders.append({"id": line["id"], "ppus": aliases, **facts, "rules": rules})
+        if all(rules.values()):                             # with the logs of the PPUs, and all accounts agree
+            void |= voided(line["id"], book, ppu_logs)
         broken += [f"{line['id']}: {name}" for name, ok in rules.items() if ok is False and not name.startswith("K7")]
         if rules["K7 the order ended and no IC is left inside"] is False:
             open_ends.append(f"{line['id']}: {order['status']}")
-    unexpected = {answer: n for answer, n in answers.items() if answer not in EXPECTED}
+    unexpected = Counter(
+        e["answer"] for e in events if e["kind"] == "message" and e["answer"] not in EXPECTED
+        and not (e["answer"] == "handler_event_stale" and e["event"] == READY
+                 and (e["ppu"], e["site"], e["cycle_id"]) in void))
     broken += [f"K8 refusal nobody expects: {answer} x {n}" for answer, n in unexpected.items()]
     faults: dict[str, Any] = {fault["kind"]: Counter() for fault in json.loads(
         (folder / "scenario.json").read_text()).get("faults", ())}
