@@ -226,7 +226,7 @@ def test_padding_never_changes_a_programmed_neighbour(tmp_path, chip, program_fi
     ("id=0x20036414", "FLASH_DEVICE_ID_MISMATCH"), ("kib=128", "FLASH_CAPACITY_MISMATCH"),
     ("kib=32", "FLASH_CAPACITY_MISMATCH"), ("kib=0xffff", "FLASH_CAPACITY_MISMATCH"),
     ("rdp", "FLASH_READ_PROTECTED"), ("wrp=1", "FLASH_WRITE_PROTECTED"),
-    ("dead", "TARGET_NOT_CONNECTED"), ("wait-forever", "SWD_TARGET_WAIT"),
+    ("dead", "TARGET_NOT_CONNECTED"), ("wait-forever", "TARGET_HALT_FAILED"),
     ("no-halt", "TARGET_RESET_HALT_FAILED"), ("locked", "FLASH_UNLOCK_FAILED")])
 def test_a_wrong_or_protected_chip_is_refused_before_erase(tmp_path, chip, program_file, fault,
                                                            code):
@@ -288,79 +288,84 @@ def test_a_failure_is_never_a_pass_and_ends_safe(tmp_path, chip, program_file, f
     assert locked or fault.startswith("lost"), "the Flash stays unlocked"
 
 
-def after_the_wait(chip) -> tuple[list[list[str]], list[list[str]]]:
-    """What the chip did before and after its first WAIT."""
-    seen = chip.did("wait", "after-wait", "refused", "erase", "program", "safe-off")
-    first = next((n for n, line in enumerate(seen) if line[0] == "wait"), len(seen))
-    return seen[:first], seen[first:]
+def half_words(chip) -> list[int]:
+    """The half-words that reached the Flash, in this order."""
+    return [int(line[1], 16) - BASE for line in chip.did("program")]
 
 
 @pytest.mark.parametrize("khz", [500, 2000, 5000, 12500])
-def test_a_chip_slower_than_its_data_sheet_ends_as_a_fail_and_nothing_is_sent_again(
-        tmp_path, chip, program_file, khz):
-    chip.fault("slow-chip=400")
+@pytest.mark.parametrize("size", [8, 32, 1500])  # 4 and 16 half-words, and two pages
+def test_a_busy_flash_refuses_and_every_half_word_arrives_once(tmp_path, chip, program_file, khz,
+                                                               size):
+    """No pause between half-words: the chip refuses the next one until it is ready."""
+    adapter, _, _ = make_adapter(tmp_path, program_file, khz)
+    result = go(adapter, bind(d(size)))
+    assert (result["result"], result["safe_off"]) == ("PASS", True), result
+    pages = (size + PAGE - 1) // PAGE * PAGE
+    assert chip.memory == d(size) + b"\xff" * (pages - size) + OLD[pages:]
+    assert half_words(chip) == list(range(0, size, 2))
+    assert not chip.did("dropped")
+    # A WAIT is answered with ABORT 0x10 only: it keeps the proof of a lost write.
+    # At 500 kHz one transfer takes longer than the chip needs, so there is no WAIT.
+    waits = khz > 500
+    assert bool(chip.did("wait")) == waits
+    assert ("0x00000010" in {line[1] for line in chip.did("abort")}) == waits
+    assert {line[1] for line in chip.did("abort")} <= {"0x0000001e", "0x00000010"}
+
+
+@pytest.mark.parametrize("khz", [2000, 5000, 12500])
+def test_a_chip_that_stays_busy_too_long_ends_as_a_fail(tmp_path, chip, program_file, khz):
+    """An accepted write that the port drops is seen (WDATAERR) and is never a PASS."""
+    chip.fault("slow-chip=5000")
     adapter, _, _ = make_adapter(tmp_path, program_file, khz)
     result = go(adapter, bind(d(1500)), finalization="RESET_RUN")
     assert (result["result"], result["code"], result["failed_step"]) == (
-        "FAIL", "SWD_TARGET_WAIT", "program"), result
+        "FAIL", "SWD_TRANSFER_FAILED", "program"), result
     assert result["safe_off"] is True
     assert result["finalization"]["execution"] == "NOT_EXECUTED"
-    before, after = after_the_wait(chip)
-    written = [int(line[1], 16) - BASE for line in before if line[0] == "program"]
-    assert written and written == list(range(0, 2 * len(written), 2)), "each half-word once"
-    assert not [line for line in after if line[0] in ("erase", "program")]
-    part = 2 * len(written)  # a part of the first page, and nothing else
-    assert chip.memory == d(1500)[:part] + b"\xff" * (2 * PAGE - part) + OLD[2 * PAGE:]
-    assert int(after[-1][2], 16) & 0x80, "the Flash stays unlocked"
+    written = half_words(chip)
+    assert len(written) == len(set(written)) < 750
+    assert int(chip.did("safe-off")[-1][2], 16) & 0x80, "the Flash stays unlocked"
 
 
-def test_a_wait_anywhere_never_repeats_a_command_and_never_passes_a_changed_flash(
-        tmp_path, chip, program_file):
-    """The IP cannot finish a WAIT: the port loses step and the IP wants a line reset."""
+def test_an_fpga_image_without_the_data_phase_still_fails(tmp_path, chip, program_file):
+    chip.fault("old-ip")
+    adapter, _, _ = make_adapter(tmp_path, program_file)
+    result = go(adapter, bind(d(1500)))
+    assert (result["result"], result["code"]) == ("FAIL", "SWD_TRANSFER_FAILED"), result
+    assert result["safe_off"] is True
+    assert len(half_words(chip)) == len(set(half_words(chip)))
+
+
+def test_a_wait_anywhere_is_recovered_and_nothing_is_done_twice(tmp_path, chip, program_file):
     adapter, _, _ = make_adapter(tmp_path, program_file)
     assert go(adapter, bind(d(1100)))["result"] == "PASS"
-    total, phases, lost_step = int(chip.did("time-us-and-transfers")[-1][2], 16), set(), 0
-    for at in [*range(8, 60), *range(60, total, 37)]:
+    total, erased = int(chip.did("time-us-and-transfers")[-1][2], 16), chip.did("erase")
+    hidden = 0
+    for at in [*range(8, 60), *range(60, total, max(37, total // 60))]:
         chip.flash.write_bytes(OLD)
         chip.log.unlink()
         chip.fault(f"wait-at={at}")
         result = go(adapter, bind(d(1100)))
-        before, after = after_the_wait(chip)
-        changed = [line for line in before if line[0] in ("erase", "program")]
-        if not after:  # this transfer is one that a port never answers with WAIT
-            assert result["result"] == "PASS"
+        if result.get("code") == "TARGET_RESET_HALT_FAILED":  # it hid the proof of the reset
+            assert chip.memory == OLD and not chip.did("erase", "program")
+            hidden += 1
             continue
-        assert result["safe_off"] is True and sum(
-            line[0] == "wait" for line in after) <= 16  # those already on their way
-        if result["result"] == "PASS":  # a read during the reset, before the first change
-            assert not changed and chip.memory[:1100] == d(1100)
-            continue
-        if result["code"] == "TARGET_RESET_HALT_FAILED":  # it hid the proof of the reset
-            assert not changed and chip.memory == OLD
-            continue
-        assert result["code"] == "SWD_TARGET_WAIT", (at, result)
-        assert not [line for line in after if line[0] in ("erase", "program")], at
-        assert len(changed) == len({line[1] for line in changed if line[0] == "program"}) + sum(
-            line[0] == "erase" for line in changed)
-        phases.add(result["failed_step"])
-        # As on the real wire: WAIT, no answer to the next command, all others refused.
-        lost_step += after[1][::2] == ["after-wait", "0x7"] and after[2][0] == "refused"
-        assert int(after[-1][2], 16) & 0x80, "the Flash stays unlocked"
-    assert phases == {"erase", "program", "verify"} and lost_step
+        assert (result["result"], result["safe_off"]) == ("PASS", True), (at, result)
+        assert chip.memory[:2 * PAGE] == d(1100) + b"\xff" * (2 * PAGE - 1100)
+        assert half_words(chip) == list(range(0, 1100, 2)) and chip.did("erase") == erased
+    assert hidden <= 1
 
 
 @pytest.mark.parametrize("khz,half", [(100, 500), (500, 100), (1000, 50), (2000, 25), (3000, 17),
                                       (4000, 13), (5000, 10), (8000, 7), (12500, 4), (100000, 4)])
-def test_the_busy_flash_is_waited_for_at_every_swd_clock(tmp_path, chip, program_file, khz, half):
-    """Model only: signal quality above 2 MHz needs a hardware test."""
+def test_the_swd_clock_is_never_faster_than_asked(tmp_path, chip, program_file, khz, half):
+    """Model only: signal quality above 5 MHz needs a hardware test."""
     adapter, _, _ = make_adapter(tmp_path, program_file, khz)
     assert go(adapter, bind(d(4095)))["result"] == "PASS"
     assert chip.memory[:4095] == d(4095)
-    assert int(chip.did("half")[-1][1], 16) == half  # never faster than asked, 12.5 MHz at most
-    # DS5319: a half-word takes 70 us at most. The same distance at every clock, and no WAIT.
-    shortest = int(chip.did("shortest-ns-between-half-words")[-1][1], 16)
-    assert 80_000 <= shortest < 80_000 + 54 * 20 * half  # one more command at most
-    assert chip.did("wait") == []
+    assert int(chip.did("half")[-1][1], 16) == half  # 12.5 MHz at most
+    assert half_words(chip) == list(range(0, 4095, 2)) and not chip.did("dropped")
 
 
 def test_erase_only_that_leaves_data_fails(tmp_path, chip, program_file):
@@ -581,10 +586,10 @@ def test_a_refused_chip_is_a_failed_job(chip, program_file):
     assert chip.memory == OLD
 
 
-def test_a_wait_of_the_chip_is_a_failed_job_and_the_site_stays_usable(chip, program_file):
-    chip.fault("slow-chip=400")
+def test_a_chip_that_stays_busy_is_a_failed_job_and_the_site_stays_usable(chip, program_file):
+    chip.fault("slow-chip=5000")
     [(_, job)], _, _ = native_jobs(program_file, lambda r: ops_body(r, EPV, FW_A))
-    assert job["state"] != "success" and "SWD_TARGET_WAIT" in str(job["result"]["error"])
+    assert job["state"] != "success" and "SWD_TRANSFER_FAILED" in str(job["result"]["error"])
     assert chip.memory[:len(FW_A)] != FW_A
     chip.fault("")
     [(_, job)], _, _ = native_jobs(program_file, lambda r: ops_body(r, EPV, FW_A))
