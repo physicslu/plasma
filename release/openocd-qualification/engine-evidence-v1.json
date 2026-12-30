@@ -133,6 +133,13 @@
         "artifact_id": 15987018325,
         "artifact_name": "unified-openocd-software-qualification-armv7l-13f750559024bef12d0bf8175cc38df41d8a465b",
         "artifact_digest": "sha256:6fd5760458f39c0380dced3186f36b6e5f14ff2a08756abf96b6272174214781"
+      },
+      "i2039-engine": {
+        "run_id": 52710073309,
+        "head": "2a1e1228761db526731f69930164a32b500cb3a7",
+        "artifact_id": 18224405447,
+        "artifact_name": "unified-openocd-software-qualification-armv7l-4e9263654b0f55b281ae2e79eb0b311cde80b930",
+        "artifact_digest": "sha256:c691ecae655cabb5b8d76a04e90ddc8a1d4ba7022418921ea832462e7ec239a8"
       }
     },
     "routes": {
@@ -515,6 +522,411 @@
           "physical_programming_qualified": false
         }
       }
+    },
+    "later_routes": {
+      "stm32f103": [
+        {
+          "source": "i2039-engine",
+          "inputs": {
+            "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+            "release/plasma-openocd-engine-artifacts.json": "0ecf27830eff833e5fc9c5519ce922f1edfd9abc",
+            "scripts/openocd-runtime.py": "794b531e188a52326550016e13bbbe6717813545",
+            "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
+            "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
+            "data/ic-support/validate_stm32f103_openocd_real_binary.py": "d97a0d40a414f4f88153a9c40fc70207dda7cbae",
+            "data/ic-support/manufacturer-baseline/stm32f103c8t6-manufacturer-only-v1.json": "fff134baad812004c60c1e0de48ff4175378a406",
+            "data/ic-support/manufacturer-baseline/stm32f103c8t6-manufacturer-only-v1.lock.json": "c06a9d1e31dd6496008a167478d253a7bfd9625e",
+            "data/ic-support/bindings/stm32f103c-pilot-v0.json": "4cb9f27e1ae53b7d409ea99cfc9d0133bbf75611",
+            "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json": "17e39dd37a3371c352c3825c5631e65b9867e9a0"
+          },
+          "report": {
+            "adapter_initialization_requested": false,
+            "automatic_init_disabled": true,
+            "binary_sha256": "e33bbd59f72615323fecb08b172a0fbce08e2718abaeb6be7d9b6f1f6782c483",
+            "board_config_loaded": false,
+            "config_only_noinit": "1",
+            "dummy_cfg_sha256": "6ccdaf8c3f39cd457b9687791009f32db65064268088537e3c9066d391ef6ec7",
+            "engine": {
+              "artifact_sha256": "44d038af1dcd6983bfae6700ba34c06b609f1a29623c09811c31e6dc2297f409",
+              "binary_sha256": "e33bbd59f72615323fecb08b172a0fbce08e2718abaeb6be7d9b6f1f6782c483",
+              "build_inputs_sha256": "33b47d97bc5d4bd6e1651bdf841988f8ccb2dfa0ab3a66e3e87275ae0b3de1f9",
+              "engine_id": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+              "payload_sha256": "1699c7d9214fcc333d7439c6078745a571f476a06e9dc2beee517c6c9de6319c",
+              "target_arch": "armv7l",
+              "upstream_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+              "upstream_version": "0.12.0+dev"
+            },
+            "flash_base": 134217728,
+            "flash_driver": "stm32f1x",
+            "flash_name": "stm32f1x.flash",
+            "flash_operation_requested": false,
+            "flash_size_bytes": 65536,
+            "flash_target": "stm32f1x.cpu",
+            "hardware_runtime_ready": false,
+            "icpn": "STM32F103C8T6",
+            "interface_config": "interface/dummy.cfg",
+            "manufacturer_baseline_id": "stm32f103c8t6-manufacturer-only-v1",
+            "manufacturer_baseline_sha256": "3fd230e73e9f72db62199ed73a56311d25fb0d3c5623cba22d0ba5301794b6c7",
+            "openocd_version_banner": "Open On-Chip Debugger 0.12.0+dev-g5088db4-dirty",
+            "physical_programming_qualified": false,
+            "result": "PASS",
+            "scope": "real_openocd_configuration_parse_only_noinit",
+            "target_cfg_sha256": "bd086fbcb18aaed8839f844be4a8abfa6c284b776e05c8e7e8f1883d6686d7fe",
+            "target_config": "target/stm32f1x.cfg",
+            "target_config_git_blob": "9e22a4a86a525df2b5b6287eda93aa48fc1e07ab",
+            "target_examination_requested": false,
+            "transport": "jtag"
+          }
+        }
+      ],
+      "nxp-kl25": [
+        {
+          "source": "i2039-engine",
+          "inputs": {
+            "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+            "release/plasma-openocd-engine-artifacts.json": "0ecf27830eff833e5fc9c5519ce922f1edfd9abc",
+            "scripts/openocd-runtime.py": "794b531e188a52326550016e13bbbe6717813545",
+            "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
+            "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
+            "data/ic-support/validate_nxp_kl25_runtime_readiness.py": "4c9baf3b121ef05420fac666bd0da7e742c3e833",
+            "data/device-catalog/research/nxp-kl25-current-source-review-v2.json": "92b526ed30b2e159e45f3eff2e3b59fff2f86e72",
+            "release/openocd-qualification/nxp-kl25-unified-target-config-source-lock-v1.json": "bfb3170ccfff837d0bdda3081cf9480e1ce2bfbb"
+          },
+          "report": {
+            "adapter_initialized": false,
+            "catalog_level": 1,
+            "cfg_source_lock": "openocd-0.12.0+dev-5088db4c9154-nxp-kl25-target-config-v1",
+            "dummy_jtag_negative_control": "REFUSED",
+            "engine": {
+              "artifact_sha256": "44d038af1dcd6983bfae6700ba34c06b609f1a29623c09811c31e6dc2297f409",
+              "binary_sha256": "e33bbd59f72615323fecb08b172a0fbce08e2718abaeb6be7d9b6f1f6782c483",
+              "build_inputs_sha256": "33b47d97bc5d4bd6e1651bdf841988f8ccb2dfa0ab3a66e3e87275ae0b3de1f9",
+              "engine_id": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+              "payload_sha256": "1699c7d9214fcc333d7439c6078745a571f476a06e9dc2beee517c6c9de6319c",
+              "target_arch": "armv7l",
+              "upstream_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+              "upstream_version": "0.12.0+dev"
+            },
+            "evidence_boundary": "HOST_ONLY_NOINIT",
+            "exact_icpn": "MKL25Z128VLK4",
+            "execution_authorized": false,
+            "flash_geometry_probed": false,
+            "hardware_runtime_ready": false,
+            "host_parser": "PASS",
+            "installed_runtime_attested": false,
+            "job_selectable": false,
+            "missing_gates": [
+              "REAL_SWD_SESSION_AND_DEBUG_ID",
+              "EXACT_SILICON_SDID_REVISION_FCFG_GEOMETRY",
+              "ACTUAL_FCF_MUTATION_AND_SECURITY_BOUNDARY",
+              "REAL_TARGET_READ_VERIFY_PROGRAM_ERASE_EVIDENCE",
+              "INDEPENDENT_OPERATION_QUALIFICATION_REVIEW"
+            ],
+            "openocd_version_banner": "Open On-Chip Debugger 0.12.0+dev-g5088db4-dirty",
+            "operations": {
+              "ERASE_SECTOR": "UNKNOWN",
+              "PROGRAM": "UNKNOWN",
+              "READ": "UNKNOWN",
+              "VERIFY": "UNKNOWN"
+            },
+            "parsed_flash_banks": [
+              {
+                "base": 0,
+                "driver": "kinetis",
+                "name": "kl25.pflash",
+                "size": 0,
+                "target": "kl25.cpu"
+              }
+            ],
+            "parsed_targets": [
+              "kl25.cpu"
+            ],
+            "parser_adapter": "remote_bitbang",
+            "parser_transport": "swd",
+            "qualification": {
+              "admission": "BLOCKED",
+              "catalog_level": 1,
+              "missing_gates": [
+                "REAL_SWD_SESSION_AND_DEBUG_ID",
+                "EXACT_SILICON_SDID_REVISION_FCFG_GEOMETRY",
+                "ACTUAL_FCF_MUTATION_AND_SECURITY_BOUNDARY",
+                "REAL_TARGET_READ_VERIFY_PROGRAM_ERASE_EVIDENCE",
+                "INDEPENDENT_OPERATION_QUALIFICATION_REVIEW"
+              ],
+              "software_state": "CANDIDATE"
+            },
+            "real_silicon_observed": false,
+            "schema_version": 2,
+            "script_identity": {
+              "tcl/target/kl25.cfg": {
+                "git_blob_sha1": "916edf6853c3f26a004d2ca5a2f0e08f43a24093",
+                "sha256": "81481fa43561528abc00385634db8dd680b357c00bafc91db08b004cc7ae0f4a"
+              },
+              "tcl/target/klx.cfg": {
+                "git_blob_sha1": "a0a326fb06fba899bd0ff529f0f45fea9175c56d",
+                "sha256": "56c69873904a807ffb92a9dcfcfad2cf8098281e52aff1807752b7b763231994"
+              },
+              "tcl/target/swj-dp.tcl": {
+                "git_blob_sha1": "f2b233fb78133fd5e45395fd307674c16a65ed70",
+                "sha256": "aad132008735bbafea3d18a304632c638f0fb99bfc19530c9f577eda2b10410a"
+              }
+            },
+            "software_state": "CANDIDATE",
+            "swd_session_qualified": false
+          }
+        }
+      ],
+      "stm32g0": [
+        {
+          "source": "i2039-engine",
+          "inputs": {
+            "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+            "release/plasma-openocd-engine-artifacts.json": "0ecf27830eff833e5fc9c5519ce922f1edfd9abc",
+            "scripts/openocd-runtime.py": "794b531e188a52326550016e13bbbe6717813545",
+            "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
+            "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
+            "data/ic-support/validate_stm32g0_openocd_noinit.py": "64bc45649eb9a3567436931c4fb208bec8d49d8c",
+            "release/openocd-qualification/plasma-openocd-stm32g0-5088-source-lock-v1.json": "993558508f1b37686c82a201fa08530b53dfd7de"
+          },
+          "report": {
+            "result": "PASS",
+            "scope": "pinned_unified_engine_config_only_noinit",
+            "engine_id": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+            "target_config_sha256": "a9c2c492779408f11249a218b79e7eec7d0d817c57a950f93d2f0b0769fd38e3",
+            "negative_dummy_transport": "PASS",
+            "operations_executed": [],
+            "physical_programming_qualified": false
+          }
+        }
+      ],
+      "stm32f4": [
+        {
+          "source": "i2039-engine",
+          "inputs": {
+            "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+            "release/plasma-openocd-engine-artifacts.json": "0ecf27830eff833e5fc9c5519ce922f1edfd9abc",
+            "scripts/openocd-runtime.py": "794b531e188a52326550016e13bbbe6717813545",
+            "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
+            "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
+            "data/ic-support/validate_stm32f4_openocd_noinit.py": "0f1ed167ffa815c4d517db4b01ab7605e19f9fb4",
+            "release/openocd-qualification/plasma-openocd-stm32f4-5088-source-lock-v1.json": "f9275e2f40d614a45283238a29d99b6ecf4a0b77"
+          },
+          "report": {
+            "result": "PASS",
+            "scope": "pinned_unified_engine_config_only_noinit",
+            "engine_id": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+            "target_config_sha256": "734f1ae8904b87bf9381abb3c074124fcd35852900a9af4195b77303d664c2c8",
+            "negative_dummy_transport": "PASS",
+            "operations_executed": [],
+            "physical_programming_qualified": false
+          }
+        }
+      ],
+      "stm32f2": [
+        {
+          "source": "i2039-engine",
+          "inputs": {
+            "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+            "release/plasma-openocd-engine-artifacts.json": "0ecf27830eff833e5fc9c5519ce922f1edfd9abc",
+            "scripts/openocd-runtime.py": "794b531e188a52326550016e13bbbe6717813545",
+            "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
+            "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
+            "data/ic-support/validate_stm32f2_openocd_noinit.py": "eab65405371956ac0184cd65a813da11809ebb67",
+            "release/openocd-qualification/plasma-openocd-stm32f2-5088-source-lock-v1.json": "39d328704e01ddeaab9f221c574a9e1f59ea4d9b"
+          },
+          "report": {
+            "result": "PASS",
+            "scope": "pinned_unified_engine_config_only_noinit",
+            "engine_id": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+            "target_config_git_blob_sha1": "09625bf3e113334b303776cc8b575ee54d4fac0a",
+            "target_config_sha256": "244d3ed8cf5046a90c5dfdc7845ee491935a06f8ea1fae9aa531122956bed7a1",
+            "negative_dummy_transport": "PASS",
+            "operations_executed": [],
+            "physical_programming_qualified": false
+          }
+        }
+      ],
+      "stm32f3": [
+        {
+          "source": "i2039-engine",
+          "inputs": {
+            "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+            "release/plasma-openocd-engine-artifacts.json": "0ecf27830eff833e5fc9c5519ce922f1edfd9abc",
+            "scripts/openocd-runtime.py": "794b531e188a52326550016e13bbbe6717813545",
+            "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
+            "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
+            "data/ic-support/validate_stm32f3_openocd_noinit.py": "d46d1a2bef61f8878a5ee604b971704b15c410a2"
+          },
+          "report": {
+            "result": "PASS",
+            "scope": "pinned_unified_engine_config_only_noinit",
+            "engine_id": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+            "target_config_git_blob_sha1": "e616c20f89655a654d1ed44905c3f3a492d74c8d",
+            "target_config_sha256": "55ea3f22a6b3d61f6dc2d773637972542e415751a5f6a9e0928d85d186708aef",
+            "negative_dummy_transport": "PASS",
+            "operations_executed": [],
+            "physical_programming_qualified": false
+          }
+        }
+      ],
+      "stm32f7": [
+        {
+          "source": "i2039-engine",
+          "inputs": {
+            "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+            "release/plasma-openocd-engine-artifacts.json": "0ecf27830eff833e5fc9c5519ce922f1edfd9abc",
+            "scripts/openocd-runtime.py": "794b531e188a52326550016e13bbbe6717813545",
+            "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
+            "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
+            "data/ic-support/validate_stm32f7_openocd_noinit.py": "06c06131d007c2b211be3ea17ab1338d271be200"
+          },
+          "report": {
+            "result": "PASS",
+            "scope": "pinned_unified_engine_config_only_noinit",
+            "engine_id": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+            "target_config_git_blob_sha1": "345995c37f7b294911f93ca7b0df86495358579a",
+            "target_config_sha256": "7d143d4a9917f5d61e5aa9c19f40e89de0c6f58d1de93b10e69dcfeae26b900f",
+            "negative_dummy_transport": "PASS",
+            "operations_executed": [],
+            "physical_programming_qualified": false
+          }
+        }
+      ],
+      "stm32g4": [
+        {
+          "source": "i2039-engine",
+          "inputs": {
+            "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+            "release/plasma-openocd-engine-artifacts.json": "0ecf27830eff833e5fc9c5519ce922f1edfd9abc",
+            "scripts/openocd-runtime.py": "794b531e188a52326550016e13bbbe6717813545",
+            "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
+            "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
+            "data/ic-support/validate_stm32g4_openocd_noinit.py": "e9bf34f2939352bc9bdf3e3e8738683e79d22662"
+          },
+          "report": {
+            "result": "PASS",
+            "scope": "pinned_unified_engine_config_only_noinit",
+            "engine_id": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+            "target_config_git_blob_sha1": "795de43b87b41cf70058a3b55685e6cf8f8e6abf",
+            "target_config_sha256": "3c2a1e86550ebd1f05954f7ca74135a605af8908adf9bd1c5570a42414087686",
+            "negative_dummy_transport": "PASS",
+            "operations_executed": [],
+            "physical_programming_qualified": false
+          }
+        }
+      ],
+      "stm32l4": [
+        {
+          "source": "i2039-engine",
+          "inputs": {
+            "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+            "release/plasma-openocd-engine-artifacts.json": "0ecf27830eff833e5fc9c5519ce922f1edfd9abc",
+            "scripts/openocd-runtime.py": "794b531e188a52326550016e13bbbe6717813545",
+            "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
+            "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
+            "data/ic-support/validate_stm32l4_openocd_noinit.py": "b8c1eca595954e24aeeba8bf0e2ee55b13a93f5e"
+          },
+          "report": {
+            "result": "PASS",
+            "scope": "pinned_unified_engine_config_only_noinit",
+            "engine_id": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+            "target_config_git_blob_sha1": "db31149b17dc9195f397dd4c34d4bfaa8f5f429c",
+            "target_config_sha256": "f9cfde60819893d6fd0b3154838728ceb1a7ce7cbe13e20fa40dd4f4a5b74599",
+            "negative_dummy_transport": "PASS",
+            "configured_work_area_bytes": 0,
+            "no_sram_operation_path_qualified": false,
+            "operations_executed": [],
+            "physical_programming_qualified": false
+          }
+        }
+      ],
+      "nxp-lpc111x": [
+        {
+          "source": "i2039-engine",
+          "inputs": {
+            "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+            "release/plasma-openocd-engine-artifacts.json": "0ecf27830eff833e5fc9c5519ce922f1edfd9abc",
+            "scripts/openocd-runtime.py": "794b531e188a52326550016e13bbbe6717813545",
+            "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
+            "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
+            "data/ic-support/validate_nxp_lpc111x_openocd_noinit.py": "68753c235a03c4ea26d607a6fb6d43a6cb194bd4",
+            "data/device-catalog/research/nxp-lpc111x-47-l2-review-v1.json": "86dcace9161eff6fe30668f0b1ace0b415e1866d",
+            "data/device-catalog/research/nxp-lpc111x-81-l1-source-review-v1.json": "acb489496173dfaeadc7c2a6ce70110116666338"
+          },
+          "report": {
+            "result": "PASS",
+            "scope": "pinned_unified_engine_config_only_noinit",
+            "engine_id": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+            "target_config_git_blob_sha1": "d288e2a32b08b5e9ad26b7c86fb7035e8e08b1b6",
+            "target_config_sha256": "8991998c68e263accafe1fd1825a2f2eb54110f7a04da674f1513038acc9b5ae",
+            "negative_dummy_transport": "PASS",
+            "configured_work_area_bytes": 1024,
+            "iap_operation_qualified": false,
+            "operations_executed": [],
+            "physical_programming_qualified": false
+          }
+        }
+      ],
+      "stm32l0": [
+        {
+          "source": "i2039-engine",
+          "inputs": {
+            "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+            "release/plasma-openocd-engine-artifacts.json": "0ecf27830eff833e5fc9c5519ce922f1edfd9abc",
+            "scripts/openocd-runtime.py": "794b531e188a52326550016e13bbbe6717813545",
+            "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
+            "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
+            "data/ic-support/test_stm32l0_qualification_staging.py": "6d53ba2f92d0e2c06b325c594567847476e851e5"
+          },
+          "report": {
+            "result": "PASS",
+            "scope": "config_only_noinit",
+            "engine_id": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+            "target_config_git_blob_sha1": "249698fb10ac926e4633a45cac322d71d4eea580",
+            "negative_dummy_transport": "PASS",
+            "configured_work_area_bytes": 0,
+            "operations_executed": [],
+            "physical_programming_qualified": false
+          }
+        }
+      ],
+      "stm32h7-classic": [
+        {
+          "source": "i2039-engine",
+          "inputs": {
+            "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+            "release/plasma-openocd-engine-artifacts.json": "0ecf27830eff833e5fc9c5519ce922f1edfd9abc",
+            "scripts/openocd-runtime.py": "794b531e188a52326550016e13bbbe6717813545",
+            "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
+            "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
+            "data/ic-support/test_stm32h7_classic_qualification_staging.py": "3cac4e46b064b4058cd787108e55b8161539af75"
+          },
+          "report": {
+            "result": "PASS",
+            "scope": "config_only_noinit",
+            "engine_id": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+            "routes": [
+              {
+                "dual_bank": 0,
+                "dual_core": 0,
+                "declared_banks": 1
+              },
+              {
+                "dual_bank": 1,
+                "dual_core": 0,
+                "declared_banks": 2
+              },
+              {
+                "dual_bank": 1,
+                "dual_core": 1,
+                "declared_banks": 4
+              }
+            ],
+            "operations_executed": [],
+            "physical_programming_qualified": false
+          }
+        }
+      ]
     }
   }
 }
