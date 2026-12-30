@@ -291,6 +291,13 @@ def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_bounda
     assert 'Permanent="yes"' in text
     assert 'NeverOverwrite="yes"' in text
     assert "Task Scheduler" not in text
+    # #1868: a bounded restart of the Manager only, set where the service is made.
+    config = ('<util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" '
+              'ThirdFailureActionType="none"')
+    assert text.count("<util:ServiceConfig") == 1
+    assert 'Name="PlasmaManager"' in text[:text.index(config)] and config in text
+    assert 'Name="PlasmaControlStationConsole"' in text[text.index(config):]
+    assert 'RestartServiceDelayInSeconds="10" ResetPeriodInDays="1"' in text
 
 
 def test_msi_filename_is_source_sha_qualified() -> None:
