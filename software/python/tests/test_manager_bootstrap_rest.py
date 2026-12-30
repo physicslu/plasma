@@ -483,6 +483,22 @@ class ManagerBootstrapRestTests(unittest.TestCase):
         self.coordinator.paired = False  # an unauthenticated state proves nothing
         self.assertEqual(probe._platform_mutation_block("z2")[0], "ppu_platform_state_invalid")
 
+    def test_programming_admission_says_why_the_ppu_state_is_not_authenticated(self) -> None:
+        """#1866: an unanswered read is not an invalid state; every case refuses."""
+        probe = object.__new__(BootstrapPlasmaManagerHandler)
+        for authentication, expected in (
+                ("UNAVAILABLE", "bootstrap_authentication_unavailable"),
+                ("REJECTED", "bootstrap_authentication_rejected"),
+                ("NOT_PAIRED", "bootstrap_pairing_required"),
+                ("PROVEN", "ppu_platform_state_invalid"),  # a contradiction proves nothing
+                (None, "ppu_platform_state_invalid")):
+            with self.subTest(authentication=authentication):
+                platform = {"ppu_alias": "z2", "pairing": {
+                    "device_authenticated": False, "authentication": authentication}}
+                self.assertEqual(probe._platform_mutation_block("z2", platform=platform)[0], expected)
+        self.assertEqual(probe._platform_mutation_block("z2", platform={"ppu_alias": "z2"})[0],
+                         "ppu_platform_state_invalid")
+
     def test_active_execution_does_not_block_platform_status_or_loopback(self) -> None:
         BootstrapPlasmaManagerHandler.poller = FakePoller(active=True)
         status, _ = self.request("GET", "/api/registry/z2/bootstrap")
