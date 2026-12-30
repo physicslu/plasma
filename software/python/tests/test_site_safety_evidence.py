@@ -23,6 +23,7 @@ from plasma_manager import programming as manager_side
 from plasma_manager.programming_batch import AWAITING_CONTINUE
 from plasma_server import site_manager as ppu_side
 
+from .event_log_fixture import lines
 from .test_bundle_programming_workflow import (
     ALIAS, CONFIRM_TOKEN, ops_body, ops_workflow,
 )
@@ -264,6 +265,54 @@ def test_stop_while_paused_submits_nothing_further(tmp_path):
     assert len(session.gateway.posts) == 1
     assert batch["units"][0]["cycle"]["fail"] == 0
     assert batch["outcome"] != "PASS"
+
+
+@pytest.mark.parametrize("stop, prefix", [("operator", "STOP_REQUESTED"),
+                                          ("storage", "PRODUCTION_LOG_STORAGE_LOW")])
+@pytest.mark.parametrize("continued", [False, True])
+def test_the_end_after_a_refused_job_never_says_nothing_was_submitted(
+        tmp_path, stop, prefix, continued):
+    """#2030: the Job was sent; the PPU refused it before hardware access."""
+    session = Session(tmp_path, {1: ["denied"]}, repeat=1)
+    _blocked(session)
+
+    def end():
+        if stop == "operator":
+            session.batches.request_stop_batch(session.batch_id, {"stop": "STOP_QUEUING"})
+        else:
+            session.workflow.storage_refusal = lambda: "PRODUCTION_LOG_STORAGE_LOW"
+    if continued:
+        # The end comes after Continue, at the admission of the next Job.
+        original = session.batches._run_cycle
+
+        def run_cycle(*args, **kwargs):
+            end()
+            return original(*args, **kwargs)
+        session.batches._run_cycle = run_cycle
+        session.cont()
+    else:
+        end()
+    batch = session.done()
+    unit, reason = batch["units"][0], f"{prefix}_AFTER_{DENIED}"
+    assert (batch["reason"], unit["reason"]) == (reason, reason)
+    assert (batch["outcome"], unit["outcome"]) == ("BLOCKED", None)
+    assert len(session.gateway.posts) == 1 and unit["cycle"]["attempts"] == 1
+    blocked = session.ledger("blocked_dispatch")
+    assert [r["reason"] for r in blocked] == [DENIED]
+    ended = [line["summary"] for line in lines(tmp_path / "batches.json")
+             if line["event"] == "SITE.ENDED"]
+    assert len(ended) == 1 and ended[0].endswith("ATTEMPTS 1")
+
+
+def test_a_pass_after_the_refused_job_keeps_the_ordinary_stop_reason(tmp_path):
+    session = Session(tmp_path, {1: ["denied", "success"]}, repeat=2)
+    _blocked(session)
+    session.cont()
+    session.awaiting(1, seq=2)
+    session.batches.request_stop_batch(session.batch_id, {"stop": "STOP_QUEUING"})
+    batch = session.done()
+    assert batch["outcome"] == "PARTIAL"
+    assert batch["reason"] == "STOP_REQUESTED_NOTHING_SUBMITTED"
 
 
 def test_two_sites_denial_isolated_to_its_site(tmp_path):
