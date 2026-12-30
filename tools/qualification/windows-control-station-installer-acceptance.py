@@ -575,8 +575,6 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
                 or len(batch.get("units", [])) != 64):
             raise InstallerAcceptanceError("a 64-Site Browser Batch result did not survive SCM restart")
     print("Windows installer 8x8 authenticated Mock registration, Browser Batch and restart recovery: PASS", flush=True)
-    if os.environ.get("GITHUB_ACTIONS") == "true":
-        _assert_bounded_restart(release, identities)
     return 18080
 
 
@@ -671,7 +669,7 @@ def _assert_stays_stopped(seconds: float) -> None:
         time.sleep(1)
 
 
-def _assert_bounded_restart(release: Path, identities) -> None:
+def _assert_bounded_restart(release: Path, aliases: Sequence[str]) -> None:
     """The second and third abnormal end of this installation (#1868).
 
     The second one hits a running Batch: afterwards nothing is sent again and no
@@ -691,11 +689,11 @@ def _assert_bounded_restart(release: Path, identities) -> None:
                 for unit in batch["units"]}
 
     # The Console asks which PPU a start is for; the Manager does not.
-    start_id = call(f"/starts?ppu_alias={quote(identities[0][0])}", {"kind": "batch"})["start"]["start_id"]
+    start_id = call(f"/starts?ppu_alias={quote(aliases[0])}", {"kind": "batch"})["start"]["start_id"]
     image = bytes(range(256)) * 64
     batch_id = call("/batches", {
         "start_id": start_id, "icpn": "STM32F103C8T6", "operations": ["erase", "program", "verify"],
-        "targets": [{"ppu_alias": item[0], "site_ids": list(range(1, 9))} for item in identities],
+        "targets": [{"ppu_alias": alias, "site_ids": list(range(1, 9))} for alias in aliases],
         "image_base64": base64.b64encode(image).decode("ascii"), "image_filename": "restart.bin",
     })["batch"]["batch_id"]
     deadline = time.monotonic() + 180
@@ -1031,6 +1029,8 @@ def run_acceptance(msi: Path, *, mock_browser_tests: Path | None = None) -> None
                    for log in (program_data / "logs").glob("plasma-manager-service.out*")):
             raise InstallerAcceptanceError("installed service did not report inherited credential ACL repair")
         print("Windows installed service inherited credential ACL repair: PASS", flush=True)
+        # After the check above: WinSW keeps the output of the last two starts only.
+        _assert_bounded_restart(release, [f"mock-ppu-{number:02d}" for number in range(1, 9)])
     print("Windows installer self-contained runtime binding: PASS", flush=True)
     print("Windows installer initial SCM launch: PASS", flush=True)
     print("Windows installer Control Station product entry and static assets: PASS", flush=True)
