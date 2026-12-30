@@ -1,8 +1,8 @@
 {
   "schema": "plasma.openocd.engine-qualification-evidence.v1",
   "result": "PASS",
-  "source_run": "https://github.com/physicslu/plasma/actions/runs/52691398002",
-  "source_head": "5de0d08910e28d267ec01fdb57e282710e02357e",
+  "source_run": "https://github.com/physicslu/plasma/actions/runs/52705556663",
+  "source_head": "efe50a5f4b3b529eddcbabfdae0caa03595b339a",
   "engine_source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
   "qualification_scope": "Host-only software acceptance; registry presence for source-reviewed target/driver pairs; STM32F103 C8/XL noinit parse; no physical or per-IC qualification",
   "artifacts": {
@@ -20,11 +20,11 @@
       "acceptance_requirements_sha256": "41142a4c8b0c3e8ca1f6d5e3c78b88d8e97e65aab0e649a9ea0ae876ab30a742"
     },
     "armv7l": {
-      "engine_id": "0.12.0+dev-5088db4c9154-bde18ee9e0e03be6",
-      "artifact_sha256": "d4e875ec88046019552fe1a617e9a1a77cc5acb02498a00f33ba60b7d952b4f3",
+      "engine_id": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+      "artifact_sha256": "44d038af1dcd6983bfae6700ba34c06b609f1a29623c09811c31e6dc2297f409",
       "evidence": {
         "path": "release/openocd-qualification/engine-evidence/armv7l.json",
-        "sha256": "1feb3a503a813006e0e4021d89310794e3ba3d0b2e57ae1680e06c8952d7f957"
+        "sha256": "8729dc446111fac7ef12d856fbdd90146771859598b4f22a11347ab1fb545006"
       },
       "role": "current"
     }
