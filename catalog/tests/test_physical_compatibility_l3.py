@@ -68,6 +68,11 @@ def _synthetic(kind: str) -> dict:
     record["engine"]["provider_id"] = "fake"
     record["engine"]["provider_version"] = "1"
     record["verification_type"] = kind
+    # Synthetic references: a record after the first one must name its FPGA
+    # evidence and its own receipt.
+    record["provenance"].update(fpga_state="synthetic/fpga-state.json", fpga_state_sha256="0" * 64)
+    record["evidence"] = [{"path": f"synthetic/{kind}.json",
+                           "sha256": hashlib.sha256(kind.encode()).hexdigest()}]
     if kind == "SOCKET_ADAPTER":
         record["connection_mode"] = "SOCKET_ADAPTER"
         record["socket"] = {"model": "synthetic-test-fixture", "revision": "test-v1"}

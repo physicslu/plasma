@@ -170,6 +170,19 @@ if __name__ == "__main__":
     unittest.main()
 
 
+def _copy_engine_pin_history(root: Path, target: Path) -> None:
+    """Evidence keeps the Engine pin that it was made with (ADR-0002)."""
+    from catalog.catalog_engineering_repository import _historical_engine_pin
+
+    locked = {proof["data"].get(ARTIFACTS)
+              for shard in (root / "data/device-catalog/production/accepted").glob("*/*.json")
+              for _, proof, _ in json.loads(shard.read_bytes())} - {None}
+    history = target / ".catalog-engine-pin-history"
+    history.mkdir()
+    for sha in locked:
+        (history / sha).write_bytes(_historical_engine_pin(root, sha))
+
+
 def test_stm32f0_source_lock_and_exact_route_fail_closed(tmp_path: Path) -> None:
     """A forged packet or changed profile cannot silently extend F0 L2."""
     import pytest
@@ -673,6 +686,7 @@ def test_stm32l4_bounded_exact_dispositions_and_product_projection(tmp_path):
         dest = tmp_path / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / rel, dest)
+    _copy_engine_pin_history(root, tmp_path)
     raw_catalog = DeviceCatalog.from_csv(root / _L4_CATALOG)
     provider = _Stm32L4QualificationProvider(raw_catalog, tmp_path)
     assert len(provider.reviewed_exact_keys) == 196
@@ -806,6 +820,7 @@ def test_stm32h7_b2_source_lock_tamper(tmp_path: Path) -> None:
         dest = tmp_path / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / rel, dest)
+    _copy_engine_pin_history(root, tmp_path)
     catalog = DeviceCatalog.from_csv(root / _H7_CATALOG)
     provider = _Stm32H7QualificationProvider(catalog, tmp_path)
     assert len(provider.reviewed_exact_keys) == 51

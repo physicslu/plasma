@@ -111,11 +111,16 @@ def valid_report(route, report, pin):
             and report.get("operations_executed") == []
             and report.get("physical_programming_qualified") is False)
 
+def receipts_of(table, route):
+    """The reviewed receipt first, then the appended ones of later Engines (ADR-0002)."""
+    first = table["routes"].get(route)
+    return ([] if first is None else [first]) + table.get("later_routes", {}).get(route, [])
+
 def plan():
     table = load(EVIDENCE)["route_acceptance"]
     require(table["schema"] == 1 and table["scope"] == "Host-only NoInit; no L2/L3 or execution authority", "route evidence scope")
     pin = load(ENGINE_PIN)["artifacts"]["armv7l"]["engine_id"]
-    require(set(table["routes"]) <= set(ROUTES), "unknown route receipt")
+    require({*table["routes"], *table.get("later_routes", {})} <= set(ROUTES), "unknown route receipt")
     root = ROOT / "data/ic-support"
     discovered = {p.name for p in root.glob("validate_*_openocd_noinit.py")}
     for path in root.glob("test_*_qualification_staging.py"):
@@ -125,19 +130,18 @@ def plan():
     require(discovered <= {x[0] for x in ROUTES.values()}, "unregistered NoInit route test")
     pending = []
     for route in ROUTES:
-        receipt = table["routes"].get(route)
-        if receipt is None:
+        wanted, found = inputs(route), False
+        for receipt in receipts_of(table, route):
+            source = table["sources"][receipt["source"]]
+            require(isinstance(source["run_id"], int) and source["run_id"] > 0
+                    and re.fullmatch(r"[0-9a-f]{40}", source["head"])
+                    and re.fullmatch(r"sha256:[0-9a-f]{64}", source["artifact_digest"])
+                    and isinstance(source["artifact_id"], int), "invalid route provenance")
+            if receipt["inputs"] == wanted:
+                require(valid_report(route, receipt["report"], pin), "invalid route report: " + route)
+                found = True
+        if not found:
             pending.append(route)
-            continue
-        source = table["sources"][receipt["source"]]
-        require(isinstance(source["run_id"], int) and source["run_id"] > 0
-                and re.fullmatch(r"[0-9a-f]{40}", source["head"])
-                and re.fullmatch(r"sha256:[0-9a-f]{64}", source["artifact_digest"])
-                and isinstance(source["artifact_id"], int), "invalid route provenance")
-        if receipt["inputs"] != inputs(route):
-            pending.append(route)
-            continue
-        require(valid_report(route, receipt["report"], pin), "invalid route report: " + route)
     return pending
 
 def accepted_base(base):
@@ -157,16 +161,15 @@ def verify_new_receipts(base):
     import tempfile
     previous = accepted_base(base)
     current = load(EVIDENCE)["route_acceptance"]
-    pending = set(plan())
+    plan()
     groups = {}
-    for route, receipt in current["routes"].items():
-        if route in pending:
-            continue
-        source = current["sources"][receipt["source"]]
-        if (previous["routes"].get(route) == receipt and
-                previous["sources"].get(receipt["source"]) == source):
-            continue
-        groups.setdefault(receipt["source"], []).append(route)
+    for route in ROUTES:
+        old, new = receipts_of(previous, route), receipts_of(current, route)
+        require(new[:len(old)] == old, "accepted route receipts are append only: " + route)
+        for receipt in new[len(old):]:
+            groups.setdefault(receipt["source"], []).append((route, receipt))
+    require(all(current["sources"].get(key) == source for key, source in previous["sources"].items()),
+            "accepted route sources are append only")
     repo = "repos/physicslu/plasma"
     for key, routes in groups.items():
         src = current["sources"][key]
@@ -201,8 +204,7 @@ def verify_new_receipts(base):
         with tempfile.TemporaryDirectory() as directory:
             subprocess.run(["gh", "run", "download", str(run_id), "--repo", "physicslu/plasma",
                             "--name", src["artifact_name"], "--dir", directory], check=True)
-            for route in routes:
-                receipt = current["routes"][route]
+            for route, receipt in routes:
                 require(all(t.get(path) == digest for t in trees
                             for path, digest in receipt["inputs"].items()),
                         "route receipt input/source mismatch: " + route)
