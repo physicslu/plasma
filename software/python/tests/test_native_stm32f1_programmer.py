@@ -357,6 +357,28 @@ def test_a_wait_anywhere_is_recovered_and_nothing_is_done_twice(tmp_path, chip, 
     assert hidden <= 1
 
 
+def test_a_wait_anywhere_in_a_sparse_hex_keeps_edges_and_neighbours(tmp_path, chip, program_file):
+    """Program Only: odd start, odd end, a 1 KiB border and the last byte of the Flash."""
+    sections = [(BASE + 0x101, b"abc"), (BASE + PAGE - 3, d(8)), (BASE + SIZE - 1, b"z")]
+    clean = bytearray(b"\xff" * SIZE)
+    clean[0x105] = clean[PAGE + 7] = clean[SIZE - 3] = 0x5A  # programmed bytes close by
+    want = bytearray(clean)
+    for at, data in sections:
+        want[at - BASE:at - BASE + len(data)] = data
+    adapter, _, _ = make_adapter(tmp_path, program_file, 5000)
+    chip.flash.write_bytes(clean)
+    assert go(adapter, bind_hex(hexfile(*sections)), ["program"])["result"] == "PASS"
+    total, written = int(chip.did("time-us-and-transfers")[-1][2], 16), half_words(chip)
+    assert len(written) == len(set(written)) == 2 + 5 + 1
+    for at in range(40, total, 2):  # behind the reset
+        chip.flash.write_bytes(clean)
+        chip.log.unlink()
+        chip.fault(f"wait-at={at}")
+        result = go(adapter, bind_hex(hexfile(*sections)), ["program"])
+        assert (result["result"], result["safe_off"]) == ("PASS", True), (at, result)
+        assert chip.memory == bytes(want) and half_words(chip) == written
+
+
 @pytest.mark.parametrize("khz,half", [(100, 500), (500, 100), (1000, 50), (2000, 25), (3000, 17),
                                       (4000, 13), (5000, 10), (8000, 7), (12500, 4), (100000, 4)])
 def test_the_swd_clock_is_never_faster_than_asked(tmp_path, chip, program_file, khz, half):
