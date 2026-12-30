@@ -51,6 +51,8 @@ RUNTIME_CONTROL = Path("/run/plasma-server/control.sock")
 #: Written by the Runtime, one line per verified PASS ACK; only read here.
 EVIDENCE_ACKS = Path("/var/lib/plasma/evidence-acks")
 EVIDENCE_INTERVAL_S = 60.0
+EVIDENCE_NEXT_S = 0.02  # between two rounds: whoever needs the PPU gets it
+EVIDENCE_RETRY_S = 1.0  # work waits for an idle PPU, and the pause may be short
 PYTHON = Path(sys.executable)
 
 class NotReadyAdapter:
@@ -262,11 +264,20 @@ def build(run_dir: Path = RUN, state_dir: Path = STATE, *, adapter=None,
 
 
 def maintain_evidence(core: worker.SiteWorkerCore, stop: threading.Event) -> None:
-    """Never ends the Worker: without a pass everything is simply kept."""
-    while not stop.wait(EVIDENCE_INTERVAL_S):
+    """Never ends the Worker: without a round everything is simply kept."""
+    delay, low = EVIDENCE_INTERVAL_S, False
+    while not stop.wait(delay):
+        delay = EVIDENCE_INTERVAL_S
         try:
-            core.maintain_evidence(
+            cleaned = core.maintain_evidence(
                 EVIDENCE_ACKS, partial(worker.runtime_idle_gate, RUNTIME_CONTROL))
+            if cleaned is not None:
+                delay = EVIDENCE_NEXT_S if cleaned else EVIDENCE_RETRY_S
+            if getattr(core.adapter, "evidence_low", lambda: False)() is not low:
+                low = not low
+                free, files, size = core.adapter.evidence_storage()
+                print(f"SITE_WORKER_EVIDENCE_STORAGE_{'LOW' if low else 'RECOVERED'}:free={free}"
+                      f",kept_files={files},kept_bytes={size}", file=sys.stderr, flush=True)
         except Exception as exc:
             print(f"SITE_WORKER_EVIDENCE_RETENTION_FAILED:{type(exc).__name__}", file=sys.stderr)
 

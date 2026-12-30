@@ -681,18 +681,21 @@ class SiteWorkerCore:
             lock.release()
 
     def maintain_evidence(self, acks: Path, idle_gate: Callable[[], Any],
-                          window_s: float = 0.5) -> bool:
+                          window_s: float = 0.5) -> bool | None:
         """Retention, only while every Site of this PPU is idle (#1870).
 
         ``idle_gate`` is the Runtime's own admission gate: it is refused while
         any Job or Reservation exists, and no Job is admitted while it is held.
         All Site locks are held too, against work that needs no Job admission.
-        It is asked for only if there is something to do, and given back soon.
+        It is asked for only if there is something to do, and given back soon,
+        at once if the Runtime says that somebody else needs the PPU.
+
+        One round. None: nothing to do; False: not idle; True: look again.
         """
         due = [adapter for adapter in self._adapters
                if hasattr(adapter, "evidence_due") and adapter.evidence_due(acks)]
         if not due:
-            return False
+            return None
         locks: list[threading.Lock] = []
         with idle_gate() as held:
             if held is None:
@@ -706,10 +709,10 @@ class SiteWorkerCore:
                 with self._lock:
                     if self._sessions:
                         return False
-                for adapter in due:
-                    adapter.maintain_evidence(
-                        acks, lambda: time.monotonic() < until and held())
-                return True
+                # A list: every adapter gets its turn.
+                got_on = [adapter.maintain_evidence(
+                    acks, lambda: time.monotonic() < until and held()) for adapter in due]
+                return any(any(done.values()) for done in got_on) or None
             finally:
                 for lock in locks:
                     lock.release()
@@ -1451,23 +1454,25 @@ def runtime_idle_gate(control_socket: Path,
                       timeout_s: float = 5.0) -> Iterator[Callable[[], bool] | None]:
     """Hold the Runtime's existing admission gate (``hold_asset_activation``).
 
-    Yields None if it is refused, else a check that it is still held: the gate
-    lives as long as this connection, and ends with the Runtime.
+    Yields None if it is refused, else a check that it may still be held: the
+    gate lives as long as this connection. Any byte asks for it back, because
+    production waits; the end of the Runtime ends it too.
     """
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
         sock.settimeout(timeout_s)
         try:
             sock.connect(str(control_socket))
-            sock.sendall(b'{"operation":"hold_asset_activation"}\n')
+            sock.sendall(b'{"operation":"hold_asset_activation","purpose":"retention"}\n')
             data = b""
-            while not data.endswith(b"\n") and len(data) <= 8192:
+            while b"\n" not in data and len(data) <= 8192:
                 chunk = sock.recv(4096)
                 if not chunk:
                     break
                 data += chunk
-            reply = json.loads(data.decode("utf-8"))
+            line, _, asked_back = data.partition(b"\n")
+            reply = json.loads(line.decode("utf-8"))
             result = reply["result"] if reply["ok"] is True else {}
-            granted = (result.get("lease_kind") == "connection_held"
+            granted = (not asked_back and result.get("lease_kind") == "connection_held"
                        and result.get("active_job_count") == 0)
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             granted = False

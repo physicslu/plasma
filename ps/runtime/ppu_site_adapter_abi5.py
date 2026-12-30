@@ -42,6 +42,7 @@ The OpenOCD install is the deployment-selected engine (see
 from __future__ import annotations
 
 import base64
+import calendar
 import contextlib
 import fcntl
 import hashlib
@@ -285,9 +286,19 @@ EVIDENCE_FREE_BYTES = 5 * 1024 ** 3
 #: Records closed, and files removed, in one pass. Its time has a limit too.
 EVIDENCE_STEPS = 512
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+_JOB_TIME = re.compile(r"job-(\d{8}-\d{6})-[0-9a-f]{8}")
 _ACK_FILE = re.compile(_DAY.pattern + r"\.log")
 _ACK_LINE = re.compile(rb"PASS ([1-9]\d{0,2}) ([A-Za-z0-9][A-Za-z0-9._-]{0,127}) [0-9a-f]{64} (\d{1,20})\n")
 _CLOSED_FILE = re.compile(r"site\d+-.+-r\d+\.(json|stdout)")
+
+
+def _job_time(job_id: str) -> int | None:
+    """Seconds: when the Controller named this Job."""
+    match = _JOB_TIME.fullmatch(job_id)
+    with contextlib.suppress(ValueError, OverflowError):
+        if match is not None:
+            return max(0, calendar.timegm(time.strptime(match[1], "%Y%m%d-%H%M%S")))
+    return None
 
 
 def _disk_bytes(info: os.stat_result) -> int:
@@ -348,7 +359,8 @@ class Abi5OpenocdAdapter:
         # Site -> Job that runs there (set by the Worker), and its last record.
         self.evidence_job: dict[int, str] = {}
         self._evidence_last: dict[int, tuple[Path, dict[str, Any]]] = {}
-        #: {"read": ACK file -> bytes used, "closed": UTC day -> bytes on disk}
+        #: {"read": ACK file -> bytes used, "closed": UTC day -> bytes on disk,
+        #: "clock": when the Controller named the last acknowledged Job}
         self._evidence_state: dict[str, dict[str, int]] | None = None
         # Observation only: the last admitted session's timing per Site.
         self._session_timing: dict[int, dict[str, Any]] = {}
@@ -916,7 +928,7 @@ class Abi5OpenocdAdapter:
 
     def _retention(self) -> dict[str, dict[str, int]]:
         if self._evidence_state is None:
-            state: dict[str, dict[str, int]] = {"read": {}, "closed": {}}
+            state: dict[str, dict[str, int]] = {"read": {}, "closed": {}, "clock": {}}
             try:
                 raw = json.loads((self.evidence_dir / "retention.json").read_bytes())
                 if set(raw) == set(state) and all(
@@ -951,14 +963,31 @@ class Abi5OpenocdAdapter:
         return (any(size > read.get(name, 0) for name, size in self._ack_files(acks).items())
                 or next(self._days_to_remove(), None) is not None)
 
+    def evidence_storage(self) -> tuple[int, int, int]:
+        """Free bytes, and files and bytes that no limit may remove. Slow with
+        many files: only for the report of a disk that runs low."""
+        disk = os.statvfs(self.evidence_dir)
+        with os.scandir(self.evidence_dir) as entries:
+            sizes = [_disk_bytes(entry.stat(follow_symlinks=False))
+                     for entry in entries if entry.name.startswith("site")]
+        return disk.f_bavail * disk.f_frsize, len(sizes), sum(sizes)
+
+    def evidence_low(self) -> bool:
+        if not self.evidence_dir.is_dir():
+            return False
+        disk = os.statvfs(self.evidence_dir)
+        return disk.f_bavail * disk.f_frsize < EVIDENCE_FREE_BYTES
+
     def maintain_evidence(self, acks: Path, may_go_on: Callable[[], bool]) -> dict[str, int]:
-        """One bounded pass. ``may_go_on`` is asked before every single step."""
+        """One bounded pass; all 0: it did not get on. ``may_go_on`` is asked
+        before every single step."""
         def go_on(done: int) -> bool:
             return done < EVIDENCE_STEPS and may_go_on()
-        self._retention()
+        before = dict(self._retention()["read"])
         try:
             return {"closed": self._close_evidence(acks, go_on),
-                    "removed": self._remove_evidence(go_on)}
+                    "removed": self._remove_evidence(go_on),
+                    "read": int(self._retention()["read"] != before)}
         finally:
             self._save_retention()
 
@@ -992,7 +1021,11 @@ class Abi5OpenocdAdapter:
                         break
                     ack = _ACK_LINE.fullmatch(line)
                     if ack is not None:
-                        closed += self._close_job(int(ack[1]), ack[2].decode("ascii"), int(ack[3]))
+                        job_id = ack[2].decode("ascii")
+                        closed += self._close_job(int(ack[1]), job_id, int(ack[3]))
+                        named = _job_time(job_id)
+                        if named is not None:
+                            state["clock"]["job"] = named
                     at += len(line)
                     state["read"][name] = at
         return closed
@@ -1022,7 +1055,9 @@ class Abi5OpenocdAdapter:
                     and record["stdout_sha256"] == hashlib.sha256(raw).hexdigest()
                     and type(captured) is int and 0 < captured <= acked_unix_ns):
                 return 0
-            day = time.strftime("%Y-%m-%d", time.gmtime(captured // 10**9))
+            # The later of two clocks: a slow PPU clock makes nothing look old.
+            day = time.strftime("%Y-%m-%d", time.gmtime(
+                max(captured // 10**9, _job_time(job_id) or 0)))
             folder = self.evidence_dir / "closed" / day
             folder.parent.mkdir(mode=0o700, exist_ok=True)
             folder.mkdir(mode=0o700, exist_ok=True)
@@ -1039,9 +1074,13 @@ class Abi5OpenocdAdapter:
 
     def _days_to_remove(self) -> Iterator[str]:
         """Oldest first: past its age, past the limit, or for the free space that
-        the rest of the PPU needs. Looks again after every step."""
+        the rest of the PPU needs. Looks again after every step. Age counts up to
+        the last acknowledged Job of the Controller, so that a PPU clock that
+        runs ahead removes nothing early; without one no age is judged."""
         sizes = self._retention()["closed"]
-        oldest = time.strftime("%Y-%m-%d", time.gmtime(time.time() - EVIDENCE_DAYS * 86400))
+        named = self._retention()["clock"].get("job")
+        oldest = "" if named is None else time.strftime(
+            "%Y-%m-%d", time.gmtime(max(0, min(time.time(), named) - EVIDENCE_DAYS * 86400)))
         if not sizes:
             return
         disk = os.statvfs(self.evidence_dir)

@@ -399,7 +399,8 @@ Server configuration:
 `receipt_abnormal_ttl_days=30`, `receipt_max_count=10000`,
 `receipt_max_storage_bytes=1073741824`, `receipt_maintenance_interval_s=60`, all
 positive (count/bytes are integers). `server_log_max_days=30` and
-`server_log_max_bytes=1342177280` limit `server.log`, oldest file first, only while the whole PPU is idle; the file
+`server_log_max_bytes=1342177280` limit `server.log`, oldest file first, only while the whole PPU is idle, and
+by age only up to the Controller time of the last acknowledged Job; the file
 in use is never removed. `receipt_pass_ttl_days` is still accepted
 and has no effect.
 

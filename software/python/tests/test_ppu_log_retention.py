@@ -19,11 +19,15 @@ import pytest
 from plasma_core import job_logging
 from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_core.job_logging import OutputManager, ServerEventLogger
+from plasma_core.models import new_job_id
+from plasma_server import site_manager
 from plasma_server.runtime_control import RuntimeControlServer
 
 from .test_ppu_site_adapter_evidence import GOOD, abi5, rig, worker
 from .test_ppu_stage_c3_site_worker import JOB, Rig
 from .test_receipt_end_of_life import started
+
+import ppu_site_worker_service as service  # noqa: E402  (path set by the Worker tests)
 
 DAY = 86400
 SHA = "a" * 64
@@ -36,8 +40,9 @@ def day(moment):
 # --- server.log ---------------------------------------------------------------------
 
 def prune(log, **limits):
-    paths = log.expired(**limits)
-    log.remove(paths)
+    paths = log.expired(**{"now": time.time(), **limits})
+    for path in paths:
+        log.remove(path)
     return len(paths)
 
 
@@ -123,13 +128,13 @@ async def test_a_failing_log_pass_does_not_stop_the_maintenance(tmp_path, monkey
 
         monkeypatch.setattr(manager.server_log, "expired", expired)
         monkeypatch.setattr(manager.config.server, "receipt_maintenance_interval_s", 0.01)
-        task = asyncio.create_task(manager._maintain_receipts())
+        task = asyncio.create_task(manager._keep_logs())
         try:
             await asyncio.wait_for(again.wait(), 5)
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-        assert passes[0] == {"max_days": 30, "max_bytes": 1280 * 1024 ** 2}
+        assert passes[0] == {"max_days": 30, "max_bytes": 1280 * 1024 ** 2, "now": None}
         manager.server_log.flush()
         assert "log_retention_failed" in manager.server_log.path.read_text()
 
@@ -169,7 +174,7 @@ def test_ack_files_leave_after_their_days(tmp_path):
     output.evidence_acks.mkdir()
     for age in (0, 29, 32):
         (output.evidence_acks / f"{day(time.time() - age * DAY)}.log").write_text("")
-    assert [path.stem for path in output.expired_evidence_acks()] == [day(time.time() - 32 * DAY)]
+    assert [path.stem for path in output.expired_evidence_acks(time.time())] == [day(time.time() - 32 * DAY)]
 
 
 # --- OpenOCD evidence ------------------------------------------------------------------
@@ -191,12 +196,13 @@ class Store:
 
     def ack(self, *jobs, site=2, moment=None, text=None):
         with (self.acks / f"{day(time.time())}.log").open("a") as stream:
-            for job_id in jobs:
+            for job_id in (*jobs, *[new_job_id()] * bool(jobs)):  # the last one proves the clock
                 stream.write(f"PASS {site} {job_id} {SHA} {moment or time.time_ns()}\n")
             stream.write(text or "")
 
     def run(self, may_go_on=lambda: True):
-        return self.adapter.maintain_evidence(self.acks, may_go_on)
+        done = self.adapter.maintain_evidence(self.acks, may_go_on)
+        return {key: done[key] for key in ("closed", "removed")}
 
     def closed(self):
         return sorted(path.name for path in self.root.glob("closed/*/*.json"))
@@ -470,11 +476,25 @@ class Ppu:
         self.old_ack = self.output.evidence_acks / f"{day(time.time() - 40 * DAY)}.log"
         self.old_ack.write_text("")
         self.old_log = old_log(self.manager.server_log._root, 40)
+        self.output._controller_time = time.time()
+        self.manager._log_task.cancel()  # the tests call each round themselves
 
     async def clean(self):
+        self.manager._retention_not_before = 0
         await asyncio.to_thread(self.manager._maintain_logs)
         return await asyncio.to_thread(
             self.unit.core.maintain_evidence, self.store.acks, self.gate)
+
+    async def granted(self):
+        """Is the gate given to retention now? Not on the loop: it must answer."""
+        def ask():
+            with self.gate() as held:
+                return held is not None and held()
+        started_at = time.monotonic()
+        answer = await asyncio.to_thread(ask)
+        assert time.monotonic() - started_at < 4  # an answer, not a timeout
+        await gate_free(self.manager)
+        return answer
 
     def state(self):
         return (self.old_log.exists(), self.old_ack.exists(), self.store.closed() == [])
@@ -539,55 +559,125 @@ async def test_all_sites_idle_cleans_everything_and_gives_the_gate_back(tmp_path
         assert await unit.clean() is True
         assert unit.state() == CLEANED
         await gate_free(unit.manager)
-        unit.batch.acquire()
+        await asyncio.to_thread(unit.batch.acquire)
         assert (await unit.manager.enqueue(unit.batch.job(2))).state.value == "success"
 
 
 @pytest.mark.asyncio
-async def test_no_job_or_batch_begins_while_the_worker_cleans(tmp_path, monkeypatch):
+async def test_a_batch_that_comes_during_a_worker_round_waits_and_is_not_refused(tmp_path, monkeypatch):
     async with ppu(tmp_path) as unit:
         unit.batch.release()
-        cleaning, go_on = threading.Event(), threading.Event()
-        real = unit.store.adapter.maintain_evidence
+        store = unit.store
+        for number in range(30):
+            store.job(f"more-{number}")
+        store.ack(*(f"more-{number}" for number in range(30)))
+        began, seen, real = threading.Event(), [], store.adapter._close_record
 
         def slow(*args):
-            cleaning.set()
-            assert go_on.wait(20)
+            began.set()
+            time.sleep(0.02)
+            seen.append(unit.manager.resource_reservation_snapshot()["state"])
             return real(*args)
 
-        monkeypatch.setattr(unit.store.adapter, "maintain_evidence", slow)
+        monkeypatch.setattr(store.adapter, "_close_record", slow)
         monkeypatch.setattr(unit.unit.core.maintain_evidence.__func__, "__defaults__", (30.0,))
         work = asyncio.create_task(unit.clean())
-        try:
-            assert await asyncio.to_thread(cleaning.wait, 10)
-            with pytest.raises(PlasmaError) as refused:
-                unit.batch.acquire()
-            assert refused.value.code is ErrorCode.PPU_BUSY
-        finally:
-            go_on.set()
+        assert await asyncio.to_thread(began.wait, 10)
+        assert unit.manager.runtime_quiesce_snapshot()["active"] is False  # no maintenance to a reader
+        await asyncio.to_thread(unit.batch.acquire)  # not refused, not sent again
         assert await work is True
-        assert unit.state() == CLEANED
-        await gate_free(unit.manager)
-        unit.batch.acquire()
+        assert set(seen) == {"NONE"} and 0 < len(seen) < 31  # it gave way, and nothing ran beside
+        count = len(store.closed())
+        unit.manager._retention_not_before = 0
+        assert await unit.granted() is False  # no new round while the Batch lives
         assert (await unit.manager.enqueue(unit.batch.job(1))).state.value == "success"
+        assert len(store.closed()) == count
 
 
 @pytest.mark.asyncio
-async def test_no_job_or_batch_begins_while_the_runtime_cleans(tmp_path, monkeypatch):
+async def test_a_batch_that_comes_during_a_runtime_round_waits(tmp_path, monkeypatch):
     async with ppu(tmp_path) as unit:
         unit.batch.release()
-        real, seen = unit.manager.server_log.remove, []
+        for age in range(50, 57):
+            old_log(unit.manager.server_log._root, age)
+        real, began = unit.manager.server_log.remove, threading.Event()
 
-        def remove(paths):
-            with pytest.raises(PlasmaError) as refused:
-                unit.batch.acquire()
-            seen.append(refused.value.code)
-            real(paths)
+        def remove(path):
+            began.set()
+            time.sleep(0.05)
+            assert unit.manager.resource_reservation_snapshot()["state"] == "NONE"
+            real(path)
 
         monkeypatch.setattr(unit.manager.server_log, "remove", remove)
-        await asyncio.to_thread(unit.manager._maintain_logs)
-        assert seen == [ErrorCode.PPU_BUSY] and not unit.old_log.exists()
-        unit.batch.acquire()
+        unit.manager._retention_not_before = 0
+        work = asyncio.create_task(asyncio.to_thread(unit.manager._maintain_logs))
+        assert await asyncio.to_thread(began.wait, 10)
+        await asyncio.to_thread(unit.batch.acquire)
+        assert await work is True
+        assert unit.old_ack.exists()  # it gave way before the end of its list
+
+
+@pytest.mark.asyncio
+async def test_a_holder_that_does_not_answer_still_keeps_the_batch_out(tmp_path, monkeypatch):
+    """Safety before speed: never a Job beside a step that goes on."""
+    monkeypatch.setattr(site_manager, "RETENTION_WAIT_S", 0.05)
+    async with ppu(tmp_path) as unit:
+        unit.batch.release()
+        unit.manager._retention_not_before = 0
+        token = unit.manager.hold_for_retention(lambda: None)["token"]
+        with pytest.raises(PlasmaError) as refused:
+            await asyncio.to_thread(unit.batch.acquire)
+        assert refused.value.code is ErrorCode.PPU_BUSY
+        unit.manager.release_runtime_quiesce(token)
+        await asyncio.to_thread(unit.batch.acquire)
+
+
+@pytest.mark.asyncio
+async def test_production_first_no_round_for_a_while_after_a_request(tmp_path):
+    async with ppu(tmp_path) as unit:
+        unit.batch.release()
+        unit.manager._retention_not_before = 0
+        unit.manager.end_retention()
+        assert await unit.granted() is False
+        unit.manager._retention_not_before = time.monotonic() - 1
+        assert await unit.granted() is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("request_line", [b'{"operation":"quiesce","ttl_s":5}\n',
+                                          b'{"operation":"hold_asset_activation"}\n'])
+async def test_a_deployment_does_not_meet_retention_either(tmp_path, request_line):
+    async with ppu(tmp_path) as unit:
+        unit.batch.release()
+        ended, holding = threading.Event(), threading.Event()
+
+        def hold():
+            unit.manager._retention_not_before = 0
+            with unit.gate() as held:
+                holding.set()
+                while held():
+                    time.sleep(0.001)
+            ended.set()
+
+        work = asyncio.create_task(asyncio.to_thread(hold))
+        assert await asyncio.to_thread(holding.wait, 5)
+        reader, writer = await asyncio.open_unix_connection(unit.path)
+        writer.write(request_line)
+        reply = json.loads(await asyncio.wait_for(reader.readline(), 5))
+        assert reply["ok"] is True and ended.is_set()
+        assert unit.manager.runtime_quiesce_snapshot()["active"] is True
+        writer.close()
+        await work
+
+
+@pytest.mark.asyncio
+async def test_a_purpose_that_is_not_known_is_refused(tmp_path):
+    async with ppu(tmp_path) as unit:
+        unit.batch.release()
+        reader, writer = await asyncio.open_unix_connection(unit.path)
+        writer.write(b'{"operation":"hold_asset_activation","purpose":"other"}\n')
+        assert json.loads(await reader.readline())["ok"] is False
+        writer.close()
 
 
 @pytest.mark.asyncio
@@ -607,42 +697,197 @@ async def test_work_that_begins_after_the_look_wins(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_many_races_never_clean_beside_a_batch(tmp_path):
-    """Both sides hurry for the same lock; whoever loses is refused."""
+async def test_many_races_refuse_no_batch_and_never_clean_beside_one(tmp_path):
     async with ppu(tmp_path) as unit:
         unit.batch.release()
-        beside, cleaned, batches = [], 0, 0
+        beside, cleaned = [], 0
         real = unit.store.adapter.maintain_evidence
 
-        def watched(*args):
-            beside.append(unit.manager.resource_reservation_snapshot()["state"])
-            return real(*args)
+        def watched(acks, may_go_on):
+            def go_on():
+                beside.append(unit.manager.resource_reservation_snapshot()["state"])
+                return may_go_on()
+            return real(acks, go_on)
 
         unit.store.adapter.maintain_evidence = watched
-        for number in range(40):
-            unit.store.ack(f"nobody-{number}")
+        for number in range(60):
+            unit.store.ack(*(f"nobody-{number}-{line}" for line in range(20)))
             work = asyncio.create_task(unit.clean())
-            await asyncio.sleep(0.0005 * (number % 8))
-            try:
-                unit.batch.acquire()
-                batches += 1
-                unit.batch.release()
-            except PlasmaError as exc:
-                assert exc.code is ErrorCode.PPU_BUSY
-            cleaned += await work
-            await gate_free(unit.manager)
-        assert cleaned and batches and set(beside) == {"NONE"}
+            await asyncio.sleep(0.0005 * (number % 12))
+            await asyncio.to_thread(unit.batch.acquire)
+            await asyncio.to_thread(unit.batch.release)
+            cleaned += bool(await work)
+        assert cleaned and set(beside) == {"NONE"}
+
+
+def test_the_worker_goes_round_after_round_and_looks_again_soon_when_busy(monkeypatch):
+    answers, waits = iter([True, True, False, None, OSError(5, "disk"), None]), []
+
+    class Stop:
+        def wait(self, delay):
+            waits.append(delay)
+            return len(waits) > 6
+
+    def maintain(*_args):
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    service.maintain_evidence(SimpleNamespace(maintain_evidence=maintain, adapter=object()), Stop())
+    next_, retry, idle = service.EVIDENCE_NEXT_S, service.EVIDENCE_RETRY_S, service.EVIDENCE_INTERVAL_S
+    assert waits == [idle, next_, next_, retry, idle, idle, idle]
+
+
+@pytest.mark.asyncio
+async def test_the_runtime_goes_round_after_round(tmp_path, monkeypatch):
+    async with started(tmp_path) as batch:
+        batch.release()
+        for age in range(40, 60):
+            old_log(batch.manager.server_log._root, age)
+        batch.manager.output._controller_time = time.time()
+        batch.manager._log_task.cancel()
+        batch.manager._retention_not_before = 0
+        monkeypatch.setattr(batch.manager.config.server, "receipt_maintenance_interval_s", 60)
+        task = asyncio.create_task(batch.manager._keep_logs())
+        for _ in range(200):
+            if len(list(batch.manager.server_log._root.iterdir())) == 1:
+                break
+            await asyncio.sleep(0.02)
+        else:
+            raise AssertionError("one minute for each round")
+        task.cancel()
+
+
+# --- a wrong clock ---------------------------------------------------------------------------
+
+def test_a_ppu_clock_that_runs_ahead_removes_no_evidence(tmp_path, monkeypatch):
+    store = Store(tmp_path)
+    fill(store, (3, 0))
+    real = time.time()
+    monkeypatch.setattr(abi5.time, "time", lambda: real + 400 * DAY)
+    assert store.run()["removed"] == 0 and not store.adapter.evidence_due(store.acks)
+    store.restart()  # what the Controller said last is kept across a restart
+    assert store.run()["removed"] == 0
+
+
+def test_without_a_job_of_the_controller_no_age_is_judged(tmp_path):
+    store = Store(tmp_path)
+    fill(store, (3,))
+    store.age(40)
+    store.adapter._retention()["clock"].clear()
+    assert store.run()["removed"] == 0
+    store.ack("nobody")
+    assert store.run()["removed"] == 2
+
+
+def test_a_ppu_clock_that_is_behind_makes_no_record_look_old(tmp_path, monkeypatch):
+    store = Store(tmp_path)
+    name, real = new_job_id(), time.time_ns()
+    with monkeypatch.context() as patch:
+        patch.setattr(abi5.time, "time_ns", lambda: real - 500 * DAY * 10**9)
+        store.job(name)
+    store.ack(name)
+    assert store.run() == {"closed": 1, "removed": 0}
+    assert os.listdir(store.root / "closed") == [day(time.time())]
+
+
+@pytest.mark.asyncio
+async def test_the_runtime_judges_age_by_the_last_acknowledged_job(tmp_path, monkeypatch):
+    async with started(tmp_path) as batch:
+        output, log = batch.manager.output, batch.manager.server_log
+        assert output.retention_now() is None and output.expired_evidence_acks(None) == []
+        request = batch.job()
+        await batch.run(request)
+        named = output.retention_now()
+        assert abs(named - time.time()) < 60
+        young = old_log(log._root, 5)
+        real = time.time()
+        monkeypatch.setattr(job_logging.time, "time", lambda: real + 400 * DAY)
+        assert output.retention_now() == named
+        assert log.expired(max_days=30, max_bytes=10**9, now=output.retention_now()) == []
+        monkeypatch.setattr(job_logging.time, "time", lambda: real - 400 * DAY)
+        assert output.retention_now() == real - 400 * DAY
+        assert log.expired(max_days=30, max_bytes=10, now=None) == [young]  # size needs no clock
+
+
+# --- free space --------------------------------------------------------------------------------
+
+def free(monkeypatch, amount):
+    monkeypatch.setattr(job_logging.shutil, "disk_usage", lambda _path: SimpleNamespace(free=amount))
+
+
+@pytest.mark.asyncio
+async def test_a_full_disk_refuses_new_jobs_and_removes_no_diagnostics(tmp_path, monkeypatch):
+    async with ppu(tmp_path) as unit:
+        failed = unit.batch.job(1)
+        await unit.batch.run(failed, ack="FAIL")
+        kept = sorted(path.name for path in unit.batch.root.iterdir() if path.name.startswith(".diag-"))
+        assert kept
+        free(monkeypatch, job_logging.STORAGE_FLOOR_BYTES - 1)
+        refused_job = unit.batch.job(2)
+        with pytest.raises(PlasmaError) as refused:
+            await unit.manager.enqueue(refused_job)
+        assert refused.value.code is ErrorCode.PPU_BUSY
+        assert refused.value.context["receipt_backpressure"] is True  # the Manager knows this one
+        assert not (unit.batch.root / refused_job.job_id).exists()
+        assert kept == sorted(path.name for path in unit.batch.root.iterdir()
+                              if path.name.startswith(".diag-"))
+        free(monkeypatch, 100 * 1024 ** 3)
+        assert (await unit.manager.enqueue(unit.batch.job(2))).state.value == "success"
+
+
+@pytest.mark.asyncio
+async def test_a_ppu_without_a_site_worker_has_no_floor(tmp_path, monkeypatch):
+    async with started(tmp_path) as batch:
+        free(monkeypatch, 0)
+        assert await batch.run(batch.job()) == "success"
+
+
+@pytest.mark.asyncio
+async def test_low_space_is_told_once_for_each_change(tmp_path, monkeypatch):
+    async with ppu(tmp_path) as unit:
+        for amount in (10, 4, 3, 0, 0, 4, 9, 9):
+            free(monkeypatch, amount * 1024 ** 3)
+            unit.manager._watch_storage()
+        unit.manager.server_log.flush()
+        text = unit.manager.server_log.path.read_text()
+        assert [text.count(name) for name in ("ppu_storage_low", "ppu_storage_full",
+                                              "ppu_storage_recovered")] == [2, 1, 1]
+
+
+def test_the_worker_tells_what_no_limit_may_remove(tmp_path, monkeypatch, capsys):
+    store = Store(tmp_path)
+    store.job("bad", "FAIL")
+    store.job("done")
+    store.ack("done")
+    store.run()
+    disk = SimpleNamespace(f_bavail=1, f_frsize=4096)
+    monkeypatch.setattr(abi5.os, "statvfs", lambda _path: disk)
+    turns = iter([False, False, False, True])
+
+    def turn(_delay):
+        end = next(turns)
+        if len(list(turns_left)) == 1:
+            disk.f_bavail = 10**9
+        turns_left.pop()
+        return end
+    turns_left = [1, 2, 3, 4]
+    service.maintain_evidence(SimpleNamespace(maintain_evidence=lambda *_: None, adapter=store.adapter),
+                              SimpleNamespace(wait=turn))
+    lines = capsys.readouterr().err.splitlines()
+    assert lines[0].startswith("SITE_WORKER_EVIDENCE_STORAGE_LOW:free=4096,kept_files=2,kept_bytes=")
+    assert len(lines) == 1
 
 
 @pytest.mark.asyncio
 async def test_a_runtime_that_goes_away_stops_the_pass(tmp_path):
     async with ppu(tmp_path) as unit:
         unit.batch.release()
+        unit.manager._retention_not_before = 0
 
         def use():
             with unit.gate() as held:
                 assert held() is True
-                unit.manager.runtime_quiesce_snapshot()
                 loop.call_soon_threadsafe(gone.set)
                 until = time.monotonic() + 5
                 while held() and time.monotonic() < until:
@@ -703,10 +948,10 @@ def test_the_gate_is_asked_for_only_with_work_and_only_for_a_short_time(tmp_path
         asked.append(1)
         yield lambda: True
     try:
-        assert unit.core.maintain_evidence(store.acks, gate, window_s=0) is True
+        assert unit.core.maintain_evidence(store.acks, gate, window_s=0) is None  # did not get on
         assert store.closed() == []  # the time was over at once
         assert unit.core.maintain_evidence(store.acks, gate) is True and len(store.closed()) == 1
-        assert unit.core.maintain_evidence(store.acks, gate) is False and len(asked) == 2
+        assert unit.core.maintain_evidence(store.acks, gate) is None and len(asked) == 2
     finally:
         unit.close()
 

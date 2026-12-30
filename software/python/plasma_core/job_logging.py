@@ -66,6 +66,9 @@ DIAGNOSTICS_PREFIX = ".diag-"  # files kept of an acknowledged FAIL; not a Recei
 CLEANUP_PER_SCAN = 512
 #: ACK lines wait this long for a Site Worker; evidence it never saw acknowledged stays.
 EVIDENCE_ACK_DAYS = 30
+#: Free space of a real PPU: a warning, and no new Job. Provisional.
+STORAGE_WARNING_BYTES = 5 * 1024 ** 3
+STORAGE_FLOOR_BYTES = 1024 ** 3
 
 
 #: Lines a log holds in memory while its disk does not answer. An INFO line
@@ -212,11 +215,10 @@ class ServerEventLogger:
     def path(self) -> Path:
         return self._file.path
 
-    def expired(self, *, max_days: float, max_bytes: int, now: float | None = None) -> list[Path]:
+    def expired(self, *, max_days: float, max_bytes: int, now: float | None) -> list[Path]:
         """The oldest files past the age or the size limit. Never the file in
         use, nor anything this logger did not name."""
-        now = datetime.now(timezone.utc).timestamp() if now is None else now
-        oldest_day = _utc_day(now - max_days * 86400)
+        oldest_day = "" if now is None else _utc_day(now - max_days * 86400)
         files = []
         for folder in self._root.iterdir():
             if DAY_FOLDER.match(folder.name) and folder.is_dir() and not folder.is_symlink():
@@ -234,14 +236,14 @@ class ServerEventLogger:
                 used -= size
         return out
 
-    def remove(self, paths: list[Path]) -> None:
-        for path in paths:
-            if path == self.path:
-                continue
-            path.unlink(missing_ok=True)
-            if path.parent != self.path.parent:  # the writer may be about to use that one
-                with suppress(OSError):  # other files keep the folder
-                    path.parent.rmdir()
+    def remove(self, path: Path) -> None:
+        if path == self.path:
+            return
+        path.unlink(missing_ok=True)
+        # The writer may be about to use the folder of today.
+        if DAY_FOLDER.match(path.parent.name) and path.parent != self.path.parent:
+            with suppress(OSError):  # other files keep the folder
+                path.parent.rmdir()
 
     def event(self, level: str, event: str, **fields: Any) -> None:
         values = " ".join(f"{key}={value!r}" for key, value in fields.items() if value is not None)
@@ -320,6 +322,10 @@ class ReceiptUse:
     diagnostics: int
     max_receipts: int
     max_storage_bytes: int
+    free_bytes: int | None = None  # of the disk; None: not a real PPU
+
+    def disk_full(self, required_bytes: int) -> bool:
+        return self.free_bytes is not None and self.free_bytes - required_bytes < STORAGE_FLOOR_BYTES
 
     def full(self, *, admission: bool, required_bytes: int) -> bool:
         return (len(self.names) + self.diagnostics + int(admission) > self.max_receipts
@@ -346,6 +352,7 @@ class OutputManager:
     _reported: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
     # Where a verified PASS ACK is told to the Site Worker (#1870); None: no Worker.
     evidence_acks: Path | None = field(default=None, repr=False, compare=False)
+    _controller_time: float | None = field(default=None, init=False, repr=False, compare=False)
     # The Receipt an ACK is ending in its thread; leaves only after _live has.
     _ending: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
     _loose_bytes: int = field(default=0, init=False, repr=False, compare=False)
@@ -460,6 +467,7 @@ class OutputManager:
         if not self.has_record(job_id):
             return "EXPIRED"
         self._require_ack(job_id, ack)
+        self._controller_time = job_id_timestamp(job_id) or self._controller_time
         if verified_outcome == "PASS":
             self._tell_evidence_ack(site_id, job_id, debug_evidence_sha256)
         self._end_receipt(job_id, verified_outcome != "PASS"
@@ -477,10 +485,9 @@ class OutputManager:
             with (self.evidence_acks / f"{_utc_day()}.log").open("a", encoding="ascii") as stream:
                 stream.write(f"PASS {site_id} {job_id} {digest} {time.time_ns()}\n")
 
-    def expired_evidence_acks(self, now: float | None = None) -> list[Path]:
-        if self.evidence_acks is None or not self.evidence_acks.is_dir():
+    def expired_evidence_acks(self, now: float | None) -> list[Path]:
+        if self.evidence_acks is None or now is None or not self.evidence_acks.is_dir():
             return []
-        now = time.time() if now is None else now
         oldest_day = _utc_day(now - EVIDENCE_ACK_DAYS * 86400)
         return [path for path in self.evidence_acks.glob("*.log")
                 if DAY_FOLDER.match(path.stem) and path.stem < oldest_day]
@@ -649,13 +656,25 @@ class OutputManager:
         used = ((self.root.stat().st_size if self.root.exists() else 0) + self._loose_bytes
                 + sum(self._live_bytes(name) for name in live)
                 + sum(size for _age, size in diagnostics))
-        return ReceiptUse(names, used, len(diagnostics), self.max_receipts, self.max_storage_bytes)
+        return ReceiptUse(names, used, len(diagnostics), self.max_receipts, self.max_storage_bytes,
+                          self.free_bytes())
+
+    def free_bytes(self) -> int | None:
+        """Of the disk with the Job evidence; None where no Site Worker keeps any."""
+        return (None if self.evidence_acks is None
+                else shutil.disk_usage(self.evidence_acks.parent).free)
+
+    def retention_now(self) -> float | None:
+        """The time that age is judged by: never later than the last Job that the
+        Controller named and acknowledged. A PPU clock that runs ahead therefore
+        removes nothing early; without such a Job no age is judged at all."""
+        return None if self._controller_time is None else min(time.time(), self._controller_time)
 
     def maintain_receipts(self, *, admission: bool = False, required_bytes: int = 0,
                           now: float | None = None) -> dict[str, int]:
         """Unacknowledged evidence is never deleted; a full store refuses new
         Jobs only after every kept FAIL diagnostic was given up."""
-        now = datetime.now(timezone.utc).timestamp() if now is None else now
+        now = self.retention_now() if now is None else now
         if not admission:
             self._index_receipts()
         use = self.measure_receipts()
@@ -677,10 +696,14 @@ class OutputManager:
                 self._note_unreadable(name, exc)
         removed = 0
         for name, (changed, _size) in sorted(self._diagnostics.items(), key=lambda item: item[1]):
-            if now - changed < self.abnormal_ttl_days * 86400 and not full():
+            if (now is None or now - changed < self.abnormal_ttl_days * 86400) and not full():
                 break
             use.used -= self._remove_diagnostics(name)
             removed += 1
+        if admission and use.disk_full(required_bytes):
+            raise PlasmaError(ErrorCode.PPU_BUSY, "PPU storage is almost full",
+                              recoverable=True, context={"receipt_backpressure": True,
+                                  "storage_free_bytes": use.free_bytes})
         if admission and full():
             raise PlasmaError(ErrorCode.PPU_BUSY, "PPU receipt capacity is held by unacknowledged Jobs",
                               recoverable=True, context={"receipt_backpressure": True,
