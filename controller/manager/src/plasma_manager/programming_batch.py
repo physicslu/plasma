@@ -205,12 +205,21 @@ def _policy_detail(batch: Mapping[str, Any]) -> str:
 def _site_detail(unit: Mapping[str, Any]) -> str:
     """SITE.ENDED summary: the Site's final result and its Cycle totals."""
     cycle = unit.get("cycle") or {}
-    attempts = cycle.get("attempts", len(unit.get("attempts") or []))
+    # Also the attempts a refused or earlier Cycle moved to the history (#2030).
+    attempts = cycle.get("attempts_archived", 0) + len(unit.get("attempts") or [])
     return _words(unit.get("outcome"), unit.get("reason"), unit.get("failure_domain"),
                   (cycle.get("planned") or 1) > 1 and
                   f"CYCLES PASS {cycle.get('pass', 0)} FAIL {cycle.get('fail', 0)} "
                   f"SETTLED {cycle.get('settled', 0)}/{cycle.get('planned')}",
                   f"ATTEMPTS {attempts}")
+
+
+def _stop_reason(reason: str | None, refused: bool) -> str | None:
+    """A Site whose last Job was sent and refused before hardware access never
+    ends with "nothing submitted" (#2030)."""
+    if refused and reason is not None:
+        return reason.replace("NOTHING_SUBMITTED", f"AFTER_{SITE_DENIED_BEFORE_HARDWARE}")
+    return reason
 
 
 def unreleased_ppus(batch: Mapping[str, Any]) -> list[str]:
@@ -2837,14 +2846,18 @@ class ProgrammingBatchCoordinator:
         handler = order is not None and bool(order.get("handler"))
         # A Site of a Handler session never waits for the first Cycle of a peer.
         first = not handler
+        # The last Job of this Site was sent and refused before hardware access.
+        refused = False
         while True:
             if handler:
                 stopped = yield from self._await_load(batch, unit, order)
                 if stopped is not None:
-                    return self._conclude(unit, None, stopped)
+                    return self._conclude(unit, None, _stop_reason(stopped, refused))
             outcome, reason = yield from self._run_cycle(
                 batch, unit, plan_body, platform, platform_leader, first, preparation)
             first = False
+            denied = outcome == "BLOCKED" and reason == SITE_DENIED_BEFORE_HARDWARE
+            refused = denied or (refused and outcome not in ("PASS", "FAIL"))
             if handler and outcome not in ("PASS", "FAIL"):
                 if outcome == "BLOCKED" and reason not in work_orders.QUOTA_BLOCKS:
                     self._withhold(batch, unit, order, reason)
@@ -2881,7 +2894,6 @@ class ProgrammingBatchCoordinator:
                     return self._conclude(unit, None, stopped)
                 self._begin_next_cycle(batch, unit)
                 continue
-            denied = outcome == "BLOCKED" and reason == SITE_DENIED_BEFORE_HARDWARE
             if outcome == "BLOCKED" and (cycle["settled"] or denied):
                 # The next Cycle was not submitted, or its Job was refused
                 # before any hardware access. It is neither failed nor
@@ -2894,9 +2906,9 @@ class ProgrammingBatchCoordinator:
                 stopped = yield from self._await_continue(
                     batch, unit, reason if denied else f"NEXT_CYCLE_{reason}")
                 if stopped is not None:
-                    return self._conclude(unit, None, stopped)
+                    return self._conclude(unit, None, _stop_reason(stopped, refused))
                 continue
-            return self._conclude(unit, outcome, reason)
+            return self._conclude(unit, outcome, _stop_reason(reason, refused))
 
     def _withhold(self, batch: dict[str, Any], unit: dict[str, Any], order: dict[str, Any],
                   reason: str | None) -> None:
