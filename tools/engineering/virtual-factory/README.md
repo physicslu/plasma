@@ -130,7 +130,7 @@ run that goes on does no fault twice. Examples: `examples/faults.json`, `faults-
 | `mes_gone` (5 s) | The MES does not look at its order |
 | `order_twice`, `order_revision` | The MES sends the order again; sends a new revision with one more IC allowed |
 | `credential_wrong` | A request with a credential that PLASMA does not know |
-| `late_copy` | A message that was refused arrives again when its IC is out and the session is open. **When PLASMA takes it, a Job runs on an empty socket and the run is `FAIL` (K3)**: a known gap, open before a real machine is used. It needs a load before the session of its PPU, so it comes only at the start |
+| `late_copy` | A message that was refused arrives again when its IC is out and the session is open. PLASMA must refuse it (`handler_event_stale`): a new session gives the Site a new `cycle_id`. **When PLASMA takes it, a Job runs on an empty socket and the run is `FAIL` (K3).** It needs a load before the session of its PPU, so it comes only at the start |
 
 Only over Modbus TCP: `frame_partial` (half of a write, then closed), `frame_length` (a wrong
 length), `line_silent` (3 s; half of a header, then nothing), `connection_cut` (closed before the
@@ -170,7 +170,7 @@ Mock PPUs say nothing about a real line.
 | K5 | No IC was taken out without permission |
 | K6 | No UNKNOWN reached a bin |
 | K7 | The order ended and no IC is left inside |
-| K8 | No refusal that a correct machine does not get, and no wrong answer to a planned fault |
+| K8 | No refusal that a correct machine does not get, and no wrong answer to a planned fault. `handler_event_stale` is expected only with the whole proof: it answers a `PresentationReady`; its IC only came back; the accounts of the Manager and the PPUs agree and its load never got a Job; and the log of the Manager shows that a session start gave this Site another number. For this the folder of `--ppu-logs` must also hold the `production-log` folder of one Manager, whole: no line missing, twice, cut or unreadable, every durable group complete, from the acceptance of the order to its end, with the RUN.INTENT of each of its Jobs. A log with a gap cannot show that something did not happen, so without this the run is `FAIL` |
 
 The Mock PPUs log which Jobs they took, not their results: a PASS that the PPU and
 the Manager both report wrongly is not found.

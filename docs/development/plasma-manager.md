@@ -480,12 +480,16 @@ POST /api/programming/work-orders/{id}/site-cleared    Owner only
 | `HELD` | UNKNOWN, or no proof of SAFE_OFF | Leave the Site alone. A person acts |
 
 - **One number for each load.** The Manager makes a new `cycle_id` when the
-  socket is reported empty. The same message again is answered with
+  socket is reported empty, and when a session starts on an `EMPTY` Site: in one
+  durable step with the start of the session, so that no message from before it can
+  start a Job, however late it comes. A Site in any other state keeps its number.
+  The same message again is answered with
   `"duplicate": true` and changes nothing. Any other `cycle_id`, or a second IC,
   is `409 handler_event_stale`. After a lost answer: read the order, send again.
 - **`PresentationReady` refused** with `handler_session_not_open` (or the order
   has ended): PLASMA never had this IC; it was not programmed. Before you take it
-  out, [wait for late messages](handler-integration.md).
+  out, read "Before you take out an IC that PLASMA never took" in the
+  [guide](handler-integration.md); a waiting time proves nothing.
 - **Two statements.** `site_released` means that the PPU showed, not more than
   3 s ago, this Site idle, without a Job, not sealed and under this session's
   Reservation. `electrical_safe_to_unload` is always `false` until AF-06. Only

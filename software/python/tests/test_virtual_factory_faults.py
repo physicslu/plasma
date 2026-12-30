@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import json
+import re
 from collections import Counter
 
 import pytest
@@ -161,8 +162,8 @@ def test_an_old_message_is_another_one(way, floor, tmp_path):  # noqa: F811
     assert len(factory.seen()["message_old"]) >= 5
 
 
-def test_a_late_copy_of_a_refused_message_is_found(way, floor, tmp_path):  # noqa: F811
-    """The known gap before AF-06: PLASMA takes the message for an IC that is in the socket. The judge says so."""
+def test_a_late_copy_of_a_refused_message_starts_no_job(way, floor, tmp_path):  # noqa: F811
+    """It comes when its IC is out and the session is open."""
     shop = floor(sites=(1, 2))
     factory = Troubled(shop, tmp_path / "run", 4, plan_of(["late_copy"], at=1))
     factory.mes.submit()
@@ -170,8 +171,9 @@ def test_a_late_copy_of_a_refused_message_is_found(way, floor, tmp_path):  # noq
         factory.hands.step()                                # no session yet: in, refused, out
     assert factory.run()["state"] == "COMPLETED"
     rules, facts = checks.judge(*factory.judge())
-    assert factory.seen() == {"late_copy": [(1, "ACCEPTED")]}, facts
-    assert not rules["K3 the bins agree with the Manager"] and facts["bins"]["RETURNED"] >= 1
+    assert factory.seen() == {"late_copy": [(1, "handler_event_stale")]}, facts
+    assert all(rules.values()) and facts["bins"]["RETURNED"] >= 1, (rules, facts)
+    assert len(jobs_of(factory)) == facts["bins"]["PASS"] == 4
 
 
 def test_a_killed_run_does_no_fault_twice(way, floor, tmp_path):  # noqa: F811
@@ -268,3 +270,73 @@ def test_a_load_that_plasma_never_took_goes_to_the_next_ic(floor, tmp_path, monk
     result = checks.report(folder)
     assert (result["broken"] == []) is accepted_after, result["broken"]
     assert accepted_after or any("K1" in rule for rule in result["broken"])
+
+
+def added(log, line):
+    """The line at the end of the log, with the next number and in no durable group."""
+    at, _, rest = re.sub('"group":[^]]*],', "", line).split(" ", 2)
+    return [*log, f"{at} {int(log[-1].split(' ')[1]) + 1} {rest}"]
+
+
+@pytest.mark.parametrize("change, passes", [
+    ("nothing", True), ("another number", False), ("another Site", False), ("UnloadAcknowledged", False),
+    ("not returned", False), ("no PPU log", False), ("a Job at a PPU", False), ("an intent", False),
+    ("no Manager log", False), ("no session start", False), ("not in one group", False),
+    ("an intent, half written", False), ("an intent without its line end", False), ("no intents", False),
+    ("one intent is missing", False), ("the intent of another Job", False), ("a line twice", False),
+    ("no first lines", False), ("cut after the session start", False), ("cut before the order ended", False),
+    ("no Sites in the session", False), ("another number in the session", False),
+    ("the intent is missing, only its number shows it", False), ("a group that is not whole", False),
+    ("handler_load_seq_not_rising", False)])
+def test_a_stale_answer_needs_its_whole_proof(floor, tmp_path, monkeypatch, change, passes):  # noqa: F811
+    """K8: expected only for a load that a session start voided, that came back and that never got a Job."""
+    shop = floor(sites=(1,))
+    factory = Factory(shop, tmp_path / "run", 2)
+    factory.mes.submit()
+    old = factory.hands.transport.read()["z2", 1]
+    shop.turn = lambda: (said.append(factory.hands.transport.send("PresentationReady", ("z2", 1), old)) if not said else None,
+                         factory.hands.step())
+    said, folder = [], factory.folder
+    assert factory.run()["state"] == "COMPLETED" and said == ["handler_event_stale"]
+    book = [{**line, "ic": line["ic"] + 1} for line in read_lines(folder / "ics.jsonl")]
+    lost = {**book[0], "ic": 1, "cycle_id": old.cycle_id, "permitted": False}
+    message = {"kind": "message", "event": "PresentationReady", "ppu": "z2", "site": 1, "cycle_id": old.cycle_id,
+               "answer": said[0], "ms": 1, "t": 1}
+    message.update({"another number": {"cycle_id": "7" * 32}, "another Site": {"site": 2},
+                    "UnloadAcknowledged": {"event": change},
+                    "handler_load_seq_not_rising": {"answer": change}}.get(change, {}))
+    logs = tmp_path / "logs/production-log"
+    logs.mkdir(parents=True)
+    log = "".join(file.read_text() for file in sorted(shop.path.glob("production-log/*.log"))).splitlines(True)
+    intent = next(line for line in log if " RUN.INTENT " in line)
+    log = added(log, intent.replace('"reservation"', '"other"'))            # a Job without an order
+    load, bad = next(n for n, line in enumerate(log) if " WORK_ORDER.LOAD " in line), added(log, intent.replace(book[0]["cycle_id"], old.cycle_id))
+    group = re.search('"group":[^]]*', log[load])[0]
+    log = {
+        "an intent": bad, "an intent, half written": [*log, bad[-1][:-9]], "an intent without its line end": [*log, bad[-1][:-1]],
+        "one intent is missing": [line for line in log if line != intent], "a line twice": [log[0], *log],
+        "the intent of another Job": [line.replace(book[0]["cycle_id"], "6" * 32) if line == intent else line for line in log],
+        "no first lines": log[load - 3:], "cut after the session start": log[:load + 1],
+        "another number in the session": [line.replace('"cycle_id":"', '"cycle_id":"0') if " SITE.ACCEPTED " in line else line for line in log],
+        "the intent is missing, only its number shows it": [line for line in added(bad, log[-1]) if line != bad[-1]],
+        "a group that is not whole": [line.replace(group, group + "0") for line in log],        # ten times as many lines
+        "not in one group": [line.replace('"group":[', '"group":[9') if " WORK_ORDER.LOAD " in line else line for line in log],
+    }.get(change, log)
+    gone = {"no session start": "BATCH.ACCEPTED", "no intents": "RUN.INTENT", "no Sites in the session": "SITE.ACCEPTED"}.get(change)
+    log = [line for line in log if f" {gone} " not in line]
+    if change == "cut before the order ended":
+        log = log[:next(n for n, line in enumerate(log) if " WORK_ORDER.COMPLETED " in line)]
+    for name, part in (("1.log", log[:9]), ("2.log", log[9:])) if change != "no Manager log" else ():
+        (logs / name).write_text("".join(part))
+    done = Counter((r["ppu_alias"], r["site_id"], a["job_id"]) for r in factory.judge()[2] for a in r["attempts"])
+    monkeypatch.setattr(checks, "ppu_jobs", lambda *_: done + Counter({("z2", 1, "job-x"): change == "a Job at a PPU"}))
+    events = [{"t": 0, "kind": "order", "order": 0, "id": "WO-1"}, *read_lines(folder / "events.jsonl"), message,
+              {"t": 3, "kind": "ended", "order": 0, "state": "COMPLETED"}]
+    for name, content in (("ics-1.jsonl", [lost, {**lost, "to": "BY_HAND" if change == "not returned" else "RETURNED"}, *book]),
+                          ("events.jsonl", events), ("scenario.json", [PLAN]), ("run.json", [{
+                              "controller": shop.url, "orders": [[{"ppu_alias": "z2"}]], "run": "r", "simulator": "0",
+                              "transport": "rest", "plan_sha256": "", "mock_ppus": ["z2"], "contract": "1"}])):
+        (folder / name).write_text("".join(json.dumps(line) + "\n" for line in content))
+    result = checks.report(folder, None if change == "no PPU log" else tmp_path / "logs")
+    assert result["verdict"] == ("PASS" if passes else "FAIL"), result["broken"]
+    assert any(rule.startswith("K8 refusal nobody expects") for rule in result["broken"]) is not passes

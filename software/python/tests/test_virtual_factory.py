@@ -201,6 +201,19 @@ def test_an_ic_that_plasma_never_took_leaves_after_the_wait(way, floor, tmp_path
     assert bins(factory) == {"RETURNED": 1} and not jobs(factory.shop)
 
 
+def test_an_ic_from_before_a_session_comes_out_and_the_order_ends(way, floor, tmp_path):  # noqa: F811
+    factory = Factory(floor(sites=(1,)), tmp_path / "run", 2)
+    factory.mes.submit()
+    picture = factory.hands.transport.read()
+    factory.book.write(ic=1, ppu="z2", site=1, to="SOCKET", cycle_id=picture["z2", 1].cycle_id, permitted=False)
+    factory.machine()
+    factory.hands.settle_s = 1000
+    factory.hands.step()                    # it waits inside; then a session opens
+    assert factory.run()["state"] == "COMPLETED" and bins(factory)["PASS"] == 2
+    assert [line["to"] for line in factory.judge()[1] if line["ic"] == 1] == ["SOCKET", "RETURNED"]
+    assert all(checks.judge(*factory.judge())[0].values()) and len(jobs(factory.shop)) == 2
+
+
 @pytest.mark.parametrize("make_up, state, fails", [(0, "CLOSED", 1), (3, "COMPLETED", 2)])
 def test_fails_and_the_allowance(way, floor, tmp_path, make_up, state, fails):  # noqa: F811
     shop = floor(sites=(1,))
