@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import json
+import re
 from collections import Counter
 
 import pytest
@@ -271,10 +272,20 @@ def test_a_load_that_plasma_never_took_goes_to_the_next_ic(floor, tmp_path, monk
     assert accepted_after or any("K1" in rule for rule in result["broken"])
 
 
+def added(log, line):
+    """The line at the end of the log, with the next number and in no durable group."""
+    at, _, rest = re.sub('"group":[^]]*],', "", line).split(" ", 2)
+    return [*log, f"{at} {int(log[-1].split(' ')[1]) + 1} {rest}"]
+
+
 @pytest.mark.parametrize("change, passes", [
     ("nothing", True), ("another number", False), ("another Site", False), ("UnloadAcknowledged", False),
     ("not returned", False), ("no PPU log", False), ("a Job at a PPU", False), ("an intent", False),
     ("no Manager log", False), ("no session start", False), ("not in one group", False),
+    ("an intent, half written", False), ("an intent without its line end", False), ("no intents", False),
+    ("one intent is missing", False), ("the intent of another Job", False), ("a line twice", False),
+    ("no first lines", False), ("cut after the session start", False), ("cut before the order ended", False),
+    ("no Sites in the session", False), ("another number in the session", False),
     ("handler_load_seq_not_rising", False)])
 def test_a_stale_answer_needs_its_whole_proof(floor, tmp_path, monkeypatch, change, passes):  # noqa: F811
     """K8: expected only for a load that a session start voided, that came back and that never got a Job."""
@@ -297,15 +308,22 @@ def test_a_stale_answer_needs_its_whole_proof(floor, tmp_path, monkeypatch, chan
     logs.mkdir(parents=True)
     log = "".join(file.read_text() for file in sorted(shop.path.glob("production-log/*.log"))).splitlines(True)
     intent = next(line for line in log if " RUN.INTENT " in line)
-    log += [intent.replace('"reservation"', '"other"'), intent[:-9]]        # a Job without an order; a line half written
-    if change == "an intent":
-        log.insert(0, intent.replace(book[0]["cycle_id"], old.cycle_id))
-    if change == "no session start":
-        log = [line for line in log if " BATCH.ACCEPTED " not in line]
-    if change == "not in one group":
-        log = [line.replace('"group":[', '"group":[9') if " WORK_ORDER.LOAD " in line else line for line in log]
-    if change != "no Manager log":
-        (logs / "1.log").write_text("".join(log))
+    log = added(log, intent.replace('"reservation"', '"other"'))            # a Job without an order
+    load, bad = next(n for n, line in enumerate(log) if " WORK_ORDER.LOAD " in line), added(log, intent.replace(book[0]["cycle_id"], old.cycle_id))
+    log = {
+        "an intent": bad, "an intent, half written": [*log, bad[-1][:-9]], "an intent without its line end": [*log, bad[-1][:-1]],
+        "one intent is missing": [line for line in log if line != intent], "a line twice": [log[0], *log],
+        "the intent of another Job": [line.replace(book[0]["cycle_id"], "6" * 32) if line == intent else line for line in log],
+        "no first lines": log[load - 3:], "cut after the session start": log[:load + 1],
+        "another number in the session": [line.replace('"cycle_id":"', '"cycle_id":"0') if " SITE.ACCEPTED " in line else line for line in log],
+        "not in one group": [line.replace('"group":[', '"group":[9') if " WORK_ORDER.LOAD " in line else line for line in log],
+    }.get(change, log)
+    gone = {"no session start": "BATCH.ACCEPTED", "no intents": "RUN.INTENT", "no Sites in the session": "SITE.ACCEPTED"}.get(change)
+    log = [line for line in log if f" {gone} " not in line]
+    if change == "cut before the order ended":
+        log = log[:next(n for n, line in enumerate(log) if " WORK_ORDER.COMPLETED " in line)]
+    for name, part in (("1.log", log[:9]), ("2.log", log[9:])) if change != "no Manager log" else ():
+        (logs / name).write_text("".join(part))
     done = Counter((r["ppu_alias"], r["site_id"], a["job_id"]) for r in factory.judge()[2] for a in r["attempts"])
     monkeypatch.setattr(checks, "ppu_jobs", lambda *_: done + Counter({("z2", 1, "job-x"): change == "a Job at a PPU"}))
     events = [{"t": 0, "kind": "order", "order": 0, "id": "WO-1"}, *read_lines(folder / "events.jsonl"), message,

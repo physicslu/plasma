@@ -170,7 +170,7 @@ Mock PPUs say nothing about a real line.
 | K5 | No IC was taken out without permission |
 | K6 | No UNKNOWN reached a bin |
 | K7 | The order ended and no IC is left inside |
-| K8 | No refusal that a correct machine does not get, and no wrong answer to a planned fault. `handler_event_stale` is expected only with the whole proof: it answers a `PresentationReady`; its IC only came back; the accounts of the Manager and the PPUs agree and its load never got a Job; and the log of the Manager shows that a session start gave this Site another number. For this the folder of `--ppu-logs` must also hold the `production-log` folder of the Manager; without it the run is `FAIL` |
+| K8 | No refusal that a correct machine does not get, and no wrong answer to a planned fault. `handler_event_stale` is expected only with the whole proof: it answers a `PresentationReady`; its IC only came back; the accounts of the Manager and the PPUs agree and its load never got a Job; and the log of the Manager shows that a session start gave this Site another number. For this the folder of `--ppu-logs` must also hold the `production-log` folder of one Manager, whole: no line missing, twice, cut or unreadable, every durable group complete, from the acceptance of the order to its end, with the RUN.INTENT of each of its Jobs. A log with a gap cannot show that something did not happen, so without this the run is `FAIL` |
 
 The Mock PPUs log which Jobs they took, not their results: a PASS that the PPU and
 the Manager both report wrongly is not found.

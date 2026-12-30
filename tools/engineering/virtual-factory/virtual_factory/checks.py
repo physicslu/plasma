@@ -144,27 +144,40 @@ def judge(order: dict[str, Any], book: list[dict[str, Any]], record: list[dict[s
                    "jobs_at_the_manager": len(sent), "jobs_at_the_ppus": None if jobs is None else sum(jobs.values())}
 
 
-def voided(order: str, book: list[dict[str, Any]], logs: Path | None) -> set[tuple[str, int, str]]:
-    """(PPU, Site, cycle_id) of each load that the log of the Manager shows EMPTY until the durable group of a
-    session start gave its Site another number, that no RUN.INTENT has, and whose IC only came back."""
-    files = logs.glob("**/production-log/*.log") if logs else ()
-    lines = sorted({line for file in files for line in file.read_text(encoding="utf-8").splitlines(True)
-                    if "\t" in line and line.endswith("\n")})     # the last one may be half written
-    now, start, void, begun = {}, None, set(), set()
-    for name, data in ((line.split(" ", 5)[4], json.loads(line.partition("\t")[2])) for line in lines):
-        if name == "BATCH.ACCEPTED":
-            start = data.get("group")
+def manager_log(logs: Path) -> list[tuple[str, dict[str, Any]]]:
+    """Each (event, data) of the Manager's log; nothing if a line or a durable group is missing, twice, cut or unreadable."""
+    try:
+        lines = [line for file in logs.glob("**/production-log/*.log") for line in file.read_text("utf-8").splitlines(True)]
+        log = {int(seq): (name, json.loads(data)) for line in lines
+               for seq, name, data in re.findall(r"^\S+ (\d+) \S+ \S+ (\S+) [^\t]*\t([^\t]*)\n$", line)}
+        whole = len(log) == len(lines) == max(log) - min(log) + 1 and all(
+            number in range(group[0], sum(group)) and all(log[n][1].get("group") == group for n in range(group[0], sum(group)))
+            for number, (_, data) in log.items() if (group := data.get("group")))
+    except (ValueError, LookupError, TypeError, AttributeError):
+        return []
+    return [log[number] for number in sorted(log)] if whole else []
+
+
+def voided(order: str, book: list[dict[str, Any]], record: list[dict[str, Any]], logs: Path) -> set[tuple[str, int, str]]:
+    """(PPU, Site, cycle_id) of each load that the whole log of the Manager shows EMPTY until the durable group of
+    a session start gave its Site another number, that no RUN.INTENT has, and whose IC only came back."""
+    now, given, void, begun, seen = {}, {}, set(), set(), set()
+    for name, data in manager_log(logs):
+        new, group = data.get("new") or {}, data.get("group")
+        if name == "SITE.ACCEPTED" and group:
+            given[f"site:{new['ppu_alias']}#{new['site_id']}"] = (new["cycle"]["cycle_id"], group)
         elif name == "RUN.INTENT":
             begun.add((data.get("reservation") or {}).get("unit"))      # a Job without an order has none
-        for key, site in (data.get("new") or data.get("set") or {}).items() if data.get("key") == order else ():
-            if key.startswith("site:"):
-                if (name, now.get(key, {}).get("state")) == ("WORK_ORDER.LOAD", "EMPTY") and start == data.get("group") is not None:
-                    ppu, _, number = key[5:].rpartition("#")
-                    void.add((ppu, int(number), now[key]["cycle_id"]))
+        elif data.get("key") == order:
+            seen.add("end" if data.get("close") else name)
+            for key, site in (new or data.get("set") or {}).items():
+                if key in given and given[key] == (site["cycle_id"], group) and now.get(key, {}).get("state") == "EMPTY":
+                    void.add((key, now[key]["cycle_id"]))
                 now[key] = site
-    went = {ic: [b["to"] for b in book if b["ic"] == ic] for ic in {b["ic"] for b in book}}
-    back = {(b["ppu"], b["site"], b.get("cycle_id")) for b in book if went[b["ic"]] == ["SOCKET", "RETURNED"]}
-    return {load for load in void & back if load[2] not in begun}
+    whole = {"WORK_ORDER.ACCEPTED", "end"} <= seen and {r["cycle_id"] for r in record} <= begun
+    return {(b["ppu"], b["site"], b["cycle_id"]) for b in book if whole and b.get("cycle_id") not in begun
+            and (f"site:{b['ppu']}#{b['site']}", b.get("cycle_id")) in void
+            and [line["to"] for line in book if line["ic"] == b["ic"]] == ["SOCKET", "RETURNED"]}
 
 
 def percentiles(values: list[float]) -> dict[str, float] | None:
@@ -198,7 +211,7 @@ def report(folder: Path, ppu_logs: Path | None = None) -> dict[str, Any]:
             facts["good_units_per_hour"] = round((len(good) - 1) / (good[-1] - good[0]) * 3600)
         orders.append({"id": line["id"], "ppus": aliases, **facts, "rules": rules})
         if all(rules.values()):                             # with the logs of the PPUs, and all accounts agree
-            void |= voided(line["id"], book, ppu_logs)
+            void |= voided(line["id"], book, record, ppu_logs)
         broken += [f"{line['id']}: {name}" for name, ok in rules.items() if ok is False and not name.startswith("K7")]
         if rules["K7 the order ended and no IC is left inside"] is False:
             open_ends.append(f"{line['id']}: {order['status']}")
