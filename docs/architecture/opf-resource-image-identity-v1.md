@@ -440,6 +440,12 @@ either case. The evidence is kept in the Batch's `resource_activation`.
 Batch attempt, a plan never activates (`batch_resource_not_active`), and
 `_activate_bundle` has exactly one caller, the Batch.
 
+A Bundle with its own FPGA Image follows the same rule (#2053): the Resource Set
+names every file of the Image, so another Firmware alone reuses the Active Set.
+The Set found Active is then the exact one that the FPGA decision and the
+Reservation must see; the Receipt names it (`active_asset_set_sha256`) next to
+the programmed Firmware (`image_asset_sha256`).
+
 Activation needed but no Image (`erase`/`read`) → 409
 `resource_activation_requires_image`. Before submission the Manager requires
 the Bootstrap Active Set to be the activated archive (or, for reuse, the

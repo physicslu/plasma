@@ -1693,7 +1693,7 @@ def test_user_bundle_passes_the_host_only_ppu_bundle_verifier(tmp_path):
         "platform-provider", "programming-profile", "firmware-asset"]
 
 
-def custom_fpga_bundle(route, raw, bitstream=b"host test"):
+def custom_fpga_bundle(route, raw, bitstream=b"host test", fpga_version="1.0.0"):
     from dataclasses import replace
     from .ppu_fpga_qualification_fixture import SYNTHETIC_HWH, synthetic_image
 
@@ -1712,7 +1712,7 @@ def custom_fpga_bundle(route, raw, bitstream=b"host test"):
     del metadata["uio_name"]
     files[manifest_path] = bundle_v3.canonical_json(metadata)
     members = {f"payload/packages/custom-ip/{path}": raw for path, raw in files.items()}
-    package = bundle_v3._package_entry(members, "custom-ip", "fpga-image", "1.0.0", [])
+    package = bundle_v3._package_entry(members, "custom-ip", "fpga-image", fpga_version, [])
     built = bundle_v3.build_image_bundle(
         explicit, raw, image_filename="customer.bin", asset_package_id="customer",
         bundle_name="customer-release", fpga=package, fpga_members=members)
