@@ -80,6 +80,18 @@ RETIRED_PROGRAMMING_ACTIONS = (
 )
 
 
+#: Programming admission without an authenticated PPU status, by
+#: ``pairing.authentication``. Everything else is ppu_platform_state_invalid.
+UNAUTHENTICATED_PLATFORM = {
+    "UNAVAILABLE": ("bootstrap_authentication_unavailable",
+                    "the authenticated PPU status could not be read (timeout or transport)"),
+    "REJECTED": ("bootstrap_authentication_rejected",
+                 "PPU rejected the enrolled Controller credential"),
+    "NOT_PAIRED": ("bootstrap_pairing_required",
+                   "Platform maintenance pairing is required before programming"),
+}
+
+
 class BootstrapManagerRequest(base_server.ManagerRequest):
     """Current Manager handler plus the independent PPU Bootstrap policy surface.
 
@@ -405,9 +417,13 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             platform = self._bootstrap().status(alias)
         if evidence is not None:
             evidence["platform"] = platform
-        if not (isinstance(platform.get("pairing"), dict)
-                and platform["pairing"].get("device_authenticated") is True):
-            return "ppu_platform_state_invalid", "PPU operation state is not authenticated"
+        pairing = platform.get("pairing")
+        if not (isinstance(pairing, dict) and pairing.get("device_authenticated") is True):
+            # Why the state is not proven, with the codes a plan uses (#1866):
+            # an unanswered read is not an invalid state. All of them refuse.
+            return UNAUTHENTICATED_PLATFORM.get(
+                pairing.get("authentication") if isinstance(pairing, dict) else None,
+                ("ppu_platform_state_invalid", "PPU operation state is not authenticated"))
         block = self._operation_block(platform.get("bootstrap"))
         if block is not None:
             return block

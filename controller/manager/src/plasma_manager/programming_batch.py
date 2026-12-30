@@ -2616,7 +2616,8 @@ class ProgrammingBatchCoordinator:
         self._reservation_blocks[owner_id] = blocks
         prepared = preparation.prepared
         resource, resource_sha, bundle, _, _ = prepared.resources
-        fpga_asset_set = bundle.archive_sha256 if resource["fpga_package"] is not None else None
+        # The one Set each PPU must keep Active once its FPGA Image was accepted.
+        fpga_sets: dict[str, str] = {}
         reserved: list[str] = []
 
         def refuse(alias: str, exc: Exception) -> None:
@@ -2660,12 +2661,15 @@ class ProgrammingBatchCoordinator:
                 activated = self.workflow.activate_batch_resource(
                     alias, prepared, site, step=record_step, owner_id=owner_id,
                     platform_block=lambda alias=alias: self._platform_block(alias))
+                if resource["fpga_package"] is not None:
+                    fpga_sets[alias] = (activated[0]["asset_set_sha256"] if activated
+                                        else bundle.archive_sha256)
                 if not mock:
                     # ADR-0004: the loaded FPGA Image must fit this Batch's
                     # Sites and operations before any Reservation.
                     fpga_load = self.workflow.resolve_batch_fpga(
                         alias, target["site_ids"], operations, step=record_step,
-                        expected_asset_set_sha256=fpga_asset_set,
+                        expected_asset_set_sha256=fpga_sets.get(alias),
                         platform_block=lambda alias=alias: self._platform_block(alias))
                 # A switch re-admits every Site: the Reservation re-reads identity.
                 observed[alias] = None if fpga_load else activated
@@ -2698,7 +2702,7 @@ class ProgrammingBatchCoordinator:
                                                    target["site_ids"][0],
                                                    observed=observed.get(alias),
                                                    dispatch_sites=len(target["site_ids"]),
-                                                   expected_asset_set_sha256=fpga_asset_set)
+                                                   expected_asset_set_sha256=fpga_sets.get(alias))
                 reserved.append(alias)
             except Exception as exc:
                 refuse(alias, exc)

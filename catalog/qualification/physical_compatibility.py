@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime
 from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
@@ -24,6 +25,8 @@ SCHEMA = "plasma.catalog.l3-configurations.v2"
 RUN_SCHEMA = "plasma.manager.bundle-programming-run.v1"
 RECEIPT_SCHEMA = "plasma.manager.programming-receipt.v3"
 SELECTION_SCHEMA = "plasma.evidence.ppu-engine-selection-verify.v1"
+# This record predates the FPGA evidence; its Image is known from the HIL report only.
+WITHOUT_FPGA_STATE = "st-stm32f103c8t6-z2-site2-direct-swd-unified-20261130-v2"
 TYPES = frozenset({"PPU_SITE", "SOCKET_ADAPTER"})
 
 
@@ -55,12 +58,49 @@ def _locked_json(root: Path, rel: object, digest: object) -> dict[str, Any]:
     return decoded
 
 
+def _require_loaded_fpga(document: dict[str, Any], batch: dict[str, Any], alias: str,
+                         engine: dict[str, Any], ppu: dict[str, Any]) -> None:
+    """One FPGA Image and one PPU boot from before the Batch until after it.
+
+    ``status`` is the verbatim PPU Bootstrap status. The Batch must reuse the
+    active Resources: a Batch that activated anything records it.
+    """
+    seen = []
+    for name in ("before", "after"):
+        capture = document.get(name) or {}
+        status = capture.get("status") or {}
+        loaded = [c["loaded_image"] for c in (status.get("inventory") or {}).get("components", [])
+                  if c.get("loaded_image")]
+        _require(len(loaded) == 1, "PPU status must report one loaded FPGA Image")
+        image, runtime = loaded[0], status.get("runtime") or {}
+        digest = image.get("firmware_sha256")
+        _require(image.get("status") == "IMAGE" and image.get("boot_id")
+                 and image.get("image_id") == engine["fpga_image_id"]
+                 and isinstance(digest, str) and len(digest) == 64
+                 and all(c in "0123456789abcdef" for c in digest)
+                 and (status.get("identity") or {}).get("device_id") == ppu["device_id"]
+                 and (runtime.get("git_sha"), runtime.get("release_id"))
+                 == (engine["runtime_sha"], engine["runtime_release"]),
+                 "loaded FPGA Image does not match L3 record")
+        deployment = status.get("deployment") or {}
+        _require(deployment.get("transaction_id") and deployment.get("state") == "succeeded",
+                 "PPU deployment state is not settled")
+        seen.append((image, deployment["transaction_id"], status.get("runtime_deployment"),
+                     datetime.fromisoformat(capture.get("captured_at") or "")))
+    _require(seen[0][:3] == seen[1][:3] and alias not in (batch.get("resource_activation") or {}),
+             "FPGA Image, PPU boot or deployment changed during the Batch")
+    _require(seen[0][3] <= datetime.fromisoformat(batch["created_at"])
+             and datetime.fromisoformat(batch["finished_at"]) <= seen[1][3],
+             "PPU status was not captured before and after the Batch")
+
+
 class PhysicalCompatibilityRegistry:
     """Immutable reviewed HIL configurations, never a device execution gate."""
 
     def __init__(self, records: list[dict[str, Any]], *, root: Path | None = None) -> None:
         self._by_key: dict[tuple[str, str], list[dict[str, Any]]] = {}
         identifiers: set[str] = set()
+        receipts: set[str] = set()
         for record in records:
             _require(isinstance(record, dict), "configuration must be an object")
             identity = record.get("identity")
@@ -113,6 +153,11 @@ class PhysicalCompatibilityRegistry:
             for receipt in evidence:
                 _require(isinstance(receipt, dict) and isinstance(receipt.get("path"), str)
                          and isinstance(receipt.get("sha256"), str), "receipt must name path and SHA256")
+                _require(receipt["sha256"] not in receipts, "one receipt cannot prove two configurations")
+                receipts.add(receipt["sha256"])
+            if configuration_id != WITHOUT_FPGA_STATE:
+                _require(all(isinstance(provenance.get(k), str) and provenance[k]
+                             for k in ("fpga_state", "fpga_state_sha256")), "FPGA Image evidence required")
             if root is not None:
                 selection = _locked_json(root, provenance["engine_selection"],
                                          provenance["engine_selection_sha256"])
@@ -144,6 +189,10 @@ class PhysicalCompatibilityRegistry:
                 _require(batch_doc.get("batch_post_count") == 1 and batch.get("outcome") == "PASS"
                          and batch.get("execution_status") == "COMPLETED",
                          "Manager batch is not a single PASS submission")
+                if configuration_id != WITHOUT_FPGA_STATE:
+                    _require_loaded_fpga(
+                        _locked_json(root, provenance["fpga_state"], provenance["fpga_state_sha256"]),
+                        batch, provenance["manager_alias"], engine, ppu)
                 for item in evidence:
                     rel = item["path"]
                     run = _locked_json(root, rel, item["sha256"])

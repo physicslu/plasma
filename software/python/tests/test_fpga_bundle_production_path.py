@@ -37,6 +37,8 @@ from .test_programming_batch_targets import MultiplexGateway, Registry
 
 BOOT = "11111111-2222-3333-4444-555555555555"
 FULL = ["erase", "program", "verify"]
+FIRMWARE = {"A": image(), "B": bytes([image()[0] ^ 1]) + image()[1:]}
+FIRMWARE.update(C=FIRMWARE["B"], D=FIRMWARE["A"], P=FIRMWARE["A"])
 
 
 class Ppu:
@@ -47,6 +49,7 @@ class Ppu:
         self.root_state = tmp_path / "root-state.json"
         self.loads: list[str] = []
         self.jobs: list[tuple[str, str]] = []
+        self.firmware: list[bytes] = []
         self.busy = False
         self.root_result = None        # overrides the Root's answer
         co = self.co = make_coordinator(tmp_path)
@@ -95,8 +98,9 @@ class Ppu:
         class Gateway(MultiplexGateway):
             def relay(gateway, method, path, **kwargs):
                 if method == "POST" and path == "/api/jobs":
-                    self.jobs.extend([(self.active(), self.loaded())]
-                                     * len(json.loads(kwargs["body"])["jobs"]))
+                    command = json.loads(kwargs["body"])
+                    self.jobs.extend([(self.active(), self.loaded())] * len(command["jobs"]))
+                    self.firmware.append(base64.b64decode(command["asset_base64"]))
                 return super().relay(method, path, **kwargs)
 
         view = type("ActiveSet", (), {"active_sha": property(lambda _self: self.active())})()
@@ -178,12 +182,12 @@ class Ppu:
 @pytest.fixture
 def ppu(tmp_path, monkeypatch):
     route = bundle_v3.load_route(ROUTES / "z2-site2-stm32f103c8t6-operations.json")
-    raw = image()
-    other = bytes([raw[0] ^ 1]) + raw[1:]
-    bundles = {name: custom_fpga_bundle(route, firmware, bitstream)[0]
-               for name, firmware, bitstream in (
-                   ("A", raw, b"image one"), ("B", other, b"image two"),
-                   ("C", other, b"image one"), ("D", raw, b"image two"))}
+    raw = FIRMWARE["A"]
+    bundles = {name: custom_fpga_bundle(route, FIRMWARE[name], bitstream)[0]
+               for name, bitstream in (("A", b"image one"), ("B", b"image two"),
+                                       ("C", b"image one"), ("D", b"image two"))}
+    # Same FPGA Image and Firmware as A, other Resources.
+    bundles["P"] = custom_fpga_bundle(route, raw, b"image one", fpga_version="1.0.1")[0]
     for bundle in bundles.values():
         monkeypatch.setitem(EXTRA_RESOURCES, bundle.resource_set_sha256, bundle.resource_set)
     host = Ppu(tmp_path, bundles, raw)
@@ -201,17 +205,43 @@ def assert_blocked(ppu, batch, reason, domain):
 
 
 def test_every_job_runs_on_its_own_bundles_image_and_only_a_change_loads(ppu):
-    expected = []
-    for name in "ACABBDA":
-        before = ppu.loaded()
+    """Only changed Resources activate and only a changed Image loads; the
+    Firmware is always the one of the Batch's own Bundle (#2053)."""
+    loads, activations, active = [], [], None
+    for name in "ACABBDAPA":
+        bundle, before = ppu.bundles[name], ppu.loaded()
         batch = ppu.run(name, 1, 2)
         assert batch["outcome"] == "PASS", batch
-        wanted = ppu.image_of(name)
-        assert ppu.jobs[-2:] == [(ppu.bundles[name].archive_sha256, wanted)] * 2
+        changed = active is None or active.resource_set_sha256 != bundle.resource_set_sha256
+        if changed:
+            active = bundle
+            activations.append(name)
+        steps = [s["step"] for s in batch.get("resource_activation", {}).get("z2", {}).get("steps", [])]
+        assert ("B3_ACTIVATE" in steps) is changed and (bool(steps) is changed), (name, steps)
+        wanted = ppu.image_of(name) if changed else before
+        assert ppu.jobs[-2:] == [(active.archive_sha256, wanted)] * 2
+        assert ppu.firmware[-1] == FIRMWARE[name]
         if before != wanted:
-            expected.append(wanted)
-        assert ppu.loads == expected
-    assert len(ppu.loads) == 3
+            loads.append(wanted)
+        assert ppu.loads == loads
+    assert activations == list("ABAPA") and len(ppu.loads) == 3
+
+
+def test_a_set_changed_after_the_reuse_decision_starts_no_job(ppu, monkeypatch):
+    """The exact Active Set stays pinned even when only its Resources had to match."""
+    assert ppu.run("A")["outcome"] == "PASS"
+    ppu.jobs.clear()
+    ppu.gateway.reservation_calls.clear()
+    decide = ppu.workflow.activate_batch_resource
+
+    def then_another_bundle(*args, **kwargs):
+        seen = decide(*args, **kwargs)
+        assert seen is not None                 # C reuses the Set of A
+        ppu.workflow._activate_bundle("z2", ppu.bundles["C"], step=lambda *_a, **_k: None)
+        return seen
+
+    monkeypatch.setattr(ppu.workflow, "activate_batch_resource", then_another_bundle)
+    assert_blocked(ppu, ppu.run("C"), "FPGA_RESOLUTION_CHANGED", "TARGET_NOT_READY")
 
 
 def test_the_next_request_waits_for_a_worker_that_already_reported_success(ppu, monkeypatch):
@@ -242,13 +272,13 @@ def test_a_batch_reads_the_full_status_only_where_its_content_is_used(ppu, monke
 
     monkeypatch.setattr(manager_bootstrap.BootstrapHttpClient, "_json", counted)
     observed = {}
-    for kind, name in (("same", "C"), ("reuse", "A"), ("switch", "B")):
+    for kind, name in (("same", "A"), ("firmware", "C"), ("reuse", "P"), ("switch", "B")):
         reads.clear()
         loads = len(ppu.loads)
         assert ppu.run(name)["outcome"] == "PASS"
         observed[kind] = (len(reads), len(ppu.loads) - loads)
-    # The admission check of the Batch and, for a new Bundle, the upload's contracts.
-    assert observed == {"same": (1, 0), "reuse": (2, 0), "switch": (2, 1)}
+    # The admission check of the Batch and, for new Resources, the upload's contracts.
+    assert observed == {"same": (1, 0), "firmware": (1, 0), "reuse": (2, 0), "switch": (2, 1)}
 
 
 def test_a_refused_fpga_load_leaves_the_set_active_and_starts_no_job(ppu):
