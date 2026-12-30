@@ -99,14 +99,11 @@ def _inventory_fingerprint(root: Path) -> tuple:
                  for path in [root, *sorted(root.rglob("*"))] for info in [path.lstat()])
 
 
-def verify_staged(product_root: Path, asset_set_sha256: str, *, _proofs: dict | None = None,
-                  _listing: bool = False) -> dict[str, Any]:
+def verify_staged(product_root: Path, asset_set_sha256: str, *, _proofs: dict | None = None) -> dict[str, Any]:
     """Independently verify an immutable B3 Set before use or activation.
 
     This validates exact stored files, not the Console's identity claim.
     B3 already checked the complete original ZIP and device-specific target.
-    ``_listing`` is for the inventory only: the Manifest, file set and sizes are
-    checked, the Package contents are not hashed, and it proves nothing for a use.
     """
     if type(asset_set_sha256) is not str or not HEX64.fullmatch(asset_set_sha256):
         raise AssetSetError("ASSET_SET_SHA_INVALID")
@@ -114,8 +111,6 @@ def verify_staged(product_root: Path, asset_set_sha256: str, *, _proofs: dict | 
     target = staged / asset_set_sha256
     if target.is_symlink() or not target.is_dir():
         raise AssetSetError("ASSET_SET_NOT_STAGED")
-    if _listing:
-        _proofs = None  # a listing is never kept as a proof
     # Inventory passes a fresh per-request dictionary. Cache only a successful
     # full proof with unchanged filesystem identity; no programming caller uses it.
     key = (str(product_root), asset_set_sha256)
@@ -159,8 +154,7 @@ def verify_staged(product_root: Path, asset_set_sha256: str, *, _proofs: dict | 
                 if parent.is_symlink() or not parent.is_dir():
                     raise AssetSetError("ASSET_SET_PARENT_UNTRUSTED")
             if (dest.is_symlink() or not dest.is_file()
-                    or dest.stat().st_size != size
-                    or (not _listing and _digest(dest) != checksum)):
+                    or dest.stat().st_size != size or _digest(dest) != checksum):
                 raise AssetSetError("ASSET_SET_FILE_MISMATCH")
             expected.add(name)
     if receipt.get("files_verified") != len(expected) - 2:
@@ -187,7 +181,7 @@ def verify_staged(product_root: Path, asset_set_sha256: str, *, _proofs: dict | 
         "manifest_sha256": receipt["manifest_sha256"],
         "package_count": len(manifest["packages"]),
         "file_count": receipt["files_verified"],
-        "state": "LISTED" if _listing else "VERIFIED",
+        "state": "VERIFIED",
     }
     if _proofs is not None:
         if _inventory_fingerprint(target) != fingerprint:
@@ -470,10 +464,9 @@ def held_runtime_asset_lease(
         yield record["result"]
 
 
-def bundle_has_fpga_image(product_root: Path, asset_set_sha256: str, *, _proofs: dict | None = None,
-                          _listing: bool = False) -> bool:
+def bundle_has_fpga_image(product_root: Path, asset_set_sha256: str, *, _proofs: dict | None = None) -> bool:
     """True when the verified staged Set carries an ``fpga-image`` Package."""
-    verify_staged(product_root, asset_set_sha256, _proofs=_proofs, _listing=_listing)
+    verify_staged(product_root, asset_set_sha256, _proofs=_proofs)
     _, staged, _ = _root(product_root)
     manifest = _json_file(staged / asset_set_sha256 / "manifest.json")
     return any(type(p) is dict and p.get("kind") == "fpga-image"
@@ -795,9 +788,10 @@ def fpga_library(product_root: Path, *, verify: Collection[str | None] | None = 
                  _proofs: dict | None = None) -> list[dict[str, Any]]:
     """Every staged Set with one FPGA Image.
 
-    Without ``verify`` all contents are hashed. With it only those Sets are; the
-    others are listed with ``verified: False``, which proves nothing for a use:
-    activation, Job resolution and the Root load each verify a Set again (#2050).
+    Without ``verify`` each Set is verified in full. With it only those are; the
+    others are listed from their own Manifest with ``verified: False``, which
+    proves nothing for a use: activation, Job resolution and the Root load each
+    verify the Set they use (#2050).
     """
     _assets, staged, _active = _root(product_root)
     entries: list[dict[str, Any]] = []
@@ -806,14 +800,16 @@ def fpga_library(product_root: Path, *, verify: Collection[str | None] | None = 
     for candidate in sorted(staged.iterdir()):
         if not HEX64.fullmatch(candidate.name) or candidate.is_symlink() or not candidate.is_dir():
             continue
-        listing = verify is not None and candidate.name not in verify
+        verified = verify is None or candidate.name in verify
         try:
-            if not bundle_has_fpga_image(product_root, candidate.name, _proofs=_proofs, _listing=listing):
+            if not verified:
+                image = _declared_fpga_image(candidate)
+            elif bundle_has_fpga_image(product_root, candidate.name, _proofs=_proofs):
+                image = resolve_staged_fpga_handoff(product_root, candidate.name, _proofs=_proofs)["fpga_image"]
+            else:
                 continue
-            image = (_declared_fpga_image(candidate) if listing else resolve_staged_fpga_handoff(
-                product_root, candidate.name, _proofs=_proofs)["fpga_image"])
-            entries.append({**_job_image(candidate, image), "verified": not listing})
-        except AssetSetError:
+            entries.append({**_job_image(candidate, image), "verified": verified})
+        except (AssetSetError, KeyError, TypeError, AttributeError, OSError):
             continue  # damaged or foreign: never a resolution candidate
     return entries
 

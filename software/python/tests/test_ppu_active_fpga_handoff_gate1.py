@@ -435,8 +435,7 @@ def test_stored_sets_cost_no_hash_until_they_are_used(tmp_path, monkeypatch):
     assert assets.read_active(product, _proofs=proofs)["asset_set_sha256"] == sha
     listed = assets.fpga_library(product, verify={sha}, _proofs=proofs)
     assert {e["asset_set_sha256"]: e["verified"] for e in listed} == {sha: True, **dict.fromkeys(others, False)}
-    content = [path for path in calls if "payload" in path.parts]
-    assert content and all(sha in path.parts for path in content) and len(content) == len(set(content))
+    assert calls and all(sha in path.parts for path in calls) and len(calls) == len(set(calls))
     # Same facts as the full check, apart from the word "verified".
     assert [{**e, "verified": True} for e in listed] == assets.fpga_library(product)
     # A changed byte in a stored Set: not seen by the list, refused at every use.
@@ -450,20 +449,15 @@ def test_stored_sets_cost_no_hash_until_they_are_used(tmp_path, monkeypatch):
     assert others[0] not in {e["asset_set_sha256"] for e in assets.fpga_library(product)}
 
 
-@pytest.mark.parametrize("damage", ["size", "missing", "extra"])
-def test_a_list_still_leaves_out_a_set_with_wrong_files(tmp_path, damage):
-    co, sha, *_, root = fixture(tmp_path)
-    target = root / "payload/packages/custom-swd/fpga/swd.bin"
-    root_dir = target.parent
-    root_dir.chmod(0o755)
-    if damage == "missing":
-        target.unlink()
-    elif damage == "extra":
-        (root_dir / "more.bin").write_bytes(b"x")
-    else:
-        target.chmod(0o600)
-        target.write_bytes(target.read_bytes() + b"x")
-    assert assets.fpga_library(co.paths.product_root, verify=()) == []
+@pytest.mark.parametrize("manifest", ["", "[]", "{}", '{"packages": [1]}', '{"packages": [{"kind": "fpga-image"}]}'])
+def test_a_set_with_an_unreadable_manifest_costs_only_itself(tmp_path, manifest):
+    co, sha, *_ = fixture(tmp_path)
+    product = co.paths.product_root
+    bad, good = _copies(product, sha, 2)
+    path = product / "assets/staged" / bad / "manifest.json"
+    path.chmod(0o600)
+    path.write_text(manifest)
+    assert {e["asset_set_sha256"] for e in assets.fpga_library(product, verify={sha})} == {sha, good}
 
 
 def test_a_job_never_resolves_to_a_damaged_catalogued_set(tmp_path, monkeypatch):
