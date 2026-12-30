@@ -644,6 +644,15 @@ async def test_production_first_no_round_for_a_while_after_a_request(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_the_short_break_after_a_short_batch_is_used(tmp_path):
+    """The pause protects a request, not the time after its Batch."""
+    async with ppu(tmp_path) as unit:
+        assert await unit.granted() is False
+        unit.batch.release()
+        assert await unit.granted() is True
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("request_line", [b'{"operation":"quiesce","ttl_s":5}\n',
                                           b'{"operation":"hold_asset_activation"}\n'])
 async def test_a_deployment_does_not_meet_retention_either(tmp_path, request_line):

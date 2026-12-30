@@ -1027,6 +1027,7 @@ class SiteManager:
         claim = {"state": "ACQUIRING", "ppu_id": self.config.ppu.id, "owner_id": owner_id,
                  "epoch": self._runtime_epoch, "job_ids": set()}
         self._reservation = self._reservation_claim = claim
+        self._retention_not_before = 0.0  # from here the Reservation keeps retention out
         return claim
 
     def _complete_claim(self, claim: dict[str, Any], expected: dict[str, Any]) -> dict[str, Any]:
