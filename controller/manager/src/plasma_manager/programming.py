@@ -1229,7 +1229,7 @@ class BundleProgrammingWorkflow:
         Reservation refuses, so no activation can happen inside a Batch run.
         """
         self.refuse_customer_route(prepared.parsed["customer_route"], alias)
-        resource, resource_sha, built, _image, _asset = prepared.resources
+        _resource, resource_sha, built, _image, _asset = prepared.resources
         observed = self._batch_resource_identity(alias, site)
         active, _ppu_id, report = observed
         if report.get("state") == "VERIFIED":
@@ -1237,9 +1237,9 @@ class BundleProgrammingWorkflow:
                     and report.get("asset_set_sha256") == active.get("asset_set_sha256")):
                 raise ProgrammingError(409, "active_set_report_inconsistent",
                                        "PPU Runtime and Bootstrap report different Active Sets")
-            if (report.get("resource_set_sha256") == resource_sha
-                    and (resource["fpga_package"] is None or
-                         (built is not None and active["asset_set_sha256"] == built.archive_sha256))):
+            # The Resource Set names every file of an FPGA Image too; only the
+            # Firmware may differ, and that travels with the Job (#2053).
+            if report.get("resource_set_sha256") == resource_sha:
                 return observed
         elif report.get("state") != "UNAVAILABLE":
             raise ProgrammingError(409, "ppu_runtime_resource_identity_unsupported",
