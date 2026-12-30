@@ -975,6 +975,7 @@ def test_messages_sessions_and_stops_at_the_same_moment(shop):
 
     with ThreadPoolExecutor(3) as pool:
         for _ in range(200):
+            shop.workflow._pending_batch_starts.clear()     # of the session refused last time
             shop.hold, old = True, shop.site()
             old_numbers.add(old["cycle_id"])
             late = pool.submit(answer, shop.send, READY, old)
