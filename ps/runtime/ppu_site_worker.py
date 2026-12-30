@@ -49,7 +49,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping, Protocol
+from typing import Any, Callable, Iterator, Mapping, Protocol
 
 PROTOCOL = "plasma.ppu.site-worker.v3"
 MAX_REQUEST = 4096
@@ -680,12 +680,39 @@ class SiteWorkerCore:
         finally:
             lock.release()
 
-    def maintain_evidence(self, acks: Path) -> None:
-        def busy() -> bool:
-            return any(lock.locked() for lock in self._site_locks.values())
-        for adapter in self._adapters:
-            if hasattr(adapter, "maintain_evidence"):
-                adapter.maintain_evidence(acks, busy)
+    def maintain_evidence(self, acks: Path, idle_gate: Callable[[], Any],
+                          window_s: float = 0.5) -> bool:
+        """Retention, only while every Site of this PPU is idle (#1870).
+
+        ``idle_gate`` is the Runtime's own admission gate: it is refused while
+        any Job or Reservation exists, and no Job is admitted while it is held.
+        All Site locks are held too, against work that needs no Job admission.
+        It is asked for only if there is something to do, and given back soon.
+        """
+        due = [adapter for adapter in self._adapters
+               if hasattr(adapter, "evidence_due") and adapter.evidence_due(acks)]
+        if not due:
+            return False
+        locks: list[threading.Lock] = []
+        with idle_gate() as held:
+            if held is None:
+                return False
+            until = time.monotonic() + window_s
+            try:
+                for site in sorted(self._site_locks):
+                    if not self._site_locks[site].acquire(blocking=False):
+                        return False
+                    locks.append(self._site_locks[site])
+                with self._lock:
+                    if self._sessions:
+                        return False
+                for adapter in due:
+                    adapter.maintain_evidence(
+                        acks, lambda: time.monotonic() < until and held())
+                return True
+            finally:
+                for lock in locks:
+                    lock.release()
 
     # --- dispatch ------------------------------------------------------------------
     def _drop_if_runtime_restarted(self, current: int | None, closing: object = None) -> None:
@@ -1417,6 +1444,44 @@ def runtime_lease_snapshot(control_socket: Path, timeout_s: float = 5.0) -> dict
         return None
     lease = reply.get("result") if isinstance(reply, dict) and reply.get("ok") else None
     return lease if isinstance(lease, dict) else None
+
+
+@contextlib.contextmanager
+def runtime_idle_gate(control_socket: Path,
+                      timeout_s: float = 5.0) -> Iterator[Callable[[], bool] | None]:
+    """Hold the Runtime's existing admission gate (``hold_asset_activation``).
+
+    Yields None if it is refused, else a check that it is still held: the gate
+    lives as long as this connection, and ends with the Runtime.
+    """
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(timeout_s)
+        try:
+            sock.connect(str(control_socket))
+            sock.sendall(b'{"operation":"hold_asset_activation"}\n')
+            data = b""
+            while not data.endswith(b"\n") and len(data) <= 8192:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+            reply = json.loads(data.decode("utf-8"))
+            result = reply["result"] if reply["ok"] is True else {}
+            granted = (result.get("lease_kind") == "connection_held"
+                       and result.get("active_job_count") == 0)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            granted = False
+
+        def held() -> bool:
+            try:
+                sock.recv(1)
+            except BlockingIOError:
+                return True  # open, and nothing said
+            except OSError:
+                pass
+            return False
+        sock.setblocking(False)
+        yield held if granted else None
 
 
 def runtime_lease_verifier(control_socket: Path,

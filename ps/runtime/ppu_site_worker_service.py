@@ -265,7 +265,8 @@ def maintain_evidence(core: worker.SiteWorkerCore, stop: threading.Event) -> Non
     """Never ends the Worker: without a pass everything is simply kept."""
     while not stop.wait(EVIDENCE_INTERVAL_S):
         try:
-            core.maintain_evidence(EVIDENCE_ACKS)
+            core.maintain_evidence(
+                EVIDENCE_ACKS, partial(worker.runtime_idle_gate, RUNTIME_CONTROL))
         except Exception as exc:
             print(f"SITE_WORKER_EVIDENCE_RETENTION_FAILED:{type(exc).__name__}", file=sys.stderr)
 

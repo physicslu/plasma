@@ -65,7 +65,7 @@ PRUNING_PREFIX = ".pruned-"  # an acknowledged Receipt being deleted
 DIAGNOSTICS_PREFIX = ".diag-"  # files kept of an acknowledged FAIL; not a Receipt
 CLEANUP_PER_SCAN = 512
 #: ACK lines wait this long for a Site Worker; evidence it never saw acknowledged stays.
-EVIDENCE_ACK_DAYS = 7
+EVIDENCE_ACK_DAYS = 30
 
 
 #: Lines a log holds in memory while its disk does not answer. An INFO line
@@ -212,9 +212,9 @@ class ServerEventLogger:
     def path(self) -> Path:
         return self._file.path
 
-    def prune(self, *, max_days: float, max_bytes: int, now: float | None = None) -> int:
-        """Remove the oldest files past the age or the size limit. The file in
-        use stays, and so does everything this logger did not name."""
+    def expired(self, *, max_days: float, max_bytes: int, now: float | None = None) -> list[Path]:
+        """The oldest files past the age or the size limit. Never the file in
+        use, nor anything this logger did not name."""
         now = datetime.now(timezone.utc).timestamp() if now is None else now
         oldest_day = _utc_day(now - max_days * 86400)
         files = []
@@ -225,19 +225,23 @@ class ServerEventLogger:
                         info = path.stat()
                         files.append((folder.name, info.st_mtime_ns, path, info.st_size))
         used = sum(size for *_, size in files)
-        removed = 0
+        out: list[Path] = []
         for day, _changed, path, size in sorted(files):
-            if removed >= SERVER_LOG_REMOVALS or day >= oldest_day and used <= max_bytes:
+            if len(out) >= SERVER_LOG_REMOVALS or day >= oldest_day and used <= max_bytes:
                 break
+            if path != self.path:
+                out.append(path)
+                used -= size
+        return out
+
+    def remove(self, paths: list[Path]) -> None:
+        for path in paths:
             if path == self.path:
                 continue
-            path.unlink()
-            used -= size
-            removed += 1
+            path.unlink(missing_ok=True)
             if path.parent != self.path.parent:  # the writer may be about to use that one
                 with suppress(OSError):  # other files keep the folder
                     path.parent.rmdir()
-        return removed
 
     def event(self, level: str, event: str, **fields: Any) -> None:
         values = " ".join(f"{key}={value!r}" for key, value in fields.items() if value is not None)
@@ -473,14 +477,13 @@ class OutputManager:
             with (self.evidence_acks / f"{_utc_day()}.log").open("a", encoding="ascii") as stream:
                 stream.write(f"PASS {site_id} {job_id} {digest} {time.time_ns()}\n")
 
-    def prune_evidence_acks(self, now: float | None = None) -> None:
+    def expired_evidence_acks(self, now: float | None = None) -> list[Path]:
         if self.evidence_acks is None or not self.evidence_acks.is_dir():
-            return
+            return []
         now = time.time() if now is None else now
         oldest_day = _utc_day(now - EVIDENCE_ACK_DAYS * 86400)
-        for path in self.evidence_acks.glob("*.log"):
-            if DAY_FOLDER.match(path.stem) and path.stem < oldest_day:
-                path.unlink()
+        return [path for path in self.evidence_acks.glob("*.log")
+                if DAY_FOLDER.match(path.stem) and path.stem < oldest_day]
 
     def _require_ack(self, job_id: str, ack: dict[str, Any]) -> None:
         """The ACK must be complete and name exactly this terminal Job."""

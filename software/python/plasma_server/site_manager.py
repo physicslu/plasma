@@ -284,8 +284,26 @@ class SiteManager:
                     self.server_log.event("ERROR", "log_retention_failed", error=str(exc))
 
     def _maintain_logs(self) -> None:
-        self.server_log.prune(**self._log_limits)
-        self.output.prune_evidence_acks()
+        """Only while every Site is idle, and under the admission gate, so that
+        no Job can begin meanwhile. The gate is taken only if a file must go."""
+        with self._execution_lock:
+            if (self._execution_lease is not None or self._reservation_now() is not None
+                    or self._runtime_quiesce.active() or self._operation_state() != "IDLE"):
+                return
+        logs = self.server_log.expired(**self._log_limits)
+        acks = self.output.expired_evidence_acks()
+        if not logs and not acks:
+            return
+        try:
+            token = self.acquire_asset_set_quiesce()["token"]
+        except PlasmaError:
+            return  # work began meanwhile; the next round looks again
+        try:
+            self.server_log.remove(logs)
+            for path in acks:
+                path.unlink(missing_ok=True)
+        finally:
+            self.release_runtime_quiesce(token)
 
     async def shutdown(self) -> None:
         if not self._started:
