@@ -1,0 +1,5642 @@
+{
+ "after": {
+  "captured_at": "2026-12-30T22:59:21+08:00",
+  "status": {
+   "api_deployment": {
+    "admission_transaction_id": "4f7317fba48f44b8816328a02255fc62",
+    "error": null,
+    "error_code": null,
+    "fpga_load": false,
+    "mode": "activate",
+    "owner_authorization": {
+     "action": "bundle.activate",
+     "authorization_sha256": "80c1833380074dc2b0eb5a09f85978da508995b3cf2daa97ef7723f6c5511886",
+     "device_id": "ppu-device-7ed4b30913a9bf6101da5a7a",
+     "method": "paired-console-operation-hmac-sha256",
+     "package_identity_sha256": null,
+     "schema": "plasma.ppu.owner-operation-authorization.v1",
+     "status": "OWNER_AUTHORIZED",
+     "subject_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+     "transaction_id": "4f7317fba48f44b8816328a02255fc62"
+    },
+    "result": {
+     "active_asset_set": {
+      "already_active": false,
+      "asset_set_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+      "generation": 1706
+     },
+     "archive_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+     "bundle_name": "i2039-a-openocd-w4-2m",
+     "coordinator_receipt": {
+      "api_transaction_id": "d5a18e8b77024557992287c853d1c762",
+      "coordinator_release_id": "1.0.0-dc00dae6d30d3011",
+      "coordinator_state": "asset_set_active",
+      "coordinator_transaction_id": "afa52c8f-f21f-4ad4-bcd2-f97f5bd531ed"
+     },
+     "dut": "NOT_RUN",
+     "files_verified": 8,
+     "fpga": "NOT_RUN",
+     "fpga_load": {
+      "requested": false,
+      "result": "NOT_RUN"
+     },
+     "install_path": "/opt/plasma/assets/staged/dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+     "mode": "activate",
+     "package_order": [
+      "openocd-platform-reference",
+      "opp-common-swd5-dc7f53b9d82c",
+      "stm32f103c8t6-site2-operations",
+      "i2039-w4"
+     ],
+     "per_package_install_executed": true,
+     "ready": false,
+     "result": "PASS",
+     "runtime_activation_executed": false,
+     "runtime_site_readmission": "NOT_REQUIRED",
+     "schema": "plasma.ppu.b3-deployment-receipt.v2",
+     "source_commit": null,
+     "stage": "bundle_install_and_activate",
+     "transaction": {
+      "activation_snapshot": false,
+      "api_transaction_id": "d5a18e8b77024557992287c853d1c762",
+      "artifact_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+      "asset_activation_fpga": false,
+      "asset_activation_previous": {
+       "asset_set_sha256": "a6604d8c1a9ee4ca16abfc92ad862474e51b2c6890f60bdac707bc71b34dec18",
+       "fpga": "NOT_VERIFIED",
+       "generation": 1705,
+       "profile": "NOT_VERIFIED",
+       "ready": false,
+       "schema": "plasma.ppu.active-assets.v1",
+       "state": "ACTIVE"
+      },
+      "error_code": null,
+      "error_message": null,
+      "kind": "bundle",
+      "module": "i2039-a-openocd-w4-2m",
+      "package_kind": "bundle",
+      "previous_release": null,
+      "release_artifact": "/var/lib/plasma-bootstrap/uploads/6ed13a3e7e7b49a385db8a1e29f9f8a2.tar.gz",
+      "release_id": "1.0.0-dc00dae6d30d3011",
+      "schema_version": 1,
+      "sequence": 7,
+      "source_commit": null,
+      "started_at_epoch_s": 1798642720.2571537,
+      "state": "asset_set_active",
+      "transaction_id": "afa52c8f-f21f-4ad4-bcd2-f97f5bd531ed",
+      "updated_at_epoch_s": 1798642721.7060702
+     }
+    },
+    "schema_version": 1,
+    "started_at_epoch_s": 1798642718.491551,
+    "state": "succeeded",
+    "transaction_id": "d5a18e8b77024557992287c853d1c762",
+    "updated_at_epoch_s": 1798642721.9301274,
+    "upload_id": "6ed13a3e7e7b49a385db8a1e29f9f8a2"
+   },
+   "bootstrap": {
+    "api_version": "1",
+    "installed_software_release_id": "0.2.1-a31935fc5b07",
+    "running_software_release_id": "0.2.1-a31935fc5b07",
+    "state": "bootstrap_ready",
+    "version": "0.1.0"
+   },
+   "bootstrap_restart": {
+    "api_transaction_id": "cf9026ef40e444d6bddf05768143f37b",
+    "basis": "running_code",
+    "before_pid": 12913,
+    "control_plane_manifest_sha256": "a11ebf3ea43d412f2da71c58f83c1b34862045085a9e210b783d00f4111f4a71",
+    "coordinator_transaction_id": "fb62b72e-e02c-4e25-abd5-57cacaa8f091",
+    "created_at_epoch_s": 1798642660.5872104,
+    "history": [
+     {
+      "at_epoch_s": 1798642660.587242,
+      "reason": null,
+      "state": "not_required"
+     }
+    ],
+    "mode": "http",
+    "reason": null,
+    "release_id": "0.2.1-a31935fc5b07",
+    "schema": "plasma.ppu.bootstrap-restart-receipt.v1",
+    "state": "not_required",
+    "unit_files": {
+     "plasma-bootstrap.service": "0327587e61d5eb626872c07293740d562ccf61f157e7a688741d2c09ef006471",
+     "plasma-enroll-boot.service": "74421911b8ac61f13325f5ad8f71c7eba57f51ffa13b32be5f0073329ffe7079"
+    },
+    "updated_at_epoch_s": 1798642660.587242
+   },
+   "capabilities": {
+    "bundle_v3_b3_install": true,
+    "bundle_v3_b3_mode": "development",
+    "contracts": {
+     "bootstrap_api": 1,
+     "job_fpga_resolution": 1,
+     "runtime_deploy_authorization": 1,
+     "upload_reuse": 1
+    },
+    "fpga_update": false,
+    "identity_update": false,
+    "runtime_deployment": true
+   },
+   "deployment": {
+    "admission_transaction_id": "4f7317fba48f44b8816328a02255fc62",
+    "error": null,
+    "error_code": null,
+    "fpga_load": false,
+    "mode": "activate",
+    "owner_authorization": {
+     "action": "bundle.activate",
+     "authorization_sha256": "80c1833380074dc2b0eb5a09f85978da508995b3cf2daa97ef7723f6c5511886",
+     "device_id": "ppu-device-7ed4b30913a9bf6101da5a7a",
+     "method": "paired-console-operation-hmac-sha256",
+     "package_identity_sha256": null,
+     "schema": "plasma.ppu.owner-operation-authorization.v1",
+     "status": "OWNER_AUTHORIZED",
+     "subject_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+     "transaction_id": "4f7317fba48f44b8816328a02255fc62"
+    },
+    "result": {
+     "active_asset_set": {
+      "already_active": false,
+      "asset_set_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+      "generation": 1706
+     },
+     "archive_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+     "bundle_name": "i2039-a-openocd-w4-2m",
+     "coordinator_receipt": {
+      "api_transaction_id": "d5a18e8b77024557992287c853d1c762",
+      "coordinator_release_id": "1.0.0-dc00dae6d30d3011",
+      "coordinator_state": "asset_set_active",
+      "coordinator_transaction_id": "afa52c8f-f21f-4ad4-bcd2-f97f5bd531ed"
+     },
+     "dut": "NOT_RUN",
+     "files_verified": 8,
+     "fpga": "NOT_RUN",
+     "fpga_load": {
+      "requested": false,
+      "result": "NOT_RUN"
+     },
+     "install_path": "/opt/plasma/assets/staged/dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+     "mode": "activate",
+     "package_order": [
+      "openocd-platform-reference",
+      "opp-common-swd5-dc7f53b9d82c",
+      "stm32f103c8t6-site2-operations",
+      "i2039-w4"
+     ],
+     "per_package_install_executed": true,
+     "ready": false,
+     "result": "PASS",
+     "runtime_activation_executed": false,
+     "runtime_site_readmission": "NOT_REQUIRED",
+     "schema": "plasma.ppu.b3-deployment-receipt.v2",
+     "source_commit": null,
+     "stage": "bundle_install_and_activate",
+     "transaction": {
+      "activation_snapshot": false,
+      "api_transaction_id": "d5a18e8b77024557992287c853d1c762",
+      "artifact_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+      "asset_activation_fpga": false,
+      "asset_activation_previous": {
+       "asset_set_sha256": "a6604d8c1a9ee4ca16abfc92ad862474e51b2c6890f60bdac707bc71b34dec18",
+       "fpga": "NOT_VERIFIED",
+       "generation": 1705,
+       "profile": "NOT_VERIFIED",
+       "ready": false,
+       "schema": "plasma.ppu.active-assets.v1",
+       "state": "ACTIVE"
+      },
+      "error_code": null,
+      "error_message": null,
+      "kind": "bundle",
+      "module": "i2039-a-openocd-w4-2m",
+      "package_kind": "bundle",
+      "previous_release": null,
+      "release_artifact": "/var/lib/plasma-bootstrap/uploads/6ed13a3e7e7b49a385db8a1e29f9f8a2.tar.gz",
+      "release_id": "1.0.0-dc00dae6d30d3011",
+      "schema_version": 1,
+      "sequence": 7,
+      "source_commit": null,
+      "started_at_epoch_s": 1798642720.2571537,
+      "state": "asset_set_active",
+      "transaction_id": "afa52c8f-f21f-4ad4-bcd2-f97f5bd531ed",
+      "updated_at_epoch_s": 1798642721.7060702
+     }
+    },
+    "schema_version": 1,
+    "started_at_epoch_s": 1798642718.491551,
+    "state": "succeeded",
+    "transaction_id": "d5a18e8b77024557992287c853d1c762",
+    "updated_at_epoch_s": 1798642721.9301274,
+    "upload_id": "6ed13a3e7e7b49a385db8a1e29f9f8a2"
+   },
+   "fpga": {
+    "pl_compatibility": "not_managed",
+    "pl_qualification": "not_qualified",
+    "pl_version": null
+   },
+   "identity": {
+    "device_id": "ppu-device-7ed4b30913a9bf6101da5a7a",
+    "facility_id": null,
+    "hardware_revision": null,
+    "ppu_id": null
+   },
+   "inventory": {
+    "compatibility": [
+     {
+      "check": "site_worker_protocol",
+      "detail": "plasma.ppu.site-worker.v3",
+      "result": "PASS"
+     },
+     {
+      "check": "site_adapter_driver_abi",
+      "detail": {
+       "adapter": {
+        "plasma_swd": [
+         5
+        ]
+       },
+       "engine": {
+        "plasma_swd": 5
+       }
+      },
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_image_target",
+      "detail": {
+       "image": [
+        "pynq-z2",
+        "xc7z020clg400-1"
+       ]
+      },
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-cd216fca3509",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-independent-swd-v5-d0add58c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-cd216fca3509",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-independent-swd-v5-d0add58c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-cd216fca3509",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-independent-swd-v5-d0add58c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-cd216fca3509",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-cd216fca3509",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-cd216fca3509",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-independent-swd-v5-d0add58c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-independent-swd-v5-d0add58c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-independent-swd-v5-d0add58c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-independent-swd-v5-d0add58c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:plasma-multi-v3-pynq-z2-4s-m15-b7b35543600d",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-cd216fca3509",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "bundle_admission_target",
+      "detail": {
+       "bundle": {
+        "board": "pynq-z2",
+        "fpga_part": "xc7z020clg400-1",
+        "platform": "linux-armv7"
+       },
+       "device": {
+        "board": "pynq-z2",
+        "fpga_part": "xc7z020clg400-1",
+        "platform": "linux-armv7"
+       }
+      },
+      "result": "PASS"
+     },
+     {
+      "check": "runtime_release_target",
+      "detail": {
+       "observed_machine": "armv7l",
+       "release": "linux-armv7l"
+      },
+      "result": "PASS"
+     }
+    ],
+    "components": [
+     {
+      "active": true,
+      "detail": null,
+      "id": "runtime-release",
+      "installed": true,
+      "integrity": "VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": true,
+      "verification": {
+       "basis": "last_full_verification_by_deployment_transaction",
+       "live_rehash": "NOT_RUN",
+       "recorded_at_epoch_s": 1798642660.2576828,
+       "tree_action": "reused"
+      },
+      "version": "0.2.1-a31935fc5b07"
+     },
+     {
+      "active": true,
+      "detail": null,
+      "id": "bootstrap-control-plane",
+      "installed": true,
+      "integrity": "VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": true,
+      "version": "0.2.1-a31935fc5b07"
+     },
+     {
+      "active": false,
+      "detail": null,
+      "id": "plasma-python",
+      "installed": true,
+      "integrity": "VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": true,
+      "trees": {
+       "active": "/opt/plasma/python/3.12.13",
+       "repair": null,
+       "staging": null
+      },
+      "verification": {
+       "basis": "last_full_verification_by_deployment_transaction",
+       "live_rehash": "NOT_RUN",
+       "recorded_at_epoch_s": 1798642647.7376828,
+       "result": "VERIFIED",
+       "tree_action": "reused"
+      },
+      "version": "3.12.13"
+     },
+     {
+      "active": true,
+      "detail": null,
+      "driver_abi": {
+       "plasma_swd": 5
+      },
+      "id": "openocd-engine",
+      "installed": true,
+      "integrity": "VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": true,
+      "version": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33"
+     },
+     {
+      "active": true,
+      "detail": "ACTIVE",
+      "id": "active-asset-set",
+      "installed": true,
+      "integrity": "VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0"
+     },
+     {
+      "active": true,
+      "detail": null,
+      "id": "fpga-image",
+      "image": {
+       "abi_version_claim": 327681,
+       "bin_sha256": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab",
+       "board_id": "pynq-z2",
+       "fpga_part": "xc7z020clg400-1",
+       "hwh_sha256": "7c1035d9c23cf75bd5725d204a05ad50d35139242675a90a92b89b40165889bd",
+       "manifest_sha256": "0e5bfd06999d0288407bc44a15599518292365d4096546495cbdc1facba7a1b2",
+       "package_id": "opp-common-swd5-dc7f53b9d82c",
+       "package_version": "1.0.0-dc7f53b9d82c"
+      },
+      "installed": true,
+      "integrity": "VERIFIED",
+      "loaded": true,
+      "loaded_image": {
+       "boot_id": "df06e10a-256e-4f41-98fe-c8194de610e1",
+       "firmware_sha256": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab",
+       "image_id": "z2-swd-opp-v1-dc7f53b9d82c",
+       "status": "IMAGE"
+      },
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "z2-swd-opp-v1-dc7f53b9d82c"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "051f025e02b4ea4d865b3e45ab953b75677b8504cdd5cb8f3c57d5d82043c028",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "05ed83eb252c1d7fe79d93cc88a64e410060815ced4a91ac3fbbc0caf52ca66b",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "060ce1d26d78be0820b6edb03441497b8ee025a98f7ffb6db4b4344ce9a7344c",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": true,
+       "asset_set_sha256": "071985a37632809ae675425074b8c3ad72e255f9d2380c66b2f64695612618c4",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": {
+        "operations": [
+         "erase",
+         "program",
+         "verify"
+        ],
+        "protocol": "swd",
+        "sites": [
+         1,
+         2
+        ]
+       }
+      },
+      "id": "fpga-library:z2-swd-opp-v1-cd216fca3509",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "QUALIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "09a06b85f36d3efdfa8519b9b4cab0797c87ceac2bcda93b8948f427d12a35fe",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "0a92822c33116588753acf0ddd4d4e7c2a2bf25543f57b99684e89486d9f9abd",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-independent-swd-v5-d0add58c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "0d99ecafcb570c39217aa39723ccfcf593ae2021158599085a01436665374bc7"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "0d2015995b80e0a1e13aa03939194370da1c82ef535a796910d0550c4539a8aa",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "0eb40ac4526ffda68e8d6257f12bfa4e012af11c38f67f46a5348732ed42bf34",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "111e46bb024362884dfb59f3595044b12c63c24761b72253984fce22015db873",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "128ea10ebaf9f2922bcd0929367cd0e4ee64e1f4c264ba2ba949238fdcf55b35",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "1475fd3f798b786804a4896baf7d2ed064ddbf84cacf5fa3b265a685180f3d26",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "29699bef37a2ec58fc2769bf67f65fe6bd479ca96b569c136de8656937c77d87",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "2c71d660359e9f3d532d8e4f498a28fe76da84e67cd5cacbe09f4497d366599a",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "2cf48ee4395ff490cfe481f958b90356bcd4820aaf041c4690e01f31d9a7c26e",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "31474276ed492dc6645981bc162e365c60aea29031818d7aa725337814146dd4",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "320b2f7660bcc273e2bf6bb6739639deaf543dae9096da437d61c65302024d5e",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "3eff860a8960cd66b547497c87963526deb4b2f3f1ab52a284128b8a735cc27e",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "3f17df087ecd74af6da7eb2e9df3b73a9580b3fbe83904cea0b756f41981037a",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-cd216fca3509",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "3faa7bfd10d9c51f0cf0a131c6be36ec6f5c2c1a8ddee95b9d5d8f33feb0bf78",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "43acf456c697e704517ddc1487213f7c5b7fd9f22949c8d5fb0fccb552db4520",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "4d133b0a60898ade4466ed3d92aeaf446fb54f36ab3e45c12ea17f5194416138",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-independent-swd-v5-d0add58c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "0d99ecafcb570c39217aa39723ccfcf593ae2021158599085a01436665374bc7"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "4fb20374769b8b39a7285599effe02a76022aca89868d92624f6a715307c211c",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "51fc441ce69ebc8de297958d5d5adc1fa4dbee33d34c89ab42d329464bc08042",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "53afe445092afcf52cafd2490ee95fc24e0a9dceebe3080d4457f8a6c7d22301",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "572b024b34904ac477ed627d18a4e889789e1055a14b433a457f7b18470350f9",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "5798fd2a4d71815e9b05f93ed4c5ebcfba5b609074d55e9d8402158d42d1f591",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "57dfa9203eaa8bb9e5042bcf0dc10fc531c6c520a9347173871be8293dad0c37",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "595c0bc93eaec71b37d6f2e85b02c64b185c7a5e4bc19416838b9a268e52d1c3",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "5ca6e3caa5298511156b13ef61843e5dbbc95b7e9adbe56737a6f1bfc61abdad",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "5d6f83b42d26d760aadeb17ad4e1854820ff63910fcff62b35005134444fff64",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "5ea4ddea9c8714388ec18881f0e7369e41190e32134b31b5add721f936656f76",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "6122a41f2667731cf07b9946ccafe2b4dd2b9ebc2fc2cd32b9d4cd8c9a34465d",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "617700f81b7df0d09173a5958a641eeff2c93223e05064ed58d7b1aec4c2943a",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "67b291e587263a2fb54f5446ce98b5b801dfa212dfc0556b40445fc110b9730e",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-cd216fca3509",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "6be4e40bff0d1e418027360a1514fe8989684ae852ec27a153de71bc5df2e0fe",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "6dc44ae8e5811dd3d60cf16d598bfe93a8db554225eb749faf6d894b28c81351",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-independent-swd-v5-d0add58c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "0d99ecafcb570c39217aa39723ccfcf593ae2021158599085a01436665374bc7"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "6fa8b8ffc8ce7d6808e67f10153951809904151182327866d81b631418415221",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-cd216fca3509",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "70eb14e9565f24c220327ec06bddbf241080c2364d961decc2376cc07eb6d1b4",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "72eb21d88c8733fc8c8d13f23224d826775ef6c6b8a56d20ebc026750f30fa74",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-cd216fca3509",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "75cdce6da8b38efc108d35830e15c99688c6892f7f2a2230db73ca413dddc33e",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-cd216fca3509",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "78bcf9970eb4eb0ce3486baa82be9d8ba90a0cd6e5233d4652b3ddd547746544",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "79f50adb82c78ecc46878248a46e6296e9b09a318e4a895a8157c77103eabaf8",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-independent-swd-v5-d0add58c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "0d99ecafcb570c39217aa39723ccfcf593ae2021158599085a01436665374bc7"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "7e7311be81af4c51840a7e1624889a6f4c713d9b87e32e65f213688447ec0c66",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "86042f2059964466b8b392e6b9d07301e7829fee3f828ee74a7d0d459e36689d",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "8762878de616303922e08361df2f3a7f2300d9a115b96420ec9f81c0bccf7376",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "8d5e18f473c7ef26503b6b0f8c82d05cc24c32cd757ca3e07528bc0efbe8cfdc",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "96050aa14aa71d3ca1055db36f60d7796499bfcefe5171b57533f48934d87b01",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-independent-swd-v5-d0add58c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "0d99ecafcb570c39217aa39723ccfcf593ae2021158599085a01436665374bc7"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "a3105fd4c1296d799883fd4552d00037afc481b80c5379c0f1c6be696ec5ccbc",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "a37a6756d069a36ebc896e65a9f19e48cce68a600c191a00731f25c5dcb82a32",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "a5b1b3a0f79849bb726fdefa2a7930e9406d8b9c8cf64f5045c1284cfc6ce603",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-independent-swd-v5-d0add58c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "0d99ecafcb570c39217aa39723ccfcf593ae2021158599085a01436665374bc7"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "a5d84f94ec62f6368e2e6d20b972cb0d5a45c043919eaf2a0b1e1bc6ff0fd299",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "a6604d8c1a9ee4ca16abfc92ad862474e51b2c6890f60bdac707bc71b34dec18",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "a668ce49b116f8e817bb7b709fc5825762e344dd786ad7da94a7548a899e2114",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "a6f153fc940f0632d041b882a9491a95eaf1ea915fa3e17163ec649f9fd566a3",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "a8110f27b57a2e0166b88423d852c3174cda416da414a49e968624962d3028e4",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-independent-swd-v5-d0add58c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "0d99ecafcb570c39217aa39723ccfcf593ae2021158599085a01436665374bc7"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": true,
+       "asset_set_sha256": "a87e40a02c5261730f45ef6192906382453c65d5cdddfcfa3f28d37c35618e53",
+       "mmio_resources": [
+        "pin-router-site1",
+        "pin-router-site2",
+        "pin-router-site3",
+        "pin-router-site4",
+        "axi-iic-site1",
+        "axi-iic-site2",
+        "axi-iic-site3",
+        "axi-iic-site4",
+        "irq-intc-v1",
+        "lt02-diag-v1",
+        "opp-common-v1",
+        "quad-spi-site1",
+        "quad-spi-site2",
+        "quad-spi-site3",
+        "quad-spi-site4",
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "swd-v5-site3",
+        "swd-v5-site4",
+        "uart16550-site1",
+        "uart16550-site2",
+        "uart16550-site3",
+        "uart16550-site4"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:plasma-multi-v3-pynq-z2-4s-m15-b7b35543600d",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "50b21b81bda102bd29ddb6af9da05e0b482fa88acbd51ce6047f46ecc160aef6"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "acfb62746ae97115ce0e6daf69a59d653d148c6b3a33eed1ba7532450c056bf3",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "ad56516c8dd0e8ca893816cde5dc14b97f983ee444eaab16bbcc2ee87ed04b0c",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "ae42b7e4fa8f3dadbbc17c761302372ee62b24d5167a3f3a813190c9b31bc549",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "aff745738e588b67a6b1a804973ceebd77e5702dc10f3b7367041ce06b298c8a",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "b551b53d0c57f0a5c568179e418aa15d07d03a2c59ec58d617ccab2d5d31d992",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "b5e5c8d76f41cd4603a177f8a5be086b9ea235b32d819578eb3dd5a650d69450",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "b68248f8db1837b7ce50b712ed884a82a181aa3bbf42d06736f8d9984499e9d2",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-cd216fca3509",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "b6bb881bcb40a5e75f86879479233f7a3dd8d4699feacef119812aa5a5a5c2a2",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "b7e4ae928f8cc2f5a3d349bb6794ed65fe96dd8f183aeff83a98ec44b3881adf",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "b90e6f7c239f8dd85124ef9020608cb99c6860a1c0867613ec855ef4f0f7995f",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "ba6acac23f0058cd4b6410c0ab7f774f34cb6fef5c1e691b0203ebcc72c4c643",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "badfff952704baa1481db5b8b8e0ce1e6488b770f7040e2a0da1d44f43a3c501",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "bc76d49c287d27bdbc9fd7d6c10af10582c84d1a1d744c5ed30219432477cd39",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "bc8b5762aebf800a1b411ea0d2651198463aa0c1968e3e11518e98614189e803",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "c27264cc53101f4383fe4dcce4c4b3412d1df06a945701734b19be844302e97b",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "c7f6d725d254c228649b2d433275560a22bfe6421dc4c1730956fc0017c19309",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "d16dbd8c7eabf27b69fa88913da6e4ead03760ad71548aac5b54dc39e7ad753f",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "d25480b2a903db13548b9279e1860b12b5121406c5af994e409ea22870c15ffd",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "d80288908951ebbb7e832f33f7ec33328d2050e9c7c4469b358efaa06b10a16b",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "dae31f10c750ecb963510805ae3ec4578f086b5eadb27959baf4310290953f17",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "dc4c91152c64af97e2ad1d13292259017eb957ff47477fb027d3bdd397860ac2",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "e07a7a368927ba33a979f3d7cf83f4de168c8fbb78a2c06a096bdb7ec9ebb58c",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "e4fa074bf1914f3cdcaff21ceebd975ed141128f9a91ff83f0db2809580ae141",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "e5027525551bc10a39e9727d95fee2b3b7d2f70adfc2977fd4fb8f81c4879025",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "e897c8022828e2d6ddced8ae55f6a737b0571d2546989ae6b5719307f3786419",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "e9d751af045a9a9505996b44196220324bc3531bfeb4a4915d0e6dedd923aae9",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "eb6f9b5e088f6931dfcdef93ba04254c9dcfdc9aeb2a2bc85c2aa39ed9331659",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "f48219ec5732a3661cd5b7de062c3f293ebde18f5aaf848241a3b2fd7b4d5022",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": null,
+      "id": "plasma-bootstrap.service",
+      "installed": true,
+      "integrity": "NOT_APPLICABLE",
+      "qualification": "NOT_VERIFIED",
+      "running": "active",
+      "version": null
+     },
+     {
+      "active": true,
+      "detail": null,
+      "id": "plasma-server.service",
+      "installed": true,
+      "integrity": "NOT_APPLICABLE",
+      "qualification": "NOT_VERIFIED",
+      "running": "active",
+      "version": null
+     },
+     {
+      "active": true,
+      "detail": null,
+      "id": "plasma-web.service",
+      "installed": true,
+      "integrity": "NOT_APPLICABLE",
+      "qualification": "NOT_VERIFIED",
+      "running": "active",
+      "version": null
+     },
+     {
+      "active": true,
+      "detail": null,
+      "id": "plasma-package-control.service",
+      "installed": true,
+      "integrity": "NOT_APPLICABLE",
+      "qualification": "NOT_VERIFIED",
+      "running": "active",
+      "version": null
+     },
+     {
+      "active": true,
+      "detail": null,
+      "id": "plasma-site-worker.service",
+      "installed": true,
+      "integrity": "NOT_APPLICABLE",
+      "qualification": "NOT_VERIFIED",
+      "running": "active",
+      "version": null
+     }
+    ],
+    "hardware": {
+     "declared": {
+      "hardware_revision": null,
+      "source": "root-provisioned target profile",
+      "target": {
+       "board": "pynq-z2",
+       "fpga_part": "xc7z020clg400-1",
+       "platform": "linux-armv7"
+      }
+     },
+     "observed": {
+      "cpu_architecture": "armv7l",
+      "cpu_count": 2,
+      "memory_bytes": 515547136,
+      "storage": {
+       "free_bytes": 49020157952,
+       "path": "/opt/plasma",
+       "total_bytes": 61013823488
+      }
+     },
+     "sites": {
+      "design_capacity": 8,
+      "interface_capability": "UNKNOWN",
+      "physically_installed": "UNKNOWN"
+     }
+    },
+    "not_claimed": [
+     "physical_site_count",
+     "fpga_qualification",
+     "site_hil",
+     "ic_programming",
+     "publisher_authenticity"
+    ],
+    "schema": "plasma.ppu.platform-inventory.v1"
+   },
+   "operation": {
+    "deployment": null,
+    "operation_state": "IDLE",
+    "post": {
+     "checks": [
+      {
+       "check": "deployment_journal",
+       "detail": {
+        "api_state": "succeeded",
+        "coordinator_safe": true
+       },
+       "required": true,
+       "result": "PASS"
+      },
+      {
+       "check": "bootstrap_activation",
+       "detail": "not_required",
+       "required": true,
+       "result": "PASS"
+      },
+      {
+       "check": "software_identity",
+       "detail": {
+        "integrity": "VERIFIED",
+        "release": "0.2.1-a31935fc5b07"
+       },
+       "required": true,
+       "result": "PASS"
+      },
+      {
+       "check": "control_plane_integrity",
+       "detail": null,
+       "required": false,
+       "result": "PASS"
+      },
+      {
+       "check": "programming_engine",
+       "detail": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+       "required": false,
+       "result": "PASS"
+      },
+      {
+       "check": "fpga_status",
+       "detail": {
+        "loaded_image": {
+         "boot_id": "df06e10a-256e-4f41-98fe-c8194de610e1",
+         "firmware_sha256": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab",
+         "image_id": "z2-swd-opp-v1-dc7f53b9d82c",
+         "status": "IMAGE"
+        },
+        "physical": "NOT_RUN"
+       },
+       "required": false,
+       "result": "NOT_VERIFIED"
+      },
+      {
+       "check": "site_worker_protocol",
+       "detail": "plasma.ppu.site-worker.v3",
+       "required": true,
+       "result": "PASS"
+      },
+      {
+       "check": "site_adapter_driver_abi",
+       "detail": {
+        "adapter": {
+         "plasma_swd": [
+          5
+         ]
+        },
+        "engine": {
+         "plasma_swd": 5
+        }
+       },
+       "required": true,
+       "result": "PASS"
+      },
+      {
+       "check": "runtime_admission",
+       "detail": {
+        "execution_busy": false,
+        "quiesce_active": false,
+        "resource_reservation": "NONE",
+        "state": "IDLE"
+       },
+       "required": true,
+       "result": "PASS"
+      },
+      {
+       "check": "service_readiness",
+       "detail": {
+        "admission": "controller-admission-socket",
+        "bound_to_bootstrap_identity": true,
+        "controller_generation": 1,
+        "device_id": "ppu-device-7ed4b30913a9bf6101da5a7a"
+       },
+       "required": true,
+       "result": "PASS"
+      },
+      {
+       "check": "controller_authentication",
+       "detail": "NORMAL",
+       "required": true,
+       "result": "PASS"
+      },
+      {
+       "check": "site_safety",
+       "detail": {
+        "blockers": [],
+        "electrical_safe_off": "NOT_CLAIMED_HOST_OBSERVATION"
+       },
+       "required": true,
+       "result": "PASS"
+      }
+     ],
+     "failed": [],
+     "observed_at_epoch_s": 1798642722.935833,
+     "result": "PASS",
+     "schema": "plasma.ppu.post.v1"
+    },
+    "reason": "POST PASS",
+    "runtime_admission": {
+     "execution_busy": false,
+     "quiesce_active": false,
+     "resource_reservation": "NONE",
+     "state": "IDLE"
+    },
+    "schema": "plasma.ppu.operation-state.v1",
+    "since_epoch_s": 1798642722.9376771
+   },
+   "runtime": {
+    "git_sha": "a31935fc5b07fdf4dd28178e284e91c5ffceac5b",
+    "product_version": "0.2.1",
+    "reason": null,
+    "release_id": "0.2.1-a31935fc5b07",
+    "state": "runtime_active",
+    "target": "linux-armv7l"
+   },
+   "runtime_deployment": {
+    "api_transaction_id": "cf9026ef40e444d6bddf05768143f37b",
+    "artifact_sha256": "844642bbbdde3205a2461109ff11a38ea2e17cbf63b35b349425044b6d566275",
+    "bootstrap_restart": {
+     "api_transaction_id": "cf9026ef40e444d6bddf05768143f37b",
+     "basis": "running_code",
+     "before_pid": 12913,
+     "control_plane_manifest_sha256": "a11ebf3ea43d412f2da71c58f83c1b34862045085a9e210b783d00f4111f4a71",
+     "coordinator_transaction_id": "fb62b72e-e02c-4e25-abd5-57cacaa8f091",
+     "created_at_epoch_s": 1798642660.5872104,
+     "history": [
+      {
+       "at_epoch_s": 1798642660.587242,
+       "reason": null,
+       "state": "not_required"
+      }
+     ],
+     "mode": "http",
+     "reason": null,
+     "release_id": "0.2.1-a31935fc5b07",
+     "schema": "plasma.ppu.bootstrap-restart-receipt.v1",
+     "state": "not_required",
+     "unit_files": {
+      "plasma-bootstrap.service": "0327587e61d5eb626872c07293740d562ccf61f157e7a688741d2c09ef006471",
+      "plasma-enroll-boot.service": "74421911b8ac61f13325f5ad8f71c7eba57f51ffa13b32be5f0073329ffe7079"
+     },
+     "updated_at_epoch_s": 1798642660.587242
+    },
+    "coordinator_transaction_id": "fb62b72e-e02c-4e25-abd5-57cacaa8f091",
+    "release_id": "0.2.1-a31935fc5b07",
+    "schema": "plasma.ppu.runtime-deployment-state.v1",
+    "source": "api",
+    "state": "succeeded"
+   },
+   "schema_version": 1,
+   "security": {
+    "controller": {
+     "button_entry": "disabled",
+     "controller_generation": 1,
+     "controller_mode": "NORMAL",
+     "controller_state": "NORMAL",
+     "enrollment_source": null,
+     "enrollment_state": "NONE",
+     "schema": "plasma.ppu.local-enrollment.v1"
+    },
+    "local_enrollment": "plasma.ppu.local-enrollment.v1",
+    "operation_authorization": "plasma.ppu.owner-operation-authorization.v1",
+    "publisher_authenticity": "not_qualified",
+    "request_authentication": "plasma.ppu.bootstrap-request-auth.v1",
+    "transport_confidentiality": "not_qualified"
+   },
+   "target": {
+    "board": "pynq-z2",
+    "fpga_part": "xc7z020clg400-1",
+    "platform": "linux-armv7"
+   }
+  }
+ },
+ "before": {
+  "captured_at": "2026-12-30T22:58:59+08:00",
+  "status": {
+   "api_deployment": {
+    "admission_transaction_id": "4f7317fba48f44b8816328a02255fc62",
+    "error": null,
+    "error_code": null,
+    "fpga_load": false,
+    "mode": "activate",
+    "owner_authorization": {
+     "action": "bundle.activate",
+     "authorization_sha256": "80c1833380074dc2b0eb5a09f85978da508995b3cf2daa97ef7723f6c5511886",
+     "device_id": "ppu-device-7ed4b30913a9bf6101da5a7a",
+     "method": "paired-console-operation-hmac-sha256",
+     "package_identity_sha256": null,
+     "schema": "plasma.ppu.owner-operation-authorization.v1",
+     "status": "OWNER_AUTHORIZED",
+     "subject_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+     "transaction_id": "4f7317fba48f44b8816328a02255fc62"
+    },
+    "result": {
+     "active_asset_set": {
+      "already_active": false,
+      "asset_set_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+      "generation": 1706
+     },
+     "archive_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+     "bundle_name": "i2039-a-openocd-w4-2m",
+     "coordinator_receipt": {
+      "api_transaction_id": "d5a18e8b77024557992287c853d1c762",
+      "coordinator_release_id": "1.0.0-dc00dae6d30d3011",
+      "coordinator_state": "asset_set_active",
+      "coordinator_transaction_id": "afa52c8f-f21f-4ad4-bcd2-f97f5bd531ed"
+     },
+     "dut": "NOT_RUN",
+     "files_verified": 8,
+     "fpga": "NOT_RUN",
+     "fpga_load": {
+      "requested": false,
+      "result": "NOT_RUN"
+     },
+     "install_path": "/opt/plasma/assets/staged/dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+     "mode": "activate",
+     "package_order": [
+      "openocd-platform-reference",
+      "opp-common-swd5-dc7f53b9d82c",
+      "stm32f103c8t6-site2-operations",
+      "i2039-w4"
+     ],
+     "per_package_install_executed": true,
+     "ready": false,
+     "result": "PASS",
+     "runtime_activation_executed": false,
+     "runtime_site_readmission": "NOT_REQUIRED",
+     "schema": "plasma.ppu.b3-deployment-receipt.v2",
+     "source_commit": null,
+     "stage": "bundle_install_and_activate",
+     "transaction": {
+      "activation_snapshot": false,
+      "api_transaction_id": "d5a18e8b77024557992287c853d1c762",
+      "artifact_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+      "asset_activation_fpga": false,
+      "asset_activation_previous": {
+       "asset_set_sha256": "a6604d8c1a9ee4ca16abfc92ad862474e51b2c6890f60bdac707bc71b34dec18",
+       "fpga": "NOT_VERIFIED",
+       "generation": 1705,
+       "profile": "NOT_VERIFIED",
+       "ready": false,
+       "schema": "plasma.ppu.active-assets.v1",
+       "state": "ACTIVE"
+      },
+      "error_code": null,
+      "error_message": null,
+      "kind": "bundle",
+      "module": "i2039-a-openocd-w4-2m",
+      "package_kind": "bundle",
+      "previous_release": null,
+      "release_artifact": "/var/lib/plasma-bootstrap/uploads/6ed13a3e7e7b49a385db8a1e29f9f8a2.tar.gz",
+      "release_id": "1.0.0-dc00dae6d30d3011",
+      "schema_version": 1,
+      "sequence": 7,
+      "source_commit": null,
+      "started_at_epoch_s": 1798642720.2571537,
+      "state": "asset_set_active",
+      "transaction_id": "afa52c8f-f21f-4ad4-bcd2-f97f5bd531ed",
+      "updated_at_epoch_s": 1798642721.7060702
+     }
+    },
+    "schema_version": 1,
+    "started_at_epoch_s": 1798642718.491551,
+    "state": "succeeded",
+    "transaction_id": "d5a18e8b77024557992287c853d1c762",
+    "updated_at_epoch_s": 1798642721.9301274,
+    "upload_id": "6ed13a3e7e7b49a385db8a1e29f9f8a2"
+   },
+   "bootstrap": {
+    "api_version": "1",
+    "installed_software_release_id": "0.2.1-a31935fc5b07",
+    "running_software_release_id": "0.2.1-a31935fc5b07",
+    "state": "bootstrap_ready",
+    "version": "0.1.0"
+   },
+   "bootstrap_restart": {
+    "api_transaction_id": "cf9026ef40e444d6bddf05768143f37b",
+    "basis": "running_code",
+    "before_pid": 12913,
+    "control_plane_manifest_sha256": "a11ebf3ea43d412f2da71c58f83c1b34862045085a9e210b783d00f4111f4a71",
+    "coordinator_transaction_id": "fb62b72e-e02c-4e25-abd5-57cacaa8f091",
+    "created_at_epoch_s": 1798642660.5872104,
+    "history": [
+     {
+      "at_epoch_s": 1798642660.587242,
+      "reason": null,
+      "state": "not_required"
+     }
+    ],
+    "mode": "http",
+    "reason": null,
+    "release_id": "0.2.1-a31935fc5b07",
+    "schema": "plasma.ppu.bootstrap-restart-receipt.v1",
+    "state": "not_required",
+    "unit_files": {
+     "plasma-bootstrap.service": "0327587e61d5eb626872c07293740d562ccf61f157e7a688741d2c09ef006471",
+     "plasma-enroll-boot.service": "74421911b8ac61f13325f5ad8f71c7eba57f51ffa13b32be5f0073329ffe7079"
+    },
+    "updated_at_epoch_s": 1798642660.587242
+   },
+   "capabilities": {
+    "bundle_v3_b3_install": true,
+    "bundle_v3_b3_mode": "development",
+    "contracts": {
+     "bootstrap_api": 1,
+     "job_fpga_resolution": 1,
+     "runtime_deploy_authorization": 1,
+     "upload_reuse": 1
+    },
+    "fpga_update": false,
+    "identity_update": false,
+    "runtime_deployment": true
+   },
+   "deployment": {
+    "admission_transaction_id": "4f7317fba48f44b8816328a02255fc62",
+    "error": null,
+    "error_code": null,
+    "fpga_load": false,
+    "mode": "activate",
+    "owner_authorization": {
+     "action": "bundle.activate",
+     "authorization_sha256": "80c1833380074dc2b0eb5a09f85978da508995b3cf2daa97ef7723f6c5511886",
+     "device_id": "ppu-device-7ed4b30913a9bf6101da5a7a",
+     "method": "paired-console-operation-hmac-sha256",
+     "package_identity_sha256": null,
+     "schema": "plasma.ppu.owner-operation-authorization.v1",
+     "status": "OWNER_AUTHORIZED",
+     "subject_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+     "transaction_id": "4f7317fba48f44b8816328a02255fc62"
+    },
+    "result": {
+     "active_asset_set": {
+      "already_active": false,
+      "asset_set_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+      "generation": 1706
+     },
+     "archive_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+     "bundle_name": "i2039-a-openocd-w4-2m",
+     "coordinator_receipt": {
+      "api_transaction_id": "d5a18e8b77024557992287c853d1c762",
+      "coordinator_release_id": "1.0.0-dc00dae6d30d3011",
+      "coordinator_state": "asset_set_active",
+      "coordinator_transaction_id": "afa52c8f-f21f-4ad4-bcd2-f97f5bd531ed"
+     },
+     "dut": "NOT_RUN",
+     "files_verified": 8,
+     "fpga": "NOT_RUN",
+     "fpga_load": {
+      "requested": false,
+      "result": "NOT_RUN"
+     },
+     "install_path": "/opt/plasma/assets/staged/dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+     "mode": "activate",
+     "package_order": [
+      "openocd-platform-reference",
+      "opp-common-swd5-dc7f53b9d82c",
+      "stm32f103c8t6-site2-operations",
+      "i2039-w4"
+     ],
+     "per_package_install_executed": true,
+     "ready": false,
+     "result": "PASS",
+     "runtime_activation_executed": false,
+     "runtime_site_readmission": "NOT_REQUIRED",
+     "schema": "plasma.ppu.b3-deployment-receipt.v2",
+     "source_commit": null,
+     "stage": "bundle_install_and_activate",
+     "transaction": {
+      "activation_snapshot": false,
+      "api_transaction_id": "d5a18e8b77024557992287c853d1c762",
+      "artifact_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+      "asset_activation_fpga": false,
+      "asset_activation_previous": {
+       "asset_set_sha256": "a6604d8c1a9ee4ca16abfc92ad862474e51b2c6890f60bdac707bc71b34dec18",
+       "fpga": "NOT_VERIFIED",
+       "generation": 1705,
+       "profile": "NOT_VERIFIED",
+       "ready": false,
+       "schema": "plasma.ppu.active-assets.v1",
+       "state": "ACTIVE"
+      },
+      "error_code": null,
+      "error_message": null,
+      "kind": "bundle",
+      "module": "i2039-a-openocd-w4-2m",
+      "package_kind": "bundle",
+      "previous_release": null,
+      "release_artifact": "/var/lib/plasma-bootstrap/uploads/6ed13a3e7e7b49a385db8a1e29f9f8a2.tar.gz",
+      "release_id": "1.0.0-dc00dae6d30d3011",
+      "schema_version": 1,
+      "sequence": 7,
+      "source_commit": null,
+      "started_at_epoch_s": 1798642720.2571537,
+      "state": "asset_set_active",
+      "transaction_id": "afa52c8f-f21f-4ad4-bcd2-f97f5bd531ed",
+      "updated_at_epoch_s": 1798642721.7060702
+     }
+    },
+    "schema_version": 1,
+    "started_at_epoch_s": 1798642718.491551,
+    "state": "succeeded",
+    "transaction_id": "d5a18e8b77024557992287c853d1c762",
+    "updated_at_epoch_s": 1798642721.9301274,
+    "upload_id": "6ed13a3e7e7b49a385db8a1e29f9f8a2"
+   },
+   "fpga": {
+    "pl_compatibility": "not_managed",
+    "pl_qualification": "not_qualified",
+    "pl_version": null
+   },
+   "identity": {
+    "device_id": "ppu-device-7ed4b30913a9bf6101da5a7a",
+    "facility_id": null,
+    "hardware_revision": null,
+    "ppu_id": null
+   },
+   "inventory": {
+    "compatibility": [
+     {
+      "check": "site_worker_protocol",
+      "detail": "plasma.ppu.site-worker.v3",
+      "result": "PASS"
+     },
+     {
+      "check": "site_adapter_driver_abi",
+      "detail": {
+       "adapter": {
+        "plasma_swd": [
+         5
+        ]
+       },
+       "engine": {
+        "plasma_swd": 5
+       }
+      },
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_image_target",
+      "detail": {
+       "image": [
+        "pynq-z2",
+        "xc7z020clg400-1"
+       ]
+      },
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-cd216fca3509",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-independent-swd-v5-d0add58c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-cd216fca3509",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-independent-swd-v5-d0add58c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-cd216fca3509",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-independent-swd-v5-d0add58c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-cd216fca3509",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-cd216fca3509",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-cd216fca3509",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-independent-swd-v5-d0add58c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-independent-swd-v5-d0add58c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-independent-swd-v5-d0add58c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-independent-swd-v5-d0add58c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:plasma-multi-v3-pynq-z2-4s-m15-b7b35543600d",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-cd216fca3509",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "fpga_library_target:z2-swd-opp-v1-dc7f53b9d82c",
+      "detail": null,
+      "result": "PASS"
+     },
+     {
+      "check": "bundle_admission_target",
+      "detail": {
+       "bundle": {
+        "board": "pynq-z2",
+        "fpga_part": "xc7z020clg400-1",
+        "platform": "linux-armv7"
+       },
+       "device": {
+        "board": "pynq-z2",
+        "fpga_part": "xc7z020clg400-1",
+        "platform": "linux-armv7"
+       }
+      },
+      "result": "PASS"
+     },
+     {
+      "check": "runtime_release_target",
+      "detail": {
+       "observed_machine": "armv7l",
+       "release": "linux-armv7l"
+      },
+      "result": "PASS"
+     }
+    ],
+    "components": [
+     {
+      "active": true,
+      "detail": null,
+      "id": "runtime-release",
+      "installed": true,
+      "integrity": "VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": true,
+      "verification": {
+       "basis": "last_full_verification_by_deployment_transaction",
+       "live_rehash": "NOT_RUN",
+       "recorded_at_epoch_s": 1798642660.2576828,
+       "tree_action": "reused"
+      },
+      "version": "0.2.1-a31935fc5b07"
+     },
+     {
+      "active": true,
+      "detail": null,
+      "id": "bootstrap-control-plane",
+      "installed": true,
+      "integrity": "VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": true,
+      "version": "0.2.1-a31935fc5b07"
+     },
+     {
+      "active": false,
+      "detail": null,
+      "id": "plasma-python",
+      "installed": true,
+      "integrity": "VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": true,
+      "trees": {
+       "active": "/opt/plasma/python/3.12.13",
+       "repair": null,
+       "staging": null
+      },
+      "verification": {
+       "basis": "last_full_verification_by_deployment_transaction",
+       "live_rehash": "NOT_RUN",
+       "recorded_at_epoch_s": 1798642647.7376828,
+       "result": "VERIFIED",
+       "tree_action": "reused"
+      },
+      "version": "3.12.13"
+     },
+     {
+      "active": true,
+      "detail": null,
+      "driver_abi": {
+       "plasma_swd": 5
+      },
+      "id": "openocd-engine",
+      "installed": true,
+      "integrity": "VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": true,
+      "version": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33"
+     },
+     {
+      "active": true,
+      "detail": "ACTIVE",
+      "id": "active-asset-set",
+      "installed": true,
+      "integrity": "VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0"
+     },
+     {
+      "active": true,
+      "detail": null,
+      "id": "fpga-image",
+      "image": {
+       "abi_version_claim": 327681,
+       "bin_sha256": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab",
+       "board_id": "pynq-z2",
+       "fpga_part": "xc7z020clg400-1",
+       "hwh_sha256": "7c1035d9c23cf75bd5725d204a05ad50d35139242675a90a92b89b40165889bd",
+       "manifest_sha256": "0e5bfd06999d0288407bc44a15599518292365d4096546495cbdc1facba7a1b2",
+       "package_id": "opp-common-swd5-dc7f53b9d82c",
+       "package_version": "1.0.0-dc7f53b9d82c"
+      },
+      "installed": true,
+      "integrity": "VERIFIED",
+      "loaded": true,
+      "loaded_image": {
+       "boot_id": "df06e10a-256e-4f41-98fe-c8194de610e1",
+       "firmware_sha256": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab",
+       "image_id": "z2-swd-opp-v1-dc7f53b9d82c",
+       "status": "IMAGE"
+      },
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "z2-swd-opp-v1-dc7f53b9d82c"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "051f025e02b4ea4d865b3e45ab953b75677b8504cdd5cb8f3c57d5d82043c028",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "05ed83eb252c1d7fe79d93cc88a64e410060815ced4a91ac3fbbc0caf52ca66b",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "060ce1d26d78be0820b6edb03441497b8ee025a98f7ffb6db4b4344ce9a7344c",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": true,
+       "asset_set_sha256": "071985a37632809ae675425074b8c3ad72e255f9d2380c66b2f64695612618c4",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": {
+        "operations": [
+         "erase",
+         "program",
+         "verify"
+        ],
+        "protocol": "swd",
+        "sites": [
+         1,
+         2
+        ]
+       }
+      },
+      "id": "fpga-library:z2-swd-opp-v1-cd216fca3509",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "QUALIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "09a06b85f36d3efdfa8519b9b4cab0797c87ceac2bcda93b8948f427d12a35fe",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "0a92822c33116588753acf0ddd4d4e7c2a2bf25543f57b99684e89486d9f9abd",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-independent-swd-v5-d0add58c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "0d99ecafcb570c39217aa39723ccfcf593ae2021158599085a01436665374bc7"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "0d2015995b80e0a1e13aa03939194370da1c82ef535a796910d0550c4539a8aa",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "0eb40ac4526ffda68e8d6257f12bfa4e012af11c38f67f46a5348732ed42bf34",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "111e46bb024362884dfb59f3595044b12c63c24761b72253984fce22015db873",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "128ea10ebaf9f2922bcd0929367cd0e4ee64e1f4c264ba2ba949238fdcf55b35",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "1475fd3f798b786804a4896baf7d2ed064ddbf84cacf5fa3b265a685180f3d26",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "29699bef37a2ec58fc2769bf67f65fe6bd479ca96b569c136de8656937c77d87",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "2c71d660359e9f3d532d8e4f498a28fe76da84e67cd5cacbe09f4497d366599a",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "2cf48ee4395ff490cfe481f958b90356bcd4820aaf041c4690e01f31d9a7c26e",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "31474276ed492dc6645981bc162e365c60aea29031818d7aa725337814146dd4",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "320b2f7660bcc273e2bf6bb6739639deaf543dae9096da437d61c65302024d5e",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "3eff860a8960cd66b547497c87963526deb4b2f3f1ab52a284128b8a735cc27e",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "3f17df087ecd74af6da7eb2e9df3b73a9580b3fbe83904cea0b756f41981037a",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-cd216fca3509",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "3faa7bfd10d9c51f0cf0a131c6be36ec6f5c2c1a8ddee95b9d5d8f33feb0bf78",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "43acf456c697e704517ddc1487213f7c5b7fd9f22949c8d5fb0fccb552db4520",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "4d133b0a60898ade4466ed3d92aeaf446fb54f36ab3e45c12ea17f5194416138",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-independent-swd-v5-d0add58c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "0d99ecafcb570c39217aa39723ccfcf593ae2021158599085a01436665374bc7"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "4fb20374769b8b39a7285599effe02a76022aca89868d92624f6a715307c211c",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "51fc441ce69ebc8de297958d5d5adc1fa4dbee33d34c89ab42d329464bc08042",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "53afe445092afcf52cafd2490ee95fc24e0a9dceebe3080d4457f8a6c7d22301",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "572b024b34904ac477ed627d18a4e889789e1055a14b433a457f7b18470350f9",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "5798fd2a4d71815e9b05f93ed4c5ebcfba5b609074d55e9d8402158d42d1f591",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "57dfa9203eaa8bb9e5042bcf0dc10fc531c6c520a9347173871be8293dad0c37",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "595c0bc93eaec71b37d6f2e85b02c64b185c7a5e4bc19416838b9a268e52d1c3",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "5ca6e3caa5298511156b13ef61843e5dbbc95b7e9adbe56737a6f1bfc61abdad",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "5d6f83b42d26d760aadeb17ad4e1854820ff63910fcff62b35005134444fff64",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "5ea4ddea9c8714388ec18881f0e7369e41190e32134b31b5add721f936656f76",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "6122a41f2667731cf07b9946ccafe2b4dd2b9ebc2fc2cd32b9d4cd8c9a34465d",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "617700f81b7df0d09173a5958a641eeff2c93223e05064ed58d7b1aec4c2943a",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "67b291e587263a2fb54f5446ce98b5b801dfa212dfc0556b40445fc110b9730e",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-cd216fca3509",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "6be4e40bff0d1e418027360a1514fe8989684ae852ec27a153de71bc5df2e0fe",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "6dc44ae8e5811dd3d60cf16d598bfe93a8db554225eb749faf6d894b28c81351",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-independent-swd-v5-d0add58c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "0d99ecafcb570c39217aa39723ccfcf593ae2021158599085a01436665374bc7"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "6fa8b8ffc8ce7d6808e67f10153951809904151182327866d81b631418415221",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-cd216fca3509",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "70eb14e9565f24c220327ec06bddbf241080c2364d961decc2376cc07eb6d1b4",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "72eb21d88c8733fc8c8d13f23224d826775ef6c6b8a56d20ebc026750f30fa74",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-cd216fca3509",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "75cdce6da8b38efc108d35830e15c99688c6892f7f2a2230db73ca413dddc33e",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-cd216fca3509",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "78bcf9970eb4eb0ce3486baa82be9d8ba90a0cd6e5233d4652b3ddd547746544",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "79f50adb82c78ecc46878248a46e6296e9b09a318e4a895a8157c77103eabaf8",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-independent-swd-v5-d0add58c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "0d99ecafcb570c39217aa39723ccfcf593ae2021158599085a01436665374bc7"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "7e7311be81af4c51840a7e1624889a6f4c713d9b87e32e65f213688447ec0c66",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "86042f2059964466b8b392e6b9d07301e7829fee3f828ee74a7d0d459e36689d",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "8762878de616303922e08361df2f3a7f2300d9a115b96420ec9f81c0bccf7376",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "8d5e18f473c7ef26503b6b0f8c82d05cc24c32cd757ca3e07528bc0efbe8cfdc",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "96050aa14aa71d3ca1055db36f60d7796499bfcefe5171b57533f48934d87b01",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-independent-swd-v5-d0add58c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "0d99ecafcb570c39217aa39723ccfcf593ae2021158599085a01436665374bc7"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "a3105fd4c1296d799883fd4552d00037afc481b80c5379c0f1c6be696ec5ccbc",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "a37a6756d069a36ebc896e65a9f19e48cce68a600c191a00731f25c5dcb82a32",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "a5b1b3a0f79849bb726fdefa2a7930e9406d8b9c8cf64f5045c1284cfc6ce603",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-independent-swd-v5-d0add58c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "0d99ecafcb570c39217aa39723ccfcf593ae2021158599085a01436665374bc7"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "a5d84f94ec62f6368e2e6d20b972cb0d5a45c043919eaf2a0b1e1bc6ff0fd299",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "a6604d8c1a9ee4ca16abfc92ad862474e51b2c6890f60bdac707bc71b34dec18",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "a668ce49b116f8e817bb7b709fc5825762e344dd786ad7da94a7548a899e2114",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "a6f153fc940f0632d041b882a9491a95eaf1ea915fa3e17163ec649f9fd566a3",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "a8110f27b57a2e0166b88423d852c3174cda416da414a49e968624962d3028e4",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-independent-swd-v5-d0add58c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "0d99ecafcb570c39217aa39723ccfcf593ae2021158599085a01436665374bc7"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": true,
+       "asset_set_sha256": "a87e40a02c5261730f45ef6192906382453c65d5cdddfcfa3f28d37c35618e53",
+       "mmio_resources": [
+        "pin-router-site1",
+        "pin-router-site2",
+        "pin-router-site3",
+        "pin-router-site4",
+        "axi-iic-site1",
+        "axi-iic-site2",
+        "axi-iic-site3",
+        "axi-iic-site4",
+        "irq-intc-v1",
+        "lt02-diag-v1",
+        "opp-common-v1",
+        "quad-spi-site1",
+        "quad-spi-site2",
+        "quad-spi-site3",
+        "quad-spi-site4",
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "swd-v5-site3",
+        "swd-v5-site4",
+        "uart16550-site1",
+        "uart16550-site2",
+        "uart16550-site3",
+        "uart16550-site4"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:plasma-multi-v3-pynq-z2-4s-m15-b7b35543600d",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "50b21b81bda102bd29ddb6af9da05e0b482fa88acbd51ce6047f46ecc160aef6"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "acfb62746ae97115ce0e6daf69a59d653d148c6b3a33eed1ba7532450c056bf3",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "ad56516c8dd0e8ca893816cde5dc14b97f983ee444eaab16bbcc2ee87ed04b0c",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "ae42b7e4fa8f3dadbbc17c761302372ee62b24d5167a3f3a813190c9b31bc549",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "aff745738e588b67a6b1a804973ceebd77e5702dc10f3b7367041ce06b298c8a",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "b551b53d0c57f0a5c568179e418aa15d07d03a2c59ec58d617ccab2d5d31d992",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "b5e5c8d76f41cd4603a177f8a5be086b9ea235b32d819578eb3dd5a650d69450",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": false,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "b68248f8db1837b7ce50b712ed884a82a181aa3bbf42d06736f8d9984499e9d2",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-cd216fca3509",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "b6bb881bcb40a5e75f86879479233f7a3dd8d4699feacef119812aa5a5a5c2a2",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "b7e4ae928f8cc2f5a3d349bb6794ed65fe96dd8f183aeff83a98ec44b3881adf",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "b90e6f7c239f8dd85124ef9020608cb99c6860a1c0867613ec855ef4f0f7995f",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "ba6acac23f0058cd4b6410c0ab7f774f34cb6fef5c1e691b0203ebcc72c4c643",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "badfff952704baa1481db5b8b8e0ce1e6488b770f7040e2a0da1d44f43a3c501",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "bc76d49c287d27bdbc9fd7d6c10af10582c84d1a1d744c5ed30219432477cd39",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "bc8b5762aebf800a1b411ea0d2651198463aa0c1968e3e11518e98614189e803",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "c27264cc53101f4383fe4dcce4c4b3412d1df06a945701734b19be844302e97b",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "c7f6d725d254c228649b2d433275560a22bfe6421dc4c1730956fc0017c19309",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "d16dbd8c7eabf27b69fa88913da6e4ead03760ad71548aac5b54dc39e7ad753f",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "d25480b2a903db13548b9279e1860b12b5121406c5af994e409ea22870c15ffd",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "d80288908951ebbb7e832f33f7ec33328d2050e9c7c4469b358efaa06b10a16b",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "dae31f10c750ecb963510805ae3ec4578f086b5eadb27959baf4310290953f17",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "dc4c91152c64af97e2ad1d13292259017eb957ff47477fb027d3bdd397860ac2",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "e07a7a368927ba33a979f3d7cf83f4de168c8fbb78a2c06a096bdb7ec9ebb58c",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "e4fa074bf1914f3cdcaff21ceebd975ed141128f9a91ff83f0db2809580ae141",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "e5027525551bc10a39e9727d95fee2b3b7d2f70adfc2977fd4fb8f81c4879025",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "e897c8022828e2d6ddced8ae55f6a737b0571d2546989ae6b5719307f3786419",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "e9d751af045a9a9505996b44196220324bc3531bfeb4a4915d0e6dedd923aae9",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "eb6f9b5e088f6931dfcdef93ba04254c9dcfdc9aeb2a2bc85c2aa39ed9331659",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": {
+       "approved_default": false,
+       "asset_set_sha256": "f48219ec5732a3661cd5b7de062c3f293ebde18f5aaf848241a3b2fd7b4d5022",
+       "mmio_resources": [
+        "swd-v5-site1",
+        "swd-v5-site2",
+        "opp-common-v1",
+        "lt02-diag-v1"
+       ],
+       "programming": null
+      },
+      "id": "fpga-library:z2-swd-opp-v1-dc7f53b9d82c",
+      "installed": true,
+      "integrity": "NOT_VERIFIED",
+      "qualification": "NOT_VERIFIED",
+      "running": "NOT_APPLICABLE",
+      "version": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab"
+     },
+     {
+      "active": true,
+      "detail": null,
+      "id": "plasma-bootstrap.service",
+      "installed": true,
+      "integrity": "NOT_APPLICABLE",
+      "qualification": "NOT_VERIFIED",
+      "running": "active",
+      "version": null
+     },
+     {
+      "active": true,
+      "detail": null,
+      "id": "plasma-server.service",
+      "installed": true,
+      "integrity": "NOT_APPLICABLE",
+      "qualification": "NOT_VERIFIED",
+      "running": "active",
+      "version": null
+     },
+     {
+      "active": true,
+      "detail": null,
+      "id": "plasma-web.service",
+      "installed": true,
+      "integrity": "NOT_APPLICABLE",
+      "qualification": "NOT_VERIFIED",
+      "running": "active",
+      "version": null
+     },
+     {
+      "active": true,
+      "detail": null,
+      "id": "plasma-package-control.service",
+      "installed": true,
+      "integrity": "NOT_APPLICABLE",
+      "qualification": "NOT_VERIFIED",
+      "running": "active",
+      "version": null
+     },
+     {
+      "active": true,
+      "detail": null,
+      "id": "plasma-site-worker.service",
+      "installed": true,
+      "integrity": "NOT_APPLICABLE",
+      "qualification": "NOT_VERIFIED",
+      "running": "active",
+      "version": null
+     }
+    ],
+    "hardware": {
+     "declared": {
+      "hardware_revision": null,
+      "source": "root-provisioned target profile",
+      "target": {
+       "board": "pynq-z2",
+       "fpga_part": "xc7z020clg400-1",
+       "platform": "linux-armv7"
+      }
+     },
+     "observed": {
+      "cpu_architecture": "armv7l",
+      "cpu_count": 2,
+      "memory_bytes": 515547136,
+      "storage": {
+       "free_bytes": 49020178432,
+       "path": "/opt/plasma",
+       "total_bytes": 61013823488
+      }
+     },
+     "sites": {
+      "design_capacity": 8,
+      "interface_capability": "UNKNOWN",
+      "physically_installed": "UNKNOWN"
+     }
+    },
+    "not_claimed": [
+     "physical_site_count",
+     "fpga_qualification",
+     "site_hil",
+     "ic_programming",
+     "publisher_authenticity"
+    ],
+    "schema": "plasma.ppu.platform-inventory.v1"
+   },
+   "operation": {
+    "deployment": null,
+    "operation_state": "IDLE",
+    "post": {
+     "checks": [
+      {
+       "check": "deployment_journal",
+       "detail": {
+        "api_state": "succeeded",
+        "coordinator_safe": true
+       },
+       "required": true,
+       "result": "PASS"
+      },
+      {
+       "check": "bootstrap_activation",
+       "detail": "not_required",
+       "required": true,
+       "result": "PASS"
+      },
+      {
+       "check": "software_identity",
+       "detail": {
+        "integrity": "VERIFIED",
+        "release": "0.2.1-a31935fc5b07"
+       },
+       "required": true,
+       "result": "PASS"
+      },
+      {
+       "check": "control_plane_integrity",
+       "detail": null,
+       "required": false,
+       "result": "PASS"
+      },
+      {
+       "check": "programming_engine",
+       "detail": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+       "required": false,
+       "result": "PASS"
+      },
+      {
+       "check": "fpga_status",
+       "detail": {
+        "loaded_image": {
+         "boot_id": "df06e10a-256e-4f41-98fe-c8194de610e1",
+         "firmware_sha256": "51aadf357ed8a449742f2cf411b22802c31b225bebf86123da74d6f2e1ffcfab",
+         "image_id": "z2-swd-opp-v1-dc7f53b9d82c",
+         "status": "IMAGE"
+        },
+        "physical": "NOT_RUN"
+       },
+       "required": false,
+       "result": "NOT_VERIFIED"
+      },
+      {
+       "check": "site_worker_protocol",
+       "detail": "plasma.ppu.site-worker.v3",
+       "required": true,
+       "result": "PASS"
+      },
+      {
+       "check": "site_adapter_driver_abi",
+       "detail": {
+        "adapter": {
+         "plasma_swd": [
+          5
+         ]
+        },
+        "engine": {
+         "plasma_swd": 5
+        }
+       },
+       "required": true,
+       "result": "PASS"
+      },
+      {
+       "check": "runtime_admission",
+       "detail": {
+        "execution_busy": false,
+        "quiesce_active": false,
+        "resource_reservation": "NONE",
+        "state": "IDLE"
+       },
+       "required": true,
+       "result": "PASS"
+      },
+      {
+       "check": "service_readiness",
+       "detail": {
+        "admission": "controller-admission-socket",
+        "bound_to_bootstrap_identity": true,
+        "controller_generation": 1,
+        "device_id": "ppu-device-7ed4b30913a9bf6101da5a7a"
+       },
+       "required": true,
+       "result": "PASS"
+      },
+      {
+       "check": "controller_authentication",
+       "detail": "NORMAL",
+       "required": true,
+       "result": "PASS"
+      },
+      {
+       "check": "site_safety",
+       "detail": {
+        "blockers": [],
+        "electrical_safe_off": "NOT_CLAIMED_HOST_OBSERVATION"
+       },
+       "required": true,
+       "result": "PASS"
+      }
+     ],
+     "failed": [],
+     "observed_at_epoch_s": 1798642722.935833,
+     "result": "PASS",
+     "schema": "plasma.ppu.post.v1"
+    },
+    "reason": "POST PASS",
+    "runtime_admission": {
+     "execution_busy": false,
+     "quiesce_active": false,
+     "resource_reservation": "NONE",
+     "state": "IDLE"
+    },
+    "schema": "plasma.ppu.operation-state.v1",
+    "since_epoch_s": 1798642722.9376771
+   },
+   "runtime": {
+    "git_sha": "a31935fc5b07fdf4dd28178e284e91c5ffceac5b",
+    "product_version": "0.2.1",
+    "reason": null,
+    "release_id": "0.2.1-a31935fc5b07",
+    "state": "runtime_active",
+    "target": "linux-armv7l"
+   },
+   "runtime_deployment": {
+    "api_transaction_id": "cf9026ef40e444d6bddf05768143f37b",
+    "artifact_sha256": "844642bbbdde3205a2461109ff11a38ea2e17cbf63b35b349425044b6d566275",
+    "bootstrap_restart": {
+     "api_transaction_id": "cf9026ef40e444d6bddf05768143f37b",
+     "basis": "running_code",
+     "before_pid": 12913,
+     "control_plane_manifest_sha256": "a11ebf3ea43d412f2da71c58f83c1b34862045085a9e210b783d00f4111f4a71",
+     "coordinator_transaction_id": "fb62b72e-e02c-4e25-abd5-57cacaa8f091",
+     "created_at_epoch_s": 1798642660.5872104,
+     "history": [
+      {
+       "at_epoch_s": 1798642660.587242,
+       "reason": null,
+       "state": "not_required"
+      }
+     ],
+     "mode": "http",
+     "reason": null,
+     "release_id": "0.2.1-a31935fc5b07",
+     "schema": "plasma.ppu.bootstrap-restart-receipt.v1",
+     "state": "not_required",
+     "unit_files": {
+      "plasma-bootstrap.service": "0327587e61d5eb626872c07293740d562ccf61f157e7a688741d2c09ef006471",
+      "plasma-enroll-boot.service": "74421911b8ac61f13325f5ad8f71c7eba57f51ffa13b32be5f0073329ffe7079"
+     },
+     "updated_at_epoch_s": 1798642660.587242
+    },
+    "coordinator_transaction_id": "fb62b72e-e02c-4e25-abd5-57cacaa8f091",
+    "release_id": "0.2.1-a31935fc5b07",
+    "schema": "plasma.ppu.runtime-deployment-state.v1",
+    "source": "api",
+    "state": "succeeded"
+   },
+   "schema_version": 1,
+   "security": {
+    "controller": {
+     "button_entry": "disabled",
+     "controller_generation": 1,
+     "controller_mode": "NORMAL",
+     "controller_state": "NORMAL",
+     "enrollment_source": null,
+     "enrollment_state": "NONE",
+     "schema": "plasma.ppu.local-enrollment.v1"
+    },
+    "local_enrollment": "plasma.ppu.local-enrollment.v1",
+    "operation_authorization": "plasma.ppu.owner-operation-authorization.v1",
+    "publisher_authenticity": "not_qualified",
+    "request_authentication": "plasma.ppu.bootstrap-request-auth.v1",
+    "transport_confidentiality": "not_qualified"
+   },
+   "target": {
+    "board": "pynq-z2",
+    "fpga_part": "xc7z020clg400-1",
+    "platform": "linux-armv7"
+   }
+  }
+ }
+}

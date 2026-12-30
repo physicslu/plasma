@@ -1,0 +1,356 @@
+{
+ "acknowledged": false,
+ "activation": {},
+ "auto_retry": "DISABLED",
+ "created_at": "2026-12-30T14:59:06.997435+00:00",
+ "job": {
+  "attempt": 1,
+  "bytes_done": null,
+  "bytes_total": null,
+  "job_id": "job-20261230-145907-8e97577f",
+  "progress_percent": 100.0,
+  "stage": "verify",
+  "stage_events": [
+   {
+    "at": "2026-12-30T14:59:11.929208+00:00",
+    "attempt": 1,
+    "job_id": "job-20261230-145907-8e97577f",
+    "sequence": 1,
+    "session_id": "012b6404f58db57e50004b25afb4061c",
+    "site_id": 2,
+    "stage": "erase",
+    "state": "started"
+   },
+   {
+    "at": "2026-12-30T14:59:11.953442+00:00",
+    "attempt": 1,
+    "job_id": "job-20261230-145907-8e97577f",
+    "sequence": 2,
+    "session_id": "012b6404f58db57e50004b25afb4061c",
+    "site_id": 2,
+    "stage": "erase",
+    "state": "completed"
+   },
+   {
+    "at": "2026-12-30T14:59:11.959709+00:00",
+    "attempt": 1,
+    "job_id": "job-20261230-145907-8e97577f",
+    "sequence": 3,
+    "session_id": "012b6404f58db57e50004b25afb4061c",
+    "site_id": 2,
+    "stage": "program",
+    "state": "started"
+   },
+   {
+    "at": "2026-12-30T14:59:13.949953+00:00",
+    "attempt": 1,
+    "job_id": "job-20261230-145907-8e97577f",
+    "sequence": 4,
+    "session_id": "012b6404f58db57e50004b25afb4061c",
+    "site_id": 2,
+    "stage": "program",
+    "state": "completed"
+   },
+   {
+    "at": "2026-12-30T14:59:13.951691+00:00",
+    "attempt": 1,
+    "job_id": "job-20261230-145907-8e97577f",
+    "sequence": 5,
+    "session_id": "012b6404f58db57e50004b25afb4061c",
+    "site_id": 2,
+    "stage": "verify",
+    "state": "started"
+   },
+   {
+    "at": "2026-12-30T14:59:15.458349+00:00",
+    "attempt": 1,
+    "job_id": "job-20261230-145907-8e97577f",
+    "sequence": 6,
+    "session_id": "012b6404f58db57e50004b25afb4061c",
+    "site_id": 2,
+    "stage": "verify",
+    "state": "completed"
+   }
+  ],
+  "stage_state": "completed",
+  "stage_states": {
+   "erase": "completed",
+   "program": "completed",
+   "verify": "completed"
+  },
+  "state": "success"
+ },
+ "job_submission_count": 1,
+ "outcome": "PASS",
+ "plan": {
+  "activation_required": false,
+  "active_asset_set": {
+   "asset_set_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+   "state": "ACTIVE"
+  },
+  "bundle": {
+   "archive_sha256": "50aa390dc9b9ee893a8f177f1d52cbd181dc534f4b981d40548b91e6a27a4495",
+   "archive_size": 4307785,
+   "asset_package_id": "i2039-full",
+   "bundle_name": "i2039-a-openocd-full-2m",
+   "bundle_schema": "plasma.ppu.bundle.v3",
+   "icpn": "STM32F103C8T6",
+   "identity_authority": "archive_sha256",
+   "image_asset_sha256": "a6063843785a4d4ef7d5c3c12c666b59bb166cb377c8a580f74f294619863875",
+   "image_filename": "full.bin",
+   "image_sha256": "b81221e6db8b3e62e322ee303026b357e7d758978a1958d020af4bcf54e29722",
+   "image_size": 65536,
+   "profile": "stm32f103c8t6-site2-operations",
+   "provider": "openocd-platform-reference",
+   "resource_set_sha256": "3385b4592247525910e402098e3e78044f4de696c3d71bf5892c5b834635efd5",
+   "target": {
+    "board": "pynq-z2",
+    "fpga_part": "xc7z020clg400-1",
+    "platform": "linux-armv7"
+   },
+   "version": "1.0.0"
+  },
+  "catalog_gate": "NOT_USED",
+  "confirm_required": "PROGRAM",
+  "execution": {
+   "profile_snapshot_sha256": "299c4a5d564a4bdff1c7ca0941581b5490cc0287f1d1a36a3e108f4e374c16e0",
+   "provider_capabilities_sha256": "e81f43775054c49e98ee25466aa1b7a9c8a799463fb30e7f375a8be8be715cf4",
+   "provider_settings": {},
+   "target_finalization": "NO_RESET"
+  },
+  "execution_owner_id": "d8111b3f0fa9e7e1e2736042f537b8a3",
+  "fpga_load": false,
+  "image_asset": {
+   "format": "binary",
+   "image_asset_sha256": "a6063843785a4d4ef7d5c3c12c666b59bb166cb377c8a580f74f294619863875",
+   "load_address": 134217728,
+   "sha256": "b81221e6db8b3e62e322ee303026b357e7d758978a1958d020af4bcf54e29722",
+   "size": 65536
+  },
+  "job_binding": {
+   "icpn": "STM32F103C8T6",
+   "image_asset_sha256": "a6063843785a4d4ef7d5c3c12c666b59bb166cb377c8a580f74f294619863875",
+   "operation": "programming",
+   "operations": [
+    "erase",
+    "program",
+    "verify"
+   ],
+   "ppu_id": "z2",
+   "profile": "stm32f103c8t6-site2-operations",
+   "range": {
+    "address": 134217728,
+    "length": 65536
+   },
+   "resource_set_sha256": "3385b4592247525910e402098e3e78044f4de696c3d71bf5892c5b834635efd5",
+   "schema": "plasma.opf.job-image-binding.v1",
+   "site_id": 2
+  },
+  "job_binding_sha256": "6e30facad719a7ddefd28f3d809d5a720dc86392747cfd9957eaee9926405889",
+  "job_key": {
+   "attempt": 1,
+   "batch_id": "d8111b3f0fa9e7e1e2736042f537b8a3",
+   "cycle": 1,
+   "cycle_id": "5671df5ec9c8143face84315e58d991f",
+   "ppu_alias": "z2",
+   "site_id": 2
+  },
+  "operation": "programming",
+  "operations": [
+   "erase",
+   "program",
+   "verify"
+  ],
+  "plan_id": "d391a28bf0c1ec5707c87d3a27b47a56",
+  "ppu_alias": "z2",
+  "profile": null,
+  "resource": {
+   "ppu_reported": {
+    "asset_set_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+    "generation": 1706,
+    "resource_set_sha256": "3385b4592247525910e402098e3e78044f4de696c3d71bf5892c5b834635efd5",
+    "state": "VERIFIED"
+   },
+   "resource_set_sha256": "3385b4592247525910e402098e3e78044f4de696c3d71bf5892c5b834635efd5",
+   "reuse": true
+  },
+  "route": {
+   "completion_permitted": [
+    "NO_RESET",
+    "RESET_HALT",
+    "RESET_RUN"
+   ],
+   "driver_abi": "plasma_swd:5",
+   "flash_base": 134217728,
+   "flash_size": 65536,
+   "icpn": "STM32F103C8T6",
+   "max_image_bytes": 65536,
+   "operations": [
+    "erase",
+    "program",
+    "verify",
+    "read"
+   ],
+   "profile": "stm32f103c8t6-site2-operations",
+   "programming_profile_sha256": null,
+   "provider": "openocd-platform-reference",
+   "route_id": "z2-site2-stm32f103c8t6-operations",
+   "site_interface": "openocd",
+   "target": {
+    "board": "pynq-z2",
+    "fpga_part": "xc7z020clg400-1",
+    "platform": "linux-armv7"
+   },
+   "target_config": "target/stm32f1x.cfg",
+   "transport": "fpga",
+   "transport_clock_hz": null
+  },
+  "schema": "plasma.manager.bundle-programming-plan.v3",
+  "site_id": 2,
+  "source": "bundle",
+  "steps": [
+   "RESOURCE_REUSE",
+   "PROGRAMMING_JOB",
+   "VERIFY_RECEIPT"
+  ]
+ },
+ "ppu_alias": "z2",
+ "reason": null,
+ "receipt": {
+  "active_asset_set_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+  "active_generation": 1706,
+  "attempts": 1,
+  "bytes_verified": 65536,
+  "controller_debug_sha256": "f542702be2a0a04c249ef6e7465a57ac1e95494a53a38757fb6b6f66598d4272",
+  "elapsed_ms": 7452,
+  "error": null,
+  "evidence_ack": "ACKNOWLEDGED",
+  "evidence_ack_pending": false,
+  "expected_execution_plan_sha256": "a72b0b4f0205931ae683849d532954391cc3c174f990f0a704ccecd3f301c16d",
+  "expected_flash_range": null,
+  "expected_image_asset_sha256": "a6063843785a4d4ef7d5c3c12c666b59bb166cb377c8a580f74f294619863875",
+  "expected_image_sha256": "b81221e6db8b3e62e322ee303026b357e7d758978a1958d020af4bcf54e29722",
+  "expected_image_size": 65536,
+  "expected_job_binding_sha256": "6e30facad719a7ddefd28f3d809d5a720dc86392747cfd9957eaee9926405889",
+  "expected_profile_snapshot_sha256": "299c4a5d564a4bdff1c7ca0941581b5490cc0287f1d1a36a3e108f4e374c16e0",
+  "expected_provider_capabilities_sha256": "e81f43775054c49e98ee25466aa1b7a9c8a799463fb30e7f375a8be8be715cf4",
+  "expected_resource_set_sha256": "3385b4592247525910e402098e3e78044f4de696c3d71bf5892c5b834635efd5",
+  "expected_steps": {
+   "erase": {
+    "erase_address": 134217728,
+    "erase_length": 65536
+   },
+   "program": {
+    "bytes_written": 65536,
+    "image_sha256": "b81221e6db8b3e62e322ee303026b357e7d758978a1958d020af4bcf54e29722",
+    "write_address": 134217728
+   },
+   "verify": {
+    "bytes_verified": 65536,
+    "readback_sha256": "b81221e6db8b3e62e322ee303026b357e7d758978a1958d020af4bcf54e29722",
+    "verify_address": 134217728
+   }
+  },
+  "finalization": {
+   "execution": "NOT_REQUESTED",
+   "observed_target_state": "NOT_OBSERVED",
+   "reported_requested": "NO_RESET",
+   "requested": "NO_RESET",
+   "verified": false
+  },
+  "flash_result": "PASS",
+  "flash_steps_verified": true,
+  "job_id": "job-20261230-145907-8e97577f",
+  "job_state": "success",
+  "observed_execution_plan_sha256": "a72b0b4f0205931ae683849d532954391cc3c174f990f0a704ccecd3f301c16d",
+  "observed_flash_range": null,
+  "observed_image_asset_sha256": "a6063843785a4d4ef7d5c3c12c666b59bb166cb377c8a580f74f294619863875",
+  "observed_image_sha256": "b81221e6db8b3e62e322ee303026b357e7d758978a1958d020af4bcf54e29722",
+  "observed_image_size": 65536,
+  "observed_job_binding_sha256": "6e30facad719a7ddefd28f3d809d5a720dc86392747cfd9957eaee9926405889",
+  "observed_operations": [
+   "erase",
+   "program",
+   "verify"
+  ],
+  "observed_profile_snapshot_sha256": "299c4a5d564a4bdff1c7ca0941581b5490cc0287f1d1a36a3e108f4e374c16e0",
+  "observed_provider_capabilities_sha256": "e81f43775054c49e98ee25466aa1b7a9c8a799463fb30e7f375a8be8be715cf4",
+  "observed_resource_set_sha256": "3385b4592247525910e402098e3e78044f4de696c3d71bf5892c5b834635efd5",
+  "observed_steps": {
+   "erase": {
+    "erase_address": 134217728,
+    "erase_length": 65536
+   },
+   "program": {
+    "bytes_written": 65536,
+    "image_sha256": "b81221e6db8b3e62e322ee303026b357e7d758978a1958d020af4bcf54e29722",
+    "write_address": 134217728
+   },
+   "verify": {
+    "bytes_verified": 65536,
+    "readback_sha256": "b81221e6db8b3e62e322ee303026b357e7d758978a1958d020af4bcf54e29722",
+    "verify_address": 134217728
+   }
+  },
+  "observed_target_finalization": "NO_RESET",
+  "operation": "programming",
+  "operations": [
+   "erase",
+   "program",
+   "verify"
+  ],
+  "ppu_id": "z2",
+  "programming_profile": null,
+  "provider_settings": {
+   "adapter_khz": 2000,
+   "planned": {},
+   "reported": null
+  },
+  "range": {
+   "address": 134217728,
+   "length": 65536
+  },
+  "read_output": null,
+  "readback_sha256": "b81221e6db8b3e62e322ee303026b357e7d758978a1958d020af4bcf54e29722",
+  "resource_reuse": true,
+  "safe_off": true,
+  "safe_off_source": "job_details",
+  "safe_off_state": "VERIFIED",
+  "schema": "plasma.manager.programming-receipt.v3",
+  "site_id": 2,
+  "site_safety": null,
+  "target": "STM32F103C8T6"
+ },
+ "run_id": "6933c0061c06f92f04161c3e54d3e76b",
+ "schema": "plasma.manager.bundle-programming-run.v1",
+ "site_id": 2,
+ "state": "finished",
+ "steps": [
+  {
+   "at": "2026-12-30T14:59:07.524478+00:00",
+   "result": "PASS",
+   "step": "PREFLIGHT"
+  },
+  {
+   "asset_set_sha256": "dc00dae6d30d3011d0ad4a782aadc7144332c286a58af8f03852c036bad7cdd0",
+   "at": "2026-12-30T14:59:07.524487+00:00",
+   "generation": 1706,
+   "resource_set_sha256": "3385b4592247525910e402098e3e78044f4de696c3d71bf5892c5b834635efd5",
+   "result": "PPU_VERIFIED",
+   "step": "RESOURCE_REUSE"
+  },
+  {
+   "at": "2026-12-30T14:59:08.220757+00:00",
+   "job_id": "job-20261230-145907-8e97577f",
+   "result": "ACCEPTED",
+   "step": "PROGRAMMING_SUBMIT"
+  },
+  {
+   "at": "2026-12-30T14:59:17.434374+00:00",
+   "failed_checks": [],
+   "result": "PASS",
+   "step": "VERIFY_RECEIPT"
+  }
+ ],
+ "updated_at": "2026-12-30T14:59:17.434478+00:00"
+}

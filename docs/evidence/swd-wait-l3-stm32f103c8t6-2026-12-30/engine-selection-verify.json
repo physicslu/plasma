@@ -1,0 +1,48 @@
+{
+ "captured_at": "2026-12-30T15:12:05Z",
+ "engine_selection": {
+  "adapter_driver": "plasma_swd",
+  "adapter_khz": 2000,
+  "admission_sha256": "042166c22d0bbb1417d5162c0393a64c301cdef9a84fc8471e851f29d7e7051f",
+  "binary_sha256": "e33bbd59f72615323fecb08b172a0fbce08e2718abaeb6be7d9b6f1f6782c483",
+  "driver_abi": 5,
+  "engine_id": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+  "engine_root": "/opt/plasma/programming-engines/openocd/0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+  "manifest_schema": 3,
+  "openocd_version": "0.12.0+dev",
+  "payload_sha256": "1699c7d9214fcc333d7439c6078745a571f476a06e9dc2beee517c6c9de6319c",
+  "record": "/etc/plasma/site-worker-engine.json",
+  "record_sha256": "b6a2b2a3cfd847723dbb8b6b0cdc02f03ff7268edb957d11d6a7b18264ca123c",
+  "selection": "READY",
+  "upstream_commit": "5088db4c9154ca833c6d558381074b33672e127a"
+ },
+ "extracted_from": {
+  "method": "verbatim JSON objects printed by 'verify z2-ps' of the installed Release kit; Release and Git SHA from 'status z2-ps'",
+  "path": "docs/evidence/swd-wait-l3-stm32f103c8t6-2026-12-30/plasmactl-status-verify.txt",
+  "sha256": "8bac4be77b55e729c2b27dbdff4ffa4facb932b995748abc3962f58170836b3e"
+ },
+ "runtime": {
+  "git_sha": "a31935fc5b07fdf4dd28178e284e91c5ffceac5b",
+  "release_id": "0.2.1-a31935fc5b07"
+ },
+ "runtime_readiness": {
+  "controller_credential_access": "NONE",
+  "g13": {
+   "admission": "controller-admission-socket",
+   "bound_to_bootstrap_identity": true,
+   "controller_generation": 1,
+   "device_id": "ppu-device-7ed4b30913a9bf6101da5a7a"
+  },
+  "gateway": {
+   "execution": "ready",
+   "gateway": "alive"
+  },
+  "http_methods_used": [
+   "GET"
+  ],
+  "result": "PASS",
+  "schema": "plasma.ppu.runtime-local-readiness.v1",
+  "signed_ps_loopback": "DELEGATED_TO_MANAGER_ACCEPTANCE"
+ },
+ "schema": "plasma.evidence.ppu-engine-selection-verify.v1"
+}

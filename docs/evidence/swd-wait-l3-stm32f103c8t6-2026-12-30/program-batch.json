@@ -1,0 +1,232 @@
+{
+ "batch": {
+  "batch_id": "d8111b3f0fa9e7e1e2736042f537b8a3",
+  "counts": {
+   "attempts": 2,
+   "blocked": 0,
+   "fail": 0,
+   "partial": 0,
+   "pass": 2,
+   "sites": 2,
+   "unknown": 0
+  },
+  "created_at": "2026-12-30T14:59:01.549223+00:00",
+  "execution_status": "COMPLETED",
+  "failure_domain": null,
+  "finished_at": "2026-12-30T14:59:17.661904+00:00",
+  "journal_persisted": true,
+  "outcome": "PASS",
+  "reason": null,
+  "resource_release": {
+   "z2": {
+    "detail": null,
+    "reason": null,
+    "result": "RELEASED"
+   }
+  },
+  "sites": [
+   {
+    "attempts": [
+     {
+      "attempt": 1,
+      "job_id": "job-20261230-145907-d0a38896",
+      "outcome": "PASS",
+      "reason": null,
+      "run_id": "059e97eef335847477df49befa39e200",
+      "safe_off": true
+     }
+    ],
+    "failure_domain": null,
+    "outcome": "PASS",
+    "ppu_alias": "z2",
+    "progress": {
+     "attempt": 1,
+     "job_attempt": 1,
+     "job_id": "job-20261230-145907-d0a38896",
+     "job_state": "success",
+     "progress_percent": 100.0,
+     "run_id": "059e97eef335847477df49befa39e200",
+     "stage": "verify",
+     "stage_events": [
+      {
+       "at": "2026-12-30T14:59:11.774190+00:00",
+       "attempt": 1,
+       "job_id": "job-20261230-145907-d0a38896",
+       "sequence": 1,
+       "session_id": "03b607645728b97ccd848b76861df040",
+       "site_id": 1,
+       "stage": "erase",
+       "state": "started"
+      },
+      {
+       "at": "2026-12-30T14:59:11.808734+00:00",
+       "attempt": 1,
+       "job_id": "job-20261230-145907-d0a38896",
+       "sequence": 2,
+       "session_id": "03b607645728b97ccd848b76861df040",
+       "site_id": 1,
+       "stage": "erase",
+       "state": "completed"
+      },
+      {
+       "at": "2026-12-30T14:59:11.809977+00:00",
+       "attempt": 1,
+       "job_id": "job-20261230-145907-d0a38896",
+       "sequence": 3,
+       "session_id": "03b607645728b97ccd848b76861df040",
+       "site_id": 1,
+       "stage": "program",
+       "state": "started"
+      },
+      {
+       "at": "2026-12-30T14:59:13.809826+00:00",
+       "attempt": 1,
+       "job_id": "job-20261230-145907-d0a38896",
+       "sequence": 4,
+       "session_id": "03b607645728b97ccd848b76861df040",
+       "site_id": 1,
+       "stage": "program",
+       "state": "completed"
+      },
+      {
+       "at": "2026-12-30T14:59:13.810833+00:00",
+       "attempt": 1,
+       "job_id": "job-20261230-145907-d0a38896",
+       "sequence": 5,
+       "session_id": "03b607645728b97ccd848b76861df040",
+       "site_id": 1,
+       "stage": "verify",
+       "state": "started"
+      },
+      {
+       "at": "2026-12-30T14:59:15.313646+00:00",
+       "attempt": 1,
+       "job_id": "job-20261230-145907-d0a38896",
+       "sequence": 6,
+       "session_id": "03b607645728b97ccd848b76861df040",
+       "site_id": 1,
+       "stage": "verify",
+       "state": "completed"
+      }
+     ],
+     "stage_states": {
+      "erase": "completed",
+      "program": "completed",
+      "verify": "completed"
+     }
+    },
+    "reason": null,
+    "site_id": 1,
+    "status": "FINISHED"
+   },
+   {
+    "attempts": [
+     {
+      "attempt": 1,
+      "job_id": "job-20261230-145907-8e97577f",
+      "outcome": "PASS",
+      "reason": null,
+      "run_id": "6933c0061c06f92f04161c3e54d3e76b",
+      "safe_off": true
+     }
+    ],
+    "failure_domain": null,
+    "outcome": "PASS",
+    "ppu_alias": "z2",
+    "progress": {
+     "attempt": 1,
+     "job_attempt": 1,
+     "job_id": "job-20261230-145907-8e97577f",
+     "job_state": "success",
+     "progress_percent": 100.0,
+     "run_id": "6933c0061c06f92f04161c3e54d3e76b",
+     "stage": "verify",
+     "stage_events": [
+      {
+       "at": "2026-12-30T14:59:11.929208+00:00",
+       "attempt": 1,
+       "job_id": "job-20261230-145907-8e97577f",
+       "sequence": 1,
+       "session_id": "012b6404f58db57e50004b25afb4061c",
+       "site_id": 2,
+       "stage": "erase",
+       "state": "started"
+      },
+      {
+       "at": "2026-12-30T14:59:11.953442+00:00",
+       "attempt": 1,
+       "job_id": "job-20261230-145907-8e97577f",
+       "sequence": 2,
+       "session_id": "012b6404f58db57e50004b25afb4061c",
+       "site_id": 2,
+       "stage": "erase",
+       "state": "completed"
+      },
+      {
+       "at": "2026-12-30T14:59:11.959709+00:00",
+       "attempt": 1,
+       "job_id": "job-20261230-145907-8e97577f",
+       "sequence": 3,
+       "session_id": "012b6404f58db57e50004b25afb4061c",
+       "site_id": 2,
+       "stage": "program",
+       "state": "started"
+      },
+      {
+       "at": "2026-12-30T14:59:13.949953+00:00",
+       "attempt": 1,
+       "job_id": "job-20261230-145907-8e97577f",
+       "sequence": 4,
+       "session_id": "012b6404f58db57e50004b25afb4061c",
+       "site_id": 2,
+       "stage": "program",
+       "state": "completed"
+      },
+      {
+       "at": "2026-12-30T14:59:13.951691+00:00",
+       "attempt": 1,
+       "job_id": "job-20261230-145907-8e97577f",
+       "sequence": 5,
+       "session_id": "012b6404f58db57e50004b25afb4061c",
+       "site_id": 2,
+       "stage": "verify",
+       "state": "started"
+      },
+      {
+       "at": "2026-12-30T14:59:15.458349+00:00",
+       "attempt": 1,
+       "job_id": "job-20261230-145907-8e97577f",
+       "sequence": 6,
+       "session_id": "012b6404f58db57e50004b25afb4061c",
+       "site_id": 2,
+       "stage": "verify",
+       "state": "completed"
+      }
+     ],
+     "stage_states": {
+      "erase": "completed",
+      "program": "completed",
+      "verify": "completed"
+     }
+    },
+    "reason": null,
+    "site_id": 2,
+    "status": "FINISHED"
+   }
+  ],
+  "start_id": "a6c4cfb0da9224d3935ec2e1fc9a9883",
+  "state": "finished",
+  "stop_requested": false
+ },
+ "batch_id": "d8111b3f0fa9e7e1e2736042f537b8a3",
+ "batch_post_count": 1,
+ "schema": "plasma.utility.program-status.v1",
+ "source": {
+  "kind": "bundle",
+  "name": "A-openocd-full-2M.zip",
+  "sha256": "50aa390dc9b9ee893a8f177f1d52cbd181dc534f4b981d40548b91e6a27a4495",
+  "size": 4307785
+ },
+ "start_id": "a6c4cfb0da9224d3935ec2e1fc9a9883",
+ "submission": "ACCEPTED"
+}
