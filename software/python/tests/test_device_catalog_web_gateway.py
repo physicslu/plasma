@@ -134,7 +134,11 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
         self.assertEqual(qualification["catalog_level_state"], "PLASMA_VERIFIED")
         self.assertTrue(qualification["ppu_ready"])
         self.assertFalse(qualification["socket_ready"])
-        self.assertEqual(len(qualification["verified_configurations"]), 1)
+        self.assertEqual([c["configuration_id"] for c in qualification["verified_configurations"]], [
+            "st-stm32f103c8t6-z2-site2-direct-swd-unified-20261130-v2",
+            "st-stm32f103c8t6-z2-site1-direct-swd-wait-fix-20261230",
+            "st-stm32f103c8t6-z2-site2-direct-swd-wait-fix-20261230",
+        ])
         self.assertEqual(qualification["verified_configurations"][0]["verification_type"], "PPU_SITE")
         self.assertTrue(qualification["selector_visible"])
         self.assertTrue(qualification["job_selectable"])
