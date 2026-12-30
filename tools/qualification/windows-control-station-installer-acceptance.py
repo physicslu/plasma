@@ -690,7 +690,8 @@ def _assert_bounded_restart(release: Path, identities) -> None:
         return {(unit["ppu_alias"], unit["site_id"]): [item.get("run_id") for item in unit["attempts"]]
                 for unit in batch["units"]}
 
-    start_id = call("/starts", {"kind": "batch"})["start"]["start_id"]
+    # The Console asks which PPU a start is for; the Manager does not.
+    start_id = call(f"/starts?ppu_alias={quote(identities[0][0])}", {"kind": "batch"})["start"]["start_id"]
     image = bytes(range(256)) * 64
     batch_id = call("/batches", {
         "start_id": start_id, "icpn": "STM32F103C8T6", "operations": ["erase", "program", "verify"],
