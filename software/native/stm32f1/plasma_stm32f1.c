@@ -453,7 +453,7 @@ int main(int argc, char **argv)
     uint32_t half = (50000u + (uint32_t)khz - 1u) / (uint32_t)khz;
     half = half < PLASMA_SWD_HALF_MIN ? PLASMA_SWD_HALF_MIN
          : half > PLASMA_SWD_HALF_MAX ? PLASMA_SWD_HALF_MAX : half;
-    half_word_clocks = 2500u / half;
+    half_word_clocks = 8u; /* TEST BUILD ONLY, never merge: no 50 us pause, to force WAIT (issue 2031) */
     int rc = plasma_swd_ps_owner_set_half_period(half);
     if (rc || connect_target(&dpidr))
         rc = fail("TARGET_NOT_CONNECTED");
