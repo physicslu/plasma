@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -544,15 +545,11 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
         # Fault only the identified worker in the disposable installed fixture.
         # Keep Console/SCM out of the action so Job Object closure is exercised.
         current = _runtime_memory_sample(release)
-        worker = _direct_installed_manager(release, current)
-        if worker["pid"] != initial_manager["pid"]:
+        if _direct_installed_manager(release, current)["pid"] != initial_manager["pid"]:
             raise InstallerAcceptanceError("Manager restarted before Job Object recovery check")
-        executable = str(worker["image"]).replace("'", "''")
         identifiers = ",".join(str(int(item["pid"])) for item in current["role_process_candidates"])
+        ended = _end_manager(release)
         _powershell(
-            f"$p=Get-Process -Id {int(worker['pid'])} -ErrorAction Stop; "
-            f"if ($p.Path -ne '{executable}') {{ throw 'Manager worker identity changed' }}; "
-            "Stop-Process -InputObject $p -Force -ErrorAction Stop; "
             f"$roles=@({identifiers}); $until=(Get-Date).AddSeconds(15); "
             "while ((Get-Process -Id $roles -ErrorAction SilentlyContinue) "
             "-and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200 }; "
@@ -560,6 +557,8 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
             "{ throw 'Mock role survived Manager Job Object closure' }"
         )
         print("Windows abrupt Manager exit reaped the installed shared Mock roles: PASS", flush=True)
+        _assert_manager_came_back(release, ended)
+        print("Windows SCM restarted the Manager after an abnormal end: PASS", flush=True)
     _stop_services()
     if os.environ.get("GITHUB_ACTIONS") == "true":
         _reproduce_inherited_credential_acl(Path(os.environ["ProgramData"]) / "Plasma")
@@ -576,6 +575,8 @@ def _assert_managed_mock_batch(node: Path, e2e: Path, release: Path) -> int:
                 or len(batch.get("units", [])) != 64):
             raise InstallerAcceptanceError("a 64-Site Browser Batch result did not survive SCM restart")
     print("Windows installer 8x8 authenticated Mock registration, Browser Batch and restart recovery: PASS", flush=True)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        _assert_bounded_restart(release, identities)
     return 18080
 
 
@@ -626,6 +627,103 @@ def _stop_services() -> None:
     for name in (CONSOLE_SERVICE, MANAGER_SERVICE):
         if _service_state(name) is not None:
             _wait_service(name, "Stopped")
+
+
+def _assert_restart_policy() -> None:
+    policy = _run(["sc.exe", "qfailure", MANAGER_SERVICE]).stdout
+    if (policy.count("RESTART") != 2 or policy.count("10000") != 2 or "86400" not in policy
+            or "RESTART" in _run(["sc.exe", "qfailure", CONSOLE_SERVICE]).stdout):
+        raise InstallerAcceptanceError(f"unexpected service recovery policy: {policy}")
+
+
+def _end_manager(release: Path) -> int:
+    """End the Manager worker as a crash would; returns its PID."""
+    worker = _direct_installed_manager(release, _runtime_memory_sample(release))
+    executable = str(worker["image"]).replace("'", "''")
+    _powershell(f"$p=Get-Process -Id {int(worker['pid'])} -ErrorAction Stop; "
+                f"if ($p.Path -ne '{executable}') {{ throw 'Manager worker identity changed' }}; "
+                "Stop-Process -InputObject $p -Force -ErrorAction Stop")
+    return int(worker["pid"])
+
+
+def _assert_manager_came_back(release: Path, ended: int, deadline_s: float = 60) -> None:
+    deadline = time.monotonic() + deadline_s
+    while True:
+        try:
+            if _direct_installed_manager(release, _runtime_memory_sample(release))["pid"] != ended:
+                break
+        except InstallerAcceptanceError:
+            pass  # between the end and the restart there is no such process
+        if time.monotonic() > deadline:
+            raise InstallerAcceptanceError("SCM did not restart the Manager after an abnormal end")
+        time.sleep(0.5)
+    _wait_service(MANAGER_SERVICE, "Running")
+    _wait_manager()
+    _wait_console()
+
+
+def _assert_stays_stopped(seconds: float) -> None:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        state = _service_state(MANAGER_SERVICE)
+        if state != "Stopped":
+            raise InstallerAcceptanceError(f"Manager service must stay stopped: {state}")
+        time.sleep(1)
+
+
+def _assert_bounded_restart(release: Path, identities) -> None:
+    """The second and third abnormal end of this installation (#1868).
+
+    The second one hits a running Batch: afterwards nothing is sent again and no
+    Site turns into a PASS without its own finished Run. The third one stays down.
+    """
+    api = f"http://127.0.0.1:{CONSOLE_PORT}/api/manager/programming"
+
+    def call(path: str, payload: dict[str, object] | None = None) -> dict:
+        status, answer = _request_json(api + path, timeout=30, **(
+            {} if payload is None else {"method": "POST", "payload": payload}))
+        if status not in (200, 201, 202):
+            raise InstallerAcceptanceError(f"{path} returned {status}: {answer}")
+        return answer
+
+    def attempts(batch: dict) -> dict:
+        return {(unit["ppu_alias"], unit["site_id"]): [item.get("run_id") for item in unit["attempts"]]
+                for unit in batch["units"]}
+
+    start_id = call("/starts", {"kind": "batch"})["start"]["start_id"]
+    image = bytes(range(256)) * 64
+    batch_id = call("/batches", {
+        "start_id": start_id, "icpn": "STM32F103C8T6", "operations": ["erase", "program", "verify"],
+        "targets": [{"ppu_alias": item[0], "site_ids": list(range(1, 9))} for item in identities],
+        "image_base64": base64.b64encode(image).decode("ascii"), "image_filename": "restart.bin",
+    })["batch"]["batch_id"]
+    deadline = time.monotonic() + 180
+    while True:
+        batch = call(f"/batches/{batch_id}")["batch"]
+        if batch["outcome"] is not None or time.monotonic() > deadline:
+            raise InstallerAcceptanceError(f"no running Batch to interrupt: {batch['outcome']}")
+        if any(run_id for runs in attempts(batch).values() for run_id in runs):
+            break
+        time.sleep(0.05)
+    _assert_manager_came_back(release, _end_manager(release))
+    after = call(f"/batches/{batch_id}")["batch"]
+    outcomes = {unit["outcome"] for unit in after["units"]}
+    if "OUTCOME_UNKNOWN" not in outcomes or not outcomes <= {"PASS", "BLOCKED", "OUTCOME_UNKNOWN"}:
+        raise InstallerAcceptanceError(f"interrupted Batch has unexpected Site results: {outcomes}")
+    if any(len(runs) > 1 for runs in attempts(after).values()):
+        raise InstallerAcceptanceError("interrupted Batch started a second attempt")
+    _mock_fleet("start", until="running")  # now a Job could be sent again
+    time.sleep(20)
+    later = call(f"/batches/{batch_id}")["batch"]
+    if attempts(later) != attempts(after):
+        raise InstallerAcceptanceError("the restarted Manager sent work of the old Batch again")
+    print("Windows Manager restarted during a Batch, nothing sent again: PASS " + json.dumps({
+        name: [unit["outcome"] for unit in after["units"]].count(name) for name in sorted(outcomes)}), flush=True)
+    _end_manager(release)
+    _wait_service(MANAGER_SERVICE, "Stopped")
+    _assert_stays_stopped(30)
+    print("Windows Manager stays stopped after the third abnormal end: PASS", flush=True)
+    _start_services()
 
 
 def _start_services() -> None:
@@ -915,6 +1013,7 @@ def run_acceptance(msi: Path, *, mock_browser_tests: Path | None = None) -> None
         raise InstallerAcceptanceError("legacy Manager zipapp shipped in new installer")
     if _service_state(MANAGER_SERVICE) != "Running" or _service_state(CONSOLE_SERVICE) != "Running":
         raise InstallerAcceptanceError("MSI did not register and start both SCM services")
+    _assert_restart_policy()
     _wait_manager()
     _wait_console()
     _assert_os_offline(release)
@@ -960,6 +1059,7 @@ def run_acceptance(msi: Path, *, mock_browser_tests: Path | None = None) -> None
     _stop_services()
     if _service_state(MANAGER_SERVICE) != "Stopped" or _service_state(CONSOLE_SERVICE) != "Stopped":
         raise InstallerAcceptanceError("service stop did not reach Stopped state")
+    _assert_stays_stopped(20)  # longer than the restart delay
     _start_services()
     _assert_console_static_assets()
     print("Windows installer SCM stop/start: PASS", flush=True)
@@ -1123,6 +1223,7 @@ def run_upgrade_acceptance(msi: Path, previous: Path, candidate_sha: str, failur
         raise InstallerAcceptanceError(f"upgrade left legacy immutable release installed: {old}")
     if (new / "runtime/manager/manager.pyz").exists() or not (new / "manager-venv/.plasma-wheel-lock").is_file():
         raise InstallerAcceptanceError("upgrade did not activate the offline wheel environment")
+    _assert_restart_policy()
     _wait_manager()
     _wait_console()
     _assert_os_offline(new)

@@ -27,6 +27,7 @@ BUNDLED_NODE_VERSION = "22.23.0"
 BUNDLED_NODE_ARCHIVE_SHA256 = "425a5bd68cc95e8eb16bcccd0a75081b48983fc6a26f67126bd4d6c7198231e8"
 UPGRADE_CODE = "3A273357-8467-4C07-A06E-B40F8D1531E7"
 SERVICE_MANAGER = "PlasmaManager"
+WIX_UTIL_EXTENSION = "WixToolset.Util.wixext"  # the workflow installs the version of WiX itself
 SERVICE_CONSOLE = "PlasmaControlStationConsole"
 
 
@@ -252,7 +253,7 @@ def generate_wix_source(
     manager_seed = _xml_path(program_data_seed / "manager.yaml")
     alias_seed = _xml_path(program_data_seed / "selected-ppu-alias")
     content = f'''<?xml version="1.0" encoding="utf-8"?>
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="Plasma Control Station" Manufacturer="Plasma" Version="{_msi_version(version)}"
            UpgradeCode="{UPGRADE_CODE}" Language="1033" Scope="perMachine" InstallerVersion="500">
     <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer Plasma Control Station is already installed." />
@@ -280,7 +281,11 @@ def generate_wix_source(
     <Component Id="ManagerServiceComponent" Directory="PlasmaBin" Guid="A8D35F44-1410-4D2C-817D-797CE88EFA3B">
       <File Id="ManagerServiceExe" Source="{manager_exe}" KeyPath="yes" />
       <ServiceInstall Name="{SERVICE_MANAGER}" DisplayName="Plasma Manager" Description="Plasma Control Station fleet Manager"
-                      Start="auto" Type="ownProcess" ErrorControl="normal" />
+                      Start="auto" Type="ownProcess" ErrorControl="normal">
+        <!-- After an abnormal end only: twice, then it stays stopped (#1868). -->
+        <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="none"
+                            RestartServiceDelayInSeconds="10" ResetPeriodInDays="1" />
+      </ServiceInstall>
       <ServiceControl Name="{SERVICE_MANAGER}" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
     </Component>
     <Component Id="ConsoleServiceComponent" Directory="PlasmaBin" Guid="2D6936ED-E228-427E-B579-7E58EC896335">
@@ -365,7 +370,7 @@ def build_msi(
             output_path=wxs,
         )
         try:
-            subprocess.run([wix, "build", "-arch", "x64", "-o", str(package), str(wxs)], check=True)
+            subprocess.run([wix, "build", "-arch", "x64", "-ext", WIX_UTIL_EXTENSION, "-o", str(package), str(wxs)], check=True)
         except (OSError, subprocess.CalledProcessError) as exc:
             raise WindowsInstallerError(f"WiX build failed: {exc}") from exc
     if not package.is_file() or package.stat().st_size <= 0:

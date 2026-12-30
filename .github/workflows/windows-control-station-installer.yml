@@ -127,6 +127,8 @@ jobs:
         run: |
           dotnet tool install --global wix --version 5.0.2
           wix --version
+          wix extension add --global WixToolset.Util.wixext/5.0.2
+          if ($LASTEXITCODE -ne 0) { throw 'WiX Util extension is unavailable' }
       - name: Build unsigned self-contained Windows MSI pilot
         shell: pwsh
         run: |
