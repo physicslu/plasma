@@ -16,6 +16,8 @@
 // Response statuses: OK=0, BAD_CONFIG=1, NEED_RESET=2, WAIT=3, FAULT=4,
 // BAD_ACK=5, PARITY=6, TIMEOUT=7, ABORTED=8.
 // An invalid ACK is drained as potential data without host drive.
+// cmd_error_data_phase=1 (target ORUNDETECT set): WAIT/FAULT keeps the data
+// phase of the transfer (ARM IHI 0031G B4.2.6, Figures B4-6 and B4-7).
 // No implicit WAIT write replay; OpenOCD broker owns retry policy.
 // A completion waits for resp_ready, preventing overwrite by another job.
 module plasma_swd_transaction_engine (
@@ -73,7 +75,7 @@ module plasma_swd_transaction_engine (
     logic [255:0] sequence_q;
     logic [7:0] request_q, idle_q;
     logic [8:0] sequence_bits_q;
-    logic op_q, ap_q, read_direction_q;
+    logic op_q, ap_q, read_direction_q, error_phase_q;
     logic [3:0] address_q, result_q;
     logic [2:0] ack_shift;
     logic parity_sample_q;
@@ -170,6 +172,7 @@ module plasma_swd_transaction_engine (
             op_q <= 1'b0;
             ap_q <= 1'b0;
             read_direction_q <= 1'b0;
+            error_phase_q <= 1'b0;
             address_q <= 4'd0;
             result_q <= ST_OK;
             ack_shift <= 3'd0;
@@ -184,6 +187,7 @@ module plasma_swd_transaction_engine (
                 sequence_q <= cmd_sequence_data;
                 ap_q <= cmd_ap;
                 read_direction_q <= cmd_read;
+                error_phase_q <= cmd_error_data_phase;
                 address_q <= cmd_addr;
                 write_q <= cmd_wdata;
                 read_q <= 32'd0;
@@ -206,7 +210,6 @@ module plasma_swd_transaction_engine (
                     cmd_turnaround != 3'd1 ||
                     cmd_idle_cycles < 8'd8 ||
                     cmd_max_retries != 8'd0 ||
-                    cmd_error_data_phase ||
                     cmd_timeout_cycles == 0 ||
                     cmd_addr[1:0] != 2'b00 ||
                     (cmd_op && cmd_sequence_bits > 9'd256)) begin
@@ -298,7 +301,17 @@ module plasma_swd_transaction_engine (
                                              complete_ack == ACK_FAULT) begin
                                     result_q <= (complete_ack == ACK_WAIT) ?
                                         ST_WAIT : ST_FAULT;
-                                    enter_phase(PH_TURN_RETURN, 8'd1);
+                                    if (!error_phase_q)
+                                        enter_phase(PH_TURN_RETURN, 8'd1);
+                                    else if (read_direction_q)
+                                        // Nobody drives; parity unchecked.
+                                        enter_phase(PH_DRAIN, 8'd33);
+                                    else begin
+                                        // The target ignores the value: zeros
+                                        // can never look like a request.
+                                        write_q <= 32'd0;
+                                        enter_phase(PH_TURN_WRITE, 8'd1);
+                                    end
                                 end else begin
                                     result_q <= ST_BAD_ACK;
                                     // Never drive an unrecognized target reply.

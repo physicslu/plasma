@@ -1519,10 +1519,6 @@ class ProgrammingBatchCoordinator:
                       "failure_domain": None, "attempts": [],
                       "cycle": new_cycle(policy["repeat"])}
                      for target in targets for site in target["site_ids"]]
-            for unit in units if handler else ():
-                site = order[_order_site(unit)]
-                if site["state"] == "EMPTY":  # its first load is this unit's first Cycle
-                    unit["cycle"]["cycle_id"] = site["cycle_id"]
             accepted_at = _now()
             batch = {
                 "schema": BATCH_SCHEMA, "batch_id": batch_id,
@@ -1566,6 +1562,14 @@ class ProgrammingBatchCoordinator:
             if order and not handler:
                 order["load_seq"] = {**order["load_seq"], **dict.fromkeys(
                     aliases, body[ORDER_KEY]["load_seq"])}
+            loads = ["load_seq"] if order and not handler else []
+            for unit in units if handler else ():
+                key = _order_site(unit)
+                if order[key]["state"] == "EMPTY":
+                    # Its first load is this unit's first Cycle, with a new number:
+                    # a message from before this session can start no Job in it.
+                    order[key] = {**order[key], "cycle_id": unit["cycle"]["cycle_id"]}
+                    loads.append(key)
             self._batches[batch["batch_id"]] = batch
             self._history_lines[batch["batch_id"]] = []      # indexed as it is written
             try:
@@ -1579,8 +1583,7 @@ class ProgrammingBatchCoordinator:
                         entity="unit", key=f"{batch_id}#{index}",
                         new=_unit_logged(unit, unit))
                     for index, unit in enumerate(units)]
-                    + ([self._order_event(order, "WORK_ORDER.LOAD", "load_seq")]
-                       if order and not handler else []),
+                    + ([self._order_event(order, "WORK_ORDER.LOAD", *loads)] if loads else []),
                     barrier=True)
             except BaseException:
                 del self._batches[batch["batch_id"]]
@@ -2613,7 +2616,8 @@ class ProgrammingBatchCoordinator:
         self._reservation_blocks[owner_id] = blocks
         prepared = preparation.prepared
         resource, resource_sha, bundle, _, _ = prepared.resources
-        fpga_asset_set = bundle.archive_sha256 if resource["fpga_package"] is not None else None
+        # The one Set each PPU must keep Active once its FPGA Image was accepted.
+        fpga_sets: dict[str, str] = {}
         reserved: list[str] = []
 
         def refuse(alias: str, exc: Exception) -> None:
@@ -2657,12 +2661,15 @@ class ProgrammingBatchCoordinator:
                 activated = self.workflow.activate_batch_resource(
                     alias, prepared, site, step=record_step, owner_id=owner_id,
                     platform_block=lambda alias=alias: self._platform_block(alias))
+                if resource["fpga_package"] is not None:
+                    fpga_sets[alias] = (activated[0]["asset_set_sha256"] if activated
+                                        else bundle.archive_sha256)
                 if not mock:
                     # ADR-0004: the loaded FPGA Image must fit this Batch's
                     # Sites and operations before any Reservation.
                     fpga_load = self.workflow.resolve_batch_fpga(
                         alias, target["site_ids"], operations, step=record_step,
-                        expected_asset_set_sha256=fpga_asset_set,
+                        expected_asset_set_sha256=fpga_sets.get(alias),
                         platform_block=lambda alias=alias: self._platform_block(alias))
                 # A switch re-admits every Site: the Reservation re-reads identity.
                 observed[alias] = None if fpga_load else activated
@@ -2695,7 +2702,7 @@ class ProgrammingBatchCoordinator:
                                                    target["site_ids"][0],
                                                    observed=observed.get(alias),
                                                    dispatch_sites=len(target["site_ids"]),
-                                                   expected_asset_set_sha256=fpga_asset_set)
+                                                   expected_asset_set_sha256=fpga_sets.get(alias))
                 reserved.append(alias)
             except Exception as exc:
                 refuse(alias, exc)

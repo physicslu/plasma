@@ -113,7 +113,7 @@ The Plasma Manager's canonical Batch asks three separate questions before it ope
 | --- | --- | --- |
 | PPU Execution Ownership: is the PPU free or held by **this** Batch? | the PPU lease above, read live (`/api/status` `execution`) and finally enforced atomically at Job admission | `PPU_BUSY` (another owner) |
 | Site Programming Admission: is **this** Site released? | the PPU Site row (idle, no Job, nothing queued) plus the Manager's own runs of that Site | `SITE_NOT_READY_OR_BUSY`, `RUN_IN_PROGRESS`, `SITE_BUSY` |
-| Platform state: may this PPU be programmed at all? | Bootstrap state (Runtime active, no recovery required), a current trusted fleet observation, Runtime quiesce | `PPU_RECOVERY_REQUIRED`, `PPU_PLATFORM_STATE_INVALID`, `PPU_OBSERVATION_UNTRUSTED`, `PPU_RUNTIME_QUIESCED` |
+| Platform state: may this PPU be programmed at all? | Bootstrap state (Runtime active, no recovery required), a current trusted fleet observation, Runtime quiesce | `PPU_RECOVERY_REQUIRED`, `PPU_PLATFORM_STATE_INVALID`, `BOOTSTRAP_AUTHENTICATION_UNAVAILABLE` (the authenticated status was not read), `BOOTSTRAP_AUTHENTICATION_REJECTED`, `BOOTSTRAP_PAIRING_REQUIRED`, `PPU_OBSERVATION_UNTRUSTED`, `PPU_RUNTIME_QUIESCED` |
 
 A busy **peer** Site of the same Batch is not a reason to hold a released Site: the Manager's fleet snapshot (polled every few seconds) is not used to judge Site activity for programming. Platform maintenance (Bootstrap deployment, Runtime activation, Asset Set changes, FPGA reload) is a different gate: it still requires the whole PPU idle (`ppu_busy` / `ppu_idle_state_unproven` in the Manager; quiesce refused while any lease is held on the PPU; Reload Fence and Root Guard unchanged).
 

@@ -34,37 +34,15 @@ def accepted_result_shard(manifest: Path, manufacturer: str, family: str) -> Pat
 
 
 _ENGINE_PIN_PATH = "release/plasma-openocd-engine-artifacts.json"
+_ENGINE_EVIDENCE_PATH = "release/openocd-qualification/engine-evidence-v1.json"
 
 
-def _engine_pin_dependency_digest(raw: bytes) -> str:
-    """Archive identity is not programming applicability; retain every other pin input."""
-    from catalog.qualification.data_qualification import _strict_json
-
-    pins = _strict_json(raw)
-    if (not isinstance(pins, dict)
-            or pins.get("schema") != "plasma.openocd.unified-engine-artifact-pins.v1"
-            or not isinstance(pins.get("artifacts"), dict)
-            or set(pins["artifacts"]) != {"x86_64", "armv7l"}):
-        raise DeviceCatalogIntegrityError("unproved Engine artifact pin schema")
-    # Only the delivery archive identity and documented descriptive metadata
-    # are excluded. Payload, admission, build inputs, binary, Engine ID and
-    # any additional engineering fields remain in the comparison.
-    pins.pop("comment", None)
-    pins.pop("provenance", None)
-    for artifact in pins["artifacts"].values():
-        if (not isinstance(artifact, dict)
-                or not isinstance(artifact.get("engine_id"), str)
-                or not artifact["engine_id"]
-                or any(not isinstance(artifact.get(key), str) or not _SHA256.fullmatch(artifact[key])
-                       for key in ("artifact_sha256", "payload_sha256", "admission_sha256",
-                                   "build_inputs_sha256", "binary_sha256"))):
-            raise DeviceCatalogIntegrityError("unproved Engine artifact pin fields")
-        artifact.pop("artifact_sha256")
-    return hashlib.sha256(json.dumps(pins, sort_keys=True, separators=(",", ":"),
-                                     allow_nan=False).encode()).hexdigest()
+_L3_PATH = "release/physical-compatibility/l3-configurations-v2.json"
+# Accepted results may name an earlier version of these files, proved by Git.
+HISTORICAL_PATHS = (_ENGINE_PIN_PATH, _L3_PATH)
 
 
-def _historical_engine_pin(root, expected):
+def _historical_engine_pin(root, expected, relative=_ENGINE_PIN_PATH):
     if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{40}", expected):
         raise DeviceCatalogIntegrityError("invalid historical Engine pin identity")
     history = root / ".catalog-engine-pin-history" / expected
@@ -80,8 +58,8 @@ def _historical_engine_pin(root, expected):
         try:
             if Path(git("rev-parse", "--show-toplevel").decode().strip()).resolve() != root.resolve():
                 raise DeviceCatalogIntegrityError("unproved historical Engine pin source root")
-            reachable = git("rev-list", "--objects", "--full-history", "HEAD", "--", _ENGINE_PIN_PATH)
-            if any(line.partition(b" ") == (expected.encode(), b" ", _ENGINE_PIN_PATH.encode())
+            reachable = git("rev-list", "--objects", "--full-history", "HEAD", "--", relative)
+            if any(line.partition(b" ") == (expected.encode(), b" ", relative.encode())
                    for line in reachable.splitlines()):
                 return git("cat-file", "blob", expected)
         except (OSError, subprocess.SubprocessError) as exc:
@@ -90,13 +68,59 @@ def _historical_engine_pin(root, expected):
 
 
 def _equivalent_historical_engine_pin(root: Path, current: bytes, expected: str) -> bytes:
+    """Return the authentic pin that the evidence was made with (ADR-0002).
+
+    It is never compared with the current pin, which has its own checks."""
     from plasma_web.device_catalog import _git_blob_sha
 
     original = _historical_engine_pin(root, expected)
-    if (_git_blob_sha(original) != expected
-            or _engine_pin_dependency_digest(original) != _engine_pin_dependency_digest(current)):
+    if _git_blob_sha(original) != expected:
         raise DeviceCatalogIntegrityError("accepted result source lock drift: " + _ENGINE_PIN_PATH)
     return original
+
+
+def _appended_l3(old: bytes, new: bytes) -> list[dict[str, Any]]:
+    """L3 records are append only (ADR-0002): return the added ones or refuse."""
+    from catalog.qualification.data_qualification import _strict_json
+
+    before, after = _strict_json(old), _strict_json(new)
+    kept, now = before.pop("configurations"), after.pop("configurations")
+    if before != after or now[:len(kept)] != kept:
+        raise DeviceCatalogIntegrityError("accepted L3 records are append only")
+    return now[len(kept):]
+
+
+def _verified_l3_additions(old_root, new_root, before, results, current):
+    """Exact keys whose only change is a newly proved physical record."""
+    from catalog.qualification.physical_compatibility import PhysicalCompatibilityRegistry
+    from plasma_web.catalog_product_projection import project_product_qualification
+    from plasma_web.device_catalog import _git_blob_sha
+
+    raw = (new_root / _L3_PATH).read_bytes()
+    added = _appended_l3((old_root / _L3_PATH).read_bytes(), raw)
+    registry = PhysicalCompatibilityRegistry(json.loads(raw)["configurations"], root=new_root)
+    keys = {(r["identity"]["manufacturer"].casefold(), r["identity"]["icpn"].casefold()) for r in added}
+    for key in keys:
+        # A first physical record of an IC is a level change, not an addition.
+        if key not in results or before.get(key, ({},))[-1].get("ppu_readiness_source") != "DIRECT_HIL":
+            raise DeviceCatalogIntegrityError("an L3 addition needs an accepted direct L3 result")
+        *identity, proof, q = results[key]
+        *prior_identity, prior_proof, prior_q = before[key]
+        if (identity != prior_identity
+                or proof != {**prior_proof, "data": {**prior_proof["data"], _L3_PATH: _git_blob_sha(raw)}}
+                or q["verified_configurations"][:len(prior_q["verified_configurations"])]
+                != prior_q["verified_configurations"]
+                or {k: v for k, v in q.items() if k != "verified_configurations"}
+                != {k: v for k, v in prior_q.items() if k != "verified_configurations"}
+                or q["verified_configurations"] != project_product_qualification(
+                    current[key], {**q, "verified_configurations": registry.verified_for(*key)})["verified_configurations"]):
+            raise DeviceCatalogIntegrityError(f"L3 addition changes more than its new record: {key}")
+    paths = {e["path"] for r in added for e in r["evidence"]}
+    for record in added:
+        source = json.loads((new_root / record["provenance"]["engine_selection"]).read_bytes())
+        paths |= {record["provenance"][k] for k in ("engine_selection", "batch", "fpga_state")}
+        paths.add(source["extracted_from"]["path"])
+    return keys, paths
 
 
 def _read_accepted_results(path: Path, catalog: DeviceCatalog):
@@ -106,7 +130,7 @@ def _read_accepted_results(path: Path, catalog: DeviceCatalog):
     root = path.parents[3]
     accepted = {}
     verified = {}
-    historical_pins = set()
+    proved = set()
     expected = {
         (row.vendor.casefold(), row.family.casefold()): accepted_result_shard(path, row.vendor, row.family)
         for row in catalog.records
@@ -140,11 +164,15 @@ def _read_accepted_results(path: Path, catalog: DeviceCatalog):
                     # Historical pin bytes are materialized from the same
                     # path in the committed Git ancestry by the Publisher.
                     # The stored proof itself is never rewritten.
-                    if relative != _ENGINE_PIN_PATH or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+                    if relative not in HISTORICAL_PATHS or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
                         raise DeviceCatalogIntegrityError("accepted result source lock drift: " + relative)
-                    if sha not in historical_pins:
-                        _equivalent_historical_engine_pin(root, (root / relative).read_bytes(), sha)
-                        historical_pins.add(sha)
+                    if sha not in proved:
+                        original = _historical_engine_pin(root, sha, relative)
+                        if _git_blob_sha(original) != sha:
+                            raise DeviceCatalogIntegrityError("accepted result source lock drift: " + relative)
+                        if relative == _L3_PATH:
+                            _appended_l3(original, (root / relative).read_bytes())
+                        proved.add(sha)
             for exact, identity_digest, display in exact_rows:
                 key = (vendor, exact.casefold())
                 if key in accepted:
@@ -215,6 +243,8 @@ def _canonical_input_delta(base_manifest, manifest, old, current, changed):
 # These existing CI consumers read Catalog evidence; they do not own it.
 # A path that is claimed as an input on either side is still verified.
 _CATALOG_CI_CONSUMERS = frozenset({
+    # Evidence of the current Engine build; no Exact result is locked to it.
+    "release/openocd-qualification/engine-evidence/armv7l.json",
     "data/device-catalog/research/adr0002_st_phase1_information_v1.py",
     "data/device-catalog/research/test_adr0002_st_phase1_information_v1.py",
     "data/device-catalog/research/test_validate_st_c5_exact_loader_matrix_v1.py",
@@ -475,12 +505,19 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
             _validate_exact_identity_source(row, row, set(), set(), None, mcp_identity=source[name])
         touched.remove(saml_original)
     # _read_accepted_results has independently authenticated every original
-    # lock on both sides. Only a proven archive-only re-pin can leave the
-    # existing Exact dependency resolver untouched.
-    if _ENGINE_PIN_PATH in touched and (
-            _engine_pin_dependency_digest((old_root / _ENGINE_PIN_PATH).read_bytes())
-            == _engine_pin_dependency_digest((new_root / _ENGINE_PIN_PATH).read_bytes())):
-        touched.remove(_ENGINE_PIN_PATH)
+    # lock on both sides. A new Engine build does not touch any Exact result.
+    touched.discard(_ENGINE_PIN_PATH)
+    if _ENGINE_EVIDENCE_PATH in touched:
+        # Reviewed packets name receipts in this file; those must stay as they are.
+        kept, now = (json.loads((root / _ENGINE_EVIDENCE_PATH).read_bytes())["route_acceptance"]
+                     for root in (old_root, new_root))
+        if now["routes"] == kept["routes"] and kept["sources"].items() <= now["sources"].items():
+            touched.remove(_ENGINE_EVIDENCE_PATH)
+    if _L3_PATH in touched:
+        # Every L3 record, old and new, is proved again by the current reader.
+        keys, evidence = _verified_l3_additions(old_root, new_root, before_results, results, current)
+        changed -= keys
+        touched -= {_L3_PATH} | evidence
     load_scope, refreshed = (), {}
     if touched or changed_exact:
         from catalog.qualification.data_qualification import affected_source_qualification, qualification_dependency_owners

@@ -11,6 +11,7 @@ import random
 import shutil
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -796,7 +797,17 @@ def test_a_crash_after_any_line_repeats_no_load(tmp_path, script, retry, part):
         line = Line(shop)
         line.socket = {(s["ppu_alias"], s["site_id"]): "left" for s in view.get("sites", ())
                        if s["state"] != "EMPTY"}
+        # What the machine had sent for a socket that is empty now arrives in the next sessions.
+        old, turn = [s for s in view.get("sites", ()) if s["state"] == "EMPTY"], line.turn
+
+        def late():
+            for site in old:
+                assert refusal(shop.send, READY, site) == (409, "handler_event_stale")
+            turn()
+
+        shop.turn = late
         final = finish(shop, line)
+        assert not {s["cycle_id"] for s in old} & {r["unit"] for r in intents(shop)}
         assert final["counts"]["pass"] == 3 and final["state"] == "COMPLETED"
         assert view["counts"]["pass"] + len([1 for *_, f in jobs(shop) if f == "success"]) == 3
         again = [r["unit"] for r in intents(shop) if r["unit"] in sent]
@@ -888,3 +899,137 @@ def test_random_life_of_an_order(tmp_path, seed):
     units = [r["unit"] for r in intents(shop)]
     assert len(units) == len(set(units)) and shop.view()["state"] == "COMPLETED"
     assert line.made("PASS") == target and not line.socket
+
+
+# ------------------------------------------- a new session and the numbers of its Sites
+def record(shop, number=1, alias="z2"):
+    return dict(shop.batches._orders["WO-1"][f"site:{alias}#{number}"])
+
+
+def on_disk(shop):
+    return pl.read_open_state(shop.path / pl.DIRECTORY_NAME)["work_order"]["WO-1"]
+
+
+@pytest.mark.parametrize("state", ["LOADED", "TERMINAL", "HELD"])
+def test_a_new_session_renames_empty_sockets_only(tmp_path, state):
+    shop = Shop(tmp_path, ("a", "b"))
+    shop.order(9)
+    shop.batches._orders["WO-1"]["site:a#1"].update(
+        state=state, load_seq=4, previous="9" * 32, result="PASS", proof="P", alarm="A")
+    shop.batches._orders["WO-1"]["site:a#2"].update(load_seq=6, previous="8" * 32)
+    shop.hold = True
+    shop.session("b")                                      # the other PPU is at work
+    sites = [("a", 1), ("a", 2), ("b", 1), ("b", 2)]
+    before = [record(shop, number, alias) for alias, number in sites]
+    empty = shop.site(2, "a")
+    batch = shop.session("a")
+    after = [record(shop, number, alias) for alias, number in sites]
+    assert after[0] == before[0] and after[2:] == before[2:]
+    assert after[1] == {**before[1], "cycle_id": batch["units"][1]["cycle"]["cycle_id"]} != before[1]
+    # One durable group: the session and the new number, or neither.
+    group = {r["event"]: r["data"].get("group") for r in lines(shop.path)[-4:]}
+    assert group["BATCH.ACCEPTED"] == group["WORK_ORDER.LOAD"] is not None
+    assert on_disk(shop)["site:a#2"] == after[1]
+    assert shop.send(UNLOADED, empty, cycle_id="8" * 32)["duplicate"] is True
+    assert refusal(shop.send, READY, empty) == (409, "handler_event_stale")
+
+
+def test_a_session_that_is_not_accepted_opens_nothing(shop, monkeypatch):
+    shop.order(3)
+    old, append = shop.site(), pl.ProductionLog.append
+    assert refusal(shop.session, revision=2) == (409, "work_order_revision_stale")
+    assert shop.site() == old
+
+    def full(log, events, **more):
+        if any(e["event"] == "BATCH.ACCEPTED" for e in events):
+            raise OSError("no space")
+        return append(log, events, **more)
+
+    monkeypatch.setattr(pl.ProductionLog, "append", full)
+    with pytest.raises(OSError):
+        shop.session()
+    monkeypatch.undo()
+    for site in (old, shop.site()):
+        with pytest.raises(ProgrammingError):
+            shop.send(READY, site)
+    assert on_disk(shop)["site:z2#1"]["cycle_id"] == old["cycle_id"]
+    shop.restart()
+    assert refusal(shop.send, READY, shop.site()) == (409, "handler_session_not_open")
+    Line(shop)
+    shop.session()
+    assert shop.view()["counts"]["pass"] == len(jobs(shop)) == 3
+    assert old["cycle_id"] not in {r["unit"] for r in intents(shop)}
+
+
+def test_messages_sessions_and_stops_at_the_same_moment(shop):
+    """Real threads. A message is wholly before a session, wholly after it, or wholly before its stop."""
+    shop.order(500, targets=[one("z2", 1)])
+    line, barrier, taken, old_numbers = Line(shop, supply=0), threading.Barrier(3), 0, set()
+
+    def answer(call, *args, **more):
+        barrier.wait()
+        try:
+            return call(*args, **more)
+        except ProgrammingError as exc:
+            return exc.code
+
+    with ThreadPoolExecutor(3) as pool:
+        for _ in range(200):
+            shop.workflow._pending_batch_starts.clear()     # of the session refused last time
+            shop.hold, old = True, shop.site()
+            old_numbers.add(old["cycle_id"])
+            late = pool.submit(answer, shop.send, READY, old)
+            two = [pool.submit(answer, shop.session, sites=(1,)) for _ in range(2)]
+            assert late.result() in ("handler_session_not_open", "handler_event_stale")
+            assert sorted(type(one_.result()) is dict for one_ in two) == [False, True]
+            now = shop.site()
+            assert (now["state"], now["cycle_id"] != old["cycle_id"]) == ("EMPTY", True)
+            fresh = pool.submit(answer, shop.send, READY, now)
+            stop, again = pool.submit(answer, shop.stop), pool.submit(answer, shop.send, READY, old)
+            assert again.result() == "handler_event_stale" and stop.result() is None
+            loaded = type(fresh.result()) is dict
+            assert loaded or fresh.result() == "handler_session_not_open"
+            assert shop.site()["state"] == ("LOADED" if loaded else "EMPTY")
+            shop.mock()
+            shop.turn = line.turn
+            shop.release()
+            taken += loaded
+            assert shop.site()["state"] == "EMPTY"
+    view = shop.view()
+    assert view["counts"]["pass"] == 0 and view["counts"]["blocked"] == taken
+    assert not jobs(shop) and not intents(shop)
+
+
+@pytest.mark.parametrize("final, state", [("success", "EMPTY"), ("lost", "HELD")])
+def test_an_ended_session_is_no_permission(shop, final, state):
+    """Its Job goes on to its own end: `session` null says nothing about the socket."""
+    shop.order(5, targets=[one("z2", 1)])
+    shop.gateways["z2"].script = {1: [final]}
+    line, seen = Line(shop), []
+    client = shop.workflow.gateway_client_factory(
+        shop.workflow.registry.record_by_alias("z2").endpoint, 1)
+    relay = client.relay
+
+    def stopped(method, path, **kwargs):
+        if path == "/api/jobs" and not seen:        # its intent is durable, its answer is not here
+            running = shop.site()
+            shop.stop()
+            seen.append(shop.site())
+            assert refusal(shop.send, READY, running, load_seq=9) == (409, "handler_event_stale")
+        return relay(method, path, **kwargs)
+
+    client.relay = stopped
+    shop.session(sites=(1,))
+    assert [(s["state"], s["session"], s["unload_permitted"]) for s in seen] == [("RUNNING", None, False)]
+    end, held = shop.site(), record(shop)
+    assert (end["state"], len(jobs(shop)), len(intents(shop))) == (state, 1, 1)
+    assert shop.gateways["z2"].resource_reservation is None or final == "lost"
+    if final == "lost":
+        assert (end["session"], end["unload_permitted"]) == (None, False) and line.socket
+        shop.restart()
+        shop.hold = True
+        try:
+            shop.session(sites=(1,))
+        except ProgrammingError:
+            pass
+        assert record(shop) == held and len(jobs(shop)) == 1

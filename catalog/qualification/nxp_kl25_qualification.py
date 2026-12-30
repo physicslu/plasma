@@ -15,6 +15,7 @@ from typing import Any
 from plasma_web.device_catalog import (
     DeviceCatalog, DeviceCatalogIntegrityError, get_default_device_catalog,
 )
+from catalog.qualification.data_qualification import locked_bytes, locked_json
 from plasma_web.runtime_evidence_root import default_runtime_evidence_root, source_files_available
 
 ICPN = "MKL25Z128VLK4"
@@ -316,9 +317,9 @@ class NxpKl25SourceOnlyQualificationProvider:
         _require(_git_blob(raw) == SOURCE_ONLY_BLOB, "source-only evidence blob mismatch")
         packet = json.loads(raw)
         for path, expected in packet["repo_locks"].items():
-            _require(_git_blob((root / path).read_bytes()) == expected, "source-only input drift: " + path)
+            locked_bytes(root, path, expected)
         engine = json.loads((root / ENGINE_INPUTS).read_bytes())["upstream"]
-        artifact = json.loads((root / SOURCE_ONLY_ARTIFACTS).read_bytes())["artifacts"]
+        artifact = locked_json(root, SOURCE_ONLY_ARTIFACTS, packet["repo_locks"][SOURCE_ONLY_ARTIFACTS])["artifacts"]
         release = json.loads((root / SOURCE_ONLY_RECEIPT).read_bytes())["route_acceptance"]
         route = release["routes"]["nxp-kl25"]
         report = route["report"]

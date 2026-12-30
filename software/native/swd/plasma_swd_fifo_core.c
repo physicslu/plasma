@@ -33,6 +33,12 @@
 #define ST_TIMEOUT 7u
 #define ST_ABORT 8u
 #define R_IDLE_CYCLES 0x68u
+/* private_command: APnDP | RnW << 1 | A[3:2] << 2 */
+#define CMD_AP 0x01u
+#define CMD_ABORT_WRITE 0x00u
+#define CMD_DPIDR_READ 0x02u
+#define CMD_CTRL_STAT_READ 0x06u
+#define CMD_RDBUFF_READ 0x0Eu
 
 static int fault(struct plasma_swd_fifo *s, int code)
 {
@@ -94,6 +100,8 @@ int plasma_swd_fifo_admit(struct plasma_swd_fifo *s)
         return fault(s, PLASMA_SWD_BAD_RESPONSE);
     /* MODE was 0 before this admission: the RTL restored IDLE_CYCLES=8. */
     s->idle_cycles = PLASMA_SWD_IDLE_DEFAULT;
+    s->mode_known = false;
+    s->write_buffered = false;
     s->admitted = true;
     return PLASMA_SWD_OK;
 }
@@ -115,6 +123,22 @@ static int decode_swd(uint8_t cmd, bool read, uint8_t *private_cmd)
     return PLASMA_SWD_OK;
 }
 
+static int run_queue(struct plasma_swd_fifo *s);
+
+/* The DP always answers these with OK, also while an access is running or a
+ * sticky flag is set, and drops the writes it buffers (ARM IHI 0031G B4.2.3,
+ * B4.2.7). They must not overtake anything, nor must a line reset. */
+static bool never_waits(uint8_t private_cmd)
+{
+    return private_cmd == CMD_ABORT_WRITE || private_cmd == CMD_DPIDR_READ ||
+           private_cmd == CMD_CTRL_STAT_READ;
+}
+
+static bool op_never_waits(const struct plasma_swd_queue_op *op)
+{
+    return op->is_swj || never_waits(op->private_command);
+}
+
 /* OpenOCD queues whole memory blocks (hundreds of transfers) before one
  * run(). When the software queue is full, execute it now, as bitbang and
  * CMSIS-DAP adapters do; a failure is also reported by the next run(). */
@@ -122,10 +146,54 @@ static int reserve(struct plasma_swd_fifo *s)
 {
     if (s->count < PLASMA_SWD_MAX_QUEUE)
         return PLASMA_SWD_OK;
-    const int rc = plasma_swd_fifo_run(s);
-    if (rc)
+    const int rc = run_queue(s);
+    if (rc) {
         s->deferred_rc = rc;
+        s->ap_write_open = false;
+        s->mode_known = false;
+    }
     return rc;
+}
+
+/* A DP read that the core adds; nobody gets its value. */
+static int add_dp_read(struct plasma_swd_fifo *s, uint8_t private_cmd)
+{
+    const int status = reserve(s);
+    if (status)
+        return status;
+    struct plasma_swd_queue_op *op = &s->pending[s->count++];
+    memset(op, 0, sizeof(*op));
+    op->private_command = private_cmd;
+    op->read = true;
+    op->idle_cycles = PLASMA_SWD_IDLE_DEFAULT;
+    return PLASMA_SWD_OK;
+}
+
+/* ACK OK of an AP write only means "accepted". RDBUFF is answered OK only
+ * when the AP is ready and no sticky flag is set, so it proves that the
+ * writes are finished. */
+static int confirm_ap_write(struct plasma_swd_fifo *s)
+{
+    if (!s->ap_write_open)
+        return PLASMA_SWD_OK;
+    const int status = add_dp_read(s, CMD_RDBUFF_READ);
+    if (!status)
+        s->ap_write_open = false;
+    return status;
+}
+
+/* The RTL must know the target's ORUNDETECT before a transfer can be refused.
+ * A line reset does not change it, a power cycle of the target clears it, and
+ * an FPGA reset forgets it: ask the target after every new connection. The DP
+ * always answers a CTRL/STAT read with OK, and the RTL takes the bit from it. */
+static int learn_mode(struct plasma_swd_fifo *s)
+{
+    if (s->mode_known)
+        return PLASMA_SWD_OK;
+    const int status = add_dp_read(s, CMD_CTRL_STAT_READ);
+    if (!status)
+        s->mode_known = true;
+    return status;
 }
 
 static int queue_transfer(struct plasma_swd_fifo *s, uint8_t cmd, bool read,
@@ -146,7 +214,9 @@ static int queue_transfer(struct plasma_swd_fifo *s, uint8_t cmd, bool read,
     uint8_t idle = PLASMA_SWD_IDLE_DEFAULT;
     if ((private_cmd & 1u) && hint > PLASMA_SWD_IDLE_DEFAULT)
         idle = hint > PLASMA_SWD_IDLE_MAX ? PLASMA_SWD_IDLE_MAX : (uint8_t)hint;
-    status = reserve(s);
+    status = never_waits(private_cmd) ? confirm_ap_write(s) : learn_mode(s);
+    if (!status)
+        status = reserve(s);
     if (status)
         return status;
     struct plasma_swd_queue_op *op = &s->pending[s->count++];
@@ -156,6 +226,12 @@ static int queue_transfer(struct plasma_swd_fifo *s, uint8_t cmd, bool read,
     op->value = data;
     op->destination = dst;
     op->idle_cycles = idle;
+    if (private_cmd == CMD_CTRL_STAT_READ)
+        s->mode_known = true;
+    if (!read && (private_cmd & CMD_AP))
+        s->ap_write_open = true;
+    else if (read && !never_waits(private_cmd))
+        s->ap_write_open = false; /* the DP answers WAIT until it is done */
     return PLASMA_SWD_OK;
 }
 
@@ -191,12 +267,15 @@ int plasma_swd_fifo_queue_line_reset(struct plasma_swd_fifo *s)
 {
     if (!s || !s->admitted || s->blocked)
         return PLASMA_SWD_NOT_READY;
-    const int status = reserve(s);
+    int status = confirm_ap_write(s);
+    if (!status)
+        status = reserve(s);
     if (status)
         return status;
     struct plasma_swd_queue_op *op = &s->pending[s->count++];
     memset(op, 0, sizeof(*op));
     op->is_swj = true;
+    s->mode_known = false;
     op->bit_count = 0; /* RTL 64-clock line-reset encoding */
     op->idle_cycles = PLASMA_SWD_IDLE_DEFAULT;
     return PLASMA_SWD_OK;
@@ -267,12 +346,15 @@ int plasma_swd_fifo_queue_swj(struct plasma_swd_fifo *s,
     const uint16_t len = (count + 7u) / 8u;
     if ((count & 7u) && (payload[len - 1u] >> (count & 7u)))
         return PLASMA_SWD_BAD_ARG;
-    const int status = reserve(s);
+    int status = confirm_ap_write(s);
+    if (!status)
+        status = reserve(s);
     if (status)
         return status;
     struct plasma_swd_queue_op *op = &s->pending[s->count++];
     memset(op, 0, sizeof(*op));
     op->is_swj = true;
+    s->mode_known = false;
     op->bit_count = count;
     op->idle_cycles = PLASMA_SWD_IDLE_DEFAULT;
     op->private_command = 0x00; /* SWJ has bit8 enabled at PUSH */
@@ -390,9 +472,10 @@ static uint32_t take_tag(struct plasma_swd_fifo *s)
     return tag;
 }
 
-/* DP ABORT: ORUNERRCLR|WDERRCLR|STKERRCLR|STKCMPCLR. */
+/* DP ABORT: ORUNERRCLR only. WDATAERR, STICKYERR and STICKYCMP are evidence
+ * of a lost write or a failed access: they stay, and the repeat gets FAULT. */
 static const struct plasma_swd_queue_op abort_op = {
-    .private_command = 0x00u, .read = false, .value = 0x1Eu,
+    .private_command = CMD_ABORT_WRITE, .read = false, .value = 0x10u,
     .idle_cycles = PLASMA_SWD_IDLE_DEFAULT,
 };
 
@@ -406,19 +489,68 @@ static int clear_overrun(struct plasma_swd_fifo *s)
     return rc == PLASMA_SWD_ACK_WAIT ? fault(s, rc) : rc;
 }
 
+/* The ABORT makes the DP drop the AP writes that it still buffers (B4.2.7),
+ * and until the ABORT every answer is FAULT, so nothing can show that they are
+ * finished. Behind a WAIT inside a queue the refused transfers give them time;
+ * at its end there are none. Send refused RDBUFF reads instead, so that the DP
+ * always gets the time of a full pipeline. A write that needs still longer is
+ * dropped: WDATAERR stays, the repeat gets FAULT, and run() reports it. */
+static int drain_writes(struct plasma_swd_fifo *s, uint32_t refused)
+{
+    static const struct plasma_swd_queue_op rdbuff = {
+        .private_command = CMD_RDBUFF_READ, .read = true,
+        .idle_cycles = PLASMA_SWD_IDLE_DEFAULT,
+    };
+    uint32_t tags[PLASMA_SWD_PIPELINE_DEPTH], ignored = 0;
+    for (uint32_t i = refused; i < PLASMA_SWD_PIPELINE_DEPTH; ++i) {
+        tags[i] = take_tag(s);
+        if (push_one(s, &rdbuff, tags[i]))
+            return PLASMA_SWD_IO_UNCERTAIN;
+    }
+    for (uint32_t i = refused; i < PLASMA_SWD_PIPELINE_DEPTH; ++i) {
+        const int rc = take_one(s, &rdbuff, tags[i], &ignored);
+        if (rc != PLASMA_SWD_OK && rc != PLASMA_SWD_ACK_WAIT &&
+            rc != PLASMA_SWD_ACK_FAULT)
+            return rc;
+    }
+    s->write_buffered = false;
+    return PLASMA_SWD_OK;
+}
+
+/* ABORT is a DP write, and after a write the DP no longer returns the result
+ * of the AP read before it (ARM IHI 0031G B4.2.2). Reading again could have a
+ * side effect in the AP (TAR increment), so the caller must decide. */
+static bool posted_result_wanted(const struct plasma_swd_fifo *s,
+                                 uint32_t next, uint32_t count)
+{
+    if (!s->posted_read)
+        return false;
+    for (; next < count; ++next) {
+        const struct plasma_swd_queue_op *op = &s->pending[next];
+        if (op->is_swj || !op->read)
+            return false; /* lost by the caller's own order */
+        if ((op->private_command & CMD_AP) ||
+            op->private_command == CMD_RDBUFF_READ)
+            return op->destination != NULL;
+    }
+    return true; /* a later queue may still ask for it */
+}
+
 /* Pipelined execution: keep up to PLASMA_SWD_PIPELINE_DEPTH commands in the
  * RTL FIFO so SWCLK runs back-to-back, and consume completions in order.
  *
  * Error at command k, while k+1.. may already be on the wire:
  * - PARITY/TIMEOUT/ABORT: the RTL stopped dispatch; take_one() discarded the
  *   unexecuted commands. Report.
- * - WAIT: drain the outstanding completions. With OpenOCD's ORUNDETECT the DP
- *   answers WAIT to every later transfer without executing it; then ABORT
- *   clears the overrun and k.. is pushed again (64 retries per command). If
- *   any later transfer was answered OK it executed out of order: report an
- *   error instead of retrying (never replay).
- * - FAULT / no ACK / NEED_RESET: drain, report; OpenOCD reconnects. */
-int plasma_swd_fifo_run(struct plasma_swd_fifo *s)
+ * - WAIT: drain the outstanding completions. With ORUNDETECT the DP answers
+ *   FAULT to every later transfer without executing it (STICKYORUN); then
+ *   ABORT clears the overrun and k.. is pushed again (64 retries per command).
+ *   If any later transfer was answered OK it executed out of order: report an
+ *   error instead of retrying (never replay). The same if the ABORT would lose
+ *   the result of an accepted AP read that the caller wants.
+ * - FAULT not behind a WAIT / no ACK / NEED_RESET: drain, report; OpenOCD
+ *   reconnects. */
+static int run_queue(struct plasma_swd_fifo *s)
 {
     uint32_t read_values[PLASMA_SWD_MAX_QUEUE] = {0};
     uint32_t tags[PLASMA_SWD_MAX_QUEUE] = {0};
@@ -429,6 +561,7 @@ int plasma_swd_fifo_run(struct plasma_swd_fifo *s)
         const int rc = s->deferred_rc;
         s->deferred_rc = 0;
         s->count = 0;
+        s->ap_write_open = false;
         return rc;
     }
     const uint32_t count = s->count;
@@ -437,6 +570,9 @@ int plasma_swd_fifo_run(struct plasma_swd_fifo *s)
     uint32_t head = 0, tail = 0; /* next to consume / next to push */
     while (head < count) {
         while (tail < count && tail - head < PLASMA_SWD_PIPELINE_DEPTH) {
+            const struct plasma_swd_queue_op *next = &s->pending[tail];
+            if (tail > head && op_never_waits(next) && !op_never_waits(next - 1))
+                break; /* first see that everything before it is accepted */
             tags[tail] = take_tag(s);
             if (push_one(s, &s->pending[tail], tags[tail]))
                 return PLASMA_SWD_IO_UNCERTAIN;
@@ -445,6 +581,15 @@ int plasma_swd_fifo_run(struct plasma_swd_fifo *s)
         uint32_t value = 0;
         const int rc = take_one(s, &s->pending[head], tags[head], &value);
         if (rc == PLASMA_SWD_OK) {
+            const struct plasma_swd_queue_op *op = &s->pending[head];
+            if (op->is_swj || !op->read)
+                s->posted_read = false;
+            else if (op->private_command & CMD_AP)
+                s->posted_read = true;
+            if (!op->is_swj && !op->read && (op->private_command & CMD_AP))
+                s->write_buffered = true;
+            else if (op->read && !never_waits(op->private_command))
+                s->write_buffered = false;
             read_values[head++] = value;
             continue;
         }
@@ -465,9 +610,13 @@ int plasma_swd_fifo_run(struct plasma_swd_fifo *s)
             return rc;
         if (later_ok)
             return PLASMA_SWD_BAD_RESPONSE; /* executed past a WAIT */
+        if (posted_result_wanted(s, head, count))
+            return PLASMA_SWD_ACK_WAIT;
         if (retries[head]++ == PLASMA_SWD_WAIT_RETRIES)
             return fault(s, PLASMA_SWD_ACK_WAIT);
-        const int arc = clear_overrun(s);
+        int arc = s->write_buffered ? drain_writes(s, tail - head) : PLASMA_SWD_OK;
+        if (!arc)
+            arc = clear_overrun(s);
         if (arc)
             return arc;
         tail = head; /* re-push the waited command and everything after it */
@@ -477,4 +626,21 @@ int plasma_swd_fifo_run(struct plasma_swd_fifo *s)
         if (s->pending[i].read && s->pending[i].destination)
             *s->pending[i].destination = read_values[i];
     return PLASMA_SWD_OK;
+}
+
+int plasma_swd_fifo_run(struct plasma_swd_fifo *s)
+{
+    if (!s || !s->admitted || s->blocked)
+        return PLASMA_SWD_NOT_READY;
+    if (!s->deferred_rc) {
+        const int rc = confirm_ap_write(s);
+        if (rc) {
+            s->deferred_rc = 0; /* reported now */
+            return rc;
+        }
+    }
+    const int rc = run_queue(s);
+    if (rc)
+        s->mode_known = false; /* the next connection asks again */
+    return rc;
 }

@@ -36,4 +36,7 @@ export PLASMACTL_WRAPPER="$wrapper_path"
 # controller provides it on its own Python path.
 controller_root="$repo_root/controller/manager/src"
 [[ -d "$controller_root/plasma_manager" ]] && utility_root="$utility_root:$controller_root"
+# `plasmactl route` checks a Route with the OPF library (#2029).
+opf_root="$repo_root/software/python"
+[[ -d "$opf_root/plasma_opf" ]] && utility_root="$utility_root:$opf_root"
 PYTHONPATH="$utility_root${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m plasma_cli.main "$@"

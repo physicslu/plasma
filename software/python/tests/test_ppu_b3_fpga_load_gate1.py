@@ -1178,3 +1178,94 @@ def test_fpga_resolve_maps_to_the_existing_fpga_load_operation_class():
         assert handler._post_operation("/v1/deployments", json.dumps(body).encode()) == "fpga.load"
     controller = bootstrap._controller_module()
     assert "fpga.load" in controller.NORMAL_WRITES
+
+
+# --- Stored Sets above the limit (#2050) ----------------------------------
+
+
+def _older_sets(product, names):
+    for age, name in enumerate(names, 1):
+        path = product / "assets/staged" / name
+        path.mkdir(parents=True)
+        (path / "file").write_text(name)
+        (path / "file").chmod(0o444)
+        os.utime(path, (age, age))
+
+
+def _stored(product):
+    return {path.name for path in (product / "assets/staged").iterdir()}
+
+
+@pytest.mark.parametrize("fpga_load", [False, True])
+def test_an_activation_removes_the_oldest_sets_above_the_limit_inside_the_lease(tmp_path, monkeypatch, fpga_load):
+    archive, digest, bin_sha, manifest = fpga_bundle(tmp_path)
+    h = Harness(tmp_path, outcome={**loaded(digest, bin_sha),
+                                   "fpga_manifest_sha256": hashlib.sha256(manifest).hexdigest()})
+    product, catalogued = h.co.paths.product_root, assets.FPGA_LIBRARY[0]["asset_set_sha256"]
+    names = [catalogued, *(f"{number:064x}" for number in range(104))]
+    _older_sets(product, names)
+    half = product / "assets/staged" / ("." + "e" * 64 + ".removed")      # an interrupted removal
+    half.mkdir()
+    helper = h.co._asset_helper()
+    prune = helper.prune_staged
+
+    def inside(*args, **kwargs):
+        assert h.held and h.events[-1] in {"journal:asset_set_active", "journal:fpga_loaded"}
+        return prune(*args, **kwargs)
+    monkeypatch.setattr(helper, "prune_staged", inside)
+    monkeypatch.setattr(h.co, "_asset_helper", lambda: helper)
+    h.co.execute_bundle_v3_install(load_request(archive, digest, fpga_load=fpga_load, mode="activate"))
+    # 106 stored: the six oldest go, never the catalogued one although it is the oldest.
+    assert _stored(product) == {catalogued, digest, *names[7:]} and len(_stored(product)) == 100
+    assert h.active()["asset_set_sha256"] == digest
+
+
+def test_the_active_and_the_previous_set_are_never_removed(tmp_path):
+    archive, digest, _bin, _ = fpga_bundle(tmp_path)
+    h = Harness(tmp_path)
+    product = h.co.paths.product_root
+    h.co.execute_bundle_v3_install(load_request(archive, digest, fpga_load=False, mode="activate"))
+    old, spare = "1" * 64, "2" * 64
+    _older_sets(product, [old, spare])
+    os.utime(product / "assets/staged" / digest, (0, 0))                  # Active is the oldest
+    active = product / "assets/active.json"
+    active.chmod(0o600)
+    active.write_text(json.dumps({**json.loads(active.read_text()), "previous_asset_set_sha256": old}))
+    assert assets.prune_staged(product, runtime_quiesced=True, limit=1) == [spare]
+    assert _stored(product) == {digest, old}
+
+
+@pytest.mark.parametrize("damage", ["missing", "no-previous", "foreign", "no-lease"])
+def test_without_a_known_reference_or_lease_nothing_is_removed(tmp_path, damage):
+    archive, digest, _bin, _ = fpga_bundle(tmp_path)
+    h = Harness(tmp_path)
+    product = h.co.paths.product_root
+    h.co.execute_bundle_v3_install(load_request(archive, digest, fpga_load=False, mode="activate"))
+    _older_sets(product, ["1" * 64, "2" * 64])
+    active, before = product / "assets/active.json", _stored(product)
+    record = json.loads(active.read_text())
+    active.chmod(0o600)
+    if damage == "missing":
+        active.unlink()
+    elif damage == "no-previous":
+        del record["previous_asset_set_sha256"]
+    elif damage == "foreign":
+        record["asset_set_sha256"] = "9" * 64
+    if damage != "missing":
+        active.write_text(json.dumps(record))
+    with pytest.raises((assets.AssetSetError, KeyError, OSError)):
+        assets.prune_staged(product, runtime_quiesced=damage != "no-lease", limit=0)
+    assert _stored(product) == before
+
+
+def test_a_failed_cleanup_never_changes_the_activation(tmp_path, monkeypatch):
+    archive, digest, _bin, _ = fpga_bundle(tmp_path)
+    h = Harness(tmp_path)
+    helper = h.co._asset_helper()
+
+    def full(*_args, **_kwargs):
+        raise OSError("read-only")
+    monkeypatch.setattr(helper, "prune_staged", full)
+    monkeypatch.setattr(h.co, "_asset_helper", lambda: helper)
+    receipt = h.co.execute_bundle_v3_install(load_request(archive, digest, fpga_load=False, mode="activate"))
+    assert receipt["result"] == "PASS" and h.co.journal.read().state == "asset_set_active"

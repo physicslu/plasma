@@ -112,7 +112,8 @@ class Handler:
             if key not in picture:                          # the order ended without this IC
                 self._move(key, ic["ic"], "RETURNED", None)
             elif picture[key].state == "EMPTY" and picture[key].cycle_id != ic["cycle_id"]:
-                self._move(key, ic["ic"], "BY_HAND", None)  # a person emptied and cleared the Site
+                # A new session voided a load PLASMA never took; else a person emptied and cleared the Site.
+                self._move(key, ic["ic"], "RETURNED" if self._shown.get(key, ("",))[0] == "EMPTY" else "BY_HAND", None)
         for key, site in picture.items():
             action, hand_s = self._next(key, site)
             if not action:
