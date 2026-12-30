@@ -313,6 +313,9 @@ def test_independent_sites_overlap_and_persist_terminal_updates(tmp_path, count)
         assert any(r["site_id"] == post["site_id"] and r["job_submission_count"] == 1 for r in runs)
     gateway.before_post = journal_before_post
     gateway.terminal_barrier = threading.Barrier(count)
+    # All Sites join, so ``ready`` ends the wait at once. A Site that never
+    # joins still fails this test; one that a loaded host delays does not.
+    h.workflow.submission_gather_window_s = WAIT
     h.start()
     try:
         assert all(e.wait(WAIT) for e in gateway.submitted.values()), "serial walk cannot reach held peers"
@@ -1077,6 +1080,14 @@ def _gate_lane_consumption(h, sites):
     return acked, consumed
 
 
+def _release_once_all_submitted(gateway):
+    """The lane gate closes only when every Site has submitted: a Run that ends
+    before that is consumed at once, and there is nothing left to hold."""
+    assert all(event.wait(WAIT) for event in gateway.submitted.values())
+    for event in gateway.release.values():
+        event.set()
+
+
 @pytest.mark.parametrize("stop", [False, True])
 def test_acked_terminal_run_is_held_until_its_lane_consumes_it(tmp_path, monkeypatch, stop):
     from plasma_manager import programming
@@ -1086,8 +1097,7 @@ def test_acked_terminal_run_is_held_until_its_lane_consumes_it(tmp_path, monkeyp
     acked, consumed = _gate_lane_consumption(h, sites)
     h.start()
     try:
-        for event in h.gateways["z2"].release.values():
-            event.set()
+        _release_once_all_submitted(h.gateways["z2"])
         deadline = time.monotonic() + WAIT
         while len(set(acked)) < 8 and time.monotonic() < deadline:
             time.sleep(0.005)
@@ -1124,8 +1134,7 @@ def test_restart_after_ack_before_lane_consumption_settles_from_held_runs(tmp_pa
     acked, consumed = _gate_lane_consumption(h, sites)
     h.start()
     try:
-        for event in h.gateways["z2"].release.values():
-            event.set()
+        _release_once_all_submitted(h.gateways["z2"])
         deadline = time.monotonic() + WAIT
         while len(set(acked)) < 4 and time.monotonic() < deadline:
             time.sleep(0.005)
