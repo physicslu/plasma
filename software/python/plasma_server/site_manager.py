@@ -155,6 +155,8 @@ class SiteManager:
             on_diagnostics_error=lambda name, exc: self._storage_event(
                 "ppu_job_diagnostics_unreadable", exc, level="WARNING", directory=name))
         self.server_log = ServerEventLogger(config.server.log_root)
+        self._log_limits = {"max_days": config.server.server_log_max_days,
+                            "max_bytes": config.server.server_log_max_bytes}
         self.registry = JobRegistry()
         self._active_asset_set_reader = active_asset_set_reader
         # Wired by the trusted PPU PackageActionRuntime, never from a Job or ZIP.
@@ -275,6 +277,15 @@ class SiteManager:
                 # A full disk can refuse this line too; maintenance must outlive it.
                 with suppress(OSError, PlasmaError):
                     self.server_log.event("ERROR", "receipt_retention_failed", error=str(exc))
+            try:
+                await asyncio.to_thread(self._maintain_logs)
+            except Exception as exc:  # noqa: BLE001 - logs never stop the Receipt maintenance
+                with suppress(OSError, PlasmaError):
+                    self.server_log.event("ERROR", "log_retention_failed", error=str(exc))
+
+    def _maintain_logs(self) -> None:
+        self.server_log.prune(**self._log_limits)
+        self.output.prune_evidence_acks()
 
     async def shutdown(self) -> None:
         if not self._started:

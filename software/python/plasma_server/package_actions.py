@@ -159,6 +159,10 @@ class PackageActionRuntime:
                 "status", _socket_timeout_s=timeout_s)
             site_manager._site_worker_verifier = lambda site, timeout_s: site_worker.call(
                 "verify_site", site=site, _socket_timeout_s=timeout_s)
+            # Beside the Job output: /var/lib/plasma/evidence-acks, read by the Worker.
+            if hasattr(site_manager, "output"):
+                site_manager.output.evidence_acks = (
+                    site_manager.config.server.output_root.parent / "evidence-acks")
         for interface in getattr(site_manager, "provider_interfaces", {}).values():
             interface.wire_runtime(self._run_programming_package)
 

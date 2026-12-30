@@ -48,6 +48,9 @@ RUN = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/plasma-site-worker"))
 #: boot Root admits no Site before the FPGA was loaded again (``_confirm_current``).
 STATE = Path("/run/plasma-z2-swd05")
 RUNTIME_CONTROL = Path("/run/plasma-server/control.sock")
+#: Written by the Runtime, one line per verified PASS ACK; only read here.
+EVIDENCE_ACKS = Path("/var/lib/plasma/evidence-acks")
+EVIDENCE_INTERVAL_S = 60.0
 PYTHON = Path(sys.executable)
 
 class NotReadyAdapter:
@@ -258,13 +261,23 @@ def build(run_dir: Path = RUN, state_dir: Path = STATE, *, adapter=None,
     return core, control, transport
 
 
+def maintain_evidence(core: worker.SiteWorkerCore, stop: threading.Event) -> None:
+    """Never ends the Worker: without a pass everything is simply kept."""
+    while not stop.wait(EVIDENCE_INTERVAL_S):
+        try:
+            core.maintain_evidence(EVIDENCE_ACKS)
+        except Exception as exc:
+            print(f"SITE_WORKER_EVIDENCE_RETENTION_FAILED:{type(exc).__name__}", file=sys.stderr)
+
+
 def main() -> int:
-    _core, control, transport = build()
+    core, control, transport = build()
     control.start()
     transport.start()
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
+    threading.Thread(target=maintain_evidence, args=(core, stop), daemon=True).start()
     stop.wait()
     control.close()
     transport.close()

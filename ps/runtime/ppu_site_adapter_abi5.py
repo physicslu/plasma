@@ -42,8 +42,10 @@ The OpenOCD install is the deployment-selected engine (see
 from __future__ import annotations
 
 import base64
+import contextlib
 import fcntl
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -274,6 +276,26 @@ class SafeOff:
                                       "termination_reason": self.termination_reason}}
 
 
+EVIDENCE_SCHEMA = "plasma.ppu.openocd-evidence.v2"  # v1 named neither Job nor result
+#: Limits of acknowledged PASS evidence (#1870, Owner 2026-12-30, provisional):
+#: 30 days of 8 Sites. The free space stays for Jobs, Receipts and updates.
+EVIDENCE_DAYS = 30
+EVIDENCE_MAX_BYTES = 12 * 1024 ** 3
+EVIDENCE_FREE_BYTES = 5 * 1024 ** 3
+#: Files of one pass (one a minute). 8 Sites need about 54 in a minute.
+EVIDENCE_STEPS = 512
+EVIDENCE_STEPS_BUSY = 128
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+_ACK_FILE = re.compile(_DAY.pattern + r"\.log")
+_ACK_LINE = re.compile(rb"PASS ([1-9]\d{0,2}) ([A-Za-z0-9][A-Za-z0-9._-]{0,127}) [0-9a-f]{64} (\d{1,20})\n")
+_RECORD_FILE = re.compile(r"site(\d+)-(.+)-[a-z0-9_]{8}\.json")
+_CLOSED_FILE = re.compile(r"site\d+-.+-[a-z0-9_]{8}\.(json|stdout)")
+
+
+def _disk_bytes(info: os.stat_result) -> int:
+    return info.st_blocks * 512
+
+
 class Abi5OpenocdAdapter:
     name = "z2-abi5-swd-openocd5088"
     supports_stage_events = True
@@ -325,6 +347,11 @@ class Abi5OpenocdAdapter:
         # systemd StateDirectory is root-owned and writable despite ProtectSystem=strict.
         state_root = Path(os.environ.get("STATE_DIRECTORY") or "/var/lib/plasma-site-worker")
         self.evidence_dir = Path(evidence_dir) if evidence_dir is not None else state_root / "openocd-evidence"
+        # Site -> Job that runs there (set by the Worker), and its last record.
+        self.evidence_job: dict[int, str] = {}
+        self._evidence_last: dict[int, tuple[Path, dict[str, Any]]] = {}
+        self._evidence_read: dict[str, int] = {}  # ACK file -> bytes already used
+        self._evidence_closed: dict[str, int] | None = None  # UTC day -> bytes on disk
         # Observation only: the last admitted session's timing per Site.
         self._session_timing: dict[int, dict[str, Any]] = {}
 
@@ -818,7 +845,10 @@ class Abi5OpenocdAdapter:
                 or info.st_mode & 0o077):
             raise OSError("OPENOCD_EVIDENCE_DIR_UNTRUSTED")
 
-        fd, filename = tempfile.mkstemp(prefix=f"site{site}-", suffix=".stdout",
+        job_id = self.evidence_job.get(site)
+        self._evidence_last.pop(site, None)
+        fd, filename = tempfile.mkstemp(prefix=f"site{site}-" + (f"{job_id}-" if job_id else ""),
+                                         suffix=".stdout",
                                          dir=directory)
         with os.fdopen(fd, "wb") as output:
             output.write(raw)
@@ -826,8 +856,11 @@ class Abi5OpenocdAdapter:
             os.fsync(output.fileno())
 
         record = {
-            "schema": "plasma.ppu.openocd-evidence.v1",
+            "schema": EVIDENCE_SCHEMA,
             "site": site,
+            "job_id": job_id,
+            # Known only after the whole operation was judged: ``record_result``.
+            "result": "UNKNOWN",
             "captured_unix_ns": time.time_ns(),
             "stdout_file": Path(filename).name,
             "stdout_bytes": len(raw),
@@ -846,6 +879,154 @@ class Abi5OpenocdAdapter:
             output.write("\n")
             output.flush()
             os.fsync(output.fileno())
+        self._evidence_last[site] = (metadata, record)
+
+    def record_result(self, site: int, result: object) -> None:
+        """The Worker's final PASS or FAIL of the operation that just ended.
+        On any failure the record stays UNKNOWN, and is therefore never removed."""
+        path, record = self._evidence_last.pop(site, (None, None))
+        if path is None or result not in ("PASS", "FAIL"):
+            return
+        staged = path.with_suffix(".tmp")
+        try:
+            fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as output:
+                json.dump({**record, "result": result}, output, sort_keys=True, separators=(",", ":"))
+                output.write("\n")
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(staged, path)
+        except OSError:
+            with contextlib.suppress(OSError):
+                staged.unlink(missing_ok=True)
+
+    # --- retention (#1870) -----------------------------------------------------------
+    # A record moves to ``closed/<UTC day>`` only when it is a complete PASS and
+    # the Runtime wrote a line for the verified ACK of exactly this Job. Only
+    # files in ``closed`` are ever removed. FAIL, UNKNOWN, no ACK, damaged,
+    # unknown and older records stay where they are.
+    def maintain_evidence(self, acks: Path, busy: Callable[[], bool]) -> dict[str, int]:
+        """One bounded pass; a Job that runs meanwhile gets a small one."""
+        def go_on(done: int) -> bool:
+            return done < (EVIDENCE_STEPS_BUSY if busy() else EVIDENCE_STEPS)
+        if self._evidence_closed is None:
+            self._evidence_closed = self._closed_sizes()
+        return {"closed": self._close_evidence(acks, go_on),
+                "removed": self._remove_evidence(go_on)}
+
+    def _close_evidence(self, acks: Path, go_on: Callable[[int], bool]) -> int:
+        ends: dict[str, int] = {}
+        with contextlib.suppress(FileNotFoundError), os.scandir(acks) as entries:
+            for entry in entries:
+                if _ACK_FILE.fullmatch(entry.name) and entry.is_file(follow_symlinks=False):
+                    ends[entry.name] = entry.stat(follow_symlinks=False).st_size
+        self._evidence_read = {name: at for name, at in self._evidence_read.items() if name in ends}
+        new = [name for name in sorted(ends) if ends[name] > self._evidence_read.get(name, 0)]
+        # Listed after the ends were read: a Job of a later line may not be in it.
+        waiting = self._open_records() if new else {}
+        closed = 0
+        for name in new:
+            at = self._evidence_read.get(name, 0)
+            fd = os.open(acks / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+            with os.fdopen(fd, "rb") as stream:
+                stream.seek(at)
+                while at < ends[name] and go_on(closed):
+                    line = stream.readline(1024)
+                    if not line.endswith(b"\n") and len(line) < 1024:
+                        break  # still being written
+                    at += len(line)
+                    ack = _ACK_LINE.fullmatch(line)
+                    if ack is None:
+                        continue
+                    key = int(ack[1]), ack[2].decode("ascii")
+                    for record in waiting.pop(key, ()):
+                        closed += self._close_record(record, *key, int(ack[3]))
+            self._evidence_read[name] = at
+        return closed
+
+    def _open_records(self) -> dict[tuple[int, str], list[str]]:
+        out: dict[tuple[int, str], list[str]] = {}
+        with contextlib.suppress(FileNotFoundError), os.scandir(self.evidence_dir) as entries:
+            for entry in entries:
+                match = _RECORD_FILE.fullmatch(entry.name)
+                if match:
+                    out.setdefault((int(match[1]), match[2]), []).append(entry.name)
+        return out
+
+    def _close_record(self, name: str, site: int, job_id: str, acked_unix_ns: int) -> int:
+        path = self.evidence_dir / name
+        raw_path = path.with_suffix(".stdout")
+        try:
+            if not (stat.S_ISREG(path.lstat().st_mode) and stat.S_ISREG(raw_path.lstat().st_mode)):
+                return 0
+            record = json.loads(path.read_bytes())
+            raw = raw_path.read_bytes()
+            captured = record["captured_unix_ns"]
+            if not (record["schema"] == EVIDENCE_SCHEMA and record["result"] == "PASS"
+                    and record["site"] == site and record["job_id"] == job_id
+                    and record["openocd_rc"] == 0 and record["safe_off_verified"] is True
+                    and record["termination_reason"] is None
+                    and record["stdout_file"] == raw_path.name
+                    and record["stdout_sha256"] == hashlib.sha256(raw).hexdigest()
+                    and type(captured) is int and 0 < captured <= acked_unix_ns):
+                return 0
+            day = time.strftime("%Y-%m-%d", time.gmtime(captured // 10**9))
+            folder = self.evidence_dir / "closed" / day
+            folder.parent.mkdir(mode=0o700, exist_ok=True)
+            folder.mkdir(mode=0o700, exist_ok=True)
+            if any(os.path.lexists(folder / item.name) for item in (path, raw_path)):
+                return 0
+            size = _disk_bytes(path.lstat()) + _disk_bytes(raw_path.lstat())
+            os.rename(path, folder / path.name)  # first: a crash here keeps the raw output
+            os.rename(raw_path, folder / raw_path.name)
+        except (OSError, ValueError, KeyError, TypeError):
+            return 0
+        assert self._evidence_closed is not None
+        self._evidence_closed[day] = self._evidence_closed.get(day, 0) + size
+        return 1
+
+    def _closed_sizes(self) -> dict[str, int]:
+        out: dict[str, int] = {}
+        with contextlib.suppress(FileNotFoundError), os.scandir(self.evidence_dir / "closed") as days:
+            for day in days:
+                if _DAY.fullmatch(day.name) and day.is_dir(follow_symlinks=False):
+                    with os.scandir(day.path) as files:
+                        out[day.name] = sum(_disk_bytes(item.stat(follow_symlinks=False))
+                                            for item in files)
+        return out
+
+    def _remove_evidence(self, go_on: Callable[[int], bool]) -> int:
+        """Oldest day first: past its age, past the limit, or for the free space
+        that the rest of the PPU needs."""
+        sizes = self._evidence_closed
+        if not sizes:
+            return 0
+        oldest = time.strftime("%Y-%m-%d", time.gmtime(time.time() - EVIDENCE_DAYS * 86400))
+        disk = os.statvfs(self.evidence_dir)
+        used = sum(sizes.values())
+        limit = min(EVIDENCE_MAX_BYTES,
+                    used + disk.f_bavail * disk.f_frsize - EVIDENCE_FREE_BYTES)
+        removed = 0
+        for day in sorted(sizes):
+            if day >= oldest and used <= limit:
+                break
+            folder = self.evidence_dir / "closed" / day
+            with os.scandir(folder) as entries:
+                files = [(entry.path, _disk_bytes(entry.stat(follow_symlinks=False)))
+                         for entry in itertools.islice(
+                             (item for item in entries if _CLOSED_FILE.fullmatch(item.name)
+                              and item.is_file(follow_symlinks=False)), EVIDENCE_STEPS)]
+            for path, size in files:
+                if not go_on(removed) or day >= oldest and used <= limit:
+                    return removed
+                os.unlink(path)
+                removed += 1
+                used -= size
+                sizes[day] -= size
+            with contextlib.suppress(OSError):  # not empty yet, or a file of unknown origin
+                folder.rmdir()
+                del sizes[day]
+        return removed
 
     def run(self, site: int, operation: str, *, deadline: float,
             cancel: threading.Event, image: FlashImage | None = None,

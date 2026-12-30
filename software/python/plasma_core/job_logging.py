@@ -4,8 +4,10 @@ import asyncio
 import errno
 import json
 import os
+import re
 import shutil
 import threading
+import time
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -62,6 +64,8 @@ def _fsync_directory(path: Path) -> None:
 PRUNING_PREFIX = ".pruned-"  # an acknowledged Receipt being deleted
 DIAGNOSTICS_PREFIX = ".diag-"  # files kept of an acknowledged FAIL; not a Receipt
 CLEANUP_PER_SCAN = 512
+#: ACK lines wait this long for a Site Worker; evidence it never saw acknowledged stays.
+EVIDENCE_ACK_DAYS = 7
 
 
 #: Lines a log holds in memory while its disk does not answer. An INFO line
@@ -107,6 +111,10 @@ class _LogFile:
                 self._loop = None
         self.flush()
 
+    def _target(self) -> Path:
+        """The file of the next append; only the one writing thread asks."""
+        return self.path
+
     def _hand_over(self) -> None:
         try:
             asyncio.get_running_loop().run_in_executor(None, self._write)
@@ -131,7 +139,7 @@ class _LogFile:
             text = "".join(lines) + (self._lost_line(lost) if lost else "")
             failure = None
             try:
-                with self.path.open("a", encoding="utf-8") as stream:
+                with self._target().open("a", encoding="utf-8") as stream:
                     stream.write(text)
             except OSError as exc:
                 failure = exc
@@ -159,13 +167,77 @@ class _LogFile:
             raise failure
 
 
+DAY_FOLDER = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
+#: A longer ``server.log`` goes on in a new file, so that no single file, which
+#: is never removed while in use, can hold more than a part of the limit.
+SERVER_LOG_PART_BYTES = 64 * 1024 * 1024
+#: Files one maintenance pass may remove: a wrong clock cannot empty the store at once.
+SERVER_LOG_REMOVALS = 8
+
+
+def _utc_day(moment: float | None = None) -> str:
+    when = datetime.now(timezone.utc) if moment is None else datetime.fromtimestamp(moment, timezone.utc)
+    return when.strftime("%Y-%m-%d")
+
+
+class _DailyLogFile(_LogFile):
+    """``<root>/<UTC day>/server.log``: the folder tells the age of its lines."""
+
+    def __init__(self, root: Path, lost_line: Callable[[int], str]) -> None:
+        self._root = root
+        super().__init__(root / _utc_day() / "server.log", lost_line)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+    def _target(self) -> Path:
+        path = self._root / _utc_day() / "server.log"
+        if path != self.path:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self.path = path
+        with suppress(FileNotFoundError):
+            if path.stat().st_size >= SERVER_LOG_PART_BYTES:
+                part = 1
+                while path.with_name(f"server.log.{part}").exists():
+                    part += 1
+                path.rename(path.with_name(f"server.log.{part}"))
+        return path
+
+
 class ServerEventLogger:
     def __init__(self, root: Path) -> None:
-        date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        self.path = root / date / "server.log"
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._file = _LogFile(self.path, lambda lost: (
+        self._root = root
+        self._file = _DailyLogFile(root, lambda lost: (
             f"{iso_now()} WARNING log_lines_lost count={lost}\n"))
+
+    @property
+    def path(self) -> Path:
+        return self._file.path
+
+    def prune(self, *, max_days: float, max_bytes: int, now: float | None = None) -> int:
+        """Remove the oldest files past the age or the size limit. The file in
+        use stays, and so does everything this logger did not name."""
+        now = datetime.now(timezone.utc).timestamp() if now is None else now
+        oldest_day = _utc_day(now - max_days * 86400)
+        files = []
+        for folder in self._root.iterdir():
+            if DAY_FOLDER.match(folder.name) and folder.is_dir() and not folder.is_symlink():
+                for path in folder.glob("server.log*"):
+                    if path.is_file() and not path.is_symlink():
+                        info = path.stat()
+                        files.append((folder.name, info.st_mtime_ns, path, info.st_size))
+        used = sum(size for *_, size in files)
+        removed = 0
+        for day, _changed, path, size in sorted(files):
+            if removed >= SERVER_LOG_REMOVALS or day >= oldest_day and used <= max_bytes:
+                break
+            if path == self.path:
+                continue
+            path.unlink()
+            used -= size
+            removed += 1
+            if path.parent != self.path.parent:  # the writer may be about to use that one
+                with suppress(OSError):  # other files keep the folder
+                    path.parent.rmdir()
+        return removed
 
     def event(self, level: str, event: str, **fields: Any) -> None:
         values = " ".join(f"{key}={value!r}" for key, value in fields.items() if value is not None)
@@ -268,6 +340,8 @@ class OutputManager:
     on_diagnostics_error: Callable[[str, OSError], None] | None = field(
         default=None, repr=False, compare=False)
     _reported: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
+    # Where a verified PASS ACK is told to the Site Worker (#1870); None: no Worker.
+    evidence_acks: Path | None = field(default=None, repr=False, compare=False)
     # The Receipt an ACK is ending in its thread; leaves only after _live has.
     _ending: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
     _loose_bytes: int = field(default=0, init=False, repr=False, compare=False)
@@ -382,9 +456,31 @@ class OutputManager:
         if not self.has_record(job_id):
             return "EXPIRED"
         self._require_ack(job_id, ack)
+        if verified_outcome == "PASS":
+            self._tell_evidence_ack(site_id, job_id, debug_evidence_sha256)
         self._end_receipt(job_id, verified_outcome != "PASS"
                           or os.environ.get("PLASMA_M0_TIMING") == "1", sync=True)
         return "ACKNOWLEDGED"
+
+    def _tell_evidence_ack(self, site_id: int, job_id: str, digest: str) -> None:
+        """One line per verified PASS ACK. The Site Worker may give up its own
+        evidence of this Job only because of this line, never because a Receipt
+        is absent. A lost line only keeps that evidence, so no fsync is needed."""
+        if self.evidence_acks is None:
+            return
+        with suppress(OSError):
+            self.evidence_acks.mkdir(exist_ok=True)
+            with (self.evidence_acks / f"{_utc_day()}.log").open("a", encoding="ascii") as stream:
+                stream.write(f"PASS {site_id} {job_id} {digest} {time.time_ns()}\n")
+
+    def prune_evidence_acks(self, now: float | None = None) -> None:
+        if self.evidence_acks is None or not self.evidence_acks.is_dir():
+            return
+        now = time.time() if now is None else now
+        oldest_day = _utc_day(now - EVIDENCE_ACK_DAYS * 86400)
+        for path in self.evidence_acks.glob("*.log"):
+            if DAY_FOLDER.match(path.stem) and path.stem < oldest_day:
+                path.unlink()
 
     def _require_ack(self, job_id: str, ack: dict[str, Any]) -> None:
         """The ACK must be complete and name exactly this terminal Job."""

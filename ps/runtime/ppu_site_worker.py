@@ -680,6 +680,13 @@ class SiteWorkerCore:
         finally:
             lock.release()
 
+    def maintain_evidence(self, acks: Path) -> None:
+        def busy() -> bool:
+            return any(lock.locked() for lock in self._site_locks.values())
+        for adapter in self._adapters:
+            if hasattr(adapter, "maintain_evidence"):
+                adapter.maintain_evidence(acks, busy)
+
     # --- dispatch ------------------------------------------------------------------
     def _drop_if_runtime_restarted(self, current: int | None, closing: object = None) -> None:
         """Cancel stale Runtime sessions without releasing an in-flight Site."""
@@ -1119,6 +1126,8 @@ class SiteWorkerCore:
             # fsynced before native admission, SWD, MMIO or OpenOCD can start.
             s.safety[site] = None
             self._begin_operation_guard(site, s)
+            if hasattr(adapter, "evidence_job"):
+                adapter.evidence_job[site] = s.job_id
             try:
                 sequence = 0
                 def emit_stage(stage: str, state: str) -> None:
@@ -1210,8 +1219,11 @@ class SiteWorkerCore:
             # Serialize the final decision against close/restart invalidation.
             with self._lock:
                 _require(not s.closed and not s.cancel.is_set(), "SESSION_CLOSED")
+            if hasattr(adapter, "record_result"):
+                adapter.record_result(site, result.get("result"))
             return {"site": site, "operation": op, "adapter": adapter.name, **result}
         finally:
+            getattr(adapter, "evidence_job", {}).pop(site, None)
             try:
                 if safe_to_clear_guard:
                     self._clear_operation_guard(site, s)
