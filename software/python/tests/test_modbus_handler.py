@@ -21,7 +21,7 @@ from plasma_manager import asgi
 from plasma_manager.bootstrap_server import BootstrapManagerRequest
 from plasma_manager.machine_auth import MachineCredentials
 
-from .test_handler_handshake import READY, UNLOADED, Shop, jobs, refusal
+from .test_handler_handshake import READY, UNLOADED, Shop, intents, jobs, refusal
 from .test_programming_batch_targets import one
 from .test_work_orders import CLOSE
 
@@ -287,6 +287,38 @@ def test_the_same_refusals(floor, transport):
     assert link.send(READY, ("z2", 1), site["cycle_id"], 0) == "handler_load_seq_not_rising"
     assert link.send(UNLOADED, ("z2", 1), site["cycle_id"], 0) == "handler_unload_not_permitted"
     assert jobs(shop) == []
+
+
+def test_a_message_from_before_a_session_starts_no_job_in_it(floor, transport):
+    """Refused, never seen until now, or of a session that ended: in the next session it is void."""
+    shop = floor(sites=(1,))
+    shop.order(2)
+    link, key, sent, answers = transport(shop), ("z2", 1), [], []
+    sent.append(link.read()[key]["cycle_id"])
+    assert {link.send(READY, key, sent[0], 1) for _ in range(20)} == {"handler_session_not_open"}
+
+    def ended():                                    # a second number, whose message is still on its way
+        if len(sent) == 1:
+            time.sleep(.11)
+            sent.append(link.read()[key]["cycle_id"])
+            shop.stop()
+
+    shop.turn = ended
+    shop.session()
+    time.sleep(.11)
+    seen = link.read()[key]                         # the IC may leave now: this number is dead
+    assert (seen["state"], seen["open"], seen["cycle_id"]) == ("EMPTY", False, sent[1])
+    line = Machine(link)
+
+    def turn():
+        answers.extend(link.send(READY, key, old, number) for old in sent for number in (1, 99))
+        line.turn()
+
+    shop.turn = turn
+    shop.session()
+    assert len(set(sent)) == 2 and set(answers) == {"handler_event_stale"}
+    assert (shop.view()["state"], len(jobs(shop)), line.bin("PASS")) == ("COMPLETED", 2, 2)
+    assert not set(sent) & {r["unit"] for r in intents(shop)}
 
 
 def test_two_orders_and_the_wrong_set_up(floor):

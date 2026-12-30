@@ -161,8 +161,8 @@ def test_an_old_message_is_another_one(way, floor, tmp_path):  # noqa: F811
     assert len(factory.seen()["message_old"]) >= 5
 
 
-def test_a_late_copy_of_a_refused_message_is_found(way, floor, tmp_path):  # noqa: F811
-    """The known gap before AF-06: PLASMA takes the message for an IC that is in the socket. The judge says so."""
+def test_a_late_copy_of_a_refused_message_starts_no_job(way, floor, tmp_path):  # noqa: F811
+    """It comes when its IC is out and the session is open."""
     shop = floor(sites=(1, 2))
     factory = Troubled(shop, tmp_path / "run", 4, plan_of(["late_copy"], at=1))
     factory.mes.submit()
@@ -170,8 +170,9 @@ def test_a_late_copy_of_a_refused_message_is_found(way, floor, tmp_path):  # noq
         factory.hands.step()                                # no session yet: in, refused, out
     assert factory.run()["state"] == "COMPLETED"
     rules, facts = checks.judge(*factory.judge())
-    assert factory.seen() == {"late_copy": [(1, "ACCEPTED")]}, facts
-    assert not rules["K3 the bins agree with the Manager"] and facts["bins"]["RETURNED"] >= 1
+    assert factory.seen() == {"late_copy": [(1, "handler_event_stale")]}, facts
+    assert all(rules.values()) and facts["bins"]["RETURNED"] >= 1, (rules, facts)
+    assert len(jobs_of(factory)) == facts["bins"]["PASS"] == 4
 
 
 def test_a_killed_run_does_no_fault_twice(way, floor, tmp_path):  # noqa: F811

@@ -68,6 +68,8 @@ POST /programming/work-orders/WO-1/handler-events
 ```
 
 `cycle_id` is copied from the Site. `load_seq` is any number above the one shown.
+A `cycle_id` is good for one load in one session: each new session gives every
+`EMPTY` Site a new one, so read it after the session is open.
 
 | `result` | Bin |
 |---|---|
@@ -114,9 +116,9 @@ is refused while a socket is in use.
 |---|---|---|
 | 200, `duplicate` `false` or `true` | Accepted, now or before | Go on |
 | No answer, 5xx | Unknown | Send the **same** message again, or read the order |
-| 409 `handler_event_stale` | Not the current load of this Site | Read the order. Never send with a new `cycle_id` for the same IC |
+| 409 `handler_event_stale` | Not the current load of this Site, or a message from before this session | Read the order. Never send with a new `cycle_id` for the same IC: [take it out first](#before-you-take-out-an-ic-that-plasma-never-took) |
 | 409 `handler_load_seq_not_rising` | Number already used | Read `load_seq`, use a higher one |
-| 409 `handler_session_not_open` | PLASMA did not take this IC | It was not programmed. Keep it for the next session, or take it out [after the wait](#before-you-take-out-an-ic-that-plasma-never-took) |
+| 409 `handler_session_not_open` | PLASMA did not take this IC | It was not programmed. The next session does not take it with this `cycle_id`: [take it out](#before-you-take-out-an-ic-that-plasma-never-took); it may be loaded again as a new load |
 | 409 `handler_unload_not_permitted` | Reported empty without permission; an alarm stays on this load | Stop this Site. An IC may have been pulled during a Job |
 | 401, 403, 404 | Credential, scope, or not your order | Stop, call the Owner |
 
@@ -124,7 +126,7 @@ is refused while a socket is in use.
 
 - **The machine restarts.** Read the order. If a Site shows `EMPTY` but the sensor
   sees an IC, and the machine does not know that it loaded it for this
-  `cycle_id`, that IC goes to the reject bin, after the wait below.
+  `cycle_id`, that IC goes to the reject bin, by the rule below.
 - **The Manager restarts.** Permissions disappear until
   [a new session](#sessions-the-part-of-the-mes) is open and
   the PPU has shown the release again. This can take about 90 seconds.
@@ -136,20 +138,39 @@ is refused while a socket is in use.
 
 ## Before you take out an IC that PLASMA never took
 
-A message can arrive late. If the Site still shows `EMPTY` with the same
-`cycle_id`, a late copy of `PresentationReady` is accepted as soon as a session is
-open, and a Job starts on a socket that you have just emptied.
+A message can arrive late, by any time. **Waiting proves nothing.** What counts is
+whether the message can still start a Job. It cannot when the Site shows
 
-So before the machine takes out an IC while the Site shows `EMPTY`:
+- `state` `EMPTY` **and** `session` `null`, or
+- `state` `EMPTY` **and** a `cycle_id` that is not the one you sent.
 
-1. Send nothing more for this Site, and wait 5 seconds after the last message.
-2. Read the order again.
-3. Still `EMPTY` with the same `cycle_id`: take the IC out. Any other state: PLASMA
-   has this IC now; follow the table above.
+Both are final for that `cycle_id`: a session that ended does not come back, and the
+next one has another number. Only then does PLASMA have no claim on this IC.
 
-This does not help if a message is held up for more than 5 seconds, for example in
-a host that was asleep. PLASMA cannot see that. It must be solved before a real
-machine is used (AF-06).
+- `EMPTY`, a session, and the same `cycle_id`: leave the IC inside and send the same
+  message until it is answered. If the IC must come out, first stop the session of
+  this PPU (`POST /programming/batches/{id}/stop`: its submitter with the action
+  `stop`, or the Owner), and read again.
+- Any other state: PLASMA has this IC; follow the table above. An IC taken out
+  without these steps can still get a Job on an empty socket. PLASMA cannot see that.
+
+### An ended session is not a permission
+
+`session: null` alone says nothing about the socket: a Job may still run, and an IC
+may be `HELD`. These are six different statements:
+
+| Statement | Shown by | It does not say |
+|---|---|---|
+| Session ended | `session` is `null` | That Jobs have ended, or that an IC may move |
+| Message is void | The two cases above | That the socket is empty or without power |
+| Job is reconciled | `TERMINAL` or `UNLOAD` with `result` and `proof`. `HELD`: it is **not**; a person acts | That the Site is released |
+| Logical release | `site_released` | That the socket is without power |
+| Electrical SAFE_OFF | `electrical_safe_to_unload`: **always `false` today** | |
+| Permission to unload | `unload_permitted`: Mock PPUs only | Anything about a real socket |
+
+On a real machine **every** movement at a socket, also of an IC that PLASMA never
+took, needs in addition the electrical proof of the PPU, the sensors for the IC and
+the clamp, a clear hand and the hardware interlocks. None of them exists yet: AF-06.
 
 ## Try it by hand
 
