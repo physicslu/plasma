@@ -306,11 +306,17 @@ def test_independent_sites_overlap_and_persist_terminal_updates(tmp_path, count)
     h = Harness(tmp_path, range(1, count + 1))
     gateway = h.gateways["z2"]
     def journal_before_post(post):
-        batch = stored_journal((tmp_path / "batches.json"))["batches"][0]
-        unit = next(u for u in batch["units"] if u["site_id"] == post["site_id"])
-        assert unit["attempts"][-1]["state"] in ("starting", "running")
+        # R3: the durable RUN.INTENT names the Job and its attempt before the POST.
         runs = stored_journal((tmp_path / "runs.json"))["runs"]
-        assert any(r["site_id"] == post["site_id"] and r["job_submission_count"] == 1 for r in runs)
+        [run] = [r for r in runs if r["site_id"] == post["site_id"]]
+        assert run["job_submission_count"] == 1 and run["job"]["job_id"] == post["job_id"]
+        key = run["plan"]["job_key"]
+        assert (key["batch_id"], key["site_id"], key["cycle"], key["attempt"]) == (
+            post["execution_owner_id"], post["site_id"], 1, 1)
+    def attempts_in_journal():
+        # The Batch's own line about the attempt has no barrier: it follows.
+        [batch] = stored_journal((tmp_path / "batches.json"))["batches"]
+        return [[a["state"] for a in u["attempts"]] for u in batch["units"]]
     gateway.before_post = journal_before_post
     gateway.terminal_barrier = threading.Barrier(count)
     # All Sites join, so ``ready`` ends the wait at once. A Site that never
@@ -320,6 +326,10 @@ def test_independent_sites_overlap_and_persist_terminal_updates(tmp_path, count)
     try:
         assert all(e.wait(WAIT) for e in gateway.submitted.values()), "serial walk cannot reach held peers"
         assert gateway.max_active == count
+        deadline = time.monotonic() + WAIT
+        while attempts_in_journal() != [["running"]] * count and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert attempts_in_journal() == [["running"]] * count
         assert not any(e.is_set() for e in gateway.observed.values())
         assert len({p["execution_owner_id"] for p in gateway.posts}) == 1
         with pytest.raises(ProgrammingError) as duplicate:
