@@ -68,6 +68,8 @@ struct plasma_swd_fifo {
     bool blocked;
     bool ap_write_open; /* an AP write is queued and not yet confirmed */
     bool posted_read; /* the DP holds the result of an accepted AP read */
+    bool write_buffered; /* the DP may still buffer an accepted AP write */
+    bool mode_known; /* CTRL/STAT is read, or queued, since the connection */
     /* Diagnostics of the last completion that ended a run (not authority). */
     uint32_t last_meta;
     uint32_t last_levels;

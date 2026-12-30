@@ -57,7 +57,8 @@ class Fifo(Structure):
                 ("idle_cycles", c_uint32), ("deferred_rc", c_int),
                 ("discarded", c_bool), ("admitted", c_bool),
                 ("blocked", c_bool), ("ap_write_open", c_bool),
-                ("posted_read", c_bool), ("last_meta", c_uint32),
+                ("posted_read", c_bool), ("write_buffered", c_bool),
+                ("mode_known", c_bool), ("last_meta", c_uint32),
                 ("last_levels", c_uint32),
                 ("pending", QueueOp * MAX_QUEUE)]
 

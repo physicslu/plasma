@@ -114,6 +114,8 @@ async def data_phase_follows_only_accepted_ctrl_stat_accesses(dut):
     await check_shape(b, True, 4, True, 8)
     # Off and on again, in one queue with the refused transfer behind it.
     for ctrl, orun, rc in ((NO_ORUN, False, BAD_RESPONSE), (ORUN, True, OK)):
+        await read(b, DP_CTRL_R)  # else the C core adds it after a failed run
+        assert await run(b) == OK
         b.target.ack_script.extend([1, 2])
         await write(b, DP_CTRL_W, ctrl)
         mark = len(b.target.wire) + 54
@@ -148,6 +150,7 @@ async def data_phase_survives_a_new_owner_and_an_fpga_reset(dut):
         assert await b.call("plasma_swd_fifo_set_half_period", 4) == OK
         b.target.resets = 0
         assert await b.call("plasma_swd_fifo_queue_line_reset") == OK
+        b.fifo.mode_known = True  # the RTL alone: the C core does not ask
         await read(b, DP_DPIDR_R)
         await write(b, DP_ABORT_W, 0x1E)
 
@@ -182,6 +185,73 @@ async def data_phase_survives_a_new_owner_and_an_fpga_reset(dut):
     await read(b, DP_CTRL_R)
     assert await run(b) == OK
     await check_shape(b, True, 2, False, 8)
+    await b.quiesce()
+
+
+@cocotb.test()
+async def mode_is_learned_before_the_first_refusal(dut):
+    """No assumption about the target: neither side tells the client that
+    ORUNDETECT changed, and the first transfer after the connection is refused."""
+    b = await bench(dut)
+    for event in ("fpga_reset", "target_power_cycle", "other_target", "new_owner"):
+        for before, now in ((ORUN, NO_ORUN), (NO_ORUN, ORUN), (ORUN, ORUN),
+                            (NO_ORUN, NO_ORUN)):
+            if event == "target_power_cycle" and now == ORUN or \
+                    event == "new_owner" and before != now:
+                continue  # cannot happen
+            assert await b.reconnect(ctrl=before) == 0x2BA01477
+            await b.quiesce()
+            if event == "fpga_reset":
+                dut.rst_n.value = 0
+                for _ in range(4):
+                    await FallingEdge(dut.clk)
+                dut.rst_n.value = 1
+                await FallingEdge(dut.clk)
+            if event != "new_owner":
+                b.target.control = now & 1
+            await b.init()
+            assert await b.call("plasma_swd_fifo_admit") == OK
+            assert await b.call("plasma_swd_fifo_set_half_period", 4) == OK
+            for is_read in (True, False):
+                assert await b.call("plasma_swd_fifo_queue_line_reset") == OK
+                await read(b, DP_DPIDR_R)
+                await write(b, DP_ABORT_W, 0x1E)
+                assert await run(b) == OK
+                # The CTRL/STAT read of the C core, then the refused transfer.
+                b.target.ack_script.extend([1, 2])
+                mark = len(b.target.wire) + 54
+                await (read(b, AP0_R) if is_read else write(b, AP0_W, 0xFFFFFFFF))
+                rc = await run(b)
+                orun = bool(now & 1)
+                assert rc == (OK if orun or is_read else BAD_RESPONSE)
+                expect = refused(is_read, orun, 8)
+                assert shape(b, mark, len(expect))[0] == expect, (event, before, now)
+    await b.quiesce()
+
+
+@cocotb.test()
+async def last_write_behind_a_wait_is_not_lost(dut):
+    # Flash half-word, 70 us at most (DS5319): 140 clocks at 2 MHz, 350 at 5 MHz.
+    for depth, busy in ((1, 140), (2, 140), (1, 350)):
+        b = await bench(dut, depth=depth, busy=busy)
+        value = 0
+        for n in (1, 2, 3, 4, 16):
+            sent = [value + 1 + i for i in range(n)]
+            value += n
+            done, resets = len(b.target.executed), b.target.resets
+            for v in sent:
+                await write(b, AP0_W, v)
+            where = (depth, busy, n, b.target.executed, b.target.dropped)
+            assert await run(b) == OK, where
+            assert b.target.executed[done:] == sent and not b.target.dropped, where
+            assert b.target.resets == resets and b.target.idle
+        await b.quiesce()
+    # Without ORUNDETECT nothing is lost either, and nothing is executed twice.
+    b = await bench(dut, ctrl=NO_ORUN, depth=1, busy=100)
+    await write(b, AP0_W, 1)
+    await write(b, AP0_W, 2)
+    assert await run(b) == OK
+    assert b.target.accepted == b.target.executed == [1, 2]
     await b.quiesce()
 
 

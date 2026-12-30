@@ -180,6 +180,67 @@ static void setup(struct fake_bus *f, struct plasma_swd_fifo *s,
     assert(plasma_swd_fifo_queue_read(s, 0x24u, &f->rx, 0u) ==
            PLASMA_SWD_NOT_READY);
     assert(plasma_swd_fifo_admit(s) == 0);
+    assert(!s->mode_known);
+    s->mode_known = true; /* connected before; see test_mode_is_learned */
+}
+
+static void test_mode_is_learned_once_after_every_connection(void)
+{
+    struct fake_bus f;
+    struct plasma_swd_fifo s;
+    setup(&f, &s, 1);
+    const uint8_t bit[] = {0u};
+    for (unsigned int i = 0; i < 3u; ++i) {
+        /* A line reset, a switch sequence, or a failed run. */
+        if (i == 0u)
+            assert(plasma_swd_fifo_queue_line_reset(&s) == 0);
+        else if (i == 1u)
+            assert(plasma_swd_fifo_queue_swj(&s, bit, 1u) == 0);
+        else {
+            f.inject_at = 1u;
+            f.inject_status = f.inject_ack = 4u;
+            f.push_count = 0u;
+            assert(plasma_swd_fifo_queue_read(&s, 0x24u, NULL, 0u) == 0);
+            assert(plasma_swd_fifo_run(&s) == PLASMA_SWD_ACK_FAULT);
+            f.inject_at = 0u;
+        }
+        assert(plasma_swd_fifo_run(&s) == 0);
+        f.push_count = 0u;
+        /* DPIDR and ABORT are never refused; SELECT can be. */
+        assert(plasma_swd_fifo_queue_read(&s, 0x24u, NULL, 0u) == 0);
+        assert(plasma_swd_fifo_queue_write(&s, 0x00u, 0x1Eu, 0u) == 0);
+        assert(plasma_swd_fifo_queue_write(&s, 0x30u, 0u, 0u) == 0);
+        assert(plasma_swd_fifo_queue_write(&s, 0x30u, 0u, 0u) == 0);
+        assert(plasma_swd_fifo_run(&s) == 0);
+        assert(f.push_count == 5u && f.pushed[0] == 0x02u &&
+               f.pushed[1] == 0x00u && f.pushed[2] == 0x06u &&
+               f.pushed[3] == 0x08u && f.pushed[4] == 0x08u);
+    }
+    /* The client's own CTRL/STAT read is enough. */
+    assert(plasma_swd_fifo_queue_line_reset(&s) == 0);
+    assert(plasma_swd_fifo_run(&s) == 0);
+    f.push_count = 0u;
+    assert(plasma_swd_fifo_queue_read(&s, 0x0Cu | 0x20u, NULL, 0u) ==
+           PLASMA_SWD_BAD_ARG); /* wrong parity: nothing is queued */
+    assert(plasma_swd_fifo_queue_read(&s, 0x0Cu, NULL, 0u) == 0);
+    assert(plasma_swd_fifo_queue_write(&s, 0x30u, 0u, 0u) == 0);
+    assert(plasma_swd_fifo_run(&s) == 0 && f.push_count == 2u);
+}
+
+static void test_wait_behind_a_write_gets_a_full_pipeline(void)
+{
+    struct fake_bus f;
+    struct plasma_swd_fifo s;
+    setup(&f, &s, 1);
+    assert(plasma_swd_fifo_queue_write(&s, 0x3Au, 1u, 0u) == 0);
+    assert(plasma_swd_fifo_queue_write(&s, 0x3Au, 2u, 0u) == 0);
+    f.inject_at = 3u; /* the RDBUFF read that confirms them */
+    f.inject_status = 3u;
+    f.inject_ack = 2u;
+    assert(plasma_swd_fifo_run(&s) == 0);
+    /* 2 writes, WAIT and 15 more RDBUFF, ABORT, RDBUFF. */
+    assert(f.push_count == 2u + 16u + 2u && f.aborts == 1u);
+    assert(f.last_abort == 0x10u && f.q_count == 0u);
 }
 
 static void test_two_sites_ordered_reads_and_writes(void)
@@ -576,6 +637,8 @@ static void test_line_reset_encoding_and_stale_recover_off(void)
 int main(void)
 {
     test_two_sites_ordered_reads_and_writes();
+    test_mode_is_learned_once_after_every_connection();
+    test_wait_behind_a_write_gets_a_full_pipeline();
     test_exact_atomic_swj_and_negative_inputs();
     test_ap_delay_hint_programs_idle_cycles_only_on_change();
     test_wait_is_retried_after_dp_abort();
