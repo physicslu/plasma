@@ -70,6 +70,49 @@ def bench(tmp_path, classes=PPU_CLASS_MOCK, aliases=("z2",), **kw):
     return batches, workflow, gateways, coordinators, proofs
 
 
+def test_the_real_launcher_manages_routes_without_the_opf_library_on_the_path(tmp_path):
+    """#2029: a Controller host gives the launcher a plain python3."""
+    root = Path(__file__).resolve().parents[3]
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    python = tools / "python3"
+    python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    python.chmod(0o755)
+    env = {"PATH": f"{tools}:/usr/bin:/bin", "HOME": str(tmp_path)}
+
+    def run(*command):
+        return subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True,
+                              timeout=60, check=False)
+    probe = run(str(python), "-c", "import plasma_opf")
+    assert "No module named 'plasma_opf'" in probe.stderr, "this environment proves nothing"
+    config = tmp_path / "manager.yaml"
+    config.write_text(yaml.safe_dump({"manager": {
+        "registry_state_path": str(tmp_path / "state" / "ppus.json")}, "ppus": []}))
+    source = tmp_path / "route.json"
+    source.write_text(json.dumps(document()))
+
+    def route(launcher, action, *extra):
+        done = run(str(launcher), "route", action, "--manager-config", str(config), *extra)
+        return done.returncode, json.loads(done.stdout or done.stderr)
+    launcher = root / "scripts" / "plasmactl"
+    assert route(launcher, "add", "--file", str(source))[0] == 0
+    code, listed = route(launcher, "list")
+    assert code == 0 and OWN in json.dumps(listed["routes"])
+    assert route(launcher, "remove", "--route-id", OWN)[0] == 0
+    code, listed = route(launcher, "list")
+    assert code == 0 and OWN not in json.dumps(listed["routes"])
+
+    # A checkout without the library: the error names it, not plasma_manager.
+    broken = tmp_path / "checkout"
+    (broken / "scripts").mkdir(parents=True)
+    shutil.copy(launcher, broken / "scripts")
+    for part in ("utilities/plasmactl", "controller/manager/src"):
+        (broken / part).parent.mkdir(parents=True, exist_ok=True)
+        (broken / part).symlink_to(root / part)
+    code, refused = route(broken / "scripts" / "plasmactl", "list")
+    assert code != 0 and "plasma_opf" in refused["error"], refused
+
+
 def reports(gateways, workflow, route_id=None, icpn=CUSTOMER_IC, target=MOCK_TARGET):
     """The fake PPUs hold the Resources of this Route."""
     route = (bundle_v3.parse_route(document(route_id, icpn, target)) if route_id else
