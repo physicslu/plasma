@@ -4,6 +4,11 @@
  * Site owner at link time, so plasma_stm32f1.c and the real C FIFO core run
  * unchanged. A PASS here is not Z2, FPGA or DUT evidence.
  *
+ * After a WAIT or a FAULT it does what the real IP does (issue 2031, seen with
+ * a logic analyzer): the IP sends no data clocks, the port still takes the next
+ * 33 clocks as data. Too few idle clocks: the next request is lost, and the IP
+ * refuses everything until a line reset and a read of DPIDR.
+ *
  * PLASMA_SIM_FLASH   file with the real Flash (its size is the chip's size)
  * PLASMA_SIM_FAULT   comma-separated faults, see fault() calls below
  * PLASMA_SIM_TRACE   file that gets one line per change of the Flash and reset
@@ -19,10 +24,12 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define FLASH 0x08000000u
-#define TRANSFER_CLOCKS 54.0
+#define TRANSFER_CLOCKS 46.0 /* without the idle clocks */
+#define DATA_CLOCKS 33u
 #define PROGRAM_US 70.0 /* data sheet maximum; 52.5 is typical */
 #define ERASE_US 20000.0
 
@@ -46,6 +53,14 @@ static bool fault(const char *name, long *n)
     return false;
 }
 
+/* The program sleeps in target time, not in real time. */
+int nanosleep(const struct timespec *t, struct timespec *rest)
+{
+    (void)rest;
+    t_us += (double)t->tv_sec * 1e6 + (double)t->tv_nsec / 1e3;
+    return 0;
+}
+
 static void note(const char *what, uint32_t a, uint32_t b)
 {
     if (trace)
@@ -54,7 +69,7 @@ static void note(const char *what, uint32_t a, uint32_t b)
 
 /* --- STM32F103 ------------------------------------------------------------ */
 static uint32_t cr = 0x80, sr, ar, keys, dhcsr, demcr, dbg_cr;
-static double flash_busy, bus_busy, reset_until = -1;
+static double flash_busy, bus_busy, reset_until = -1, last_write = -1, shortest = 1e9;
 static long programmed;
 
 static void core_reset(void)
@@ -102,7 +117,12 @@ static bool bus_write(uint32_t a, uint32_t v, unsigned size)
         /* The Flash holds the bus until the half-word before is finished. */
         const double start = t_us > flash_busy ? t_us : flash_busy;
         bus_busy = start;
-        flash_busy = start + PROGRAM_US;
+        long slow = (long)PROGRAM_US;
+        fault("slow-chip", &slow);
+        flash_busy = start + (double)slow;
+        if (last_write >= 0 && t_us - last_write < shortest)
+            shortest = t_us - last_write;
+        last_write = t_us;
         const uint32_t offset = a - FLASH;
         const uint16_t half = (uint16_t)(v >> (8 * (a & 2u)));
         uint16_t old;
@@ -210,7 +230,7 @@ static unsigned transfer(uint32_t cmd, uint32_t in, uint32_t *out)
     }
     n = 0;
     if (t_us < bus_busy || fault("wait-forever", NULL) ||
-        (fault("wait", &n) && transfers % n == 0)) {
+        (fault("wait-at", &n) && transfers == n)) {
         if (!(ctrl & 1u)) {
             note("FORBIDDEN", ctrl, 0); /* a WAIT without overrun detection */
             abort();
@@ -250,6 +270,9 @@ static unsigned transfer(uint32_t cmd, uint32_t in, uint32_t *out)
 static struct { uint32_t meta, rx; } done[16];
 static unsigned head, count;
 static uint32_t mode, control, error, tx;
+static int ip_link; /* of the IP: 0 needs a line reset, 1 needs DPIDR, 2 connected */
+static bool waited_once;
+static bool lost_step; /* the port still takes what comes as data */
 
 static int rd(void *ctx, uint32_t address, uint32_t *v)
 {
@@ -275,12 +298,30 @@ static int wr(void *ctx, uint32_t address, uint32_t v)
         uint32_t rx = 0, status = 0, ack = 0;
         if (count == 16)
             return -1;
-        if (v & 0x100u)
-            ready = false;
-        else {
-            ack = transfer(v & 0xFFu, tx, &rx);
+        if (v & 0x100u) {
+            ready = lost_step = false;
+            ip_link = v & 0xFFu ? 0 : 1; /* length 0 is the line reset */
+        } else if (ip_link == 0 || (ip_link == 1 && (v & 0xFFu) != 2u)) {
+            status = 2; /* NEED_RESET, nothing on the wire */
+            note("refused", v & 0xFFu, 0);
+        } else {
+            if (lost_step)
+                ack = 7, ready = false;
+            else
+                ack = transfer(v & 0xFFu, tx, &rx);
             t_us += idle_clocks * 2.0 * half_period / 100;
             status = ack == 1 ? 0 : ack == 2 ? 3 : ack == 4 ? 4 : 5;
+            if (ack == 2)
+                note("wait", v & 0xFFu, tx);
+            else if (waited_once)
+                note("after-wait", v & 0xFFu, ack);
+            waited_once = waited_once || ack == 2;
+            if (ack == 2 || ack == 4)
+                lost_step = (ctrl & 1u) && idle_clocks < DATA_CLOCKS;
+            if (ack == 7)
+                ip_link = 0;
+            else if (ack == 1 && (v & 0xFFu) == 2u)
+                ip_link = 2;
         }
         const unsigned slot = (head + count++) % 16;
         done[slot].rx = rx;
@@ -346,6 +387,7 @@ int plasma_swd_ps_owner_safe_off(char *err, size_t len)
     const int rc = fault("no-safe-off", NULL) ? -1 : plasma_swd_fifo_recover_off(&fifo, NULL);
     note("safe-off", (uint32_t)rc, cr);
     note("time-us-and-transfers", (uint32_t)t_us, (uint32_t)transfers);
+    note("shortest-ns-between-half-words", (uint32_t)(shortest * 1000), 0);
     snprintf(err, len, rc ? "SAFE_OFF_UNCERTAIN" : "SAFE_OFF_MODE_OFF_VERIFIED");
     return rc;
 }

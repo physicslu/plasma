@@ -12,7 +12,8 @@
  * It decides nothing: the caller's Site admission, Image plan and Route say
  * what is written and how large the Flash is. The chip must agree before the
  * first erase or write. There is no mass erase, no option byte access and no
- * removal of a protection. An erase or a write is never repeated.
+ * removal of a protection. An erase or a write is never repeated, also not
+ * after a WAIT of the chip: that ends the Job with SWD_TARGET_WAIT.
  */
 #define _GNU_SOURCE
 #include "plasma_swd_fifo_core.h"
@@ -59,14 +60,37 @@ enum { DP_ABORT = 0x0, DP_CTRL = 0x4, DP_SELECT = 0x8, DP_RDBUFF = 0xC,
 #define CR_PER 0x02u
 #define CR_STRT 0x40u
 #define CR_LOCK 0x80u
+/* From one half-word to the next, at every SWD clock. The chip may need 70 us
+ * (DS5319, t_prog maximum); it must be ready, because the SWD IP cannot finish
+ * a WAIT of the chip (issue 2031). */
+#define HALF_WORD_NS 80000u
+#define TRANSFER_CLOCKS 46u /* request to parity, without the idle clocks */
+#define SWD_META 0x18u      /* the IP's completion register: status in bits 3..0 */
+#define SWD_STATUS_NEED_RESET 2u
+#define SWD_STATUS_WAIT 3u
 
 static struct plasma_swd_fifo *swd;
 static int queue_rc;
 static uint32_t csw;
-static uint32_t half_word_clocks; /* SWD clocks in 50 us */
+static uint32_t half_word_clocks; /* SWD clocks in HALF_WORD_NS */
+static bool waited;               /* the last flush() ended with a WAIT */
+static int (*site_read32)(void *ctx, uint32_t address, uint32_t *value);
 static bool failed;
 /* What the Flash must hold after the steps so far, where that is known. */
 static uint8_t expected[FLASH_MAX], known[FLASH_MAX];
+
+/* The FIFO core repeats a command after a WAIT. Here a WAIT is an end of the
+ * link like any other: the core reports it, sends nothing again, and only a
+ * new connection goes on. */
+static int read_without_repeat(void *ctx, uint32_t address, uint32_t *value)
+{
+    const int rc = site_read32(ctx, address, value);
+    if (!rc && address == swd->base + SWD_META && (*value & 0xFu) == SWD_STATUS_WAIT) {
+        waited = true;
+        *value = (*value & ~0xFu) | SWD_STATUS_NEED_RESET;
+    }
+    return rc;
+}
 
 /* The existing Site owner calls this once it holds and has enabled the Site. */
 int plasma_swd_openocd5088_bind_guarded(struct plasma_swd_fifo *site,
@@ -78,6 +102,8 @@ int plasma_swd_openocd5088_bind_guarded(struct plasma_swd_fifo *site,
     if (!site || !site->admitted || site->blocked)
         return -1;
     swd = site;
+    site_read32 = site->io.read32;
+    site->io.read32 = read_without_repeat;
     return 0;
 }
 
@@ -85,7 +111,7 @@ int plasma_swd_openocd5088_bind_guarded(struct plasma_swd_fifo *site,
 static int fail(const char *code)
 {
     if (!failed)
-        printf("PLASMA_ERROR=%s\n", code);
+        printf("PLASMA_ERROR=%s\n", waited ? "SWD_TARGET_WAIT" : code);
     failed = true;
     return -1;
 }
@@ -128,13 +154,26 @@ static void get(bool ap, uint8_t reg, uint32_t *value)
         queue_rc = plasma_swd_fifo_queue_read(swd, request(ap, true, reg), value, 8);
 }
 
+/* One command has at most 255 idle clocks. A fast clock needs more: the reads of
+ * DPIDR use up the rest and do not touch the bus of the chip. */
+static void put_half_word(uint32_t value)
+{
+    uint32_t used = TRANSFER_CLOCKS + PLASMA_SWD_IDLE_DEFAULT;
+    if (half_word_clocks > used)
+        used = half_word_clocks - TRANSFER_CLOCKS < PLASMA_SWD_IDLE_MAX
+                   ? half_word_clocks : TRANSFER_CLOCKS + PLASMA_SWD_IDLE_MAX;
+    put_then_idle(true, AP_DRW, value, used - TRANSFER_CLOCKS);
+    for (; used < half_word_clocks; used += TRANSFER_CLOCKS + PLASMA_SWD_IDLE_DEFAULT)
+        get(false, DP_ABORT, NULL); /* read of address 0: DPIDR */
+}
+
 static int flush(void)
 {
     const int run = plasma_swd_fifo_run(swd), rc = queue_rc ? queue_rc : run;
     queue_rc = 0;
     if (rc) {
         csw = 0;
-        printf("PLASMA_SWD rc=%d meta=0x%08x\n", rc, (unsigned)swd->last_meta);
+        printf("PLASMA_SWD rc=%d meta=0x%08x wait=%d\n", rc, (unsigned)swd->last_meta, waited);
     }
     return rc;
 }
@@ -146,14 +185,15 @@ static int connect_target(uint32_t *dpidr)
         0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00};
     uint32_t status = 0;
     csw = 0;
+    waited = false;
     queue_rc = plasma_swd_fifo_queue_swj(swd, jtag_to_swd, 136);
     if (!queue_rc)
         queue_rc = plasma_swd_fifo_queue_line_reset(swd);
     get(false, DP_ABORT, dpidr); /* read of address 0: DPIDR */
     put(false, DP_ABORT, 0x1E);
     put(false, DP_SELECT, 0);
-    /* Debug power, and overrun detection: the FIFO core may repeat a WAIT only
-     * when the port refuses everything that follows it. */
+    /* Debug power, and overrun detection: after a WAIT the port refuses
+     * everything that is already on its way. */
     put(false, DP_CTRL, 0x50000001u);
     if (flush())
         return -1;
@@ -213,7 +253,8 @@ static int reset_halt(void)
         return fail("TARGET_HALT_FAILED");
     address(CSW_WORD, AIRCR);
     put(true, AP_DRW, 0x05FA0004u);
-    (void)flush(); /* the reset may cut the answer; S_RESET below is the proof */
+    if (flush() && waited) /* else the reset may cut the answer; S_RESET is the proof */
+        return fail("TARGET_RESET_HALT_FAILED");
     for (const double end = now_ms() + 1000; now_ms() < end;) {
         sleep_ms(10);
         if (connect_target(&dpidr) || load(DHCSR, &state, 1))
@@ -314,10 +355,7 @@ static int program(uint32_t at, uint32_t length, const uint8_t *data)
         for (uint32_t a = block; a < end; a += 2) {
             const uint32_t low = a < at ? 0xFFu : data[a - at];
             const uint32_t high = a + 1 < at + length ? data[a + 1 - at] : 0xFFu;
-            /* The chip needs about 50 us; without the pause it answers WAIT and
-             * the whole queue is sent again. A slower chip still gets WAIT. */
-            put_then_idle(true, AP_DRW, (low | high << 8) << (8 * (a & 2u)),
-                          half_word_clocks);
+            put_half_word((low | high << 8) << (8 * (a & 2u)));
         }
         get(false, DP_RDBUFF, NULL);
         if (flush())
@@ -453,7 +491,7 @@ int main(int argc, char **argv)
     uint32_t half = (50000u + (uint32_t)khz - 1u) / (uint32_t)khz;
     half = half < PLASMA_SWD_HALF_MIN ? PLASMA_SWD_HALF_MIN
          : half > PLASMA_SWD_HALF_MAX ? PLASMA_SWD_HALF_MAX : half;
-    half_word_clocks = 2500u / half;
+    half_word_clocks = (HALF_WORD_NS / 20u + half - 1u) / half; /* one clock: 20 ns * half */
     int rc = plasma_swd_ps_owner_set_half_period(half);
     if (rc || connect_target(&dpidr))
         rc = fail("TARGET_NOT_CONNECTED");
@@ -485,8 +523,10 @@ int main(int argc, char **argv)
         }
         if (pages) { /* also after a failure, then only as far as the link allows */
             uint32_t cr = 0;
-            if (rc)
+            if (rc) {
+                sleep_ms(10); /* the chip may still finish a half-word */
                 (void)connect_target(&dpidr); /* clears a sticky bus error */
+            }
             if (store(FLASH_CR, CR_LOCK) || load(FLASH_CR, &cr, 1) || !(cr & CR_LOCK))
                 rc = fail("FLASH_LOCK_FAILED");
         }
