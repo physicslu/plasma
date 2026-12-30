@@ -22,8 +22,8 @@
 #include <unistd.h>
 
 #define FLASH 0x08000000u
-#define TRANSFER_US 27.0 /* one 54-clock transfer at 2 MHz */
-#define PROGRAM_US 52.5
+#define TRANSFER_CLOCKS 54.0
+#define PROGRAM_US 70.0 /* data sheet maximum; 52.5 is typical */
 #define ERASE_US 20000.0
 
 static struct plasma_swd_fifo fifo;
@@ -168,6 +168,7 @@ static bool bus_write(uint32_t a, uint32_t v, unsigned size)
 static uint32_t ctrl, csw, tar, posted;
 static bool ready, sticky_error, overrun;
 static long transfers;
+static uint32_t half_period = 25, idle_clocks = 8;
 
 /* returns the ACK: 1 OK, 2 WAIT, 4 FAULT, 7 none */
 static unsigned transfer(uint32_t cmd, uint32_t in, uint32_t *out)
@@ -175,7 +176,7 @@ static unsigned transfer(uint32_t cmd, uint32_t in, uint32_t *out)
     const bool ap = cmd & 1u, read = cmd & 2u;
     const unsigned reg = (cmd >> 2 & 3u) * 4;
     long n = 0;
-    t_us += TRANSFER_US;
+    t_us += TRANSFER_CLOCKS * 2 * half_period / 100; /* the FPGA clock is 100 MHz */
     ++transfers;
     if (fault("dead", NULL) || (fault("lost", &n) && transfers > n))
         return 7;
@@ -248,7 +249,7 @@ static unsigned transfer(uint32_t cmd, uint32_t in, uint32_t *out)
 /* --- register window of the SWD IP ----------------------------------------- */
 static struct { uint32_t meta, rx; } done[16];
 static unsigned head, count;
-static uint32_t mode, control, error, tx, half_period;
+static uint32_t mode, control, error, tx;
 
 static int rd(void *ctx, uint32_t address, uint32_t *v)
 {
@@ -278,6 +279,7 @@ static int wr(void *ctx, uint32_t address, uint32_t v)
             ready = false;
         else {
             ack = transfer(v & 0xFFu, tx, &rx);
+            t_us += idle_clocks * 2.0 * half_period / 100;
             status = ack == 1 ? 0 : ack == 2 ? 3 : ack == 4 ? 4 : 5;
         }
         const unsigned slot = (head + count++) % 16;
@@ -285,6 +287,7 @@ static int wr(void *ctx, uint32_t address, uint32_t v)
         done[slot].meta = (v & 0xFFFF0000u) | (v & 2u && !(v & 0x100u) ? 0x80u : 0) | ack << 4 | status;
         return 0;
     }
+    case 0x68: idle_clocks = v; return 0;
     case 0x20: if (count) head = (head + 1) % 16, --count; return 0;
     case 0x28: control = v & 1u; return 0;
     case 0x2C: error = 0; return 0;
@@ -342,6 +345,7 @@ int plasma_swd_ps_owner_safe_off(char *err, size_t len)
 {
     const int rc = fault("no-safe-off", NULL) ? -1 : plasma_swd_fifo_recover_off(&fifo, NULL);
     note("safe-off", (uint32_t)rc, cr);
+    note("time-us-and-transfers", (uint32_t)t_us, (uint32_t)transfers);
     snprintf(err, len, rc ? "SAFE_OFF_UNCERTAIN" : "SAFE_OFF_MODE_OFF_VERIFIED");
     return rc;
 }

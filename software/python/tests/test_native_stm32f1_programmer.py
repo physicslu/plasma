@@ -87,7 +87,7 @@ def chip(tmp_path, monkeypatch):
     return Chip(tmp_path, monkeypatch)
 
 
-def make_adapter(tmp_path: Path, program: Path):
+def make_adapter(tmp_path: Path, program: Path, khz: int = 2000):
     admitted = FlashSim(BASE, SIZE)  # only its fake Root admission is used
     argvs: list[list[str]] = []
 
@@ -97,7 +97,7 @@ def make_adapter(tmp_path: Path, program: Path):
 
     (tmp_path / "native-rec").mkdir(exist_ok=True)
     adapter = native.NativeStm32f1Adapter(
-        engine=site_engine.NativeEngine(program, tmp_path / "admission.py", "plasma_swd", 5, 2000,
+        engine=site_engine.NativeEngine(program, tmp_path / "admission.py", "plasma_swd", 5, khz,
                                         site_engine._sha256(program)),
         python=Path(sys.executable), journal=tmp_path / "native-journal",
         record_dir=tmp_path / "native-rec", run=admitted.run, popen=popen,
@@ -274,8 +274,8 @@ def test_another_flash_profile_is_refused_before_the_site(tmp_path, chip, progra
     ("pgerr=700", "FLASH_PROGRAM_ERROR", "program"), ("wrp-late", "FLASH_PROGRAM_ERROR", "program"),
     ("erase-weak=0", "FLASH_PROGRAM_ERROR", "program"),
     ("erase-hangs", "FLASH_BUSY_TIMEOUT", "erase"),
-    ("lost=2500", "SWD_TRANSFER_FAILED", "program"),
-    ("bus-error=2500", "SWD_TRANSFER_FAILED", "program"),
+    ("lost=1700", "SWD_TRANSFER_FAILED", "program"),
+    ("bus-error=1700", "SWD_TRANSFER_FAILED", "program"),
     ("drop-write=100", "VERIFY_MISMATCH", "verify"), ("bad-read=77", "VERIFY_MISMATCH", "verify")])
 def test_a_failure_is_never_a_pass_and_ends_safe(tmp_path, chip, program_file, fault, code, step):
     chip.fault(fault)
@@ -293,6 +293,16 @@ def test_wait_answers_are_repeated(tmp_path, chip, program_file):
     adapter, _, _ = make_adapter(tmp_path, program_file)
     assert go(adapter, bind(d(2049)))["result"] == "PASS"
     assert chip.memory[:2049] == d(2049)
+
+
+@pytest.mark.parametrize("khz,half", [(100, 500), (2000, 25), (4000, 13), (8000, 7), (12500, 4),
+                                      (100000, 4)])
+def test_the_busy_flash_is_waited_for_at_every_swd_clock(tmp_path, chip, program_file, khz, half):
+    """Model only: signal quality above 2 MHz needs a hardware test."""
+    adapter, _, _ = make_adapter(tmp_path, program_file, khz)
+    assert go(adapter, bind(d(4095)))["result"] == "PASS"
+    assert chip.memory[:4095] == d(4095)
+    assert int(chip.did("half")[-1][1], 16) == half  # never faster than asked, 12.5 MHz at most
 
 
 def test_erase_only_that_leaves_data_fails(tmp_path, chip, program_file):

@@ -63,6 +63,7 @@ enum { DP_ABORT = 0x0, DP_CTRL = 0x4, DP_SELECT = 0x8, DP_RDBUFF = 0xC,
 static struct plasma_swd_fifo *swd;
 static int queue_rc;
 static uint32_t csw;
+static uint32_t half_word_clocks; /* SWD clocks in 50 us */
 static bool failed;
 /* What the Flash must hold after the steps so far, where that is known. */
 static uint8_t expected[FLASH_MAX], known[FLASH_MAX];
@@ -110,10 +111,15 @@ static uint8_t request(bool ap, bool read, uint8_t reg)
     return x | (uint8_t)(__builtin_parity(x) << 5);
 }
 
-static void put(bool ap, uint8_t reg, uint32_t value)
+static void put_then_idle(bool ap, uint8_t reg, uint32_t value, uint32_t clocks)
 {
     if (!queue_rc)
-        queue_rc = plasma_swd_fifo_queue_write(swd, request(ap, false, reg), value, 8);
+        queue_rc = plasma_swd_fifo_queue_write(swd, request(ap, false, reg), value, clocks);
+}
+
+static void put(bool ap, uint8_t reg, uint32_t value)
+{
+    put_then_idle(ap, reg, value, 8);
 }
 
 static void get(bool ap, uint8_t reg, uint32_t *value)
@@ -308,7 +314,10 @@ static int program(uint32_t at, uint32_t length, const uint8_t *data)
         for (uint32_t a = block; a < end; a += 2) {
             const uint32_t low = a < at ? 0xFFu : data[a - at];
             const uint32_t high = a + 1 < at + length ? data[a + 1 - at] : 0xFFu;
-            put(true, AP_DRW, (low | high << 8) << (8 * (a & 2u)));
+            /* The chip needs about 50 us; without the pause it answers WAIT and
+             * the whole queue is sent again. A slower chip still gets WAIT. */
+            put_then_idle(true, AP_DRW, (low | high << 8) << (8 * (a & 2u)),
+                          half_word_clocks);
         }
         get(false, DP_RDBUFF, NULL);
         if (flush())
@@ -444,6 +453,7 @@ int main(int argc, char **argv)
     uint32_t half = (50000u + (uint32_t)khz - 1u) / (uint32_t)khz;
     half = half < PLASMA_SWD_HALF_MIN ? PLASMA_SWD_HALF_MIN
          : half > PLASMA_SWD_HALF_MAX ? PLASMA_SWD_HALF_MAX : half;
+    half_word_clocks = 2500u / half;
     int rc = plasma_swd_ps_owner_set_half_period(half);
     if (rc || connect_target(&dpidr))
         rc = fail("TARGET_NOT_CONNECTED");
