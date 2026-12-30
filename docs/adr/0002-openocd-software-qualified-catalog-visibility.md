@@ -34,10 +34,10 @@ Socket、Adapter、PPU 與 Site 等實體硬體測試需購置特定封裝的樣
 
 ICPN Database 是獨立於 PLASMA 實作的 IC 知識資料庫。本節優先於本文件其他段落。
 
-1. Programmer、FPGA、Driver、Engine、Bundle 或其他產品實作的變更，不得造成 ICPN 資料重建、失效、降級或重複驗收。
-2. ICPN 資料只有在取得新的有效來源證據時才修改，例如新版 Datasheet、Errata、原廠技術文件，或證明既有資料錯誤的客觀證據。
+1. Programmer、FPGA、Driver、Engine、Bundle 或其他產品實作的版本變更本身，不得造成 ICPN 資料重建、失效、降級或重複驗收；若實際工程依賴受影響，依第 2、3、6 點與既有 execution admission 定向審查，不能推定新組合已 Qualified。
+2. ICPN 資料及資格僅在取得新的有效證據時修正，例如新版 Datasheet、Errata、原廠技術文件，或可追溯、可審查的客觀工程證據（包含實測結果）證明既有判定錯誤。僅修正受影響的 Exact ICPN、宣告操作與相依資格，記錄原因及證據；不重審無關 ICPN，不覆寫原始歷史證據。
 3. L1／L2 文件資格獨立於產品版本。目前的 Engine SHA256 不是資格有效性的條件。歷史證據核對的是**當時**使用的 Engine 身分與其 SHA256，不與目前的 Engine 比較。
-4. L3 採累加：新的資源組合通過實機驗收後新增一筆紀錄；既有紀錄與其 SHA256 不覆蓋、不刪除、不降級，也不得當成新組合的 PASS。
+4. L3 採累加：新的資源組合通過實機驗收後新增一筆紀錄；既有紀錄與其 SHA256 不覆蓋、不刪除，也不得當成新組合的 PASS。歷史證據不可變，不代表現行資格永久有效；若新客觀證據證明該配置的原 PASS 無效，須依既有資格修正流程撤銷受影響的現行 PASS、保留歷史紀錄及原因，並維持 fail-closed，不得讓失效證據繼續提供現行執行資格。
 5. L3 紀錄引用實機 Receipt 內既有的 OPF Resource Set SHA256，不建立第二套資源身分。Resource Set 不含 Engine 身分，FPGA Image 也可為空；因此紀錄保留既有的 `engine_id` 與 `fpga_image_id` 欄位，以區分不同組合。這些引用必須能對應到實機驗收當時使用的不可變 Artifact；依賴 FPGA 的 Route 若缺少 FPGA 身分，不得視為已驗證。
 6. 新資源尚未通過實機驗收，只代表**該組合**尚未 Qualified。相容性、執行資格與安全檢查由既有的 Engine pin、Route 驗收、Bundle 與 Runtime admission 負責，維持 fail-closed。
 
@@ -182,7 +182,7 @@ IC Detail 的三個操作區塊仍是 **IC Information / Programming / PLASMA Co
 
 **強制不變量：Catalog Level 3 `PLASMA_VERIFIED` ⊆ Catalog Level 2 `PROGRAMMABLE` ⊆ Catalog Level 1 `PROGRAMMING_CANDIDATE` ⊆ Catalog Level 0 `DISCOVERED`。** 四個 Catalog Level 都以 Distinct Exact ICPN 計數；不能把 CFG 數、家族數、Programming Profile 數、Research 候選數或 HIL 測試次數混入分母。**通過 HIL 的配置組合數另計。**
 
-Catalog Level 2 若不符合、證據不足、或日後有客觀證據證明該 IC 的資格判定錯誤（產品版本變更本身不是理由），**撤銷 Level 2 `PROGRAMMABLE`，必要時同步撤銷依賴它的 Level 3 `PLASMA_VERIFIED`；若 source-backed programming route 仍成立則退回 Level 1，若 route 也失效則退回 Level 0，但 Exact ICPN identity 仍保留**，並記錄不符合原因、Provider 版本及原廠證據。Catalog Level 3 失敗只撤銷該硬體配置的 PASS；唯有**原廠身分本身不成立**，才依獨立 Catalog Level 1 身分修正流程處理。
+Catalog Level 2 若不符合、證據不足、或日後有客觀證據證明該 IC 的資格判定錯誤（產品版本變更本身不是理由），**撤銷 Level 2 `PROGRAMMABLE`，必要時同步撤銷依賴它的 Level 3 `PLASMA_VERIFIED`；若 source-backed programming route 仍成立則退回 Level 1，若 route 也失效則退回 Level 0，但 Exact ICPN identity 仍保留**，並記錄不符合原因、Provider 版本及相關有效證據。Catalog Level 3 失敗只撤銷受影響硬體配置的現行 PASS，歷史證據及 SHA256 保留；唯有**原廠身分本身不成立**，才依獨立 Catalog Level 1 身分修正流程處理。
 
 ### Catalog Level 0 / 1 — Exact ICPN identity 與 programming relevance
 
@@ -248,7 +248,7 @@ Catalog Level 2 從 **Catalog Level 0 `DISCOVERED` 的 Exact ICPN 集合**選取
 - **`SUPPORTED`**：精確 ICPN 的軟體燒錄適用性與宣告操作有足夠、可重播的版本鎖定證據；不宣稱 PPU／Socket HIL。
 - **`CANDIDATE／UNKNOWN／BLOCKED`**：只有部分 Programming Provider 線索，或必要文件／證據不足、相互衝突；Catalog Level 0 `DISCOVERED` 身分仍保留，但 Catalog Level 2 不得標為 `SUPPORTED`。
 - **`UNSUPPORTED`（限定版本與操作範圍）**：經審核確定該 Provider／版本／操作不適用；保留 Catalog Level 0 `DISCOVERED` 身分，不可推論全世界任何後端都永遠無法燒錄。
-- **資格修正**：只有新的來源證據證明原判定錯誤時適用；保留原廠料號與歷史證據，撤銷受影響的 Catalog Level 2 `SUPPORTED`，並重新評估依賴它的 Catalog Level 3 `PLASMA_VERIFIED`。
+- **資格修正**：只有新的有效原廠或可追溯客觀工程證據證明原判定錯誤時適用；保留原廠料號與歷史證據，撤銷受影響的 Catalog Level 2 `SUPPORTED`，並重新評估依賴它的 Catalog Level 3 `PLASMA_VERIFIED`。
 
 Catalog Level 2 建立獨立的軟體資格權威。Level 1 ICPN 可在一般 IC Selector 中檢視其 qualification gap，但 `job_selectable=false`；只有 `SUPPORTED` 才導出 Level 2 `PROGRAMMABLE` 並取得 Job Picker eligibility。Job／Batch 仍不得把 Selector visibility 或 Job Picker membership 解讀為最終執行授權。
 
@@ -286,7 +286,7 @@ OpenOCD-first CFG／Target／Driver 分析是**Catalog Level 1 的預設研究�
 4. **Catalog Level 1 判定**：只有原廠完整商用 Exact ICPN 身分無歧義者可標為 `IDENTIFIED`。IC Information 各欄獨立使用 `VERIFIED／PARTIAL／UNKNOWN／CONFLICT／NOT_APPLICABLE`，不得用預設值填補未知。
 5. **Catalog Level 2 判定**：只有 Catalog Level 0 `DISCOVERED` 的 Exact ICPN 可進 Programming review；必須完成版本鎖定 Provider、原廠 programming evidence、Silicon／Revision、Flash geometry／security 與宣告操作的適用性驗證，才可標為 `SUPPORTED`。
 6. **Catalog Level 3 判定**：只有 Catalog Level 2 `SUPPORTED` 的 Exact ICPN 可直接建立 `PPU_SITE` 或 `SOCKET_ADAPTER` 實體 HIL 驗證，或在經審查的 Exact ICPN allowlist／原廠 Guide／Provider／Flash geometry 鎖定條件下繼承 `PPU Family Ready`；L3 UI 必須明確區分直接 PASS 與 `FAMILY_DERIVED`，後者不算個別 ICPN HIL PASS；任何一條資格不推定另一條路徑。
-7. **停止與重啟規則**：證據不足就保留當前 Catalog Level／qualification 的真實狀態與 missing-evidence 清單並停止擴張；只有原廠證據、可用的 Programming Route 或核准產品需求發生實質變化時才重新開案；這只用於補足尚未取得的資格，不重審既有資格。缺證據不能推論成永久不支援。
+7. **停止與重啟規則**：證據不足就保留當前 Catalog Level／qualification 的真實狀態與 missing-evidence 清單並停止擴張；只有原廠證據、可用的 Programming Route 或核准產品需求發生實質變化時才重新開案，以補足尚未取得的資格；既有資格不因版本變更而重審，但新有效反證依資格修正流程定向處理。缺證據不能推論成永久不支援。
 8. **跨 Manufacturer 一致性**：相同證據強度必須得到相同 Catalog Level 判定；不得因 ST、NXP、Microchip 或任何 Manufacturer 使用不同網站／API 就放寬 identity、field、programming 或 HIL 證據門檻。
 
 **本 ADR-0002 是上述 discovery 方法的唯一規範來源。** 歷史研究 artifact 可保留原始舊名詞以維持可追溯性，但新資料、API、UI、報表、CI 與 workflow 不得再建立或依賴另一套數字型研究狀態。
