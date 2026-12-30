@@ -186,7 +186,10 @@ static bool bus_write(uint32_t a, uint32_t v, unsigned size)
 
 /* --- SW-DP and AHB-AP ------------------------------------------------------ */
 static uint32_t ctrl, csw, tar, posted;
-static bool ready, sticky_error, overrun;
+static bool ready, sticky_error, overrun, wdataerr;
+/* One accepted AP write waits in the port while the bus is busy (B4.2.7). */
+static bool held;
+static uint32_t held_value;
 static long transfers;
 static uint32_t half_period = 25, idle_clocks = 8;
 
@@ -204,6 +207,17 @@ static unsigned transfer(uint32_t cmd, uint32_t in, uint32_t *out)
     if (fault("hang", &n) && transfers > n)
         for (;;)
             pause();
+    if (held && t_us >= bus_busy) { /* the bus is free: the buffered write starts */
+        const unsigned size = 1u << (csw & 7u);
+        held = false;
+        if (!bus_write(tar, held_value, size))
+            sticky_error = true;
+        tar = (tar & ~1023u) | ((tar + size) & 1023u);
+    }
+    if (held && !ap && ((reg == 0) || (read && reg == 4))) {
+        held = false, wdataerr = true; /* B4.2.7: these drop the buffered write */
+        note("dropped", tar, held_value);
+    }
     if (!ap && read && reg == 0) {
         ready = true;
         *out = 0x1BA01477;
@@ -214,21 +228,28 @@ static unsigned transfer(uint32_t cmd, uint32_t in, uint32_t *out)
     if (!ap && !read && reg == 0) {
         if (in & 0x10u) overrun = false;
         if (in & 0x04u) sticky_error = false;
+        if (in & 0x08u) wdataerr = false;
+        note("abort", in, 0);
         return 1;
     }
     if (!ap && read && reg == 4) {
-        *out = ctrl | ((ctrl & 0x50000000u) << 1) | (sticky_error ? 0x20u : 0);
+        *out = ctrl | ((ctrl & 0x50000000u) << 1) | (sticky_error ? 0x20u : 0) |
+               (wdataerr ? 0x80u : 0) | (overrun ? 2u : 0);
         return 1;
     }
     if (overrun)
         return 2;
-    if (sticky_error)
+    if (sticky_error || wdataerr)
         return 4;
     if (!ap && !read) {
         if (reg == 4) ctrl = in;
         return 1;
     }
     n = 0;
+    if (t_us < bus_busy && !held && ap && !read && reg == 12) {
+        held = true, held_value = in; /* OK: accepted, not written yet */
+        return 1;
+    }
     if (t_us < bus_busy || fault("wait-forever", NULL) ||
         (fault("wait-at", &n) && transfers == n)) {
         if (!(ctrl & 1u)) {
@@ -317,7 +338,7 @@ static int wr(void *ctx, uint32_t address, uint32_t v)
                 note("after-wait", v & 0xFFu, ack);
             waited_once = waited_once || ack == 2;
             if (ack == 2 || ack == 4)
-                lost_step = (ctrl & 1u) && idle_clocks < DATA_CLOCKS;
+                lost_step = fault("old-ip", NULL) && (ctrl & 1u) && idle_clocks < DATA_CLOCKS;
             if (ack == 7)
                 ip_link = 0;
             else if (ack == 1 && (v & 0xFFu) == 2u)
