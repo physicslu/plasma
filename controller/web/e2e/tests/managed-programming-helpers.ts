@@ -219,6 +219,10 @@ export async function mockManager(page: Page, options: {
   /** Fault injection: the Batch answer names another customer Route. */
   answeredRoute?: string;
   answeredRouteSha?: string;
+  /** A HEX file that does not fit: refused as the PPU does until exactly this plan is approved. */
+  /** The Image is an Intel HEX file with these decoded sections. */
+  hexSections?: Array<{ address: number; length: number; sha256: string }>;
+  truncation?: { plan_sha256: string; dropped: Array<{ address: number; length: number }>; dropped_bytes: number };
   routesStatus?: number;
   /** `attempt` is 1 for a single run and the attempt number inside a Batch. */
   script?: (alias: string, siteId: number, attempt: number) => RunScript;
@@ -267,7 +271,7 @@ export async function mockManager(page: Page, options: {
   const startRecords = new Map<string, StartRecord>();
   const pendingBatchStarts = new Set<string>();
   const plans = new Map<string, { alias: string; siteId: number; body: Record<string, unknown>; script: RunScript; payload: Record<string, unknown> }>();
-  const runs = new Map<string, { alias: string; planId: string; polls: number; acknowledged: boolean; logged?: boolean }>();
+  const runs = new Map<string, { alias: string; planId: string; polls: number; acknowledged: boolean; logged?: boolean; approval?: string }>();
   let sequence = 0;
 
   page.on("request", request => {
@@ -457,12 +461,20 @@ export async function mockManager(page: Page, options: {
     await r.fulfill(json({ ok: false, error: { code: "programming_route_retired", message: "retired" } }, 410));
   });
 
+  /** What the Manager adds to a PASS of a HEX file. */
+  function resultNote(operations: string[] | null) {
+    return [options.truncation ? "TRUNCATED" : null,
+      options.hexSections && !operations?.includes("verify") ? "NOT VERIFIED" : null].filter(Boolean).join(", ") || null;
+  }
+
   function runRecord(runId: string) {
     const state = runs.get(runId)!;
     const planned = plans.get(state.planId)!;
     const script = planned.script;
     const finished = state.polls > (script.runningPolls ?? 1);
-    const outcome = finished ? script.outcome ?? "PASS" : null;
+    const cut = options.truncation;
+    const refused = cut != null && state.approval !== cut.plan_sha256;
+    const outcome = finished ? refused ? "BLOCKED" as const : script.outcome ?? "PASS" : null;
     const activation = Boolean(planned.payload.activation_required);
     const asset = planned.payload.image_asset as { sha256: string; size: number } | null;
     const imageSha = asset?.sha256 ?? null;
@@ -478,9 +490,15 @@ export async function mockManager(page: Page, options: {
     }
     if (operations?.includes("program")) expectedSteps.program = { write_address: range.address, bytes_written: range.length, image_sha256: imageSha };
     if (operations?.includes("verify")) expectedSteps.verify = { verify_address: range.address, bytes_verified: range.length, readback_sha256: imageSha };
-    const observedSteps = { ...expectedSteps,
+    const observedSteps: Record<string, Record<string, unknown>> = { ...expectedSteps,
       ...(expectedSteps.verify ? { verify: { ...expectedSteps.verify, readback_sha256: readback } } : {}) };
     const verifies = Boolean(operations?.includes("verify"));
+    const hexed = options.hexSections;
+    const decoded = hexed?.reduce((total, item) => total + item.length, 0) ?? null;
+    if (hexed && verifies) observedSteps.verify = expectedSteps.verify = {
+      verify_ranges: hexed.map(item => [item.address, item.length]), bytes_verified: decoded,
+      readback_sha256s: hexed.map(item => item.sha256) };
+    const note = resultNote(operations);
     const readSha = createHash("sha256").update(flashBytes(range.address, range.length)).digest("hex");
     const jobId = `job-${planned.alias}-site${planned.siteId}-${state.planId.slice(-4)}`;
     const selectedStages = (operations ?? []).filter(stage => stage !== "read");
@@ -506,7 +524,7 @@ export async function mockManager(page: Page, options: {
       ...(outcome === "PASS" || outcome === "FAIL" ? [{ step: "VERIFY_RECEIPT", result: outcome, at: "t" }] : []),
     ];
     const safeOff = script.safeOff ?? true;
-    const reason = outcome === "PASS" ? null : outcome ? script.reason ?? `${outcome}_REASON` : null;
+    const reason = outcome === "PASS" ? null : outcome ? refused ? "TRUNCATION_REQUIRED" : script.reason ?? `${outcome}_REASON` : null;
     if (outcome && !state.logged) {
       state.logged = true;
       managerLog(outcome === "PASS" ? "INFO" : outcome === "OUTCOME_UNKNOWN" ? "ERROR" : "WARN", "PPU", "RUN.RESULT",
@@ -522,6 +540,8 @@ export async function mockManager(page: Page, options: {
         progress_percent: outcome ? 100 : 40, attempt: 1, stage_events: stageEvents },
       receipt: outcome === "PASS" || outcome === "FAIL" ? {
         schema: "plasma.manager.programming-receipt.v3", job_id: jobId, job_state: "success", operation: kind,
+        ...(cut || hexed ? { image_plan: { sections: hexed ?? [], dropped: cut?.dropped ?? [] }, truncated: cut != null } : {}),
+        ...(note && outcome === "PASS" ? { result_note: note } : {}),
         operations, observed_operations: operations ? script.observedOperations ?? operations : null,
         expected_steps: operations ? expectedSteps : null, observed_steps: operations ? observedSteps : null,
         range, read_output: kind === "read" ? { address: range.address, bytes: range.length, sha256: readSha,
@@ -529,7 +549,7 @@ export async function mockManager(page: Page, options: {
           available: outcome === "PASS" } : null,
         site_id: planned.siteId, target: "STM32F103C8T6",
         expected_image_sha256: imageSha, expected_image_size: size, observed_image_sha256: imageSha, observed_image_size: size,
-        readback_sha256: verifies ? readback : null, bytes_verified: verifies ? size : null,
+        readback_sha256: verifies && !hexed ? readback : null, bytes_verified: verifies ? decoded ?? size : null,
         expected_resource_set_sha256: RESOURCE_SHA, observed_resource_set_sha256: RESOURCE_SHA,
         expected_job_binding_sha256: planned.payload.job_binding_sha256, observed_job_binding_sha256: planned.payload.job_binding_sha256,
         active_asset_set_sha256: ACTIVE_SET_SHA, resource_reuse: !activation,
@@ -590,7 +610,8 @@ export async function mockManager(page: Page, options: {
 
   function submitAttempt(batch: MockBatch, unit: MockUnit, planId: string) {
     const runId = hex32(0xb000 + runs.size + 1);
-    runs.set(runId, { alias: unit.alias, planId, polls: 0, acknowledged: false });
+    runs.set(runId, { alias: unit.alias, planId, polls: 0, acknowledged: false,
+      approval: batch.body.truncation_approval as string | undefined });
     unit.attempts.push({ attempt: unit.attempts.length + 1, planId, runId, retry: null });
     batch.lastRunId = runId;
     unit.status = "RUNNING";
@@ -778,6 +799,11 @@ export async function mockManager(page: Page, options: {
       // A Read Memory Batch (U2) carries `operation: "read"` and no operations list.
       ...(batch.body.route_id ? { customer_route: { route_id: options.answeredRoute ?? batch.body.route_id, route_sha256: options.answeredRouteSha ?? sha("d"),
         qualification: "CUSTOMER / NOT QUALIFIED" } } : {}),
+      ...(batch.body.truncation_approval ? { truncation_approval: batch.body.truncation_approval } : {}),
+      ...(options.truncation && batch.outcome ? { truncation: { ...options.truncation,
+        accepted: batch.body.truncation_approval === options.truncation.plan_sha256 } } : {}),
+      ...(batch.outcome === "PASS" && resultNote(batch.body.operations as string[] | null)
+        ? { result_note: resultNote(batch.body.operations as string[] | null) } : {}),
       icpn: batch.body.icpn ?? "STM32F103C8T6", operations: batch.body.operations ?? null, operation: batch.body.operation ?? null,
       source: "bundle_base64" in batch.body ? "bundle" : "image_base64" in batch.body ? "image" : "range",
       policy: { repeat: 1, retry_limit: Number(batch.body.retry_limit ?? 0), stop_policy: batch.body.stop_policy ?? { kind: "never" } },
@@ -814,7 +840,9 @@ export async function mockManager(page: Page, options: {
               flash_result: receipt.flash_result, safe_off: receipt.safe_off,
               job_binding_confirmed: true, job_binding_sha256: receipt.observed_job_binding_sha256,
               resource_set_sha256: receipt.observed_resource_set_sha256,
-              readback_sha256: receipt.readback_sha256, bytes_verified: receipt.bytes_verified } },
+              readback_sha256: receipt.readback_sha256, bytes_verified: receipt.bytes_verified,
+              ...(receipt.result_note ? { result_note: receipt.result_note } : {}),
+              ...(options.hexSections && receipt.bytes_verified != null ? { verified_sections: options.hexSections } : {}) } },
         } };
       });
       record.attempts = [];

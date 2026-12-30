@@ -217,8 +217,8 @@ single active execution-owner boundaries. Multiple Sites of one authorized
 owner may share an appropriate Image without re-uploading it for every Site.
 
 **Existing implementation boundary:** `ProgrammingAsset.normalize_image()`
-currently implements only `image + binary`. Intel HEX, S-Record, ELF, and
-other inputs require independently implemented and verified normalizers.
+currently implements only `image + binary`. Intel HEX is not normalized: the Site
+Worker decodes it with OpenOCD (#2015). S-Record, ELF, and other inputs require independently implemented and verified normalizers.
 Likewise, the current non-Mock Site execution routing still has explicit
 hardware-runtime qualification gates. This decision does not declare either
 capability complete.

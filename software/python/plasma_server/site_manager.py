@@ -1329,7 +1329,8 @@ class SiteManager:
             binding_sha256 = bundle_v3.verify_job_binding(
                 binding, resource, image, ppu_id=self.config.ppu.id,
                 site_id=request.site_id, operation=request.operation.value,
-                address=address, length=length, operations=operations)
+                address=address, length=length, operations=operations,
+                truncation_approval=binding.get("truncation_approval"))
         except bundle_v3.BundleBuildError as exc:
             raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED,
                               f"JOB_BINDING_DENIED:{exc}") from exc
@@ -1368,6 +1369,9 @@ class SiteManager:
             "image_asset_sha256": binding["image_asset_sha256"],
             "operation": binding["operation"], "range": dict(binding["range"]),
             **({} if operations is None else {"operations": list(operations)}),
+            **({} if image is None or image["format"] == "binary" else {
+                "image_format": image["format"],
+                "truncation_approval": binding.get("truncation_approval")}),
             "ppu_id": binding["ppu_id"], "site_id": binding["site_id"],
             "icpn": binding["icpn"], "profile": binding["profile"],
             "asset_set_sha256": identity["asset_set_sha256"],

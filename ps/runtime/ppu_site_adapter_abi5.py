@@ -93,6 +93,76 @@ _DENIAL_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,95}(?::[A-Za-z0-9_]{1,40}){0,6}")
 _EXCEPTION_TYPE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 
 
+_HEX_RECORD = re.compile(rb":(?:[0-9A-Fa-f]{2}){5,260}")
+_HEX_LENGTHS = {1: 0, 2: 2, 3: 4, 4: 2, 5: 4}  # record type -> its only data length
+_PADDED = re.compile(r"\bPadding (?:image section \d+ at 0x[0-9a-f]+ with )?(\d+) bytes\b")
+_HEX_SECTION = re.compile(r"address (0x[0-9a-f]{8}) length (0x[0-9a-f]{8})")
+
+
+def hex_sections(payload: bytes) -> list[tuple[int, bytes]]:
+    """Sorted, merged, disjoint (address, bytes) of one strict Intel HEX file.
+
+    The guard in front of OpenOCD's own parser, which trusts the length field
+    of a record, reads past the EOF record and accepts overlapping data. Any
+    doubt refuses the whole file; OpenOCD must then agree (``_decode``).
+    """
+    def need(ok: bool, code: str) -> None:
+        if not ok:
+            raise TransportDenied("IMAGE_HEX_REFUSED:" + code)
+
+    base, ended, records = 0, False, []
+    for line in payload.replace(b"\r\n", b"\n").split(b"\n"):
+        if not line:
+            continue
+        need(not ended, "DATA_AFTER_EOF")
+        need(_HEX_RECORD.fullmatch(line) is not None, "MALFORMED_RECORD")
+        record = bytes.fromhex(line[1:].decode("ascii"))
+        size, offset, kind, data = record[0], int.from_bytes(record[1:3], "big"), record[3], record[4:-1]
+        need(len(data) == size and kind <= 5 and _HEX_LENGTHS.get(kind, size) == size,
+             "MALFORMED_RECORD")
+        need(sum(record) & 0xFF == 0, "CHECKSUM")
+        if kind == 0:
+            need(size > 0 and offset + size <= 0x10000, "MALFORMED_RECORD")
+            records.append((base + offset, data))
+        elif kind == 1:
+            ended = True
+        elif kind in (2, 4):
+            base = int.from_bytes(data, "big") << (4 if kind == 2 else 16)
+    need(ended, "EOF_MISSING")
+    need(bool(records), "EMPTY")
+    merged: list[tuple[int, list[bytes]]] = []
+    end = -1
+    for address, data in sorted(records):
+        need(address >= end, "OVERLAP")
+        if address == end:
+            merged[-1][1].append(data)
+        else:
+            merged.append((address, [data]))
+        end = address + len(data)
+    need(end <= 1 << 32, "MALFORMED_RECORD")
+    return [(address, b"".join(parts)) for address, parts in merged]
+
+
+def hex_file(sections: list[tuple[int, bytes]]) -> bytes:
+    """Intel HEX text of exactly these sections (the approved retained bytes)."""
+    def record(offset: int, kind: int, data: bytes) -> bytes:
+        raw = bytes((len(data), *offset.to_bytes(2, "big"), kind)) + data
+        return b":" + (raw + bytes((-sum(raw) & 0xFF,))).hex().upper().encode() + b"\n"
+
+    lines, upper = [], None
+    for start, data in sections:
+        at = 0
+        while at < len(data):
+            address = start + at
+            if address >> 16 != upper:
+                upper = address >> 16
+                lines.append(record(0, 4, upper.to_bytes(2, "big")))
+            size = min(16, len(data) - at, 0x10000 - (address & 0xFFFF))
+            lines.append(record(address & 0xFFFF, 0, data[at:at + size]))
+            at += size
+    return b"".join(lines) + record(0, 1, b"")
+
+
 def admission_denial_detail(payload: Mapping[str, Any]) -> str:
     """The bounded, attributable suffix of a Root admission denial.
 
@@ -416,6 +486,69 @@ class Abi5OpenocdAdapter:
                 result.append((first, last - first))
         return result
 
+    def _decode(self, path: Path) -> list[tuple[int, bytes]]:
+        """The sections of a staged HEX file on which the strict walk and this
+        engine's OpenOCD agree. No adapter, Site or target is opened."""
+        sections = hex_sections(path.read_bytes())
+        try:
+            done = self._run(
+                [str(self.openocd), "-s", str(self.scripts_root), "-d1",
+                 "-c", "gdb port disabled", "-c", "tcl port disabled",
+                 "-c", "telnet port disabled", "-c", "adapter driver dummy",
+                 "-c", "transport select jtag", "-c", "jtag newtap parse cpu -irlen 4",
+                 "-c", "target create parse.cpu testee -chain-position parse.cpu",
+                 "-c", "init", "-c", f"puts [test_image {self._tcl_path(path)} 0 ihex]",
+                 "-c", "shutdown"],
+                capture_output=True, text=True, timeout=60)
+        except Exception as exc:
+            raise TransportDenied("IMAGE_PARSER_FAILED:" + type(exc).__name__) from None
+        seen: list[list[int]] = []
+        for start, size in sorted((int(a, 16), int(n, 16))
+                                  for a, n in _HEX_SECTION.findall(done.stdout + done.stderr)):
+            if seen and seen[-1][0] + seen[-1][1] == start:
+                seen[-1][1] += size
+            else:
+                seen.append([start, size])
+        if done.returncode != 0 or seen != [[a, len(data)] for a, data in sections]:
+            raise TransportDenied("IMAGE_HEX_REFUSED:OPENOCD_DISAGREES")
+        return sections
+
+    def _stage_hex(self, image: FlashImage, staged: Path) -> tuple[
+            dict[str, Any], list[tuple[int, bytes]], list[tuple[int, int]]]:
+        """(plan, retained sections, touched pages) of a HEX Image, and the one
+        file OpenOCD may write in ``staged``; refused before any Site access."""
+        try:
+            from plasma_opf import bundle_v3
+        except ImportError:
+            raise TransportDenied("IMAGE_FORMAT_UNSUPPORTED") from None
+        staged.write_bytes(image.payload)
+        staged.chmod(0o600)
+        profile, bound = image.profile, image.hex_image
+        plan, kept = bundle_v3.image_plan(
+            self._decode(staged), image_sha256=image.sha256, icpn=image.icpn,
+            resource_set_sha256=bound["resource_set_sha256"],
+            window=(image.load_address, bound["window"]), erase_unit=profile.erase_granularity)
+        if not kept:
+            raise TransportDenied("IMAGE_HEX_REFUSED:OUTSIDE_FLASH_WINDOW")
+        if max(len(kept), len(plan["dropped"])) > bundle_v3.MAX_IMAGE_SECTIONS:
+            raise TransportDenied("IMAGE_HEX_REFUSED:TOO_MANY_SECTIONS")
+        pages = [tuple(item) for item in
+                 bundle_v3.image_plan_steps(plan, ("erase",))["erase"]["erase_ranges"]]
+        if sum(pages[-1]) > image.load_address + bound["window"]:
+            raise TransportDenied("IMAGE_HEX_REFUSED:PAGE_OUTSIDE_FLASH_WINDOW")
+        approved = bound["truncation_approval"]
+        if plan["dropped"]:
+            digest = hashlib.sha256(bundle_v3.canonical_json(plan)).hexdigest()
+            if approved != digest:
+                raise TransportDenied("TRUNCATION_REQUIRED", image_plan=plan)
+            # OpenOCD never sees a dropped byte, so it can skip nothing.
+            staged.write_bytes(hex_file(kept))
+            if self._decode(staged) != kept:
+                raise TransportDenied("IMAGE_HEX_REFUSED:RETAINED_FILE_DIFFERS")
+        elif approved is not None:
+            raise TransportDenied("TRUNCATION_APPROVAL_UNEXPECTED")
+        return plan, kept, pages
+
     def _run_operations(self, site: int, operations: tuple[str, ...], *, deadline: float,
                         cancel: threading.Event, image: FlashImage | None,
                         flash_range: FlashRange | None,
@@ -431,7 +564,7 @@ class Abi5OpenocdAdapter:
         """
         if image is not None:
             if (flash_range is not None
-                    or not (0 < len(image.payload) <= image.profile.flash_size)
+                    or not (0 < image.span <= image.profile.flash_size)
                     or hashlib.sha256(image.payload).hexdigest() != image.sha256):
                 raise TransportDenied("FLASH_IMAGE_NOT_BOUND")
             try:
@@ -439,7 +572,7 @@ class Abi5OpenocdAdapter:
             except SiteWorkerDenied:
                 raise TransportDenied("FLASH_RANGE_INVALID") from None
             bound: FlashImage | FlashRange = image
-            address, length = image.load_address, len(image.payload)
+            address, length = image.load_address, image.span
         else:
             if (flash_range is None or operations != (flash_range.operation,)
                     or not isinstance(flash_range.profile, FlashProfile)):
@@ -464,6 +597,15 @@ class Abi5OpenocdAdapter:
         with tempfile.TemporaryDirectory(prefix="plasma-c3-op-") as directory:
             staged = Path(directory) / "normalized-image.bin"
             readback = Path(directory) / "readback.bin"
+            plan, kept, pages = None, [], [(erase_address, erase_length)]
+            dumps = [(readback, address, length)]
+            if image is not None and image.hex_image is not None:
+                staged = staged.with_suffix(".hex")
+                plan, kept, pages = self._stage_hex(image, staged)
+                base["image_plan"] = plan
+                # Every touched page is read back, never the untouched rest.
+                dumps = [(readback.with_name(f"readback-{index}.bin"), *page)
+                         for index, page in enumerate(pages)]
             # A readback closes the list: Verify compares the Image range,
             # erase-only proves the range blank, Read returns it.
             reads_back = operations[-1] in ("verify", "erase", "read")
@@ -473,23 +615,29 @@ class Abi5OpenocdAdapter:
                 if not final:
                     actions.append(f"echo PLASMA_STAGE_COMPLETED_{stage}")
             if "erase" in operations:
-                erase_segments = self._erase_segments(bound.profile, erase_address, erase_length)
+                erase_segments = [part for page in pages
+                                  for part in self._erase_segments(bound.profile, *page)]
                 actions.append("echo PLASMA_STAGE_STARTED_erase")
                 actions.extend(f"flash erase_address 0x{start:08x} 0x{size:08x}"
                                for start, size in erase_segments)
                 if operations[-1] != "erase":
                     actions.append("echo PLASMA_STAGE_COMPLETED_erase")
             if "program" in operations:
-                staged.write_bytes(image.payload)
-                staged.chmod(0o600)
+                if plan is None:
+                    staged.write_bytes(image.payload)
+                    staged.chmod(0o600)
                 # No ``erase`` keyword: Program never erases by itself.
-                action("program", f"flash write_image {self._tcl_path(staged)} 0x{address:08x} bin",
+                action("program", f"flash write_image {self._tcl_path(staged)} " + (
+                       f"0x{address:08x} bin" if plan is None else "0 ihex"),
                        final=operations[-1] == "program")
             if reads_back:
                 if "verify" in operations:
                     actions.append("echo PLASMA_STAGE_STARTED_verify")
-                actions.append(f"dump_image {self._tcl_path(readback)} 0x{address:08x} 0x{length:08x}")
-            if finalization != NO_RESET and reads_back:
+                actions.extend(f"dump_image {self._tcl_path(path)} 0x{start:08x} 0x{size:08x}"
+                               for path, start, size in dumps)
+            if finalization != NO_RESET and reads_back and plan is not None:
+                actions.append(f"verify_image {self._tcl_path(staged)} 0 ihex")
+            elif finalization != NO_RESET and reads_back:
                 # The Python readback check below runs after the session; an
                 # explicit reset must not precede it, so OpenOCD itself
                 # compares the expected bytes first and a mismatch stops the
@@ -524,6 +672,7 @@ class Abi5OpenocdAdapter:
                     emit(extra["failed_step"], "failed")
                 return {"result": "FAIL", "code": code, "openocd_rc": rc,
                         **({"timing_ms": timing} if timing is not None else {}),
+                        **({} if plan is None else {"image_plan": plan}),
                         "finalization": final, **safe_off.receipt(), **extra}
 
             erased, wrote = ERASED.findall(log), WROTE.findall(log)
@@ -549,14 +698,21 @@ class Abi5OpenocdAdapter:
                         or [(int(a, 16), int(n)) for a, n in erased] != expected_segments):
                     return failed("ERASE_RANGE_NOT_OBSERVED", rc, failed_step="erase")
                 steps["erase"] = {"erase_address": erase_address, "erase_length": erase_length}
-            if "program" in operations:
+            if plan is not None:
+                error = self._hex_error(operations, log, kept, dumps,
+                                        checked=finalization != NO_RESET and reads_back)
+                if error is not None:
+                    return failed(error[1], rc, failed_step=error[0])
+                from plasma_opf import bundle_v3
+                steps = bundle_v3.image_plan_steps(plan, operations)
+            elif "program" in operations:
                 written = self._commands(argv, _WRITE_CMD)
                 if (len(written) != 1 or int(written[0][0], 16) != address
                         or wrote != [str(length)]):
                     return failed("PROGRAM_RANGE_NOT_OBSERVED", rc, failed_step="program")
                 steps["program"] = {"write_address": address, "bytes_written": length,
                                     "image_sha256": image.sha256}
-            if reads_back:
+            if reads_back and plan is None:
                 dumped = self._commands(argv, _DUMP_CMD)
                 if (not readback.is_file() or len(dumped) != 1
                         or (int(dumped[0][0], 16), int(dumped[0][1], 16)) != (address, length)):
@@ -594,6 +750,33 @@ class Abi5OpenocdAdapter:
                     **safe_off.receipt()}
 
 
+
+    @staticmethod
+    def _hex_error(operations: tuple[str, ...], log: str, kept: list[tuple[int, bytes]],
+                   dumps: list[tuple[Path, int, int]], *, checked: bool) -> tuple[str, str] | None:
+        """(step, code) of the first HEX step not proven by what OpenOCD did."""
+        total = sum(len(data) for _, data in kept)
+        if "program" in operations:
+            # OpenOCD skips bytes the real IC has no Flash for and says so only at
+            # debug level: its count must be the file plus the padding it reports.
+            wrote = [int(n) for n in WROTE.findall(log)]
+            if wrote != [total + sum(map(int, _PADDED.findall(log)))]:
+                return "program", "PROGRAM_RANGE_NOT_OBSERVED"
+        if operations[-1] != "verify":
+            return None
+        if checked and VERIFIED.findall(log) != [str(total)]:
+            return "verify", "VERIFY_RANGE_NOT_OBSERVED"
+        for path, start, size in dumps:
+            if not path.is_file() or path.stat().st_size != size:
+                return "verify", "READBACK_MISSING"
+            observed = path.read_bytes()
+            expected = bytearray(b"\xff" * size if "erase" in operations else observed)
+            for address, data in kept:
+                if start <= address < start + size:
+                    expected[address - start:address - start + len(data)] = data
+            if observed != expected:
+                return "verify", "VERIFY_MISMATCH"
+        return None
 
     def _revoke(self, site: int) -> bool:
         try:

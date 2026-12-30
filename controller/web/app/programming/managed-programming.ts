@@ -641,7 +641,9 @@ export type ManagedBatchRequest =
      *  and this Batch's explicit Completion Policy (absent: NO_RESET). */
     profile?: ProgrammingProfileReference | null; targetFinalization?: CompletionPolicy;
     /** The customer Route the operator confirmed (absent: the official Route). */
-    route?: CustomerRouteReference | null };
+    route?: CustomerRouteReference | null;
+    /** The truncation plan the operator approved after a refused START. */
+    truncationApproval?: string };
 
 export type ManagedBatchEvents = {
   onLocked?: (input: LockedInput) => void;
@@ -683,6 +685,7 @@ export async function runManagedBatch(
     ...(request.profile ? { profile: request.profile } : {}),
     ...(request.route ? { route: request.route } : {}),
     ...(request.targetFinalization ? { targetFinalization: request.targetFinalization } : {}),
+    ...(request.truncationApproval ? { truncationApproval: request.truncationApproval } : {}),
   };
   const input: BatchInput = request.file === null
     ? { ...common, operations: ["erase"], ...request.range }
@@ -725,6 +728,7 @@ export async function runManagedBatch(
   if (batch.start_id !== startId || canonical(batch.targets) !== canonical(expectedTargets)
       || batch.customer_route?.route_id !== request.route?.route_id
       || batch.customer_route?.route_sha256 !== request.route?.route_sha256
+      || batch.truncation_approval !== request.truncationApproval
       || batch.icpn !== request.icpn || JSON.stringify(batch.operations) !== JSON.stringify(request.operations)) {
     throw new ManagedStartOutcomeUnknown(startId,
       "The Manager Batch reply does not match the locked Start/Target Set/IC/Route/Operations; do not resubmit.",
@@ -1053,7 +1057,7 @@ const BLOCK_GUIDANCE: Record<string, string> = {
   resource_activation_requires_image: "The PPU does not hold these Programming Resources yet. Run a Job with a Programming Image (Program) first; an Erase-only or Read Job cannot activate Resources.",
   job_binding_invalid: "The address range is outside the Flash range of the Programming Profile.",
   bundle_resource_not_qualified: "The Bundle's Programming Resources differ from the qualified Programming Route for this IC and Site. A Bundle declaration cannot replace hardware qualification.",
-  image_format_unsupported: "Only a raw binary Image can be programmed. HEX, S19 and ELF files are not supported; nothing was started.",
+  image_format_unsupported: "This Image format cannot be programmed here: a physical PPU takes raw binary and Intel HEX, a Mock PPU raw binary only. S19 and ELF files are not supported; nothing was started.",
   bundle_incompatible: "The Bundle is not an admissible canonical Bundle v3 for this IC and Site.",
   programming_outcome_unknown_unresolved: "An earlier run on this PPU ended OUTCOME UNKNOWN. Reconcile and acknowledge it before programming again.",
   programming_run_in_progress: "Another programming run is in progress on this PPU.",

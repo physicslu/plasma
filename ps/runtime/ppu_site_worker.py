@@ -101,6 +101,10 @@ PRE_HARDWARE_DENIED = "PRE_HARDWARE_DENIED"
 FAILED_SAFE_OFF_VERIFIED = "FAILED_SAFE_OFF_VERIFIED"
 
 
+#: The Image file limit of the Controller (bundle_v3.MAX_IMAGE_BYTES).
+MAX_HEX_FILE_BYTES = 1024 * 1024
+
+
 class SiteWorkerDenied(Exception):
     def __init__(self, code: str, safety: dict[str, Any] | None = None):
         super().__init__(code)
@@ -112,9 +116,10 @@ class TransportDenied(Exception):
     """Adapter refused BEFORE touching hardware (Site stays usable)."""
     before_hardware = True
 
-    def __init__(self, code: str):
+    def __init__(self, code: str, **detail: Any):
         super().__init__(code)
         self.code = code
+        self.detail = detail  # attributable facts, kept in the safety statement
 
 
 class ImageChangedBeforeHardware(TransportDenied):
@@ -255,12 +260,23 @@ class FlashImage:
     payload: bytes
     sha256: str
     load_address: int
+    # An Intel HEX file names its own addresses inside this allowed window:
+    # {"window", "resource_set_sha256", "truncation_approval"}.
+    hex_image: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.profile, MemoryProfile):
+            _require(self.hex_image is None, "IMAGE_FORMAT_UNSUPPORTED")
             self.profile.check_range(self.load_address, len(self.payload))
         else:
-            self.profile.flash_window(self.load_address, len(self.payload))
+            self.profile.flash_window(self.load_address, self.span)
+            _require(self.hex_image is None or self.load_address == self.profile.flash_base,
+                     "FLASH_RANGE_INVALID")
+
+    @property
+    def span(self) -> int:
+        """Bytes the Job may write: the Image, or the window of a HEX file."""
+        return len(self.payload) if self.hex_image is None else self.hex_image["window"]
 
     @property
     def icpn(self) -> str:
@@ -269,7 +285,7 @@ class FlashImage:
     @property
     def erase_range(self) -> tuple[int, int]:
         _require(isinstance(self.profile, FlashProfile), "ERASE_NOT_SUPPORTED")
-        return self.profile.flash_window(self.load_address, len(self.payload))
+        return self.profile.flash_window(self.load_address, self.span)
 
 
 @dataclass(frozen=True)
@@ -309,6 +325,8 @@ def programming_receipt_error(operations: tuple[str, ...], result: Mapping[str, 
     if (result.get("operations") != list(operations) or type(steps) is not dict
             or set(steps) != set(operations)):
         return "OPERATIONS_NOT_VERIFIED"
+    if image is not None and image.hex_image is not None:
+        return hex_receipt_error(operations, result, image)
     for operation in operations:
         if type(steps[operation]) is not dict:
             return "OPERATIONS_NOT_VERIFIED"
@@ -316,6 +334,25 @@ def programming_receipt_error(operations: tuple[str, ...], result: Mapping[str, 
                                         flash_range=flash_range)
         if error is not None:
             return error
+    return None
+
+
+def hex_receipt_error(operations: tuple[str, ...], result: Mapping[str, Any],
+                      image: FlashImage) -> str | None:
+    """A HEX PASS is proven only for the one plan this Job was allowed to run."""
+    from plasma_opf import bundle_v3
+    plan, bound = result.get("image_plan"), image.hex_image
+    try:
+        digest = bundle_v3.check_image_plan(
+            plan, image_sha256=image.sha256, icpn=image.icpn,
+            resource_set_sha256=bound["resource_set_sha256"],
+            window=(image.load_address, bound["window"]),
+            erase_unit=image.profile.erase_granularity)
+    except bundle_v3.BundleBuildError:
+        return "IMAGE_PLAN_NOT_VERIFIED"
+    if (bound["truncation_approval"] != (digest if plan["dropped"] else None)
+            or result["steps"] != bundle_v3.image_plan_steps(plan, operations)):
+        return "IMAGE_PLAN_NOT_VERIFIED"
     return None
 
 
@@ -413,7 +450,8 @@ class SiteTransportAdapter(Protocol):
             expected_identity: Mapping[str, Any] | None = None) -> Mapping[str, Any]: ...
 
 
-def _safety(session: Any, site: int, operation: str, kind: str, code: str) -> dict[str, Any]:
+def _safety(session: Any, site: int, operation: str, kind: str, code: str,
+            **detail: Any) -> dict[str, Any]:
     """The Worker's own statement of why a refused ``run`` left the Site safe,
     kept on the Session: a cancelled or timed-out Job reads it from the close.
 
@@ -424,7 +462,7 @@ def _safety(session: Any, site: int, operation: str, kind: str, code: str) -> di
     other refusal carries no safety statement and stays unproven.
     """
     touched = kind != PRE_HARDWARE_DENIED
-    session.safety[site] = {"schema": SAFETY_SCHEMA, "class": kind, "job_id": session.job_id,
+    session.safety[site] = {**detail, "schema": SAFETY_SCHEMA, "class": kind, "job_id": session.job_id,
             "session_id": session.session_id, "site": site, "operation": operation,
             "stage": "run", "code": code, "hardware_touched": touched,
             "safe_off": True if touched else None}
@@ -733,9 +771,17 @@ class SiteWorkerCore:
                      and type(request["site"]) is int, "REQUEST_INVALID")
             return self._verify_site(request["site"])
         if op == "bind_image":
-            _require(set(request) == {
+            _require(set(request) - {"hex_image"} == {
                 "protocol", "op", "session_id", "image_sha256", "image_size", "load_address"
             }, "REQUEST_INVALID")
+            hex_image = request.get("hex_image")
+            _require("hex_image" not in request or (
+                type(hex_image) is dict
+                and set(hex_image) == {"window", "resource_set_sha256", "truncation_approval"}
+                and type(hex_image["window"]) is int
+                and type(hex_image["resource_set_sha256"]) is str
+                and type(hex_image["truncation_approval"]) in (str, type(None))),
+                "REQUEST_INVALID")
             _require(type(request["session_id"]) is str
                      and type(request["image_sha256"]) is str
                      and type(request["image_size"]) is int
@@ -757,15 +803,20 @@ class SiteWorkerCore:
                 _require(profile is not None, "PROFILE_NOT_BOUND")
                 # Bind the actual range; only Flash needs a rounded erase window.
                 if isinstance(profile, MemoryProfile):
+                    _require(hex_image is None, "IMAGE_FORMAT_UNSUPPORTED")
+                    span = size
                     profile.check_range(load_address, size)
                     extra = {}
                 else:
-                    _require(0 < size <= profile.flash_size, "IMAGE_SIZE_INVALID")
-                    erase_address, erase_length = profile.flash_window(load_address, size)
+                    # A HEX file is text: its window is checked, its size only bounded.
+                    span = size if hex_image is None else hex_image["window"]
+                    _require(0 < size <= (profile.flash_size if hex_image is None
+                                          else MAX_HEX_FILE_BYTES), "IMAGE_SIZE_INVALID")
+                    erase_address, erase_length = profile.flash_window(load_address, span)
                     extra = {"target_config": profile.target_config,
                              "erase_address": erase_address, "erase_length": erase_length}
                 if s.provider_route is not None:
-                    _require(size <= s.provider_route["max_image_bytes"], "IMAGE_SIZE_INVALID")
+                    _require(span <= s.provider_route["max_image_bytes"], "IMAGE_SIZE_INVALID")
                 # Only the trusted Runtime stages this exact Job-owned image.
                 # No file path or command is accepted from the caller.
                 path = self.image_root / (s.job_id + ".bin")
@@ -789,7 +840,7 @@ class SiteWorkerCore:
                         and other.image.load_address == load_address)
                     for other in self._sessions.values()
                 ), "PPU_IMAGE_OR_TARGET_CONFLICT")
-                s.image = FlashImage(profile, payload, digest, load_address)
+                s.image = FlashImage(profile, payload, digest, load_address, hex_image)
                 return {"job_id": s.job_id, "icpn": profile.icpn,
                         "image_sha256": digest, "image_size": size,
                         "load_address": load_address, "bound": True, **extra}
@@ -1100,7 +1151,7 @@ class SiteWorkerCore:
                 # Contract: Adapter refused before hardware was touched.
                 safe_to_clear_guard = True
                 raise SiteWorkerDenied("TRANSPORT_DENIED:" + exc.code, _safety(
-                    s, site, op, PRE_HARDWARE_DENIED, exc.code)) from None
+                    s, site, op, PRE_HARDWARE_DENIED, exc.code, **exc.detail)) from None
             except TransportFailed as exc:
                 # Contract: native owner release and SAFE_OFF verified.
                 safe_to_clear_guard = True

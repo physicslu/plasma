@@ -148,6 +148,11 @@ plasmactl program continue --batch-id B --site z2:1
 plasmactl program status --batch-id B --wait
 ```
 
+* `--image` takes raw binary, or Intel HEX by its `.hex` name (physical PPUs only). A
+  HEX file with bytes outside the Flash window ends `BLOCKED` / `TRUNCATION_REQUIRED`
+  before any erase; the answer lists the dropped ranges and the option to add,
+  `--accept-truncation PLAN_SHA256`, to a new submit. A cut run shows `PASS — TRUNCATED`,
+  a HEX run without `verify` shows `PASS — NOT VERIFIED`.
 * `continue` acts only on Sites you name (one POST each, echoing that Site's
   pause `continue_seq`); a Site that is not waiting is refused without a POST,
   and an unnamed waiting Site is never continued. Re-running the same pause is

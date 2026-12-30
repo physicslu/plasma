@@ -190,3 +190,29 @@ for (const answer of [{ answeredRoute: "customer.other" }, { answeredRouteSha: "
   await expect(programmingJobAction(programmingJob(page), "start")).toBeDisabled();
   expect(counters.batches).toHaveLength(1);
 });
+
+test("the physical Console asks before a HEX file is cut, and marks the result", async ({ page }) => {
+  const plan = "7".repeat(64);
+  const counters = await open(page, "/fleet", { truncation: { plan_sha256: plan,
+    dropped: [{ address: 0x08010000, length: 24 }], dropped_bytes: 24 } });
+  await commitProductionSites(page, "mixed", "real", [1]);
+  await chooseCustomerIc(page);
+  await resources(page).selectOption(ROUTE);
+  await page.getByLabel("Production Programming Image file").setInputFiles({
+    name: "own.hex", mimeType: "application/octet-stream", buffer: Buffer.from(":00000001FF\n") });
+  const job = programmingJob(page);
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
+  const notice = page.getByTestId("truncation-notice");
+  await expect(notice).toHaveAttribute("data-truncation", "required", { timeout: 20_000 });
+  await expect(notice).toContainText("24 B · 0x08010000–0x08010017 (24 B)");
+  await expect(programmingJobStatusValue(job)).not.toContainText("SUCCESS");
+  await notice.getByTestId("truncation-accept").click();
+  await expect(page.getByTestId("truncation-confirmation")).toContainText("24 B");
+  await page.getByTestId("confirm-programming-start").click();
+  await expect(programmingJobStatusValue(job)).toHaveText("SUCCESS — TRUNCATED", { timeout: 20_000 });
+  expect(counters.batches).toHaveLength(2);
+  expect(counters.batches[0].body).not.toHaveProperty("truncation_approval");
+  expect(counters.batches[1].body).toMatchObject({ truncation_approval: plan, image_filename: "own.hex",
+    route_id: ROUTE, route_sha256: "d".repeat(64) });
+  await expect(page.locator(".factorySiteLedCard, article").filter({ hasText: "PASS — TRUNCATED" }).first()).toBeVisible();
+});

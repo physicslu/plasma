@@ -90,16 +90,18 @@ covers them.
 
 ### 3.2 Job Image Asset (Firmware) — `plasma.opf.job-image-asset.v1`
 
-`{format, sha256, size, load_address, icpn}`. `format` is `binary` only (same
-vocabulary as `plasma_core.assets.ProgrammingAssetFormat.BINARY`, the only
-validated Image normalizer); a raw binary is one contiguous segment at
-`load_address`, so no segment list exists in v1. HEX/SREC/ELF segments require a
-new contract version. A submitted file whose name declares one of them
-(`NAMED_IMAGE_FORMATS`) is refused with `IMAGE_ASSET_FORMAT_UNSUPPORTED` before a
+`{format, sha256, size, load_address, icpn}`. `format` is `binary` or `intel_hex`
+(vocabulary of `plasma_core.assets.ProgrammingAssetFormat`). A raw binary is one
+contiguous segment at `load_address`. For `intel_hex`, `sha256` and `size` are those
+of the file, `load_address` is the Flash base, the Binding `range` is the allowed
+window, and the Site Worker decodes the sections: no segment list is in the
+descriptor. The decoded plan is `plasma.opf.image-plan.v1` in the Job result (see
+"Intel HEX files" in `docs/development/plasma-manager.md`). A submitted file whose name declares SREC or ELF
+(`NAMED_IMAGE_FORMATS`), or HEX for a Mock PPU, is refused with `IMAGE_ASSET_FORMAT_UNSUPPORTED` before a
 Batch exists; any other name is `binary`. The content is not inspected: an encoded
 file renamed to `.bin` is not detected. `verify_image_asset` fails closed unless the bytes
 match `sha256`/`size` and the declaration fits the Resource constraints:
-same ICPN, `size ≤ max_image_bytes`, `load_address` inside flash and aligned
+same ICPN, `size ≤ max_image_bytes` (`binary`), `load_address` inside flash and aligned
 to `erase_granularity`, end within `flash_size`.
 
 ### 3.3 Job Binding — `plasma.opf.job-image-binding.v1`

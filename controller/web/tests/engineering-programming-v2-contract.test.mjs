@@ -150,21 +150,20 @@ test("Engineering retains explicit Retry while the former Production single-PPU 
   assert.match(retiredProductionRoute, /redirect\("\/fleet"\)/);
 });
 
-test("Engineering advertises only the binary Programming Image or a canonical Bundle", async () => {
+test("Engineering advertises only a BIN or Intel HEX Programming Image or a canonical Bundle", async () => {
   const workspace = await source(WORKSPACE);
   const sharedJob = await source("../app/operator-ui/programming-job-panel.tsx");
   const selector = await source("../app/operator-ui/programming-source-selector.tsx");
 
-  assert.match(sharedJob, /accept=\{image\.accept \?\? "\.bin,application\/octet-stream"\}/);
-  assert.match(selector, /image: "\.bin,application\/octet-stream"/);
+  assert.match(sharedJob, /accept=\{image\.accept \?\? "\.bin,\.hex,application\/octet-stream"\}/);
+  assert.match(selector, /image: "\.bin,\.hex,application\/octet-stream"/);
   assert.match(selector, /bundle: "\.zip,application\/zip"/);
   assert.match(workspace, /accept: PROGRAMMING_SOURCE_ACCEPT\[source\]/);
   assert.match(workspace, /imageLabel=\{t\("programming\.source"\)\}/);
   const catalog = await source("../app/i18n.tsx");
   assert.match(workspace, /t\("programming\.imageHint"\)/);
-  assert.match(catalog, /"programming\.imageHint": "Binary Programming Image \(\.bin\)\./);
-  assert.doesNotMatch(sharedJob, /\.hex/);
-  assert.doesNotMatch(workspace, /\.hex/);
+  assert.match(catalog, /"programming\.imageHint": "Raw binary \(\.bin\) or Intel HEX \(\.hex, physical PPUs only\)\./);
+  for (const text of [sharedJob, selector]) assert.doesNotMatch(text, /\.(?:s19|srec|elf|axf)/);
 });
 
 test("Engineering READ is whole-region Main Flash and Browser owns no numeric range", async () => {

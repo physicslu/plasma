@@ -26,13 +26,14 @@ Deployment profiles (executed by the existing platform backends):
 
 Programming (Manager Batch API only; never a direct PPU write):
   plasmactl program submit --target PPU:SITE[,SITE...] [--target ...] --icpn ICPN
-      (--image BIN | --bundle ZIP | --operations erase --address A --length N)
+      (--image BIN|HEX | --bundle ZIP | --operations erase --address A --length N)
       --journal NEW_FILE [--retry-limit N] [--stop-after-failed-sites N] [--no-wait]
+      [--accept-truncation PLAN_SHA256]   only after a TRUNCATION_REQUIRED result
   plasmactl program status|receipt|stop --batch-id ID
   plasmactl program reconcile (--journal FILE | --start-id ID)
   plasmactl program history --date YYYY-MM-DD
   plasmactl route list|add --file JSON|remove --route-id ID   customer Programming Routes of
-      this Controller (never qualified; Mock PPUs only); then: program submit --route-id ID
+      this Controller (never qualified); then: program submit --route-id ID
   plasmactl work-order submit|show|list|close ...   (then: program submit --work-order ID
       --work-order-revision N --load-seq N; without --load-seq: a session for its Handler)
   plasmactl work-order event --work-order ID --event PresentationReady|UnloadAcknowledged
@@ -179,7 +180,7 @@ def _binding(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--operations", default="erase,program,verify",
                         help="ordered subset of erase,program,verify")
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("--image", type=Path, help="Programming Image (BIN)")
+    source.add_argument("--image", type=Path, help="Programming Image (BIN or Intel HEX)")
     source.add_argument("--bundle", type=Path, help="Programming Bundle v3 archive")
     parser.add_argument("--profile", metavar="ID:REVISION", help="saved Programming Profile revision")
     parser.add_argument("--target-finalization", metavar="POLICY",
@@ -214,6 +215,9 @@ def build_parser() -> argparse.ArgumentParser:
                              "Left out only for a session of an order with --handler")
     submit.add_argument("--address", type=_int, help="erase-only range start")
     submit.add_argument("--length", type=_int, help="erase-only range length")
+    submit.add_argument("--accept-truncation", metavar="PLAN_SHA256",
+                        help="Intel HEX: program only the bytes inside the Flash window, as shown "
+                             "by a Batch that ended TRUNCATION_REQUIRED for this same file")
     submit.add_argument("--retry-limit", type=int, default=0, choices=range(0, 6), metavar="0..5",
                         help="Manager retry of a definite FAIL only (default 0)")
     submit.add_argument("--stop-after-failed-sites", type=int, metavar="N",
@@ -393,7 +397,7 @@ def _program(args: argparse.Namespace) -> int:
             stop_after_failed_sites=args.stop_after_failed_sites,
             repeat=args.repeat, replace_ic=args.replace_ic == "yes",
             profile=args.profile, target_finalization=args.target_finalization,
-            route_id=args.route_id,
+            route_id=args.route_id, accept_truncation=args.accept_truncation,
             work_order=None if args.work_order is None else {
                 key: value for key, value in zip(("work_order_id", "revision", "load_seq"), reference)
                 if value is not None})

@@ -98,7 +98,7 @@ from .programming import (
     MAX_SITES_PER_BATCH, SHARED_CONTROL_FAILURE,
     TARGET_NOT_READY, TARGET_STATE_UNAVAILABLE,
     TARGET_TRANSACTION_UNKNOWN, BatchPreparation, BundleProgrammingWorkflow, JOB_TERMINAL,
-    PROGRAMMING, SITE_DENIED_BEFORE_HARDWARE, ProgrammingError, _Run, _m0_timing, unknown_blocks,
+    IMAGE_REFUSALS, PROGRAMMING, SITE_DENIED_BEFORE_HARDWARE, ProgrammingError, _Run, _m0_timing, unknown_blocks,
 )
 from .bootstrap import (PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN,
                         BootstrapManagerError)
@@ -138,7 +138,9 @@ PLAN_KEYS = frozenset({"icpn", "operations", "operation", "image_base64", "image
                        # once at Batch start; absent: the built-in Profile).
                        "target_finalization", "profile",
                        # Which Route programs the IC; absent: the official one.
-                       "route_id"})
+                       "route_id",
+                       # The one plan of dropped HEX bytes the operator accepted.
+                       "truncation_approval"})
 #: Optional: the content of the customer Route the operator confirmed.
 ROUTE_SHA_KEY = "route_sha256"
 TARGET_KEY = "targets"
@@ -169,7 +171,8 @@ UNIT_STATE = ("status", "outcome", "reason", "failure_domain")
 BATCH_FIXED = frozenset({"schema", "batch_id", "start_id", "targets", "operations",
                          "operation", "source", "icpn", "target_finalization", "profile",
                          "ppu_class", "mock_runtime", "policy", "created_at", "started_at",
-                         "units", "submitted_by", "work_order", "customer_route"})
+                         "units", "submitted_by", "work_order", "customer_route",
+                         "truncation_approval"})
 #: Events that carry a Batch's Cycle History record.
 CYCLE_EVENTS = ("CYCLE.SETTLED", "BATCH.CONTINUE", "BATCH.BLOCKED_DISPATCH")
 #: Events that carry a Production History record.
@@ -223,7 +226,10 @@ def unreleased_ppus(batch: Mapping[str, Any]) -> list[str]:
 def _batch_detail(batch: Mapping[str, Any]) -> str:
     """BATCH.FINISHED summary: the Batch result and its Site totals."""
     outcomes = [unit.get("outcome") for unit in batch.get("units") or []]
-    return _words(batch.get("outcome"), batch.get("reason"), f"SITES {len(outcomes)}",
+    return _words(batch.get("outcome"),
+                  batch.get("outcome") == "PASS" and (note := _batch_image(batch).get("result_note"))
+                  and f"— {note}",
+                  batch.get("reason"), f"SITES {len(outcomes)}",
                   *(f"{name} {outcomes.count(name)}" for name in
                     ("PASS", "FAIL", "PARTIAL", "BLOCKED", "OUTCOME_UNKNOWN")
                     if outcomes.count(name)),
@@ -446,7 +452,8 @@ def _hardware_untouched(run: Mapping[str, Any]) -> bool:
 def _denied_before_hardware(run: Mapping[str, Any]) -> bool:
     """The Manager's own trusted verdict that this Run's Job touched nothing
     (``programming._job_site_safety``): the Site is left as it was."""
-    return (run.get("outcome") == "BLOCKED" and run.get("reason") == SITE_DENIED_BEFORE_HARDWARE
+    return (run.get("outcome") == "BLOCKED"
+            and run.get("reason") in {SITE_DENIED_BEFORE_HARDWARE, *IMAGE_REFUSALS}
             and _hardware_untouched(run))
 
 
@@ -588,6 +595,40 @@ def unit_statistics(unit: Mapping[str, Any]) -> dict[str, int]:
             "retry_attempts": retries}
 
 
+def _image_result(receipt: Mapping[str, Any]) -> dict[str, Any]:
+    """What an operator must see of a HEX file's Job: the bytes outside the
+    Flash window and what a PASS does not prove; nothing for any other Job."""
+    noted = {"result_note": receipt["result_note"]} if receipt.get("result_note") else {}
+    dropped = (receipt.get("image_plan") or {}).get("dropped")
+    if not dropped:
+        return noted
+    return {**noted, "truncation": {
+        "plan_sha256": receipt["image_plan_sha256"], "dropped": dropped,
+        "dropped_bytes": sum(item["length"] for item in dropped),
+        "accepted": receipt["truncation_approval"] == receipt["image_plan_sha256"]}}
+
+
+def _batch_image(batch: Mapping[str, Any]) -> dict[str, Any]:
+    """Every Site runs the one file of the Batch: one statement for all."""
+    records = [record for unit in batch.get("units") or [] for record in (
+        *(unit.get("attempts") or []),
+        ((unit.get("cycle") or {}).get("last") or {}).get("receipt") or {})]
+    return {key: found for key in ("truncation", "result_note")
+            if (found := next((r[key] for r in records if r.get(key)), None))}
+
+
+def _verified_sections(receipt: Mapping[str, Any]) -> dict[str, Any]:
+    """The ranges a HEX Job read back, each with its SHA256: one hash of the
+    whole file does not exist, its decoded bytes are not contiguous."""
+    step = (receipt.get("observed_steps") or {}).get("verify") or {}
+    if receipt.get("image_plan") is None or receipt.get("flash_steps_verified") is not True \
+            or not step:
+        return {}
+    return {"verified_sections": [
+        {"address": address, "length": length, "sha256": digest}
+        for (address, length), digest in zip(step["verify_ranges"], step["readback_sha256s"])]}
+
+
 def _receipt_summary(run: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """The PPU evidence an operator sees for a settled Cycle (no free text)."""
     if not isinstance(run, Mapping):
@@ -611,6 +652,7 @@ def _receipt_summary(run: Mapping[str, Any] | None) -> dict[str, Any] | None:
         "readback_sha256": receipt.get("readback_sha256"),
         "bytes_verified": receipt.get("bytes_verified"),
         "elapsed_ms": receipt.get("elapsed_ms"),
+        **_image_result(receipt), **_verified_sections(receipt),
     }
 
 
@@ -1205,7 +1247,7 @@ class ProgrammingBatchCoordinator:
             outcome=run.get("outcome"), reason=run.get("reason"),
             job_id=receipt.get("job_id") or job.get("job_id"),
             safe_off=receipt.get("safe_off"), safe_off_state=receipt.get("safe_off_state"),
-            finished_at=run.get("updated_at"))
+            finished_at=run.get("updated_at"), **_image_result(receipt))
         if run.get("acknowledged"):
             attempt["acknowledged"] = True
 
@@ -1268,7 +1310,7 @@ class ProgrammingBatchCoordinator:
             unit["cycle"]["settled"] >= unit["cycle"]["planned"] for unit in units)
         attempts = [] if observation else [attempt for unit in units for attempt in unit["attempts"]]
         outcomes = [unit.get("outcome") for unit in units]
-        view = {**batch, "units": units,
+        view = {**batch, "units": units, **_batch_image(batch),
                 # Historical records (before M2) carry no class: unknown.
                 "ppu_class": batch.get("ppu_class") or PPU_CLASS_UNKNOWN,
                 # The CURRENT Cycle's attempts of every Site (live detail);
@@ -1508,6 +1550,8 @@ class ProgrammingBatchCoordinator:
                 "started_at": accepted_at, "finished_at": None,
                 # A verified machine only; local trust is not an identity.
                 **({"submitted_by": caller.actor} if caller else {}),
+                **({"truncation_approval": plan_body["truncation_approval"]}
+                   if "truncation_approval" in plan_body else {}),
                 **({"customer_route": _customer_provenance(
                     plan_body["customer_route"], preparation.prepared.resources)}
                    if "customer_route" in plan_body else {}),

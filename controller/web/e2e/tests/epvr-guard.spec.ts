@@ -134,7 +134,7 @@ test("hardware-path Sites remain fail-closed without a Programming Image in both
   const pmodJob = programmingJob(page);
   const program = productionOperation(page, "P");
   if (!(await program.isChecked())) await program.check();
-  await expect(programmingJobField(pmodJob, "image").locator("[data-image-source]")).toHaveText(/^(Select programming image \(\.bin\)…|選擇燒錄映像檔（\.bin）…)$/);
+  await expect(programmingJobField(pmodJob, "image").locator("[data-image-source]")).toHaveText(/^(Select programming image \(\.bin, \.hex\)…|選擇燒錄映像檔（\.bin、\.hex）…)$/);
   await expect(programmingJobStatusValue(pmodJob)).toHaveText("IMAGE REQUIRED");
   await expect(programmingJobAction(pmodJob, "start")).toBeDisabled();
   expect(submissions(counters)).toBe(0);

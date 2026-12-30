@@ -33,7 +33,7 @@ def raw(obj) -> bytes:
     return (json.dumps(obj, sort_keys=True, separators=(",", ":")) + "\n").encode()
 
 
-def active_set(tmp_path: Path, *, deps=None, content=PAYLOAD):
+def active_set(tmp_path: Path, *, deps=None, content=PAYLOAD, filename="firmware.bin"):
     """Build synthetic, structurally B3-verified on-disk Active Set (NO ZIP)."""
     product = tmp_path / "product"
     stage = product / "assets/staged" / SET_SHA
@@ -42,7 +42,7 @@ def active_set(tmp_path: Path, *, deps=None, content=PAYLOAD):
             raw({"schema": "plasma.ppu.provider-options.v1", "options": {}}),
         f"payload/packages/{PROFILE}/data/plasma-provider.json":
             raw({"schema": "fixture", "target": "STM32F103C8T6"}),
-        f"payload/packages/{FIRMWARE}/data/firmware.bin": content,
+        f"payload/packages/{FIRMWARE}/data/{filename}": content,
     }
 
     def pkg(pid, kind, req):
@@ -86,7 +86,7 @@ def active_set(tmp_path: Path, *, deps=None, content=PAYLOAD):
         "schema": assets.SCHEMA, "generation": 1, "asset_set_sha256": SET_SHA,
     }))
     assert assets.read_active(product)["state"] == "ACTIVE"
-    return product, stage / f"payload/packages/{FIRMWARE}/data/firmware.bin"
+    return product, stage / f"payload/packages/{FIRMWARE}/data/{filename}"
 
 
 def resolve(product, **kw):
@@ -124,6 +124,13 @@ def test_bad_reference_never_resolves_firmware(tmp_path, override):
     product, _ = active_set(tmp_path)
     with pytest.raises(assets.AssetSetError):
         resolve(product, **override)
+
+
+def test_a_stored_hex_file_is_never_taken_as_raw_firmware(tmp_path):
+    """This path programs the stored bytes as they are; the Set itself stays usable."""
+    product, _ = active_set(tmp_path, filename="firmware.hex")
+    with pytest.raises(assets.AssetSetError, match="BUNDLE_FIRMWARE_FILE_INVALID"):
+        resolve(product)
 
 
 def test_firmware_must_depend_on_selected_profile(tmp_path):

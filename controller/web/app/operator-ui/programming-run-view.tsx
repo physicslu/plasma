@@ -1,15 +1,33 @@
 import { useRef, useState } from "react";
-import { getProgrammingBatch, type ProgrammingBatch, type ProgrammingBatchUnit, type ProgrammingRun } from "../engineering/bundle-programming-api";
+import { getProgrammingBatch, type BatchTruncation, type ProgrammingBatch, type ProgrammingBatchUnit, type ProgrammingRun } from "../engineering/bundle-programming-api";
 import { useI18n } from "../i18n";
 import { BootstrapApiError } from "../engineering/ppu-bootstrap-api";
 import { loadAttemptRun, runProgressPercent, runVerdict } from "../programming/managed-programming";
+import { droppedText, hex } from "./truncation-notice";
 import { safeOffLabel } from "../programming/batch-statistics";
 import "./programming-source-selector.css";
 
 function verdictLabel(run: ProgrammingRun, verdict: string): string {
   if (verdict === "OUTCOME_UNKNOWN") return "OUTCOME UNKNOWN";
   if (verdict === "RUNNING") return run.state.toUpperCase();
+  if (verdict === "PASS" && run.receipt?.result_note) return `PASS — ${run.receipt.result_note}`;
   return verdict;
+}
+
+type VerifiedSection = { address: number; length: number; sha256: string };
+
+/** A HEX file is read back range by range; it has no single readback SHA256. */
+function sectionList(sections: VerifiedSection[]) {
+  return sections.map(({ address, length, sha256 }) => (
+    <div key={address}>{hex(address)}–{hex(address + length - 1)} ({length} B) <code>{sha256}</code></div>));
+}
+
+/** The ranges the PPU read back for a HEX file; null: not a HEX file, or not verified. */
+function readBack(receipt: ProgrammingRun["receipt"]): VerifiedSection[] | null {
+  const step = receipt?.image_plan ? receipt.observed_steps?.verify as
+    { verify_ranges?: Array<[number, number]>; readback_sha256s?: string[] } | undefined : undefined;
+  return step?.verify_ranges?.map(([address, length], index) =>
+    ({ address, length, sha256: step.readback_sha256s?.[index] ?? "—" })) ?? null;
 }
 
 /**
@@ -32,8 +50,11 @@ export function ProgrammingRunView({
   const receipt = run.receipt;
   // Diagnostics need a complete Manager plan record.
   const plan = run.plan?.plan_id && run.plan.route && run.plan.job_binding ? run.plan : null;
-  const hex = (value: number) => `0x${value.toString(16).toUpperCase().padStart(8, "0")}`;
   const steps = receipt?.operations ?? [];
+  const sections = readBack(receipt);
+  const dropped = receipt?.image_plan?.dropped ?? [];
+  const droppedPart = dropped.length
+    ? { dropped, dropped_bytes: dropped.reduce((total, item) => total + item.length, 0) } : null;
   return (
     <section aria-label={ariaLabel} className="ppuSiteCard programmingRunView">
       <h4 data-testid="run-outcome" data-run-verdict={verdict}>{verdictLabel(run, verdict)}</h4>
@@ -74,10 +95,15 @@ export function ProgrammingRunView({
             </div>
           ))}
           <dt>Range</dt><dd data-testid="receipt-range">{receipt.range ? `${hex(receipt.range.address)} + ${receipt.range.length} B` : "—"}</dd>
+          {droppedPart && <><dt>Not written (outside the Flash window)</dt>
+            <dd data-testid="receipt-dropped">{droppedText(droppedPart)}</dd></>}
           <dt>Expected Image</dt><dd><code>{receipt.expected_image_sha256 ?? "—"}</code></dd>
           <dt>PPU Observed Image</dt><dd><code>{receipt.observed_image_sha256 ?? "—"}</code></dd>
-          <dt>Readback SHA256</dt><dd data-testid="receipt-readback"><code>{receipt.readback_sha256 ?? "—"}</code></dd>
-          <dt>Verified Bytes</dt><dd data-testid="receipt-bytes">{receipt.bytes_verified ?? "—"} / {receipt.expected_image_size ?? "—"}</dd>
+          <dt>Readback SHA256</dt><dd data-testid="receipt-readback">{sections ? sectionList(sections)
+            : <code>{receipt.image_plan ? "NOT VERIFIED" : receipt.readback_sha256 ?? "—"}</code>}</dd>
+          <dt>Verified Bytes</dt><dd data-testid="receipt-bytes">{receipt.image_plan
+            ? `${receipt.bytes_verified ?? 0} / ${receipt.image_plan.sections.reduce((total, item) => total + item.length, 0)} (decoded; HEX file ${receipt.expected_image_size ?? "—"} B)`
+            : `${receipt.bytes_verified ?? "—"} / ${receipt.expected_image_size ?? "—"}`}</dd>
           <dt>Resources</dt>
           <dd data-testid="receipt-resource">{receipt.resource_reuse ? "Reused" : "Activated"}</dd>
           <dt>Resource SHA256</dt>
@@ -122,6 +148,9 @@ type LastCycleReceipt = NonNullable<NonNullable<NonNullable<ProgrammingBatchUnit
   job_binding_sha256?: string | null;
   resource_set_sha256?: string | null;
   bytes_verified?: number | null;
+  truncation?: BatchTruncation;
+  result_note?: string;
+  verified_sections?: VerifiedSection[];
 };
 
 function receiptTarget(batch: ProgrammingBatch, unit: ProgrammingBatchUnit) {
@@ -252,14 +281,16 @@ export function ProgrammingBatchReceiptLookup({ batchId }: { batchId: string }) 
         {archived && <section aria-label={t("programming.receiptArchived")} data-testid="archived-receipt">
           <p>{t("programming.receiptArchived")}</p>
           <dl>
-            <dt>Outcome</dt><dd>{archived.outcome ?? "—"}</dd>
+            <dt>Outcome</dt><dd>{archived.outcome ?? "—"}{archived.outcome === "PASS" && archived.receipt.result_note ? ` — ${archived.receipt.result_note}` : ""}</dd>
+            {archived.receipt.truncation && <><dt>Not written (outside the Flash window)</dt><dd>{droppedText(archived.receipt.truncation)}</dd></>}
             <dt>Run ID</dt><dd>{archived.receipt.run_id ?? "—"}</dd>
             <dt>Job ID</dt><dd>{archived.receipt.job_id ?? "—"}</dd>
             <dt>Job state</dt><dd>{archived.receipt.job_state ?? "—"}</dd>
             <dt>SAFE_OFF</dt><dd>{safeOffLabel(archived.receipt.safe_off_state, archived.receipt.safe_off)}</dd>
             <dt>Job Binding</dt><dd>{archived.receipt.job_binding_confirmed ? "confirmed" : "NOT confirmed"} · {archived.receipt.job_binding_sha256 ?? "—"}</dd>
             <dt>Resource SHA256</dt><dd>{archived.receipt.resource_set_sha256 ?? "—"}</dd>
-            <dt>Readback SHA256</dt><dd data-testid="archived-readback">{archived.receipt.readback_sha256 ?? "—"}</dd>
+            <dt>Readback SHA256</dt><dd data-testid="archived-readback">{archived.receipt.verified_sections
+              ? sectionList(archived.receipt.verified_sections) : archived.receipt.readback_sha256 ?? "—"}</dd>
             <dt>Verified Bytes</dt><dd>{archived.receipt.bytes_verified ?? "—"}</dd>
           </dl>
         </section>}

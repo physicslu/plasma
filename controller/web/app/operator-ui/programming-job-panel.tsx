@@ -5,8 +5,9 @@ import type { DeviceSearchResult } from "../device-catalog-api";
 import { ICPickerField, type ICPickerFieldProps } from "../devices/ic-picker-field";
 import { useI18n } from "../i18n";
 import { OperatorPanel, OperatorPanelToggle } from "./operator-panel";
-import type { ProgrammingSource } from "../engineering/bundle-programming-api";
+import type { BatchTruncation, ProgrammingSource } from "../engineering/bundle-programming-api";
 import { ProgrammingSourceSelector } from "./programming-source-selector";
+import { droppedText, TruncationNotice } from "./truncation-notice";
 import "./programming-job-controls.css";
 import "./production-workflow-guidance.css";
 
@@ -119,6 +120,7 @@ export function ProgrammingJobPanel({
   startDisabled,
   onStart,
   startConfirmation,
+  truncation = null,
   statusLabel,
   statusValue,
   statusClassName = "",
@@ -154,9 +156,12 @@ export function ProgrammingJobPanel({
   policy: ProgrammingJobPolicy;
   startLabel: string;
   startDisabled: boolean;
-  onStart: () => void | Promise<void>;
+  /** `truncationApproval`: the plan approved for this file and these settings only. */
+  onStart: (truncationApproval?: string) => void | Promise<void>;
   /** Null for Continue: only a new Batch requires confirmation. */
   startConfirmation: { identity: string; file: File | null; rows: readonly [string, string][] } | null;
+  /** The finished Batch's truncation report, if its HEX file did not fit. */
+  truncation?: BatchTruncation | null;
   statusLabel: string;
   statusValue: ReactNode;
   statusClassName?: string;
@@ -168,12 +173,19 @@ export function ProgrammingJobPanel({
   const imageInputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [confirmation, setConfirmation] = useState<typeof startConfirmation>(null);
+  const [approval, setApproval] = useState<BatchTruncation | null>(null);
+  // An approval is valid only for the exact START that was refused.
+  const [started, setStarted] = useState<{ identity: string; file: File | null } | null>(null);
+  const [dismissed, setDismissed] = useState<BatchTruncation | null>(null);
+  const canAccept = Boolean(started && startConfirmation && !startDisabled
+    && started.identity === startConfirmation.identity && started.file === startConfirmation.file);
   const confirmationCurrent = Boolean(confirmation && startConfirmation && !startDisabled
     && confirmation.identity === startConfirmation.identity && confirmation.file === startConfirmation.file);
-  function requestStart() {
+  function requestStart(approved: BatchTruncation | null = null) {
     if (startDisabled) return;
     if (!startConfirmation) { void onStart(); return; }
     if (dialogRef.current?.open) return;
+    setApproval(approved);
     setConfirmation(startConfirmation);
     dialogRef.current?.showModal();
   }
@@ -181,7 +193,9 @@ export function ProgrammingJobPanel({
     if (!dialogRef.current?.open || !confirmationCurrent) return;
     dialogRef.current.close();
     setConfirmation(null);
-    void onStart();
+    setStarted(startConfirmation && { identity: startConfirmation.identity, file: startConfirmation.file });
+    setDismissed(null);
+    void onStart(approval?.plan_sha256);
   }
   const modeLabel = mode === "production" ? "Production" : "Engineering";
   // Single source of the Programming Job numbering for both modes: the fields
@@ -244,7 +258,7 @@ export function ProgrammingJobPanel({
                   ref={imageInputRef}
                   type="file"
                   aria-label={image.inputAriaLabel}
-                  accept={image.accept ?? ".bin,application/octet-stream"}
+                  accept={image.accept ?? ".bin,.hex,application/octet-stream"}
                   hidden
                   disabled={image.inputDisabled}
                   onChange={event => image.onFileChange(event.target.files?.[0] ?? null, event)}
@@ -309,7 +323,7 @@ export function ProgrammingJobPanel({
           data-programming-job-action="start"
           disabled={startDisabled}
           title={disabledStartTitle}
-          onClick={requestStart}
+          onClick={() => requestStart()}
         >
           ▶ {startLabel}
         </button>
@@ -320,9 +334,15 @@ export function ProgrammingJobPanel({
         </div>
         <button type="button" className="programmingJobAbort" data-programming-job-action="abort" disabled={abortDisabled} onClick={() => void onAbort()}>■ {abortLabel}</button>
       </div>
+      {truncation && truncation.plan_sha256 !== dismissed?.plan_sha256 && (
+        <TruncationNotice truncation={truncation} canAccept={canAccept}
+          onAccept={() => requestStart(truncation)} onCancel={() => setDismissed(truncation)} />
+      )}
       <dialog ref={dialogRef} className="programmingStartConfirmation" aria-label={t("programming.confirmTitle")} onClose={() => setConfirmation(null)}>
         <h2>{t("programming.confirmTitle")}</h2>
-        <dl>{confirmation?.rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        <dl>{confirmation?.rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+          {approval && <div data-testid="truncation-confirmation"><dt>{t("programming.truncationRow")}</dt><dd>{droppedText(approval)}</dd></div>}
+        </dl>
         {confirmation && !confirmationCurrent && <p role="status">{t("programming.changed")}</p>}
         <div className="programmingConfirmationActions">
           <button type="button" onClick={() => dialogRef.current?.close()}>{t("programming.cancel")}</button>
