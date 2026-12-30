@@ -1485,18 +1485,19 @@ class DeploymentCoordinator:
         fpga = _fpga_inventory(self._asset_helper(), product, assets, target, _proofs=asset_proofs)
         components.append(fpga["component"])
         checks.extend(fpga["checks"])
-        # Default FPGA Image Library: installed + re-hashed here; loaded only
-        # from the Root journal; qualified only as the catalog grants.
+        # Default FPGA Image Library: installed, and hashed here only when Active;
+        # loaded only from the Root journal; qualified only as the catalog grants.
         loaded = fpga["component"].get("loaded_image") or {}
         try:
-            library = self._asset_helper().fpga_library(product, _proofs=asset_proofs)
+            library = self._asset_helper().fpga_library(
+                product, verify={assets.get("asset_set_sha256")}, _proofs=asset_proofs)
         except Exception as exc:  # noqa: BLE001 - shown as unavailable, never as empty
             library = []
             check("fpga_library", "UNKNOWN", {"error": type(exc).__name__})
         for entry in library:
             grant = (entry.get("catalog") or {}).get("programming")
             component("fpga-library:" + entry["image_id"], version=entry["bin_sha256"], installed=True,
-                      integrity="VERIFIED", running="NOT_APPLICABLE",
+                      integrity="VERIFIED" if entry["verified"] else "NOT_VERIFIED", running="NOT_APPLICABLE",
                       active=(loaded.get("status") == "IMAGE" and loaded.get("image_id") == entry["image_id"]
                               and loaded.get("firmware_sha256") == entry["bin_sha256"]),
                       qualification=("QUALIFIED" if grant else "NOT_VERIFIED"),
@@ -1959,6 +1960,7 @@ class DeploymentCoordinator:
                                        error_message=type(exc).__name__)
                     raise DeploymentError("B3_ACTIVE_SET_PUBLISH_REQUIRES_RECOVERY") from exc
                 self.journal.write(record, "asset_set_active")
+                self._prune_stored_sets(helper)
         except DeploymentError:
             raise
         except Exception as exc:
@@ -1974,6 +1976,14 @@ class DeploymentCoordinator:
         return {"asset_set_sha256": active["asset_set_sha256"],
                 "generation": active["generation"],
                 "already_active": active["already_active"]}
+
+    def _prune_stored_sets(self, helper: ModuleType) -> None:
+        """Inside the lease of a finished activation; its failure changes no result."""
+        try:
+            for name in helper.prune_staged(self.paths.product_root, runtime_quiesced=True):
+                print(f"plasma-stored-set-removed {name}", file=sys.stderr)
+        except Exception as exc:  # noqa: BLE001 - more stored Sets, never a failed activation
+            print(f"plasma-stored-set-cleanup {type(exc).__name__}: {exc}", file=sys.stderr)
 
     def plan_job_fpga(self, requirement: Mapping[str, Any], *,
                       target: Mapping[str, Any] | None,
@@ -2015,7 +2025,9 @@ class DeploymentCoordinator:
             return {"decision": "refuse", "code": "FPGA_ACTIVE_SET_UNTRUSTED",
                     "asset_set_sha256": None, "image_id": None}
         try:
-            library = helper.fpga_library(product) if active_image is None else []
+            # Only a catalogued Image can be chosen here, so only those are hashed.
+            library = helper.fpga_library(product, verify={
+                e["asset_set_sha256"] for e in helper.FPGA_LIBRARY}) if active_image is None else []
         except Exception as exc:  # noqa: BLE001 - an unreadable Library resolves nothing
             return {"decision": "refuse", "code": "FPGA_LIBRARY_UNREADABLE:" + type(exc).__name__,
                     "asset_set_sha256": None, "image_id": None}
@@ -2182,6 +2194,7 @@ class DeploymentCoordinator:
                                    error_message=type(exc).__name__)
                 raise DeploymentError("B3_ACTIVE_SET_PUBLISH_REQUIRES_RECOVERY") from exc
             self.journal.write(record, "fpga_loaded")
+            self._prune_stored_sets(helper)
         return ({
             "requested": True, "result": "fpga_loaded",
             "fpga_image_id": outcome["fpga_image_id"],

@@ -1127,7 +1127,8 @@ def test_component_plan_reports_the_release_tree_decision(action, expected):
 
 
 def test_platform_inventory_lists_the_fpga_library_with_its_own_qualification(tmp_path, monkeypatch):
-    """B04-01: Library Images are installed + verified; Active only if loaded; Qualified only by grant."""
+    """B04-01: Library Images are installed; verified only if hashed in this read
+    (#2050); Active only if loaded; Qualified only by grant."""
     monkeypatch.setattr(deployment.platform, "machine", lambda: "armv7l")
     *_ignored, coordinator = _inventory_device(tmp_path)
     helper = coordinator._asset_helper()
@@ -1136,7 +1137,8 @@ def test_platform_inventory_lists_the_fpga_library_with_its_own_qualification(tm
     def library(_product, **kwargs):
         return [{"asset_set_sha256": e["asset_set_sha256"], "image_id": e["image_id"],
                  "bin_sha256": e["bin_sha256"], "board_id": "pynq-z2", "fpga_part": "xc7z020clg400-1",
-                 "mmio_resources": ["swd-v5-site1"], "catalog": e} for e in (swd, uni)]
+                 "mmio_resources": ["swd-v5-site1"], "catalog": e, "verified": e is swd}
+                for e in (swd, uni)]
     monkeypatch.setattr(helper, "fpga_library", library)
     coordinator._asset_helper = lambda: helper
     state = tmp_path / "fpga-state.json"
@@ -1152,6 +1154,7 @@ def test_platform_inventory_lists_the_fpga_library_with_its_own_qualification(tm
                                           "operations": ["erase", "program", "verify"]}
     # Loaded and approved, but not qualified for programming.
     assert (u["active"], u["qualification"], u["detail"]["approved_default"]) == (True, "NOT_VERIFIED", True)
+    assert u["integrity"] == "NOT_VERIFIED"
     checks = {item["check"]: item["result"] for item in inventory["compatibility"]}
     assert checks["fpga_library_target:" + swd["image_id"]] == "PASS"
 

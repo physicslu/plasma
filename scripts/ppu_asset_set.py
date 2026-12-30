@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import re
 import socket
 import stat
@@ -20,7 +21,7 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Collection, Mapping
 
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 SCHEMA = "plasma.ppu.active-assets.v1"
@@ -98,11 +99,14 @@ def _inventory_fingerprint(root: Path) -> tuple:
                  for path in [root, *sorted(root.rglob("*"))] for info in [path.lstat()])
 
 
-def verify_staged(product_root: Path, asset_set_sha256: str, *, _proofs: dict | None = None) -> dict[str, Any]:
+def verify_staged(product_root: Path, asset_set_sha256: str, *, _proofs: dict | None = None,
+                  _listing: bool = False) -> dict[str, Any]:
     """Independently verify an immutable B3 Set before use or activation.
 
     This validates exact stored files, not the Console's identity claim.
     B3 already checked the complete original ZIP and device-specific target.
+    ``_listing`` is for the inventory only: the Manifest, file set and sizes are
+    checked, the Package contents are not hashed, and it proves nothing for a use.
     """
     if type(asset_set_sha256) is not str or not HEX64.fullmatch(asset_set_sha256):
         raise AssetSetError("ASSET_SET_SHA_INVALID")
@@ -110,6 +114,8 @@ def verify_staged(product_root: Path, asset_set_sha256: str, *, _proofs: dict | 
     target = staged / asset_set_sha256
     if target.is_symlink() or not target.is_dir():
         raise AssetSetError("ASSET_SET_NOT_STAGED")
+    if _listing:
+        _proofs = None  # a listing is never kept as a proof
     # Inventory passes a fresh per-request dictionary. Cache only a successful
     # full proof with unchanged filesystem identity; no programming caller uses it.
     key = (str(product_root), asset_set_sha256)
@@ -153,7 +159,8 @@ def verify_staged(product_root: Path, asset_set_sha256: str, *, _proofs: dict | 
                 if parent.is_symlink() or not parent.is_dir():
                     raise AssetSetError("ASSET_SET_PARENT_UNTRUSTED")
             if (dest.is_symlink() or not dest.is_file()
-                    or dest.stat().st_size != size or _digest(dest) != checksum):
+                    or dest.stat().st_size != size
+                    or (not _listing and _digest(dest) != checksum)):
                 raise AssetSetError("ASSET_SET_FILE_MISMATCH")
             expected.add(name)
     if receipt.get("files_verified") != len(expected) - 2:
@@ -180,7 +187,7 @@ def verify_staged(product_root: Path, asset_set_sha256: str, *, _proofs: dict | 
         "manifest_sha256": receipt["manifest_sha256"],
         "package_count": len(manifest["packages"]),
         "file_count": receipt["files_verified"],
-        "state": "VERIFIED",
+        "state": "LISTED" if _listing else "VERIFIED",
     }
     if _proofs is not None:
         if _inventory_fingerprint(target) != fingerprint:
@@ -463,30 +470,19 @@ def held_runtime_asset_lease(
         yield record["result"]
 
 
-def bundle_has_fpga_image(product_root: Path, asset_set_sha256: str, *, _proofs: dict | None = None) -> bool:
+def bundle_has_fpga_image(product_root: Path, asset_set_sha256: str, *, _proofs: dict | None = None,
+                          _listing: bool = False) -> bool:
     """True when the verified staged Set carries an ``fpga-image`` Package."""
-    verify_staged(product_root, asset_set_sha256, _proofs=_proofs)
+    verify_staged(product_root, asset_set_sha256, _proofs=_proofs, _listing=_listing)
     _, staged, _ = _root(product_root)
     manifest = _json_file(staged / asset_set_sha256 / "manifest.json")
     return any(type(p) is dict and p.get("kind") == "fpga-image"
                for p in manifest["packages"])
 
 
-def resolve_staged_fpga_handoff(
-    product_root: Path, asset_set_sha256: str, *, _proofs: dict | None = None,
-) -> dict[str, Any]:
-    """Resolve the FPGA handoff of a just-installed immutable B3 Set.
-
-    The Bundle itself selects the Image: exactly one ``fpga-image`` Package.
-    The Set need
-    not be Active yet: B3 ``fpga_load`` publishes ``active.json`` only after
-    Root Identity PASS. This performs NO installation or load; the protected
-    Root re-derives and re-verifies everything independently from the Set
-    SHA-256 alone. Never pass Bundle-defined absolute paths to Root.
-    """
-    stage = verify_staged(product_root, asset_set_sha256, _proofs=_proofs)
-    _, staged, _ = _root(product_root)
-    target = staged / stage["asset_set_sha256"]
+def _declared_fpga_image(target: Path) -> dict[str, Any]:
+    """The one FPGA Image a staged Set declares. It proves no content:
+    ``resolve_staged_fpga_handoff`` adds the hashes that a use needs."""
     manifest = _json_file(target / "manifest.json")
     packages = manifest["packages"]
     fpga_packages = [p for p in packages if type(p) is dict and p.get("kind") == "fpga-image"]
@@ -509,12 +505,6 @@ def resolve_staged_fpga_handoff(
         raise AssetSetError("ASSET_HANDOFF_REQUIRES_PREBUILT_BIN_AND_HWH")
     image = binaries[0]
     hwh = hwhs[0]
-    # Without a request's proofs every file is hashed again at its use. With
-    # them, verify_staged hashed these exact entries in this request and the
-    # unchanged tree is proven once, after the last read below.
-    if _proofs is None and _digest(target / image["path"]) != image["sha256"]:
-        raise AssetSetError("ASSET_HANDOFF_IMAGE_CHANGED")
-
     candidates = []
     for entry in files_with_suffix(".json"):
         image_manifest = _json_file(target / entry["path"], max_bytes=8192)
@@ -535,13 +525,47 @@ def resolve_staged_fpga_handoff(
             or paired.get("firmware_name") == paired.get("recovery_name")
             or type(paired.get("abi_version")) is not int):
         raise AssetSetError("ASSET_HANDOFF_FPGA_MANIFEST_INCOMPATIBLE")
+    return {
+        "package_id": fpga["id"],
+        "package_version": fpga["version"],
+        "image_id": paired["image_id"],
+        "bin_relative_path": image["path"],
+        "bin_sha256": image["sha256"],
+        "hwh_relative_path": hwh["path"],
+        "hwh_sha256": hwh["sha256"],
+        "manifest_relative_path": entry["path"],
+        "manifest_sha256": entry["sha256"],
+        "board_id": paired["board_id"],
+        "fpga_part": paired["fpga_part"],
+        "abi_version_claim": paired["abi_version"],
+    }
+
+
+def resolve_staged_fpga_handoff(
+    product_root: Path, asset_set_sha256: str, *, _proofs: dict | None = None,
+) -> dict[str, Any]:
+    """Resolve the FPGA handoff of a just-installed immutable B3 Set.
+
+    The Bundle itself selects the Image: exactly one ``fpga-image`` Package.
+    The Set need
+    not be Active yet: B3 ``fpga_load`` publishes ``active.json`` only after
+    Root Identity PASS. This performs NO installation or load; the protected
+    Root re-derives and re-verifies everything independently from the Set
+    SHA-256 alone. Never pass Bundle-defined absolute paths to Root.
+    """
+    stage = verify_staged(product_root, asset_set_sha256, _proofs=_proofs)
+    _, staged, _ = _root(product_root)
+    target = staged / stage["asset_set_sha256"]
+    image = _declared_fpga_image(target)
     # The root loader independently owns the full FPGA Manifest schema,
     # ABI/Identity/UIO validation and actual /lib/firmware authorization.
     # This handoff never replaces or bypasses those protections.
-    if _proofs is None and _digest(target / entry["path"]) != entry["sha256"]:
-        raise AssetSetError("ASSET_HANDOFF_MANIFEST_CHANGED")
-    if _proofs is None and _digest(target / hwh["path"]) != hwh["sha256"]:
-        raise AssetSetError("ASSET_HANDOFF_HWH_CHANGED")
+    # Without a request's proofs every file is hashed again at its use. With
+    # them, verify_staged hashed these exact entries in this request and the
+    # unchanged tree is proven once, after the last read.
+    for name, code in (("bin", "IMAGE"), ("manifest", "MANIFEST"), ("hwh", "HWH")):
+        if _proofs is None and _digest(target / image[f"{name}_relative_path"]) != image[f"{name}_sha256"]:
+            raise AssetSetError(f"ASSET_HANDOFF_{code}_CHANGED")
     if (_proofs is not None and _inventory_fingerprint(target)
             != _proofs[(str(product_root), asset_set_sha256)][0]):
         raise AssetSetError("ASSET_HANDOFF_SET_CHANGED")
@@ -549,20 +573,7 @@ def resolve_staged_fpga_handoff(
         "schema": "plasma.ppu.fpga-asset-handoff.v1",
         "status": "VERIFIED_NOT_LOADED",
         "asset_set_sha256": asset_set_sha256,
-        "fpga_image": {
-            "package_id": fpga["id"],
-            "package_version": fpga["version"],
-            "image_id": paired["image_id"],
-            "bin_relative_path": image["path"],
-            "bin_sha256": image["sha256"],
-            "hwh_relative_path": hwh["path"],
-            "hwh_sha256": hwh["sha256"],
-            "manifest_relative_path": entry["path"],
-            "manifest_sha256": entry["sha256"],
-            "board_id": paired["board_id"],
-            "fpga_part": paired["fpga_part"],
-            "abi_version_claim": paired["abi_version"],
-        },
+        "fpga_image": image,
         "root_hardware_validation": "NOT_RUN",
         "fpga_install": "NOT_RUN",
         "fpga_load": "NOT_RUN",
@@ -693,6 +704,41 @@ def activate_verified(
     }
 
 
+#: Stored Sets kept on a PPU. An older one is sent again when it is needed.
+STAGED_SET_LIMIT = 100
+
+
+def prune_staged(product_root: Path, *, runtime_quiesced: bool = False,
+                 limit: int = STAGED_SET_LIMIT) -> list[str]:
+    """Remove the oldest stored Sets above ``limit`` (#2050).
+
+    Same rule as ``activate_verified``: only under the Coordinator lock and a
+    held Runtime lease, so no Site works. The Active Set, the one before it and
+    every catalogued Set stay; without a readable Active record nothing goes.
+    """
+    if runtime_quiesced is not True:
+        raise AssetSetError("ASSET_SET_RUNTIME_QUIESCE_NOT_QUALIFIED")
+    _assets, staged, active = _root(product_root)
+    record = _json_file(active)
+    current, previous = record["asset_set_sha256"], record["previous_asset_set_sha256"]
+    if not (staged / current).is_dir() or not (previous is None or HEX64.fullmatch(previous)):
+        raise AssetSetError("ASSET_SET_ACTIVE_RECORD_INVALID")
+    kept = {current, previous, *(entry["asset_set_sha256"] for entry in FPGA_LIBRARY)}
+    stored = sorted((path.stat().st_mtime_ns, path.name) for path in staged.iterdir()
+                    if HEX64.fullmatch(path.name) and path.is_dir() and not path.is_symlink())
+    excess = max(0, len(stored) - limit)
+    removed = [name for _age, name in stored if name not in kept][:excess]
+    for name in removed:
+        # The name goes first: an interrupted removal is never half a Set.
+        (staged / name).rename(staged / f".{name}.removed")
+    for path in staged.glob(".*.removed"):
+        if sys.platform == "win32":  # a read-only file cannot be deleted there
+            for item in path.rglob("*"):
+                item.chmod(0o600)
+        shutil.rmtree(path)
+    return removed
+
+
 # --- DEP-B B04: Default FPGA Image Library and Job-driven resolution -------
 #
 # The Library is the set of verified immutable staged Sets on this PPU that
@@ -745,8 +791,14 @@ def _catalog_entry(handoff_image: Mapping[str, Any], asset_set_sha256: str) -> d
     return None
 
 
-def fpga_library(product_root: Path, *, _proofs: dict | None = None) -> list[dict[str, Any]]:
-    """Every verified staged Set with one FPGA Image, re-hashed on each read."""
+def fpga_library(product_root: Path, *, verify: Collection[str | None] | None = None,
+                 _proofs: dict | None = None) -> list[dict[str, Any]]:
+    """Every staged Set with one FPGA Image.
+
+    Without ``verify`` all contents are hashed. With it only those Sets are; the
+    others are listed with ``verified: False``, which proves nothing for a use:
+    activation, Job resolution and the Root load each verify a Set again (#2050).
+    """
     _assets, staged, _active = _root(product_root)
     entries: list[dict[str, Any]] = []
     if not staged.is_dir():
@@ -754,11 +806,13 @@ def fpga_library(product_root: Path, *, _proofs: dict | None = None) -> list[dic
     for candidate in sorted(staged.iterdir()):
         if not HEX64.fullmatch(candidate.name) or candidate.is_symlink() or not candidate.is_dir():
             continue
+        listing = verify is not None and candidate.name not in verify
         try:
-            if not bundle_has_fpga_image(product_root, candidate.name, _proofs=_proofs):
+            if not bundle_has_fpga_image(product_root, candidate.name, _proofs=_proofs, _listing=listing):
                 continue
-            image = resolve_staged_fpga_handoff(product_root, candidate.name, _proofs=_proofs)["fpga_image"]
-            entries.append(_job_image(candidate, image))
+            image = (_declared_fpga_image(candidate) if listing else resolve_staged_fpga_handoff(
+                product_root, candidate.name, _proofs=_proofs)["fpga_image"])
+            entries.append({**_job_image(candidate, image), "verified": not listing})
         except AssetSetError:
             continue  # damaged or foreign: never a resolution candidate
     return entries
