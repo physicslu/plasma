@@ -350,12 +350,22 @@ jobs:
             --volume "$runtime:/runtime:ro" \
             arm32v7/python@sha256:45eb5cbc14fe248e7598eb23a5a61424d44e556aed3efa955dfab2ac9a67d91c \
             python -I -S -B -c 'import sys; sys.path.insert(0, "/runtime/ppu/ppu.pyz"); from pathlib import Path; from plasma_interfaces.pin_router import load_library; from plasma_interfaces.axi_spi import SCK_HZ, FIFO_DEPTH, site_apertures; assert (SCK_HZ, FIFO_DEPTH) == (781250, 256); assert site_apertures(2)[0].base == 0x43210000; load_library(Path("/runtime/ppu/native/libplasma_pin_router.so")); print("ARMv7 native Pin Router layout PASS")'
-          # The packaged STM32F1 Programmer starts on ARMv7 and refuses an
-          # empty command line before it opens any device.
-          docker run --rm --platform linux/arm/v7 --volume "$runtime:/runtime:ro" \
+          # The STM32F1 Programmer, extracted by the installer of the PPU (which
+          # keeps the execute permission), starts on ARMv7 and refuses an empty
+          # command line before it opens any device.
+          python - "${{ steps.release.outputs.archive }}" "$RUNNER_TEMP/plasma-ppu-installed" <<'PY'
+          import importlib.util, sys
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location("installer", "ps/utilities/install/ppu-z2-installer.py")
+          installer = importlib.util.module_from_spec(spec)
+          sys.modules["installer"] = installer
+          spec.loader.exec_module(installer)
+          installer._extract_verified_tar(Path(sys.argv[1]), Path(sys.argv[2]))
+          PY
+          docker run --rm --platform linux/arm/v7 \
+            --volume "$RUNNER_TEMP/plasma-ppu-installed/plasma-release/runtime:/runtime:ro" \
             arm32v7/python@sha256:45eb5cbc14fe248e7598eb23a5a61424d44e556aed3efa955dfab2ac9a67d91c \
-            sh -c '/runtime/ppu/native/plasma-stm32f1; test $? -eq 2' | tee /dev/stderr |
-            grep -qx 'PLASMA_ERROR=ARGUMENT_INVALID'
+            sh -c '/runtime/ppu/native/plasma-stm32f1; test $? -eq 2' | grep -x 'PLASMA_ERROR=ARGUMENT_INVALID'
 
       - name: Run one-command PPU Network Phase 1 acceptance
         if: needs.route-ppu-network.outputs.network_changed == 'true'
