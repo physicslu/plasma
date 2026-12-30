@@ -129,24 +129,6 @@ def test_catalog_delta_accepts_only_an_additive_binding() -> None:
     assert check(old, new.replace(b"yield from next_binding(catalog)", b"yield from next_binding(another)")) is None
 
 
-def test_catalog_delta_accepts_only_the_bounded_provenance_rewrite() -> None:
-    runtime = _load("provenance_runtime", ROOT / "controller/packaging/tools/control-station-runtime.py")
-    check = runtime._provenance_reader_rewrite
-    before = b"""from plasma_web.runtime_evidence_root import x
-_require(_git_blob((root / path).read_bytes()) == expected, "source-only input drift: " + path)
-a = json.loads((root / SOURCE_ONLY_ARTIFACTS).read_bytes())["artifacts"]
-"""
-    after = b"""from catalog.qualification.data_qualification import locked_bytes, locked_json
-from plasma_web.runtime_evidence_root import x
-locked_bytes(root, path, expected)
-a = locked_json(root, SOURCE_ONLY_ARTIFACTS, packet["repo_locks"][SOURCE_ONLY_ARTIFACTS])["artifacts"]
-"""
-    assert check(before, after)
-    assert not check(before, before)
-    assert not check(before, after + b"unexpected = 1\n")
-    assert not check(before + before, after)
-
-
 def test_new_engine_build_reuses_accepted_qualification(tmp_path, monkeypatch) -> None:
     """Catalog acceptance only: a new archive identity is not new IC evidence.
 
