@@ -69,6 +69,10 @@ enum { DP_ABORT = 0x0, DP_CTRL = 0x4, DP_SELECT = 0x8, DP_RDBUFF = 0xC,
 #define SWD_STATUS_NEED_RESET 2u
 #define SWD_STATUS_WAIT 3u
 
+/* Never merge, never in a formal release (issue 2039, steps H2 to H4). The
+ * release check looks for this text in every packaged file. */
+#define TEST_BUILD "PLASMA_TEST_BUILD=I2039_NATIVE_WAIT_NEVER_RELEASE"
+
 static struct plasma_swd_fifo *swd;
 static int queue_rc;
 static uint32_t csw;
@@ -103,7 +107,7 @@ int plasma_swd_openocd5088_bind_guarded(struct plasma_swd_fifo *site,
         return -1;
     swd = site;
     site_read32 = site->io.read32;
-    site->io.read32 = read_without_repeat;
+    (void)read_without_repeat; /* TEST BUILD ONLY: the core repeats a refused command */
     return 0;
 }
 
@@ -341,6 +345,19 @@ static int erase(uint32_t at, uint32_t length)
     return 0;
 }
 
+/* TEST BUILD ONLY: sticky flags after a queue of writes. WDATAERR means that the
+ * port dropped a write that it had accepted. */
+static int report_flags(int rc)
+{
+    uint32_t v = 0;
+    get(false, DP_CTRL, &v);
+    const int read = flush();
+    printf("PLASMA_TEST_CTRL_STAT queue_rc=%d read_rc=%d value=0x%08x wdataerr=%u stickyerr=%u "
+           "stickyorun=%u\n", rc, read, (unsigned)v, (unsigned)(v >> 7 & 1u),
+           (unsigned)(v >> 5 & 1u), (unsigned)(v >> 1 & 1u));
+    return rc || read || (v & 0xA2u) ? -1 : 0;
+}
+
 /* The Flash takes half-words. The other byte of an odd edge is written as 0xFF:
  * the chip refuses (PGERR) a half-word that is not erased, so a programmed
  * neighbour cannot change. */
@@ -358,7 +375,7 @@ static int program(uint32_t at, uint32_t length, const uint8_t *data)
             put_half_word((low | high << 8) << (8 * (a & 2u)));
         }
         get(false, DP_RDBUFF, NULL);
-        if (flush())
+        if (report_flags(flush()))
             return fail("SWD_TRANSFER_FAILED");
         if (flash_ready(100, "FLASH_PROGRAM_ERROR"))
             return -1;
@@ -491,7 +508,8 @@ int main(int argc, char **argv)
     uint32_t half = (50000u + (uint32_t)khz - 1u) / (uint32_t)khz;
     half = half < PLASMA_SWD_HALF_MIN ? PLASMA_SWD_HALF_MIN
          : half > PLASMA_SWD_HALF_MAX ? PLASMA_SWD_HALF_MAX : half;
-    half_word_clocks = (HALF_WORD_NS / 20u + half - 1u) / half; /* one clock: 20 ns * half */
+    half_word_clocks = 0; /* TEST BUILD ONLY: no pause between half-words, to force WAIT */
+    puts(TEST_BUILD);
     int rc = plasma_swd_ps_owner_set_half_period(half);
     if (rc || connect_target(&dpidr))
         rc = fail("TARGET_NOT_CONNECTED");
