@@ -34,34 +34,7 @@ def accepted_result_shard(manifest: Path, manufacturer: str, family: str) -> Pat
 
 
 _ENGINE_PIN_PATH = "release/plasma-openocd-engine-artifacts.json"
-
-
-def _engine_pin_dependency_digest(raw: bytes) -> str:
-    """Archive identity is not programming applicability; retain every other pin input."""
-    from catalog.qualification.data_qualification import _strict_json
-
-    pins = _strict_json(raw)
-    if (not isinstance(pins, dict)
-            or pins.get("schema") != "plasma.openocd.unified-engine-artifact-pins.v1"
-            or not isinstance(pins.get("artifacts"), dict)
-            or set(pins["artifacts"]) != {"x86_64", "armv7l"}):
-        raise DeviceCatalogIntegrityError("unproved Engine artifact pin schema")
-    # Only the delivery archive identity and documented descriptive metadata
-    # are excluded. Payload, admission, build inputs, binary, Engine ID and
-    # any additional engineering fields remain in the comparison.
-    pins.pop("comment", None)
-    pins.pop("provenance", None)
-    for artifact in pins["artifacts"].values():
-        if (not isinstance(artifact, dict)
-                or not isinstance(artifact.get("engine_id"), str)
-                or not artifact["engine_id"]
-                or any(not isinstance(artifact.get(key), str) or not _SHA256.fullmatch(artifact[key])
-                       for key in ("artifact_sha256", "payload_sha256", "admission_sha256",
-                                   "build_inputs_sha256", "binary_sha256"))):
-            raise DeviceCatalogIntegrityError("unproved Engine artifact pin fields")
-        artifact.pop("artifact_sha256")
-    return hashlib.sha256(json.dumps(pins, sort_keys=True, separators=(",", ":"),
-                                     allow_nan=False).encode()).hexdigest()
+_ENGINE_EVIDENCE_PATH = "release/openocd-qualification/engine-evidence-v1.json"
 
 
 def _historical_engine_pin(root, expected):
@@ -90,11 +63,13 @@ def _historical_engine_pin(root, expected):
 
 
 def _equivalent_historical_engine_pin(root: Path, current: bytes, expected: str) -> bytes:
+    """Return the authentic pin that the evidence was made with (ADR-0002).
+
+    It is never compared with the current pin, which has its own checks."""
     from plasma_web.device_catalog import _git_blob_sha
 
     original = _historical_engine_pin(root, expected)
-    if (_git_blob_sha(original) != expected
-            or _engine_pin_dependency_digest(original) != _engine_pin_dependency_digest(current)):
+    if _git_blob_sha(original) != expected:
         raise DeviceCatalogIntegrityError("accepted result source lock drift: " + _ENGINE_PIN_PATH)
     return original
 
@@ -215,6 +190,8 @@ def _canonical_input_delta(base_manifest, manifest, old, current, changed):
 # These existing CI consumers read Catalog evidence; they do not own it.
 # A path that is claimed as an input on either side is still verified.
 _CATALOG_CI_CONSUMERS = frozenset({
+    # Evidence of the current Engine build; no Exact result is locked to it.
+    "release/openocd-qualification/engine-evidence/armv7l.json",
     "data/device-catalog/research/adr0002_st_phase1_information_v1.py",
     "data/device-catalog/research/test_adr0002_st_phase1_information_v1.py",
     "data/device-catalog/research/test_validate_st_c5_exact_loader_matrix_v1.py",
@@ -475,12 +452,14 @@ def validate_accepted_catalog_delta(base_manifest: Path, manifest: Path, changed
             _validate_exact_identity_source(row, row, set(), set(), None, mcp_identity=source[name])
         touched.remove(saml_original)
     # _read_accepted_results has independently authenticated every original
-    # lock on both sides. Only a proven archive-only re-pin can leave the
-    # existing Exact dependency resolver untouched.
-    if _ENGINE_PIN_PATH in touched and (
-            _engine_pin_dependency_digest((old_root / _ENGINE_PIN_PATH).read_bytes())
-            == _engine_pin_dependency_digest((new_root / _ENGINE_PIN_PATH).read_bytes())):
-        touched.remove(_ENGINE_PIN_PATH)
+    # lock on both sides. A new Engine build does not touch any Exact result.
+    touched.discard(_ENGINE_PIN_PATH)
+    if _ENGINE_EVIDENCE_PATH in touched:
+        # Reviewed packets name receipts in this file; those must stay as they are.
+        kept, now = (json.loads((root / _ENGINE_EVIDENCE_PATH).read_bytes())["route_acceptance"]
+                     for root in (old_root, new_root))
+        if now["routes"] == kept["routes"] and kept["sources"].items() <= now["sources"].items():
+            touched.remove(_ENGINE_EVIDENCE_PATH)
     load_scope, refreshed = (), {}
     if touched or changed_exact:
         from catalog.qualification.data_qualification import affected_source_qualification, qualification_dependency_owners
