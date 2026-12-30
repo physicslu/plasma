@@ -110,7 +110,7 @@
     "batch_sha256": "b9d6544a5693722ace05117c5e6dd7a6b6154ab50236d499a1c34f0260a71cd1",
     "fpga_state": "docs/evidence/swd-wait-l3-stm32f103c8t6-2026-12-30/fpga-state.json",
     "fpga_state_sha256": "615f57e320f618d8a6c5ed7c7607785b8a949ac7750ad0feb630b32cc75d41b7",
-    "hil_report": "docs/evidence/swd-wait-l3-stm32f103c8t6-2026-12-30/README.md"
+    "hil_report": "docs/development/l3-stm32f103c8t6-swd-wait-20261230.md"
    },
    "limitations": [
     "One Site 1 direct-wire E/P/V Job at 2 MHz in Batch d8111b3f0fa9e7e1e2736042f537b8a3; the other Site ran its own Job in the same Batch.",
@@ -174,7 +174,7 @@
     "batch_sha256": "b9d6544a5693722ace05117c5e6dd7a6b6154ab50236d499a1c34f0260a71cd1",
     "fpga_state": "docs/evidence/swd-wait-l3-stm32f103c8t6-2026-12-30/fpga-state.json",
     "fpga_state_sha256": "615f57e320f618d8a6c5ed7c7607785b8a949ac7750ad0feb630b32cc75d41b7",
-    "hil_report": "docs/evidence/swd-wait-l3-stm32f103c8t6-2026-12-30/README.md"
+    "hil_report": "docs/development/l3-stm32f103c8t6-swd-wait-20261230.md"
    },
    "limitations": [
     "One Site 2 direct-wire E/P/V Job at 2 MHz in Batch d8111b3f0fa9e7e1e2736042f537b8a3; the other Site ran its own Job in the same Batch.",
