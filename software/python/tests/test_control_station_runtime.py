@@ -56,6 +56,9 @@ def test_build_runtime_creates_console_manager_manifest_and_license(tmp_path: Pa
     assert "PLASMA_RUNTIME_EVIDENCE_ROOT" not in entrypoint
     catalog = output / "manager" / "catalog"
     assert (catalog / "product.sqlite3").is_file()
+    # The approved FPGA Image of the Official Config, byte for byte (#2052).
+    image = "data/opf/programming-routes/official/z2-swd-opp-v1-cd216fca3509.zip"
+    assert (catalog / image).read_bytes() == (ROOT / image).read_bytes()
     assert (catalog / "product-revision.json").is_file()
     assert not (catalog / "data/device-catalog").exists()
     assert not (catalog / "docs").exists()

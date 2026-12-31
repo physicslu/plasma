@@ -24,7 +24,7 @@ from plasma_manager.programming_profiles import ProgrammingProfileService
 from plasma_opf import bundle_v3, profile_v2
 
 from .test_bundle_programming_workflow import (
-    CLOCK, EXTRA_RESOURCES, ICPN, ROUTES, custom_fpga_bundle, image)
+    EXTRA_RESOURCES, ICPN, ROUTES, custom_fpga_bundle, image)
 from .test_native_stm32f1_programmer import ROUTE as NATIVE_ROUTE
 from .test_programming_batch_targets import one, rig
 from .test_programming_profile_editor import (  # noqa: F401 - fixtures
@@ -564,4 +564,34 @@ def test_the_preparation_of_a_project_is_the_one_every_batch_uses(bench):
     request.pop("retry_limit")
     prepared = bench.workflow._prepared_for(BatchPreparation(), {**request, "site_id": 1})
     assert prepared.resources[1] == project["bundle"]["resource_set_sha256"]
-    assert CLOCK is not None
+
+
+def test_the_real_ppu_code_admits_the_bundle_and_loads_exactly_its_image(bench, tmp_path):
+    """Real B1/B3 and FPGA decision of the PPU; only the programming engine is faked."""
+    from contextlib import nullcontext
+
+    from .test_ppu_b3_z2_install_gate1 import b3_request, make_coordinator
+
+    project = save(bench)
+    archive = bench.projects._archive(project["project_id"],
+                                      bench.projects._load(project["project_id"]))
+    path = tmp_path / "project.zip"
+    path.write_bytes(archive)
+    ppu = make_coordinator(tmp_path / "ppu")
+    ppu.execute_bundle_v3_install(b3_request(path, project["bundle"]["sha256"]))
+    ppu.activate_staged_asset_set(project["bundle"]["sha256"], quiescence_lease=nullcontext)
+    identity = ppu._asset_helper().read_active_resource_identity(ppu.paths.product_root)
+    assert identity["resource_set_sha256"] == project["bundle"]["resource_set_sha256"]
+    ppu._site_engine = lambda: SimpleNamespace(selected_identity=lambda **_: {
+        "selection": "READY", "driver_abi": 5, "adapter_driver": "plasma_swd"})
+    target = bundle_v3.load_route(ROUTES / "z2-site2-stm32f103c8t6-operations.json").target
+
+    def decide(*sites, operations=FULL):
+        return ppu.plan_job_fpga({"site_ids": list(sites), "operations": operations},
+                                 target=target, root_state=tmp_path / "fpga-state.json")
+    chosen = decide(1, 2)
+    assert (chosen["decision"], chosen["image_id"], chosen["asset_set_sha256"]) == (
+        "switch", "z2-swd-opp-v1-cd216fca3509", project["bundle"]["sha256"])
+    # The approved scope of this Image stays the PPU's: two Sites, no read.
+    assert decide(3)["decision"] == "refuse"
+    assert decide(1, operations=["read"])["code"] == "FPGA_IMAGE_NOT_QUALIFIED"
