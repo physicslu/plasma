@@ -301,3 +301,37 @@ def test_a_vanished_file_is_not_damage(tmp_path, monkeypatch):
     with pytest.raises(FileNotFoundError):
         manager.output.maintain_receipts()
     assert not manager.output.unreadable
+
+
+def test_a_job_state_left_as_it_is_at_the_start_is_told(tmp_path):
+    """#2024 F5: such a Job stays `running` on the disk and can never become a
+    PASS. The start said nothing about it."""
+    async def scenario():
+        manager, _identity, _expected = _m3_manager(tmp_path)
+        jobs = {name: new_job_id() for name in ("damaged", "list", "field", "foreign", "whole")}
+        running = {"job_id": jobs["whole"], "site_id": 1, "operation": "programming", "state": "running"}
+        bodies = {"damaged": "{", "list": "[]", "whole": json.dumps(running),
+                  "field": json.dumps({**running, "job_id": jobs["field"], "site_id": None}),
+                  "foreign": json.dumps(running)}
+        for name, body in bodies.items():
+            directory = manager.output.root / jobs[name]
+            directory.mkdir(parents=True)
+            (directory / "job_state.json").write_text(body)
+        told, event = {}, manager.server_log.event
+
+        def record(level, name, **fields):
+            if name == "ppu_job_state_unrecovered":
+                told[fields["job_id"]] = (level, fields["reason"])
+            return event(level, name, **fields)
+
+        manager.server_log.event = record
+        assert await manager.start() == [jobs["whole"]]
+        await manager.shutdown()
+        assert told == {jobs["damaged"]: ("WARNING", "JSONDecodeError"),
+                        jobs["list"]: ("WARNING", "not an object"),
+                        jobs["field"]: ("WARNING", "invalid identity"),
+                        jobs["foreign"]: ("WARNING", "identity of another Job")}
+        for name in ("damaged", "list", "field", "foreign"):   # never repaired by a guess
+            directory = manager.output.root / jobs[name]
+            assert content(directory) == {"job_state.json": bodies[name].encode()}
+    asyncio.run(scenario())
